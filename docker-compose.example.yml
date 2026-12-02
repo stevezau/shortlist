@@ -1,7 +1,7 @@
 services:
   shortlist:
-    # Same image is on GHCR as ghcr.io/stevezau/shortlist:latest — swap this line for that
-    # one to avoid Docker Hub's anonymous pull limits.
+    # The same image is on GHCR as ghcr.io/stevezau/shortlist:latest. Swap this line for it if you
+    # hit Docker Hub's anonymous pull limits.
     image: stevezzau/shortlist:latest
     container_name: shortlist
     ports:

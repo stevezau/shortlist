@@ -141,7 +141,7 @@ Scope: the authenticated admin app in `web/src`. The public website in `docs/` i
 
 Shortlist is an operator's console read a few minutes at a time, usually the morning after a nightly run. The world is a near-black, faintly cool canvas with warm off-white text, and one amber voice. Every screen opens on the run and its privacy state, stated as a strip of plain facts, and everything below it is quieter. Density is moderate: 14px body text, tabular numerals everywhere, hairlines rather than boxes inside a panel.
 
-Amber means "do this". It is not decoration, not "selected", and not "the pointer is here". Choice is shown by lifting a neutral surface one step and drawing a 2px amber edge on it. Depth is a single card layer on the canvas; the content inside a card is divided by 1px hairlines, never by another card. Colour beyond amber is status only: green OK, amber-orange warning, red error, and one pink reserved for the coffee link because it carries no status meaning.
+Amber means "do this". It never marks decoration, selection or hover. Choice is shown by lifting a neutral surface one step and drawing a 2px amber edge on it. Depth is a single card layer on the canvas; the content inside a card is divided by 1px hairlines, never by another card. Colour beyond amber is status only: green OK, amber-orange warning, red error, and one pink reserved for the coffee link because it carries no status meaning.
 
 User-authored emoji in row names (the literal Plex collection titles, such as "✨ Movies Picked for You") are data and render as typed. They are never used as chrome.
 
@@ -203,9 +203,9 @@ A monochrome stack of five near-black steps, warm neutral text in three strength
 
 ## Layout
 
-Desktop-first, verified down to 320px. From 768px (`md`) a fixed 240px left rail holds the nav and the main column scrolls beside it, padded 32px; below 768px the rail becomes a sticky top bar (blurred card at 80%) with a slide-in drawer, and the main column is padded 16px. Content is centred and capped at 1800px; pages stay full width rather than narrowing form pages.
+Desktop-first, verified down to 320px. From 768px (`md`) a fixed 240px left rail holds the nav and the main column scrolls beside it, padded 32px; below 768px the rail becomes a sticky top bar (blurred card at 80%) with a slide-in drawer, and the main column is padded 16px. Content is centred and capped at 1800px; pages stay full width, including form pages.
 
-Every screen starts with the page header: title, one line under it, actions on the right, 24px below it. Actions wrap onto their own line rather than squeezing the subtitle. Spacing runs on a 4px base, with 8px and 12px the common gaps inside components, 16px between related blocks and 24px between sections and as card padding.
+Every screen starts with the page header: title, one line under it, actions on the right, 24px below it. Actions wrap onto their own line instead of squeezing the subtitle. Spacing runs on a 4px base, with 8px and 12px the common gaps inside components, 16px between related blocks and 24px between sections and as card padding.
 
 **The Run-First Rule.** A top-level screen opens on facts about the last run before anything else: the status strip comes first, any privacy callout second, everything else after.
 
@@ -228,7 +228,7 @@ Gently rounded throughout from one base radius (10px). Cards take the larger cor
 ## Components
 
 ### Buttons
-Quiet, compact and exact about what they do.
+Compact, and labelled with what they do.
 - **Shape:** gently rounded (8px), 36px tall (32px small, 40px large), 14px medium-weight label, 16px icon with an 8px gap.
 - **Primary:** Run-Now Amber fill with dark brown text. One per screen.
 - **Outline:** Elevated fill, Control Edge border, Paper Text; hover lifts to Raised. The default for every action that is not the screen's one primary.
@@ -237,7 +237,7 @@ Quiet, compact and exact about what they do.
 
 ### Segmented options and chips
 - **Resting:** Elevated fill, Control Edge border, Quiet Text; hover lifts to Raised with Paper Text.
-- **Selected:** Raised fill, Hairline border, Paper Text, 2px amber edge along the bottom. Every horizontal selected control uses this recipe; a new control picks it rather than inventing a third.
+- **Selected:** Raised fill, Hairline border, Paper Text, 2px amber edge along the bottom. Every horizontal selected control uses this recipe; a new control uses it; don't invent a third.
 
 ### Badges
 - **Default:** fully round, Elevated fill, Control Edge border, 12px semibold. Labelling a thing stays neutral.
@@ -270,27 +270,27 @@ One panel holding a row of facts: four on the dashboard (last run, next run, pri
 Title (Headline), one subtitle line in Quiet Text, and an action group on the right that wraps beneath when it does not fit. No icon tile: the rail already shows the page's icon, and the title aligns to the same left edge as the content below.
 
 ### Tabs
-A row of 14px medium labels over a hairline, Quiet Text at rest. The shipped current tab is Paper Text with a bare 2px amber underline and no Raised surface; that differs from the selected-state recipe and is recorded as current, not as a pattern to copy. New tab-like controls use the segmented selected recipe.
+A row of 14px medium labels over a hairline, Quiet Text at rest. The shipped current tab is Paper Text with a bare 2px amber underline and no Raised surface; that differs from the selected-state recipe and is recorded as current. Don't copy it. New tab-like controls use the segmented selected recipe.
 
 ### Motion
 State changes are colour transitions only. Pages fade up 6px over 0.3s on entry; the drawer slides in over 0.2s; indeterminate progress sweeps over 1.2s. Every animation collapses to near zero under `prefers-reduced-motion`.
 
 ## Do's and Don'ts
 
-### Do:
-- **Do** give each screen exactly one filled-amber control and make every other action an outline button.
-- **Do** mark every selection with the Raised surface and a 2px amber edge: bottom edge for horizontal controls, left edge for vertical lists.
-- **Do** open every top-level screen with the page header and then facts about the last run.
-- **Do** divide content inside a panel with 1px hairlines in the border colour.
-- **Do** keep numerals tabular and set copyable strings (filters, cron, logs, keys) in JetBrains Mono with ligatures off.
-- **Do** use `destructive-text` for red words and keep Faint Text on surfaces no lighter than Elevated.
-- **Do** give small controls the invisible 44px coarse-pointer hit area.
+### Do
+- give each screen exactly one filled-amber control and make every other action an outline button.
+- mark every selection with the Raised surface and a 2px amber edge: bottom edge for horizontal controls, left edge for vertical lists.
+- open every top-level screen with the page header and then facts about the last run.
+- divide content inside a panel with 1px hairlines in the border colour.
+- keep numerals tabular and set copyable strings (filters, cron, logs, keys) in JetBrains Mono with ligatures off.
+- use `destructive-text` for red words and keep Faint Text on surfaces no lighter than Elevated.
+- give small controls the invisible 44px coarse-pointer hit area.
 
-### Don't:
-- **Don't** use amber for selected states, hover, rank numbers or decoration.
-- **Don't** put a card inside a card, or give each fact in a strip its own card.
-- **Don't** add an icon tile to a page header.
-- **Don't** use mono for prose, labels or numbers that are not code.
-- **Don't** colour anything green, warning amber or red unless it reports that state.
-- **Don't** use emoji as interface chrome; the only emoji on screen are the ones in user-authored row names.
-- **Don't** add a light theme without a re-measured palette; every contrast figure here assumes the dark surfaces.
+### Do not
+- use amber for selected states, hover, rank numbers or decoration.
+- put a card inside a card, or give each fact in a strip its own card.
+- add an icon tile to a page header.
+- use mono for prose, labels or numbers that are not code.
+- colour anything green, warning amber or red unless it reports that state.
+- use emoji as interface chrome; the only emoji on screen are the ones in user-authored row names.
+- add a light theme without a re-measured palette; every contrast figure here assumes the dark surfaces.

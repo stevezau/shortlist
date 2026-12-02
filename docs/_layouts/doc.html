@@ -157,7 +157,7 @@ would claim every page was revised on every deploy.
       comparison page dates its facts instead (`facts_checked`).
       {%- endcomment -%}
       {%- if page.facts_checked %}
-      <p class="checked">Last checked: <time datetime="{{ page.facts_checked | date: '%Y-%m-%d' }}">{{ page.facts_checked | date: "%-d %B %Y" }}</time> against each project&rsquo;s repository. <a href="{{ site.repo }}/issues/new/choose">Corrections welcome.</a></p>
+      <p class="checked">Last checked: <time datetime="{{ page.facts_checked | date: '%Y-%m-%d' }}">{{ page.facts_checked | date: "%-d %B %Y" }}</time> against each project&rsquo;s repository.</p>
       {%- elsif page.updated %}
       <p class="docmeta">
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>{% if page.byline %}Updated{% else %}Last updated{% endif %} <time datetime="{{ page.updated | date: '%Y-%m-%d' }}">{{ page.updated | date: "%-d %b %Y" }}</time></span>
@@ -173,7 +173,7 @@ would claim every page was revised on every deploy.
       <p>{{ page.description }}</p>
       {%- endif %}
       {%- if page.dev_preview %}
-      <p class="devline">Parts of this page describe the development preview (<code>:dev</code>), each in a closed <strong>Development preview</strong> box. Everything outside those boxes applies to stable {{ site.stable_version }}. <a href="{{ '/getting-started/#release-channels' | relative_url }}">Release channels</a>.</p>
+      <p class="devline">Boxes marked <strong>Development preview</strong> describe <code>:dev</code>. The rest applies to stable {{ site.stable_version }}. <a href="{{ '/getting-started/#release-channels' | relative_url }}">Release channels</a>.</p>
       {%- endif %}
     </div>
 

@@ -2,11 +2,8 @@
 title: "Reference: settings, API and env vars"
 description: Every Shortlist configuration key, REST API endpoint, container environment variable and default value, split into settings, the API, and how Shortlist decides things.
 heading: Reference
-updated: 2026-10-05
+updated: 2026-12-02
 ---
-
-Pick the reference that matches what you are looking up, or find the section you want in the lists
-below.
 
 <!-- The empty `<span id="…">` before each link is the anchor that section had while the reference
      was a single page, so an old bookmark or search result still resolves here. (The exception is
@@ -60,7 +57,7 @@ chosen, and how rows are kept private. → **[How Shortlist decides things](refe
 - <span id="watched-vs-finished"></span>[Watched vs finished](reference/concepts.md#watched-vs-finished)
 - <span id="why-you-see-everyones-rows-and-the-watching-account"></span>[Why you see everyone's rows](reference/concepts.md#why-you-see-everyones-rows-and-the-watching-account)
 - <span id="what-copies-your-watch-history-means-exactly"></span>[What "copies your watch history" means exactly](reference/concepts.md#what-copies-your-watch-history-means-exactly)
-- <span id="the-date-problem-and-source_viewed_at"></span>[The date problem](reference/concepts.md#the-date-problem-and-source_viewed_at)
+- <span id="the-date-problem-and-source_viewed_at"></span>[Why copied watches keep their dates](reference/concepts.md#why-copied-watches-keep-their-dates)
 - <span id="how-a-pick-is-chosen-and-why-a-row-can-be-short"></span>[How a pick is chosen, and why a row can be short](reference/concepts.md#how-a-pick-is-chosen-and-why-a-row-can-be-short)
 - <span id="how-rows-stay-private"></span>[How rows stay private](reference/concepts.md#how-rows-stay-private)
 
@@ -70,7 +67,7 @@ chosen, and how rows are kept private. → **[How Shortlist decides things](refe
   // follow that link, so the bookmark behaves like the redirect it should have been.
   //
   // Only those spans, deliberately. This page's headings carry ids too, and site.js gives each one a
-  // permalink back to its own id — following one of those would replace the URL with itself, on a
+  // permalink back to its own id, following one of those would replace the URL with itself, on a
   // page that had just loaded at that same URL.
   (function () {
     var stub = document.getElementById(decodeURIComponent(location.hash.slice(1)));

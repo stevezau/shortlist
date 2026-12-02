@@ -2,153 +2,132 @@
 title: "FAQ: per-user Plex collections and privacy"
 description: How Shortlist makes a Plex collection visible to only one user, what the server owner can see, whether it conflicts with Kometa, and how to uninstall cleanly.
 heading: FAQ
+updated: 2026-12-02
 ---
 
 ## How is this private? Plex doesn't have per-user collections.
 
-It does, indirectly. Plex lets you hide things from someone by **label**, so Shortlist gives each
-person's row a label of its own and tells every _other_ account to hide that label. The result is a
-row for that person, hidden from other supported accounts using Plex sharing filters.
+Not directly. Plex hides things by **label**, so Shortlist gives each person's row a label of its own
+and tells every other account to hide that label. The row is then hidden from other supported accounts
+by their Plex share filters.
 
-The order those steps happen in is what makes it safe, and it is the same every run:
+Every run does this in the same order:
 
 {% include privacy-order.html %}
 
-Your existing sharing settings are saved beforehand. The in-app **Uninstall** flow previews
-restoring that saved copy and reports any accounts it cannot restore.
+Your existing share filters are saved first. The in-app **Uninstall** flow previews restoring that
+saved copy and reports any accounts it cannot restore.
 
-This needs Plex Media Server **1.43.2.10687 or newer**, and **Plex Pass** on the admin account,
-because the hiding rule is a Pass feature. Older versions ignore it.
+This needs **Plex Pass** on the admin account and a recent Plex Media Server. See
+[Requirements](getting-started.md#requirements).
 
 ## Why do I get two rows, one under Movies and one under TV Shows?
 
-Because a Plex collection can only live in one library, and Plex applies its hiding rules per
-library. Someone who watches both films and TV gets one row in each, both carrying the same label.
+A Plex collection can only live in one library, and Plex applies its hiding rules per library. Someone
+who watches both films and TV gets one row in each, both carrying the same label. A row containing the
+wrong type for its library can't be hidden, so Shortlist keeps them apart.
 
-This isn't cosmetic. A row containing the wrong type for its library matches neither hiding rule,
-which would make it impossible to hide from anyone.
-
-Your row size is the budget **across** both: a library with at least one pick gets a row, a library
+Your row size is the budget across both: a library with at least one pick gets a row, and a library
 with none gets nothing.
 
-## Does Shortlist change sharing settings for users I haven't enabled?
+## Does Shortlist change share filters for people I haven't enabled?
 
-Yes, and it has to. Plex shows a collection to anyone who isn't explicitly told to hide it, so if
-Shortlist only touched the accounts you gave rows to, **everyone else would see those private
-rows**.
+Yes. Plex shows a collection to anyone who isn't told to hide it, so every account your server is shared
+with needs the exclude, or they would see those private rows. You can leave one account alone per person
+in Users if their own Plex restrictions clash with Shortlist's.
 
-So it adds hide-this-label rules to every account your server is shared with — unless you've asked
-it to leave one alone, which you can do per person if their own Plex restrictions clash with
-Shortlist's. Nothing else in their settings is touched. Shortlist reads what's there, adds only its
-own entries, and leaves the rest exactly as they were. The original is saved first;
-[the in-app Uninstall flow](#what-if-i-uninstall) previews restoring the saved settings and reports failures.
+Shortlist reads each filter, adds only its own entries and leaves the rest as it was. The original is
+saved first, and [the in-app Uninstall flow](#what-if-i-uninstall) previews restoring it.
 
 ## Someone has an "allow only" label or rating list. Do they still get a row?
 
-Yes. Plex's allow list shows only what it names, and a Shortlist row is labelled with that person's
-own Shortlist label, so on its own the allow list would hide their row. Shortlist adds that one label
-to their allow list, and nobody else's. It also builds their row only from titles their restrictions
-let them see, so the row isn't half-empty. Everything else their restrictions hide stays hidden,
-inside the row too.
+Yes. An allow list shows only what it names, and a row carries only its owner's Shortlist label, so on its
+own the allow list would hide the row. Shortlist adds that one label to their allow list, and nobody
+else's. It also builds their row only from titles their restrictions let them see, so the row isn't
+half-empty. Everything else their restrictions hide stays hidden.
 
 ## Do I get a row myself?
 
-Yes. Plex's user list never includes the server's own owner, so Shortlist adds you separately,
-badged `owner`. Switch yourself on and you get a row built from your own history, which is the
-whole point on a one-person server.
+Yes. Plex's user list never includes the server owner, so Shortlist adds you separately, badged
+`owner`. Switch yourself on and you get a row built from your own history.
 
 ## What can the server owner see?
 
-Everyone's rows — but **not** on your Home screen. Plex keeps "on the owner's Home" and "on a
-friend's Home" as two separate switches, and Shortlist only ever sets a person's row on their own
-side, so nobody else's row lands on your Home.
+On your Home screen, only your own rows. Plex keeps "on the owner's Home" and "on a friend's Home" as two
+separate switches, and Shortlist sets a person's row only on their own side.
 
-Where you do see them all is the library's **Collections tab**, and its **Recommended shelf** if you
-leave _Everyone else → Recommended shelf_ on for a row. Rows are hidden from other people through
-the share each of them has with your server, and you have no share with yourself, so there is
-nothing for Plex to hide them behind. There is no Plex setting for this.
+You see everyone's rows in the library's **Collections** tab, and on its **Recommended shelf** if you
+leave _Everyone else → Recommended shelf_ on for a row. Rows are hidden through the share each person has
+with your server, and you have no share with yourself, so there is nothing to hide them behind.
 
-Shortlist walks you through the three options under **Users → You see everyone's rows**: take the
-rows off the library shelf, leave it alone, or move your own watching to a separate Plex Home
-account. That last one copies your watch history across exactly — the same episodes of each show,
-your rewatch counts, and anything you are part-way through, back where you left it. See
+Under **Users → You see everyone's rows** you can take the rows off the library shelf, leave it alone, or
+move your own watching to a separate Plex Home account. The last option copies your watch history across,
+including rewatch counts and anything you are part-way through. See
 [the reference](reference/concepts.md#why-you-see-everyones-rows-and-the-watching-account).
 
 ## Does the AI invent recommendations I don't have?
 
-It can't. The AI only ever chooses among titles already confirmed to exist in your library and
-unwatched by that person. Anything else it suggests is discarded and logged. With the provider set
-to **None**, no AI is involved at all.
+No. The AI chooses only among titles already confirmed to be in your library and unwatched by that
+person. Anything else it suggests is discarded and logged. With the provider set to **None**, no AI is
+involved.
 
-## What does the AI actually do, and do I have to pay?
+## What does the AI do, and do I have to pay?
 
-**No. Shortlist runs fine with no AI, and no key.** Most titles come from the free TMDB sources,
-and the final choosing and ranking is ordinary code with no per-title cost.
+No, you don't have to. Shortlist runs with no AI and no key. Most titles come from the free TMDB sources,
+and the choosing and ranking is ordinary code with no per-title cost.
 
-The AI has exactly one paid job: an optional **web search** for what to watch next, which finds
-well-reviewed titles TMDB simply doesn't return. It's off by default.
-
-See [AI and cost](guides/ai.md) for the full breakdown and cost controls.
+The AI has one paid job: an optional web search for what to watch next, which finds well-reviewed titles
+TMDB doesn't return. It is off by default. See [AI and cost](guides/ai.md) for the breakdown and cost
+controls.
 
 ## Which web-search backend should I use?
 
-The optional web-search source can search in three ways, and you pick one in
-**Settings → Connections → AI & Web search**:
+You pick one in **Settings → Connections → AI & Web search**:
 
 | Option                              | Works with                         | Trade-off                                                 |
 | ----------------------------------- | ---------------------------------- | --------------------------------------------------------- |
 | Your AI provider's own search (default) | Claude, GPT, Gemini only       | no extra signup; unavailable on local models              |
 | **[Exa](https://exa.ai) key**       | **every provider, local included** | one extra free-tier signup; billed per search             |
-| **[SearXNG](https://docs.searxng.org)** | **every provider, local included** | free and fully self-hosted; you run and maintain it    |
-| **[Keenable](https://docs.keenable.ai)** | **every provider, local included** | hosted; works without a key, rate limited per IP; logs queries and IPs |
+| **[SearXNG](https://docs.searxng.org)** | **every provider, local included** | free and self-hosted; you run and maintain it         |
+| **[Keenable](https://docs.keenable.ai)** | **every provider, local included** | hosted; works without a key; rate limited per IP; logs queries and IPs |
 
-The external backends are the only options a local model can use, because an Ollama or LM Studio
-server on your own hardware cannot reach the internet by itself. They also keep your results the same
-when you switch AI providers. [AI and cost](guides/ai.md#exa-searxng-or-keenable) compares them and
-covers the one SearXNG setting you have to turn on.
-
-It's genuinely optional. Leave it empty and everything still works. You would just be limited to your
-provider's own search, or to no web search at all.
+A model on your own hardware can't reach the internet by itself, so it needs Exa, SearXNG or Keenable.
+[AI and cost](guides/ai.md#exa-searxng-or-keenable) compares the three and covers the one SearXNG
+setting you have to turn on.
 
 ## Will it fight with Kometa?
 
-Shortlist changes the contents, names and artwork only of collections carrying its own `shortlist_*` label. Placing its rows can move other shelves while preserving their relative order. Kometa overlays
-and your own collections are detected and left alone.
-
-They also solve different problems. Kometa's collections are the same for everyone; Shortlist's are
-different for each person.
+No. Shortlist changes the contents, names and artwork only of collections carrying its own `shortlist_*`
+label. Kometa overlays and your own collections are left alone. Placing rows can move other shelves, and
+their order relative to each other is kept. Kometa's collections are the same for everyone, and
+Shortlist's are different for each person. See [Kometa in the tools comparison](plex-recommendation-tools.md#kometa).
 
 ## What information is sent to the AI?
 
-Titles, and nothing else: a short list of what someone recently enjoyed, so it can search for
-what to watch next. No usernames, no account IDs, no genres, no viewing times.
+Titles only: a short list of what someone recently enjoyed, so it can search for what to watch next. No
+usernames, account IDs, genres or viewing times.
 
 ## What if I uninstall?
 
 Open **Settings → System → Danger zone → Uninstall** before removing the container. Review the preview,
-then confirm the cleanup. It restores the saved sharing settings and deletes Shortlist's collections,
-with a report of what succeeded and what needs attention. Deleting the Docker container alone does
-not remove its rows or sharing filters from Plex.
+then confirm the cleanup. It restores the saved share filters and deletes Shortlist's collections, and
+reports what succeeded and what needs attention. Deleting the Docker container alone does not remove its
+rows or share filters from Plex.
 
-An account that has since left your server cannot be restored. Shortlist can no longer reach a
-departed account's settings on plex.tv, so there is nothing there to put back — the report names
-those accounts rather than quietly counting them as restored, and the uninstall finishes regardless.
+An account that has left your server can't be restored, because Shortlist can no longer reach its
+settings on plex.tv. The report lists those accounts and the uninstall finishes regardless.
 
-You can also rehearse the whole thing before trusting it: start the container with
-`SHORTLIST_DRY_RUN=1` and every run logs exactly what it _would_ change while writing nothing to
-Plex.
+To preview a run, start the container with `SHORTLIST_DRY_RUN=1`. Every run then logs what it would
+change and writes nothing to Plex.
 
 ## Managed users and kids' accounts?
 
-Supported, both as test accounts and as people who get rows. Their **parental controls are never
-modified**. Shortlist only ever merges label rules into sharing settings.
+Both can get rows. Shortlist only merges label rules into share filters and never changes their parental controls.
 
 ## What if a Plex update breaks label hiding?
 
-Shortlist re-applies the hiding rules on every run, but it doesn't watch for Plex itself regressing
-the feature, so a broken update wouldn't be caught automatically.
-
-That's why the minimum is Plex Media Server **1.43.2.10687**: older builds ignore the rule
-entirely. Stay on that build or newer, and watch the README for advisories.
+Shortlist re-applies the share filters every run, but it doesn't detect a Plex update that breaks label
+hiding. Stay on the minimum Plex Media Server version in [Requirements](getting-started.md#requirements)
+or newer, and watch the README for advisories.
 
 {% include faq-jsonld.html %}
