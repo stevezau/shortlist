@@ -1,0 +1,19 @@
+{
+  "status": 429,
+  "headers": {
+    "Retry-After": "3000",
+    "X-RateLimit-Limit": "1000",
+    "X-RateLimit-Remaining": "0",
+    "X-RateLimit-Reset": "2026-12-02T02:55:03.155Z"
+  },
+  "body": {
+    "error": "Rate limit exceeded",
+    "type": "rate_limit_error",
+    "code": "public_rate_limit_hourly",
+    "message": "The hourly limit for keyless requests from this IP address was reached.",
+    "retryable": true,
+    "retry_after_seconds": 3000,
+    "retryAfter": 3000,
+    "limit": { "scope": "ip", "window": "hour", "max": 1000, "resets_at": "2026-12-02T02:55:03.155Z" }
+  }
+}

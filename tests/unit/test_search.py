@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,13 +17,20 @@ from shortlist.engine.clients.search import (
     DEFAULT_EXA_SEARCH_TYPE,
     EXA_SEARCH_TYPES,
     EXA_SEARCH_URL,
+    KEENABLE_PUBLIC_SEARCH_URL,
+    KEENABLE_SEARCH_URL,
     ExaClient,
+    KeenableClient,
     SearchResult,
     SearxngClient,
     TitleCandidate,
     extracts_titles,
 )
 
+_KEENABLE = json.loads((Path(__file__).parents[1] / "fixtures" / "keenable_search.json").read_text())
+_KEENABLE_HOURLY_CAP = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "keenable_rate_limit_hourly.json").read_text()
+)
 _FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "searxng_search.json").read_text())
 # A real Exa `deep-lite` response with `outputSchema` attached, recorded 2026-09-02. Verbatim except
 # the `grounding` array, trimmed from 93 near-identical entries to 3 (40KB of the 59KB).
@@ -411,3 +419,209 @@ class TestExaTimeouts:
 
     def test_an_explicit_timeout_still_wins(self):
         assert ExaClient("k", search_type="deep", timeout=5.0)._timeout == 5.0
+
+
+class TestKeenableClient:
+    @respx.mock
+    def test_without_a_key_it_posts_to_the_public_endpoint_with_a_title_header(self):
+        public = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
+        keyed = respx.post(KEENABLE_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
+        KeenableClient().search("shows like Severance", num_results=3)
+
+        assert len(public.calls) == 1 and len(keyed.calls) == 0
+        request = public.calls.last.request
+        assert request.headers["x-keenable-title"] == "Shortlist"  # the keyless path requires it
+        assert "x-api-key" not in request.headers
+        body = json.loads(request.content)
+        assert body["query"] == "shows like Severance"
+        assert body["max_results"] == 3
+        assert body["snippet_max_length"] == 800  # Exa's text budget; the API accepts 180-10,000
+        assert body["moderation"] == "moderate"  # SearXNG's safesearch=1 equivalent
+
+    @respx.mock
+    def test_with_a_key_it_posts_to_the_keyed_endpoint_and_the_key_rides_a_header(self):
+        keyed = respx.post(KEENABLE_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
+        public = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
+        KeenableClient("kn-key-123").search("q")
+
+        assert len(keyed.calls) == 1 and len(public.calls) == 0
+        request = keyed.calls.last.request
+        assert request.headers["x-api-key"] == "kn-key-123"
+        assert "kn-key-123" not in str(request.url)  # never the URL (rule 9)
+        assert "x-keenable-title" not in request.headers
+
+    @respx.mock
+    def test_a_blank_key_counts_as_no_key(self):
+        public = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
+        KeenableClient("   ").search("q")
+        assert len(public.calls) == 1
+
+    @respx.mock
+    def test_search_maps_the_recorded_snippet_to_text_in_ranking_order(self):
+        respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
+        out = KeenableClient().search("shows like Severance", num_results=3)
+
+        expected = _KEENABLE["results"]
+        assert [r.title for r in out] == [r["title"] for r in expected]
+        assert [r.url for r in out] == [r["url"] for r in expected]
+        assert [r.text for r in out] == [r["snippet"] for r in expected]
+
+    @respx.mock
+    def test_search_never_returns_more_than_it_was_asked_for(self):
+        respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
+        assert len(_KEENABLE["results"]) > 2  # the recording must be able to prove the cap
+        assert len(KeenableClient().search("q", num_results=2)) == 2
+
+    @respx.mock
+    def test_results_with_no_title_are_skipped_and_an_empty_page_is_not_an_error(self):
+        body = {"results": [{"title": "", "url": "u", "snippet": "s"}, {"title": "Keep", "url": "u2", "snippet": "s2"}]}
+        respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json=body))
+        assert KeenableClient().search("q") == [SearchResult(title="Keep", url="u2", text="s2")]
+        respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json={"results": []}))
+        assert KeenableClient().search("q") == []
+
+    @respx.mock
+    @pytest.mark.parametrize("asked, sent", [(0, 1), (5, 5), (500, 50)])
+    def test_max_results_stays_inside_the_range_the_api_accepts(self, asked, sent):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json={"results": []}))
+        KeenableClient().search("q", num_results=asked)
+        assert json.loads(route.calls.last.request.content)["max_results"] == sent
+
+    def test_it_returns_snippets_only_so_the_curator_reads_them(self):
+        """No `search_detailed`: like SearXNG, a model has to turn the snippets into titles."""
+        assert extracts_titles(KeenableClient()) is False
+
+    @respx.mock
+    def test_a_rejected_key_says_so_without_echoing_it(self):
+        respx.post(KEENABLE_SEARCH_URL).mock(return_value=httpx.Response(401, json={"error": "Unauthorized"}))
+        with pytest.raises(RuntimeError, match="rejected the API key") as excinfo:
+            KeenableClient("kn-secret-key").search("q")
+        assert "kn-secret-key" not in str(excinfo.value)
+
+    @respx.mock
+    def test_out_of_credits_is_translated_and_not_retried(self):
+        route = respx.post(KEENABLE_SEARCH_URL).mock(
+            return_value=httpx.Response(402, json={"code": "insufficient_credits"})
+        )
+        with pytest.raises(RuntimeError, match="out of credits"):
+            KeenableClient("kn-key").search("q")
+        assert len(route.calls) == 1  # the docs say stop on 402, don't retry
+
+    @respx.mock
+    def test_a_rate_limit_is_not_retried_and_names_the_per_ip_limit_for_the_keyless_path(self):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(
+            return_value=httpx.Response(429, headers={"Retry-After": "1"})
+        )
+        with pytest.raises(RuntimeError, match="limited per IP"):
+            KeenableClient().search("q")
+        assert len(route.calls) == 1
+
+    @respx.mock
+    def test_a_server_error_is_still_retried(self):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(
+            side_effect=[httpx.Response(503), httpx.Response(200, json=_KEENABLE)]
+        )
+        assert KeenableClient().search("q", num_results=3)
+        assert len(route.calls) == 2
+
+    @respx.mock
+    def test_a_server_error_never_carries_the_url(self):
+        respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(500, text="boom"))
+        with pytest.raises(RuntimeError) as excinfo:
+            KeenableClient().search("q")
+        assert "/v1/search" not in str(excinfo.value)
+        assert "500" in str(excinfo.value)
+
+    @respx.mock
+    def test_an_html_answer_is_a_clear_error(self):
+        respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, html="<h1>captive portal</h1>"))
+        with pytest.raises(RuntimeError, match="other than JSON"):
+            KeenableClient().search("q")
+
+    @respx.mock
+    def test_ping_reports_which_path_answered(self):
+        respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
+        respx.post(KEENABLE_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
+        assert KeenableClient().ping() == "Keenable works without a key (1,000 searches an hour per IP address)"
+        assert KeenableClient("k").ping() == "Keenable key works"
+
+    @respx.mock
+    def test_ping_passes_when_moderation_leaves_no_results(self):
+        respx.post(KEENABLE_SEARCH_URL).mock(return_value=httpx.Response(200, json={"results": []}))
+        assert KeenableClient("k").ping() == "Keenable key works"
+
+    @respx.mock
+    def test_ping_surfaces_a_bad_key(self):
+        respx.post(KEENABLE_SEARCH_URL).mock(return_value=httpx.Response(403))
+        with pytest.raises(RuntimeError, match="rejected the API key"):
+            KeenableClient("bad").ping()
+
+
+def _hourly_cap(reset_in_s: float | None) -> httpx.Response:
+    """The documented keyless hourly-cap 429, with its reset moved relative to now."""
+    headers = dict(_KEENABLE_HOURLY_CAP["headers"])
+    del headers["X-RateLimit-Reset"]
+    if reset_in_s is not None:
+        headers["X-RateLimit-Reset"] = (datetime.now(UTC) + timedelta(seconds=reset_in_s)).isoformat()
+    return httpx.Response(429, headers=headers, json=_KEENABLE_HOURLY_CAP["body"])
+
+
+class TestKeenableHourlyCap:
+    """The keyless endpoint allows 1,000 searches an hour per IP. Once spent, every search fails until the
+    reset, so retrying (Retry-After can be up to an hour) or asking again for the next seed only wastes the run.
+    """
+
+    @respx.mock
+    def test_the_cap_is_not_retried_and_skips_every_later_search(self):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=_hourly_cap(reset_in_s=1800))
+        client = KeenableClient()
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("q")
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("next seed")
+        assert len(route.calls) == 1
+
+    @respx.mock
+    def test_a_success_that_spends_the_last_search_skips_the_next_one(self):
+        reset = (datetime.now(UTC) + timedelta(minutes=30)).isoformat()
+        headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset}
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(
+            return_value=httpx.Response(200, headers=headers, json=_KEENABLE)
+        )
+        client = KeenableClient()
+        assert client.search("q", num_results=3)
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("next seed")
+        assert len(route.calls) == 1
+
+    @respx.mock
+    def test_the_cap_ends_at_the_reset_time(self):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=_hourly_cap(reset_in_s=-1))
+        client = KeenableClient()
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("q")
+        with pytest.raises(RuntimeError):
+            client.search("next seed")
+        assert len(route.calls) == 2
+
+    @respx.mock
+    def test_with_no_reset_time_the_cap_still_holds(self):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=_hourly_cap(reset_in_s=None))
+        client = KeenableClient()
+        with pytest.raises(RuntimeError):
+            client.search("q")
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("next seed")
+        assert len(route.calls) == 1
+
+    @respx.mock
+    def test_a_keyed_rate_limit_never_skips_later_searches(self):
+        """Keyed calls have no hourly cap, only a per-second one, so the next seed may go ahead."""
+        route = respx.post(KEENABLE_SEARCH_URL).mock(
+            return_value=httpx.Response(429, headers={"Retry-After": "1"}, json={"code": "rate_limit_per_second"})
+        )
+        client = KeenableClient("k")
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="rate limited"):
+                client.search("q")
+        assert len(route.calls) == 2

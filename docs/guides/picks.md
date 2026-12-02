@@ -22,8 +22,9 @@ writes each pick's "why" in code. More sources means wider reach. Available toda
   critics' lists.
 
   It works on **every** provider. Choose its **Search backend** in Settings → Connections → Web
-  search: your provider's own web search (Claude, GPT or Gemini), an **Exa** key, or your own
-  self-hosted **SearXNG** — either external works with any provider, including a local Ollama model.
+  search: your provider's own web search (Claude, GPT or Gemini), an **Exa** key, your own
+  self-hosted **SearXNG**, or **Keenable** — any external one works with any provider, including a
+  local Ollama model.
   Exactly one backend is used, and its credentials live on that same card.
 
 Each row also chooses **which libraries** it builds in, using the row editor's Libraries picker. A
@@ -123,7 +124,7 @@ Settings → Defaults → Refresh & variety has five more dials, each of which a
   long-time favourites (films watched twice or more, shows finished or with 20+ episodes watched, anything
   rated 4 stars or more) and older watches from across the years, so a row isn't built only from last week's
   viewing. Recent only is the default and changes nothing. With the AI's own search the extra titles are
-  just added to what the AI is told; with Exa or SearXNG each one is one more search. **Older watches from**
+  just added to what the AI is told; with Exa, SearXNG or Keenable each one is one more search. **Older watches from**
   narrows how far back the older ones reach. On a person's page, **Show this week's mix** lists exactly which
   titles a row is using, and **Don't use** keeps one out of their picks from then on.
 

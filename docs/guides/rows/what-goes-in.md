@@ -241,11 +241,11 @@ What to expect:
 - **With Exa**, searches start from each person's recent watches and are shared between people. The
   instructions decide which of Exa's titles the AI keeps, not what Exa searches for.
 - **With Claude, GPT or Gemini searching for themselves**, the instructions steer the search too.
-- **With SearXNG**, they decide which titles the AI picks from the results.
+- **With SearXNG or Keenable**, they decide which titles the AI picks from the results.
 - **With no AI provider**, they have no effect. Exa's titles are used as found, and the other
   backends don't run AI web search at all.
-- **With a provider that can't search for itself**, such as a local model, and no Exa or SearXNG
-  chosen, they have no effect either. Choose Exa or SearXNG in **Settings → Connections**.
+- **With a provider that can't search for itself**, such as a local model, and no external backend
+  chosen, they have no effect either. Choose Exa, SearXNG or Keenable in **Settings → Connections**.
 - **Changing them rebuilds the row** on its next run. That goes for a row's own instructions and for
   the server-wide default a row uses.
 - **Cost.** Rows with different instructions can't share one AI web search, so such a row may cost
