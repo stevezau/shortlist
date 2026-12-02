@@ -165,7 +165,9 @@ Runs per enabled user inside one process. Users are independent (`try/except` pe
 
 ```
 0. LIBRARY INDEX (once/run)  plexapi -> {tmdb_id -> rating_key} per section; cached in SQLite,
-                             invalidated by section.totalSize change or 24h TTL
+                             keyed on a section signature (item count, last-updated,
+                             Agregarr trailers: plex_pms.py:section_signature); 7-day TTL
+                             (pipeline.py:INDEX_CACHE_TTL_S)
 1. HISTORY                   ShareTokenWatchSource: read the PMS AS each user with the per-user server
                              token plex.tv mints for their share (owner -> admin token; managed w/o a
                              share -> switch+exchange). library/sections/{key}/all?unwatched=0 ->
@@ -174,8 +176,8 @@ Runs per enabled user inside one process. Users are independent (`try/except` pe
 2. CANDIDATES                TMDB /movie|tv/{id}/recommendations + /similar per seed -> pooled,
                              tagged with seed; cached (tmdb_id, endpoint) 7 days
 3. FILTER                    intersect library index · unwatched by this user · minus user's excluded
-                             genres/max rating · minus items recommended in last N runs (staleness
-                             guard, N=3 configurable)
+                             genres/max rating · minus titles already in the row on a refresh night
+                             (rows.py, anti-immediate-repeat; the old staleness_runs setting is retired)
 4. PRE-RANK (heuristic)      score = (1+seed_frequency) x rating x seed_weight x affinity, then
                              x release-date weight (recency) -> top MAX_ROW_SIZE x 2 PER MEDIA TYPE,
                              round-robin so each source gets a fair share. The cut is twice the

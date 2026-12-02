@@ -30,17 +30,20 @@ is in §6.
 
 ## 2. How often it happens
 
-Fingerprinting every historical version of every migration found nine content-changing edits to
-already-committed migrations over about 14 months (62 migrations then). Five were correct: a paired edit to
-`0001` that keeps the fresh-install schema in step with a numbered migration for stamped installs (`0042`,
-`0065`), the `0032` neutering (`0034`), a `downgrade()`-only narrowing (`0063`) and a column-add removal paired
-with `0089` (`0088`). Four were real bugs with no paired migration:
+`git log --follow -- shortlist/server/db/alembic/versions/<file>` shows ten content-changing edits to
+already-committed migrations between 2026-07-22 and 2026-09-14, so within about two months of the repo's first
+commit (2026-07-12). Six were correct: a paired edit to `0001` that keeps the fresh-install schema in step with a
+numbered migration for stamped installs (`0042`, `0065`), the `0032` neutering (`0034`, same commit), a
+`downgrade()`-only narrowing (`0063`), a column-add removal paired with `0089` (`0088`) and a second,
+downgrade-only `0088` edit. Four were real bugs with no paired migration:
 
 - `0070` twice. The second edit removed its backfill entirely, 49 minutes after the first commit. Any database
   already stamped `0070` kept names the commit message called harmful.
-- `0078`, `sa.DateTime` to `sa.DateTime(timezone=True)`. Benign, since SQLite ignores the flag.
-- `0081`, a muted-collection skip and an int-parse guard. The guard avoids minting a credit against a row a
-  person had muted, and can never run on a database stamped `0081`.
+- `0078`, `sa.DateTime` to `sa.DateTime(timezone=True)`, edited the day it was added. Benign, since SQLite
+  ignores the flag.
+- `0081`, a muted-collection skip and an int-parse guard. The skip avoids minting a credit against a row a
+  person had muted. The guard avoids a crash-loop on a non-numeric id in historical JSON. Neither can run on a
+  database already stamped `0081`.
 
 Expect a legitimate fire roughly whenever a column is added to a table `0001` creates.
 
@@ -190,7 +193,7 @@ Architecture Review, and an `amended:` line is what that review should read firs
 
 ## 10. Open questions
 
-- **Whether `0078` and `0081` ran on the production database before their edits.** For `0070` the commit message
-  makes it certain. For the others it is inferred.
+- Unverified: whether `0078` and `0081` ran on the production database before their edits. Git history cannot
+  show it. For `0070` the commit message says so.
 - **Python versions.** No 3.12 interpreter was available when the manifest was generated; the fingerprint is
   checked in CI on 3.12 on every run.

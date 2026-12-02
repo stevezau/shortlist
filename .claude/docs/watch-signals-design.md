@@ -24,8 +24,8 @@ Four limits matter for attribution:
 
 ### A. `/status/sessions/history/all`: a durable play log
 
-- 101,604 entries back to 2020-10-26 on the probed server; no pruning observed in nearly six years (one data
-  point: whether pruning is configurable or version-dependent is unknown).
+- Open: how long the PMS keeps this log, and whether it prunes, was not established. Shortlist copies the entries
+  it needs into `watch_events` (§6).
 - Per entry: `historyKey`, `ratingKey`, `key`, `librarySectionID`, `type`, `title`, `viewedAt` (unix),
   `accountID`, `deviceID`. Episodes add `grandparentKey`, `parentKey`, `index`, `parentIndex`,
   `grandparentTitle`.
@@ -126,8 +126,8 @@ replacement order.
 `watch_events` (`server/db/models.py: WatchEvent`): `plex_account_id` (indexed, joins `users.plex_account_id`, not
 a foreign key so an event for an account with no user row yet is kept), `rating_key`, `show_rating_key` (episodes:
 parsed from `grandparentKey`; over 30 days of real history 46 of 78 pick matches were reachable only through it),
-`media_type`, `viewed_at` (indexed), `source`, `history_key` (unique dedupe key). `run_persistence` prunes events older than the watch-event
-horizon (except `source='transfer'` rows).
+`media_type`, `viewed_at` (indexed), `source`, `history_key` (unique dedupe key). `run_persistence.prune_runs` deletes events older than the longer of `runs.retention` and
+`WATCH_RETENTION_MONTHS` (6), at 30 days a month, except `source='transfer'` rows.
 
 ## 7. Rollout
 
@@ -135,5 +135,8 @@ Superseded: sources 1-3 shipped, and attribution uses the event-based rule in §
 
 ## 8. Open questions
 
-- Does the history log get an entry when a title is marked watched without playback? (Unprobed.)
-- Does a `playing` event ever arrive for a session `/status/sessions` no longer lists? (Unprobed.)
+- Open: does the history log get an entry when a title is marked watched without playback? Only the
+  `/:/scrobble` case is recorded (it adds none, `watching-account-transfer-design.md`). The code
+  (`server/services/watch_events.py:ingest_play_history`) reads the log and cannot answer it.
+- Open: does a `playing` event ever arrive for a session `/status/sessions` no longer lists? No code handles it
+  specially and none of it was probed.

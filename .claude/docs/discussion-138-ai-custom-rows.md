@@ -128,13 +128,13 @@ kept. With no AI provider the editor builds a theme by hand.
 
 ### The row
 
-- **Entry:** the "Describe a row" template (kind `ai`), and row type "AI row" in the editor. Fields on
+- **Entry:** the "Describe a row" template (kind `ai`), and row type "AI row" in the editor (`web/src/lib/row-kind-meta.ts`; template in `shortlist/server/catalogs/templates.py`). Fields on
   `Collection`: `theme_id`, `theme_mode` (`fixed` | `explore`), `explore_brief`, `theme_days`, `ai_paused`
   ("Pause AI for this row"), `ai_tokens`. Deleting a theme unlinks its rows, never deletes them.
 - **Fixed:** the theme stays; the existing cadence refreshes picks inside it.
 - **Explore:** every `theme_days` (default 7) the `themes.rotate` job writes the next theme from `explore_brief`,
   giving the AI the last N theme names to avoid (`theme_history`, states current/next/past). The next theme is
-  written a day early and shown as "Up next", where the owner can regenerate or edit it. A failed write keeps
+  written a day early (`theme_rotation.py:NEXT_LEAD_DAYS`) and shown as "Up next", where the owner can regenerate or edit it. A failed write keeps
   the current theme and logs an event; the row is never emptied for want of a theme. Each person gets their own
   theme from their taste: one AI call per person per interval. Explore is per person, never shared.
 - New themed rows start disabled until the owner switches them on.

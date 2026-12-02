@@ -61,8 +61,9 @@ from shortlist.server.services.watch_events import (
     tmdb_by_rating_key,
 )
 
-#: Watch history never outlives this, whatever `runs.retention` says. It is the one table here that
-#: grows with the whole server's viewing rather than with Shortlist's own activity.
+#: Watch history is kept this long, or for `runs.retention` when that is longer; "keep runs forever" (0) still
+#: prunes it here. It is the one table here that grows with the whole server's viewing rather than with
+#: Shortlist's own activity.
 WATCH_RETENTION_MONTHS = 6
 
 # Bounds the effectiveness report's MATURED cohort (a pick delivered more recently than this has not

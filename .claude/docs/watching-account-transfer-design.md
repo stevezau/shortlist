@@ -78,8 +78,8 @@ consequences:
 
 **Scrobbles write nothing to the play-history log.** `/status/sessions/history/all` held 0 rows before and
 after 31 scrobbles, and still 0 minutes later. So no suppression window or history deletion is needed. This
-is the assumption most likely to break under a PMS upgrade, and nothing else would notice. It has a recorded
-fixture and `scripts/recheck_pms_assumptions.py` re-measures the PMS behaviours against a throwaway Home
+is a PMS behaviour nothing else in the code would notice changing. It has a recorded
+fixture (`tests/fixtures/pms_history_after_scrobble_empty.xml.txt`) and `scripts/recheck_pms_assumptions.py` re-measures the PMS behaviours against a throwaway Home
 account and exits non-zero if any changed. Re-run it on any Plex version bump; the owner's Plex auto-updates,
 so the version can move with no deploy.
 
@@ -285,8 +285,9 @@ including per-category write counts (rule 10).
 
 ## 6. Rollout
 
-Shipped behind the `scrobble` flag: dry run first, then a live run against a test Home user (verify green,
-undo, confirm clean), then the wizard.
+Shipped with no feature flag: no `scrobble` flag exists in `shortlist/` (the word appears only as the Plex
+endpoint and `scrobble_as`). The UI's preview gate comes before an apply (§9). The recorded rollout was a dry run,
+then a live run against a test Home user (verify green, undo, confirm clean), then the wizard.
 
 ---
 

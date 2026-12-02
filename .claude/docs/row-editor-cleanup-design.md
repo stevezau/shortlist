@@ -100,7 +100,7 @@ switched-to kind goes back with it.
 
 Fields the new kind hides but the engine ignores are left untouched, so switching back restores them.
 Fields the new kind hides and the engine still reads are reset by the patches above. Today that is only
-`seed_window` (the engine rotates the lead of any seed list, `history.py`).
+`seed_window` (the engine rotates the lead seed only when `seed_window > 1`: `history.py:derive_seeds`, `_cycle_window`).
 
 If a loaded row already holds such a value (e.g. a Picked for You row with `seed_window > 1`), the editor
 shows that setting anyway, with a note and a Reset button, until it is back at its default (`hiddenButRead`).
@@ -201,14 +201,14 @@ Hold when they aren't watching. Requests.
 - A fact line: "Picks new titles every night, so it keeps up with their latest watch." Only while the row
   follows a watch (a `{top_seed}` name, or taking turns); otherwise How often it changes applies.
 - What goes in it and When it updates as Picked for You, minus How often it changes (forced nightly, shown
-  as the fact line) and minus Hold when rotation is above 1 (the engine forces it off, `rows.py`).
+  as the fact line) and minus Hold when rotation is above 1 (the engine forces it off: `rows.py:effective_idle_hold_days`).
 
 **Watch it again**: kind block "Which titles come back": Skip titles finished in the last [N] days
 (`rewatch_cooldown_days`), When someone hasn't watched enough, and "If they run out of finished titles, the
 rest of the row is filled with new picks. How those are found is under What goes in it." What goes in it
 shows a "When their finished titles run out" sub-heading with How many recent watches to match, Sources,
 Recent releases (the engine reads all of these for the fill-up). Hidden: Already-watched titles (the engine
-overrides it on a rewatch row) and Only series they haven't started (the API rejects the pair, §15.8). When
+overrides it on a rewatch row: `rows.py:excludes_watched`) and Only series they haven't started (the API rejects the pair, §15.8). When
 it updates: How often it changes, Hold. Requests (the fill-up can request).
 
 **Popular on this server**: kind block "What counts as popular": Only titles watched by at least [N] people
@@ -253,7 +253,9 @@ Delete, the sticky Save bar.
 
 - Every "use the default" toggle and both on/off settings are the shared `InheritableField` + `Switch`.
   Rule going forward: a switch for one on/off setting; checkboxes only for picking items from a list.
-- Hidden when they cannot take effect (`requests.py`, `clients/seerr.py`):
+- Hidden when they cannot take effect. On the Overseerr/Seerr route the request carries no tags and no root
+  folder or profile (`clients/seerr.py` module docstring, `requests.py:_request_one_seerr`). The "not set up" and
+  "no library" conditions are decided in the editor (`web/src/components/rows/row-request-settings.tsx`):
   - Radarr root folder and quality profile: when `requests.target` is Overseerr/Seerr, Radarr isn't set up,
     or the row has no movie library.
   - Sonarr root folder, quality profile and "How much of a show": same for Sonarr, or no show library.

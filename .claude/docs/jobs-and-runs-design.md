@@ -206,21 +206,25 @@ Shipped. Pointers to what exists now:
 
 ## 9. Open items
 
-Written 2026-07; check the code before relying on any of it.
+Items from the 2026-07 audit, checked against the code on 2026-12-03.
 
-- **3 collections read `promotedToOwnHome=1` after being written `home=False`.** Candidates: never in the 92
-  promoted (the per-user try wraps the whole section loop); the PMS coerces own-home from a `homeVisibility`
-  enum; the post-promote shelf `move` rewrites the hub. Testable by running with `rows.manage_shelf_order=false`.
-- **`_promote_phase` once read the RAW `config.rows`** instead of the effective specs (`per_person_rows()`
-  synthesizes the legacy default spec when none are configured), so per-row placement was ignored for an
-  unmanaged-rows config. Fixed. **Do not "fix" the title->spec lookup; it works** (matches 16/16 when rows are
-  populated).
-- **The fake-backed suite under-tests the spec-carrying path.** Most `_promote_phase` calls in
-  `test_engine_vs_fake.py` run with `config.rows == []`, so promote assertions validate the fallback; a
-  regression in placement decoding would be invisible to them.
-- **F5–F10** from the audit: disabled _shared_ rows never retired; promote only walks targeted libraries;
-  self-exclusion never healed; restricted accounts have no fixture; placement lost when a title cannot be
-  mapped; roster snapshot staleness (§11.C).
+- **Own-home flag on a row written `home=False`.** Three collections once read `promotedToOwnHome=1` on a live
+  server. The cause was never found. `converge_phase` (`shortlist/engine/pipeline.py:converge_phase`) clears
+  that flag on any Shortlist collection promote did not mean to place on the owner's Home, so a recurrence
+  heals on the next run.
+- **`_promote_phase` once read the RAW `config.rows`** instead of the effective specs. Fixed: it reads
+  `ctx.config.per_person_rows()` (`pipeline.py:_promote_phase`). Do not "fix" the title->spec lookup.
+- **Fake-backed tests and placement.** Some tests in `tests/integration/test_engine_vs_fake.py` pass `rows=`
+  explicitly; many build `EngineConfig` without rows, so their
+  promote assertions cover the no-spec fallback.
+- **F5 (disabled shared rows never retired): fixed.** `converge_phase` retires them (`retired_shared`).
+- **F6 (promote only walks targeted libraries): fixed.** `_promote_phase` promotes across every delivery library,
+  and the leak sweep covers the rest.
+- **F7 (self-exclusion never healed): fixed.** The share-filter prune takes an account's own label out of its own
+  filter (`shortlist/engine/privacy.py`, `excluded_from_self`).
+- **F8 (restricted accounts have no fixture): fixed.** `tests/fixtures/plextv_restricted_user.json`.
+- **F9 (placement lost when a title cannot be mapped).** Open: the audit's wording is the only record; no code path or test was found for it.
+- **F10 (roster snapshot staleness): open.** See §11.C.
 
 ---
 
@@ -252,8 +256,7 @@ exclusion; boot recovery waited out `STALE_AFTER` before requeuing; the no-spec 
 ## 11. Hand-over list (historical; superseded by §12)
 
 A (settings changes reconfiguring Plex) is covered by §12 root cause 3. B (issue #20, managed users) is built:
-`engine/privacy.py` gates managed accounts on `remote.restricted and remote.restriction_profile`. C and the §9
-items may still be open.
+`engine/privacy.py` gates managed accounts on `remote.restricted and remote.restriction_profile`. C is still open (below).
 
 ### A. Settings changes
 
@@ -267,14 +270,17 @@ Event, which the bell reads via `_failed_jobs` (`notifications.py`).
 
 `tests/fixtures/plextv_restricted_user.json`: a restricted account already carries `filterMovies`/
 `filterTelevision` (a `contentRating=` parental filter), and `merge_label_excludes` byte-preserves it while adding
-a `label!=` condition. `FilterWriteRefused` treats a 422 on a restricted account as safe-to-skip. The case still
-unverified live is a managed account with no rating profile.
+a `label!=` condition. `FilterWriteRefused` treats a 422 on a restricted account as safe-to-skip. `privacy.py:sync_user_restrictions` skips a managed account only when it carries a restriction profile, so
+a managed account with no profile is written excludes like any other. Unverified: that write against a real
+managed account with no rating profile (no recorded fixture).
 
 ### C. F10 — roster snapshot staleness
 
-`_privacy_sync_phase` reads the roster once, then merges each account against that snapshot. On a 48-account
-server the write loop takes minutes, so a filter edited in Plex Web meanwhile is clobbered (still a merge, rule 3,
-but against a stale read). Fix: re-read immediately before each write, one extra plex.tv call per account.
+`_privacy_sync_phase` reads the roster once (`ctx.plextv.list_users()`), then merges each account against that
+snapshot. On a 48-account server the write loop takes minutes, so a filter edited in Plex Web meanwhile is
+clobbered (still a merge, rule 3, but against a stale read). The code does not re-read before each write; its one
+later fresh read only verifies the writes persisted. Proposed fix, not built: re-read immediately before each
+write, one extra plex.tv call per account.
 
 ### D. Jobs page UX
 
