@@ -1861,6 +1861,17 @@ def _finalize_run(
     # through every clean run that followed one bad night.
     if report.filters_enforcement_measured:
         stats["filters_not_enforced"] = {name: list(keys) for name, keys in report.filters_not_enforced.items()}
+    # Written only on a run that measured, empty included: the notification reads the newest run carrying the key.
+    if report.slow_smart_collections is not None:
+        stats["slow_smart_collections"] = [
+            {
+                "section_key": c.section_key,
+                "section_title": c.section_title,
+                "rating_key": c.rating_key,
+                "title": c.title,
+            }
+            for c in report.slow_smart_collections
+        ]
     # Accounts the owner left alone whose excludes could not be taken back off. Written only when
     # non-empty: an empty key would read as a measurement on every run that never got this far.
     if report.left_alone_failures:
