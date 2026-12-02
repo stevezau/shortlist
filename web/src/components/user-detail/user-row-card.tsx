@@ -29,7 +29,7 @@ import { userState } from "@/lib/user-state";
 function personRowName(row: UserRow, person: string): string {
   const template =
     row.library && !row.name.includes(LIBRARY_NAME)
-      ? `${row.name} — ${row.library}`
+      ? `${row.name} · ${row.library}`
       : row.name;
   const topSeed = row.picks.find((pick) => pick.seed_title)?.seed_title ?? undefined;
   return resolveRowName(template, { library: row.library || undefined, topSeed, user: person });
@@ -156,7 +156,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
                 ? `“${row.name}” is still muted for this person.`
                 : `“${row.name}” is still showing for this person.`
             }
-            fallback="Couldn’t change that. Check the server log and try again."
+            fallback="Couldn’t change that. Try again."
             onRetry={() => {
               const last = mute.variables;
               if (last) mute.mutate(last);
@@ -169,8 +169,7 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
             <GroupedPicks picks={row.picks} collapseAfter={10} />
           ) : (
             <p className="text-sm text-muted-foreground">
-              No picks in this row yet — use Run now above, or wait for the next
-              run.
+              No picks yet. Use Run now above, or wait for the next run.
             </p>
           ))}
 
@@ -326,7 +325,7 @@ export function UserRowsSection({ user }: { user: User }) {
       empty={
         <EmptyState
           title="No personal rows for this person"
-          hint="No per-person row includes them yet. Create one, or widen an existing row’s audience to cover them, on the Rows page. (Shared rows — the ones everybody sees — aren’t listed here.)"
+          hint="No per-person row includes them. Add them to a row’s audience on the Rows page. Shared rows are not listed here."
           action={
             <Button asChild variant="outline" size="sm">
               <Link to="/rows">Go to Rows</Link>

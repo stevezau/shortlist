@@ -435,7 +435,7 @@ def _auto_eligible(
     can never be sent (see :func:`_shows_without_tvdb`), and a show on the *seerr route set to a mode it
     cannot take. ``refused`` are titles a send was refused for lately with a `STANDING_REFUSALS` status,
     keyed like ``already_handled``; each is held while the row would still send it the same way.
-    ``holds`` are the movies the owner's genre/tag filter keeps out of auto-send (see :mod:`request_holds`),
+    ``holds`` are the titles the owner's genre/tag filter keeps out of auto-send (see :mod:`request_holds`),
     each with what matched.
     """
     eligible: list[MissingTitle] = []
@@ -446,17 +446,17 @@ def _auto_eligible(
         if not cfg.auto_send:
             reason = "auto-send is off"
         elif via_arr and m.media_type is MediaType.MOVIE and cfg.radarr is None:
-            reason = "Radarr isn't fully set up — connect it and pick a quality profile and root folder"
+            reason = "Radarr isn't fully set up. Connect it and pick a quality profile and root folder"
         elif via_arr and m.media_type is not MediaType.MOVIE and cfg.sonarr is None:
-            reason = "Sonarr isn't fully set up — connect it and pick a quality profile and root folder"
+            reason = "Sonarr isn't fully set up. Connect it and pick a quality profile and root folder"
         elif (m.tmdb_id, m.media_type) in (no_tvdb or set()):
-            reason = "no TheTVDB id on TMDB, and Sonarr needs one — add this show in Sonarr yourself"
+            reason = "no TheTVDB id on TMDB, and Sonarr needs one. Add this show in Sonarr yourself"
         elif not via_arr and m.media_type is not MediaType.MOVIE and cfg.sonarr_monitor in ("pilot", "none"):
-            reason = "not possible through Overseerr: Pilot episode or Add unmonitored — pick first or last seasons"
+            reason = "not possible through Overseerr: Pilot episode or Add unmonitored. Pick first or last seasons"
         elif (refusal := (refused or {}).get((m.tmdb_id, m.media_type.value))) and _same_setup(
             cfg, m.media_type, refusal.target
         ):
-            reason = f"refused when last sent, tried again in a week — {refusal.detail}"
+            reason = f"refused when last sent, tried again in a week: {refusal.detail}"
         elif m.excluded:
             # Named for the route: the Arrs call it an import-exclusion list and a *seerr calls it a
             # blocklist, and a reason line that names the wrong one sends the owner to the wrong app
@@ -473,7 +473,7 @@ def _auto_eligible(
             else:
                 reason = "on an Arr exclusion list"
         elif hold := (holds or {}).get((m.tmdb_id, m.media_type)):
-            reason = f"held by your request filter — {hold}"
+            reason = f"held by your request filter: {hold}"
         elif m.demand < cfg.auto_min_demand:
             reason = f"demand below auto_min_demand ({cfg.auto_min_demand})"
         elif m.rating < cfg.auto_min_rating:
@@ -631,7 +631,7 @@ def request_missing(
             row_cap = cfg_by_row[slug].max_per_row
             row_bound = row_cap < base_cfg.max_per_run and len(taken_by_row.get(slug, [])) >= row_cap
             m.detail = (
-                f"this row's own limit ({row_cap}) — held for your approval"
+                f"this row's own limit ({row_cap}), held for your approval"
                 if row_bound
                 else f"max_per_run ({base_cfg.max_per_run}) already filled"
             )
@@ -799,16 +799,17 @@ def _holds(
     """Which of one row's titles the owner's genre/tag filter holds, and on what.
 
     Only asked when something could auto-send: with auto-send off every title waits anyway, so the
-    filter has nothing to decide and costs no TMDB call. ``memo`` spans the run's rows — the picks are
-    global, so a title several rows offer is judged once.
+    filter has nothing to decide and costs no TMDB call. Each title is judged on its own kind's picks
+    alone. ``memo`` spans the run's rows — the picks are global, and so is the rating source an
+    exception reads, so a title several rows offer is judged once.
     """
-    if not cfg.auto_send or not (cfg.hold_genres or cfg.hold_tags):
+    if not cfg.auto_send or not (cfg.hold_movies.picked or cfg.hold_shows.picked):
         return {}
     held: dict[tuple[int, MediaType], str] = {}
     for m in titles:
         key = (m.tmdb_id, m.media_type)
         if key not in memo:
-            memo[key] = hold_reason(tmdb, m, genres=cfg.hold_genres, tags=cfg.hold_tags)
+            memo[key] = hold_reason(tmdb, m, cfg.holds_for(m.media_type))
         if memo[key]:
             held[key] = memo[key]
     return held
@@ -892,7 +893,7 @@ def _send_claims(
                         title.title,
                         title.media_type,
                         "skipped_claimed",
-                        "Another durable acquisition claim already covers this title.",
+                        "Another request already covers this title.",
                     )
                 )
                 continue
@@ -1249,7 +1250,7 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
         # timeout), so retrying may well work. The skip is a settled fact about the data and never will.
         return None, (
             "skipped_not_sent",
-            "couldn't reach TMDB to look up this show's TheTVDB id — it may work next run",
+            "couldn't reach TMDB to look up this show's TheTVDB id. It may work next run",
         )
     if title.tvdb_id is None:
         # Says what to DO, because nothing here can. Sonarr identifies shows by TheTVDB id and TMDB is
@@ -1263,7 +1264,7 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
         # those, and there is exactly one remedy.
         return None, (
             "skipped_no_tvdb",
-            "TMDB has no TheTVDB id for this show, and Sonarr needs one — add it in Sonarr yourself",
+            "TMDB has no TheTVDB id for this show, and Sonarr needs one. Add it in Sonarr yourself",
         )
     return title.tvdb_id, ("", "")
 
@@ -1350,7 +1351,7 @@ def _request_one_seerr(
             label = "Pilot episode" if monitor == "pilot" else "Add unmonitored"
             return outcome(
                 "skipped_unsupported",
-                f'Overseerr can\'t take "{label}" — it only works when requests go straight to Sonarr. '
+                f'Overseerr can\'t take "{label}". It only works when requests go straight to Sonarr. '
                 "Choose first or last seasons under How much of a show to grab.",
             )
         if monitor in ("firstSeason", "lastSeason"):

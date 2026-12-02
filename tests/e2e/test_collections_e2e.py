@@ -214,7 +214,7 @@ def test_a_large_audience_keeps_selections_across_pages_search_and_save(
     expect(table.locator("tbody tr")).to_have_count(10)
     expect(audience.get_by_role("switch")).to_have_count(0)
     audience.get_by_role("button", name="Next page", exact=True).click()
-    expect(audience.get_by_role("status")).to_contain_text("11\u201320 of 100 people")
+    expect(audience.get_by_role("status")).to_contain_text("11-20 of 100 people")
     search.fill("audience096")
     expect(table.locator("tbody tr")).to_have_count(1)
     search.fill("")
@@ -342,7 +342,7 @@ def test_the_default_rows_name_can_be_edited_and_updates_the_global_template(pag
     expect(page.get_by_role("button", name="Rename on Plex")).to_have_count(0)
 
     # The rename triggers an SSE stream page — wait for it to finish, then check the DB.
-    expect(page.get_by_text("Done")).to_be_visible(timeout=LOAD)
+    expect(page.get_by_text(re.compile(r"Renamed \d+ rows? on Plex"))).to_be_visible(timeout=LOAD)
     settings = app.api("GET", "/api/settings").json()
     assert settings["row.name_template"] == "✨ {library_name} Handpicked"
 
@@ -438,7 +438,7 @@ def test_the_pick_order_chosen_in_the_editor_reaches_the_api(page: Page, app: Sh
     # Default first, so a control that silently ignored the click couldn't pass this.
     expect(page.get_by_role("button", name="Best match")).to_have_attribute("aria-pressed", "true")
     page.get_by_role("button", name="Shuffled").click()
-    expect(page.get_by_text("different order every day")).to_be_visible()
+    expect(page.get_by_text("Shuffles daily")).to_be_visible()
 
     page.get_by_role("button", name="Add row").click()
 

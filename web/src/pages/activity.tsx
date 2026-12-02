@@ -40,7 +40,7 @@ export function ActivityPage() {
     <div>
       <PageHeader
         title="Activity"
-        subtitle="What Shortlist is doing, what it did, and what it changed on Plex."
+        subtitle="Jobs, job history, the log, and changes made on Plex."
       />
       <Tabs<ActivityTab>
         id="activity"

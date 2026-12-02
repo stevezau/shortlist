@@ -7,16 +7,16 @@ const fail = (message: string) => ({ ok: false, message });
 describe("plainTestMessage", () => {
   it("says nothing answered at the address, and what to do", () => {
     expect(plainTestMessage(fail("ConnectError: All connection attempts failed"), "Radarr", "http://radarr:7878")).toBe(
-      "Can’t reach Radarr at http://radarr:7878 — check the address, then Test",
+      "Couldn’t reach Radarr at http://radarr:7878. Check the address and press Test.",
     );
   });
 
   it("says a refused key, and a slow answer", () => {
     expect(plainTestMessage(fail("HTTPStatusError: 401 Unauthorized"), "Sonarr")).toBe(
-      "Sonarr refused the key — check it, then Test",
+      "Sonarr refused the key. Check it and press Test.",
     );
     expect(plainTestMessage(fail("ReadTimeout: timed out"), "Plex")).toBe(
-      "Plex did not answer in time — check the address, then Test",
+      "Plex did not answer in time. Check the address and press Test.",
     );
   });
 

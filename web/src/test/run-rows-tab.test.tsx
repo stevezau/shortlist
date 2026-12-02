@@ -950,7 +950,7 @@ describe("RunRowsTab — a shared row that hasn't built yet", () => {
 
     // Sole row, so it is already open — the panel must explain itself rather than be an empty box.
     expect(
-      screen.getByText(/builds once everyone’s own rows are done/i),
+      screen.getByText(/builds after everyone’s own rows/i),
     ).toBeInTheDocument();
   });
 

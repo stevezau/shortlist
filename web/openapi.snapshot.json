@@ -3,7 +3,7 @@
     "schemas": {
       "AccountPrivacyOut": {
         "additionalProperties": true,
-        "description": "One Plex account's share filter, as plex.tv reports it RIGHT NOW.",
+        "description": "One Plex account's share filter as plex.tv reports it right now.",
         "properties": {
           "account_id": {
             "title": "Account Id",
@@ -130,7 +130,7 @@
       },
       "AiInstructionsIn": {
         "additionalProperties": false,
-        "description": "What AI web search should look for on this row (#138). ``default`` uses the built-in wording\nplus the server-wide instructions; ``add`` appends ``text`` to them; ``own`` replaces them.",
+        "description": "What AI web search should look for on this row.\n\n`default` uses the built-in wording plus the server-wide instructions. `add` appends `text` to them.\n`own` replaces them.",
         "properties": {
           "mode": {
             "default": "default",
@@ -228,7 +228,7 @@
       },
       "ApiTokenStatusOut": {
         "additionalProperties": true,
-        "description": "`GET /api-token`. No example or default is declared on `token` \u2014 a schema is documentation\nthat ships to the browser, and a credential has no business in one (plex-safety rule 9).",
+        "description": "Status of the owner API token.",
         "properties": {
           "created_at": {
             "anyOf": [
@@ -292,7 +292,7 @@
       },
       "ArrStatusOut": {
         "additionalProperties": true,
-        "description": "Per-row download status, plus whether each app actually answered.\n\n``reach`` is the half this used to omit. A failed Arr lookup is swallowed on purpose (one app\nbeing down must not blank the other), so an unreachable Radarr produced an all-``null`` map \u2014\nbyte-identical to \"Radarr is fine and tracks none of these\". The inbox therefore showed no\nbadges, for ever, with nothing anywhere saying why.",
+        "description": "Per-row download status, plus whether each app answered.\n\n`reach` says whether Radarr and Sonarr could be read, so an unreachable app can be told apart from an\napp that tracks none of the titles.",
         "properties": {
           "overseerr": {
             "default": "off",
@@ -347,7 +347,7 @@
       },
       "BackupCreatedOut": {
         "additionalProperties": true,
-        "description": "A manual backup carries no `created_at`: it was just taken, which is the answer.",
+        "description": "A manual backup. It carries no `created_at` because it was just taken.",
         "properties": {
           "name": {
             "title": "Name",
@@ -449,7 +449,7 @@
       },
       "BlockedSeedOut": {
         "additionalProperties": true,
-        "description": "One blocked seed, always as a RECORD.\n\nThe bare-int list an old install stores is normalised by `blocked_entries` before it reaches here,\nso this shape is what both endpoints return whichever way the prefs are stored \u2014 see\n`shortlist/server/prefs.py`.",
+        "description": "One blocked seed, always returned as a record.",
         "properties": {
           "media_type": {
             "title": "Media Type",
@@ -715,7 +715,7 @@
       },
       "CollectionIO": {
         "additionalProperties": true,
-        "description": "A Plex collection, by library and title \u2014 never ratingKey: Kometa recreates its seasonal ones each year.",
+        "description": "A Plex collection, identified by library and title. The ratingKey is not used because Kometa recreates\nits seasonal collections each year.",
         "properties": {
           "section_key": {
             "title": "Section Key",
@@ -1012,7 +1012,7 @@
           },
           "placement": {
             "default": "both",
-            "description": "Where the OWNER's own collection appears.",
+            "description": "Where the owner's own collection appears.",
             "enum": [
               "both",
               "home",
@@ -1024,7 +1024,7 @@
           },
           "placement_friends": {
             "default": "both",
-            "description": "Where each FRIEND's own collection appears.",
+            "description": "Where each friend's own collection appears.",
             "enum": [
               "both",
               "home",
@@ -1375,6 +1375,11 @@
             "title": "Request Tag",
             "type": "string"
           },
+          "requests_early_refresh": {
+            "default": true,
+            "title": "Requests Early Refresh",
+            "type": "boolean"
+          },
           "requests_row": {
             "default": false,
             "title": "Requests Row",
@@ -1532,7 +1537,7 @@
       },
       "CollectionOut": {
         "additionalProperties": true,
-        "description": "A curated-row definition \u2014 the response shape of :func:`serialize_row` (``services/row_editing.py``).",
+        "description": "A curated row definition.",
         "properties": {
           "ai_instructions": {
             "$ref": "#/components/schemas/AiInstructionsOut"
@@ -1796,7 +1801,7 @@
             "type": "boolean"
           },
           "placement": {
-            "description": "Where the OWNER's own collection appears.",
+            "description": "Where the owner's own collection appears.",
             "enum": [
               "both",
               "home",
@@ -1807,7 +1812,7 @@
             "type": "string"
           },
           "placement_friends": {
-            "description": "Where each FRIEND's own collection appears.",
+            "description": "Where each friend's own collection appears.",
             "enum": [
               "both",
               "home",
@@ -2025,7 +2030,7 @@
                 "type": "null"
               }
             ],
-            "description": "Rating another language must reach for this row to auto-send it. Null inherits the global requests.min_rating_other, which may itself be unset \u2014 in which case this row derives from its own req_min_rating plus 1.5.",
+            "description": "Rating another language must reach for this row to auto-send it. Null uses the global requests.min_rating_other. If that is also unset, the row uses its own req_min_rating plus 1.5.",
             "title": "Req Min Rating Other"
           },
           "req_min_votes": {
@@ -2162,6 +2167,10 @@
             "title": "Request Tag",
             "type": "string"
           },
+          "requests_early_refresh": {
+            "title": "Requests Early Refresh",
+            "type": "boolean"
+          },
           "requests_row": {
             "title": "Requests Row",
             "type": "boolean"
@@ -2228,7 +2237,7 @@
             "type": "array"
           },
           "shown_today": {
-            "description": "Whether this row is on its surfaces today, judged on the SERVER's clock \u2014 which is the clock the midnight schedule and Plex follow, not the viewer's.",
+            "description": "Whether this row is on its surfaces today, judged on the server's clock. That is the clock the midnight schedule and Plex follow, not the viewer's.",
             "title": "Shown Today",
             "type": "boolean"
           },
@@ -2348,6 +2357,7 @@
           "requests_row",
           "requests_window_days",
           "requests_tag_pattern",
+          "requests_early_refresh",
           "unstarted_only",
           "refresh_days",
           "idle_hold_days",
@@ -2410,6 +2420,54 @@
         "title": "CollectionOut",
         "type": "object"
       },
+      "CompanyOut": {
+        "additionalProperties": true,
+        "properties": {
+          "country": {
+            "title": "Country",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "logo_path": {
+            "default": "",
+            "title": "Logo Path",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "country"
+        ],
+        "title": "CompanyOut",
+        "type": "object"
+      },
+      "CompanyRefOut": {
+        "additionalProperties": true,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "CompanyRefOut",
+        "type": "object"
+      },
       "ConfiguredDestination": {
         "additionalProperties": true,
         "description": "A credential-free, currently configured service endpoint.",
@@ -2450,7 +2508,7 @@
       },
       "ConnectionTestOut": {
         "additionalProperties": true,
-        "description": "`message` is plain English either way \u2014 the success line, or a redacted failure (rule 9).",
+        "description": "`message` is plain English either way: the success line, or a redacted failure.",
         "properties": {
           "message": {
             "title": "Message",
@@ -2673,7 +2731,7 @@
       },
       "CoverageOut": {
         "additionalProperties": true,
-        "description": "Who is actually covered. `users_enabled`/`rows_enabled` describe the server as it is NOW and\nare deliberately not windowed.",
+        "description": "Who is covered. `users_enabled` and `rows_enabled` describe the server now and are not limited to the\nreport window.",
         "properties": {
           "rows_enabled": {
             "title": "Rows Enabled",
@@ -2750,7 +2808,7 @@
         "type": "object"
       },
       "CuratorModelsRequest": {
-        "description": "Optional live overrides from the settings form so the model picker can list the provider being\nedited BEFORE it's saved. Any blank field falls back to the saved setting; a redacted api key\n('\u2022\u2022\u2022\u2022\u2022') means 'use the saved key'. The key is used only to build the client in memory \u2014 never\nlogged (only the exception class is).",
+        "description": "Optional live overrides from the settings form, so the model picker can list the provider being edited\nbefore it is saved.\n\nA blank field falls back to the saved setting. A redacted API key (\"\u2022\u2022\u2022\u2022\u2022\") means use the saved key. The\nkey is used only to build the client in memory and is never logged.",
         "properties": {
           "api_key": {
             "anyOf": [
@@ -2791,7 +2849,7 @@
       },
       "DateRuleIO": {
         "additionalProperties": true,
-        "description": "When a season falls: see `seasons.DateRule`. ``weekday`` is Monday=0; ``nth`` is 1-4, or -1 for the last.",
+        "description": "When a season falls. `weekday` is Monday=0. `nth` is 1 to 4, or -1 for the last.",
         "properties": {
           "day": {
             "default": 1,
@@ -3159,7 +3217,7 @@
       },
       "EnforcementOut": {
         "additionalProperties": true,
-        "description": "The last time a run looked through a real account's eyes at their Home screen.\n\n`measured` is the whole point. An empty `not_enforced` on an unmeasured run is not \"all clear\" \u2014\nit is \"nobody looked\", and rendering the two the same is how a live alert gets cleared.",
+        "description": "The last time a run viewed a real account's Home screen as that account.\n\n`measured` says whether any run did. An empty `not_enforced` with `measured` false means nobody looked,\nnot that everything is hidden.",
         "properties": {
           "measured": {
             "title": "Measured",
@@ -3310,7 +3368,7 @@
       },
       "EngagementPickOut": {
         "additionalProperties": true,
-        "description": "One pick and what became of it.\n\n`percent` is NULL where no live session ever observed the play \u2014 which is not 0%. Plex's watched\nflag cannot see a partial play at all, so \"we never watched this happen\" and \"they bailed at the\nstart\" are genuinely different states and are not collapsed.",
+        "description": "One pick and what became of it.\n\n`percent` is null when no live session observed the play. That is different from 0%, because Plex's\nwatched flag cannot see a partial play.",
         "properties": {
           "finished_at": {
             "anyOf": [
@@ -3420,6 +3478,47 @@
           "message"
         ],
         "title": "EventOut",
+        "type": "object"
+      },
+      "ExceptedTitleOut": {
+        "additionalProperties": true,
+        "properties": {
+          "exception": {
+            "title": "Exception",
+            "type": "string"
+          },
+          "reason": {
+            "title": "Reason",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "tmdb_id": {
+            "title": "Tmdb Id",
+            "type": "integer"
+          },
+          "year": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Year"
+          }
+        },
+        "required": [
+          "tmdb_id",
+          "title",
+          "year",
+          "reason",
+          "exception"
+        ],
+        "title": "ExceptedTitleOut",
         "type": "object"
       },
       "GrantConstraintsOut": {
@@ -3959,6 +4058,13 @@
       "HeldTitleOut": {
         "additionalProperties": true,
         "properties": {
+          "companies": {
+            "items": {
+              "$ref": "#/components/schemas/CompanyRefOut"
+            },
+            "title": "Companies",
+            "type": "array"
+          },
           "reason": {
             "title": "Reason",
             "type": "string"
@@ -4086,8 +4192,29 @@
         "type": "object"
       },
       "HoldPreviewIn": {
-        "description": "Genres and tags the owner is considering, before they are saved.",
+        "description": "One media type's genres, tags and exceptions the owner is considering, before they are saved.",
         "properties": {
+          "except_companies": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 60,
+            "title": "Except Companies",
+            "type": "array"
+          },
+          "except_min_rating": {
+            "anyOf": [
+              {
+                "maximum": 10.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Except Min Rating"
+          },
           "genres": {
             "items": {
               "type": "integer"
@@ -4095,6 +4222,15 @@
             "maxItems": 30,
             "title": "Genres",
             "type": "array"
+          },
+          "media_type": {
+            "default": "movie",
+            "enum": [
+              "movie",
+              "show"
+            ],
+            "title": "Media Type",
+            "type": "string"
           },
           "tags": {
             "items": {
@@ -4115,6 +4251,13 @@
             "title": "Checked",
             "type": "integer"
           },
+          "excepted": {
+            "items": {
+              "$ref": "#/components/schemas/ExceptedTitleOut"
+            },
+            "title": "Excepted",
+            "type": "array"
+          },
           "held": {
             "items": {
               "$ref": "#/components/schemas/HeldTitleOut"
@@ -4125,10 +4268,15 @@
           "unread": {
             "title": "Unread",
             "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
           }
         },
         "required": [
           "checked",
+          "waiting",
           "held",
           "unread"
         ],
@@ -4166,7 +4314,7 @@
         "type": "object"
       },
       "HubAnchorIn": {
-        "description": "A per-library shelf placement for one row: the very TOP (``top``), or after/before either\nanother Shortlist ROW (``row``, a row slug) or a foreign collection (``anchor``, a title).\n``top`` needs neither; otherwise exactly one of ``row``/``anchor`` must be set. ``enabled``\nfalse is a placement in its own right \u2014 \"never position this row\" \u2014 and needs neither.\n\n``row`` is a slug rather than a title because a per-person row is one Plex collection PER PERSON:\na title names one account's copy and is meaningless for everyone else, which is what made the\npicker offer forty identical-looking options and place none of them (issue #81).",
+        "description": "A per-library shelf placement for one row: the very top (`top`), or after or before another Shortlist\nrow (`row`, a row slug) or a foreign collection (`anchor`, a title).\n\n`top` needs neither. Otherwise exactly one of `row` and `anchor` must be set. `enabled` false means\nnever position this row, and needs neither.",
         "properties": {
           "anchor": {
             "default": "",
@@ -4201,7 +4349,7 @@
       },
       "HubAnchorOut": {
         "additionalProperties": true,
-        "description": "A stored shelf placement. Defaulted, unlike the rest of these response fields: rows saved\nbefore ``top`` existed have only ``anchor``/``before``, and filling in the same default\n`HubAnchorIn` would have written is what those rows already mean.",
+        "description": "A stored shelf placement for one library.",
         "properties": {
           "anchor": {
             "default": "",
@@ -4346,7 +4494,7 @@
       },
       "JobOut": {
         "additionalProperties": true,
-        "description": "One background job row \u2014 the shape `_job_dict` builds, on both `/jobs` and `/jobs/catalog`.",
+        "description": "One background job. The same shape on `/jobs` and `/jobs/catalog`.",
         "properties": {
           "attempts": {
             "title": "Attempts",
@@ -4445,7 +4593,7 @@
       },
       "JobRunOut": {
         "additionalProperties": true,
-        "description": "The receipt for `POST /jobs` \u2014 a subset of `JobOut` plus the sync-check preview lists.",
+        "description": "The receipt for `POST /jobs`: a subset of `JobOut` plus the sync-check preview lists.",
         "properties": {
           "detail": {
             "title": "Detail",
@@ -4510,7 +4658,7 @@
       "JsonValue": {},
       "LandingOut": {
         "additionalProperties": true,
-        "description": "The landing rate over a matured cohort \u2014 picks old enough to have had their chance.",
+        "description": "The landing rate over a matured cohort: picks old enough to have had their chance to be watched.",
         "properties": {
           "cohort_from": {
             "anyOf": [
@@ -4588,7 +4736,7 @@
       },
       "LibraryCollectionOut": {
         "additionalProperties": true,
-        "description": "A candidate anchor. Title, because the shelf is ordered by title, not by rating key \u2014 plus\nwhether it has a position on a Plex shelf at all, which decides if it can anchor anything.",
+        "description": "A candidate anchor: its title, and whether it has a position on a Plex shelf, which decides whether it\ncan anchor anything.",
         "properties": {
           "on_shelf": {
             "title": "On Shelf",
@@ -4782,7 +4930,7 @@
       },
       "LogLineOut": {
         "additionalProperties": true,
-        "description": "One parsed log entry. `ts` is None for a line the parser could not date (a raw traceback).",
+        "description": "One parsed log entry. `ts` is null for a line that could not be dated (a raw traceback).",
         "properties": {
           "level": {
             "title": "Level",
@@ -4872,7 +5020,7 @@
       },
       "NotificationOut": {
         "additionalProperties": true,
-        "description": "One alert as the React bell renders it \u2014 plain text throughout, no HTML.\n\n``extra=\"allow\"`` (here and on the wrapper) is not optional: a strict Pydantic response model\nsilently DROPS any key it does not declare, so a field missed here would vanish from the payload\ninstead of failing loudly.",
+        "description": "One alert as the bell in the UI shows it. Plain text, no HTML.",
         "properties": {
           "action_label": {
             "title": "Action Label",
@@ -5550,7 +5698,7 @@
       },
       "PinOut": {
         "additionalProperties": true,
-        "description": "A freshly created plex.tv PIN. The `code` is what the owner types into plex.tv/link \u2014 it is\nshort-lived and useless without the same `client_id`, and it is not a Shortlist credential.\n\n``extra=\"allow\"`` is on every response model in this file: a strict Pydantic response model\nsilently DROPS any key it does not declare, so a field missed here would vanish from the payload\nrather than fail loudly. The model documents the shape; it never filters it.",
+        "description": "A newly created plex.tv PIN. `code` is what the owner types at plex.tv/link. It is short-lived, useless\nwithout the same `client_id`, and is not a Shortlist credential.",
         "properties": {
           "client_id": {
             "title": "Client Id",
@@ -5575,7 +5723,7 @@
       },
       "PinStatusOut": {
         "additionalProperties": true,
-        "description": "The poll result. Until the owner approves in Plex it is `linked: false` and the identity\nfields are null; the Plex auth token is NEVER part of this payload (it is held server-side,\nkeyed to the session, so an XSS in the SPA cannot steal it).",
+        "description": "The poll result. Until the owner approves in Plex it is `linked: false` and the identity fields are\nnull. The Plex auth token is never part of this payload.",
         "properties": {
           "account_id": {
             "anyOf": [
@@ -5751,7 +5899,7 @@
         "type": "object"
       },
       "PosterIn": {
-        "description": "A row's custom-poster config. ``mode`` \"\" leaves Plex artwork alone; \"upload\" uses the image\nstored via the upload endpoint; \"text\" renders ``title``/``subtitle`` with the built-in Pillow\nengine (no AI); \"ai\" renders them with the curator provider's image model. The text fields share\nthe row-name placeholders ({user}/{library_name}/{top_seed}).",
+        "description": "A row's custom poster settings.\n\n`mode` \"\" leaves Plex artwork alone. \"upload\" uses the image stored through the upload endpoint. \"text\"\nrenders `title` and `subtitle` with the built-in text renderer (no AI). \"ai\" renders them with the AI\nprovider's image model. The text fields accept the row-name placeholders {user}, {library_name} and\n{top_seed}.",
         "properties": {
           "mode": {
             "default": "",
@@ -5790,7 +5938,7 @@
       },
       "PosterOut": {
         "additionalProperties": true,
-        "description": "A row's poster config as the editor reads it \u2014 never the image bytes.",
+        "description": "A row's poster settings as the editor reads them. Never includes the image bytes.",
         "properties": {
           "has_image": {
             "title": "Has Image",
@@ -5852,7 +6000,7 @@
       },
       "PresetOut": {
         "additionalProperties": true,
-        "description": "A ready-made season's save fields plus catalogue metadata. ``preset`` is ``key``.",
+        "description": "A ready-made season's save fields plus catalogue metadata. `preset` equals `key`.",
         "properties": {
           "after_days": {
             "default": 0,
@@ -6166,7 +6314,7 @@
       },
       "ProbeCheckOut": {
         "additionalProperties": true,
-        "description": "One line of the wizard's step-1 checklist: did it pass, and what to say about it.\n\nThis is the one shape here with an OPTIONAL field, which is why its route sets\n``response_model_exclude_unset``. `extra=\"allow\"` stops a model dropping a key, but nothing stops\nit INVENTING one: without that flag every check the probe sends without a `value` \u2014 and the whole\n`tautulli` entry on a server that has none \u2014 would arrive as an explicit `null` the handler never\nwrote. The flag makes the payload byte-identical to the dict, which is the entire contract these\nmodels are meant to keep.",
+        "description": "One line of the wizard's step 1 checklist: whether it passed, and what to say about it. `value` is\noptional and omitted when the probe has none.",
         "properties": {
           "message": {
             "title": "Message",
@@ -6197,7 +6345,7 @@
       },
       "ProbeChecksOut": {
         "additionalProperties": true,
-        "description": "The checklist itself.\n\n`tautulli` runs only when the form supplied a Tautulli URL, so it is the one check that can be\nabsent \u2014 and it therefore needs the default. Without one it would be REQUIRED, and every probe of\na server with no Tautulli would fail response validation with a 500 instead of rendering.",
+        "description": "The checklist. `tautulli` runs only when the form supplied a Tautulli URL, so it can be absent.",
         "properties": {
           "libraries": {
             "$ref": "#/components/schemas/ProbeCheckOut"
@@ -6480,7 +6628,7 @@
       },
       "RejectedOut": {
         "additionalProperties": true,
-        "description": "How many rows the action actually touched \u2014 not how many ids were sent. Each of the four\ninbox actions skips the statuses it does not own, so the count is the only honest receipt.\n\n``extra=\"allow\"`` is on every response model here (and every nested one): a strict model would\nsilently DROP any key the handler returns but the model has not declared, so a field missed\nhere would vanish from the payload rather than fail loudly.",
+        "description": "How many rows the action changed, which can be fewer than the ids sent. Each inbox action skips statuses\nit does not own.",
         "properties": {
           "rejected": {
             "title": "Rejected",
@@ -6524,7 +6672,7 @@
       },
       "RemovedOut": {
         "additionalProperties": true,
-        "description": "What `DELETE /users/{id}` dropped. `user_id` is still valid \u2014 the row is archived, not deleted.",
+        "description": "What `DELETE /users/{id}` dropped. `user_id` is still valid: the person is archived, not deleted.",
         "properties": {
           "picks_deleted": {
             "title": "Picks Deleted",
@@ -6990,7 +7138,7 @@
       },
       "RowDeletePreviewOut": {
         "additionalProperties": true,
-        "description": "What `DELETE /collections/{id}?dry_run=true` WOULD do. Nothing is written.",
+        "description": "What `DELETE /collections/{id}?dry_run=true` would do. Nothing is written.",
         "properties": {
           "anchors_cleared": {
             "items": {
@@ -7141,7 +7289,7 @@
       },
       "RowLibraryEffectiveness": {
         "additionalProperties": true,
-        "description": "One library's share of a row's matured cohort. A row that builds in two libraries is two Plex\ncollections and genuinely performs differently in each, so they are never merged into one line.",
+        "description": "One library's share of a row's matured cohort. A row built in two libraries is two Plex collections,\neach reported on its own line.",
         "properties": {
           "delivered": {
             "title": "Delivered",
@@ -7183,7 +7331,7 @@
       },
       "RowMaturedCohort": {
         "additionalProperties": true,
-        "description": "The picks old enough to be judged: delivered at least `matured_days` ago, so every one of them\nhas had its full window to be watched.",
+        "description": "The picks old enough to be judged: delivered at least `matured_days` ago, so each has had its full\nwindow to be watched.",
         "properties": {
           "cohort_to": {
             "title": "Cohort To",
@@ -7225,7 +7373,7 @@
       },
       "RowOverrideOut": {
         "additionalProperties": true,
-        "description": "This person's stored tweaks for one row. `None` on either field means \"use the row's own\".",
+        "description": "This person's stored tweaks for one row. `None` on either field means use the row's own.",
         "properties": {
           "favourite_count": {
             "anyOf": [
@@ -7860,7 +8008,8 @@
               "manual",
               "wizard",
               "resume",
-              "assistant"
+              "assistant",
+              "request_landed"
             ],
             "title": "Trigger",
             "type": "string"
@@ -7903,7 +8052,7 @@
       },
       "RunFinishedEvent": {
         "additionalProperties": true,
-        "description": "Event ``run.finished`` \u2014 a run reached a terminal state.\n\n`aborted` is a cancel that still completed its privacy merge and promotion, so it is an outcome\nrather than a failure; the UI distinguishes the three.",
+        "description": "Event `run.finished`: a run reached a final state.\n\n`aborted` is a cancel that still completed its share-filter merge and promotion, so it is an outcome,\nnot a failure.",
         "properties": {
           "error": {
             "anyOf": [
@@ -7963,7 +8112,7 @@
       },
       "RunLogLineOut": {
         "additionalProperties": true,
-        "description": "One line of a run's activity log.\n\nEverything but `seq` is optional because the live in-memory tail hands back exactly what the\nprogress hook pushed, key for key \u2014 only the durable `run_log_lines` read fills every field in.\n`seq` is the exception: the buffer's sink stamps it on the way in, so it is always there.",
+        "description": "One line of a run's activity log. Every field except `seq` is optional.",
         "properties": {
           "counts": {
             "additionalProperties": true,
@@ -8130,7 +8279,7 @@
       },
       "RunProgressEvent": {
         "additionalProperties": true,
-        "description": "Event ``run.progress`` \u2014 a run entered a non-terminal state. `cancelling` is published the\nmoment /cancel is accepted; the run keeps going until the person it is on finishes.",
+        "description": "Event `run.progress`: a run entered a non-final state. `cancelling` is published when /cancel is\naccepted, and the run continues until the person it is on finishes.",
         "properties": {
           "run_id": {
             "title": "Run Id",
@@ -8193,7 +8342,7 @@
       },
       "RunSharedRowOut": {
         "additionalProperties": true,
-        "description": "One SHARED row's outcome in a run \u2014 the per-row twin of `RunUserOut`.\n\nA shared row is built once for the whole server from pooled history, so it belongs to nobody and\nnever appears in `users`. Before it had a record of its own, a run whose only work was a shared\nrow rendered as a wall of skipped people with its actual output nowhere on screen.",
+        "description": "One shared row's outcome in a run. A shared row is built once for the whole server from pooled history,\nso it belongs to no person and does not appear in `users`.",
         "properties": {
           "breakdown": {
             "items": {
@@ -8372,7 +8521,8 @@
               "manual",
               "wizard",
               "resume",
-              "assistant"
+              "assistant",
+              "request_landed"
             ],
             "title": "Trigger",
             "type": "string"
@@ -8396,7 +8546,7 @@
       },
       "RunUserOut": {
         "additionalProperties": true,
-        "description": "One person's outcome in a run. Users who haven't finished yet appear with the same keys and\n`status: \"pending\"`, so the shape does not change mid-run.",
+        "description": "One person's outcome in a run. People who have not finished appear with the same keys and `status:\n\"pending\"`, so the shape does not change mid-run.",
         "properties": {
           "breakdown": {
             "items": {
@@ -8529,7 +8679,7 @@
       },
       "RunUserTraceOut": {
         "additionalProperties": true,
-        "description": "The full pipeline trace for one user in one run.\n\nAlso serves a SHARED row's trace, which has the same stages minus `history` \u2014 a shared row is\nbuilt from pooled watching, so it records `gathers` and no per-person history. `username` and\n`display_name` carry the row's title there, so one trace view renders both without a fork.",
+        "description": "The full pipeline trace for one person in one run.\n\nIt also serves a shared row's trace, which has the same stages without `history`. `username` and\n`display_name` carry the row's title there.",
         "properties": {
           "breakdown": {
             "items": {
@@ -8664,7 +8814,7 @@
       },
       "ScheduleJobOut": {
         "additionalProperties": true,
-        "description": "One scheduled job.\n\n``extra=\"allow\"`` is on every model in this file, nested ones included: a strict Pydantic\nresponse model silently DROPS undeclared keys from the payload, so a field missed here would\ndisappear from the response instead of failing loudly. The model documents; it never filters.",
+        "description": "One scheduled job.",
         "properties": {
           "cron": {
             "title": "Cron",
@@ -8785,7 +8935,7 @@
       },
       "ScheduleRowsOut": {
         "additionalProperties": true,
-        "description": "The rows sharing one cron \u2014 ONE trigger that builds all of them, not one entry each.",
+        "description": "The rows sharing one cron. One trigger builds all of them.",
         "properties": {
           "cron": {
             "title": "Cron",
@@ -8825,7 +8975,7 @@
       },
       "SeasonDateOut": {
         "additionalProperties": true,
-        "description": "When a date rule next falls (ISO), or, with ``next_date`` None, why the rule can't be used.",
+        "description": "When a date rule next falls (ISO date). When `next_date` is null, says why the rule cannot be used.",
         "properties": {
           "next_date": {
             "anyOf": [
@@ -9289,7 +9439,7 @@
       },
       "SeasonStatusOut": {
         "additionalProperties": true,
-        "description": "Where a seasonal row is in its calendar today, judged on the SERVER's clock.",
+        "description": "Where a seasonal row is in its calendar today, judged on the server's clock.",
         "properties": {
           "next": {
             "anyOf": [
@@ -9434,7 +9584,7 @@
       },
       "SendOutcomeOut": {
         "additionalProperties": true,
-        "description": "What the Arr said about one title. `status` is the engine's outcome \u2014 \"requested\",\n\"would_request\" on a dry run, or a skip/error reason the owner can act on.",
+        "description": "What Sonarr or Radarr said about one title. `status` is `requested`, `would_request` on a dry run, or a\nskip or error reason the owner can act on.",
         "properties": {
           "detail": {
             "title": "Detail",
@@ -9494,7 +9644,7 @@
       },
       "SessionOut": {
         "additionalProperties": true,
-        "description": "Who the caller is, and whether this instance demands a sign-in at all.\n\nThe signed cookie's contents are spread into the response, so `account_id`/`username` are\npresent only once signed in \u2014 they are declared optional rather than left to `extra`, so the\nSPA gets real types for the two fields it actually reads.",
+        "description": "Who the caller is, and whether this instance requires a sign-in.\n\n`account_id` and `username` are present only once signed in.",
         "properties": {
           "account_id": {
             "anyOf": [
@@ -9712,7 +9862,7 @@
       },
       "SettingsOut": {
         "additionalProperties": true,
-        "description": "The whole settings store, flat: `{\"row.size\": 15, \"plex.url\": \"\u2026\", \u2026}`.\n\nDeliberately declares NO fields. The key set is genuinely dynamic \u2014 `settings_store.DEFAULTS`\nplus whatever rows the database holds, minus `PRIVATE_KEYS` \u2014 so enumerating it here would be a\nsecond copy of `DEFAULTS` that silently goes stale, and a strict model would DROP every key it\nhad not caught up with. ``extra=\"allow\"`` passes all of them through untouched, which is the\nhonest description of this endpoint: an open map, with secrets already redacted to \"\u2022\u2022\u2022\u2022\u2022\" by\n`all_public()`.",
+        "description": "The whole settings store as a flat map, for example `{\"row.size\": 15, \"plex.url\": \"\u2026\"}`. Secrets are\nredacted to \"\u2022\u2022\u2022\u2022\u2022\".",
         "properties": {},
         "title": "SettingsOut",
         "type": "object"
@@ -9733,7 +9883,7 @@
       },
       "SnapshotOut": {
         "additionalProperties": true,
-        "description": "One un-restored snapshot \u2014 an undo that is still available.",
+        "description": "One snapshot that has not been restored: an undo that is still available.",
         "properties": {
           "complete": {
             "title": "Complete",
@@ -9811,7 +9961,7 @@
       },
       "SyncFinishedEvent": {
         "additionalProperties": true,
-        "description": "Event ``sync.finished`` \u2014 a Tools-page sync ended.\n\nThe two syncs report different things because they did different work, so most fields belong to\none of them: `count` to the watched sync, `added`/`updated`/`total` to the users sync.",
+        "description": "Event `sync.finished`: a Tools page sync ended.\n\n`count` belongs to the watched sync. `added`, `updated` and `total` belong to the users sync.",
         "properties": {
           "added": {
             "anyOf": [
@@ -9891,7 +10041,7 @@
       },
       "SyncProgressEvent": {
         "additionalProperties": true,
-        "description": "Event ``sync.progress`` \u2014 a Tools-page sync moved.\n\nThe watched sync is one determinate `done`/`total` loop over users. The users sync has two\nphases: an indeterminate `fetch` (one opaque plex.tv + Tautulli round-trip), then a determinate\n`save` bar over the roster upsert.",
+        "description": "Event `sync.progress`: a sync started from the Tools page moved.\n\nThe watched sync is a `done` and `total` loop over people. The users sync has two phases: an\nindeterminate `fetch` (one round trip to plex.tv and Tautulli), then a `save` bar over the roster\nupdate.",
         "properties": {
           "done": {
             "anyOf": [
@@ -9987,7 +10137,7 @@
       },
       "TagMatchOut": {
         "additionalProperties": true,
-        "description": "How one requester tag on Radarr/Sonarr resolved \u2014 the preview under \"Use my own tags\".",
+        "description": "How one requester tag on Radarr or Sonarr resolved, shown as the preview under \"Use my own tags\".",
         "properties": {
           "ambiguous": {
             "title": "Ambiguous",
@@ -10045,18 +10195,35 @@
             "type": "integer"
           },
           "movies": {
-            "title": "Movies",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Movies"
           },
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "shows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shows"
           }
         },
         "required": [
           "id",
-          "name",
-          "movies"
+          "name"
         ],
         "title": "TagOut",
         "type": "object"
@@ -10388,7 +10555,7 @@
       },
       "ThemePickIO": {
         "additionalProperties": true,
-        "description": "A title a theme names by TMDB id; ``origin`` says whether the AI or the owner chose it.",
+        "description": "A title a theme names by TMDB id; `origin` says whether the AI or the owner chose it.",
         "properties": {
           "media": {
             "enum": [
@@ -10805,7 +10972,7 @@
       },
       "TransferOut": {
         "additionalProperties": true,
-        "description": "The result of one replication.\n\n`unmarks` and `offsets_cleared` are the destructive half and are reported separately from\n`applied` on purpose: \"wrote 11,000 things\" and \"removed 412 watches from that account\" are not\nthe same sentence, and only the second needs anybody's consent.",
+        "description": "The result of one replication.\n\n`unmarks` and `offsets_cleared` are the destructive half and are reported separately from `applied`.",
         "properties": {
           "applied": {
             "title": "Applied",
@@ -10993,7 +11160,7 @@
       },
       "UninstallFailedOut": {
         "additionalProperties": true,
-        "description": "An account plex.tv refused. The rest of the uninstall still ran (issue #96).",
+        "description": "An account plex.tv refused. The rest of the uninstall still ran.",
         "properties": {
           "error": {
             "title": "Error",
@@ -11081,7 +11248,7 @@
       },
       "UninstallProgressEvent": {
         "additionalProperties": true,
-        "description": "Event ``uninstall.progress`` \u2014 one live step of a REAL uninstall (the dry-run preview is\ninstant and streams nothing).",
+        "description": "Event `uninstall.progress`: one live step of a real uninstall. The dry-run preview is instant and\nstreams nothing.",
         "properties": {
           "done": {
             "anyOf": [
@@ -11159,7 +11326,7 @@
       },
       "UninstallUnreachableOut": {
         "additionalProperties": true,
-        "description": "An account plex.tv's roster did not list, but that our own records say IS on this server.\n\nIts own field rather than folded into `filters_failed`, because the two need different things\nfrom the operator \u2014 a refused write is worth retrying, an absent roster entry means plex.tv gave\nan answer we don't believe \u2014 and a consumer should never have to match on an error string to\ntell them apart.",
+        "description": "An account that plex.tv's roster did not list but that Shortlist's records say is on this server.",
         "properties": {
           "plex_account_id": {
             "title": "Plex Account Id",
@@ -11223,7 +11390,7 @@
       },
       "UserOut": {
         "additionalProperties": true,
-        "description": "One person \u2014 the response shape of :func:`user_dict`.",
+        "description": "One person.",
         "properties": {
           "avatar_url": {
             "title": "Avatar Url",
@@ -11468,7 +11635,7 @@
       },
       "UserPickOut": {
         "additionalProperties": true,
-        "description": "One delivered pick as the USER pages render it \u2014 the response shape of :func:`pick_dict`.\n\nNot ``PickOut``: the run detail publishes its own, narrower pick shape under that name\n(``api/schemas_runs.py``), and two models sharing a name make FastAPI fall back to\nfully-qualified schema names for both \u2014 which the SPA then generates as\n``shortlist__server__api__serializers__PickOut``.",
+        "description": "One delivered pick as the person pages show it.",
         "properties": {
           "affinity": {
             "title": "Affinity",
@@ -11986,7 +12153,7 @@
       },
       "VersionOut": {
         "additionalProperties": true,
-        "description": "`GET /version`.\n\n``extra=\"allow\"`` is on EVERY response model in this file, nested ones included, and is not\noptional: a strict Pydantic response model silently DROPS any key the handler returned but the\nmodel does not declare. With it, an undeclared key passes through untouched \u2014 the model\ndocuments the shape without filtering it, so a field missed here cannot vanish from the payload\nand blank out a page.",
+        "description": "The running version.",
         "properties": {
           "current_version": {
             "title": "Current Version",
@@ -12207,7 +12374,7 @@
       },
       "WatchedLibraryOut": {
         "additionalProperties": true,
-        "description": "One Plex library this person has a cached watch in.\n\nThe `media_type` is what lets the page decide whether a library filter is worth showing: one\nlibrary per type means the Movies/Shows buttons already draw every distinction a library choice\ncould, and a second control offering the same two words is noise (#111).",
+        "description": "One Plex library this person has a cached watch in.\n\n`media_type` lets a page decide whether a library filter is worth showing.",
         "properties": {
           "media_type": {
             "title": "Media Type",
@@ -12227,7 +12394,7 @@
       },
       "WatchedPageOut": {
         "additionalProperties": true,
-        "description": "A page of the watched set, plus how complete the set behind it is.\n\nThe staleness fields travel WITH the page on purpose: this list is a cache, and a page that\ndoesn't say when it was last filled invites \"I watched that, why is it recommended?\" \u2014 the exact\nquestion this endpoint exists to answer.",
+        "description": "A page of the watched set, plus how complete the set behind it is.\n\nThe staleness fields come with each page because the list is a cache.",
         "properties": {
           "dislike_threshold": {
             "anyOf": [
@@ -12297,7 +12464,7 @@
       },
       "WatchedTitleOut": {
         "additionalProperties": true,
-        "description": "One TITLE from the cached watched set \u2014 the set recommendations are actually filtered against.\n\nOne title, not one stored row: a title held in two Plex libraries is cached once per library, and\nthose copies are merged here (issue #111). `libraries` names the ones it was found in, and every\nother field is merged to the claim the engine acts on \u2014 see `_merge_watched_copies`.",
+        "description": "One title from the cached watched set, the set recommendations are filtered against.\n\nA title held in two Plex libraries is cached once per library and merged here. `libraries` names the\nlibraries it was found in.",
         "properties": {
           "leaf_count": {
             "anyOf": [
@@ -12484,7 +12651,7 @@
       },
       "WebShareOut": {
         "additionalProperties": true,
-        "description": "The share of a run's delivered picks that the AI web search found (#152). None = no picks to share.",
+        "description": "The share of a run's delivered picks that the AI web search found. None means there were no picks.",
         "properties": {
           "all": {
             "anyOf": [
@@ -12590,7 +12757,7 @@
       },
       "WizardStateSavedOut": {
         "additionalProperties": true,
-        "description": "The receipt for `PUT /state` \u2014 an echo, not a re-read: `state` is deliberately not returned.",
+        "description": "The receipt for `PUT /state`. It does not echo `state` back.",
         "properties": {
           "completed": {
             "title": "Completed",
@@ -12667,7 +12834,7 @@
   },
   "info": {
     "title": "Shortlist",
-    "version": "1.15.0"
+    "version": "1.16.0"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -13046,7 +13213,7 @@
     },
     "/api/collections/{collection_id}": {
       "delete": {
-        "description": "Delete a row, or with ``dry_run=true`` report what deleting it would do and write nothing.\n\nA query parameter rather than a body: `DELETE` bodies are awkward through both `fetch` and\nFastAPI, and this works with the SPA's existing `request()` helper unchanged.\n\n`POST /{id}/cleanup?dry_run=true` already previews the PLEX half. What only this can show is the\nLOCAL half, and one part of it is a genuine surprise: deleting this row silently strips every\nOTHER row's shelf placement that was positioned relative to it, changing where two other people's\nrows appear. That was logged after the fact and warned about nowhere.\n\nA preview answers 200 with :class:`RowDeletePreviewOut` instead of the delete's 204.",
+        "description": "Delete a row. With `dry_run=true`, report what deleting it would do and write nothing.\n\nA preview answers 200 with the preview body instead of the delete's 204. `POST\n/{id}/cleanup?dry_run=true` previews the Plex side. This preview shows the local side, including that\ndeleting a row removes the shelf placement of every other row positioned relative to it, which can\nchange where other people's rows appear.",
         "operationId": "delete_collection_api_collections__collection_id__delete",
         "parameters": [
           {
@@ -13100,7 +13267,7 @@
         ]
       },
       "patch": {
-        "description": "Edit a row: validate \u2192 apply \u2192 plan the Plex work \u2192 enqueue it \u2192 drain.\n\nThe decision table for \"what does this edit owe Plex\" lives in `shortlist/server/services/row_changes.py`, not here.\nIt used to be eleven mutable flags accumulated down this handler and eight conditional\ndispatches at the bottom \u2014 untestable without a Plex context, and the place a missed branch\nsilently left someone's row on the wrong Home screen.",
+        "description": "Edit a row. Validates the change, applies it, then queues and runs the Plex work it needs.",
         "operationId": "update_collection_api_collections__collection_id__patch",
         "parameters": [
           {
@@ -13206,7 +13373,7 @@
     },
     "/api/collections/{collection_id}/cleanup": {
       "post": {
-        "description": "Remove this row's collections from Plex, for everyone who has it, without waiting for a run.\n\nRemoval only \u2014 it never creates or promotes, so it can never leak: deleting a row can only make\nthe server more private. A per-person row's\ncollection for each user is pinned by the exact title the last run delivered (recorded in that\nrun's breakdown); a shared row is addressed by its own label. dry_run previews the plan.",
+        "description": "Remove this row's collections from Plex for everyone who has it, without waiting for a run.\n\nRemoval only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for\neach person is found by the exact title the last run delivered. A shared row is found by its own label.\n`dry_run` previews the plan.",
         "operationId": "cleanup_collection_api_collections__collection_id__cleanup_post",
         "parameters": [
           {
@@ -13259,7 +13426,7 @@
     },
     "/api/collections/{collection_id}/effectiveness": {
       "get": {
-        "description": "How this row has actually performed \u2014 delivered, watched, and the landing rate.\n\nIts own endpoint rather than a slice of `/api/report/effectiveness`, which is ~30 queries and\nruns in a worker thread for that reason; this is four, so opening the row editor costs nothing\nlike opening the dashboard. Both read the same columns through `report_service`, so they cannot\ndrift apart on what counts as a hit.",
+        "description": "How this row has performed: delivered, watched, and the landing rate.",
         "operationId": "collection_effectiveness_api_collections__collection_id__effectiveness_get",
         "parameters": [
           {
@@ -13302,7 +13469,7 @@
     },
     "/api/collections/{collection_id}/poster/image": {
       "delete": {
-        "description": "Remove a row's uploaded poster image, and put the artwork on Plex back to default.\n\nClearing the stored bytes used to be all this did, leaving `mode` as \"upload\" with nothing to\nupload \u2014 so the row kept the artwork Shortlist had already pushed to Plex, for ever, with no way\nto reach it: the PATCH path only reverts when a row that HAD a mode drops to none, and the mode\nnever dropped. \"Delete the image\" now means the image is gone from both places.",
+        "description": "Remove a row's uploaded poster image and put the Plex artwork back to default.\n\nThe image is removed from both Shortlist and Plex.",
         "operationId": "delete_poster_image_api_collections__collection_id__poster_image_delete",
         "parameters": [
           {
@@ -13336,7 +13503,7 @@
         ]
       },
       "get": {
-        "description": "Serve a row's current poster image: the uploaded original, or a rendered preview.\n\nFor a built-in \"text\" poster the preview is cheap, so it's rendered on demand if not already\ncached (the thumbnail always shows). For an \"ai\" poster only a previously-generated image is\nserved \u2014 a GET never spends money generating one.",
+        "description": "Serve a row's current poster image: the uploaded original, or a rendered preview.\n\nA text poster is rendered on demand if it is not cached. An AI poster is served only if one was\ngenerated before. This call never generates one.",
         "operationId": "get_poster_image_api_collections__collection_id__poster_image_get",
         "parameters": [
           {
@@ -13428,7 +13595,7 @@
     },
     "/api/collections/{collection_id}/poster/upload": {
       "post": {
-        "description": "Store an uploaded poster image for a row and switch it into upload mode.\n\nNormalizes the image (downscale to poster size + JPEG) before it hits the DB, so a phone photo\ndoesn't bloat /config. Any generate-mode text the user typed is preserved.",
+        "description": "Store an uploaded poster image for a row and switch the row to upload mode.\n\nThe image is downscaled to poster size and saved as JPEG. Any text the person typed for a generated\nposter is kept.",
         "operationId": "upload_poster_image_api_collections__collection_id__poster_upload_post",
         "parameters": [
           {
@@ -13723,7 +13890,7 @@
     },
     "/api/events/log": {
       "get": {
-        "description": "The audit trail, newest first. `before_id` pages backwards \u2014 pass the id of the oldest entry\nyou already have. A cursor, not an offset: events are appended while you read. Every filter given\napplies.",
+        "description": "The audit trail, newest first.\n\n`before_id` is a cursor: pass the id of the oldest entry you already have to get the next older page.\nEvery filter given applies.",
         "operationId": "audit_log_api_events_log_get",
         "parameters": [
           {
@@ -13743,7 +13910,7 @@
             }
           },
           {
-            "description": "Only scopes starting with this, e.g. `run.`. Case-insensitive on SQLite (it is a LIKE).",
+            "description": "Only scopes starting with this, e.g. `run.`. Case-insensitive on SQLite (a LIKE match).",
             "in": "query",
             "name": "scope_prefix",
             "required": false,
@@ -13756,7 +13923,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Only scopes starting with this, e.g. `run.`. Case-insensitive on SQLite (it is a LIKE).",
+              "description": "Only scopes starting with this, e.g. `run.`. Case-insensitive on SQLite (a LIKE match).",
               "title": "Scope Prefix"
             }
           },
@@ -13857,7 +14024,7 @@
     },
     "/api/notifications/dismiss": {
       "post": {
-        "description": "Hide a notification by id. The id encodes its state (run id / version), so the SAME condition\nstays hidden but a new failure or a newer release surfaces again on its own.",
+        "description": "Hide a notification by id. The id encodes its state (run id or version), so the same condition stays\nhidden, and a new failure or a newer release shows again.",
         "operationId": "dismiss_api_notifications_dismiss_post",
         "requestBody": {
           "content": {
@@ -13963,7 +14130,7 @@
     },
     "/api/picks/{rating_key}/poster": {
       "get": {
-        "description": "One delivered pick's artwork, streamed from the PMS.\n\n404 rather than a placeholder image when the item or its artwork is gone: a pick's ratingKey goes\nstale when a title is removed and re-added, and the SPA already renders a tile of the right size\nfor that. Answering with a picture would make a missing item indistinguishable from a real one.\n502 when the PMS itself failed, for the same reason \u2014 an outage is not \"this title has no art\".\n\nArgs:\n    rating_key: The pick's Plex ratingKey. `0` means the pipeline never matched the title.\n    request: The live request, for the app state and `If-None-Match`.\n\nReturns:\n    The image bytes with the PMS's own content type, or a `304` when the browser's copy is\n    current.\n\nRaises:\n    HTTPException: `404` when there is no artwork to serve, `502` when Plex could not be read.",
+        "description": "One delivered pick's artwork, streamed from the Plex server.\n\nAnswers 404 when the item or its artwork is gone, and 502 when Plex itself failed. `rating_key` is the\npick's Plex ratingKey; 0 means no library title was matched. Supports `If-None-Match` and answers 304\nwhen the browser's copy is current.",
         "operationId": "pick_poster_api_picks__rating_key__poster_get",
         "parameters": [
           {
@@ -14026,7 +14193,7 @@
     },
     "/api/report": {
       "get": {
-        "description": "The dashboard tracking report: headline counts for the chosen window with their change vs the\nprevious equal period, the landing rate over a matured cohort, watch momentum, per-user and\nper-row breakdowns, the titles landing best, requests that paid off, and a recent-watches feed.\n\nDeliberately a plain `def`, not `async def`: the computation is ~30 synchronous queries, one of\nthem a `GROUP BY user_id, tmdb_id, media_type` over the whole picks table. On the event loop that\nstalled SSE, `/api/system/health` and every other request for as long as it took; as a sync\nhandler Starlette runs it in a worker thread instead.",
+        "description": "The dashboard tracking report: headline counts for the chosen window with their change against the\nprevious equal period, the landing rate over a matured cohort, watch momentum, per-person and per-row\nbreakdowns, the titles landing best, requests that paid off, and a recent-watches feed.",
         "operationId": "effectiveness_api_report_get",
         "parameters": [
           {
@@ -14072,7 +14239,7 @@
     },
     "/api/report/deleted-rows": {
       "delete": {
-        "description": "Permanently delete the history of rows that no longer exist. `slug` clears just one.\n\n\"History\", not \"pick history\": a SHARED row writes no `picks` at all, so what is removed for one\nis its `shared_row_watches` credits. The returned `picks` field counts BOTH (its name is kept for\nwire compatibility); the audit event splits them as `pick_rows` + `shared_watches`.\n\nThis is the one destructive action on the dashboard, so it is deliberately narrow:\n\n* Only slugs with no live Collection are eligible \u2014 the eligible set is recomputed here rather\n  than trusted from the request, so naming a live row's slug deletes nothing.\n* Only `picks` and `shared_row_watches` rows are touched. `deliveries` is left alone: it is the\n  ledger of what still exists on Plex, and clearing it would strand a real collection with nothing\n  left to clean it up.\n* These picks disappear from everywhere they are counted \u2014 not just this dashboard. The per-user\n  lifetime stats and a person's pick history on their own page are read from the same rows, so the\n  UI has to say \"history\", not \"the numbers above\".",
+        "description": "Permanently delete the history of rows that no longer exist. `slug` clears just one.\n\nOnly slugs with no live row are eligible, so naming a live row's slug deletes nothing. Picks and\nshared-row watch credits are removed, and the returned `picks` field counts both. Delivery records are\nkept so Plex collections can still be cleaned up. The removed picks no longer count anywhere, including\nper-person stats and pick history.",
         "operationId": "clear_deleted_rows_api_report_deleted_rows_delete",
         "parameters": [
           {
@@ -14120,7 +14287,7 @@
         ]
       },
       "get": {
-        "description": "History belonging to rows that no longer exist, with how much of it there is.\n\n\"History\", not \"pick history\": a SHARED row writes no `picks` at all, so for one of those the\n`picks` field counts its `shared_row_watches` credits. The field name is kept for wire\ncompatibility; see `DeletedRowOut.picks`.\n\nIts own endpoint rather than a field on the report: the report is windowed, and \"what can I clear\"\nis a question about ALL of a deleted row's history, not the last 30 days of it.",
+        "description": "History belonging to rows that no longer exist, with how much of it there is.\n\nA shared row writes no picks, so for those rows the `picks` field counts shared-row watch credits\ninstead. This covers all of a deleted row's history, not only the report window.",
         "operationId": "deleted_rows_api_report_deleted_rows_get",
         "responses": {
           "200": {
@@ -14146,7 +14313,7 @@
     },
     "/api/report/engagement": {
       "get": {
-        "description": "What people did with their picks: per person, per title, and where abandons cluster.\n\nThe detail behind the dashboard's Dropped tile. Sync like `effectiveness` and for the same reason\n\u2014 it is a scan of `picks`, and running that on the event loop stalls SSE and every other request.",
+        "description": "What people did with their picks: per person, per title, and where abandons cluster. The detail behind\nthe dashboard's Dropped tile.",
         "operationId": "engagement_api_report_engagement_get",
         "parameters": [
           {
@@ -14192,7 +14359,7 @@
     },
     "/api/report/sync": {
       "post": {
-        "description": "Run the daily watch-status sync on demand \u2014 refresh every user's watched picks now.\n\nQueued as a real `sync.history` JOB, the same one the Jobs page runs, rather than the bare\nbackground task this used to be. That task did the work but left no `jobs` row, so nothing that\ntracks jobs could see it: no toast, nothing in the header's activity popover, nothing in Jobs \u2192\nActivity. The Jobs page appeared to show it only because its progress bar listens to the SSE\n`sync.progress` stream \u2014 a second, unrelated channel. One button, two mechanisms, and only one of\nthem visible.\n\nGoing through the queue also means it is durable and retried, which fire-and-forget never was.",
+        "description": "Run the daily watch-status sync now, refreshing every person's watched picks.\n\nQueued as a `sync.history` job, the same one the Jobs page runs, so it is durable and retried.",
         "operationId": "trigger_sync_api_report_sync_post",
         "responses": {
           "202": {
@@ -14214,7 +14381,7 @@
     },
     "/api/requests": {
       "get": {
-        "description": "The whole inbox: pending first (most-wanted, best-rated on top), then sent, then rejected.\n\nRows the owner cleared from the Sent log (``hidden``) are excluded \u2014 they stay in the DB as sent\ntombstones (so the title isn't re-requested) but never show in the UI again.\n\nArgs:\n    request: The FastAPI request, for the session factory.\n    wanted_by: Repeated query parameter (``?wanted_by=sarah&wanted_by=mike``) naming the people\n        whose titles to keep \u2014 matched against ``wanters``, which holds bare Plex usernames.\n        A title is kept if ANY of the named people wanted it (union, not intersection), matching\n        what the inbox's \"Wanted by\" chips mean. Omitted (or empty) means everyone, which is the\n        unfiltered inbox \u2014 no caller that leaves it off sees any change.\n\nReturns:\n    The matching rows, capped at :data:`MAX_INBOX`.\n\nThe cap is applied AFTER the status sort, in Python, because the ordering is by\n(status, demand, rating) and a SQL LIMIT before that sort would cut arbitrary rows rather than\nthe tail of the history. ``wanted_by`` is applied BEFORE the cap \u2014 a filter applied to the capped\npage could only ever search the 500 rows the cap left, and \"what does this new person still\nneed?\" is precisely the question that wants everything on file for one person.\n\nThe name filter runs in Python rather than SQL: the read below is already unbounded (`.all()`\nover every non-hidden row \u2014 the cap bounds the PAYLOAD, not the query), so filtering the rows\nalready in memory costs nothing extra, and it avoids depending on SQLite's JSON1 `json_each` to\nask whether a JSON array column contains a value.",
+        "description": "The whole inbox: pending first (most wanted and best rated on top), then sent, then rejected, capped at\n500 rows. Rows the owner cleared from the Sent log are excluded.\n\n`wanted_by` is a repeated query parameter (`?wanted_by=sarah&wanted_by=mike`) naming people by Plex\nusername. A title is kept if any named person wanted it. Omitted or empty means everyone. The filter\napplies before the cap.",
         "operationId": "list_requests_api_requests_get",
         "parameters": [
           {
@@ -14388,7 +14555,7 @@
     },
     "/api/requests/clear": {
       "post": {
-        "description": "Clear the given SENT titles from the send log \u2014 hide them, don't delete them.\n\nA sent row is a load-bearing tombstone: dropping it lets a still-downloading title look \"missing\"\nand get re-requested every night (see ``delete_requests``). So \"clear\" sets ``hidden`` instead \u2014\nthe row stays ``sent`` and keeps protecting against re-request, but never shows in the inbox again.\nOnly ``sent`` rows are cleared; a pending/rejected id is ignored (those have Delete / Reject).",
+        "description": "Hide the given sent titles from the send log.\n\nThe row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only\nsent rows are cleared. Pending and rejected ids are ignored.",
         "operationId": "clear_requests_api_requests_clear_post",
         "requestBody": {
           "content": {
@@ -14430,7 +14597,7 @@
     },
     "/api/requests/delete": {
       "post": {
-        "description": "Remove the given titles from the inbox entirely, leaving no trace.\n\nUnlike ``/reject`` (a permanent tombstone), a deleted row is gone \u2014 so if a later run's picks turn\nup the same title again, it returns to the pending queue. Two uses: clear a title off the list\nwithout blocking it forever, or delete a previously *rejected* title to let it come back.\n\n``sent`` rows are never deleted: that status is a load-bearing tombstone (``_persist_request_queue``)\nthat stops a still-downloading title from being seen as \"missing\" and re-requested every night.\nDropping it would resurrect that bug, so a ``sent`` id in the request is skipped, not deleted.",
+        "description": "Remove the given titles from the inbox entirely.\n\nUnlike `/reject`, the title can return to the pending queue if a later run picks it again. Use it to\nclear a title without blocking it, or to lift a rejection.\n\nSent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is\nstill downloading from being requested again.",
         "operationId": "delete_requests_api_requests_delete_post",
         "requestBody": {
           "content": {
@@ -14472,7 +14639,7 @@
     },
     "/api/requests/hold-preview": {
       "post": {
-        "description": "Which movies waiting in the inbox these genres/tags would hold \u2014 the settings page's live check.\n\nReads TMDB through the shared cache, so a title a run already looked at costs nothing. Nothing is saved.",
+        "description": "Which waiting titles these picks would hold. Judged as a run judges them: the same genre and tag match,\nthen the same exceptions, with the rating the inbox recorded. Reads TMDB through the shared cache. Nothing\nis saved.",
         "operationId": "hold_preview_api_requests_hold_preview_post",
         "requestBody": {
           "content": {
@@ -14514,7 +14681,7 @@
     },
     "/api/requests/reject": {
       "post": {
-        "description": "Permanently dismiss the given titles.\n\nA rejected title is kept on file as a tombstone: it leaves the pending list AND every later run\nskips re-queuing it (``_persist_request_queue`` only touches ``pending`` rows), so a dismissed\nsuggestion can never come back on its own. Use ``/delete`` instead to remove a title without\nblocking it \u2014 or to lift a rejection so a future run may surface it again.",
+        "description": "Permanently dismiss the given titles.\n\nA rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use\n`/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it\nagain.",
         "operationId": "reject_requests_api_requests_reject_post",
         "requestBody": {
           "content": {
@@ -14556,7 +14723,7 @@
     },
     "/api/requests/restore": {
       "post": {
-        "description": "Un-reject: move rejected titles back to the pending queue (Waiting) so they can be sent again.\n\nOnly ``rejected`` rows are restored; ``pending``/``sent`` are left as they are. The row keeps its\nrecorded demand/wanters/why/tags, so it reappears in Waiting exactly as it was, ready to send \u2014\nunlike a run, which would only re-surface it if the same taste turned it up again.",
+        "description": "Move rejected titles back to the pending queue (Waiting) so they can be sent again.\n\nOnly rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.",
         "operationId": "restore_requests_api_requests_restore_post",
         "requestBody": {
           "content": {
@@ -14598,7 +14765,7 @@
     },
     "/api/requests/row-sources": {
       "get": {
-        "description": "Read every request source once and say whether a \"Your requests\" row can be built from it.\n\nRead-only: nothing is written to Overseerr, the Arrs, or Plex. A source that is down reads as\n\"unreachable\" with the reason in `problems` \u2014 never a 500, because the screen this feeds exists\nprecisely to show the owner what is wrong.",
+        "description": "Read every request source once and report whether a \"Your requests\" row can be built from it.\n\nRead-only: nothing is written to Overseerr, Sonarr, Radarr or Plex. A source that is down is reported as\nunreachable with the reason in `problems`, not as a 500.",
         "operationId": "get_row_sources_api_requests_row_sources_get",
         "parameters": [
           {
@@ -14615,7 +14782,7 @@
             }
           },
           {
-            "description": "The requests row being edited. Its pattern is the typed one; every OTHER enabled requests row's pattern joins it, because a run judges a tag against all of them. Omitted, every enabled requests row's saved pattern joins the typed one.",
+            "description": "The requests row being edited. Its pattern is the typed one, and every other enabled requests row's pattern joins it, because a run judges a tag against all of them. Omitted, every enabled requests row's saved pattern joins the typed one.",
             "in": "query",
             "name": "row_id",
             "required": false,
@@ -14628,7 +14795,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The requests row being edited. Its pattern is the typed one; every OTHER enabled requests row's pattern joins it, because a run judges a tag against all of them. Omitted, every enabled requests row's saved pattern joins the typed one.",
+              "description": "The requests row being edited. Its pattern is the typed one, and every other enabled requests row's pattern joins it, because a run judges a tag against all of them. Omitted, every enabled requests row's saved pattern joins the typed one.",
               "title": "Row Id"
             }
           }
@@ -14663,7 +14830,7 @@
     },
     "/api/requests/send": {
       "post": {
-        "description": "Ask Sonarr/Radarr for the chosen pending titles.\n\nA dry run previews the outcomes without asking and leaves every row pending. A real send marks a\nrow ``sent`` only when the app accepted it. Known skips leave it available for another attempt;\nuncertain outcomes keep a durable claim until the owner checks the destination and releases it.",
+        "description": "Ask Sonarr or Radarr for the chosen pending titles.\n\nA dry run previews the outcomes without asking and leaves every row pending. A real send marks a row\nsent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes\nkeep a claim on the row until the owner checks the destination and releases it.",
         "operationId": "send_requests_api_requests_send_post",
         "requestBody": {
           "content": {
@@ -14705,7 +14872,7 @@
     },
     "/api/requests/status": {
       "get": {
-        "description": "Arr download status for every request row, keyed by request id, plus per-app reachability.\n\nCovers waiting rows as well as sent ones. A waiting title is normally absent from the Arrs \u2014 the\nnightly pass drops anything they already track \u2014 so a status there means the owner (or another\ntool) added it by hand since, which is exactly the case where \"why is this still waiting?\" needs\nan answer. Rejected rows are skipped: nothing is going to happen to them.\n\nWhole-library maps, not per-title lookups, so the cost is a handful of calls no matter how long\nthe inbox is \u2014 which is what makes it cheap enough for the inbox to poll. Runs in an executor\nsince the Arr clients are sync. A title neither app tracks appears as None.",
+        "description": "Download status from Sonarr and Radarr for every request row, keyed by request id, plus whether each app\nanswered.\n\nCovers waiting rows as well as sent ones. A waiting title is normally absent from both apps, so a status\nthere means it was added by hand. Rejected rows are skipped. A title neither app tracks is null.",
         "operationId": "get_arr_status_api_requests_status_get",
         "responses": {
           "200": {
@@ -14725,9 +14892,58 @@
         ]
       }
     },
+    "/api/requests/tmdb-companies": {
+      "get": {
+        "description": "TMDB production companies whose name matches ``q``, best first, for the holds' \"From a studio\" exception.\n\nRe-ranked from TMDB's first two pages (`TmdbClient.search_companies`): its own order buries the studios\nan owner means under regional offices and archives of the same name.",
+        "operationId": "tmdb_companies_api_requests_tmdb_companies_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 100,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CompanyOut"
+                  },
+                  "title": "Response Tmdb Companies Api Requests Tmdb Companies Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Tmdb Companies",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
     "/api/runs": {
       "delete": {
-        "description": "Delete all run history (the Runs list and per-user detail/traces). Picks are KEPT so the\ndashboard's lifetime metrics survive. Delivered membership is independent, so watch tracking\nand carry-forward keep working. Changes nothing on Plex.",
+        "description": "Delete all run history (the Runs list and per-person detail and traces). Picks are kept, so the\ndashboard's lifetime metrics and watch tracking keep working. Nothing changes on Plex.",
         "operationId": "clear_runs_api_runs_delete",
         "responses": {
           "200": {
@@ -14747,7 +14963,7 @@
         ]
       },
       "get": {
-        "description": "Recent runs, newest first. `collection` (a row slug) narrows to runs that actually built that\nrow \u2014 the ones whose picks carry its slug \u2014 so the Rows page can link a row to its own history.\n\n`before_id` pages backwards through history: pass the id of the oldest run you already have.\nCursor rather than offset because runs are inserted while you read \u2014 an offset would skip or\nrepeat rows as the list shifts under you.",
+        "description": "Recent runs, newest first.\n\n`collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of\nthe oldest run you already have to get the next older page.",
         "operationId": "list_runs_api_runs_get",
         "parameters": [
           {
@@ -14932,7 +15148,7 @@
     },
     "/api/runs/{run_id}/cancel": {
       "post": {
-        "description": "Ask the in-flight run to stop. Cooperative \u2014 it finishes the person it's on, then stops, and\nstill merges the privacy filters + promotes everyone delivered so far.\n\nIdempotent: asking twice succeeds, because a run that is already stopping is the state the caller\nwanted. Only a run this process isn't executing at all gets the 409 \u2014 which is what that message\nhas always claimed and, until the second press stopped being an error, frequently was not.",
+        "description": "Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share\nfilters and promotes every row delivered so far.\n\nAsking twice succeeds. Answers 409 only when this server is not executing that run.",
         "operationId": "cancel_run_api_runs__run_id__cancel_post",
         "parameters": [
           {
@@ -14975,7 +15191,7 @@
     },
     "/api/runs/{run_id}/log": {
       "get": {
-        "description": "The run's activity log: per-user stages, then the server-wide phases that follow them.\n\nServed from the live in-memory tail while the run is in flight and from `run_log_lines`\nafterwards, so a run whose process has since restarted still has a readable log.\n\n`after_seq` returns only lines past that sequence number, for topping up without refetching the\nwhole feed. `format=text` renders it as plain text for the download button \u2014 that branch returns\na `Response` directly, which FastAPI hands back untouched, so the schema describes the JSON one.",
+        "description": "The run's activity log: per-person stages, then the server-wide phases after them.\n\nServed live while the run is in flight and from stored lines afterwards. `after_seq` returns only lines\npast that sequence number. `format=text` returns plain text for download. The schema describes the JSON\nform.",
         "operationId": "get_run_log_api_runs__run_id__log_get",
         "parameters": [
           {
@@ -15048,7 +15264,7 @@
     },
     "/api/runs/{run_id}/rows/{collection_slug}/trace": {
       "get": {
-        "description": "The full pipeline trace for one SHARED row in one run \u2014 the per-row twin of the user trace.\n\nSame response model, because a shared row runs the same pipeline minus the per-person history\nstage (it is built from pooled watching, so it records `gathers` and no `history`). The row's\nTITLE is served as `username`/`display_name` so a single trace view renders both without forking.\n\nEmpty `{}` on a run recorded before shared rows were persisted \u2014 the UI reads that as \"no trace\nfor this run\", not an error, exactly as it does for a user.",
+        "description": "The full pipeline trace for one shared row in one run.\n\nSame response model as the person trace. A shared row is built from pooled watching, so it has `gathers`\nand no `history`. The row's title is returned as `username` and `display_name`. The body is `{}` for a\nrun recorded before shared rows were traced.",
         "operationId": "get_run_shared_row_trace_api_runs__run_id__rows__collection_slug__trace_get",
         "parameters": [
           {
@@ -15100,7 +15316,7 @@
     },
     "/api/runs/{run_id}/users/{user_id}/trace": {
       "get": {
-        "description": "The full pipeline trace for one user in one run: seeds derived, each candidate source's\nqueries and returns, the web-search / RAG prompts, and the titles proposed. Fetched on demand\n(it's a large blob) so the run-detail page stays light. Empty ``{}`` on a run predating the\nfeature or a skipped/cold user \u2014 the UI reads that as \"no trace for this run\", not an error.",
+        "description": "The full pipeline trace for one person in one run: the seeds, each candidate source's queries and\nresults, the web search and RAG prompts, and the titles proposed.\n\nFetched on demand because it is large. The body is `{}` for a run that recorded no trace, or for a\nskipped person.",
         "operationId": "get_run_user_trace_api_runs__run_id__users__user_id__trace_get",
         "parameters": [
           {
@@ -15152,7 +15368,7 @@
     },
     "/api/schedule": {
       "get": {
-        "description": "Everything on a timer, each with its cron, its next fire time, and how to change it.\n\nRows are grouped by shared cron, exactly as the scheduler groups them \u2014 three rows on `30 3 * * *`\nare ONE trigger that builds all three, and listing them as three separate 03:30 entries would\nmisrepresent what the server does.",
+        "description": "Everything on a timer, with its cron, next fire time, and how to change it.\n\nRows are grouped by shared cron: three rows on `30 3 * * *` are one trigger that builds all three.",
         "operationId": "schedule_api_schedule_get",
         "responses": {
           "200": {
@@ -15240,7 +15456,7 @@
     },
     "/api/seasons/library-search": {
       "get": {
-        "description": "Films and shows in the libraries whose title contains ``q``, for picking by hand.",
+        "description": "Films and shows in the libraries whose title contains `q`, for picking by hand.",
         "operationId": "library_search_api_seasons_library_search_get",
         "parameters": [
           {
@@ -15288,7 +15504,7 @@
     },
     "/api/seasons/next-date": {
       "post": {
-        "description": "When a draft date rule next falls, or why it can't be used \u2014 from the rule alone.\n\nThe editor's \"Next: \u2026\" line asks this rather than the count, so a count that fails (no TMDB key, Plex\ndown) never takes the date with it. Reads no clock but the server's, and nothing else.",
+        "description": "When a draft date rule next falls, or why it cannot be used.\n\nDepends on the rule alone, so a failed count (no TMDB key, Plex down) does not stop the date from\nshowing. Uses only the server's clock.",
         "operationId": "next_date_api_seasons_next_date_post",
         "requestBody": {
           "content": {
@@ -15330,7 +15546,7 @@
     },
     "/api/seasons/plex-collections": {
       "get": {
-        "description": "The libraries' collections whose title contains ``q``, in any case, by title. Never one of Shortlist's.",
+        "description": "The libraries' collections whose title contains `q` (any case), ordered by title. Collections owned by\nShortlist are excluded.",
         "operationId": "plex_collections_api_seasons_plex_collections_get",
         "parameters": [
           {
@@ -15378,7 +15594,7 @@
     },
     "/api/seasons/presets": {
       "get": {
-        "description": "The ready-made seasons not added yet (#137 D9).",
+        "description": "The ready-made seasons not added yet.",
         "operationId": "list_presets_api_seasons_presets_get",
         "responses": {
           "200": {
@@ -15404,7 +15620,7 @@
     },
     "/api/seasons/preview": {
       "post": {
-        "description": "Count a draft season's titles in one row's libraries, as a run would, without saving anything.\n\nOnly the row's own media type and libraries count: that is all the row draws from (#137 I-1). An invalid\ndate rule still counts: the editor shows what is wrong with the date beside the count.",
+        "description": "Count a draft season's titles in one row's libraries, as a run would, without saving anything.\n\nOnly the row's own media type and libraries count. An invalid date rule still counts, and the editor\nshows the date problem beside the count.",
         "operationId": "preview_season_api_seasons_preview_post",
         "requestBody": {
           "content": {
@@ -15446,7 +15662,7 @@
     },
     "/api/seasons/tmdb-tags": {
       "get": {
-        "description": "TMDB tags whose name matches ``q``, each with how many films TMDB tags with it.",
+        "description": "TMDB tags whose name matches `q`, each with how many films (or, for `media=show`, shows) carry it.\n\nTags are one id space for both, so only the count differs: a tag's film count says little about how\nmany shows it would hold.",
         "operationId": "tmdb_tags_api_seasons_tmdb_tags_get",
         "parameters": [
           {
@@ -15456,6 +15672,20 @@
             "schema": {
               "default": "",
               "title": "Q",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "media",
+            "required": false,
+            "schema": {
+              "default": "movie",
+              "enum": [
+                "movie",
+                "show"
+              ],
+              "title": "Media",
               "type": "string"
             }
           }
@@ -15684,7 +15914,7 @@
     },
     "/api/settings/curator/models": {
       "post": {
-        "description": "Model ids an AI provider offers, for the model picker.\n\nLists the provider being edited: the request may carry the (unsaved) provider + key/URL from the\nsettings form, so switching provider or typing a new key updates the dropdown live. Blank fields\nfall back to the SAVED settings, and a redacted key means 'use the saved key'. The key builds the\nclient in memory only \u2014 never logged (only the exception CLASS is, since an SDK can embed the key\nin error text). Best-effort: no key yet, an offline Ollama, or a provider without a models\nendpoint returns an empty list, and the UI falls back to the free-text override.",
+        "description": "Model ids an AI provider offers, for the model picker.\n\nLists the provider being edited. The request may carry the unsaved provider and key or URL from the\nsettings form, so the dropdown updates as the form changes. A blank field falls back to the saved\nsetting, and a redacted key means use the saved key. The key builds the client in memory only and is\nnever logged.\n\nBest effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty\nlist, and the UI falls back to a free-text field.",
         "operationId": "curator_models_api_settings_curator_models_post",
         "requestBody": {
           "content": {
@@ -15755,7 +15985,7 @@
     },
     "/api/settings/overseerr/options": {
       "get": {
-        "description": "The instance's accounts, so the UI can offer a \"request as\" dropdown.\n\nThe *seerr equivalent of ``arr_options``, and deliberately much smaller: quality profiles and\nroot folders are Overseerr's business on this route, so the only choice left to Shortlist is\nwhose name the request goes out under.",
+        "description": "The instance's accounts, so the UI can offer a \"request as\" dropdown.\n\nQuality profiles and root folders are managed in Overseerr, so the only choice left to Shortlist is\nwhose name the request goes out under.",
         "operationId": "overseerr_options_api_settings_overseerr_options_get",
         "responses": {
           "200": {
@@ -15904,7 +16134,7 @@
     },
     "/api/setup/servers": {
       "get": {
-        "description": "Every Plex server this account can reach, with each advertised address tested.\n\nThis is what makes the URL field a picker instead of a guess: Plex advertises several\naddresses per server (LAN, hostname, relay), and only the owner's network knows which one\nactually works from where Shortlist runs \u2014 so we try them all and report what answered.",
+        "description": "Every Plex server this account can reach, with each advertised address tested.\n\nPlex advertises several addresses per server (LAN, hostname, relay). Each is tried from where Shortlist\nruns, and the result is reported.",
         "operationId": "list_servers_api_setup_servers_get",
         "responses": {
           "200": {
@@ -15990,7 +16220,7 @@
     },
     "/api/support/ai": {
       "get": {
-        "description": "What the AI curator actually did for this person: tokens spent per step, and any error.",
+        "description": "What the AI curator did for this person: tokens spent per step, and any error.",
         "operationId": "ai_decisions_api_support_ai_get",
         "parameters": [
           {
@@ -16058,7 +16288,7 @@
     },
     "/api/support/clocks": {
       "get": {
-        "description": "Timezones and the next scheduled fire times.\n\nEvery timestamp in the database is UTC and every line in the log is local. Reading one as the\nother inverts the order of events, which has cost this project real debugging time \u2014 so the\noffset is stated outright rather than left to be inferred.",
+        "description": "Timezones and the next scheduled fire times.\n\nDatabase timestamps are UTC and log lines are local time. The offset is stated here.",
         "operationId": "clocks_api_support_clocks_get",
         "responses": {
           "200": {
@@ -16082,7 +16312,7 @@
     },
     "/api/support/config": {
       "get": {
-        "description": "Where each setting's value came from: an environment variable, or the database.\n\nEnv vars are ONE-TIME seeds \u2014 read into the database on first boot and ignored for ever after \u2014\nwhich surprises people who then edit their compose file and see nothing change. This says so per\nkey. Secret values are never rendered; only whether one is set.",
+        "description": "Where each setting's value came from: an environment variable or the database.\n\nEnvironment variables seed the database on first boot and are ignored afterwards. Secret values are\nnever shown, only whether one is set.",
         "operationId": "config_api_support_config_get",
         "responses": {
           "200": {
@@ -16106,7 +16336,7 @@
     },
     "/api/support/connection": {
       "get": {
-        "description": "Per person: do we hold a working share token, and which libraries has it ever read?\n\nA library that silently refuses someone's token is indistinguishable from a person who watches\nnothing \u2014 both produce an empty watched set. Only this pairing separates them, and getting it\nwrong sends a maintainer hunting the recommendation engine for a permissions bug.",
+        "description": "Per person: whether Shortlist holds a working share token, and which libraries it has read.\n\nA library that refuses someone's token looks the same as a person who watches nothing, since both give\nan empty watched set. This pairing separates them.",
         "operationId": "connection_api_support_connection_get",
         "responses": {
           "200": {
@@ -16130,7 +16360,7 @@
     },
     "/api/support/database": {
       "get": {
-        "description": "Migration head plus proof the schema actually has what the ORM claims.\n\nHead alone is not health: a migration that no-ops on a real database still stamps its version,\nand this project has shipped exactly that. So the tables and indexes are counted, not assumed.",
+        "description": "Migration head, plus a check that the schema has the expected tables and indexes.",
         "operationId": "database_api_support_database_get",
         "responses": {
           "200": {
@@ -16200,7 +16430,7 @@
     },
     "/api/support/enable": {
       "post": {
-        "description": "Switch support mode on for `_SUPPORT_HOURS`. Re-enabling extends from now, it does not stack.",
+        "description": "Switch support mode on for 24 hours. Enabling again extends from now. It does not stack.",
         "operationId": "enable_api_support_enable_post",
         "responses": {
           "200": {
@@ -16222,7 +16452,7 @@
     },
     "/api/support/errors": {
       "get": {
-        "description": "Recent WARNING and ERROR log lines \u2014 the part of a bug report nobody remembers to attach.\n\nEverything here is already redacted by `log_reader.scrub` (an alias for `http_retry.redact`),\nwhich covers more credential shapes than this module's own `_scrub`: query params, header forms,\nBearer credentials. Over-redaction is fine; a leaked token is not (rule 9).\n\nCapped hard, because this rides along in a report someone pastes into a chat window. When the tail\nis not enough, the full redacted log zip is a separate download (`/api/system/logs/download`) and\nthe block says so.",
+        "description": "Recent WARNING and ERROR log lines, redacted, capped in length.\n\nThe full redacted log zip is a separate download at `/api/system/logs/download`.",
         "operationId": "errors_api_support_errors_get",
         "responses": {
           "200": {
@@ -16246,7 +16476,7 @@
     },
     "/api/support/funnel": {
       "get": {
-        "description": "Counts at each stage from TMDB pool to delivered row \u2014 \"why is my row short\", answered.\n\nA short row has one cause per stage, and they need completely different fixes: a thin library, an\nover-tight watched cap, a genre filter, or the AI declining. Only the counts distinguish them.",
+        "description": "Counts at each stage from the TMDB pool to the delivered row, showing why a row is short.",
         "operationId": "funnel_api_support_funnel_get",
         "parameters": [
           {
@@ -16340,7 +16570,7 @@
     },
     "/api/support/libraries": {
       "get": {
-        "description": "Every library with its key, type and TMDB-id coverage.\n\nA library whose TYPE is not what everyone assumes, or that holds titles Plex never matched, is\ninvisible in a log and explains a whole class of \"nothing gets recommended from here\".",
+        "description": "Every library with its key, type and TMDB id coverage.",
         "operationId": "libraries_api_support_libraries_get",
         "responses": {
           "200": {
@@ -16364,7 +16594,7 @@
     },
     "/api/support/missing": {
       "get": {
-        "description": "Why a title never appeared \u2014 usually the real question, and nothing else answers it.\n\nWalks the last run's trace for this person and reports the first stage that rejected the title:\nit was never pooled, the library does not hold it, it counted as already-watched, a genre filter\ndropped it, or it simply lost the ranking cut.",
+        "description": "Why a title never appeared.\n\nWalks the last run's trace for this person and reports the first stage that rejected the title: it was\nnever pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or\nit lost the ranking cut.",
         "operationId": "why_missing_api_support_missing_get",
         "parameters": [
           {
@@ -16420,7 +16650,7 @@
     },
     "/api/support/person/{slug}": {
       "get": {
-        "description": "One person's watch read, library by library \u2014 the tool that separates \"watches nothing\" from\n\"a library silently refused their token\", which look identical everywhere else.",
+        "description": "One person's watch read, library by library. Separates a person who watches nothing from a library that\nrefused their token.",
         "operationId": "person_api_support_person__slug__get",
         "parameters": [
           {
@@ -16521,7 +16751,7 @@
     },
     "/api/support/read-as": {
       "get": {
-        "description": "Read the PMS AS one person, using their own share token, and show the raw response.\n\nThe one thing nobody can do from a browser: a maintainer cannot log in as someone else's Plex\naccount, and the owner's own view answers a different question. Reading the library through the\nshare token is what settles \"is this actually marked watched for THEM\".",
+        "description": "Read the Plex server as one person, using their own share token, and show the raw response.\n\nThis answers whether a title is marked watched for that person, which the owner's own view cannot.",
         "operationId": "read_as_api_support_read_as_get",
         "parameters": [
           {
@@ -16587,7 +16817,7 @@
     },
     "/api/support/report.zip": {
       "get": {
-        "description": "The whole report AND every redacted log file, as one attachment.\n\nThe text report is deliberately capped so it can be pasted into a chat window \u2014 newest 40\nwarnings, five runs. That is enough to name most problems and not enough for one that needs\nhistory, and asking someone to then find the Logs page and export separately is a step that does\nnot happen. This is the one button for \"give them everything\".\n\nLog files are redacted by `log_reader.build_zip`, file by file, because an export is the single\nmost likely thing to end up in a public issue tracker.",
+        "description": "The whole report and every redacted log file, as one zip attachment.\n\nThe text report is capped so it can be pasted into chat (newest 40 warnings, five runs). Log files are\nredacted file by file, by log_reader.build_zip.",
         "operationId": "report_zip_api_support_report_zip_get",
         "responses": {
           "200": {
@@ -16607,7 +16837,7 @@
     },
     "/api/support/row-schedule": {
       "get": {
-        "description": "When each row last rebuilt, and when it is next due to.\n\nThe gap this closes: the refresh cadence is exactly that \u2014 a cadence. At the 8-day default a row\nre-selects its titles about weekly and redelivers the same picks on every other night, and the\nengine logs that decision NOWHERE. So \"I changed the setting and nothing happened\" has been\nunanswerable \u2014 the setting was fine, the row simply had not rebuilt yet.",
+        "description": "When each row last rebuilt, and when it is next due.\n\nA row re-selects its titles on its refresh cadence (8 days by default) and redelivers the same picks on\nthe nights between.",
         "operationId": "row_schedule_api_support_row_schedule_get",
         "responses": {
           "200": {
@@ -16631,7 +16861,7 @@
     },
     "/api/support/rows": {
       "get": {
-        "description": "Every row's effective settings, with the SOURCE of each winning value.\n\n\"But I set it to 0%\" is answerable only by showing whether the global default or a per-row\noverride actually applied \u2014 the two are indistinguishable from the row editor alone.",
+        "description": "Every row's effective settings, with the source of each winning value (global default or per-row\noverride).",
         "operationId": "rows_api_support_rows_get",
         "responses": {
           "200": {
@@ -16655,7 +16885,7 @@
     },
     "/api/support/runs": {
       "get": {
-        "description": "The last few runs, and WHO failed in each \u2014 the other thing a report always needs.\n\nThe timeline says a run finished with a status. This says which people it could not build and why,\nwhich is the difference between \"a run failed\" and something actionable.",
+        "description": "The last few runs, and which people failed in each, with the reason.",
         "operationId": "recent_runs_api_support_runs_get",
         "responses": {
           "200": {
@@ -16679,7 +16909,7 @@
     },
     "/api/support/settings-history": {
       "get": {
-        "description": "Settings changes, newest first \u2014 turning \"but I set it to 0%\" into a timestamp.\n\nPaired with the row schedule: a change made after a row's last rebuild has not reached that row\nyet, which is the commonest reason a correct setting appears to do nothing.",
+        "description": "Settings changes, newest first. A change made after a row's last rebuild has not reached that row yet.",
         "operationId": "settings_history_api_support_settings_history_get",
         "responses": {
           "200": {
@@ -16703,7 +16933,7 @@
     },
     "/api/support/sharing": {
       "get": {
-        "description": "Every account's live share filters, with OUR exclusions separated from everything else.\n\nRows are made private by merging `label!=shortlist_<user>` into each other account's filters, and\nthe event log records what CHANGED. Nothing shows what is true right now \u2014 so a filter that was\nnever written, or was overwritten by another tool, is invisible until someone reports a leak.",
+        "description": "Every account's live share filters, with Shortlist's own excludes separated from everything else.\n\nRows are hidden by merging `label!=shortlist_<user>` into each other account's filters. This shows what\nis true now, so a filter that was never written or was overwritten by another tool is visible.",
         "operationId": "sharing_api_support_sharing_get",
         "responses": {
           "200": {
@@ -16749,7 +16979,7 @@
     },
     "/api/support/suggestions": {
       "get": {
-        "description": "People and titles to offer as you type, for the checks that take a name.\n\nExists because a username typed from memory is the commonest way one of these checks comes back\nempty \u2014 and an empty result is indistinguishable from \"nothing is wrong\", which is the worst\nanswer a diagnostic can give. The person operating the page may not know that Plex usernames are\nnot display names, or how a title is spelled in the library.\n\nDeliberately DB-only and unconditional: no Plex call, so it still populates when the server is\nunreachable, which is exactly when these checks are being used.",
+        "description": "People and titles to offer as you type, for the checks that take a name.\n\nReads the database only, with no Plex call, so it still works when the server is unreachable.",
         "operationId": "suggestions_api_support_suggestions_get",
         "responses": {
           "200": {
@@ -16773,7 +17003,7 @@
     },
     "/api/support/surfaces": {
       "get": {
-        "description": "Where every Shortlist row is ACTUALLY showing on the server, versus where it should be.\n\nThe gap this closes: rows are hidden from other people by share filters, but the server OWNER has\nno share filter (plex-safety rule 5), so the only thing keeping somebody else's row off the\nowner's Home screen is the row's own ``promotedToOwnHome`` flag. Nothing reported those flags, so\n\"the admin can see another user's row\" was uninvestigable (issue #75).\n\nTwo things are checked, and they are different in kind:\n\n* An INVARIANT \u2014 a per-person row that is not the owner's must never claim the owner's Home.\n  No configuration makes that correct, so a violation is always a bug.\n* A CONSEQUENCE \u2014 the Recommended shelf is one flag per collection, and the owner has no filter,\n  so a row set to show on friends' library shelves also appears on the OWNER's. That is a Plex\n  limitation (see `RowSpec.show_friends_library`), so it is reported as an explanation, not a\n  fault: the fix is a settings change, not a code change.",
+        "description": "Where every Shortlist row is showing on the server, compared with where it should be.\n\nTwo things are checked. An invariant: a per-person row that is not the owner's must never be on the\nowner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per\ncollection and the owner has no share filter, so a row set to show on other people's library shelves\nalso appears on the owner's. That is reported as an explanation, and the fix is a settings change.",
         "operationId": "surfaces_api_support_surfaces_get",
         "responses": {
           "200": {
@@ -16797,7 +17027,7 @@
     },
     "/api/support/timeline": {
       "get": {
-        "description": "Runs, jobs and audited events on one axis, newest first.\n\nRendered in BOTH local and UTC. The database stores UTC and the log prints local, so a timeline\nthat picked one would be misread against the other \u2014 which is precisely the mistake this is here\nto stop someone making.\n\n``user`` is a PLAIN default, not ``Query(default=\"\")``. `bundle` calls these handlers directly,\nwhich bypasses FastAPI's dependency injection \u2014 so a `Query(...)` default arrives as a\n`fastapi.params.Query` OBJECT, which is truthy and then blows up on `in`. That silently cost the\ndownloaded diagnostic its whole runs/jobs/events section on every install. FastAPI still parses\n`?user=` from the query string for a plain str parameter, so nothing is lost by dropping it.",
+        "description": "Runs, jobs and audited events on one timeline, newest first, with times in both local time and UTC.",
         "operationId": "timeline_api_support_timeline_get",
         "parameters": [
           {
@@ -16843,7 +17073,7 @@
     },
     "/api/support/title": {
       "get": {
-        "description": "Where one title stands for every person: watched record, episodes, whether it counts, delivery.\n\nThe tool this whole surface was built for. A run log records how MANY titles a watch read\nreturned and never WHICH, so \"is this in their watched set\" has been unanswerable from the\noutside \u2014 this is that missing column.",
+        "description": "Where one title stands for every person: watched record, episodes, whether it counts, and delivery.",
         "operationId": "title_lookup_api_support_title_get",
         "parameters": [
           {
@@ -16890,7 +17120,7 @@
     },
     "/api/system/api-token": {
       "delete": {
-        "description": "Revoke the API token \u2014 any script still using it starts getting 401s on the next call.",
+        "description": "Revoke the API token. Any script still using it gets 401 on its next call.",
         "operationId": "revoke_api_token_api_system_api_token_delete",
         "responses": {
           "200": {
@@ -16910,7 +17140,7 @@
         ]
       },
       "get": {
-        "description": "The owner API token itself (decrypted, for the owner to reveal/copy \u2014 like Sonarr/Radarr's key),\nplus whether one exists and when it was made. Owner-gated; never exposed via GET /api/settings.",
+        "description": "The owner API token itself (decrypted, so the owner can reveal and copy it), plus whether one exists and\nwhen it was made. Owner only. Never returned by `GET /api/settings`.",
         "operationId": "api_token_status_api_system_api_token_get",
         "responses": {
           "200": {
@@ -17038,7 +17268,7 @@
         ]
       },
       "post": {
-        "description": "Queue a restore from a named backup. It is applied when the app next starts.\n\nNot applied here: the running app has the database open, and swapping the file under its pooled\nconnections let the shutdown checkpoint write the old database back over the restored one, so the\nrestart this asks for undid the restore. `backups.apply_pending_restore` swaps it in at boot, takes the\npre-restore copy there (so it holds everything written until the restart), and audits it in the\ndatabase it restored. Until then it can be seen and cancelled (`GET`/`DELETE` below), and one left\nwaiting for over a day is not applied.\n\nA restore is not a neutral rollback: the database is what decides WHO MAY SEE WHAT. Restoring a\ncopy taken before a shared row's audience was narrowed puts the wider audience back, and the\nshared-exclude prune \u2014 the only un-hiding path Shortlist has \u2014 then removes the `label!=` excludes\nthat were hiding that row. That is correct for the config being restored, and it is exactly the\nkind of change an operator does not expect from a button labelled \"restore\".\n\nSo it is stated, in the response and in the audit trail (rule 10), rather than left to be\ndiscovered on someone's Home screen.",
+        "description": "Queue a restore from a named backup. It is applied when the app next starts, and can be seen and\ncancelled (`GET` and `DELETE` below) until then. A restore left waiting for over a day is not applied.\n\nA restore changes who may see what. Restoring a copy taken before a shared row's audience was narrowed\nbrings the wider audience back, and the next privacy pass then removes the excludes that were hiding\nthat row. The response and the audit trail say so.",
         "operationId": "restore_backup_endpoint_api_system_backups_restore_post",
         "requestBody": {
           "content": {
@@ -17080,7 +17310,7 @@
     },
     "/api/system/debug": {
       "get": {
-        "description": "A pasteable diagnostics bundle for bug reports: version, DB migration head, scheduler jobs,\nconnection status, and record counts. Deliberately plain text and secrets-free \u2014 every connection\nis reported as a yes/no, never a token or key (plex-safety rule 9).",
+        "description": "A pasteable diagnostics bundle for bug reports: version, database migration head, scheduler jobs,\nconnection status and record counts.\n\nPlain text with no secrets. Each connection is reported as yes or no, never a token or key.",
         "operationId": "debug_bundle_api_system_debug_get",
         "responses": {
           "200": {
@@ -17102,7 +17332,7 @@
     },
     "/api/system/health": {
       "get": {
-        "description": "Liveness only \u2014 this is the one unauthenticated endpoint, and Docker's HEALTHCHECK is its\nconsumer. It carries no version: an unauthenticated caller does not need to know which build to\nlook up advisories for. The UI reads it from `/system/version`, which is owner-gated.",
+        "description": "Liveness check. This is the one unauthenticated endpoint and it carries no version. The UI reads the\nversion from `/system/version`, which requires the owner.",
         "operationId": "health_api_system_health_get",
         "responses": {
           "200": {
@@ -17124,7 +17354,7 @@
     },
     "/api/system/image-provider": {
       "get": {
-        "description": "Whether the configured AI provider can generate poster images (and a plain-English reason if\nnot) \u2014 so the row editor can enable/disable the \"Generate\" poster option honestly.",
+        "description": "Whether the configured AI provider can generate poster images, with a plain-English reason if not. The\nrow editor uses it to enable the \"Generate\" poster option.",
         "operationId": "image_provider_api_system_image_provider_get",
         "responses": {
           "200": {
@@ -17146,7 +17376,7 @@
     },
     "/api/system/jobs": {
       "get": {
-        "description": "Recent background jobs, newest first \u2014 the \"did that actually happen?\" answer.\n\nMaintenance work used to be fire-and-forget: it landed in the logs and the events table and\nnowhere an operator would look. Runs keep their own page; this is everything else.\n\n`kind` narrows it to one job type, which is how the Jobs page shows a single job's own history\nwithout pulling every other kind's rows down with it. `before_id` pages backwards \u2014 pass the id\nof the oldest job you already have.\n\n`status` narrows it to one outcome, and it exists because the Jobs page's \"N failed\" badge\ncounts every failed row in the table while the feed behind it could only fetch the newest N.\nMeasured on a real server: 8 failures, all `privacy.sync`, at ids 587-596 \u2014 the newest hundred\njobs started at id 680, so filtering a fetched page client-side answered \"8 failed\" with an\nempty list. A count over the whole table needs a filter over the whole table.\n\n`exclude_routine` also drops a finished job whose result says it was `quiet` \u2014 a scheduled privacy sync\nthat found nothing to change. And it drops the high-volume automatic kinds (`JobKind.routine`) unless they FAILED,\nand exists for the same reason `status` does: a client filter over a fetched page cannot work\nwhen the noise outnumbers the news. Measured on a 46-user server, `watch.reconcile` was 165 of\nthe 197 jobs queued in a day, so the newest 30 rows the header polls were almost all reconciles\nand nothing else could be seen behind them. The Jobs page does not pass it \u2014 that is where you\ngo to look at reconciles \u2014 and a failure is never dropped, because a reconcile that fails is the\nonly thing that would say a partial watch went uncredited.",
+        "description": "Recent background jobs, newest first. Runs have their own page; this is everything else.\n\n`kind` narrows to one job type. `before_id` is a cursor: pass the id of the oldest job you already have\nto get the next older page. `status` narrows to one outcome across the whole table. `exclude_routine`\ndrops finished jobs whose result was `quiet` (a scheduled privacy sync that found nothing to change) and\nthe high-volume automatic kinds, unless they failed. A failure is never dropped.",
         "operationId": "list_jobs_api_system_jobs_get",
         "parameters": [
           {
@@ -17258,7 +17488,7 @@
         ]
       },
       "post": {
-        "description": "Queue a maintenance job and drain immediately, so pressing a button still feels instant.\n\nThe queue is the SAFETY NET, not a delay: if this attempt fails the job stays queued and the\nworker retries it with backoff, which is exactly what fire-and-forget could never do.",
+        "description": "Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the\nworker retries it with backoff.",
         "operationId": "run_job_api_system_jobs_post",
         "requestBody": {
           "content": {
@@ -17300,7 +17530,7 @@
     },
     "/api/system/jobs/catalog": {
       "get": {
-        "description": "Every job Shortlist can run: what it does, when it next runs, and how it went last time.\n\nThe Jobs page is organised BY JOB, not by chronology \u2014 \"is the roster sync healthy?\" was\nunanswerable from a flat list of the last 25 rows mixing every kind together. Each entry\ncarries enough to render a card without a second request per kind.",
+        "description": "Every job Shortlist can run: what it does, when it next runs, and how it went last time.\n\nEach entry has enough to render a card without a second request per kind.",
         "operationId": "jobs_catalog_api_system_jobs_catalog_get",
         "responses": {
           "200": {
@@ -17352,7 +17582,7 @@
     },
     "/api/system/libraries/{key}/collections": {
       "get": {
-        "description": "A library's FOREIGN managed (orderable) collections \u2014 the candidate anchors for placing\nShortlist rows in the Recommended shelf that are not themselves ours.\n\nOur own collections are excluded, because a Shortlist row is never anchored by TITLE: it is one\ncollection PER PERSON, so a title names one account's copy and would place the row for that one\naccount and nobody else. Anchoring to another Shortlist row is done by row slug instead\n(`hub_anchor[library].row`), which the editor offers alongside this list \u2014 that is issue #81, and\nforty identical-looking \"Picked for You\" entries in this list was the symptom.\n\nExcluded by the invisible title MARKER, never by reading labels. `collection.labels` makes plexapi\nsilently re-read each collection and a read that comes back carrying no <Label> is\nindistinguishable from an unlabelled row (plex-safety rule 4) \u2014 on those page loads the old\nlabel-based filter emptied and every Shortlist row appeared here as a selectable anchor. That is\nhow the reporter came to have one saved: the option was a flicker, and it never placed anything.\nThe marker is in the title we already have, so it cannot fail that way.",
+        "description": "Collections in a library that Shortlist does not own and Plex can order: the candidate anchors for\nplacing Shortlist rows on the Recommended shelf.\n\nShortlist's own collections are excluded. To anchor to another Shortlist row, use its row slug\n(`hub_anchor[library].row`) instead.",
         "operationId": "library_collections_api_system_libraries__key__collections_get",
         "parameters": [
           {
@@ -17399,7 +17629,7 @@
     },
     "/api/system/logs": {
       "get": {
-        "description": "The rotating log file, parsed and filtered \u2014 so a problem can be diagnosed from the app\ninstead of `docker logs`.\n\nEvery line is redacted before it leaves the server: this view exists to be copied and shared\n(that is what the export button is for), so it must never be the thing that leaks a token.",
+        "description": "The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.\n\nEvery line is redacted before it leaves the server.",
         "operationId": "logs_api_system_logs_get",
         "parameters": [
           {
@@ -17463,7 +17693,7 @@
     },
     "/api/system/logs/download": {
       "get": {
-        "description": "Every log file as a redacted zip \u2014 the attachment for a bug report.",
+        "description": "Every log file as a redacted zip, for attaching to a bug report.",
         "operationId": "logs_download_api_system_logs_download_get",
         "responses": {
           "200": {
@@ -17483,7 +17713,7 @@
     },
     "/api/system/owned-collections": {
       "get": {
-        "description": "Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one per entry.\nEach is flagged ``orphan`` when the label's owner is gone from the app \u2014 the USER for a per-person\nrow (all of a user's rows share their one label, so this is user-level), or the SHARED ROW for a\nshared collection (1:1 with its slug). Independent of the database \u2014 this is exactly what a\ncleanup/uninstall finds and removes, so the owner can eyeball nothing has drifted (rule 10).",
+        "description": "Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one entry each.\n\nAn entry is flagged `orphan` when the owner of its label is gone from the app: the person for a\nper-person row, or the shared row for a shared collection. It does not use the database, so it shows\nwhat a cleanup or uninstall would find and remove.",
         "operationId": "owned_collections_audit_api_system_owned_collections_get",
         "responses": {
           "200": {
@@ -17505,7 +17735,7 @@
     },
     "/api/system/uninstall": {
       "post": {
-        "description": "Trust feature: restore every snapshot, delete every shortlist collection, disable every row\nand clear its schedule so nothing rebuilds, and report.\n\ndry_run=true previews the plan; the real thing requires the literal confirmation\nstring UNINSTALL \u2014 this is the one deliberately scary button in the product.",
+        "description": "Restore every share filter snapshot, delete every Shortlist collection, disable every row and clear its\nschedule so nothing rebuilds, and report.\n\n`dry_run=true` previews the plan. The real run requires the confirmation string `UNINSTALL`.",
         "operationId": "uninstall_api_system_uninstall_post",
         "requestBody": {
           "content": {
@@ -17790,7 +18020,7 @@
     },
     "/api/users": {
       "get": {
-        "description": "Every user with their badges, watch depth, picks watched in 30 days and a pick preview.\n\nDeliberately a plain `def`, not `async def`: it issues a handful of synchronous queries. On the\nevent loop that stalls SSE, `/api/system/health` and every other request for the duration; as a\nsync handler Starlette runs it in a worker thread instead. Each metric is ONE grouped query for\neveryone, never one per person \u2014 a 40-account server used to cost ~80 round-trips here.",
+        "description": "Every person with their badges, watch depth, picks watched in 30 days and a pick preview.",
         "operationId": "list_users_api_users_get",
         "responses": {
           "200": {
@@ -17816,7 +18046,7 @@
     },
     "/api/users/search/titles": {
       "get": {
-        "description": "Look a title up on TMDB, for the \"block a seed\" picker.\n\nOwner-gated like the rest of this router. Returns at most one match per query \u2014 TMDB's own best\nguess \u2014 because the only thing the caller needs is a tmdb_id to attach a name to.",
+        "description": "Look a title up on TMDB, for the \"block a seed\" picker.\n\nOwner only. Returns at most one match per query, TMDB's best guess, since the caller only needs a\ntmdb_id.",
         "operationId": "search_titles_api_users_search_titles_get",
         "parameters": [
           {
@@ -17873,7 +18103,7 @@
     },
     "/api/users/set-enabled": {
       "post": {
-        "description": "Enable or disable EVERY user at once. Disabling removes each newly-disabled user's rows from\nPlex now and writes their share filters \u2014 the same cleanup the per-user toggle does, so 'off'\nmeans gone, not merely 'not refreshed'. Enabling gives back the shared rows that disabling hid;\ntheir own rows rebuild on the next run. Best-effort + audited.",
+        "description": "Enable or disable every user at once.\n\nDisabling removes each newly disabled person's rows from Plex now and writes their share filters, the\nsame cleanup the per-person toggle does. Enabling gives back the shared rows that disabling hid, and\ntheir own rows rebuild on the next run. Best effort and audited.",
         "operationId": "set_all_users_enabled_api_users_set_enabled_post",
         "requestBody": {
           "content": {
@@ -17915,7 +18145,7 @@
     },
     "/api/users/sync": {
       "post": {
-        "description": "Pull shared + Home users \u2014 and the owner \u2014 from plex.tv into the users table (idempotent).\n\nQueued as a `sync.users` JOB and drained inline, rather than called directly. `sync.users` is a\nWRITER despite its name \u2014 it renames Shortlist collections on the PMS when a display name has\ndrifted \u2014 and both things that make that safe live in the job runner, not in the function:\n`_claimable` refuses to start a writer while a run is in flight, and the runner holds\n`plex_writer_lock()` for the duration. Calling it straight from here bypassed both, so pressing\n\"Sync from Plex\" mid-run could rename a collection the run was converging against. The run\nmatches collections by rendered TITLE, so that makes a live row look orphaned \u2014 and converge\ndeletes orphans. (jobs-and-runs-design.md \u00a712; the CATALOG entry for this kind spells out the\nsame failure.)\n\nDrained inline so the button still returns the counts it always has.",
+        "description": "Pull shared and Home users, and the owner, from plex.tv into the users table. Safe to repeat.\n\nQueued as a `sync.users` job and run inline, so the button still returns counts. The job renames\nShortlist collections on Plex when a display name has changed, so it waits for any run in flight.",
         "operationId": "sync_users_api_users_sync_post",
         "responses": {
           "200": {
@@ -17937,7 +18167,7 @@
     },
     "/api/users/{user_id}": {
       "delete": {
-        "description": "File away someone Plex no longer has: drop their picks and run history, hide them from the list.\n\nNOT a delete, and the difference is load-bearing. `restriction_snapshots` is keyed to `users.id`\nwith `ON DELETE RESTRICT` (migration 0055) and holds the only copy of this account's share filters\nas they were BEFORE Shortlist touched them \u2014 what uninstall restores from (plex-safety rule 2).\nUninstall skips any snapshot whose user row has gone, so deleting the row would quietly cost that\nperson their restore. The row stays as the snapshot's anchor and leaves the UI instead.\n\nRefused for anyone still on the share (409): on an active account this would read as \"delete this\nuser\", dropping their history while the nightly run keeps rebuilding their row.\n\nTheir share-filter excludes are not touched here. Once their collection is gone, the next privacy\npass prunes the dead label on its own \u2014 under both guards in `sync_user_restrictions`, which is a\nsafer place for that decision than a button.",
+        "description": "Archive someone Plex no longer has: drop their picks and run history and hide them from the list.\n\nThe person's record stays, because it anchors their saved share filter snapshot, which uninstall\nrestores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not\ntouched here; once their collection is gone, the next privacy pass prunes the dead label.",
         "operationId": "remove_departed_user_api_users__user_id__delete",
         "parameters": [
           {
@@ -18030,7 +18260,7 @@
     },
     "/api/users/{user_id}/blocked-seeds": {
       "post": {
-        "description": "Stop a title being used as a seed for this person's recommendations.\n\nBlocking a seed does not ban the title outright \u2014 it stops that watch from SHAPING their picks,\nwhich is the thing you want after a one-off that isn't representative of them.",
+        "description": "Stop a title being used as a seed for this person's recommendations.\n\nThe title is not banned. That watch stops shaping their picks, which suits a one-off that is not\nrepresentative of them.",
         "operationId": "block_seed_api_users__user_id__blocked_seeds_post",
         "parameters": [
           {
@@ -18135,7 +18365,7 @@
     },
     "/api/users/{user_id}/history": {
       "get": {
-        "description": "Recent watch history for this user, from Tautulli/Plex \u2014 the same source recommendations use.",
+        "description": "Recent watch history for this person, from Tautulli or Plex, the same source recommendations use.",
         "operationId": "user_history_api_users__user_id__history_get",
         "parameters": [
           {
@@ -18247,7 +18477,7 @@
     },
     "/api/users/{user_id}/outcomes": {
       "get": {
-        "description": "What this person did with the picks they were given: finished, part-watched, or abandoned.\n\nThe user page could show what Shortlist DELIVERED and what they had watched on Plex, but not the\njoin of the two \u2014 whether the recommendations were actually seen out. That is the question the\ndashboard answers for the whole server, and it is at least as interesting per person.\n\nReuses `resolve_outcomes`, the same function the dashboard reads, rather than re-deriving the\nclassification here. Two places deciding what \"finished\" means is how the user page and the\ndashboard come to disagree about the same title.\n\nA plain `def`: `resolve_outcomes` is synchronous and walks the picks table, so Starlette runs it\nin a worker thread instead of stalling the event loop (see the effectiveness handler).",
+        "description": "What this person did with the picks they were given: finished, part-watched, or abandoned.\n\nUses the same classification as the dashboard.",
         "operationId": "user_outcomes_api_users__user_id__outcomes_get",
         "parameters": [
           {
@@ -18341,7 +18571,7 @@
     },
     "/api/users/{user_id}/rows/{collection_id}": {
       "put": {
-        "description": "Mute or resize one row for one person \u2014 upserts their override.",
+        "description": "Mute or resize one row for one person. Creates or updates their override.",
         "operationId": "set_user_row_override_api_users__user_id__rows__collection_id__put",
         "parameters": [
           {
@@ -18403,7 +18633,7 @@
     },
     "/api/users/{user_id}/runs": {
       "get": {
-        "description": "This user's recent run results \u2014 status, what changed, and the picks with their reasons.",
+        "description": "This person's recent run results: status, what changed, and the picks with their reasons.",
         "operationId": "user_runs_api_users__user_id__runs_get",
         "parameters": [
           {
@@ -18462,7 +18692,7 @@
     },
     "/api/users/{user_id}/runs/summary": {
       "get": {
-        "description": "How many runs included this person, against how many there have been.\n\nA run is server-wide, so \"6 runs\" on a person's page is only honest next to \"of 148\" \u2014 otherwise\nthe page reads as though the server has run six times.",
+        "description": "How many runs included this person, against how many there have been. A run is server-wide, so the pair\nis the honest figure.",
         "operationId": "user_runs_summary_api_users__user_id__runs_summary_get",
         "parameters": [
           {
@@ -18505,7 +18735,7 @@
     },
     "/api/users/{user_id}/watched": {
       "get": {
-        "description": "Search one person's watched set.\n\nReads the local `watched_titles` cache, so unlike `/history` it never touches Plex: it is a DB\nquery, it can search the WHOLE set rather than the page on screen, and it shows the same titles\nthe recommender excludes from. One row per TITLE \u2014 a title held in two libraries is merged, and\nnames both.",
+        "description": "Search one person's watched set.\n\nReads the local watched cache, so unlike `/history` it does not call Plex. It searches the whole set and\nshows the titles the recommender excludes. A title held in two libraries is merged and names both.",
         "operationId": "user_watched_api_users__user_id__watched_get",
         "parameters": [
           {
@@ -18634,7 +18864,7 @@
     },
     "/api/watching-account/snapshots": {
       "get": {
-        "description": "Transfers that can still be undone, newest first.\n\nWithout this the undo was reachable only from the in-flight response of the transfer that created\nit \u2014 so the one case the durable queue exists for (a reverse proxy timing the request out at 60s,\na 503 while a run holds the Plex lock, or simply a page reload) was also the case where the\ndestructive run completed and its undo could not be found.",
+        "description": "Transfers that can still be undone, newest first.",
         "operationId": "list_snapshots_api_watching_account_snapshots_get",
         "responses": {
           "200": {
@@ -18660,7 +18890,7 @@
     },
     "/api/watching-account/transfer": {
       "post": {
-        "description": "Replicate one account's watch state onto a watching account.\n\nThe source defaults to the owner \u2014 the case the guide walks through \u2014 but `from_user_id` names\nany account, because someone who already moved once has their history there rather than on the\nadmin account they left. It is read with THAT account's own server token.\n\nMirrors: the target ends up matching the source, which means un-marking anything the source has\nnot watched. That is what makes it a replica rather than a merge, and it is what repairs an account\nthe pre-1.x transfer spoiled by scrobbling show keys. It is also the only path here that can\ndelete watch history, so a snapshot is taken before the first write and `/undo` restores it.\n\nPlex stamps every write `now` and accepts no date, so the writes go oldest-first \u2014 the dates\ncannot be replicated, but the ORDER can, which is what Continue Watching sorts on.",
+        "description": "Replicate one account's watch state onto a watching account.\n\nThe source defaults to the owner. `from_user_id` names any other account, read with that account's own\nserver token.\n\nThe target ends up matching the source, which means un-marking anything the source has not watched. This\nis the only call here that can delete watch history, so a snapshot is taken before the first write and\n`/undo` restores it.\n\nPlex stamps every write with the current time and accepts no date, so writes go oldest first. The dates\ncannot be copied but the order can, and Continue Watching sorts on order.",
         "operationId": "transfer_api_watching_account_transfer_post",
         "requestBody": {
           "content": {
@@ -18702,7 +18932,7 @@
     },
     "/api/watching-account/undo": {
       "post": {
-        "description": "Put the watching account back exactly as the transfer found it.\n\nRestores from the snapshot rather than replaying the writes backwards \u2014 with counts and offsets,\nnot just watched/unwatched, because re-marking a rewatched film once would leave a third state\nthat existed on neither account.",
+        "description": "Put the watching account back exactly as the transfer found it.\n\nRestores from the snapshot, including counts and offsets, not just watched and unwatched.",
         "operationId": "undo_api_watching_account_undo_post",
         "requestBody": {
           "content": {

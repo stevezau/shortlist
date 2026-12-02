@@ -21,7 +21,7 @@ function minHistory(settings: Settings | undefined): number | null {
 }
 
 /**
- * "When someone hasn't watched enough" and, directly under it, "Name for someone who's new" — the
+ * "Fallback for new people" and, directly under it, "Name for new people" — the
  * name is only ever used in that case (design §5). Each renders only when the row's kind shows it.
  */
 export function ColdStartFields({
@@ -44,15 +44,15 @@ export function ColdStartFields({
       {shown.has("cold_start") && (
         <InheritableField
           setting="cold_start"
-          label="When someone hasn’t watched enough"
+          label="Fallback for new people"
           labelFor="row-cold-start"
           description={
             // The threshold is per person in the engine, so one number serves every row — which is
             // why this points at Settings rather than offering a per-row box.
             <>
               {count === null
-                ? "Someone counts as new until they’ve watched enough titles. That number applies to every row: "
-                : `Someone counts as new until they’ve watched ${count} titles. The ${count} applies to every row: `}
+                ? "Someone counts as new until they’ve watched enough titles. This applies to every row: "
+                : `Someone counts as new until they’ve watched ${count} titles. This applies to every row: `}
               <Link
                 to="/settings#min-history"
                 className="underline underline-offset-2 hover:text-foreground"
@@ -73,9 +73,8 @@ export function ColdStartFields({
             namesASeed &&
             input.cold_start !== "skip" && (
               <p className="rounded-md bg-muted/60 p-3 text-sm text-muted-foreground">
-                This row is named after a title they watched. With too little
-                history there is no such title, so the row falls back to a
-                plain name — worth skipping it for those people instead.
+                The name needs a watch. With too little history the row uses a
+                plain name, so consider skipping new people.
               </p>
             )
           }
@@ -107,7 +106,7 @@ export function ColdStartFields({
           className="space-y-2 rounded-md border border-dashed p-3"
         >
           <Label htmlFor="row-fallback-name">
-            Name for someone who&rsquo;s new
+            Name for new people
           </Label>
           <Input
             id="row-fallback-name"
@@ -118,22 +117,19 @@ export function ColdStartFields({
           <p className="text-sm text-muted-foreground">
             {namesASeed ? (
               <>
-                This name says the row follows a watch, and someone new to your
-                server hasn&rsquo;t got one — so there is nothing to put in{" "}
-                <code>{TOP_SEED}</code> for them.{" "}
+                The name needs a watch, and someone new has none, so{" "}
+                <code>{TOP_SEED}</code> has nothing to fill in.{" "}
                 {input.fallback_name.trim() ? (
                   <>
-                    They&rsquo;ll get this row under the name above, filled
-                    with what rates highest on your server.
+                    They get this row under the name above, filled with the
+                    highest-rated titles on your server.
                   </>
                 ) : (
                   <>
                     <strong className="text-foreground">
-                      Leave this empty and they simply won&rsquo;t get this row
+                      Leave this empty and they don&rsquo;t get this row.
                     </strong>{" "}
-                    — which is often the right answer, since a &ldquo;because
-                    you watched&rdquo; row can&rsquo;t be true for them. It
-                    appears on its own once they watch enough.
+                    It appears once they watch enough.
                   </>
                 )}
               </>

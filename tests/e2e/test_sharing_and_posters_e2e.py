@@ -95,7 +95,7 @@ class TestTheSharingScreen:
         expect(page.get_by_role("heading", name="Privacy", level=1)).to_be_visible(timeout=LOAD)
         # State what the live check establishes, and name the owner exception rather than promise
         # that every account can be filtered. The provenance assertion below remains essential.
-        subtitle = page.get_by_text("Who can see which row on Plex, read live from plex.tv", exact=False)
+        subtitle = page.get_by_text("Who can see which row on Plex", exact=False)
         expect(subtitle).to_be_visible(timeout=LOAD)
         expect(page.get_by_text("Plex never filters the account that owns the server", exact=False)).to_be_visible()
         # The provenance is on screen: a reading without a timestamp reads as a standing guarantee.
@@ -119,7 +119,7 @@ class TestTheSharingScreen:
         page.goto(f"{app.url}/privacy")
 
         # The who-sees-what grid names the account's problem and marks the row it can now see.
-        expect(page.get_by_text("Missing hide rules", exact=False).first).to_be_visible(timeout=LOAD)
+        expect(page.get_by_text("Missing share filter excludes", exact=False).first).to_be_visible(timeout=LOAD)
         expect(page.get_by_text("Sees it", exact=True).first).to_be_visible()
         expect(page.get_by_text("hiding every row that isn\u2019t theirs", exact=False)).to_be_visible()
 
@@ -130,10 +130,8 @@ class TestTheSharingScreen:
 
         page.goto(f"{app.url}/privacy")
 
-        expect(page.get_by_text("Home screen only", exact=False)).to_be_visible(timeout=LOAD)
-        expect(
-            page.get_by_text("the Collections tab and Related shelves can\u2019t be checked", exact=False)
-        ).to_be_visible()
+        expect(page.get_by_text("checks the Home screen", exact=False)).to_be_visible(timeout=LOAD)
+        expect(page.get_by_text("can\u2019t check the Collections tab or Related shelves", exact=False)).to_be_visible()
 
     def test_the_users_page_links_to_it_rather_than_burying_it_in_settings(
         self, app: ShortlistApp, reset_fake_plex, page: Page

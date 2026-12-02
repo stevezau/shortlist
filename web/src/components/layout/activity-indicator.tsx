@@ -206,13 +206,13 @@ export function ActivityIndicator({
       }>
           {inFlight.length === 0 && recent.length === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Nothing running. Background work shows up here as it happens.
+              Nothing running.
             </p>
           ) : (
             <div className="space-y-3">
               {running.length > 0 && (
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <p className="text-sm font-medium text-muted-foreground">
                     Running
                   </p>
                   <ul>
@@ -228,7 +228,7 @@ export function ActivityIndicator({
               )}
               {queued.length > 0 && (
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <p className="text-sm font-medium text-muted-foreground">
                     Queued
                   </p>
                   <ul>
@@ -248,7 +248,7 @@ export function ActivityIndicator({
               )}
               {recent.length > 0 && (
                 <div>
-                  <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                  <p className="text-sm font-medium text-muted-foreground">
                     Recent
                   </p>
                   <ul>

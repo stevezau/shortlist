@@ -42,6 +42,7 @@ import type {
   SeasonPreviewInput,
   HoldPreview,
   HoldPreviewInput,
+  TmdbCompany,
   TmdbTag,
   Theme,
   ThemeCapabilities,
@@ -155,9 +156,9 @@ export function apiUrl(path: string): string {
 /** What a reverse proxy's status actually means, in the terms the person can act on. */
 function proxyErrorMessage(status: number): string {
   if (status === 502 || status === 503 || status === 504) {
-    return "Shortlist didn't answer — it may have been restarting, or the request took too long. Wait a moment and try again.";
+    return "Shortlist didn't answer (it may be restarting, or the request timed out). Try again in a moment.";
   }
-  return `Something between your browser and Shortlist returned ${status}. Try again, and check your reverse proxy if it keeps happening.`;
+  return `A proxy between your browser and Shortlist returned ${status}. Try again, and check your reverse proxy if it keeps happening.`;
 }
 
 async function errorMessageFrom(response: Response): Promise<string> {
@@ -206,7 +207,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      "Could not reach the Shortlist server. Is it running?",
+      "Couldn't reach the Shortlist server. Check that it is running.",
     );
   }
 
@@ -722,14 +723,18 @@ export const api = {
   getSeasonNextDate: (rule: DateRule): Promise<SeasonDate> =>
     request("/api/seasons/next-date", { method: "POST", body: JSON.stringify(rule) }),
 
-  /** Which movies waiting in the inbox these genres/tags would hold. Saves nothing; the first call can
-   *  take a few seconds while TMDB is read. */
+  /** Which movies (or shows) waiting in the inbox these genres/tags would hold, and which a draft
+   *  exception sends anyway. Saves nothing; the first call can take a few seconds while TMDB is read. */
   previewHolds: (body: HoldPreviewInput): Promise<HoldPreview> =>
     request("/api/requests/hold-preview", { method: "POST", body: JSON.stringify(body) }),
 
-  /** TMDB tags whose name matches, each with how many films TMDB gives it. */
-  getTmdbTags: (q: string): Promise<TmdbTag[]> =>
-    request(`/api/seasons/tmdb-tags?q=${encodeURIComponent(q)}`),
+  /** TMDB tags whose name matches, each with how many films TMDB gives it (shows, for `media` "show"). */
+  getTmdbTags: (q: string, media: "movie" | "show" = "movie"): Promise<TmdbTag[]> =>
+    request(`/api/seasons/tmdb-tags?q=${encodeURIComponent(q)}${media === "show" ? "&media=show" : ""}`),
+
+  /** TMDB production companies whose name matches, for the request holds' "From a studio" exception. */
+  getTmdbCompanies: (q: string): Promise<TmdbCompany[]> =>
+    request(`/api/requests/tmdb-companies?q=${encodeURIComponent(q)}`),
 
   /** The libraries' collections whose title contains `q` (never one of Shortlist's own rows). */
   getPlexCollections: (q: string): Promise<PlexCollectionMatch[]> =>

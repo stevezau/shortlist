@@ -163,7 +163,7 @@ async def status(request: Request) -> dict:
 
 @_mode.post("/support/enable", response_model=StatusOut)
 async def enable(request: Request) -> dict:
-    """Switch support mode on for `_SUPPORT_HOURS`. Re-enabling extends from now, it does not stack."""
+    """Switch support mode on for 24 hours. Enabling again extends from now. It does not stack."""
     until = datetime.now(UTC) + timedelta(hours=_SUPPORT_HOURS)
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, until.isoformat())
@@ -475,7 +475,7 @@ def _probe_plex(client, error: str | None, elapsed_ms: int, address: str) -> tup
     scrubbed from every report, and the kind is what says why an address stopped answering.
     """
     if error is not None:
-        return False, f"unreachable after {elapsed_ms}ms at {address} — {error}"
+        return False, f"unreachable after {elapsed_ms}ms at {address}: {error}"
     if client is None:
         return False, "not connected"
     version = getattr(client._server, "version", "?")
@@ -546,12 +546,8 @@ def _probe_last_run(session) -> tuple[bool, str]:
 
 @_tool.get("/support/title")
 async def title_lookup(request: Request, q: str = Query(min_length=1, max_length=200)) -> dict:
-    """Where one title stands for every person: watched record, episodes, whether it counts, delivery.
-
-    The tool this whole surface was built for. A run log records how MANY titles a watch read
-    returned and never WHICH, so "is this in their watched set" has been unanswerable from the
-    outside — this is that missing column.
-    """
+    """Where one title stands for every person: watched record, episodes, whether it counts, and delivery."""
+    # A run log records how many titles a watch read returned but not which, so this fills that gap.
     needle = q.strip()
     state = request.app.state
     with state.sessions() as session:
@@ -678,7 +674,7 @@ async def title_lookup(request: Request, q: str = Query(min_length=1, max_length
         block.line(f"PROBLEM: delivered but not counted as watched: {', '.join(flagged)}")
     if capped:
         block.rule()
-        block.line(f"NOTE: only the first {_MATCH_CAP} matches were read — narrow the search.")
+        block.line(f"NOTE: only the first {_MATCH_CAP} matches were read. Narrow the search.")
     return {
         "query": needle,
         "rows": rows,
@@ -697,8 +693,9 @@ async def title_lookup(request: Request, q: str = Query(min_length=1, max_length
 
 @_tool.get("/support/person/{slug}")
 async def person(request: Request, slug: str) -> dict:
-    """One person's watch read, library by library — the tool that separates "watches nothing" from
-    "a library silently refused their token", which look identical everywhere else."""
+    """One person's watch read, library by library. Separates a person who watches nothing from a library that
+    refused their token.
+    """
     state = request.app.state
     with state.sessions() as session:
         user = session.query(User).filter(User.slug == slug).one_or_none()
@@ -806,7 +803,7 @@ async def person(request: Request, slug: str) -> dict:
         # Same caution as the connection check: never-read does not prove broken. A library that is
         # not shared with someone is never read, and that is correct configuration.
         block.line(f"NEVER READ for this person: {named}")
-        block.line("Expected if those are not shared with them. If they are, reads are failing —")
+        block.line("Expected if those are not shared with them. If they are, reads are failing.")
         block.line("'What errors has it logged?' will name them in a warning.")
     payload["text"] = block.render()
     return payload
@@ -819,11 +816,9 @@ async def person(request: Request, slug: str) -> dict:
 
 @_tool.get("/support/libraries")
 async def libraries(request: Request) -> dict:
-    """Every library with its key, type and TMDB-id coverage.
-
-    A library whose TYPE is not what everyone assumes, or that holds titles Plex never matched, is
-    invisible in a log and explains a whole class of "nothing gets recommended from here".
-    """
+    """Every library with its key, type and TMDB id coverage."""
+    # A library whose type is not what people assume, or that holds titles Plex never matched, is invisible in a
+    # log.
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
@@ -870,10 +865,8 @@ async def libraries(request: Request) -> dict:
 
 @_tool.get("/support/rows")
 async def rows(request: Request) -> dict:
-    """Every row's effective settings, with the SOURCE of each winning value.
-
-    "But I set it to 0%" is answerable only by showing whether the global default or a per-row
-    override actually applied — the two are indistinguishable from the row editor alone.
+    """Every row's effective settings, with the source of each winning value (global default or per-row
+    override).
     """
     state = request.app.state
     with state.sessions() as session:
@@ -1091,13 +1084,13 @@ def _effective_hold(collection, global_hold: int) -> tuple[int, str]:
 
 @_tool.get("/support/row-schedule")
 async def row_schedule(request: Request) -> dict:
-    """When each row last rebuilt, and when it is next due to.
+    """When each row last rebuilt, and when it is next due.
 
-    The gap this closes: the refresh cadence is exactly that — a cadence. At the 8-day default a row
-    re-selects its titles about weekly and redelivers the same picks on every other night, and the
-    engine logs that decision NOWHERE. So "I changed the setting and nothing happened" has been
-    unanswerable — the setting was fine, the row simply had not rebuilt yet.
+    A row re-selects its titles on its refresh cadence (8 days by default) and redelivers the same picks on
+    the nights between.
     """
+    # The engine logs no rebuild decision, so this is the only place a changed setting that has not yet taken
+    # effect can be explained.
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
@@ -1195,15 +1188,15 @@ async def row_schedule(request: Request) -> dict:
     if live_hold:
         block.rule()
         block.line("NOTE: a row with a hold stays put while its owner has watched nothing since it")
-        block.line("was built, even on a night it is due — until the hold's day count is reached.")
+        block.line("was built, even on a night it is due, until the hold's day count is reached.")
     if dead_hold:
         block.rule()
         for r in dead_hold:
             block.line(
-                f"NOTE: {r['slug']} hold {r['idle_hold_days']}d has NO EFFECT — this row never "
+                f"NOTE: {r['slug']} hold {r['idle_hold_days']}d has NO EFFECT. This row never "
                 f"rebuilds (frozen), so there is no rebuild to hold."
                 if not r["rebuild_every_days"]
-                else f"NOTE: {r['slug']} hold {r['idle_hold_days']}d has NO EFFECT — the row already "
+                else f"NOTE: {r['slug']} hold {r['idle_hold_days']}d has NO EFFECT. The row already "
                 f"rebuilds every {r['rebuild_every_days']}d, so it never reaches that age. "
                 f"Raise the hold above {r['rebuild_every_days']}d to use it."
             )
@@ -1251,7 +1244,7 @@ async def jobs(request: Request) -> dict:
         )
     else:
         # An empty table with only a header reads as a broken tool rather than as good news.
-        block.line("No background work has run yet — nothing queued, nothing failed.")
+        block.line("No background work has run yet. Nothing queued, nothing failed.")
     for job in failed[:5]:
         block.line(f"FAILED #{job['id']} {job['kind']}: {job['error']}")
     return {"jobs": rows, "counts": by_status, "failed": len(failed), "text": block.render()}
@@ -1261,9 +1254,7 @@ async def jobs(request: Request) -> dict:
 async def clocks(request: Request) -> dict:
     """Timezones and the next scheduled fire times.
 
-    Every timestamp in the database is UTC and every line in the log is local. Reading one as the
-    other inverts the order of events, which has cost this project real debugging time — so the
-    offset is stated outright rather than left to be inferred.
+    Database timestamps are UTC and log lines are local time. The offset is stated here.
     """
     import os
 
@@ -1281,7 +1272,7 @@ async def clocks(request: Request) -> dict:
     block.kv("TZ env", os.environ.get("TZ", "(unset)"))
     block.kv("local now", now_local.isoformat(timespec="seconds"))
     block.kv("utc now", datetime.now(UTC).isoformat(timespec="seconds"))
-    block.kv("offset", f"UTC{offset_h:+g} — db stores UTC, logs print local")
+    block.kv("offset", f"UTC{offset_h:+g} (db stores UTC, logs print local)")
     block.rule()
     block.table(
         ["scheduled job", "next run"],
@@ -1300,11 +1291,9 @@ async def clocks(request: Request) -> dict:
 
 @_tool.get("/support/database")
 async def database(request: Request) -> dict:
-    """Migration head plus proof the schema actually has what the ORM claims.
-
-    Head alone is not health: a migration that no-ops on a real database still stamps its version,
-    and this project has shipped exactly that. So the tables and indexes are counted, not assumed.
-    """
+    """Migration head, plus a check that the schema has the expected tables and indexes."""
+    # Head alone is not health: a migration that does nothing on a real database still stamps its version, so
+    # tables and indexes are counted.
     from shortlist.server.db.models import Base
 
     state = request.app.state
@@ -1344,11 +1333,10 @@ async def database(request: Request) -> dict:
 
 @_tool.get("/support/config")
 async def config(request: Request) -> dict:
-    """Where each setting's value came from: an environment variable, or the database.
+    """Where each setting's value came from: an environment variable or the database.
 
-    Env vars are ONE-TIME seeds — read into the database on first boot and ignored for ever after —
-    which surprises people who then edit their compose file and see nothing change. This says so per
-    key. Secret values are never rendered; only whether one is set.
+    Environment variables seed the database on first boot and are ignored afterwards. Secret values are
+    never shown, only whether one is set.
     """
     import os
 
@@ -1382,7 +1370,7 @@ async def config(request: Request) -> dict:
         _audit(session, "config", {})
 
     block = _stamp(_Block("config source"))
-    block.line("Env vars seed the database ONCE, then are ignored. The database wins after that.")
+    block.line("Environment variables are read once to fill the database, then ignored. The database wins after that.")
     block.rule()
     block.table(
         ["env var", "setting", "in env", "stored"],
@@ -1489,7 +1477,7 @@ async def why_here(request: Request, user: str = Query(min_length=1), title: str
         block.line("Not in any of this person's rows. Try the 'why is this missing' check instead.")
     else:
         for r in rows[:6]:
-            block.line(f"{r['title']} — {r['row']} #{r['rank']} in {r['library']}")
+            block.line(f"{r['title']}: {r['row']} #{r['rank']} in {r['library']}")
             block.line(f"  seed: {r['seed_title'] or 'none (discover)'}")
             block.line(f"  source: {r['sources'] or 'unknown'} · strength {r['affinity']:.2f}")
             if r["reason"]:
@@ -1499,11 +1487,11 @@ async def why_here(request: Request, user: str = Query(min_length=1), title: str
 
 @_tool.get("/support/missing")
 async def why_missing(request: Request, user: str = Query(min_length=1), title: str = Query(min_length=1)) -> dict:
-    """Why a title never appeared — usually the real question, and nothing else answers it.
+    """Why a title never appeared.
 
-    Walks the last run's trace for this person and reports the first stage that rejected the title:
-    it was never pooled, the library does not hold it, it counted as already-watched, a genre filter
-    dropped it, or it simply lost the ranking cut.
+    Walks the last run's trace for this person and reports the first stage that rejected the title: it was
+    never pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or
+    it lost the ranking cut.
     """
     needle = title.strip().lower()
     with request.app.state.sessions() as session:
@@ -1527,7 +1515,7 @@ async def why_missing(request: Request, user: str = Query(min_length=1), title: 
     block.rule()
     verdict: str
     if delivered is not None:
-        verdict = f"It IS in their row ({delivered.collection_slug} #{delivered.rank}) — nothing to explain."
+        verdict = f"It IS in their row ({delivered.collection_slug} #{delivered.rank}). Nothing to explain."
     elif run_id is None:
         verdict = "This person has never been built, so nothing was considered for them at all."
     elif not hits:
@@ -1546,11 +1534,9 @@ async def why_missing(request: Request, user: str = Query(min_length=1), title: 
 
 @_tool.get("/support/funnel")
 async def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
-    """Counts at each stage from TMDB pool to delivered row — "why is my row short", answered.
-
-    A short row has one cause per stage, and they need completely different fixes: a thin library, an
-    over-tight watched cap, a genre filter, or the AI declining. Only the counts distinguish them.
-    """
+    """Counts at each stage from the TMDB pool to the delivered row, showing why a row is short."""
+    # A short row has one cause per stage (a thin library, a tight watched cap, a genre filter, the AI declining),
+    # and only the counts tell them apart.
     with request.app.state.sessions() as session:
         profile = _user_or_404(session, user)
         run_id, trace = _latest_trace(session, profile.id)
@@ -1584,7 +1570,7 @@ async def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
     if not stages:
         block.line("No candidate trace recorded for this person's last run.")
     for stage in stages:
-        block.line(f"pool {stage['pool'] or '(default)'} — {stage['pooled']} pooled")
+        block.line(f"pool {stage['pool'] or '(default)'}: {stage['pooled']} pooled")
         for fate, count in sorted(stage["disposition"].items(), key=lambda kv: -kv[1]):
             block.line(f"    {fate:<22}{count}")
     return {"user": user, "run_id": run_id, "delivered": int(delivered or 0), "stages": stages, "text": block.render()}
@@ -1592,7 +1578,7 @@ async def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
 
 @_tool.get("/support/ai")
 async def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dict:
-    """What the AI curator actually did for this person: tokens spent per step, and any error."""
+    """What the AI curator did for this person: tokens spent per step, and any error."""
     with request.app.state.sessions() as session:
         profile = _user_or_404(session, user)
         row = session.query(RunUser).filter(RunUser.user_id == profile.id).order_by(RunUser.run_id.desc()).first()
@@ -1621,7 +1607,7 @@ async def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dic
     for step, tokens in sorted(payload["by_step"].items(), key=lambda kv: -kv[1]):
         block.line(f"  {step:<26}{tokens}")
     if provider == "none":
-        block.line("No AI curator configured — picks are chosen by ranking alone.")
+        block.line("No AI curator configured. Picks are chosen by ranking alone.")
     if payload["error"]:
         block.line(f"ERROR: {payload['error']}")
     payload["text"] = block.render()
@@ -1635,18 +1621,10 @@ async def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dic
 
 @_tool.get("/support/timeline")
 async def timeline(request: Request, user: str = "") -> dict:
-    """Runs, jobs and audited events on one axis, newest first.
-
-    Rendered in BOTH local and UTC. The database stores UTC and the log prints local, so a timeline
-    that picked one would be misread against the other — which is precisely the mistake this is here
-    to stop someone making.
-
-    ``user`` is a PLAIN default, not ``Query(default="")``. `bundle` calls these handlers directly,
-    which bypasses FastAPI's dependency injection — so a `Query(...)` default arrives as a
-    `fastapi.params.Query` OBJECT, which is truthy and then blows up on `in`. That silently cost the
-    downloaded diagnostic its whole runs/jobs/events section on every install. FastAPI still parses
-    `?user=` from the query string for a plain str parameter, so nothing is lost by dropping it.
-    """
+    """Runs, jobs and audited events on one timeline, newest first, with times in both local time and UTC."""
+    # `user` is a plain default, not Query(default=""): the bundle endpoint calls these handlers directly, which
+    # bypasses FastAPI dependency injection, so a Query default would arrive as a Query object (truthy) and break
+    # `in`. FastAPI still parses ?user= for a plain str parameter.
     with request.app.state.sessions() as session:
         entries: list[dict] = []
         for run in session.query(Run).order_by(Run.id.desc()).limit(15).all():
@@ -1703,11 +1681,7 @@ async def timeline(request: Request, user: str = "") -> dict:
 
 @_tool.get("/support/settings-history")
 async def settings_history(request: Request) -> dict:
-    """Settings changes, newest first — turning "but I set it to 0%" into a timestamp.
-
-    Paired with the row schedule: a change made after a row's last rebuild has not reached that row
-    yet, which is the commonest reason a correct setting appears to do nothing.
-    """
+    """Settings changes, newest first. A change made after a row's last rebuild has not reached that row yet."""
     with request.app.state.sessions() as session:
         events = session.query(Event).filter(Event.scope.like("settings%")).order_by(Event.id.desc()).limit(30).all()
         # `change` and `who` are rendered SEPARATELY. Truncating the whole message at 160 chars put
@@ -1796,11 +1770,10 @@ def _machine_id(session) -> str:
 
 @_tool.get("/support/connection")
 async def connection(request: Request) -> dict:
-    """Per person: do we hold a working share token, and which libraries has it ever read?
+    """Per person: whether Shortlist holds a working share token, and which libraries it has read.
 
-    A library that silently refuses someone's token is indistinguishable from a person who watches
-    nothing — both produce an empty watched set. Only this pairing separates them, and getting it
-    wrong sends a maintainer hunting the recommendation engine for a permissions bug.
+    A library that refuses someone's token looks the same as a person who watches nothing, since both give
+    an empty watched set. This pairing separates them.
     """
     state = request.app.state
     with state.sessions() as session:
@@ -1881,8 +1854,8 @@ async def connection(request: Request) -> dict:
         # the log — a real failure warns, an unshared library does not — so it points there.
         block.line(f"{len(bad)} person/people have a library we have never read:")
         block.line(f"  {', '.join(r['user'] for r in bad)}")
-        block.line("That is expected if the library simply is not shared with them. If it IS shared,")
-        block.line("reads are failing — check 'What errors has it logged?' for a warning naming them.")
+        block.line("That is expected if the library is not shared with them. If it IS shared,")
+        block.line("reads are failing. Check 'What errors has it logged?' for a warning naming them.")
     return {"users": rows, "problems": [r["user"] for r in bad], "error": token_error, "text": block.render()}
 
 
@@ -1893,11 +1866,9 @@ async def read_as(
     endpoint: str = Query(default="libraries"),
     section: str = Query(default=""),
 ) -> dict:
-    """Read the PMS AS one person, using their own share token, and show the raw response.
+    """Read the Plex server as one person, using their own share token, and show the raw response.
 
-    The one thing nobody can do from a browser: a maintainer cannot log in as someone else's Plex
-    account, and the owner's own view answers a different question. Reading the library through the
-    share token is what settles "is this actually marked watched for THEM".
+    This answers whether a title is marked watched for that person, which the owner's own view cannot.
     """
     if endpoint not in _READ_AS_ENDPOINTS:
         raise HTTPException(
@@ -1935,7 +1906,7 @@ async def read_as(
     if not token:
         raise HTTPException(
             status_code=409,
-            detail=f"No share token for {user}. Plex has not minted one — see the connection check.",
+            detail=f"No share token for {user}. Plex has not issued one. See the connection check.",
         )
     # `{key}` is only ever filled from a key the PMS itself just listed, so the path can't be steered.
     if "{key}" in path:
@@ -1993,11 +1964,10 @@ async def read_as(
 
 @_tool.get("/support/sharing")
 async def sharing(request: Request) -> dict:
-    """Every account's live share filters, with OUR exclusions separated from everything else.
+    """Every account's live share filters, with Shortlist's own excludes separated from everything else.
 
-    Rows are made private by merging `label!=shortlist_<user>` into each other account's filters, and
-    the event log records what CHANGED. Nothing shows what is true right now — so a filter that was
-    never written, or was overwritten by another tool, is invisible until someone reports a leak.
+    Rows are hidden by merging `label!=shortlist_<user>` into each other account's filters. This shows what
+    is true now, so a filter that was never written or was overwritten by another tool is visible.
     """
     state = request.app.state
     with state.sessions() as session:
@@ -2077,7 +2047,7 @@ async def sharing(request: Request) -> dict:
             for row in still_held[:8]:
                 held = ", ".join(privacy_status.per_person_excludes(row)[:6])
                 block.line(f"{row['user']} (#{row['account_id']}) is set to be left alone, but our exclusions are")
-                block.line(f"  STILL on this account — the removal has not gone through: {held}")
+                block.line(f"  STILL on this account. The removal has not gone through: {held}")
             if len(still_held) > 8:
                 block.line(f"  …and {len(still_held) - 8} more account(s) in the same state")
         for row in (r for r in rows if r["missing"] and r["manage_sharing"]):
@@ -2107,22 +2077,15 @@ async def sharing(request: Request) -> dict:
 
 @_tool.get("/support/surfaces")
 async def surfaces(request: Request) -> dict:
-    """Where every Shortlist row is ACTUALLY showing on the server, versus where it should be.
+    """Where every Shortlist row is showing on the server, compared with where it should be.
 
-    The gap this closes: rows are hidden from other people by share filters, but the server OWNER has
-    no share filter (plex-safety rule 5), so the only thing keeping somebody else's row off the
-    owner's Home screen is the row's own ``promotedToOwnHome`` flag. Nothing reported those flags, so
-    "the admin can see another user's row" was uninvestigable (issue #75).
-
-    Two things are checked, and they are different in kind:
-
-    * An INVARIANT — a per-person row that is not the owner's must never claim the owner's Home.
-      No configuration makes that correct, so a violation is always a bug.
-    * A CONSEQUENCE — the Recommended shelf is one flag per collection, and the owner has no filter,
-      so a row set to show on friends' library shelves also appears on the OWNER's. That is a Plex
-      limitation (see `RowSpec.show_friends_library`), so it is reported as an explanation, not a
-      fault: the fix is a settings change, not a code change.
+    Two things are checked. An invariant: a per-person row that is not the owner's must never be on the
+    owner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per
+    collection and the owner has no share filter, so a row set to show on other people's library shelves
+    also appears on the owner's. That is reported as an explanation, and the fix is a settings change.
     """
+    # The owner has no share filter (plex-safety rule 5), so the row's own promotedToOwnHome flag is all that
+    # keeps another person's row off the owner's Home. See RowSpec.show_friends_library. Issue #75.
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
@@ -2197,7 +2160,7 @@ async def surfaces(request: Request) -> dict:
     if on_owner_home:
         block.rule()
         block.line(f"BUG: {len(on_owner_home)} row(s) that are not yours sit on YOUR Home screen.")
-        block.line("Nothing can hide these from you — no share filter applies to the owner.")
+        block.line("Nothing can hide these from you. No share filter applies to the owner.")
         for r in on_owner_home[:8]:
             block.line(f"  {r.get('title', '?')} ({r.get('library', '?')})")
     if on_owner_shelf:
@@ -2283,13 +2246,13 @@ async def drift(request: Request) -> dict:
     block.rule()
     if error:
         block.line(f"COULD NOT READ PLEX: {error}")
-        block.line("No comparison made — an unread server is not the same as an empty one.")
+        block.line("No comparison made, because Plex could not be read.")
     elif marked > len(on_plex):
         # The two counts are read the same way except for what identifies a row, so this can only
         # mean the labels went missing — not the rows. Worth saying loudly: an unlabelled row is one
         # no share filter can hide, AND one the next run's sweep deletes as an orphan.
         block.line(f"WARNING: {marked - len(on_plex)} collection(s) are ours but have lost their label.")
-        block.line("The rows are still there — Shortlist just cannot see them by label any more.")
+        block.line("The rows are still there. Shortlist can no longer see them by label.")
         block.line("Nothing can hide an unlabelled row, and the next run will delete it.")
     elif not missing and not orphans:
         block.line("Every delivered row exists on the server, and nothing extra is labelled ours.")
@@ -2312,14 +2275,10 @@ async def drift(request: Request) -> dict:
 async def suggestions(request: Request) -> dict:
     """People and titles to offer as you type, for the checks that take a name.
 
-    Exists because a username typed from memory is the commonest way one of these checks comes back
-    empty — and an empty result is indistinguishable from "nothing is wrong", which is the worst
-    answer a diagnostic can give. The person operating the page may not know that Plex usernames are
-    not display names, or how a title is spelled in the library.
-
-    Deliberately DB-only and unconditional: no Plex call, so it still populates when the server is
-    unreachable, which is exactly when these checks are being used.
+    Reads the database only, with no Plex call, so it still works when the server is unreachable.
     """
+    # Plex usernames are not display names, and a mistyped name gives an empty result that looks like nothing is
+    # wrong.
     with request.app.state.sessions() as session:
         people = [
             {"slug": u.slug, "display_name": u.display_name, "enabled": bool(u.enabled)}
@@ -2338,16 +2297,13 @@ async def suggestions(request: Request) -> dict:
 
 @_tool.get("/support/errors")
 async def errors(request: Request) -> dict:
-    """Recent WARNING and ERROR log lines — the part of a bug report nobody remembers to attach.
+    """Recent WARNING and ERROR log lines, redacted, capped in length.
 
-    Everything here is already redacted by `log_reader.scrub` (an alias for `http_retry.redact`),
-    which covers more credential shapes than this module's own `_scrub`: query params, header forms,
-    Bearer credentials. Over-redaction is fine; a leaked token is not (rule 9).
-
-    Capped hard, because this rides along in a report someone pastes into a chat window. When the tail
-    is not enough, the full redacted log zip is a separate download (`/api/system/logs/download`) and
-    the block says so.
+    The full redacted log zip is a separate download at `/api/system/logs/download`.
     """
+    # Redaction uses log_reader.scrub (an alias for http_retry.redact), which covers more credential shapes than
+    # this module's own _scrub. Over-redaction is fine; a leaked token is not (rule 9). Capped because it rides
+    # along in a report pasted into chat.
     from shortlist.server.services import log_reader
 
     config_dir = request.app.state.config_dir
@@ -2392,11 +2348,7 @@ async def errors(request: Request) -> dict:
 
 @_tool.get("/support/runs")
 async def recent_runs(request: Request) -> dict:
-    """The last few runs, and WHO failed in each — the other thing a report always needs.
-
-    The timeline says a run finished with a status. This says which people it could not build and why,
-    which is the difference between "a run failed" and something actionable.
-    """
+    """The last few runs, and which people failed in each, with the reason."""
     with request.app.state.sessions() as session:
         users = {u.id: u.slug for u in session.query(User).all()}
         out: list[dict] = []
@@ -2428,7 +2380,7 @@ async def recent_runs(request: Request) -> dict:
         block.line("No runs yet. Nothing has been built for anyone.")
     for run in out:
         when = (run["started_at"] or "")[:16].replace("T", " ")
-        block.line(f"#{run['id']} {run['status']} ({run['trigger']}) {when} — {run['people']} people")
+        block.line(f"#{run['id']} {run['status']} ({run['trigger']}) {when}, {run['people']} people")
         stats = run["stats"]
         if stats:
             block.line(f"    {', '.join(f'{k}={v}' for k, v in list(stats.items())[:6])}")
@@ -2445,15 +2397,10 @@ async def recent_runs(request: Request) -> dict:
 
 @_tool.get("/support/report.zip")
 async def report_zip(request: Request) -> Response:
-    """The whole report AND every redacted log file, as one attachment.
+    """The whole report and every redacted log file, as one zip attachment.
 
-    The text report is deliberately capped so it can be pasted into a chat window — newest 40
-    warnings, five runs. That is enough to name most problems and not enough for one that needs
-    history, and asking someone to then find the Logs page and export separately is a step that does
-    not happen. This is the one button for "give them everything".
-
-    Log files are redacted by `log_reader.build_zip`, file by file, because an export is the single
-    most likely thing to end up in a public issue tracker.
+    The text report is capped so it can be pasted into chat (newest 40 warnings, five runs). Log files are
+    redacted file by file, by log_reader.build_zip.
     """
     import io
     import zipfile

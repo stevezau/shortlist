@@ -22,7 +22,7 @@ it("resumes the recorded run after reload and preserves each person's skipped re
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "skipped", picks: [], reason: "No row was due" }] };
   mount(42);
   expect(screen.queryByRole("button", { name: "Build my rows" })).not.toBeInTheDocument();
-  expect(screen.getByText(/skipped — no row was due/)).toBeInTheDocument();
+  expect(screen.getByText(/skipped: no row was due/)).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Go to dashboard" })).toBeInTheDocument();
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "First run complete" }));
   expect(state.header).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Your rows are on Plex" }));
@@ -43,13 +43,13 @@ it("records the run identity immediately after start so reload cannot offer a du
 it("restores a built person's measured pick count after reload", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "ok", picks: [{ id: 1 }, { id: 2 }], duration_ms: 2000, reason: null }] };
   mount(42);
-  expect(screen.getByText("row built — 2 picks in 2s")).toBeInTheDocument();
+  expect(screen.getByText("row built: 2 picks in 2s")).toBeInTheDocument();
 });
 
 it("describes cold-start picks without claiming they were delivered", () => {
   state.run = { id: 42, status: "ok", users: [{ slug: "sam", status: "cold_start", picks: [{ id: 1 }], reason: null }] };
   mount(42);
-  expect(screen.getByText("popular-title picks — 1 found")).toBeInTheDocument();
+  expect(screen.getByText("popular-title picks: 1 found")).toBeInTheDocument();
   act(() => state.handlers.onRunUserStage?.({ run_id: 42, seq: 1, user: "sam", stage: "done", counts: { picks: 1 } }));
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ title: "First run complete" }));
   expect(state.header).not.toHaveBeenCalledWith(expect.objectContaining({ title: "Your rows are on Plex" }));
@@ -87,7 +87,7 @@ it("replaces the unrecorded-person line with a one-line privacy note and a fix l
   };
   mount(42);
   expect(screen.queryByText(/not recorded for this person/)).not.toBeInTheDocument();
-  expect(screen.getByText("no row — see the privacy note below")).toBeInTheDocument();
+  expect(screen.getByText("no row. See the privacy note below.")).toBeInTheDocument();
   expect(screen.getByTestId("first-run-privacy")).toHaveTextContent("Sam");
   expect(screen.getByRole("button", { name: /Fix in Privacy/ })).toBeInTheDocument();
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ why: expect.stringContaining("Built for 1 person in 41 seconds.") }));
@@ -98,7 +98,7 @@ const OK_RUN = { id: 42, status: "ok", users: [{ slug: "sam", username: "sam", d
 it("warns on the badge and in the callout when Plex is not applying the hide rules", () => {
   state.run = { ...OK_RUN, privacy: { can_see_others: [], unreadable_filters: [], filters_not_enforced: ["sam"] } };
   mount(42);
-  expect(screen.getByTestId("first-run-privacy")).toHaveTextContent("Plex isn’t applying the hide rules on Sam");
+  expect(screen.getByTestId("first-run-privacy")).toHaveTextContent("Plex isn’t applying the share filter on Sam");
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "run ok", variant: "warning" } }));
 });
 
@@ -106,7 +106,7 @@ it("names an account whose hide rules could not be saved or checked", () => {
   state.run = { ...OK_RUN, privacy: { can_see_others: [], write_failed: ["sam"], unchecked: ["pat"] } };
   mount(42);
   const note = screen.getByTestId("first-run-privacy");
-  expect(note).toHaveTextContent("Couldn’t save hide rules for Sam");
+  expect(note).toHaveTextContent("Couldn’t save share filters for Sam");
   expect(note).toHaveTextContent("Couldn’t check what pat can see");
   expect(state.header).toHaveBeenLastCalledWith(expect.objectContaining({ badge: { text: "run ok", variant: "warning" } }));
 });

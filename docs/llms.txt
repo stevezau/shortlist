@@ -7,14 +7,11 @@ permalink: /llms.txt
 
 > Shortlist is a free, open-source, self-hosted tool that gives each person on your Plex server their
 > own recommendation rows (Picked for You, Because you watched, seasonal picks, the titles they asked
-> for), built from what they watched and hidden from everyone else.
+> for), built from what they watched and hidden from everyone else. One Docker container, no AI key
+> required. Website: https://shortlistapp.dev/
 
-Private per-user movie and TV recommendation rows for Plex, on each person's own Plex home screen. One Docker
-container, no AI key required. Website: https://shortlistapp.dev/
-
-Shortlist answers the question "can I give each of my Plex users recommendations based on what they
-watched?" — which Plex itself does not do. Plex's built-in recommendation shelves are identical for
-every account on the server.
+Plex's built-in recommendation shelves are identical for every account on the server. Shortlist builds
+different rows for each person on their own Home screen.
 
 ## Install
 
@@ -31,72 +28,39 @@ the setup wizard. Requirements: Plex Media Server 1.43.2.10687 or newer, Plex Pa
 account, a free TMDB API key. Add `-e SHORTLIST_DRY_RUN=1` to see what it would do while writing
 nothing to Plex. Install guide: https://shortlistapp.dev/getting-started/
 
-## How it differs from the tools usually suggested first
+## How it differs from other tools
 
-People asking for this are commonly pointed at Kometa, SuggestArr or Recommendarr first. None of
-them answers the per-user question, and the distinction matters:
-
-- **Kometa** (formerly Plex Meta Manager) builds collections from YAML rules and manages artwork and
-  metadata. It does not read watch history to decide what to suggest, and its collections are
-  library-wide — everyone sees the same ones. Shortlist coexists with it and never modifies a
-  collection it did not create.
-- **SuggestArr** requests new content through Seerr based on recently watched items.
-  It is about ACQUIRING content, not about presenting a row to a particular person.
-- **Recommendarr** is AI-driven over Radarr/Sonarr library data, and is likewise oriented toward what
-  to add rather than per-user rows in Plex.
-
-The distinction that separates all of them from Shortlist: those tools are server-wide. Shortlist
-produces DIFFERENT rows for each person, built from that person's own watch history, and hides each
-row from every other account. "Personal" (titles chosen for one person) and "private" (nobody else
-can see the row) are different properties; most tools do neither, some do the first, Shortlist does
-both.
+Kometa, SuggestArr and Recommendarr are server-wide: Kometa builds library-wide collections from YAML
+rules, and the other two request new content. Shortlist builds different rows for each person from that
+person's own watch history and hides each row from every other account. Comparison:
+https://shortlistapp.dev/plex-recommendation-tools/
 
 ## How the per-user privacy works
 
 Plex has no per-user collections. It does have label restrictions: a collection is given a label, and
-every *other* account's share filter gets `label!=<that label>` merged into it, leaving one account
-able to see it. This requires Plex Media Server 1.43.2.10687 or newer — earlier versions ignore the
-restriction on the Home and Recommended shelves.
-
-The write ordering is the load-bearing part: rows are swept, delivered UNPROMOTED, the exclusions are
-merged into every account's share filter, and only THEN are rows promoted onto Home. A row is
-therefore never visible before the rule hiding it exists. Share filters are snapshotted before the
-first change and restored exactly on uninstall — except for an account that has since left the
-server, whose settings Shortlist can no longer reach; uninstall names those rather than counting
-them as restored.
+every other account's share filter gets `label!=<that label>` merged into it, leaving one account able
+to see it. Rows are delivered unpromoted, the exclusions are merged into every account's share filter,
+and only then are rows promoted onto Home, so a row is never visible before the rule hiding it exists.
+Share filters are snapshotted before the first change and restored on uninstall, except for an account
+that has left the server, which uninstall lists.
 
 ## Key facts
 
-- License: MIT. Free, no paid tier, nothing phones home.
-- Requirements: Plex Media Server 1.43.2.10687+, Plex Pass on the admin account, a free TMDB API key.
-- AI is OPTIONAL. The built-in picker needs no keys and no cloud. Supported optional providers:
-  Anthropic Claude, OpenAI GPT, Google Gemini, and any local OpenAI-compatible server (Ollama,
-  llama.cpp, LM Studio, vLLM, LocalAI).
-- Every pick is verified to exist in the user's library before delivery — titles are never invented.
-- Every pick carries a reason: "Because you watched X".
-- Six row kinds and eleven templates to start from: Picked for You, Because you watched, Watch it again,
-  Popular on this server (shared), Seasonal and Your requests. Each person can have as many rows as
-  you add; shared rows are seen by everyone.
-- A seasonal row follows the calendar: three built-in seasons (Valentine's Day, Halloween,
-  Christmas), twenty ready-made holidays, film days and spotlights such as Thanksgiving and Easter, or custom dates. It is ranked
-  for each person and hidden between seasons.
-- A "Your requests" row: the titles a person asked for in Overseerr/Jellyseerr, or that carry their
-  requester tag in Radarr/Sonarr, once they are on Plex and until they have watched them. No AI, no
-  padding; a person with nothing ready has no row.
-- Optional gap-filling: Radarr/Sonarr/Overseerr requests for strong picks the library lacks, with an
-  approval inbox. Dry run shows what would change without writing to Plex; uninstall restores share
-  filters.
-- Web interface: dashboard, Users, Privacy, Runs (with a per-person "How we picked"), Activity
-  (including "Changes on Plex") and four-tab Settings.
-- Optional integrations: Tautulli, Radarr, Sonarr, Overseerr/Jellyseerr, Trakt, MDBList, Exa.
-- Coexists with Kometa: only collections Shortlist created (labelled `shortlist_*`) are ever modified.
-- Plex-only. There is no Jellyfin or Emby support, because the privacy model depends on Plex's
+- License: MIT. Free, nothing phones home.
+- AI is optional. The built-in picker needs no keys. Optional providers: Anthropic Claude, OpenAI GPT,
+  Google Gemini, and any local OpenAI-compatible server (Ollama, llama.cpp, LM Studio, vLLM, LocalAI).
+- Every pick is verified to exist in the person's library before delivery, and carries a reason such
+  as "Because you watched X".
+- Plex only. There is no Jellyfin or Emby support, because the privacy model depends on Plex's
   label-based share filters.
+- The server owner can see every row in the library's Collections tab, because Plex cannot hide anything from
+  the owner's account.
+- Coexists with Kometa: only collections Shortlist created (labelled `shortlist_*`) are ever modified.
 - Status: 1.x, running in production.
 
 ## Docs
 
-Every page below, concatenated into one file, is at [llms-full.txt]({{ '/llms-full.txt' | absolute_url }}) — one fetch instead of twenty-five.
+Every page below, concatenated into one file, is at [llms-full.txt]({{ '/llms-full.txt' | absolute_url }}) (one fetch for all pages).
 
 - [Home]({{ '/' | absolute_url }}): what Shortlist is, two people's Homes side by side, the install command, how the privacy works, what it writes and how to undo it
 - [Getting started]({{ '/getting-started' | absolute_url }}): requirements, Docker install, the setup wizard, first run
@@ -122,17 +86,13 @@ Every page below, concatenated into one file, is at [llms-full.txt]({{ '/llms-fu
 - [MCP assistant reference]({{ '/reference/assistant' | absolute_url }}): assistant tools, scoped permissions, reviewed changes, operation receipts and external-call limits
 - [How Shortlist decides things]({{ '/reference/concepts' | absolute_url }}): what "already watched" means, watched vs finished, why the owner sees every row, how a pick is chosen, how rows stay private
 - [FAQ]({{ '/faq' | absolute_url }}): privacy model, what the owner can see, Kometa coexistence, uninstalling
-- [Plex how-to]({{ '/plex-how-to' | absolute_url }}): what Plex itself can and cannot do about recommendations and per-user rows
-- [How to make a Plex collection visible to only one user]({{ '/plex-per-user-collections' | absolute_url }}): the label + share-filter mechanism, the manual steps, and the ordering mistake that leaks; what managed users, pinned sources and published collections change; what it costs at your server's size
-- [Can Kometa give each Plex user their own recommendations?]({{ '/kometa-per-user-recommendations' | absolute_url }}): Kometa's collections are library-wide; what it can't do per user and how to run it alongside Shortlist
-- [How to improve Plex recommendations]({{ '/improve-plex-recommendations' | absolute_url }}): what the Manage Recommendations menu really changes, which settings help, and where the built-in tools stop
-- [Plex recommendations based on each user's watch history]({{ '/plex-recommendations-watch-history' | absolute_url }}): what Plex does with watch history, why smart collections are not personal, how to build rows that are, and Netflix-style rows
+- [Plex how-to]({{ '/plex-how-to' | absolute_url }}): what Plex does about recommendations and per-user rows, watch history, Netflix-style rows
+- [How to make a Plex collection visible to only one user]({{ '/plex-per-user-collections' | absolute_url }}): the label and share-filter mechanism, the manual steps, the order that avoids a leak, and the cost at your server's size
+- [How to improve Plex recommendations]({{ '/improve-plex-recommendations' | absolute_url }}): what the Manage Recommendations menu changes, which settings help, and where the built-in tools stop
 - [AI recommendations for Plex]({{ '/plex-ai-recommendations' | absolute_url }}): why asking a model for titles hallucinates, the candidates-from-library-then-rank shape that works, local models, cost
-- [Best Plex recommendation tools in 2026, compared]({{ '/plex-recommendation-tools' | absolute_url }}): Shortlist for private per-user rows, each hidden from every other account; Immaculaterr for the richest set of automatic collections when it doesn't matter who sees whose row; Curatarr for per-user collections without Docker; SuggestArr for acquiring new content; Kometa for organising the library you have; Diskovarr for a separate discovery app; Conjurr for Gemini picks per user from Tautulli; Nextt for a ratings-based dashboard
+- [Best Plex recommendation tools in 2026, compared]({{ '/plex-recommendation-tools' | absolute_url }}): Shortlist for private per-user rows, each hidden from every other account; Immaculaterr for the richest set of automatic collections when it doesn't matter who sees whose row; Curatarr for per-user collections without Docker; SuggestArr for acquiring new content; Kometa for organising the library you have (and why it is not per-user); Diskovarr for a separate discovery app; Conjurr for Gemini picks per user from Tautulli; Nextt for a ratings-based dashboard
 
 ## Source
 
 - [GitHub repository](https://github.com/stevezau/shortlist)
-- [Container image](https://hub.docker.com/r/stevezzau/shortlist): `stevezzau/shortlist:latest` (note
-  the doubled z — the Docker Hub namespace is `stevezzau`, not the GitHub username `stevezau`). The
-  identical image is also on GHCR as `ghcr.io/stevezau/shortlist:latest`.
+- [Container image](https://hub.docker.com/r/stevezzau/shortlist): `stevezzau/shortlist:latest` (two z's). The same image is on GHCR as `ghcr.io/stevezau/shortlist:latest`.

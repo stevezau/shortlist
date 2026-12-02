@@ -113,7 +113,7 @@ describe("RowSeasonsField", () => {
     expect(screen.getByRole("checkbox", { name: /Valentine/ })).not.toBeChecked();
     expect(halloween).toHaveAccessibleDescription(/31 October/);
     expect(halloween).toHaveAccessibleDescription(
-      new RegExp(`Shows ${seasonDate("2026-10-01")} – ${seasonDate("2026-10-31")}, from 30 days before`),
+      new RegExp(`Shows ${seasonDate("2026-10-01")} to ${seasonDate("2026-10-31")}, from 30 days before`),
     );
   });
 
@@ -206,7 +206,7 @@ describe("RowSeasonsField", () => {
     }
     expect(card).not.toHaveTextContent("Fourth film");
     expect(mocks.previewSeason).toHaveBeenCalledWith(expect.objectContaining({ media: "movie", library_keys: [] }));
-    expect(within(presets).getByText("TMDB tags very few films as Father's Day — add a collection or your own picks.")).toBeInTheDocument();
+    expect(within(presets).getByText("TMDB tags very few films as Father's Day. Add a collection or your own picks.")).toBeInTheDocument();
 
     await userEvent.click(within(card).getByRole("button", { name: "Customise Thanksgiving (US)" }));
     const dialog = await screen.findByRole("dialog", { name: "Add Thanksgiving (US)" });
@@ -491,7 +491,7 @@ describe("RowSeasonsField", () => {
 
   it("warns when the row does not run every night", () => {
     renderField(ON, { schedule: "30 3 * * 0" });
-    expect(screen.getByText(/doesn’t run every night/)).toHaveTextContent(/nightly/i);
+    expect(screen.getByText(/doesn’t run nightly/)).toHaveTextContent(/nightly/i);
   });
 
   it("suggests putting the season in the name when it is not there", () => {

@@ -13,7 +13,7 @@ describe("SeasonYearStrip", () => {
     render(<SeasonYearStrip seasons={[THANKSGIVING, CHRISTMAS]} leadDays={30} afterDays={0} today="2026-10-02" />);
     expect(
       screen.getByText(
-        `Thanksgiving and Christmas overlap on ${seasonDate("2026-11-25")} – ${seasonDate("2026-11-26")}: the nearer date wins.`,
+        `Thanksgiving and Christmas overlap on ${seasonDate("2026-11-25")} to ${seasonDate("2026-11-26")}: the nearer date wins.`,
       ),
     ).toBeInTheDocument();
   });
@@ -36,8 +36,8 @@ describe("SeasonYearStrip", () => {
     };
     render(<SeasonYearStrip seasons={[october, HALLOWEEN]} leadDays={7} afterDays={0} today="2026-10-02" />);
     expect(screen.getByRole("img")).toHaveAccessibleName(
-      `When this row shows each season: October spotlight, ${seasonDate("2026-10-01")} – ${seasonDate("2026-10-31")}; ` +
-        `Halloween, ${seasonDate("2026-10-24")} – ${seasonDate("2026-10-31")}. Today is ${seasonDate("2026-10-02")}.`,
+      `When this row shows each season: October spotlight, ${seasonDate("2026-10-01")} to ${seasonDate("2026-10-31")}; ` +
+        `Halloween, ${seasonDate("2026-10-24")} to ${seasonDate("2026-10-31")}. Today is ${seasonDate("2026-10-02")}.`,
     );
     expect(screen.getByText(/When dates tie, a dated occasion takes priority over a full-month season\./)).toBeInTheDocument();
   });
@@ -45,8 +45,8 @@ describe("SeasonYearStrip", () => {
   it("is one labelled image to a screen reader: each season's window, and today", () => {
     render(<SeasonYearStrip seasons={[THANKSGIVING, CHRISTMAS]} leadDays={30} afterDays={0} today="2026-10-02" />);
     expect(screen.getByRole("img")).toHaveAccessibleName(
-      `When this row shows each season: Thanksgiving, ${seasonDate("2026-11-12")} – ${seasonDate("2026-11-26")}; ` +
-        `Christmas, ${seasonDate("2026-11-25")} – ${seasonDate("2026-12-25")}. Today is ${seasonDate("2026-10-02")}.`,
+      `When this row shows each season: Thanksgiving, ${seasonDate("2026-11-12")} to ${seasonDate("2026-11-26")}; ` +
+        `Christmas, ${seasonDate("2026-11-25")} to ${seasonDate("2026-12-25")}. Today is ${seasonDate("2026-10-02")}.`,
     );
   });
 

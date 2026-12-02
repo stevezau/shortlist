@@ -36,12 +36,12 @@ export function PrivacyCallout({ status }: { status: PrivacyStatus | undefined }
             {onlyRefused ? (
               <>
                 <strong className="font-semibold">{nameOf(onlyRefused)}</strong>’s Plex Restriction Profile
-                {onlyRefused.restriction_profile ? ` (${onlyRefused.restriction_profile})` : ""} blocks hide rules
+                {onlyRefused.restriction_profile ? ` (${onlyRefused.restriction_profile})` : ""} blocks share filters
                 {exposed > 0 ? `, so ${nameOf(onlyRefused)} ${rowsNotTheirs(exposed)}.` : "."}
               </>
             ) : (
               <>
-                Plex Restriction Profiles block hide rules for{" "}
+                Plex Restriction Profiles block share filters for{" "}
                 <strong className="font-semibold">{nameList(refused.map(nameOf))}</strong>.
               </>
             )}
@@ -49,7 +49,7 @@ export function PrivacyCallout({ status }: { status: PrivacyStatus | undefined }
         )}
         {unreadable.length > 0 && (
           <p>
-            Plex can’t read the restrictions on{" "}
+            Plex can’t read the share filter on{" "}
             <strong className="font-semibold">{nameList(unreadable.map(nameOf))}</strong>: a label there has an
             “&amp;” in its name. Rename it and the next run hides the rows.
           </p>

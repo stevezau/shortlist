@@ -299,13 +299,13 @@ describe("plain-English trace helpers", () => {
     expect(sourceRole("tmdb_discover")).toMatch(/genres they watch most/);
     expect(sourceRole("season")).toMatch(/season's titles in your libraries/);
     expect(sourceRole("cold_start")).toMatch(/highest-rated titles/);
-    expect(sourceRole("unknown_source")).toMatch(/gathered candidate titles/);
+    expect(sourceRole("unknown_source")).toMatch(/Candidate titles from this source/);
   });
 
   it("webMechanism distinguishes native, Exa, and auto (with and without searches)", () => {
     expect(webMechanism("native", false)).toMatch(/built-in web search/);
-    expect(webMechanism("exa", true)).toMatch(/searched the web with Exa/);
-    expect(webMechanism("auto", true)).toMatch(/AND an Exa web search/);
+    expect(webMechanism("exa", true)).toMatch(/Searched the web with Exa/);
+    expect(webMechanism("auto", true)).toMatch(/and an Exa web search/);
     expect(webMechanism("auto", false)).toMatch(
       /built-in web search proposed titles directly/,
     );
@@ -313,7 +313,13 @@ describe("plain-English trace helpers", () => {
 
   it("webMechanism names SearXNG when that is the backend that ran", () => {
     expect(webMechanism("searxng", true)).toMatch(
-      /searched the web with SearXNG/,
+      /Searched the web with SearXNG/,
+    );
+  });
+
+  it("webMechanism names Keenable when that is the backend that ran", () => {
+    expect(webMechanism("keenable", true)).toMatch(
+      /searched the web with Keenable/i,
     );
   });
 
@@ -609,7 +615,7 @@ describe("requestNote — what became of a wanted-but-missing title", () => {
         excluded: false,
         arr_slug: null,
       }),
-    ).toBe("requested — added to Sonarr and searching");
+    ).toBe("requested: added to Sonarr and searching");
   });
 
   it("gives the REASON a queued title is still waiting", () => {
@@ -621,7 +627,7 @@ describe("requestNote — what became of a wanted-but-missing title", () => {
         excluded: false,
         arr_slug: null,
       }),
-    ).toBe("waiting for approval — rating below auto_min_rating (7.5)");
+    ).toBe("waiting for approval: rating below auto_min_rating (7.5)");
   });
 
   it("falls back gracefully when an older run recorded no reason", () => {
@@ -643,7 +649,7 @@ describe("requestNote — what became of a wanted-but-missing title", () => {
         excluded: true,
         arr_slug: null,
       }),
-    ).toBe("waiting — on an Arr exclusion list");
+    ).toBe("waiting: on an Arr exclusion list");
   });
 
   it("reports a title the owner rejected", () => {
@@ -667,7 +673,7 @@ describe("requestNote — what became of a wanted-but-missing title", () => {
         excluded: true,
         arr_slug: null,
       }),
-    ).toBe("requested — added to Radarr and searching");
+    ).toBe("requested: added to Radarr and searching");
   });
 
   it("is null for a title the request pass never considered", () => {

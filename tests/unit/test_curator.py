@@ -17,6 +17,7 @@ doesn't match the real API's schema fails at load time rather than silently pass
 
 from __future__ import annotations
 
+import contextlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -37,6 +38,7 @@ from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODE
 from shortlist.engine.curator.openai import OpenAICurator
 from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator, normalize_base_url
 from shortlist.engine.models import MediaType, Seed
+from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.web_guidance import Guidance
 from tests.conftest import make_profile
 
@@ -193,6 +195,150 @@ class TestAnthropicCurator:
 
         with pytest.raises(ImportError, match=r"shortlist\[anthropic\]"):
             AnthropicCurator(api_key="sk-ant-test")
+
+
+class TestOpenAIReasoningEffort:
+    """gpt-6 reasons at `medium` by default; the nightly path needs it off. Other models are unchanged."""
+
+    @staticmethod
+    def _curator(model: str):
+        curator = make_curator("openai", api_key="sk-test", model=model)
+        curator._client = MagicMock()
+        curator._client.responses.create.return_value = OpenAIResponse.model_validate(
+            _load("curator_openai_responses_web_search.json")
+        )
+        curator._client.chat.completions.create.return_value = openai.types.chat.ChatCompletion.model_validate(
+            _load("curator_openai_chat_completion.json")
+        )
+        return curator
+
+    def test_the_default_model_is_gpt_6_luna(self):
+        assert OPENAI_DEFAULT_MODEL == "gpt-6-luna"
+
+    def test_gpt_6_sends_effort_none_on_the_responses_api(self):
+        curator = self._curator("gpt-6-luna")
+        curator.recommend_web(make_profile(), [], k=5)
+        assert curator._client.responses.create.call_args.kwargs["reasoning"] == {"effort": "none"}
+
+    def test_gpt_6_sends_effort_none_on_chat_completions(self):
+        curator = self._curator("gpt-6.1-terra")
+        curator.complete("system", "user")
+        assert curator._client.chat.completions.create.call_args.kwargs["reasoning_effort"] == "none"
+        curator.ping()
+        assert curator._client.chat.completions.create.call_args.kwargs["reasoning_effort"] == "none"
+
+    @pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-5-mini", "gpt-4.1-mini"])
+    def test_other_models_send_no_reasoning_parameter(self, model: str):
+        curator = self._curator(model)
+        curator.recommend_web(make_profile(), [], k=5)
+        curator.complete("system", "user")
+        assert "reasoning" not in curator._client.responses.create.call_args.kwargs
+        assert "reasoning_effort" not in curator._client.chat.completions.create.call_args.kwargs
+
+    def test_a_400_naming_reasoning_is_remembered_and_the_call_is_retried_without_it(self):
+        curator = self._curator("gpt-6-luna")
+        request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+        rejected = openai.BadRequestError(
+            "Unsupported parameter: 'reasoning.effort'",
+            response=httpx.Response(400, request=request),
+            body=None,
+        )
+        ok = curator._client.responses.create.return_value
+        curator._client.responses.create.side_effect = [rejected, ok, ok]
+
+        assert curator.recommend_web(make_profile(), [], k=5)
+        assert curator.recommend_web(make_profile(), [], k=5)
+
+        sent = [c.kwargs for c in curator._client.responses.create.call_args_list]
+        assert ["reasoning" in kw for kw in sent] == [True, False, False]
+
+    @staticmethod
+    def _bad_request(message: str) -> openai.BadRequestError:
+        request = httpx.Request("POST", "https://api.openai.com/v1/chat/completions")
+        return openai.BadRequestError(message, response=httpx.Response(400, request=request), body=None)
+
+    def test_complete_retries_once_without_reasoning_effort_and_logs_a_warning(self):
+        curator = self._curator("gpt-6-luna")
+        ok = curator._client.chat.completions.create.return_value
+        curator._client.chat.completions.create.side_effect = [
+            self._bad_request("Unsupported parameter: 'reasoning_effort' is not supported with this model"),
+            ok,
+        ]
+        messages: list[str] = []
+        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
+        try:
+            assert curator.complete("system", "user")
+        finally:
+            logger.remove(sink)
+
+        sent = [c.kwargs for c in curator._client.chat.completions.create.call_args_list]
+        assert ["reasoning_effort" in kw for kw in sent] == [True, False]
+        assert curator._reasoning_supported is False
+        assert any("gpt-6-luna" in m and "default effort" in m for m in messages)
+
+    def test_ping_retries_once_without_reasoning_effort(self):
+        curator = self._curator("gpt-6-luna")
+        ok = curator._client.chat.completions.create.return_value
+        curator._client.chat.completions.create.side_effect = [
+            self._bad_request("Invalid value for 'reasoning_effort': 'none'"),
+            ok,
+        ]
+
+        curator.ping()
+
+        sent = [c.kwargs for c in curator._client.chat.completions.create.call_args_list]
+        assert ["reasoning_effort" in kw for kw in sent] == [True, False]
+        assert curator._reasoning_supported is False
+
+    def test_a_400_that_does_not_name_the_parameter_raises_and_keeps_sending_it(self):
+        curator = self._curator("gpt-6-luna")
+        curator._client.chat.completions.create.side_effect = self._bad_request(
+            "Your request was rejected because the reasoning in the prompt violates our content policy"
+        )
+
+        with pytest.raises(openai.BadRequestError):
+            curator.ping()
+
+        assert curator._reasoning_supported is True
+        assert curator._client.chat.completions.create.call_count == 1
+
+    def test_provider_controls_never_retry_without_reasoning(self):
+        curator = OpenAICurator(
+            api_key="sk-test",
+            model="gpt-6-luna",
+            provider_controls=ProviderCallControls(
+                guard=lambda _call: contextlib.nullcontext(),
+                max_output_tokens=123,
+                max_native_tool_uses=2,
+                allow_provider_managed_search=False,
+            ),
+        )
+        curator._client = MagicMock()
+        curator._client.responses.create.side_effect = openai.BadRequestError(
+            "Unsupported parameter: 'reasoning.effort'",
+            response=httpx.Response(400, request=httpx.Request("POST", "https://api.openai.com/v1/responses")),
+            body=None,
+        )
+
+        assert curator.recommend_web(make_profile(), [], k=5) == []
+
+        assert curator._client.responses.create.call_count == 1
+        assert curator._reasoning_supported is True
+
+    def test_openai_compatible_serving_a_gpt_6_name_gets_no_reasoning_parameter(self):
+        curator = make_curator(
+            "openai_compatible", api_key="sk-test", model="gpt-6-something", base_url="http://localhost:8080/v1"
+        )
+        curator._client = MagicMock()
+        curator._client.chat.completions.create.return_value = openai.types.chat.ChatCompletion.model_validate(
+            _load("curator_openai_chat_completion.json")
+        )
+
+        curator.complete("system", "user")
+        curator.ping()
+
+        for call in curator._client.chat.completions.create.call_args_list:
+            assert "reasoning_effort" not in call.kwargs
 
 
 class TestOpenAICurator:

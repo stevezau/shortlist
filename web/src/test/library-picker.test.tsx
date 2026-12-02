@@ -51,7 +51,7 @@ describe("LibraryPicker", () => {
     // The old copy said "this row will build in all of them" — the opposite of what happens: a row
     // with saved library_keys goes on building ONLY in those.
     expect(alert).toHaveTextContent(/Plex is unreachable/i);
-    expect(alert).toHaveTextContent(/keeps building in the one library/i);
+    expect(alert).toHaveTextContent(/keeps building in the library you picked/i);
     expect(alert).not.toHaveTextContent(/build in all of them/i);
     expect(screen.getByRole("button", { name: /Try again/i })).toBeTruthy();
   });
@@ -83,7 +83,7 @@ describe("LibraryPicker", () => {
     renderPicker([]);
 
     expect(
-      await screen.findByText(/no movie or TV libraries yet/i),
+      await screen.findByText(/no movie or TV libraries/i),
     ).toBeTruthy();
     expect(screen.queryByRole("alert")).toBeNull();
   });

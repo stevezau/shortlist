@@ -17,12 +17,12 @@ import io
 import os
 import re
 from collections.abc import Iterator
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from PIL import Image
-from playwright.sync_api import Browser, Page, expect
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
+from playwright.sync_api import Browser, Page, Route, expect
 
 from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from tests.e2e.conftest import OWNER_ACCOUNT_ID, ShortlistApp, build_real_rows, stub_plex_pin
@@ -60,6 +60,15 @@ def fresh_shot_page(browser: Browser, fresh_app: ShortlistApp) -> Iterator[Page]
     yield from _retina_page(browser, fresh_app, authenticated=False)
 
 
+#: Tallest a docs-site capture may be, in px at 2x: 1400 CSS px, the old full-page cap.
+MAIN_ONLY_MAX_HEIGHT = 2800
+
+
+def _is_main_only(name: str) -> bool:
+    """The docs site shows these at 665 CSS px, where the nav rail would only shrink the content."""
+    return name.startswith("preview-") or name == "templates.webp"
+
+
 def _shot(page: Page, name: str) -> None:
     """Write one capture as WebP.
 
@@ -72,14 +81,122 @@ def _shot(page: Page, name: str) -> None:
     """
     out = Path(SHOTS_DIR) / name
     out.parent.mkdir(parents=True, exist_ok=True)
-    Image.open(io.BytesIO(page.screenshot())).convert("RGB").save(out, "WEBP", quality=88, method=6)
+    target = page.locator("main") if _is_main_only(name) else page
+    image = Image.open(io.BytesIO(target.screenshot())).convert("RGB")
+    if _is_main_only(name) and image.height > MAIN_ONLY_MAX_HEIGHT:
+        # A long page (the row editor runs past 4,500 CSS px) would fill several screens of the guide.
+        image = _fade_bottom(image.crop((0, 0, image.width, MAIN_ONLY_MAX_HEIGHT)))
+    image.save(out, "WEBP", quality=88, method=6)
+
+
+def _crop(page: Page, path: str, name: str, size: tuple[int, int], *, width: int, wait: str) -> None:
+    """Write a fixed-size crop of the top of `<main>`, for docs pages that set the image's width and height.
+
+    `width` is the viewport width in CSS pixels. Below 640 the nav rail is a top bar, so a narrow crop
+    takes the top of the whole page instead.
+    """
+    page.set_viewport_size({"width": width, "height": 950})
+    page.goto(path)
+    with contextlib.suppress(Exception):
+        expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
+    page.wait_for_timeout(1200)
+    png = page.screenshot() if width < 640 else page.locator("main").screenshot()
+    image = Image.open(io.BytesIO(png)).convert("RGB")
+    target_w, target_h = size
+    keep_h = min(image.height, round(image.width * target_h / target_w))
+    image = image.crop((0, 0, image.width, keep_h)).resize(size, Image.LANCZOS)
+    out = Path(SHOTS_DIR) / name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    image.save(out, "WEBP", quality=88, method=6)
+
+
+README_SIZE = (1920, 1200)  # 16:10, so every README image has the same shape
+README_PAD = 72
+README_RADIUS = 24  # 12px at 1x
+README_FADE = 120  # px at 2x: the bottom of a cut-off crop fades into the page colour
+#: Text the crop starts at, per image, so it shows the page's most telling part. None starts at the top.
+README_TOPS: dict[str, str | None] = {"picks": None, "dashboard": "Impact", "add-row": None, "rows": None}
+
+
+def _framed(content: Image.Image) -> Image.Image:
+    """Put `content` on a dark-neutral backdrop with rounded corners, a 1px border and a soft shadow.
+
+    The backdrop is opaque so the set looks the same on GitHub's light and dark themes.
+    """
+    width, height = README_SIZE
+    inner = (width - 2 * README_PAD, height - 2 * README_PAD)
+    card = content.convert("RGB").resize(inner, Image.LANCZOS)
+    mask = Image.new("L", inner, 0)
+    ImageDraw.Draw(mask).rounded_rectangle((0, 0, *inner), README_RADIUS, fill=255)
+
+    backdrop = Image.new("RGB", README_SIZE, "#0b0b0d")
+    gradient = Image.linear_gradient("L").resize(README_SIZE)
+    backdrop = Image.composite(Image.new("RGB", README_SIZE, "#16161a"), backdrop, gradient)
+
+    shadow = Image.new("L", README_SIZE, 0)
+    ImageDraw.Draw(shadow).rounded_rectangle(
+        (README_PAD, README_PAD + 16, width - README_PAD, height - README_PAD + 16), README_RADIUS, fill=150
+    )
+    shadow = shadow.filter(ImageFilter.GaussianBlur(28))
+    backdrop = Image.composite(Image.new("RGB", README_SIZE, "#000000"), backdrop, shadow)
+
+    # Border: a 2px (1 CSS px) ring just outside the card, drawn lighter than the backdrop.
+    ring = Image.new("L", README_SIZE, 0)
+    ImageDraw.Draw(ring).rounded_rectangle(
+        (README_PAD - 2, README_PAD - 2, width - README_PAD + 1, height - README_PAD + 1), README_RADIUS + 2, fill=255
+    )
+    full_mask = Image.new("L", README_SIZE, 0)
+    full_mask.paste(mask, (README_PAD, README_PAD))
+    ring = ImageChops.subtract(ring, full_mask)
+    ring = ring.point(lambda v: v * 0.25)  # white at 25%: visible on the dark backdrop without a hard line
+    backdrop = Image.composite(Image.new("RGB", README_SIZE, "#ffffff"), backdrop, ring)
+
+    backdrop.paste(card, (README_PAD, README_PAD), mask)
+    return backdrop
+
+
+def _fade_bottom(image: Image.Image) -> Image.Image:
+    """Fade the last `README_FADE` px into the page colour, so a crop through the content looks deliberate."""
+    background = Image.new("RGB", image.size, image.getpixel((8, image.height - 8)))
+    mask = Image.new("L", image.size, 0)
+    mask.paste(Image.linear_gradient("L").resize((image.width, README_FADE)), (0, image.height - README_FADE))
+    return Image.composite(background, image, mask)
+
+
+def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str | None = None) -> None:
+    """Write a framed 16:10 README image of `<main>` (no nav rail).
+
+    The viewport is tall so `<main>` shows everything; the crop takes a 16:10 window starting just above the
+    first element showing `start_at` (or at the top), and fades out if it cuts the content short.
+    """
+    page.set_viewport_size({"width": 1280, "height": 1700})
+    page.goto(path)
+    with contextlib.suppress(Exception):
+        expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
+    with contextlib.suppress(Exception):  # a dismissible tip would push the content down
+        page.locator("main").get_by_role("button", name="Dismiss this note").click(timeout=1000)
+    page.wait_for_timeout(1500)
+    main = page.locator("main")
+    top = 0.0
+    if start_at:
+        main_top = main.bounding_box()["y"]
+        top = max(0.0, main.get_by_text(start_at, exact=True).first.bounding_box()["y"] - main_top - 32)
+    image = Image.open(io.BytesIO(main.screenshot())).convert("RGB")
+    window = round(image.width * README_SIZE[1] / README_SIZE[0])
+    start = min(round(top * 2), max(0, image.height - window))
+    cut = image.crop((0, start, image.width, min(image.height, start + window)))
+    if start + window < image.height:
+        cut = _fade_bottom(cut)
+    out = Path(SHOTS_DIR) / name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    _framed(cut).save(out, "WEBP", quality=86, method=6)
 
 
 def _users_by_name(app: ShortlistApp) -> dict:
     return {u["username"].lower(): u for u in app.api("GET", "/api/users").json()}
 
 
-def _fit_viewport(page: Page) -> None:
+def _fit_viewport(page: Page, *, tight: bool = False) -> None:
     """Shrink the viewport to the height of the page's own content.
 
     The fake harness has three users and one row, so most screens fill well under the 950px design
@@ -109,7 +226,7 @@ def _fit_viewport(page: Page) -> None:
         # nav items collide with it and the shot looks like a broken app. Sparse pages therefore keep
         # some empty space on the right — better than a mangled sidebar. Pages with no rail (the
         # wizard) have nothing to collide and can crop as tightly as their content allows.
-        floor = 860 if measured["hasRail"] else 560
+        floor = 860 if measured["hasRail"] and not tight else 560
         page.set_viewport_size({"width": VIEWPORT["width"], "height": max(floor, min(int(measured["height"]), 1400))})
         page.wait_for_timeout(500)
 
@@ -129,9 +246,18 @@ def _capture(page: Page, path: str, *names: str, wait: str | None = None) -> Non
         with contextlib.suppress(Exception):
             expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
     page.wait_for_timeout(1200)
-    _fit_viewport(page)
-    for name in names:
-        _shot(page, name)
+    main_only = [name for name in names if _is_main_only(name)]
+    if main_only:
+        _fit_viewport(page, tight=True)
+        for name in main_only:
+            _shot(page, name)
+        page.set_viewport_size(VIEWPORT)
+        page.wait_for_timeout(500)
+    if len(main_only) < len(names):
+        _fit_viewport(page)
+        for name in names:
+            if name not in main_only:
+                _shot(page, name)
 
 
 def _seed_history(app: ShortlistApp) -> None:
@@ -281,6 +407,17 @@ EXTRA_ROWS = (
 )
 
 
+def _healthy_watch_sync(route: Route) -> None:
+    """Show the watch sync as live: the test app's listener has no Plex socket and reports itself down."""
+    response = route.fetch()
+    report = response.json()
+    sync = report.get("watch_sync") or {}
+    sync["live_down_since"] = None
+    sync["live_since"] = sync.get("live_since") or sync.get("last") or datetime.now(UTC).isoformat()
+    report["watch_sync"] = sync
+    route.fulfill(response=response, json=report)
+
+
 @skip_unless_capturing
 def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     build_real_rows(app)  # a real run against the fake server, so the pages have rows/picks/history
@@ -289,6 +426,7 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     run_id = app.api("GET", "/api/runs").json()[0]["id"]
     default_row = next(c for c in app.api("GET", "/api/collections").json() if c["slug"] == "picked")
     _seed_history(app)
+    shot_page.route(re.compile(r"/api/report(\?|$)"), _healthy_watch_sync)
 
     # The fake server carries a managed account with a parental preset ("kid"), which Plex will not
     # filter — so this run finishes "OK with warnings", the state the run and privacy screens exist
@@ -314,9 +452,17 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     for payload in EXTRA_ROWS:
         created = app.api("POST", "/api/collections", json=payload)
         assert created.status_code == 201, created.text
-    _capture(shot_page, "/rows", "rows.webp", "preview-rows.webp", wait="Picked for You")
+    _capture(shot_page, "/rows", "preview-rows.webp", wait="Picked for You")
+    _crop(shot_page, "/rows", "rows-crop.webp", (1560, 918), width=1280, wait="Picked for You")
+    _crop(shot_page, "/rows", "rows-crop-sm.webp", (792, 836), width=396, wait="Picked for You")
+    _crop(shot_page, f"/users/{sarah}", "user-detail-crop.webp", (1453, 1025), width=1280, wait="Because you watched")
     # The template gallery became the Add a row page, so templates.webp shows that page.
     _capture(shot_page, "/rows/new", "templates.webp", wait="What this row will look like")
+
+    _readme_shot(shot_page, f"/users/{sarah}", "readme-picks.webp", wait="Because you watched")
+    _readme_shot(shot_page, "/", "readme-dashboard.webp", wait="Impact", start_at=README_TOPS["dashboard"])
+    _readme_shot(shot_page, "/rows/new", "readme-add-row.webp", wait="What this row will look like")
+    _readme_shot(shot_page, "/rows", "readme-rows.webp", wait="Picked for You")
 
 
 @skip_unless_capturing

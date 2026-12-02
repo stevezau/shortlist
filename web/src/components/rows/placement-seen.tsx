@@ -42,7 +42,7 @@ export function PlacementSeen({
         <p className="text-sm font-medium text-muted-foreground">What you see (owner)</p>
         <p className="text-sm">
           {yours ? `Your own row on ${yours}.` : "Your row doesn’t claim a shelf."}{" "}
-          Plex shows you every person’s row in the library’s Collections tab, and never on your Home.
+          Plex shows you every person’s row in the library’s Collections tab, and never on your Home screen.
         </p>
       </div>
     </div>

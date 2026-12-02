@@ -7,17 +7,13 @@
           Shortlist
         </a>
         <p class="footer__blurb">
-          A private, personalized “Picked for You” row for every user on your Plex server — built
-          from their own watch history, using Plex sharing filters.
+          Private recommendation rows for each person on your Plex server.
         </p>
       </div>
 
       {%- comment -%}
-        Children are listed too, not just the top-level sections. Every docs page then carries a
-        link to every other, which is how the deeper pages get crawled at all — the sitemap alone
-        was not enough to get them indexed. So the fix for an eighteen-link column is to SPLIT it,
-        never to drop links: "Plex how-to" is a self-contained set and gets its own column, which
-        balances against Project and Related instead of towering over them.
+        Top-level sections only. Every docs page already links its section's pages in the sidebar,
+        so listing all of them here made the footer taller than most pages (owner, 2026-12-02).
       {%- endcomment -%}
       <div>
         <p class="footer__title">Documentation</p>
@@ -25,14 +21,10 @@
           {%- for item in site.nav -%}
             {%- unless item.title == 'Plex how-to' -%}
               <li><a href="{{ item.url | relative_url }}">{{ item.title }}</a></li>
-              {%- for kid in item.children -%}
-                <li class="footer__kid"><a href="{{ kid.url | relative_url }}">{{ kid.title }}</a></li>
-              {%- endfor -%}
             {%- endunless -%}
           {%- endfor -%}
         </ul>
       </div>
-
       {%- for item in site.nav -%}
         {%- if item.title == 'Plex how-to' -%}
           <div>
@@ -55,23 +47,12 @@
                defect, and whichever door is listed first is the one they take. -->
           <li><a href="{{ site.repo }}/discussions/categories/q-a">Ask a question</a></li>
           <li><a href="{{ site.repo }}/issues/new/choose">Report a bug</a></li>
-          <li><a href="{{ site.docker_image_url }}">Container image</a></li>
           <li><a class="footer__support" href="{{ site.repo }}">
             <svg class="footer__star" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l3.1 6.3 6.9 1-5 4.9 1.2 6.8L12 17.8 5.8 21l1.2-6.8-5-4.9 6.9-1Z"/></svg>
             Star on GitHub</a></li>
           <li><a class="footer__support" href="https://ko-fi.com/stevezau">
             <svg class="footer__cup" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1a4 4 0 0 1 0 8h-1M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4ZM6 2v2M10 2v2M14 2v2"/></svg>
             Buy me a coffee</a></li>
-        </ul>
-      </div>
-
-      <div>
-        <p class="footer__title">Related</p>
-        <ul>
-          <li><a href="https://www.themoviedb.org/">TMDB</a></li>
-          <li><a href="https://tautulli.com/">Tautulli</a></li>
-          <li><a href="https://kometa.wiki/">Kometa</a></li>
-          <li><a href="https://www.plex.tv/">Plex</a></li>
         </ul>
       </div>
     </div>

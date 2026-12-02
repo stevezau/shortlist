@@ -17,13 +17,14 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import func, text
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import MediaType
+from shortlist.engine.models import HoldFilter, MediaType
 from shortlist.engine.request_config import resolve_request_config
-from shortlist.engine.request_holds import is_story_film, match_hold
+from shortlist.engine.request_holds import is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
+from shortlist.server.api.seasons import off_loop
 from shortlist.server.assistant_auth.routes import BrowserOwnerDep
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Collection, Event, RequestCandidate, iso_utc
@@ -99,33 +100,15 @@ def list_requests(
         Query(description="Only titles at least one of these people wanted (the `wanters` usernames)."),
     ] = None,
 ) -> list[RequestCandidateOut]:
-    """The whole inbox: pending first (most-wanted, best-rated on top), then sent, then rejected.
+    """The whole inbox: pending first (most wanted and best rated on top), then sent, then rejected, capped at
+    500 rows. Rows the owner cleared from the Sent log are excluded.
 
-    Rows the owner cleared from the Sent log (``hidden``) are excluded — they stay in the DB as sent
-    tombstones (so the title isn't re-requested) but never show in the UI again.
-
-    Args:
-        request: The FastAPI request, for the session factory.
-        wanted_by: Repeated query parameter (``?wanted_by=sarah&wanted_by=mike``) naming the people
-            whose titles to keep — matched against ``wanters``, which holds bare Plex usernames.
-            A title is kept if ANY of the named people wanted it (union, not intersection), matching
-            what the inbox's "Wanted by" chips mean. Omitted (or empty) means everyone, which is the
-            unfiltered inbox — no caller that leaves it off sees any change.
-
-    Returns:
-        The matching rows, capped at :data:`MAX_INBOX`.
-
-    The cap is applied AFTER the status sort, in Python, because the ordering is by
-    (status, demand, rating) and a SQL LIMIT before that sort would cut arbitrary rows rather than
-    the tail of the history. ``wanted_by`` is applied BEFORE the cap — a filter applied to the capped
-    page could only ever search the 500 rows the cap left, and "what does this new person still
-    need?" is precisely the question that wants everything on file for one person.
-
-    The name filter runs in Python rather than SQL: the read below is already unbounded (`.all()`
-    over every non-hidden row — the cap bounds the PAYLOAD, not the query), so filtering the rows
-    already in memory costs nothing extra, and it avoids depending on SQLite's JSON1 `json_each` to
-    ask whether a JSON array column contains a value.
+    `wanted_by` is a repeated query parameter (`?wanted_by=sarah&wanted_by=mike`) naming people by Plex
+    username. A title is kept if any named person wanted it. Omitted or empty means everyone. The filter
+    applies before the cap.
     """
+    # The cap is applied after the status sort, in Python, because a SQL LIMIT before the sort would cut arbitrary
+    # rows. The name filter runs in Python to avoid depending on SQLite JSON1 json_each.
     wanted = {name for name in (wanted_by or []) if name}
     with request.app.state.sessions() as session:
         rows = session.query(RequestCandidate).filter(~RequestCandidate.hidden).all()
@@ -162,13 +145,12 @@ def list_requests(
 
 
 class RejectedOut(PassthroughModel):
-    """How many rows the action actually touched — not how many ids were sent. Each of the four
-    inbox actions skips the statuses it does not own, so the count is the only honest receipt.
-
-    ``extra="allow"`` is on every response model here (and every nested one): a strict model would
-    silently DROP any key the handler returns but the model has not declared, so a field missed
-    here would vanish from the payload rather than fail loudly.
+    """How many rows the action changed, which can be fewer than the ids sent. Each inbox action skips statuses
+    it does not own.
     """
+
+    # extra="allow" is on every response model in this file: a strict model drops any key it does not declare, so
+    # a missed field would vanish from the payload instead of failing loudly.
 
     rejected: int
 
@@ -177,10 +159,9 @@ class RejectedOut(PassthroughModel):
 def reject_requests(body: RequestAction, request: Request) -> dict:
     """Permanently dismiss the given titles.
 
-    A rejected title is kept on file as a tombstone: it leaves the pending list AND every later run
-    skips re-queuing it (``_persist_request_queue`` only touches ``pending`` rows), so a dismissed
-    suggestion can never come back on its own. Use ``/delete`` instead to remove a title without
-    blocking it — or to lift a rejection so a future run may surface it again.
+    A rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use
+    `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
+    again.
     """
     with request.app.state.sessions() as session:
         rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids)).all()
@@ -197,11 +178,9 @@ class RestoredOut(PassthroughModel):
 
 @router.post("/restore", response_model=RestoredOut)
 def restore_requests(body: RequestAction, request: Request) -> dict:
-    """Un-reject: move rejected titles back to the pending queue (Waiting) so they can be sent again.
+    """Move rejected titles back to the pending queue (Waiting) so they can be sent again.
 
-    Only ``rejected`` rows are restored; ``pending``/``sent`` are left as they are. The row keeps its
-    recorded demand/wanters/why/tags, so it reappears in Waiting exactly as it was, ready to send —
-    unlike a run, which would only re-surface it if the same taste turned it up again.
+    Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
     """
     with request.app.state.sessions() as session:
         rows = (
@@ -222,15 +201,13 @@ class DeletedOut(PassthroughModel):
 
 @router.post("/delete", response_model=DeletedOut)
 def delete_requests(body: RequestAction, request: Request) -> dict:
-    """Remove the given titles from the inbox entirely, leaving no trace.
+    """Remove the given titles from the inbox entirely.
 
-    Unlike ``/reject`` (a permanent tombstone), a deleted row is gone — so if a later run's picks turn
-    up the same title again, it returns to the pending queue. Two uses: clear a title off the list
-    without blocking it forever, or delete a previously *rejected* title to let it come back.
+    Unlike `/reject`, the title can return to the pending queue if a later run picks it again. Use it to
+    clear a title without blocking it, or to lift a rejection.
 
-    ``sent`` rows are never deleted: that status is a load-bearing tombstone (``_persist_request_queue``)
-    that stops a still-downloading title from being seen as "missing" and re-requested every night.
-    Dropping it would resurrect that bug, so a ``sent`` id in the request is skipped, not deleted.
+    Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
+    still downloading from being requested again.
     """
     with request.app.state.sessions() as session:
         rows = (
@@ -252,12 +229,10 @@ class ClearedOut(PassthroughModel):
 
 @router.post("/clear", response_model=ClearedOut)
 def clear_requests(body: RequestAction, request: Request) -> dict:
-    """Clear the given SENT titles from the send log — hide them, don't delete them.
+    """Hide the given sent titles from the send log.
 
-    A sent row is a load-bearing tombstone: dropping it lets a still-downloading title look "missing"
-    and get re-requested every night (see ``delete_requests``). So "clear" sets ``hidden`` instead —
-    the row stays ``sent`` and keeps protecting against re-request, but never shows in the inbox again.
-    Only ``sent`` rows are cleared; a pending/rejected id is ignored (those have Delete / Reject).
+    The row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only
+    sent rows are cleared. Pending and rejected ids are ignored.
     """
     with request.app.state.sessions() as session:
         rows = (
@@ -281,13 +256,14 @@ ArrReach = Literal["ok", "unreachable", "off"]
 
 
 class ArrStatusOut(PassthroughModel):
-    """Per-row download status, plus whether each app actually answered.
+    """Per-row download status, plus whether each app answered.
 
-    ``reach`` is the half this used to omit. A failed Arr lookup is swallowed on purpose (one app
-    being down must not blank the other), so an unreachable Radarr produced an all-``null`` map —
-    byte-identical to "Radarr is fine and tracks none of these". The inbox therefore showed no
-    badges, for ever, with nothing anywhere saying why.
+    `reach` says whether Radarr and Sonarr could be read, so an unreachable app can be told apart from an
+    app that tracks none of the titles.
     """
+
+    # A failed Arr lookup is swallowed on purpose so one app being down does not blank the other. Without `reach`,
+    # an unreachable Radarr gave an all-null map, identical to a healthy Radarr tracking nothing.
 
     statuses: dict[int, str | None]
     radarr: ArrReach
@@ -299,17 +275,14 @@ class ArrStatusOut(PassthroughModel):
 
 @router.get("/status", response_model=ArrStatusOut)
 async def get_arr_status(request: Request) -> dict:
-    """Arr download status for every request row, keyed by request id, plus per-app reachability.
+    """Download status from Sonarr and Radarr for every request row, keyed by request id, plus whether each app
+    answered.
 
-    Covers waiting rows as well as sent ones. A waiting title is normally absent from the Arrs — the
-    nightly pass drops anything they already track — so a status there means the owner (or another
-    tool) added it by hand since, which is exactly the case where "why is this still waiting?" needs
-    an answer. Rejected rows are skipped: nothing is going to happen to them.
-
-    Whole-library maps, not per-title lookups, so the cost is a handful of calls no matter how long
-    the inbox is — which is what makes it cheap enough for the inbox to poll. Runs in an executor
-    since the Arr clients are sync. A title neither app tracks appears as None.
+    Covers waiting rows as well as sent ones. A waiting title is normally absent from both apps, so a status
+    there means it was added by hand. Rejected rows are skipped. A title neither app tracks is null.
     """
+    # Whole-library maps, not per-title lookups, so the cost is a handful of calls however long the inbox is. Runs
+    # in an executor because the Arr clients are sync.
     state = request.app.state
     svc = state.run_service
 
@@ -430,7 +403,7 @@ class RowSourceServerOut(PassthroughModel):
 
 
 class TagMatchOut(PassthroughModel):
-    """How one requester tag on Radarr/Sonarr resolved — the preview under "Use my own tags"."""
+    """How one requester tag on Radarr or Sonarr resolved, shown as the preview under "Use my own tags"."""
 
     label: str
     source: Literal["overseerr", "pattern", "override"]
@@ -465,17 +438,30 @@ class RowSourcesOut(PassthroughModel):
     tags: list[TagMatchOut]
 
 
-#: The inbox's movies a hold preview reads, most-wanted first. Each costs up to two TMDB reads the first
+#: The inbox's titles a hold preview reads, most-wanted first. Each costs up to two TMDB reads the first
 #: time (cached after), so an inbox of thousands must not turn one chip click into a minute of calls.
 HOLD_PREVIEW_LIMIT = 100
 _HOLD_PREVIEW_WORKERS = 8
+#: As the season editor's searches: one letter matches half of TMDB.
+_MIN_SEARCH = 2
+#: No company name is longer, and the text goes to TMDB as typed.
+_MAX_SEARCH = 100
 
 
 class HoldPreviewIn(BaseModel):
-    """Genres and tags the owner is considering, before they are saved."""
+    """One media type's genres, tags and exceptions the owner is considering, before they are saved."""
 
+    # Defaults to movies: the preview, like the picks, was movies-only before shows had their own.
+    media_type: Literal["movie", "show"] = "movie"
     genres: list[int] = Field(default_factory=list, max_length=30)
     tags: list[int] = Field(default_factory=list, max_length=60)
+    except_companies: list[int] = Field(default_factory=list, max_length=60)
+    except_min_rating: float | None = Field(default=None, ge=0.0, le=10.0)
+
+
+class CompanyRefOut(PassthroughModel):
+    id: int
+    name: str
 
 
 class HeldTitleOut(PassthroughModel):
@@ -483,63 +469,143 @@ class HeldTitleOut(PassthroughModel):
     title: str
     year: int | None
     reason: str  # "genre Music" | "tag “concert film”"
-    story: bool  # a story film the picks catch — a sign a pick is broader than meant
+    story: bool  # a story film the picks catch — a sign a pick is broader than meant (always false for a show)
+    # The title's TMDB production companies, so the settings page can offer "let this studio through" from
+    # the title the owner is looking at. TMDB's company search ranks the studios people mean too low to
+    # find (Walt Disney Animation Studios is not in the first ten for "disney"), and the id read off the
+    # title itself is the one the run will match.
+    companies: list[CompanyRefOut] = Field(default_factory=list)
+
+
+class ExceptedTitleOut(PassthroughModel):
+    tmdb_id: int
+    title: str
+    year: int | None
+    reason: str  # what matched, as for a held title
+    exception: str  # what lets it go anyway: "studio A24" | "rated 8.7"
 
 
 class HoldPreviewOut(PassthroughModel):
-    checked: int  # pending movies read (at most HOLD_PREVIEW_LIMIT)
+    checked: int  # pending titles of the asked kind read (at most HOLD_PREVIEW_LIMIT)
+    waiting: int  # all pending titles of the asked kind; more than `checked` when the inbox is longer than the limit
     held: list[HeldTitleOut]
-    unread: int  # pending movies TMDB couldn't answer for; a run would hold them too
+    unread: int  # pending titles TMDB couldn't answer for; a run would hold them too
+    # Titles the picks match that an exception sends anyway. Empty for a caller that sends no exceptions.
+    excepted: list[ExceptedTitleOut] = Field(default_factory=list)
 
 
 @router.post("/hold-preview", response_model=HoldPreviewOut)
 async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
-    """Which movies waiting in the inbox these genres/tags would hold — the settings page's live check.
-
-    Reads TMDB through the shared cache, so a title a run already looked at costs nothing. Nothing is saved.
+    """Which waiting titles these picks would hold. Judged as a run judges them: the same genre and tag match,
+    then the same exceptions, with the rating the inbox recorded. Reads TMDB through the shared cache. Nothing
+    is saved.
     """
+    media_type = MediaType(body.media_type)
     with request.app.state.sessions() as session:
+        waiting_filter = (
+            ~RequestCandidate.hidden,
+            RequestCandidate.status == "pending",
+            RequestCandidate.media_type == media_type.value,
+        )
+        waiting = session.query(func.count(RequestCandidate.id)).filter(*waiting_filter).scalar() or 0
         rows = (
-            session.query(RequestCandidate.tmdb_id, RequestCandidate.title, RequestCandidate.year)
-            .filter(
-                ~RequestCandidate.hidden,
-                RequestCandidate.status == "pending",
-                RequestCandidate.media_type == MediaType.MOVIE.value,
+            session.query(
+                RequestCandidate.tmdb_id, RequestCandidate.title, RequestCandidate.year, RequestCandidate.rating
             )
+            .filter(*waiting_filter)
             .order_by(RequestCandidate.demand.desc(), RequestCandidate.rating.desc(), RequestCandidate.id)
             .limit(HOLD_PREVIEW_LIMIT)
             .all()
         )
-    genres, tags = frozenset(body.genres), frozenset(body.tags)
-    if not (genres or tags):
-        return {"checked": len(rows), "held": [], "unread": 0}
+    holds = HoldFilter(
+        genres=frozenset(body.genres),
+        tags=frozenset(body.tags),
+        except_companies=frozenset(body.except_companies),
+        except_min_rating=body.except_min_rating,
+    )
+    if not holds.picked:
+        return {"checked": len(rows), "waiting": waiting, "held": [], "unread": 0, "excepted": []}
     tmdb = request.app.state.run_service.build_tmdb_only()
     if tmdb is None:
         raise HTTPException(status_code=503, detail="Add a TMDB API key in Settings first.")
 
-    def judge(tmdb_id: int) -> tuple[str, bool] | None:
-        """``(reason, story)`` for a held movie, ``("", False)`` for an allowed one, None if TMDB can't say."""
-        try:
-            reason = match_hold(tmdb, tmdb_id, genres=genres, tags=tags)
-            if not reason:
-                return "", False
-            genre_ids = [g["id"] for g in tmdb.details(tmdb_id, MediaType.MOVIE).get("genres") or [] if "id" in g]
-            return reason, is_story_film(genre_ids)
-        except Exception as e:
-            logger.debug("hold preview: TMDB read for {} failed ({})", tmdb_id, type(e).__name__)
-            return None
+    def judge(row) -> tuple[str, bool, str, list[dict]] | None:
+        """``(reason, story, exception, companies)`` — ``("", False, "", [])`` for an allowed title, None if
+        TMDB can't say.
 
-    def judge_all() -> list[tuple[str, bool] | None]:
+        A failed exception read leaves the title held, as a run would hold it. The story flag and the
+        companies come from the one cached detail payload the genre and studio checks read.
+        """
+        try:
+            reason = match_hold(tmdb, row.tmdb_id, media_type, genres=holds.genres, tags=holds.tags)
+            if not reason:
+                return "", False, "", []
+            details = tmdb.details(row.tmdb_id, media_type)
+            story = media_type is MediaType.MOVIE and is_story_film(
+                g["id"] for g in details.get("genres") or [] if "id" in g
+            )
+        except Exception as e:
+            logger.debug("hold preview: TMDB read for {} failed ({})", row.tmdb_id, type(e).__name__)
+            return None
+        try:
+            exception = match_exception(tmdb, row.tmdb_id, media_type, float(row.rating or 0.0), holds)
+        except Exception as e:
+            logger.debug("hold preview: TMDB studio read for {} failed ({})", row.tmdb_id, type(e).__name__)
+            exception = ""
+        companies = [
+            {"id": c["id"], "name": str(c.get("name") or c["id"])}
+            for c in details.get("production_companies") or []
+            if isinstance(c, dict) and isinstance(c.get("id"), int)
+        ]
+        return reason, story, exception, companies
+
+    def judge_all() -> list[tuple[str, bool, str, list[dict]] | None]:
         with ThreadPoolExecutor(max_workers=_HOLD_PREVIEW_WORKERS, thread_name_prefix="hold-preview") as pool:
-            return list(pool.map(lambda tid: contextvars.copy_context().run(judge, tid), [r.tmdb_id for r in rows]))
+            return list(pool.map(lambda row: contextvars.copy_context().run(judge, row), rows))
 
     verdicts = await asyncio.to_thread(judge_all)
-    held = [
-        {"tmdb_id": r.tmdb_id, "title": r.title, "year": r.year, "reason": v[0], "story": v[1]}
-        for r, v in zip(rows, verdicts, strict=True)
-        if v is not None and v[0]
-    ]
-    return {"checked": len(rows), "held": held, "unread": sum(v is None for v in verdicts)}
+    held, excepted = [], []
+    for r, v in zip(rows, verdicts, strict=True):
+        if v is None or not v[0]:
+            continue
+        title = {"tmdb_id": r.tmdb_id, "title": r.title, "year": r.year, "reason": v[0]}
+        if v[2]:
+            excepted.append({**title, "exception": v[2]})
+        else:
+            held.append({**title, "story": v[1], "companies": v[3]})
+    return {
+        "checked": len(rows),
+        "waiting": waiting,
+        "held": held,
+        "unread": sum(v is None for v in verdicts),
+        "excepted": excepted,
+    }
+
+
+class CompanyOut(PassthroughModel):
+    id: int
+    name: str
+    country: str  # ISO 3166-1 code, "" when TMDB has none — how two companies of one name are told apart
+    logo_path: str = ""  # TMDB's logo path ("/abc.png"), "" when it has none; the real studios mostly do
+
+
+@router.get("/tmdb-companies", response_model=list[CompanyOut])
+async def tmdb_companies(
+    request: Request,
+    q: Annotated[str, Query(max_length=_MAX_SEARCH)] = "",
+) -> list[dict]:
+    """TMDB production companies whose name matches ``q``, best first, for the holds' "From a studio" exception.
+
+    Re-ranked from TMDB's first two pages (`TmdbClient.search_companies`): its own order buries the studios
+    an owner means under regional offices and archives of the same name.
+    """
+    query = q.strip()
+    if len(query) < _MIN_SEARCH:
+        return []
+    tmdb = request.app.state.run_service.build_tmdb_only()
+    if tmdb is None:
+        raise HTTPException(status_code=503, detail="Add a TMDB API key in Settings first.")
+    return await off_loop(lambda: tmdb.search_companies(query), "TMDB company search")
 
 
 @router.get("/row-sources", response_model=RowSourcesOut)
@@ -552,17 +618,16 @@ async def get_row_sources(
     row_id: Annotated[
         int | None,
         Query(
-            description="The requests row being edited. Its pattern is the typed one; every OTHER enabled "
+            description="The requests row being edited. Its pattern is the typed one, and every other enabled "
             "requests row's pattern joins it, because a run judges a tag against all of them. Omitted, "
             "every enabled requests row's saved pattern joins the typed one."
         ),
     ] = None,
 ) -> dict:
-    """Read every request source once and say whether a "Your requests" row can be built from it.
+    """Read every request source once and report whether a "Your requests" row can be built from it.
 
-    Read-only: nothing is written to Overseerr, the Arrs, or Plex. A source that is down reads as
-    "unreachable" with the reason in `problems` — never a 500, because the screen this feeds exists
-    precisely to show the owner what is wrong.
+    Read-only: nothing is written to Overseerr, Sonarr, Radarr or Plex. A source that is down is reported as
+    unreachable with the reason in `problems`, not as a 500.
     """
     svc = request.app.state.run_service
 
@@ -646,8 +711,9 @@ async def get_row_sources(
 
 
 class SendOutcomeOut(PassthroughModel):
-    """What the Arr said about one title. `status` is the engine's outcome — "requested",
-    "would_request" on a dry run, or a skip/error reason the owner can act on."""
+    """What Sonarr or Radarr said about one title. `status` is `requested`, `would_request` on a dry run, or a
+    skip or error reason the owner can act on.
+    """
 
     id: int
     title: str
@@ -663,11 +729,11 @@ class SendOut(PassthroughModel):
 
 @router.post("/send", response_model=SendOut)
 async def send_requests(body: RequestAction, request: Request) -> dict:
-    """Ask Sonarr/Radarr for the chosen pending titles.
+    """Ask Sonarr or Radarr for the chosen pending titles.
 
-    A dry run previews the outcomes without asking and leaves every row pending. A real send marks a
-    row ``sent`` only when the app accepted it. Known skips leave it available for another attempt;
-    uncertain outcomes keep a durable claim until the owner checks the destination and releases it.
+    A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
+    sent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes
+    keep a claim on the row until the owner checks the destination and releases it.
     """
     state = request.app.state
     svc = state.run_service

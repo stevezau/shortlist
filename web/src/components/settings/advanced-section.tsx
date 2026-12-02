@@ -73,7 +73,7 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
       <SettingsSection
         id="advanced"
         title="History & logs"
-        description="What Shortlist keeps, and how much it says while it works. Every change here applies straight away."
+        description="Retention and logging. Changes apply immediately."
       >
         {!inSaveBar && (
           <SaveStatus
@@ -89,10 +89,9 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
             title="Runs kept"
             description={
               <>
-                How long to keep run history (the per-run detail and traces).
-                Older runs are auto-cleared after each run. Your dashboard
-                metrics are kept forever regardless — only the browsable run
-                history is pruned. <strong className="text-foreground">Forever</strong> keeps everything.
+                How long to keep run history (per-run detail and traces). Older
+                runs are cleared after each run. Dashboard metrics are kept.{" "}
+                <strong className="text-foreground">Forever</strong> keeps everything.
               </>
             }
           >
@@ -119,9 +118,8 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
             description={
               <>
                 How long to keep the record of every write to Plex and every
-                settings change. <strong className="text-foreground">Forever</strong> by default &mdash; it is
-                the only lasting account of what changed on whose account, and
-                it&rsquo;s what a support question gets answered from. Read it
+                settings change. <strong className="text-foreground">Forever</strong> by default, since it is
+                the only lasting record of what changed on whose account. Read it
                 under{" "}
                 <Link to="/activity?tab=changes" className="font-medium text-accent-foreground underline underline-offset-2 hover:text-foreground">
                   Activity → Changes on Plex
@@ -151,9 +149,9 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
             title="Console log detail"
             description={
               <>
-                How much detail reaches <code className="font-mono">docker logs</code>. Never affects the{" "}
-                <strong className="text-foreground">Log</strong> tab on Activity or its download &mdash;
-                the file always records DEBUG. <strong className="text-foreground">TRACE</strong> adds the
+                How much detail reaches <code className="font-mono">docker logs</code>. The{" "}
+                <strong className="text-foreground">Log</strong> tab on Activity and its download always
+                record DEBUG. <strong className="text-foreground">TRACE</strong> adds the
                 full AI prompts, console only.
               </>
             }
@@ -170,11 +168,11 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
         </SettingsPanel>
       </SettingsSection>
 
-      <SettingsSection id="run-speed" title="Run speed" description="How hard a run works your Plex server.">
+      <SettingsSection id="run-speed" title="Run speed" description="How many people a run handles at once.">
         <SettingsPanel>
           <SettingBlock
             title="Run concurrency"
-            description="How many people a run reads and curates at once — higher is faster on a big server. Writes to Plex stay one at a time whatever this says, so it never affects privacy."
+            description="Concurrent people per run. Higher is faster on a big server. Plex writes stay one at a time."
           >
             <div id="run-concurrency" className="scroll-mt-32 md:scroll-mt-8">
               <NumberPresets
@@ -193,9 +191,8 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
             description={
               <>
                 How long to wait on one Plex request before retrying it. A TV
-                row on a big server can legitimately take 15&ndash;20s, so too
-                low here makes runs slower, not faster. Raise it if the log
-                shows &ldquo;PMS SLOW … ERR&rdquo;.
+                row on a big server can take 15-20s, so a low value slows
+                runs down. Raise it if the log shows &ldquo;PMS SLOW … ERR&rdquo;.
               </>
             }
           >

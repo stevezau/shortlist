@@ -15,9 +15,9 @@ import requests
 from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.context_builder as context_builder_mod
-from shortlist.engine.clients.search import ExaClient, SearxngClient
+from shortlist.engine.clients.search import ExaClient, KeenableClient, SearxngClient
 from shortlist.engine.history import ShareTokenWatchSource
-from shortlist.engine.models import MediaType, UserProfile, UserType
+from shortlist.engine.models import HoldFilter, MediaType, UserProfile, UserType
 from shortlist.server.db.models import PickRow, User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder, make_search_client
@@ -74,10 +74,13 @@ class TestWebSearchBackendChoice:
     """
 
     @staticmethod
-    def _get(mode: str = "native", *, exa: str = "", url: str = "", user: str = "", password: str = ""):
+    def _get(
+        mode: str = "native", *, exa: str = "", url: str = "", user: str = "", password: str = "", keenable: str = ""
+    ):
         values = {
             "llm_web.search_provider": mode,
             "exa.apikey": exa,
+            "keenable.apikey": keenable,
             "searxng.url": url,
             "searxng.username": user,
             "searxng.password": password,
@@ -99,6 +102,21 @@ class TestWebSearchBackendChoice:
         """The self-hoster's case: they chose local search, so a missing URL means no search at all —
         it must never fall through to shipping their watch history to a paid API."""
         assert make_search_client(self._get("searxng", exa="k")) is None
+
+    def test_keenable_mode_builds_a_keyless_client_when_no_key_is_saved(self):
+        """Picking Keenable is the opt-in; the key only lifts the keyless endpoint's limits."""
+        client = make_search_client(self._get("keenable"))
+        assert isinstance(client, KeenableClient)
+        assert client._api_key == ""
+
+    def test_keenable_mode_passes_the_saved_key_through(self):
+        client = make_search_client(self._get("keenable", keenable="kn-key"))
+        assert client._api_key == "kn-key"
+
+    def test_other_modes_never_reach_keenable_even_with_a_key_saved(self):
+        """A leftover Keenable key must not turn another owner-chosen backend into a Keenable search."""
+        for mode in ("native", "exa", "searxng", ""):
+            assert not isinstance(make_search_client(self._get(mode, keenable="kn-key", exa="k")), KeenableClient)
 
     def test_an_unset_backend_reads_as_native_and_builds_nothing(self):
         """A blank value is the fresh-install state, and the default is the provider's own search."""
@@ -2801,9 +2819,10 @@ class TestRowVisibilitySchedule:
 
 
 class TestBuildRequestHolds:
-    """The owner's held genres and tags reach the engine as id sets; none set holds nothing."""
+    """The owner's held genres, tags and exceptions reach the engine per media type; none set holds nothing."""
 
-    def test_picks_reach_the_engine_as_id_sets(self, sessions, tmp_path):
+    def test_the_original_keys_are_still_the_movie_picks(self, sessions, tmp_path):
+        """An upgrade must hold exactly what it held before: those keys predate the show picks."""
         values = {
             "requests.enabled": True,
             "requests.hold_genres": [99, 10402],
@@ -2811,10 +2830,30 @@ class TestBuildRequestHolds:
         }
         with TestBuildRequests()._store(sessions, tmp_path, values) as store:
             cfg = ContextBuilder.build_requests(store)
-        assert cfg.hold_genres == frozenset({99, 10402})
-        assert cfg.hold_tags == frozenset({156205, 9716})
+        assert cfg.hold_movies == HoldFilter(genres=frozenset({99, 10402}), tags=frozenset({156205, 9716}))
+        assert cfg.hold_shows == HoldFilter()
+
+    def test_show_picks_and_both_kinds_of_exception_reach_the_engine(self, sessions, tmp_path):
+        values = {
+            "requests.enabled": True,
+            "requests.hold_except_companies": {"41077": "A24"},
+            "requests.hold_except_min_rating": 0.5,
+            "requests.hold_show_genres": [10764, 10767],
+            "requests.hold_show_tags": {"210024": "anime"},
+            "requests.hold_show_except_companies": {"3268": "HBO"},
+            "requests.hold_show_except_min_rating": 8.5,
+        }
+        with TestBuildRequests()._store(sessions, tmp_path, values) as store:
+            cfg = ContextBuilder.build_requests(store)
+        assert cfg.hold_movies == HoldFilter(except_companies=frozenset({41077}), except_min_rating=0.5)
+        assert cfg.hold_shows == HoldFilter(
+            genres=frozenset({10764, 10767}),
+            tags=frozenset({210024}),
+            except_companies=frozenset({3268}),
+            except_min_rating=8.5,
+        )
 
     def test_unset_holds_nothing(self, sessions, tmp_path):
         with TestBuildRequests()._store(sessions, tmp_path, {"requests.enabled": True}) as store:
             cfg = ContextBuilder.build_requests(store)
-        assert cfg.hold_genres == frozenset() and cfg.hold_tags == frozenset()
+        assert cfg.hold_movies == HoldFilter() and cfg.hold_shows == HoldFilter()

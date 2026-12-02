@@ -28,7 +28,7 @@ _SEEDLESS_REASON = {
     "season": "Right for the season",
     # Only a placeholder: a theme pick's line names the theme, which `theme_reason` knows and this table does not.
     "theme": "Fits the theme",
-    "llm_web": "Recommended on the web right now",
+    "llm_web": "Found by web search",
     "tmdb_discover": "In genres you watch a lot",
     "cold_start": "Popular on this server",
     "history": "You've watched this before",
@@ -38,13 +38,13 @@ _SEEDLESS_REASON = {
 # inserted first in the dict literal, silently coupling the reason shown to the user to source order.
 # `season` before the search sources: on a seasonal row, being right for the season is why a title is there.
 _SEEDLESS_SOURCE_PRECEDENCE = ("history", "season", "theme", "llm_web", "tmdb_discover", "cold_start")
-_SEEDLESS_REASON_DEFAULT = "Matched to your taste"
+_SEEDLESS_REASON_DEFAULT = "Similar to what you watch"
 
 
 def reason_for(candidate: Candidate) -> str:
     """A one-line "why you're seeing this" built from the candidate's own data.
 
-    Names the seeding title and the genres it shares with it ("Because you watched Dune — more sci-fi
+    Names the seeding title and the genres it shares with it ("Because you watched Dune: more sci-fi
     and action"), falls back to the bare seed title, and — for a seedless pick (discover / web /
     cold-start) — to a per-source line that matches how it was actually found.
 
@@ -60,7 +60,7 @@ def reason_for(candidate: Candidate) -> str:
         return _SEEDLESS_REASON_DEFAULT
     if candidate.genres:
         genres = " and ".join(candidate.genres[:2]).lower()
-        base = f"Because you watched {seed.title} — more {genres}"
+        base = f"Because you watched {seed.title}: more {genres}"
     else:
         base = f"Because you watched {seed.title}"
     return base + _extra_causes(candidate)
@@ -93,7 +93,7 @@ def theme_reason(candidate: Candidate | None, theme_name: str, ai_reason: str | 
     fits = f"Fits {theme_name}" if named else "Shares its genres"
     # No watched-genre claim, as for a season: a theme title is admitted on theme fit and may share no genre
     # with anything they watched.
-    hook = f"{fits} \u2014 like {seed.title}, which you watched" if seed else fits
+    hook = f"{fits}, like {seed.title}, which you watched" if seed else fits
     line = sanitise_ai_reason(ai_reason) if ai_reason else ""
     if not line:
         return hook
@@ -128,7 +128,7 @@ def _extra_causes(candidate: Candidate) -> str:
             break
     if not extras:
         return ""
-    clause = " — " + ", and ".join(extras)
+    clause = ("; " if candidate.genres else ": ") + ", and ".join(extras)
     # A row name is rendered next to this; an unbounded sentence wraps to three lines and buries the
     # part that mattered. Drop the extras entirely rather than truncate mid-word.
     return clause if len(clause) <= _REASON_MAX_CHARS else ""

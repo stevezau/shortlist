@@ -140,7 +140,7 @@ export function JobRow({
     ) : entry.schedule_optional ? (
       <span
         className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground sm:w-32"
-        title="Off by choice, not broken — open this job to give it a schedule."
+        title="Off. Open this job to give it a schedule."
       >
         <Clock className="size-3 shrink-0" aria-hidden="true" />
         Not scheduled

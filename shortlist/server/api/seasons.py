@@ -58,13 +58,15 @@ _LIBRARY_SEARCH_LIMIT = 10
 _PREVIEW_PAGE_WORKERS = 6
 
 _NO_TMDB = "Add a TMDB API key in Settings first."
-_NO_PLEX = "Plex isn't connected yet — finish setup first."
+_NO_PLEX = "Plex isn't connected yet. Finish setup first."
 
 
 # Request and response share these, so they pass undeclared keys through (`schema_base.PassthroughModel`); the
 # bodies that SAVE a season refuse an unknown top-level field instead (`SeasonIn`).
 class DateRuleIO(PassthroughModel):
-    """When a season falls: see `seasons.DateRule`. ``weekday`` is Monday=0; ``nth`` is 1-4, or -1 for the last."""
+    """When a season falls. `weekday` is Monday=0. `nth` is 1 to 4, or -1 for the last."""
+
+    # See seasons.DateRule.
 
     kind: Literal["fixed", "nth", "easter", "month"]
     month: int = 1
@@ -147,7 +149,7 @@ class SeasonOut(SeasonSourcesIO):
 
 
 class PresetOut(SeasonIn):
-    """A ready-made season's save fields plus catalogue metadata. ``preset`` is ``key``."""
+    """A ready-made season's save fields plus catalogue metadata. `preset` equals `key`."""
 
     model_config = ConfigDict(extra="allow")
 
@@ -174,7 +176,7 @@ class SeasonPreviewIn(SeasonSourcesIO):
 
 
 class SeasonDateOut(PassthroughModel):
-    """When a date rule next falls (ISO), or, with ``next_date`` None, why the rule can't be used."""
+    """When a date rule next falls (ISO date). When `next_date` is null, says why the rule cannot be used."""
 
     next_date: str | None
     rule_error: str | None
@@ -217,8 +219,10 @@ class SeasonPreviewOut(PassthroughModel):
 class TagOut(PassthroughModel):
     id: int
     name: str
-    #: Films on TMDB with the tag, in or out of the libraries.
-    movies: int
+    #: Films on TMDB with the tag, in or out of the libraries. Null when the search counted shows instead.
+    movies: int | None = None
+    #: Shows on TMDB with the tag, for a ``media=show`` search (the request holds' Shows panel); else null.
+    shows: int | None = None
 
 
 class PlexCollectionOut(PassthroughModel):
@@ -254,7 +258,7 @@ async def list_seasons(request: Request) -> list[dict]:
 
 @router.get("/presets", response_model=list[PresetOut])
 async def list_presets(request: Request) -> list[dict]:
-    """The ready-made seasons not added yet (#137 D9)."""
+    """The ready-made seasons not added yet."""
     with request.app.state.sessions() as session:
         added = set(session.scalars(select(SeasonDef.preset).where(SeasonDef.preset.is_not(None))))
     return [_preset_view(preset) for preset in PRESETS if preset.key not in added]
@@ -307,8 +311,8 @@ def _save_season(state, action: str, *, slug: str | None = None, body=None) -> d
 async def preview_season(body: SeasonPreviewIn, request: Request) -> dict:
     """Count a draft season's titles in one row's libraries, as a run would, without saving anything.
 
-    Only the row's own media type and libraries count: that is all the row draws from (#137 I-1). An invalid
-    date rule still counts: the editor shows what is wrong with the date beside the count.
+    Only the row's own media type and libraries count. An invalid date rule still counts, and the editor
+    shows the date problem beside the count.
     """
     state = request.app.state
     tmdb = state.run_service.build_tmdb_only()
@@ -336,10 +340,10 @@ async def preview_season(body: SeasonPreviewIn, request: Request) -> dict:
 
 @router.post("/next-date", response_model=SeasonDateOut)
 async def next_date(body: DateRuleIO) -> dict:
-    """When a draft date rule next falls, or why it can't be used — from the rule alone.
+    """When a draft date rule next falls, or why it cannot be used.
 
-    The editor's "Next: …" line asks this rather than the count, so a count that fails (no TMDB key, Plex
-    down) never takes the date with it. Reads no clock but the server's, and nothing else.
+    Depends on the rule alone, so a failed count (no TMDB key, Plex down) does not stop the date from
+    showing. Uses only the server's clock.
     """
     rule = DateRule(
         kind=body.kind, month=body.month, day=body.day, nth=body.nth, weekday=body.weekday, offset=body.offset
@@ -358,20 +362,26 @@ async def next_date(body: DateRuleIO) -> dict:
 
 
 @router.get("/tmdb-tags", response_model=list[TagOut])
-async def tmdb_tags(request: Request, q: str = "") -> list[dict]:
-    """TMDB tags whose name matches ``q``, each with how many films TMDB tags with it."""
+async def tmdb_tags(request: Request, q: str = "", media: Literal["movie", "show"] = "movie") -> list[dict]:
+    """TMDB tags whose name matches `q`, each with how many films (or, for `media=show`, shows) carry it.
+
+    Tags are one id space for both, so only the count differs: a tag's film count says little about how
+    many shows it would hold.
+    """
     query = q.strip()
     if len(query) < _MIN_QUERY:
         return []
     tmdb = request.app.state.run_service.build_tmdb_only()
     if tmdb is None:
         raise HTTPException(status_code=503, detail=_NO_TMDB)
-    return await off_loop(lambda: tmdb.search_keywords(query), "TMDB tag search")
+    return await off_loop(lambda: tmdb.search_keywords(query, media_type=MediaType(media)), "TMDB tag search")
 
 
 @router.get("/plex-collections", response_model=list[PlexCollectionOut])
 async def plex_collections(request: Request, q: str = "") -> list[dict]:
-    """The libraries' collections whose title contains ``q``, in any case, by title. Never one of Shortlist's."""
+    """The libraries' collections whose title contains `q` (any case), ordered by title. Collections owned by
+    Shortlist are excluded.
+    """
     query = q.strip().casefold()
     if len(query) < _MIN_QUERY:
         return []
@@ -395,7 +405,7 @@ async def plex_collections(request: Request, q: str = "") -> list[dict]:
 
 @router.get("/library-search", response_model=list[LibraryTitleOut])
 async def library_search(request: Request, q: str = "") -> list[dict]:
-    """Films and shows in the libraries whose title contains ``q``, for picking by hand."""
+    """Films and shows in the libraries whose title contains `q`, for picking by hand."""
     query = q.strip()
     if len(query) < _MIN_QUERY:
         return []

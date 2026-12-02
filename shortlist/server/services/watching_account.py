@@ -163,7 +163,7 @@ def _check_pair(session: Session, from_user_id: int, to_user_id: int) -> tuple[U
     # only ever offers Home users; this is the same rule at the layer that actually writes.
     if UserType(target.user_type) is not UserType.MANAGED:
         raise ValueError(
-            "a watching account must be one of your own Plex Home users — "
+            "A watching account must be one of your own Plex Home users. "
             f"{target.username!r} is a {target.user_type} account"
         )
     return source, target
@@ -286,7 +286,7 @@ def transfer_watch_history(
     # has no opinion about it, which is not the same as "nothing watched there".
     if not source_state.is_complete:
         raise ValueError(
-            "cannot copy from an account that cannot see every library — "
+            "cannot copy from an account that cannot see every library. "
             f"library {', '.join(source_state.unreadable)} is not shared with it. "
             "Share it with that account, or copy from one that can see everything."
         )
@@ -617,7 +617,7 @@ def undo_transfer(
     """
     snapshot = session.get(WatchStateSnapshot, snapshot_id)
     if snapshot is None:
-        raise LookupError("no snapshot with that id — nothing to restore")
+        raise LookupError("No snapshot with that id. Nothing to restore.")
     report = TransferReport(dry_run=dry_run)
     if snapshot.restored_at is not None:
         report.errors.append("that transfer has already been undone")
@@ -640,7 +640,7 @@ def undo_transfer(
         return report
     if not snapshot.complete:
         report.errors.append(
-            "that snapshot is incomplete — a library was not readable when it was taken, so restoring "
+            "that snapshot is incomplete. A library was not readable when it was taken, so restoring "
             "from it could remove watches it never recorded"
         )
         return report

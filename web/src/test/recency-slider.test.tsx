@@ -104,12 +104,12 @@ describe("RecencySlider", () => {
       expect(onChange).toHaveBeenCalledWith(-35);
     });
 
-    it("describes the lean in plain words, as a nudge and not a filter", () => {
+    it("describes the lean in plain words, and says it reorders", () => {
       render(<RecencySlider value={-100} onChange={() => {}} />);
       expect(screen.getByText(/leans older/i)).toHaveTextContent(
         /40-year-old title scores 32% higher/i,
       );
-      expect(screen.getByText(/not a filter/i)).toBeInTheDocument();
+      expect(screen.getByText(/reorders titles/i)).toBeInTheDocument();
       expect(
         screen.getByRole("slider", { name: /release date counts/i }),
       ).toHaveAttribute("aria-valuetext", "100 percent towards older releases");

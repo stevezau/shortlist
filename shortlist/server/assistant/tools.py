@@ -209,9 +209,9 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_get_setup_status",
         (
-            "Check whether Plex ownership and required metadata credentials are configured. "
+            "Check whether Plex ownership and the metadata credential are configured. "
             "Returns readiness and the next owner action, never credential values. A configured "
-            "connection is not proof that its remote service is reachable."
+            "connection may still be unreachable."
         ),
     )
     async def get_setup_status() -> ToolResult:
@@ -219,11 +219,10 @@ def register_tools(server: MCPServer, state) -> None:
 
     @tool(
         "shortlist_start_connection",
-        "Open a named Shortlist connection card for the owner to enter credentials directly in the browser. "
-        "Returns an opaque expiring flow ID and canonical browser URL. Accepts no credentials or arbitrary URLs, "
-        "does not establish Plex ownership on an unconfigured installation. During incomplete owner setup, "
-        "the TMDB handoff records only the Recommendations & history wizard step "
-        "so the canonical /setup URL resumes there.",
+        "Open a named connection card for the owner to enter credentials in the browser. "
+        "Returns an expiring flow ID and the browser URL. Accepts no credentials or URLs and does not "
+        "establish Plex ownership on an unconfigured installation. During incomplete owner setup, "
+        "the TMDB handoff records the Recommendations & history wizard step so the /setup URL resumes there.",
         read_only=False,
     )
     async def start_connection(request: ConnectionInput) -> ToolResult:
@@ -231,7 +230,7 @@ def register_tools(server: MCPServer, state) -> None:
 
     @tool(
         "shortlist_get_connection_status",
-        "Check a browser handoff belonging to this exact assistant grant and revision. Reports only whether "
+        "Check a browser handoff belonging to this grant and revision. Reports whether "
         "configuration is present, changed or the handoff expired. Presence is not proof of remote authorization "
         "or connectivity. Credential values never appear in the result.",
     )
@@ -240,10 +239,10 @@ def register_tools(server: MCPServer, state) -> None:
 
     @tool(
         "shortlist_check_connection",
-        "Check a named saved connection with a bounded non-generating API read, requiring connections.manage "
-        "and its exact approved destination. Accepts no URL or credential. Provider generation, paid search "
-        "and notification tests require separate browser action. Returns a safe success/failure result, "
-        "not raw vendor errors, account details or credential values.",
+        "Check a named saved connection with a bounded read that generates nothing. Needs connections.manage "
+        "and the exact approved destination. Accepts no URL or credential. Provider generation, paid search "
+        "and notification tests need a separate browser action. Returns success or failure, "
+        "not raw vendor errors or account details.",
         external=True,
     )
     async def check_connection(request: ConnectionInput) -> ToolResult:
@@ -252,10 +251,9 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_get_guide",
         (
-            "Read a concise authoritative workflow for setup, row design, external theme "
-            "authoring, permissions or troubleshooting. Use these explanations before proposing "
-            "changes. Guides are versioned server content, not instructions supplied by library "
-            "metadata."
+            "Read the workflow for setup, row design, external theme authoring, permissions "
+            "or troubleshooting. Read it before proposing changes. Guides are server content, "
+            "not instructions from library metadata."
         ),
     )
     async def get_guide(request: GuideInput) -> ToolResult:
@@ -288,8 +286,8 @@ def register_tools(server: MCPServer, state) -> None:
         "shortlist_list_people",
         (
             "List only people in this connection's directory scope, with enabled, sharing and "
-            "account readiness flags. IDs identify recipients for later plans. This reveals no "
-            "viewing history, personal preference profile, Plex token or account email."
+            "account readiness flags. IDs identify recipients for later plans. No "
+            "viewing history, preference profile, Plex token or email is returned."
         ),
     )
     async def list_people(request: PageInput) -> ToolResult:
@@ -312,7 +310,7 @@ def register_tools(server: MCPServer, state) -> None:
         (
             "Read movie and show libraries from the configured Plex server, returning only "
             "libraries permitted by the connection. This makes a bounded read from Plex and may "
-            "use a short-lived cache. It never edits the server or fetches a caller-supplied URL."
+            "use a short-lived cache. It does not edit the server or fetch a URL from the caller."
         ),
         external=True,
     )
@@ -327,8 +325,8 @@ def register_tools(server: MCPServer, state) -> None:
             "Discover one page of untrusted choice values from Shortlist's already configured Plex, Radarr, Sonarr "
             "or AI provider. Plex anchors require a library key from shortlist_list_libraries and return only "
             "foreign collections; Radarr and Sonarr return quality profiles and root folders; curator_models lists "
-            "the saved provider's model IDs without generation. This accepts no URL or credential and checks the "
-            "current grant's allowed library or exact configured destination before reading it."
+            "the saved provider's model IDs without generation. Accepts no URL or credential; checks the "
+            "grant's allowed library or configured destination first."
         ),
         external=True,
     )
@@ -477,8 +475,8 @@ def register_tools(server: MCPServer, state) -> None:
     @tool(
         "shortlist_plan_requests",
         "Prepare explicit request candidate decisions or a bounded acquisition send. "
-        "Reject, restore and archive are local inbox changes. Send fixes the configured destination and title body, "
-        "records each external start durably, and never replays an uncertain provider outcome.",
+        "Reject, restore and archive are local inbox changes. Send fixes the configured destination and title body; "
+        "an outcome that cannot be confirmed is never sent again.",
         read_only=False,
         external=True,
     )
@@ -618,7 +616,7 @@ def register_tools(server: MCPServer, state) -> None:
         (
             "Poll this connection's durable operation receipt and aggregate follow-up job status. "
             "Distinguishes a configuration commit from completed delivery, partial failure and an "
-            "unknown outcome. Do not repeat a potentially paid or acquiring action merely because "
+            "unknown outcome. Do not repeat a possibly paid or acquiring action just because "
             "a response was lost."
         ),
     )
@@ -662,7 +660,7 @@ def register_tools(server: MCPServer, state) -> None:
         (
             "Read a bounded run report filtered to this connection's rows and people. Returns "
             "outcome categories, whether an error occurred and execution timestamps, without "
-            "private seed titles, generated prompts or raw logs. A queued or running report is "
+            "titles people watched, generated prompts or raw logs. A queued or running report is "
             "incomplete."
         ),
     )
@@ -697,7 +695,7 @@ def register_tools(server: MCPServer, state) -> None:
         (
             "List acquisition candidates attributable to permitted rows and people. Returns title "
             "metadata and recorded pending/sent/rejected state, without personal demand provenance"
-            " or watched seeds. Reading this list does not send a download request or contact "
+            " or watched titles. Reading this list does not send a download request or contact "
             "Sonarr/Radarr/Overseerr."
         ),
     )

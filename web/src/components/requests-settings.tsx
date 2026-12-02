@@ -28,7 +28,7 @@ import {
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { useAutosavedSettings } from "@/lib/autosave";
 import { settingBool, settingNumber, settingString } from "@/lib/format";
-import { readHoldGenres, readHoldTags, writeHoldTags } from "@/lib/request-holds";
+import { readHolds, writeHolds, type HoldDraft } from "@/lib/request-holds";
 import { useArrOptions, useSeerrOptions } from "@/lib/queries";
 import {
   autoSendBarsMatchGuardrails,
@@ -38,7 +38,7 @@ import { selectedClass } from "@/lib/selected";
 import type { SonarrMonitor } from "@/lib/sonarr-monitor";
 import { asSeasonCount, asSonarrMonitor } from "@/lib/sonarr-monitor";
 import { hasMdblist } from "@/lib/sources";
-import type { SeasonTag, Settings } from "@/lib/types";
+import type { Settings } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const MAX_PER_RUN = [3, 5, 10];
@@ -79,8 +79,8 @@ interface RequestsForm {
   maxYear: number;
   maxPerRun: number;
   autoSend: boolean;
-  holdGenres: number[];
-  holdTags: SeasonTag[];
+  movieHolds: HoldDraft;
+  showHolds: HoldDraft;
   autoMinDemand: number;
   autoMinRating: number;
   tag: string;
@@ -154,8 +154,8 @@ function readForm(settings: Settings): RequestsForm {
     maxYear: settingNumber(settings, "requests.max_year", 0),
     maxPerRun: settingNumber(settings, "requests.max_per_run", 5),
     autoSend: settingBool(settings, "requests.auto_send", true),
-    holdGenres: readHoldGenres(settings["requests.hold_genres"]),
-    holdTags: readHoldTags(settings["requests.hold_tags"]),
+    movieHolds: readHolds(settings, "movie"),
+    showHolds: readHolds(settings, "show"),
     autoMinDemand: settingNumber(settings, "requests.auto_min_demand", 3),
     autoMinRating: settingNumber(settings, "requests.auto_min_rating", 8),
     tag: settingString(settings, "requests.tag", "shortlist"),
@@ -357,9 +357,8 @@ function OverseerrCard({
           Overseerr / Jellyseerr
         </p>
         <p className="text-sm text-muted-foreground">
-          Files a request for films and shows alike, and it decides the
-          quality, the folder and who approves it. Overseerr, Jellyseerr and
-          Seerr all speak the same API, so any of them works here.
+          Files a request for films and shows. It decides the quality, folder
+          and approval. Overseerr, Jellyseerr and Seerr all work.
         </p>
       </div>
 
@@ -413,7 +412,7 @@ function OverseerrCard({
                 {options.isPending
                   ? "Loading…"
                   : defaultAccount
-                    ? `Server default (${defaultAccount.name}) — ${accountEffect(defaultAccount)}`
+                    ? `Server default (${defaultAccount.name}): ${accountEffect(defaultAccount)}`
                     : "Server default (whoever owns the API key)"}
               </option>
               {/* Only accounts made FOR this. The default is already the option above, and real
@@ -427,7 +426,7 @@ function OverseerrCard({
                 <optgroup label="Accounts made for this">
                   {serviceAccounts.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.name} &mdash; {accountEffect(u)}
+                      {u.name}: {accountEffect(u)}
                     </option>
                   ))}
                 </optgroup>
@@ -436,7 +435,7 @@ function OverseerrCard({
                 <optgroup label="People on your server">
                   {people.map((u) => (
                     <option key={u.id} value={u.id}>
-                      {u.name} &mdash; {accountEffect(u)}
+                      {u.name}: {accountEffect(u)}
                     </option>
                   ))}
                 </optgroup>
@@ -486,9 +485,9 @@ function OverseerrCard({
               <strong className="font-medium text-foreground">
                 {chosen.name}
               </strong>
-              &rsquo;s, count against their quota, and notify them &mdash;
-              including titles they had nothing to do with. A local account in
-              Overseerr avoids that.
+              &rsquo;s, count against their quota and notify them, including
+              titles they had nothing to do with. A local account in Overseerr
+              avoids that.
             </p>
           )}
         </div>
@@ -606,8 +605,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
       "requests.max_year": form.maxYear,
       "requests.max_per_run": form.maxPerRun,
       "requests.auto_send": form.autoSend,
-      "requests.hold_genres": form.holdGenres,
-      "requests.hold_tags": writeHoldTags(form.holdTags),
+      ...writeHolds(form.movieHolds, "movie"),
+      ...writeHolds(form.showHolds, "show"),
       "requests.auto_min_demand": form.autoMinDemand,
       "requests.auto_min_rating": form.autoMinRating,
       "requests.tag": form.tag.trim(),
@@ -636,10 +635,9 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
           <div className="space-y-1">
             <p className="font-medium">Fill in the gaps automatically</p>
             <p className="text-sm text-muted-foreground">
-              Ask for titles that would have been good picks but aren&rsquo;t in
-              your library &mdash; straight from Radarr and Sonarr, or as a
-              request in Overseerr. You choose which go out on their own and
-              which wait in{" "}
+              Requests good picks that aren&rsquo;t in your library, through
+              Radarr and Sonarr or Overseerr. You choose which go out on
+              their own and which wait in{" "}
               <strong className="font-medium text-foreground">Requests</strong>{" "}
               for a yes or no.
             </p>
@@ -653,9 +651,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
 
         {!form.enabled && (
           <p className="text-sm text-muted-foreground">
-            Off &mdash; runs won&rsquo;t ask for anything, and nothing new
-            reaches your Requests inbox. Turn it on to connect an app and set
-            the rules.
+            Off. Runs won&rsquo;t request anything and nothing new reaches
+            your Requests inbox.
           </p>
         )}
 
@@ -673,7 +670,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
               />
               <p className="text-sm text-muted-foreground">
                 {viaSeerr
-                  ? "Shortlist files a request in Overseerr instead of adding the title itself. Overseerr picks the quality and folder, and handles approval — so what Shortlist asks for shows up alongside everything your users request."
+                  ? "Shortlist files the request in Overseerr. Overseerr picks quality and folder and handles approval, so requests appear next to your users’ own."
                   : "Shortlist adds the title to Radarr or Sonarr itself, using the quality and folder you pick below."}
               </p>
             </div>
@@ -684,9 +681,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                   Connect Overseerr to start requesting
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  Add its address and API key in the Connections section, then
-                  come back here to set the rules. Jellyseerr works the same
-                  way.
+                  Add its address and API key in Connections, then come back to
+                  set the rules. Jellyseerr works the same way.
                 </p>
                 <Button variant="outline" size="sm" onClick={goToConnections}>
                   Go to Connections
@@ -773,10 +769,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     className="max-w-xs"
                   />
                   <p className="text-sm text-muted-foreground">
-                    Every film or show Shortlist asks for gets this label in
-                    Radarr/Sonarr &mdash; a &ldquo;tag&rdquo;, in their words,
-                    which Shortlist creates there if it doesn&rsquo;t already
-                    exist. It lets you spot or filter what Shortlist added.
+                    Every film or show Shortlist requests gets this tag in
+                    Radarr/Sonarr, so you can spot or filter what Shortlist added.
                     Leave blank for no tag.
                   </p>
                 </div>
@@ -786,10 +780,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     <Label htmlFor={autoUserTagId}>Also tag by person</Label>
                     <p className="text-sm text-muted-foreground">
                       Adds the name of whoever a title was picked for as a
-                      second tag, so you can tell in Radarr/Sonarr who it was
-                      added for &mdash; without setting a tag on every user by
-                      hand. Someone with their own tag keeps it. Individual rows
-                      can opt in or out in the row editor.
+                      second tag. Someone with their own tag keeps it. Rows can
+                      opt in or out in the row editor.
                     </p>
                   </div>
                   <Switch
@@ -808,12 +800,12 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 the floor underneath both comes after it. */}
             <fieldset className="space-y-4">
               <legend className="w-full border-t pt-5 font-medium">
-                Send on its own, or ask me first
+                Approval
               </legend>
               <div className="flex items-start justify-between gap-4">
                 <div className="space-y-1">
                   <p className="text-sm font-medium">
-                    Send the strongest titles without asking
+                    Send the strongest titles automatically
                   </p>
                   {/* The live answer to "what happens tonight?", instead of three settings the
                       reader has to combine in their head — see lib/request-flow.ts. */}
@@ -824,7 +816,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 <Switch
                   checked={form.autoSend}
                   onCheckedChange={(autoSend) => set({ autoSend })}
-                  aria-label="Send the strongest titles without asking"
+                  aria-label="Send the strongest titles automatically"
                 />
               </div>
 
@@ -841,7 +833,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                   <div className="grid gap-4 sm:grid-cols-2">
                     <div className="space-y-2">
                       <Label htmlFor={autoDemandId}>
-                        Send without asking when wanted by
+                        Send automatically when wanted by
                       </Label>
                       {/* The unit sits beside the box, so the control reads as the sentence its
                           label starts: "wanted by [4] people". Without it the label is a fragment
@@ -868,12 +860,12 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                         </span>
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        Wanted by fewer than this? It waits in the inbox.
+                        Below this, titles wait for your approval.
                       </p>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor={autoRatingId}>
-                        Send without asking when rated
+                        Send automatically when rated
                       </Label>
                       {/* Names the source the number is measured on — it follows the rating source
                           above, so this reads "or higher on IMDb" when that is what is judging. */}
@@ -895,7 +887,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                         </span>
                       </div>
                       <p className="text-sm text-muted-foreground">
-                        Anything lower waits for your OK.
+                        Below this, titles wait for your approval.
                       </p>
                     </div>
                     {/* Weaker than "everything will be sent", on purpose: this fires when EITHER bar
@@ -907,10 +899,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                         role="alert"
                         className="text-sm text-warning sm:col-span-2"
                       >
-                        A bar lower than the matching guardrail below stops
-                        nothing &mdash; anything that gets past the guardrails
-                        already clears it. Raise it above the guardrail to keep
-                        a queue to review.
+                        A value below its guardrail has no effect. Raise it above the
+                        guardrail to keep a queue to review.
                       </p>
                     )}
                   </div>
@@ -931,10 +921,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     {/* "per run", not "per night": `max_per_run` is counted once per run, and rows
                         carry their own schedules, so a server can run more than once a night. */}
                     <p className="text-sm text-muted-foreground">
-                      A hard cap on the titles a single run sends on its own,
-                      across both apps, so one run can never flood your
-                      downloads. Titles you approve by hand in the Requests
-                      inbox aren&rsquo;t capped.
+                      Maximum titles one run sends automatically, across both apps.
+                      Titles you approve by hand aren&rsquo;t capped.
                     </p>
                   </div>
                 </>
@@ -945,19 +933,19 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 waits in the inbox, so there is nothing for these picks to hold. */}
             {form.autoSend && (
               <RequestHoldsField
-                genres={form.holdGenres}
-                tags={form.holdTags}
-                onGenres={(holdGenres) => set({ holdGenres })}
-                onTags={(holdTags) => set({ holdTags })}
+                movies={form.movieHolds}
+                shows={form.showHolds}
+                ratingLabel={ratingLabel}
+                onMovies={(movieHolds) => set({ movieHolds })}
+                onShows={(showHolds) => set({ showHolds })}
               />
             )}
 
             <fieldset className="space-y-4">
               <legend className="w-full border-t pt-5 font-medium">Guardrails</legend>
               <p className="text-sm text-muted-foreground">
-                The lowest bar a title must clear before Shortlist will ask for
-                it at all &mdash; whether it goes out on its own or waits in
-                your inbox.
+                The minimum a title must clear before Shortlist requests it, whether
+                it goes out automatically or waits in your inbox.
               </p>
 
               <div className="space-y-2">
@@ -976,13 +964,12 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                 <p className="text-sm text-muted-foreground">
                   {form.ratingSource === "tmdb"
                     ? "Uses TMDB scores. No extra setup needed."
-                    : `Uses ${RATING_LABELS[form.ratingSource]} scores from MDBList (one lookup returns every score, cached for a week). Shown on a 0–10 scale.`}
+                    : `Uses ${RATING_LABELS[form.ratingSource]} scores from MDBList, cached a week. 0-10 scale.`}
                 </p>
                 {form.ratingSource !== "tmdb" &&
                   (mdblistConnected ? (
                     <p className="text-sm text-muted-foreground">
-                      Using your MDBList connection. The key lives on the
-                      MDBList card in{" "}
+                      Uses the MDBList key from{" "}
                       <button
                         type="button"
                         onClick={goToConnections}
@@ -990,7 +977,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                       >
                         Connections
                       </button>
-                      , where you can change or test it.
+                      .
                     </p>
                   ) : (
                     <div
@@ -1002,10 +989,9 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                       </p>
                       <p className="text-sm text-muted-foreground">
                         {RATING_LABELS[form.ratingSource]} scores come from
-                        MDBList &mdash; one lookup that returns a title&rsquo;s
-                        score on every site. Paste its free API key on the
-                        MDBList card in Connections, or Shortlist falls back to
-                        TMDB scores and this choice won&rsquo;t take effect.
+                        MDBList. Paste its free API key on the MDBList card in
+                        Connections. Without it, TMDB scores are used and this
+                        choice has no effect.
                       </p>
                       <Button
                         variant="outline"
@@ -1147,8 +1133,8 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     />
                     <p className="text-sm text-muted-foreground">
                       {form.minRatingOther === null
-                        ? `Following your minimum rating, plus ${OTHER_LANGUAGE_BAR_GAP}. Type a number to set it yourself.`
-                        : "What a title in another language has to score to be asked for on its own. Anything lower waits in your inbox."}
+                        ? `Minimum rating plus ${OTHER_LANGUAGE_BAR_GAP}. Edit to override.`
+                        : "Minimum score for other-language titles to be sent automatically. Below it they wait in your inbox."}
                     </p>
                     {form.minRatingOther !== null && (
                       <Button
@@ -1158,7 +1144,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                         className="h-auto p-0 text-sm font-medium text-primary underline underline-offset-2"
                         onClick={() => set({ minRatingOther: null })}
                       >
-                        Follow my minimum rating again
+                        Reset to follow minimum rating
                       </Button>
                     )}
                     {form.minRatingOther !== null &&
@@ -1168,7 +1154,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                           className="text-sm text-destructive-text"
                         >
                           This is below your minimum rating of {form.minRating},
-                          so it never applies — a title under {form.minRating}{" "}
+                          so it never applies: a title under {form.minRating}{" "}
                           is already out.
                         </p>
                       )}
@@ -1191,7 +1177,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                   <p className="text-sm text-muted-foreground">
                     {countsVotes
                       ? `Keeps out obscure titles with a high ${ratingLabel} score from very few votes.`
-                      : `${ratingLabel} is a critics' verdict rather than a public vote, so this number is ignored while it is your chosen source.`}
+                      : `Ignored for ${ratingLabel}, which has no vote count.`}
                   </p>
                 </div>
                 <div className="space-y-2">
@@ -1211,8 +1197,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                       anyone's pick (`filter_candidates` drops everything the library lacks). The
                       count is the people Shortlist considered it for — `_record_demand`. */}
                   <p className="text-sm text-muted-foreground">
-                    How many different people it has to be a good match for
-                    before Shortlist asks. 1 = anyone.
+                    Minimum people it must match before Shortlist requests it. 1 = anyone.
                   </p>
                 </div>
                 <div className="space-y-2">
@@ -1255,8 +1240,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     form.maxYear > 0 &&
                     form.maxYear < form.minYear && (
                       <p className="text-sm text-destructive-text">
-                        The latest year is before the earliest &mdash; no titles
-                        can match this range.
+                        The latest year is before the earliest, so no titles can match.
                       </p>
                     )}
                 </div>

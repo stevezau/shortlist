@@ -55,17 +55,11 @@ router = APIRouter(prefix="/report", tags=["report"], dependencies=[Depends(requ
 
 @router.post("/sync", status_code=202, response_model=SyncStartedOut)
 async def trigger_sync(request: Request) -> dict:
-    """Run the daily watch-status sync on demand — refresh every user's watched picks now.
+    """Run the daily watch-status sync now, refreshing every person's watched picks.
 
-    Queued as a real `sync.history` JOB, the same one the Jobs page runs, rather than the bare
-    background task this used to be. That task did the work but left no `jobs` row, so nothing that
-    tracks jobs could see it: no toast, nothing in the header's activity popover, nothing in Jobs →
-    Activity. The Jobs page appeared to show it only because its progress bar listens to the SSE
-    `sync.progress` stream — a second, unrelated channel. One button, two mechanisms, and only one of
-    them visible.
-
-    Going through the queue also means it is durable and retried, which fire-and-forget never was.
+    Queued as a `sync.history` job, the same one the Jobs page runs, so it is durable and retried.
     """
+    # This used to be a bare background task that left no jobs row, so nothing tracking jobs could see it.
     from shortlist.server.services.jobs import drain_in_background, enqueue
 
     state = request.app.state
@@ -103,13 +97,10 @@ def _orphaned_slugs(session: Session) -> set[str]:
 async def deleted_rows(request: Request) -> list[dict]:
     """History belonging to rows that no longer exist, with how much of it there is.
 
-    "History", not "pick history": a SHARED row writes no `picks` at all, so for one of those the
-    `picks` field counts its `shared_row_watches` credits. The field name is kept for wire
-    compatibility; see `DeletedRowOut.picks`.
-
-    Its own endpoint rather than a field on the report: the report is windowed, and "what can I clear"
-    is a question about ALL of a deleted row's history, not the last 30 days of it.
+    A shared row writes no picks, so for those rows the `picks` field counts shared-row watch credits
+    instead. This covers all of a deleted row's history, not only the report window.
     """
+    # The field name `picks` is kept for wire compatibility; see DeletedRowOut.picks.
     with request.app.state.sessions() as session:
         orphans = _orphaned_slugs(session)
         if not orphans:
@@ -170,21 +161,13 @@ async def deleted_rows(request: Request) -> list[dict]:
 async def clear_deleted_rows(request: Request, slug: str | None = None) -> dict:
     """Permanently delete the history of rows that no longer exist. `slug` clears just one.
 
-    "History", not "pick history": a SHARED row writes no `picks` at all, so what is removed for one
-    is its `shared_row_watches` credits. The returned `picks` field counts BOTH (its name is kept for
-    wire compatibility); the audit event splits them as `pick_rows` + `shared_watches`.
-
-    This is the one destructive action on the dashboard, so it is deliberately narrow:
-
-    * Only slugs with no live Collection are eligible — the eligible set is recomputed here rather
-      than trusted from the request, so naming a live row's slug deletes nothing.
-    * Only `picks` and `shared_row_watches` rows are touched. `deliveries` is left alone: it is the
-      ledger of what still exists on Plex, and clearing it would strand a real collection with nothing
-      left to clean it up.
-    * These picks disappear from everywhere they are counted — not just this dashboard. The per-user
-      lifetime stats and a person's pick history on their own page are read from the same rows, so the
-      UI has to say "history", not "the numbers above".
+    Only slugs with no live row are eligible, so naming a live row's slug deletes nothing. Picks and
+    shared-row watch credits are removed, and the returned `picks` field counts both. Delivery records are
+    kept so Plex collections can still be cleaned up. The removed picks no longer count anywhere, including
+    per-person stats and pick history.
     """
+    # The audit event splits the count as pick_rows and shared_watches. The eligible set is recomputed here, not
+    # trusted from the request.
     with request.app.state.sessions() as session:
         eligible = _orphaned_slugs(session)
         targets = (eligible & {slug}) if slug is not None else eligible
@@ -257,15 +240,12 @@ def effectiveness(
     request: Request,
     window: str = Query(DEFAULT_WINDOW, description="Report window in days: 7, 30, 90, or 'all'."),
 ) -> dict:
-    """The dashboard tracking report: headline counts for the chosen window with their change vs the
-    previous equal period, the landing rate over a matured cohort, watch momentum, per-user and
-    per-row breakdowns, the titles landing best, requests that paid off, and a recent-watches feed.
-
-    Deliberately a plain `def`, not `async def`: the computation is ~30 synchronous queries, one of
-    them a `GROUP BY user_id, tmdb_id, media_type` over the whole picks table. On the event loop that
-    stalled SSE, `/api/system/health` and every other request for as long as it took; as a sync
-    handler Starlette runs it in a worker thread instead.
+    """The dashboard tracking report: headline counts for the chosen window with their change against the
+    previous equal period, the landing rate over a matured cohort, watch momentum, per-person and per-row
+    breakdowns, the titles landing best, requests that paid off, and a recent-watches feed.
     """
+    # A plain def, not async def: about 30 synchronous queries, one a GROUP BY over the whole picks table, would
+    # stall SSE and every other request on the event loop. Starlette runs a sync handler in a worker thread.
     # Read off the scheduler here rather than in the service — that layer has no app state.
     scheduler = getattr(request.app.state, "scheduler", None)
     job = scheduler.get_job(WATCH_SYNC_JOB_ID) if scheduler else None
@@ -279,10 +259,9 @@ def engagement(
     request: Request,
     window: str = Query(DEFAULT_WINDOW, description="Report window in days: 7, 30, 90, or 'all'."),
 ) -> dict:
-    """What people did with their picks: per person, per title, and where abandons cluster.
-
-    The detail behind the dashboard's Dropped tile. Sync like `effectiveness` and for the same reason
-    — it is a scan of `picks`, and running that on the event loop stalls SSE and every other request.
+    """What people did with their picks: per person, per title, and where abandons cluster. The detail behind
+    the dashboard's Dropped tile.
     """
+    # Sync for the same reason as effectiveness: it scans picks.
     with request.app.state.sessions() as session:
         return report_service.engagement(session, window)

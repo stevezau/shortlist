@@ -198,7 +198,7 @@ function shelfOrder(message: Message, dry: boolean): ChangeDescription {
   const rows = plural(moved, "row");
   let change: string;
   if (dry) change = `Would place ${rows} on the shelf`;
-  else if (message.verified === false) change = `Asked Plex to place ${rows}, but the shelf didn't read back in that order`;
+  else if (message.verified === false) change = `Asked Plex to place ${rows}, but Plex did not apply that order`;
   else {
     // `repositioned` counts every hub the pass moved, ours and other tools'; more than ours means other
     // tools' rows were shifted to seat ours — keeping their order relative to each other (rule 4).
@@ -396,7 +396,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       if (!("poster_reset" in m)) {
         // collections.py:1411/2233 — only the stored setting changed.
         const poster = POSTER_MODES[str(m.mode)] ?? str(m.mode);
-        return { who, what: "Poster setting", change: `Poster setting saved as ${poster}. This change wrote nothing to Plex` };
+        return { who, what: "Poster setting", change: `Poster setting saved as ${poster}` };
       }
       // collection_reconcile.py:710 — the custom poster dropped, so Plex's own artwork goes back on.
       const reset = strings(m.poster_reset);
@@ -439,7 +439,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       // jobs.py:1461 — pausing demotes every surface; the collections and labels stay.
       const hidden = num(m.hidden);
       const change = !hidden
-        ? "Nothing was showing, so nothing came down"
+        ? "Nothing was showing"
         : dry
           ? `Would take ${plural(hidden, "row")} off Home and Recommended`
           : `${plural(hidden, "row")} taken off Home and Recommended; the collections stay on Plex`;

@@ -114,7 +114,7 @@ def refusal(text: str, field: NameField, *, row_has_seasons: bool = False, row_h
         if names_a_seed(text):
             return (
                 "the fallback name is for people with nothing watched, so it can't use {top_seed} "
-                "either — there'd still be nothing to put in it. Use a name that stands on its own."
+                "either. There'd still be nothing to put in it. Use a name that stands on its own."
             )
         if uses_season(text):
             return (
@@ -129,32 +129,32 @@ def refusal(text: str, field: NameField, *, row_has_seasons: bool = False, row_h
     elif field == "person_name":
         if names_a_seed(text):
             return (
-                "a per-person row name can't use {top_seed} — it needs a fallback name for people "
-                "with nothing watched yet, and that lives on the row, not the person. Set it on the "
+                "a per-person row name can't use {top_seed}. It needs a fallback name for people "
+                "with nothing watched yet, and that is set on the row, not the person. Set it on the "
                 "row instead."
             )
         if uses_season(text):
             return (
-                "a per-person row name can't use {season} or {season_emoji} — it names the default row, which "
+                "a per-person row name can't use {season} or {season_emoji}. It names the default row, which "
                 "follows no season. Give a seasonal row its own name instead."
             )
         if uses_theme(text):
             return (
-                "a per-person row name can't use {theme} or {theme_emoji} — only an AI row has a theme. Give "
+                "a per-person row name can't use {theme} or {theme_emoji}. Only an AI row has a theme. Give "
                 "the AI row its own name instead."
             )
     elif field == "global_name":
         if uses_season(text):
             # The default row follows no season, so the placeholder could never be filled and the row would
             # stop being built for everyone (discussion #124).
-            return "can't use {season} or {season_emoji} — only a seasonal row's own name can"
+            return "can't use {season} or {season_emoji}. Only a seasonal row's own name can."
         if uses_theme(text):
-            return "can't use {theme} or {theme_emoji} — only an AI row's own name can"
+            return "can't use {theme} or {theme_emoji}. Only an AI row's own name can."
     elif uses_season(text) and not row_has_seasons:
         return (
-            "{season} and {season_emoji} only work on a row that follows seasons — pick its seasons, "
+            "{season} and {season_emoji} only work on a row that follows seasons. Pick its seasons, "
             "or take them out of the name."
         )
     elif uses_theme(text) and not row_has_theme:
-        return "{theme} and {theme_emoji} only work on an AI row — give the row a theme, or take them out of the name."
+        return "{theme} and {theme_emoji} only work on an AI row. Give the row a theme, or take them out of the name."
     return None

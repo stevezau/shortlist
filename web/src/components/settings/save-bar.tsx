@@ -3,6 +3,7 @@ import { type ReactNode, useCallback, useContext, useMemo, useRef, useState } fr
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
 import { type Report, SaveBarContext, type SaveState, SaveStatesContext } from "@/components/settings/save-bar-context";
+import { SAVE_FAILED_MESSAGE } from "@/lib/format";
 
 /**
  * Collects the save state of every auto-saving section inside it, so a tab can show ONE readout
@@ -49,12 +50,11 @@ export function SaveBar() {
 
   return (
     <div className="sticky bottom-0 z-20 -mx-1 mt-2 px-1 pb-3 pt-2">
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border bg-card/95 px-4 py-3 text-sm shadow-lg backdrop-blur-sm">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border bg-card px-4 py-3 text-sm shadow-lg">
         {failed ? (
           <MutationAlert
             error={failed[1].error}
-            fallback="Saving failed. Check the server log and try again."
-            lead="Not saved."
+            fallback={SAVE_FAILED_MESSAGE}
             onRetry={() => context?.retry(failed[0])}
             className="w-full"
           />

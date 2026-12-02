@@ -48,7 +48,7 @@ def _sync_and_open_history(page: Page, app: ShortlistApp, user_slug: str = "sara
 
 
 class TestRatingsOnScreen:
-    def test_a_low_rating_shows_as_not_seeding(self, page: Page, app: ShortlistApp, fake_plex):
+    def test_a_low_rating_shows_as_not_used(self, page: Page, app: ShortlistApp, fake_plex):
         _, _, state = fake_plex
         state.rate(201, DISLIKED_KEY, 2.0)  # sarah, one star
         state.rate(201, LIKED_KEY, 10.0)  # ...and five stars on another
@@ -56,7 +56,7 @@ class TestRatingsOnScreen:
         _sync_and_open_history(page, app)
 
         # The rating reached the screen at all — the whole chain in one assertion.
-        expect(page.get_by_text(re.compile("not seeding"))).to_be_visible(timeout=15_000)
+        expect(page.get_by_text(re.compile("not used"))).to_be_visible(timeout=15_000)
         # ...and the well-rated one is shown WITHOUT that claim.
         expect(page.get_by_title("They rated this 5 out of 5 in Plex")).to_be_visible()
 
@@ -75,18 +75,16 @@ class TestRatingsOnScreen:
         disbelieved, and the page says so rather than showing stars that quietly do nothing."""
         _, _, state = fake_plex
         # One value is a whole 2.0, at the threshold. Without it every rating here sits ABOVE the
-        # threshold, so "not seeding" would be absent whether or not the trust guard existed — the
-        # assertion below would have been decorative. With it, the row reads "not seeding" the moment
+        # threshold, so "not used" would be absent whether or not the trust guard existed — the
+        # assertion below would have been decorative. With it, the row reads "not used" the moment
         # the account is believed, so the guard is what the test is actually pinning.
         for offset, value in enumerate([7.9, 8.8, 6.2, 5.4, 9.1, 2.0]):
             state.rate(201, 101 + offset, value)
 
         _sync_and_open_history(page, app)
 
-        expect(page.get_by_text(re.compile("another tool is writing plex ratings", re.IGNORECASE))).to_be_visible(
-            timeout=15_000
-        )
-        expect(page.get_by_text(re.compile("not seeding"))).to_have_count(0)
+        expect(page.get_by_text(re.compile("another tool writes ratings", re.IGNORECASE))).to_be_visible(timeout=15_000)
+        expect(page.get_by_text(re.compile("not used"))).to_have_count(0)
 
     def test_nothing_about_ratings_appears_when_nobody_has_rated_anything(
         self, page: Page, app: ShortlistApp, fake_plex
@@ -97,7 +95,7 @@ class TestRatingsOnScreen:
 
         expect(page.get_by_text(DISLIKED_TITLE).first).to_be_visible(timeout=15_000)
         expect(page.get_by_text(re.compile("stops being used"))).to_have_count(0)
-        expect(page.get_by_text(re.compile("not seeding"))).to_have_count(0)
+        expect(page.get_by_text(re.compile("not used"))).to_have_count(0)
 
 
 class TestRatingSettings:

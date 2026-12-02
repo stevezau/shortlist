@@ -236,7 +236,7 @@ describe("row template kinds and grouping", () => {
         kind: "picked",
         heading: "Picked for You",
         description:
-          "Titles they haven't seen yet, matched to everything they like.",
+          "New titles matched to their taste.",
         ids: [
           "picked-for-you",
           "fresh-finds",
@@ -263,21 +263,21 @@ describe("row template kinds and grouping", () => {
         kind: "requests",
         heading: "Your requests",
         description:
-          "What they asked for in Overseerr that's now on Plex, newest first. Never recommendations.",
+          "Titles they requested in Overseerr that are now on Plex.",
         ids: ["your-requests"],
       },
       {
         kind: "seasonal",
         heading: "Seasonal",
         description:
-          "Only appears around the holidays you pick, like Halloween or Christmas, or a season you add yourself. Filled in any of the ways above.",
+          "Shows only during seasons you pick (Halloween, Christmas, your own). Filled any of the ways above.",
         ids: ["seasonal"],
       },
       {
         kind: "popular",
         heading: "Popular on this server",
         description:
-          "What lots of people here are watching. Everyone sees the same row.",
+          "What many people here are watching. One shared row.",
         ids: ["popular-here"],
       },
     ];

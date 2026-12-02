@@ -44,8 +44,8 @@ export function FirstRunPanel({
         </h2>
         {people.length > 0 ? (
           <p className="mt-1.5 max-w-prose text-[15px] text-muted-foreground">
-            Reads {people.length === 1 ? "1 person’s" : `${people.length} people’s`} watch history,
-            builds a private row for each, and hides every row from everyone else before it appears.
+            Reads {people.length === 1 ? "1 person’s" : `${people.length} people’s`} watch history
+            and builds a private row for each. Each row is hidden from everyone else before it appears.
           </p>
         ) : (
           <p className="mt-1.5 max-w-prose text-[15px] text-muted-foreground">
@@ -79,7 +79,7 @@ export function FirstRunPanel({
             Run now
           </Button>
           <span className="max-w-[34ch] text-xs text-muted-foreground">
-            Takes a few minutes. It opens the run so you can watch, or leave it running.
+            Takes a few minutes. Opens the run so you can follow it.
           </span>
         </div>
         <div className="grid justify-items-start gap-2">
@@ -93,14 +93,14 @@ export function FirstRunPanel({
             Dry run first
           </Button>
           <span className="max-w-[34ch] text-xs text-muted-foreground">
-            Shows the exact changes without touching Plex.
+            A dry run: lists the changes and writes nothing to Plex.
           </span>
         </div>
       </div>
 
       <p className="border-t pt-3.5 text-[13px] text-faint-foreground">
         {nextRun
-          ? `Or leave it: the scheduled run (${dayTime(nextRun)}) does the same thing, and this page fills in with how it went.`
+          ? `The scheduled run (${dayTime(nextRun)}) does the same.`
           : "No row has a schedule yet, so rows build only when you run them."}
       </p>
     </section>

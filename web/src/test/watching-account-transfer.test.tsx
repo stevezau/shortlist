@@ -186,7 +186,7 @@ describe("TransferSteps with nothing to copy", () => {
     );
 
     expect(
-      await screen.findByText(/still comes up empty/i),
+      await screen.findByText(/if it is still empty/i),
     ).toBeInTheDocument();
   });
 
@@ -497,7 +497,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
 
   it("does not mark a new copy's undo as already done", async () => {
     // `undo.isSuccess` is mutation-wide: restoring an OLDER snapshot marked the next copy's Undo as
-    // done — disabled, and claiming a Plex write that never happened.
+    // done: disabled, and claiming a Plex write that never happened.
     //
     // The first version of this test asserted only that "Copy my history across" was enabled, which
     // is a property of the preview gate, not of `undoneThisOne` — reverting the fix left it green.
@@ -530,7 +530,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
       screen.getByText(/puts that account back as it was before/i),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(/put back exactly as it was/i),
+      screen.queryByText(/put back as it was/i),
     ).not.toBeInTheDocument();
   });
 
@@ -551,7 +551,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
   });
 
   it("treats a 200 carrying errors as a refusal and SAYS WHY", async () => {
-    // Asserting only the absence of "put back exactly as it was" was satisfied by showing nothing —
+    // Asserting only the absence of "put back as it was" was satisfied by showing nothing —
     // which is exactly the bug that followed. The reason has to reach the screen: it comes back as a
     // 200, so React Query has no error object and the generic fallback ("please try again") invited
     // a retry of something that can never succeed.
@@ -572,7 +572,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
       await screen.findByText(/no longer one of your own plex home users/i),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(/put back exactly as it was/i),
+      screen.queryByText(/put back as it was/i),
     ).not.toBeInTheDocument();
   });
 
@@ -590,7 +590,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
 
     expect(await screen.findByText(/safe mode is on/i)).toBeInTheDocument();
     expect(
-      screen.queryByText(/put back exactly as it was/i),
+      screen.queryByText(/put back as it was/i),
     ).not.toBeInTheDocument();
   });
 
@@ -633,9 +633,9 @@ describe("TransferSteps is honest about whether the copy can be undone", () => {
     await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
     await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
 
-    expect(await screen.findByText(/will NOT be undoable/i)).toBeInTheDocument();
+    expect(await screen.findByText(/this copy can.t be undone/i)).toBeInTheDocument();
     expect(
-      screen.queryByText(/so this can be undone/i),
+      screen.queryByText(/so you can undo this/i),
     ).not.toBeInTheDocument();
   });
 
@@ -654,8 +654,8 @@ describe("TransferSteps is honest about whether the copy can be undone", () => {
     await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
     await userEvent.click(screen.getByRole("button", { name: /^preview$/i }));
 
-    expect(await screen.findByText(/so this can be undone/i)).toBeInTheDocument();
-    expect(screen.queryByText(/will NOT be undoable/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/so you can undo this/i)).toBeInTheDocument();
+    expect(screen.queryByText(/this copy can.t be undone/i)).not.toBeInTheDocument();
   });
 
   it("says which libraries that account cannot see", async () => {
@@ -722,7 +722,7 @@ describe("TransferSteps does not contradict itself", () => {
     undoWatchTransfer.mockResolvedValue(result({ applied: 3 }));
     await userEvent.click(screen.getByRole("button", { name: /undo this/i }));
 
-    expect(await screen.findByText(/put back exactly as it was/i)).toBeInTheDocument();
+    expect(await screen.findByText(/put back as it was/i)).toBeInTheDocument();
     expect(screen.queryByText(/couldn.t undo it/i)).not.toBeInTheDocument();
   });
 
@@ -1055,18 +1055,18 @@ describe("TransferSteps can copy from an account other than the owner", () => {
     renderSteps();
     await userEvent.click(await screen.findByRole("radio", { name: /steve tv/i }));
 
-    expect(screen.getByText(/it ends up matching yours/i)).toBeInTheDocument();
+    expect(screen.getByText(/watched titles match yours/i)).toBeInTheDocument();
 
     await userEvent.selectOptions(
       screen.getByRole("combobox", { name: /copy the history from/i }),
       "29",
     );
 
-    expect(screen.getByText(/it ends up matching guest/i)).toBeInTheDocument();
-    expect(screen.queryByText(/it ends up matching yours/i)).toBeNull();
+    expect(screen.getByText(/watched titles match guest/i)).toBeInTheDocument();
+    expect(screen.queryByText(/watched titles match yours/i)).toBeNull();
     // "Your own account is never written to" is the one that would be a lie about safety.
     expect(
-      screen.getByText(/guest.{0,3}s own account is never written to/i),
+      screen.getByText(/guest.{0,3}s account is never written to/i),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /copy guest.s history across/i }),
@@ -1268,7 +1268,7 @@ describe("TransferSteps explains a large removal count", () => {
 
     // `findAllBy`: the phrase spans a text node that its container also matches.
     expect(
-      (await screen.findAllByText(/count this large almost always means/i)).length,
+      (await screen.findAllByText(/unusually many titles will be un-ticked/i)).length,
     ).toBeGreaterThan(0);
   });
 
@@ -1280,7 +1280,7 @@ describe("TransferSteps explains a large removal count", () => {
     renderSteps();
     await previewOnto(/steve tv/i);
     expect(
-      screen.queryAllByText(/count this large almost always means/i),
+      screen.queryAllByText(/unusually many titles will be un-ticked/i),
     ).toHaveLength(0);
   });
 });

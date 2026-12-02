@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Switch } from "@/components/ui/switch";
 import {
   Table,
   TableBody,
@@ -188,8 +189,7 @@ function WatchItAgainBlock(props: KindBlockProps) {
             <span className="text-sm font-medium">days</span>
           </div>
           <p className="text-sm text-muted-foreground">
-            Keeps something they watched last night out of the row. 0 lets
-            anything they&rsquo;ve finished back in.
+            Keeps recently finished titles out of the row. 0 lets anything back in.
           </p>
         </div>
       )}
@@ -303,7 +303,7 @@ function TagPreview({ tags, overseerrRead }: { tags: RowSources["tags"]; oversee
   if (tags.length === 0) {
     return (
       <p className="text-sm text-muted-foreground">
-        No tags matched yet. Press Check after changing the pattern to see what it finds.
+        No tags matched yet. Press Check to test the pattern.
       </p>
     );
   }
@@ -388,9 +388,25 @@ export function YourRequestsBlock(props: KindBlockProps) {
             <span className="text-sm font-medium">days</span>
           </div>
           <p className="text-sm text-muted-foreground">
-            Older arrivals drop off, so a request they&rsquo;ve lost interest in
-            doesn&rsquo;t sit there for good. 0 keeps every title until
-            they&rsquo;ve watched it.
+            Older arrivals drop off. 0 keeps every title until they&rsquo;ve watched it.
+          </p>
+        </div>
+      )}
+
+      {props.shown.has("requests_early_refresh") && (
+        <div data-setting="requests_early_refresh" className="space-y-2">
+          <div className="flex items-center gap-3">
+            <Switch
+              id="row-requests-early-refresh"
+              checked={input.requests_early_refresh}
+              onCheckedChange={(checked) => set({ requests_early_refresh: checked })}
+            />
+            <Label htmlFor="row-requests-early-refresh">
+              Update as soon as a request lands
+            </Label>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            Adds a request to their row soon after it lands on Plex, without waiting for the schedule.
           </p>
         </div>
       )}

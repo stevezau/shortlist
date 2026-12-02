@@ -28,7 +28,7 @@ function CredentialDialog({ value, expiresAt, onClose }: {
     <Dialog open={value !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
       <DialogContent>
         <DialogTitle>Copy this credential now</DialogTitle>
-        <DialogDescription>Shortlist stores only a verifier. This credential cannot be shown again after you close this window.</DialogDescription>
+        <DialogDescription>It can’t be shown again.</DialogDescription>
         {value && <div className="space-y-3">
           <code className="block break-all rounded-md border bg-muted p-3 font-mono text-xs">{value}</code>
           <Button type="button" className="w-full" onClick={() => copy(value)}>
@@ -89,7 +89,7 @@ function AssistantsOff({ error }: { error: string | null }) {
       <h2 className="font-semibold">AI assistants aren’t set up</h2>
       {error && <p className="max-w-prose text-sm">{error}</p>}
       <p className="max-w-prose text-sm text-muted-foreground">
-        This is optional. To turn it on, give Shortlist its public web address in the container setting{" "}
+        To turn it on, give Shortlist its public web address in the container setting{" "}
         <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">SHORTLIST_MCP_URL</code>{" "}
         (that address followed by <code className="rounded bg-muted px-1 py-0.5 font-mono text-xs">/mcp</code>), then restart it. The{" "}
         <a href={DOCS_ASSISTANT_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline underline-offset-4 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">setup guide</a>{" "}
@@ -133,7 +133,7 @@ export function AssistantAccessPage() {
     }),
     onSuccess: () => {
       setEditing(null);
-      setNotice("Connection updated. Existing OAuth clients must reconnect to request newly available permissions.");
+      setNotice("Saved. Connected assistants must reconnect to get new permissions.");
       void queryClient.invalidateQueries({ queryKey: grantKey });
     },
   });
@@ -181,7 +181,7 @@ export function AssistantAccessPage() {
     <Dialog open={revokeTarget !== null} onOpenChange={(open) => { if (!open) setRevokeTarget(null); }}>
       <DialogContent>
         <DialogTitle>Disconnect {revokeTarget?.name}?</DialogTitle>
-        <DialogDescription>Its OAuth tokens and local credentials stop working immediately. Existing rows and schedules remain configured.</DialogDescription>
+        <DialogDescription>Its access stops immediately. Rows and schedules are unchanged.</DialogDescription>
         <DialogFooter>
           <Button variant="outline" onClick={() => setRevokeTarget(null)}>Keep connection</Button>
           <Button variant="destructive" loading={revoke.isPending} onClick={() => revokeTarget && revoke.mutate(revokeTarget)}>Disconnect</Button>
@@ -191,7 +191,7 @@ export function AssistantAccessPage() {
     <Dialog open={removeTarget !== null} onOpenChange={(open) => { if (!open) setRemoveTarget(null); }}>
       <DialogContent>
         <DialogTitle>Remove disconnected connection?</DialogTitle>
-        <DialogDescription>Removing it clears the old connection record and credentials; activity history is retained.</DialogDescription>
+        <DialogDescription>Deletes this connection. Activity history is kept.</DialogDescription>
         <DialogFooter>
           <Button variant="outline" onClick={() => setRemoveTarget(null)}>Keep connection</Button>
           <Button variant="destructive" loading={remove.isPending} onClick={() => removeTarget && remove.mutate(removeTarget)}>Remove connection</Button>
@@ -202,17 +202,17 @@ export function AssistantAccessPage() {
     {!status.data.enabled ? <AssistantsOff error={status.data.configuration_error} /> : creating ? <form onSubmit={submitCreate} className="max-w-2xl space-y-5 rounded-lg border bg-card p-5 sm:p-6">
       <div className="space-y-2"><label htmlFor="assistant-name" className="block font-semibold">Connection name</label><Input id="assistant-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="My assistant" autoFocus maxLength={255} required /><p className="text-xs text-muted-foreground">Name the app or device so you can recognize it later.</p></div>
       <AssistantPermissionFields role={role} setRole={setRole} />
-      {create.isError && <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(create.error, "Could not create this connection.")}</p>}
+      {create.isError && <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(create.error, "Couldn’t create this connection. Try again.")}</p>}
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => setCreating(false)}>Cancel</Button><Button type="submit" loading={create.isPending} disabled={!name.trim()}><ShieldCheck aria-hidden="true" /> Connect</Button></div>
     </form> : grants.isPending ? <Skeleton className="h-64" /> : grants.isError ? <ErrorState error={grants.error} onRetry={() => void grants.refetch()} /> : grants.data.length === 0 ? <EmptyState icon={Link2} title="No assistant connections" hint="Connect an assistant, then issue a local credential or approve its sign-in." action={<Button onClick={() => setCreating(true)}><Plus aria-hidden="true" /> New connection</Button>} /> : <div className="space-y-3">
       {grants.data.map((grant) => editing?.id === grant.id ? <form key={grant.id} onSubmit={submitEdit} className="space-y-5 rounded-lg border bg-card px-4 py-5 sm:px-5">
-        <div className="space-y-1"><h2 className="font-semibold">Change access for {grant.name}</h2><p className="text-sm text-muted-foreground">Save a selected level to grant its current permissions, including when this connection has limited client access. Its expiry and past usage remain unchanged. OAuth clients must reconnect to request newly available permissions.</p></div>
+        <div className="space-y-1"><h2 className="font-semibold">Change access for {grant.name}</h2><p className="text-sm text-muted-foreground">Saving grants the selected level's current permissions, even if this connection has limited client access. Expiry and past usage stay as they are. OAuth clients must reconnect to request newly available permissions.</p></div>
         <AssistantPermissionFields role={role} setRole={setRole} />
-        {update.isError && (update.error instanceof ApiError && update.error.status === 409 ? <div role="alert" className="space-y-2 text-sm text-destructive-text"><p>This connection changed elsewhere. Reload it before continuing.</p><Button type="button" variant="outline" onClick={() => { setEditing(null); void grants.refetch(); }}>Reload connection</Button></div> : <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(update.error, "Could not update this connection.")}</p>)}
+        {update.isError && (update.error instanceof ApiError && update.error.status === 409 ? <div role="alert" className="space-y-2 text-sm text-destructive-text"><p>This connection changed elsewhere. Reload it before continuing.</p><Button type="button" variant="outline" onClick={() => { setEditing(null); void grants.refetch(); }}>Reload connection</Button></div> : <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(update.error, "Couldn’t update this connection. Try again.")}</p>)}
         <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" onClick={() => setEditing(null)} disabled={update.isPending}>Cancel</Button><Button type="submit" loading={update.isPending} disabled={!role || (role === grant.access_role && grant.full_management)}>Save access</Button></div>
       </form> : <GrantRow key={grant.id} grant={grant} onCredential={(value) => issue.mutate(value)} onEdit={beginEdit} onRevoke={setRevokeTarget} onRemove={setRemoveTarget} />)}
     </div>}
     {notice && <p role="status" className="mt-4 text-sm text-muted-foreground">{notice}</p>}
-    {(issue.isError || revoke.isError || remove.isError) && <p role="alert" className="mt-4 text-sm text-destructive-text">{apiErrorMessage(issue.error ?? revoke.error ?? remove.error, "Could not update assistant access.")}</p>}
+    {(issue.isError || revoke.isError || remove.isError) && <p role="alert" className="mt-4 text-sm text-destructive-text">{apiErrorMessage(issue.error ?? revoke.error ?? remove.error, "Couldn’t update assistant access. Try again.")}</p>}
   </div>;
 }

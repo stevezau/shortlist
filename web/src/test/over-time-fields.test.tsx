@@ -125,9 +125,9 @@ describe("OverTimeFields", () => {
     const pickedLabel = picked.closest("label") as HTMLElement;
     const becauseLabel = because.closest("label") as HTMLElement;
     expect(pickedLabel).toHaveTextContent("library name Picked for You");
-    expect(becauseLabel).toHaveTextContent("Because you watched top seed");
+    expect(becauseLabel).toHaveTextContent("Because you watched latest watch");
     expect(within(pickedLabel).getByText("library name")).toHaveClass("bg-muted");
-    expect(within(becauseLabel).getByText("top seed")).toHaveClass("bg-muted");
+    expect(within(becauseLabel).getByText("latest watch")).toHaveClass("bg-muted");
     expect(screen.queryByText(/[{}]/)).not.toBeInTheDocument();
   });
 

@@ -93,7 +93,7 @@ describe("RowRenamePage — what each person's rename came to", () => {
     const log = await screen.findByRole("list", { name: /rename results/i });
     expect(within(log).getByText(/Mike/)).toBeInTheDocument();
     expect(within(log).getByText(/Sarah: Plex refused/)).toBeInTheDocument();
-    expect(await screen.findByText(/renamed 1 collection on Plex/i)).toBeInTheDocument();
+    expect(await screen.findByText(/renamed 1 row on Plex/i)).toBeInTheDocument();
     expect(screen.getByText(/1 could not be renamed/i)).toBeInTheDocument();
   });
 
@@ -165,7 +165,7 @@ describe("RowRenamePage — where the name was saved", () => {
 
     expect(
       await screen.findByText(
-        "Your settings and the new name were saved, but the rename didn't finish on Plex. It's applied the next time the row runs.",
+        "Saved. Plex hasn’t been renamed yet; it will be at the next run.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Plex isn't reachable.")).toBeInTheDocument();
@@ -211,7 +211,7 @@ describe("RowRenamePage — how far a rename reaches, before the button", () => 
     getUsers.mockResolvedValue([person(1), person(2), person(3, false), person(4)]);
     renderRename({});
 
-    const reach = await screen.findByText("Renames this row’s collection for 2 people.");
+    const reach = await screen.findByText("Renames this row for 2 people.");
     const button = screen.getByRole("button", { name: "Rename on Plex" });
     expect(reach.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(button).toBeEnabled();
@@ -222,7 +222,7 @@ describe("RowRenamePage — how far a rename reaches, before the button", () => 
     getUsers.mockResolvedValue([person(1), person(2), person(3), person(4, false), person(5, true, true)]);
     renderRename({});
 
-    expect(await screen.findByText("Renames this row’s collection for 3 people.")).toBeInTheDocument();
+    expect(await screen.findByText("Renames this row for 3 people.")).toBeInTheDocument();
   });
 
   it("says one person, not one people", async () => {
@@ -230,7 +230,7 @@ describe("RowRenamePage — how far a rename reaches, before the button", () => 
     getUsers.mockResolvedValue([person(1)]);
     renderRename({});
 
-    expect(await screen.findByText("Renames this row’s collection for 1 person.")).toBeInTheDocument();
+    expect(await screen.findByText("Renames this row for 1 person.")).toBeInTheDocument();
   });
 
   it("names the one shared collection for a shared row", async () => {
@@ -239,7 +239,7 @@ describe("RowRenamePage — how far a rename reaches, before the button", () => 
     renderRename({});
 
     expect(
-      await screen.findByText("Renames this row’s shared collection, seen by 3 people."),
+      await screen.findByText("Renames this shared row, seen by 3 people."),
     ).toBeInTheDocument();
   });
 

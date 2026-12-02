@@ -87,11 +87,11 @@ describe("recencyEras, older side", () => {
 });
 
 describe("recencyDescription, older side", () => {
-  it("says it leans older, in plain numbers, and that it is a nudge", () => {
+  it("says it leans older, in plain numbers, and that it reorders", () => {
     const sentence = recencyDescription(-100, NOW);
     expect(sentence).toMatch(/leans older/i);
     expect(sentence).toContain("32%");
-    expect(sentence).toMatch(/not a filter/i);
+    expect(sentence).toMatch(/reorders titles/i);
   });
 });
 
@@ -132,7 +132,7 @@ describe("recencyDescription", () => {
 
   it("keeps the promise that old titles are not banned", () => {
     expect(recencyDescription(50, NOW)).toMatch(
-      /still reach|earn it|better match/i,
+      /still appear|still reach|earn it|better match/i,
     );
   });
 

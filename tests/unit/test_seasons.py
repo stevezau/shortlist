@@ -600,7 +600,7 @@ class TestDateRule:
             (seasons.DateRule("fixed", month=4, day=31), "April has 30 days"),
             (seasons.DateRule("nth", month=11, nth=5, weekday=3), "1st to 4th, or last"),
             (seasons.DateRule("easter", offset=64), "within 63 days of Easter"),
-            (seasons.DateRule("monthly"), "unknown kind of date"),
+            (seasons.DateRule("monthly"), "Unknown kind of date"),
         ],
     )
     def test_validate_refuses_with_a_message_the_owner_can_act_on(self, rule: seasons.DateRule, message: str) -> None:
@@ -759,7 +759,7 @@ class TestPresets:
             preset = next(p for p in seasons.PRESETS if p.key == key)
             assert preset.season.keywords == (195439,)
             assert seasons.PRESET_TAG_NAMES[195439] == "father's day"
-            assert preset.note == "TMDB tags very few films as Father's Day — add a collection or your own picks."
+            assert preset.note == "TMDB tags very few films as Father's Day. Add a collection or your own picks."
 
     def test_st_patricks_day_leaves_out_horror(self) -> None:
         """The leprechaun tag otherwise brings in the *Leprechaun* slashers."""

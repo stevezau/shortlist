@@ -1866,7 +1866,9 @@ class PlexClient:
         64-char zero-width suffix no other tool produces) still identifies it as ours."""
         labelled = any(label.tag.lower().startswith(f"{label_prefix}_") for label in collection.labels)
         if not labelled and not has_shortlist_marker(collection.title):
-            raise PermissionError(f"refusing to delete {collection.title!r}: no {label_prefix}_* label — not ours")
+            raise PermissionError(
+                f"refusing to delete {collection.title!r}: no {label_prefix}_* label, so it is not ours"
+            )
         collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
         collection.delete()
         self._invalidate_collections()  # a removed collection changes the section's list

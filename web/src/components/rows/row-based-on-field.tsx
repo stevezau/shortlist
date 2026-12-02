@@ -141,7 +141,7 @@ export function BasedOnField({
   const single: { value: number; label: string }[] = both
     ? [
         { value: 2, label: "Their latest film and their latest show" },
-        { value: 1, label: "Only the very last thing they watched" },
+        { value: 1, label: "Only the last thing they watched" },
       ]
     : [{ value: 1, label: `Their latest ${noun}` }];
   const globalLabel = maxSeedsGlobal(settings);
@@ -227,8 +227,7 @@ export function BasedOnField({
               id={`${group}-blend-reason`}
               className="basis-full text-muted-foreground"
             >
-              A blend of 3 or more is a Picked for You row unless its name
-              follows a watch with {TOP_SEED}. To blend more, switch the kind to
+              3 or more watches make a Picked for You row unless the name uses {TOP_SEED}. To blend more, switch the kind to
               Picked for You.
             </span>
           )}
@@ -245,16 +244,15 @@ export function BasedOnField({
         // `{top_seed}` names the best-matching pick's watch, one of the blend; and rotation needs a
         // row built from 1 or 2 watches (`takeTurnsEnabled`).
         <p className="text-sm text-muted-foreground">
-          Picks mix all of these watches, but the name only mentions the latest
-          one{effective > 2 ? ", and it can't take turns while blending" : ""}.
+          Picks mix all of these watches; the name shows the latest{effective > 2 ? ". Taking turns is off while blending" : ""}.
         </p>
       )}
       {both && !blendSelected && effective === 1 && (
         // Seeds are balanced across the media types present, so one watch seeds only its own type
         // and the other library's collection never builds (`namedRowSeeds`).
         <p className="text-sm text-muted-foreground">
-          A watch is either a film or a show, never both, so one of your two
-          libraries would get nothing to build from.
+          A watch is a film or a show, so one of your two libraries would get
+          nothing to build from.
         </p>
       )}
     </div>

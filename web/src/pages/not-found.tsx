@@ -16,7 +16,7 @@ export function NotFoundPage() {
       <PageHeader
         className="mb-0"
         title="Page not found"
-        subtitle="That page doesn't exist. It may have moved, or the link was wrong."
+        subtitle="No page at this address."
       />
       <p className="text-sm text-muted-foreground">
         Address tried:{" "}

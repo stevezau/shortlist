@@ -17,7 +17,7 @@ pytestmark = pytest.mark.e2e
 
 LOAD = 15_000
 PARTIAL_NOTE = re.compile("Titles already waiting in your inbox stay there")
-NOTHING_NOTE = re.compile("This row won.t ask for anything")
+NOTHING_NOTE = re.compile("With every library off, this row asks for nothing")
 
 
 def _open_row_requests(page: Page) -> None:

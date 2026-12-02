@@ -127,9 +127,8 @@ def _playback_listener_down(store: SettingsStore) -> dict | None:
         "title": "Playback tracking is offline",
         "body": (
             f"Shortlist has not been able to watch playback for {_spell_duration(minutes)}. Finished "
-            "titles are still counted from Plex's own history, but partial watches — someone starting "
-            "a pick and giving up — are not being recorded while this is down. It retries on its own; "
-            "check that Plex is reachable."
+            "titles still count. Partial watches are not recorded until it reconnects. "
+            "Check that Plex is reachable."
         ),
         "action_url": "/logs",
         "action_label": "Logs",
@@ -153,10 +152,9 @@ def _secrets_we_cannot_read(store: SettingsStore) -> dict | None:
         "title": "Some saved credentials can no longer be read",
         "body": (
             f"{len(lost)} saved credential(s) were encrypted with a different /config/secret.key than "
-            f"the one here now, so Shortlist cannot read them: {', '.join(lost)}. This usually means "
-            "secret.key was lost or the container was recreated without its /config volume. They "
-            "cannot be recovered without the original file — restore it from a backup, or re-enter "
-            "each one in Settings. Nothing has been overwritten, so restoring the old key still works."
+            f"the one here now, so Shortlist cannot read them: {', '.join(lost)}. secret.key was lost "
+            "or /config was not mounted. Restore the original secret.key from a backup, or re-enter "
+            "each credential in Settings. Nothing has been overwritten, so restoring the old key still works."
         ),
         "action_url": "/settings",
         "action_label": "Settings",
@@ -183,7 +181,7 @@ def run_failed_alert(run: Run) -> dict:
         "id": f"run-failed-{run.id}",
         "severity": "error",
         "title": "The last run failed",
-        "body": "The most recent run ended in an error — open it to see what went wrong.",
+        "body": "The most recent run ended in an error.",
         "action_url": f"/runs/{run.id}",
         "action_label": "See the run",
         "dismissable": True,  # id is per-run, so a NEW failed run re-surfaces
@@ -224,7 +222,7 @@ def run_started_alert(run: Run) -> dict:
         "id": f"run-started-{run.id}",
         "severity": "info",
         "title": "A run started",
-        "body": "Shortlist is rebuilding rows. Open the run to follow along.",
+        "body": "Shortlist is rebuilding rows.",
         "action_url": f"/runs/{run.id}",
         "action_label": "See the run",
         "dismissable": True,
@@ -269,7 +267,7 @@ def run_stopped_alert(run: Run) -> dict:
         "id": f"run-stopped-{run.id}",
         "severity": "warning",
         "title": "A run stopped before it finished",
-        "body": "It was stopped, or Shortlist restarted part-way through. Open the run to see who it reached.",
+        "body": "It was stopped, or Shortlist restarted part-way through.",
         "action_url": f"/runs/{run.id}",
         "action_label": "See the run",
         "dismissable": True,
@@ -291,9 +289,9 @@ def job_alert(event: str, job_id: int, label: str) -> dict:
         A notification dict that names no account.
     """
     verb, severity, body = {
-        "job.started": ("started", "info", "Open Jobs to follow it."),
-        "job.finished": ("finished", "info", "Open Jobs to see what it did."),
-        "job.failed": ("failed", "error", "It ran out of retries. Open Jobs to see why."),
+        "job.started": ("started", "info", "Shortlist is working on it."),
+        "job.finished": ("finished", "info", "It completed."),
+        "job.failed": ("failed", "error", "It ran out of retries. Open Jobs to see why it failed."),
     }[event]
     return {
         "id": f"{event.replace('.', '-')}-{job_id}",
@@ -494,10 +492,10 @@ def _rows_with_no_name_for_newcomers(session: Session, store: SettingsStore) -> 
         "severity": "info",
         "title": f"{shown} won\u2019t be built for people with nothing watched yet",
         "body": (
-            "Its name follows a watch, and someone new to your server hasn\u2019t got one — so Shortlist "
-            "has no name for their copy of it and doesn\u2019t invent one. Open the row and set "
-            "\u201cName for people with nothing watched yet\u201d if you\u2019d like them to have it; "
-            "leave it and they get this row once they\u2019ve watched enough. Nothing has been deleted."
+            "This row\u2019s name uses a title the person watched, which people with no watch history "
+            "don\u2019t have, so they get no copy of it. Open the row and set "
+            "\u201cName for people with nothing watched yet\u201d to give them one. Without it, they get "
+            "the row once they\u2019ve watched enough."
         ),
         "action_url": "/rows",
         "action_label": "Open Rows",
@@ -539,7 +537,7 @@ def _recent_service_errors(session: Session) -> dict | None:
         "id": f"recent-errors-{newest.id}",
         "severity": "warning",
         "title": f"{count} error{'s' if count != 1 else ''} in the last day",
-        "body": "Shortlist logged some errors recently. Check the recent runs and the container log.",
+        "body": "Open Runs to see them.",
         "action_url": "/runs",
         "action_label": "See runs",
         "dismissable": True,
@@ -564,7 +562,7 @@ def _mdblist_quota(session: Session) -> dict | None:
         "title": "MDBList daily limit reached",
         "body": (
             "A recent run used up your MDBList request quota, so some titles were rated from TMDB "
-            "instead of your chosen source. It resets daily — or raise your MDBList plan for more."
+            "instead of your chosen source. The quota resets daily. A higher MDBList plan raises it."
         ),
         "action_url": "/settings#requests",
         "action_label": "Requests settings",
@@ -719,8 +717,8 @@ def _owner_sees_all_rows(session: Session) -> dict | None:
         # page it links to counts properly from the roster it has loaded.
         "body": (
             "You own this server, so the Recommended shelf inside each library shows you everyone's "
-            "row, not just yours — Plex hides rows through each person's share, and you don't have "
-            "one. There are three ways to deal with it."
+            "rows. Plex hides rows through each person's share, and you don't have one. "
+            "The options are on the next page."
         ),
         "action_url": "/watching-account",
         "action_label": "See the options",
@@ -772,15 +770,13 @@ def _failed_jobs(session: Session) -> dict | None:
     entries = {e.kind: e for e in jobs_service.CATALOG}
     touched_plex = any(entries[k].writes_plex for k in kinds if k in entries)
     rerunnable = any(entries[k].manual for k in kinds if k in entries)
-    consequence = " Plex may not reflect what you asked for —" if touched_plex else " Nothing on Plex changed —"
-    remedy = " and run it again." if rerunnable else "."
+    consequence = " Plex may not reflect what you asked for." if touched_plex else " Nothing on Plex changed."
+    remedy = " Open Jobs to see the error and run it again." if rerunnable else " Open Jobs to see the error."
     return {
         "id": f"failed-jobs-{failed[0].id}",
         "severity": "error",
         "title": f"{len(failed)} background job{'s' if len(failed) != 1 else ''} failed",
-        "body": (
-            f"Shortlist gave up on {', '.join(kinds)} after retrying.{consequence} Open Jobs to see the error{remedy}"
-        ),
+        "body": (f"Shortlist gave up on {', '.join(kinds)} after retrying.{consequence}{remedy}"),
         "action_url": "/jobs",
         "action_label": "See jobs",
         "dismissable": True,
@@ -832,7 +828,7 @@ def _rows_we_cannot_hide(session: Session) -> dict | None:
         "body": (
             f"{lead} Plex won't let Shortlist hide anything from an account with a parental profile "
             f"set, so this can't be fixed from here. Clear the Restriction Profile for {fix} in Plex "
-            "(Settings → Users & Sharing) and the normal privacy filter starts applying again."
+            "(Settings → Users & Sharing) and the share filter applies again."
         ),
         "action_url": "/users",
         "action_label": "Open Users",
@@ -924,22 +920,17 @@ def _shelf_contention(session: Session) -> dict | None:
         "title": f"Something else is reordering your {where} shelf",
         "body": (
             f"Shortlist has had to put the same row back on the Recommended shelf {worst} times in the "
-            f"last day in {where}, so something else is moving it. This is almost always another tool "
-            "that manages Plex recommendations — Kometa, Agregarr, Plex-Meta-Manager.\n\n"
-            "The fix is to tell that tool to leave Shortlist's rows alone. Every row carries the "
-            "label 'shortlist', so that one word is all it needs — in Agregarr it goes in Settings → "
-            "General → 'Exclude from Ordering (Plex Label)'. (That field is on the maintained fork's "
-            ":develop image; it is newer than the v2.9.1 release.) Failing that, turn off 'Let "
-            "Shortlist order the Recommended shelf' here so Shortlist stops competing. Your rows are "
-            "built, delivered and kept private either way — only their position on the shelf is "
-            "affected.\n\n"
-            "If it is Agregarr, it is worth checking which one you run. The original is no longer "
-            "actively released, and reordering a shelf on it re-promotes collections with Plex's "
-            "defaults — which puts other people's rows on the SERVER OWNER'S Home, yours, the one "
-            "place no share filter can cover. Shortlist clears that on every run, so it is a gap "
-            "between runs rather than something permanent. The maintained fork at "
-            "github.com/bitr8/agregarr-dev (Docker: bitr8/agregarr) fixes it at the source and is a "
-            "drop-in swap. It still reorders this shelf, so the exclusion above applies either way."
+            f"last day in {where}. Another tool that manages Plex recommendations (Kometa, Agregarr) "
+            "is probably moving it.\n\n"
+            "Tell that tool to ignore the Plex label 'shortlist', which every row carries. In Agregarr "
+            "it goes in Settings → General → 'Exclude from Ordering (Plex Label)'. Or turn off 'Let "
+            "Shortlist order the Recommended shelf' here. Rows still build and stay private; only their "
+            "position on the shelf is affected.\n\n"
+            "If you use the original Agregarr, reordering a shelf with it can put other people's rows "
+            "on the server owner's Home screen (yours), the one place no share filter covers. Shortlist "
+            "clears them on every run, but they can show between runs. The maintained fork at "
+            "github.com/bitr8/agregarr-dev (Docker: bitr8/agregarr) avoids that. It still reorders the "
+            "shelf, so the label exclusion applies either way."
         ),
         "action_url": "/settings#placement",
         "action_label": "Shelf settings",
@@ -969,16 +960,15 @@ def _filters_not_enforced(session: Session) -> dict | None:
     return {
         "id": f"filters-not-enforced-{run.id}",
         "severity": "error",
-        "title": "Plex is ignoring the privacy filter",
+        "title": "Plex is ignoring the share filter",
         "body": (
-            f"{who} can see rows belonging to other people, even though Shortlist wrote the hide "
-            "rules to their Plex account and confirmed Plex saved them. Their Restriction Profile is "
-            "already None, so there is nothing to clear — Plex is storing the rule and not applying "
-            "it. Those rows are visible to them right now. Shortlist spot-checks ONE account of each "
-            "kind, so this is likely every shared or managed account on the server, not only the "
-            f"{'one' if len(names) == 1 else 'ones'} named. Please open an issue and include this "
-            "run's id and what the Sharing page shows for them, including any restrictions of your own "
-            "on that account."
+            f"{who} can see rows belonging to other people. Shortlist wrote the share filter to "
+            "their Plex account and confirmed Plex saved it, and their Restriction Profile is None, "
+            "so there is nothing to clear. Plex stores the filter and does not apply it. Those rows "
+            "are visible to them now.\n\n"
+            "Shortlist checks one account of each kind, so this likely affects every shared and managed "
+            "account on your server. Open an issue with this run's id and what the Sharing page shows "
+            "for them, including any restrictions you set on that account."
         ),
         "action_url": f"/runs/{run.id}",
         "action_label": "See the run",
@@ -1006,7 +996,7 @@ def _filters_plex_cannot_read(session: Session) -> dict | None:
         "body": (
             "Shortlist can't hide other people's rows from these accounts in the libraries named, because "
             f"Plex can't read the restrictions set on them:\n\n{lines}\n\n"
-            "Everyone else's rows are still hidden and still showing on Home. Rename the label in Plex "
+            "Everyone else's rows are still hidden and still show on the Home screen. Rename the label in Plex "
             "(Settings → Manage Library Access → the person → Restrictions, and the label itself on your "
             "titles) and the next run fixes it."
         ),
@@ -1047,13 +1037,10 @@ def _restrictions_restored(session: Session) -> dict | None:
         "severity": "info",
         "title": "Plex restrictions you set are working again",
         "body": (
-            f"{who} had a restriction of your own in Plex — a content rating or label rule. An earlier "
-            "version of Shortlist joined its hide rule to it in a way Plex reads as 'either/or', which "
-            "quietly switched your restriction off: an exclude rule also let them see other people's rows, "
-            "and an allow-list let them see the whole library. Shortlist has fixed that, so your "
-            "restriction applies again and they may notice less on the server than before.\n\n"
-            "One thing to know if it is an allow-list: Shortlist fills their own row only with titles the "
-            "allow-list lets them see, so a narrow list gives a short row."
+            f"Shortlist fixed a bug that made Plex ignore a restriction you set on {who} (a content "
+            "rating or label rule). The restriction applies again, so they may see less than before.\n\n"
+            "If it is an allow-list, their own row only holds titles the list allows, so a narrow list "
+            "gives a short row."
         ),
         "action_url": "/sharing",
         "action_label": "See sharing",
@@ -1096,7 +1083,7 @@ def _scheduled_jobs_missed(session: Session) -> dict | None:
     listed = shown[0] if len(shown) == 1 else f"{', '.join(shown[:-1])} and {shown[-1]}"
     if len(events) == 1:
         title = "A scheduled job didn't run"
-        body = f"{listed[0].upper()}{listed[1:]} was skipped because Shortlist was busy at that moment. "
+        body = f"{listed[0].upper()}{listed[1:]} was skipped because Shortlist was busy. "
         body += "It will run again at its next scheduled time."
     else:
         title = f"{len(events)} scheduled jobs didn't run"

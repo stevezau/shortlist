@@ -31,7 +31,7 @@ router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(requir
 
 
 class RowOverrideOut(PassthroughModel):
-    """This person's stored tweaks for one row. `None` on either field means "use the row's own"."""
+    """This person's stored tweaks for one row. `None` on either field means use the row's own."""
 
     row_size: int | None
     recent_count: int | None
@@ -157,7 +157,7 @@ async def user_rows(user_id: int, request: Request) -> list[dict]:
 
 @router.put("/{user_id}/rows/{collection_id}", response_model=RowOverrideSavedOut)
 async def set_user_row_override(user_id: int, collection_id: int, patch: RowOverridePatch, request: Request) -> dict:
-    """Mute or resize one row for one person — upserts their override."""
+    """Mute or resize one row for one person. Creates or updates their override."""
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
     from shortlist.server.services import jobs
 

@@ -64,7 +64,7 @@ export function SettingsPage() {
     <div>
       <PageHeader
         title="Settings"
-        subtitle="Your services, the defaults every new row starts from, and how Shortlist runs."
+        subtitle="Connections, row defaults and system options."
         actions={<>
           <Button asChild variant="outline"><Link to="/assistant-access"><Bot aria-hidden="true" /> AI assistants</Link></Button>
           <SettingsSearch />

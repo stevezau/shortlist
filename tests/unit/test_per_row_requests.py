@@ -295,7 +295,7 @@ class TestDegenerateCases:
             dry_run=False,
         )
         assert [m.title for m in report.sent] == ["t2"]
-        assert [(m.title, m.detail.split(" —")[0]) for m in report.queued] == [("t1", "Radarr isn't fully set up")]
+        assert [(m.title, m.detail.split(".")[0]) for m in report.queued] == [("t1", "Radarr isn't fully set up")]
 
     def test_a_show_and_a_movie_with_the_same_id_are_two_titles(self, radarr, monkeypatch):
         sonarr_fake = FakeArr()

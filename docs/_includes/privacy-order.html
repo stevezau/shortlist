@@ -14,7 +14,7 @@ wrapping, selectable text at the page's own font size.
     <li class="flow__step">
       <span class="flow__num" aria-hidden="true">1</span>
       <div class="flow__body">
-        <strong>Send the row in hidden</strong>
+        <strong>Create the row unpromoted</strong>
         <span>It exists in Plex now, but it isn&rsquo;t on anyone&rsquo;s home screen yet.</span>
       </div>
       <p class="flow__state">
@@ -31,8 +31,8 @@ wrapping, selectable text at the page's own font size.
     <li class="flow__step">
       <span class="flow__num" aria-hidden="true">2</span>
       <div class="flow__body">
-        <strong>Hide it from everyone else</strong>
-        <span>Every other account is told to hide that row&rsquo;s label. Their own settings are left as they were.</span>
+        <strong>Add the share filter to every other account</strong>
+        <span>Every other account's share filter gets an exclude for that row&rsquo;s label. Their own settings are left as they were.</span>
       </div>
       <p class="flow__state">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -48,8 +48,8 @@ wrapping, selectable text at the page's own font size.
     <li class="flow__step flow__step--final">
       <span class="flow__num" aria-hidden="true">3</span>
       <div class="flow__body">
-        <strong>Now show it</strong>
-        <span>Only after the sharing filters are applied is the row promoted onto Home.</span>
+        <strong>Promote it onto Home</strong>
+        <span>The row goes onto Home only after the share filters are in place.</span>
       </div>
       <p class="flow__state flow__state--on">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
@@ -61,9 +61,8 @@ wrapping, selectable text at the page's own font size.
     </li>
   </ol>
   <figcaption>
-    The first two steps keep a new row off Home. An unpromoted row can still appear in the library’s
-    Collections tab until its sharing filters apply. Plex cannot hide collections from the server
-    owner, and restriction profiles can prevent the filters from working.
-    <a href="{{ "/plex-per-user-collections/#two-things-to-watch-out-for" | relative_url }}">Read the visibility exceptions</a>.
+    A row can still show in the library’s Collections tab until step 2 finishes. The server owner and
+    some restriction profiles are exceptions.
+    <a href="{{ "/plex-per-user-collections/#two-things-to-watch-out-for" | relative_url }}">Details</a>.
   </figcaption>
 </figure>

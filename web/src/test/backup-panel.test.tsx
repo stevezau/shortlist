@@ -63,7 +63,7 @@ describe("BackupPanel — a restore waiting for a restart", () => {
       hour: "2-digit",
       minute: "2-digit",
     }));
-    expect(waiting).toHaveTextContent(/who could see which rows/i);
+    expect(waiting).toHaveTextContent(/who can see which rows/i);
     expect(screen.getByRole("button", { name: /cancel the restore/i })).toBeInTheDocument();
   });
 

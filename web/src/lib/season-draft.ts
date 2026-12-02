@@ -174,7 +174,7 @@ export function daysOffered(month: number): number {
 /** What `DateRule.validate` would refuse, in its words, for a rule the pickers can make. */
 export function ruleProblem(rule: DateRule): string | null {
   if (rule.kind !== "fixed") return null;
-  if (rule.month === 2 && rule.day === 29) return "29 February isn't every year — pick 28 February or 1 March.";
+  if (rule.month === 2 && rule.day === 29) return "29 February isn't every year. Pick 28 February or 1 March.";
   const days = rule.month === 2 ? 28 : daysOffered(rule.month);
   if (rule.day > days) return `${MONTH_NAMES[rule.month - 1]} has ${days} days.`;
   return null;
@@ -191,7 +191,7 @@ export function nameClash(name: string, catalogue: readonly Season[], editingSlu
 export function emojiProblem(emoji: string): string | null {
   const chars = [...emoji.trim()].length;
   if (chars === 0) return "Add an emoji.";
-  if (chars > MAX_EMOJI_CHARS) return "Use one emoji — up to 8 characters.";
+  if (chars > MAX_EMOJI_CHARS) return "Use one emoji, up to 8 characters.";
   return null;
 }
 

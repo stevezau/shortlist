@@ -136,13 +136,12 @@ describe("StepCurator", () => {
     await waitFor(() =>
       expect(update).toHaveBeenCalledWith({ curator_provider: "none", curator_ready: true }),
     );
-    expect(screen.getByText(/Skip this and Shortlist works the same/)).toBeInTheDocument();
   });
 
   it("leaves an already-saved provider alone", async () => {
     getSettings.mockResolvedValueOnce({ "curator.provider": "anthropic" } as Settings);
     const { update, client } = renderStep(undefined);
-    await screen.findByText(/Skip this and Shortlist works the same/);
+    await screen.findByRole("button", { name: /None/ });
     // The settings have arrived, so the effect that would (wrongly) overwrite the saved provider
     // has had its data; the flush lets it run before the absence is checked.
     await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));

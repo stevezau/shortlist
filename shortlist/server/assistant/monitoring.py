@@ -6,6 +6,7 @@ import re
 
 from sqlalchemy import select
 
+from shortlist.engine.rows import SHARED_AI_ROW_REASON
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser, User, iso_utc
 
@@ -22,8 +23,13 @@ _COMMON_HISTORY_REASON = re.compile(
 _SMALL_AUDIENCE_REASON = re.compile(
     r"A shared row needs at least [1-9][0-9]* people with overlapping viewing, "
     r"but only [1-9][0-9]* (?:person|people) (?:is|are) in this row's audience and active in runs "
-    r"\(enabled, not paused\) — so it can never build\. Add more people to the audience, "
+    r"\(enabled, not paused\)(?:,| \u2014) so it can never build\. Add more people to the audience, "
     r"or make this a per-person row so each of them gets their own\."
+)
+
+# Older runs stored the wording of the version that wrote them.
+_SHARED_AI_ROW_REASONS = frozenset(
+    {SHARED_AI_ROW_REASON, "An AI row can't be shared: it is built per person. Make it a per-person row."}
 )
 
 
@@ -45,7 +51,7 @@ def shared_outcome_view(result: RunSharedRow, row_id: int | None) -> dict:
             if _COMMON_HISTORY_REASON.fullmatch(reason):
                 reason_code = "insufficient_common_history"
                 guidance = (
-                    "No common watch-history seeds met this row's minimum-watchers rule. "
+                    "No title in common watch history met this row's minimum-watchers rule. "
                     "Review its minimum watchers and enabled audience, or use a per-person row."
                 )
             elif _SMALL_AUDIENCE_REASON.fullmatch(reason):
@@ -57,7 +63,7 @@ def shared_outcome_view(result: RunSharedRow, row_id: int | None) -> dict:
             elif reason == ("Nobody in this row's audience is enabled, so there was no history to build it from."):
                 reason_code = "no_enabled_audience"
                 guidance = "Enable the intended people in this row's audience before rebuilding it."
-            elif reason == "An AI row can't be shared: it is built per person. Make it a per-person row.":
+            elif reason in _SHARED_AI_ROW_REASONS:
                 reason_code = "incompatible_shared_template"
                 guidance = "This AI row must use per-person mode; review its template and mode before rebuilding it."
     return {
@@ -151,7 +157,7 @@ class MonitoringService:
             summary="Recent run outcomes restricted to permitted people and rows.",
             data=paginate(reports, limit, offset),
             warnings=[
-                "At most the newest 1,000 runs are scanned. Raw logs, seed titles and history traces are omitted."
+                "At most the newest 1,000 runs are scanned. Raw logs, watched titles and history traces are omitted."
             ],
         )
 
@@ -233,6 +239,6 @@ class MonitoringService:
             summary="Permitted acquisition candidates and their recorded status.",
             data=paginate(entries, limit, offset),
             warnings=[
-                "Personal request provenance and seed titles are omitted. Recorded status may lag the external service."
+                "Personal request provenance and watched titles are omitted. Recorded status may lag the service."
             ],
         )

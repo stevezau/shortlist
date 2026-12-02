@@ -116,7 +116,7 @@ export const FATHERS_DAY_AU: SeasonPreset = {
   label: "Father's Day (AU, NZ)",
   category: "holidays",
   description: "Stories about fathers and their families.",
-  note: "TMDB tags very few films as Father's Day — add a collection or your own picks.",
+  note: "TMDB tags very few films as Father's Day. Add a collection or your own picks.",
   preset: "fathers_day_au",
   name: "Father's Day",
   emoji: "👔",

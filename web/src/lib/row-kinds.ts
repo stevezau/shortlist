@@ -142,7 +142,7 @@ export const CONNECTIONS_SETTINGS = "/settings#connections";
 
 /** The one sentence, in the gallery and the editor, for a server with no request source at all. */
 export const NO_REQUEST_SOURCE =
-  "Needs a way to know who asked for what: an Overseerr or Jellyseerr connection, or Radarr/Sonarr with request tags.";
+  "Needs Overseerr or Jellyseerr, or Radarr/Sonarr with request tags.";
 
 /**
  * Whether nothing on the server can say who asked for what, from the setup check's own states —
@@ -342,6 +342,7 @@ export const ROW_SETTING_KEYS = [
   "min_watchers",
   "seasons",
   "requests_window_days",
+  "requests_early_refresh",
   "requests_sources",
   "requests_tag_pattern",
   "libraries",
@@ -380,27 +381,28 @@ export type RowSettingKey = (typeof ROW_SETTING_KEYS)[number];
 export const SETTING_LABELS: Readonly<Record<RowSettingKey, string>> = {
   kind: "What kind of row is this?",
   name: "Name",
-  fallback_name: "Name for someone who's new",
+  fallback_name: "Name for new people",
   description: "Description",
   poster: "Poster",
   audience: "Who gets it",
   min_watchers: "How many people must have watched a title",
   seasons: "Seasons",
   requests_window_days: "Show titles that landed in the last",
+  requests_early_refresh: "Update as soon as a request lands",
   requests_sources: "Where requests are read from",
   requests_tag_pattern: "Use my own tags",
   libraries: "Libraries",
   size: "Row size",
   pick_order: "Pick order",
   rated_by: "Rated by",
-  max_seeds: "How many recent watches to match",
+  max_seeds: "Recent watches to match",
   based_on: "Based on",
   seed_window: "Take turns between their last watches",
-  cold_start: "When someone hasn't watched enough",
+  cold_start: "Fallback for new people",
   rewatch_cooldown_days: "Skip titles finished recently",
   candidate_sources: "Sources",
   recent_count: "Recent watches for AI web search",
-  history_mix: "History the AI web search draws on",
+  history_mix: "History for AI web search",
   ai_instructions: "AI instructions",
   watched_pct: "Already-watched titles",
   unstarted_only: "Only series they haven't started",
@@ -408,7 +410,7 @@ export const SETTING_LABELS: Readonly<Record<RowSettingKey, string>> = {
   limits: "Length, year and rating limits",
   schedule: "Runs on",
   refresh_days: "Titles refresh every",
-  idle_hold_days: "Hold when they aren't watching",
+  idle_hold_days: "Hold for inactive people",
   placement: "Where it shows",
   hub_anchor: "Position in the Recommended shelf",
   show_days: "Show this row",
@@ -446,6 +448,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   requests_row: "kind",
   requests_window_days: "requests_window_days",
   requests_tag_pattern: "requests_tag_pattern",
+  requests_early_refresh: "requests_early_refresh",
   unstarted_only: "unstarted_only",
   refresh_days: "refresh_days",
   idle_hold_days: "idle_hold_days",
@@ -582,7 +585,7 @@ const FILL_SETTINGS: Readonly<Record<RowFill, readonly RowSettingKey[]>> = {
     "requests",
   ],
   // Built from the request ledger, not from watches: no seeds, sources, cap or cadence apply.
-  requests: ["requests_window_days", "requests_sources", "requests_tag_pattern"],
+  requests: ["requests_window_days", "requests_early_refresh", "requests_sources", "requests_tag_pattern"],
   popular: ["min_watchers"],
 };
 
@@ -716,20 +719,20 @@ export interface KindChange {
 }
 
 const PLEX_NOTE_TO_SHARED =
-  "Saving removes everyone's own copy of this row from Plex right away. One shared row, the same for everyone who gets it, is built the next time the row runs, if enough people have watched titles in common. Until then, nobody has this row.";
+  "Saving removes each person's row from Plex now. One shared row is built on the next run if enough people have watched titles in common. Until then nobody has it.";
 const PLEX_NOTE_TO_PER_PERSON =
-  "Saving removes the shared row from Plex right away. Each person gets their own private row the next time the row runs. Until then, nobody has this row.";
+  "Saving removes the shared row from Plex now. Each person's own row is built on the next run.";
 const PLEX_NOTE_SEASONS =
-  "Saving applies the season dates on Plex straight away. If today is outside them, the row is hidden now.";
+  "Saving applies the season dates on Plex now. If today is outside them, the row is hidden.";
 // The seasons change queues `rows.visibility` for this row at save, and with no seasons the row is no
 // longer dormant, so promotion puts the collections it kept between seasons back on its shelves.
 const PLEX_NOTE_LEAVING_SEASONS =
-  "If it's hidden between seasons right now, saving puts it back on Plex straight away, still holding the titles from its last season.";
-const PLEX_NOTE_NEXT_RUN = "Nothing changes on Plex until you save and the row next runs.";
+  "If the row is hidden between seasons, saving puts it back on Plex now.";
+const PLEX_NOTE_NEXT_RUN = "Plex changes after you save and the row next runs.";
 // An off row has no collections (switching it off removed them) and doesn't run. Saving can still
 // queue work — a build flip queues a share-filter pass (`plan_row_changes`) — so this says where the
 // row is, not that nothing happens.
-const PLEX_NOTE_OFF = "This row is switched off, so it isn't on Plex. These settings apply when you turn it back on.";
+const PLEX_NOTE_OFF = "This row is off, so it isn't on Plex. These settings apply when you turn it on.";
 const PAUSED_NOTE = "(Runs are paused in Settings, so this waits until they're resumed.)";
 
 function waitsOnARun(note: string, ctx: Pick<RowKindContext, "pausedAll">): string {
@@ -770,7 +773,7 @@ export function renameAtNote(at: RenameAt, ctx: Pick<RowKindContext, "pausedAll"
 /** Why a new name can't carry a placeholder the new kind can't take (`renameFor`). */
 function refusal(token: string): string {
   return token === TOP_SEED
-    ? `A name with ${TOP_SEED} names the watch a row follows, and this kind doesn't follow one.`
+    ? `${TOP_SEED} only works on a row that follows a watch.`
     : `A name with ${token} only works on a seasonal row.`;
 }
 
@@ -789,7 +792,7 @@ export function renameProblem(name: string, mustNotUse: readonly string[], confi
   if (confirmed === undefined || confirmed.includes(TOP_SEED) === trimmed.includes(TOP_SEED)) return null;
   return confirmed.includes(TOP_SEED)
     ? `Keep ${TOP_SEED} in the name: the change you confirmed names the row after their latest watch.`
-    : `The change you confirmed doesn't name the row after a watch, so the name can't use ${TOP_SEED}.`;
+    : `This kind has no watch to name the row after. Remove ${TOP_SEED}.`;
 }
 
 /** The gallery template each fill's rename proposes. */
@@ -821,7 +824,7 @@ function watches(count: number): string {
 export function basedOn(maxSeeds: number, media: string): string {
   if (media === "both") {
     if (maxSeeds === 2) return "their latest film and their latest show";
-    if (maxSeeds === 1) return "only the very last thing they watched";
+    if (maxSeeds === 1) return "only the last thing they watched";
     return `a blend of their last ${maxSeeds} watches`;
   }
   const noun = media === "movie" ? "film" : "show";
@@ -863,7 +866,7 @@ function changeLines(
   if (changed("build")) {
     lines.push(
       after.build === "shared"
-        ? "Makes it one shared row, the same for everyone who gets it."
+        ? "Makes it one shared row."
         : "Gives each person their own private row, built from what they watch.",
     );
   }
@@ -877,7 +880,7 @@ function changeLines(
   if (changed("requests_row")) {
     lines.push(
       after.requests_row
-        ? "Fills the row with what they asked for that's now on Plex, newest first, instead of recommendations."
+        ? "Fills the row with their requests that are now on Plex, newest first."
         : "Stops showing what they asked for, and fills the row with recommendations again.",
     );
   }
@@ -954,7 +957,7 @@ function renameFor(
 }
 
 /** The fact line for a row the engine rebuilds nightly because it follows a watch. */
-export const NIGHTLY_LINE = "Picks new titles every night, so it keeps up with their latest watch.";
+export const NIGHTLY_LINE = "Picks new titles every night.";
 
 /**
  * What switching this row to another kind will do, for the confirm dialog (design §4.1, §4.2, §11).

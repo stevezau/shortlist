@@ -162,7 +162,7 @@ function exposedPhrase(account: AccountPrivacy, status: PrivacyStatus, notEnforc
   const name = account.display_name || account.user;
   const exposed = rowsNotHidden(account, status);
   if (exposed > 0) return `${name} ${rowsNotTheirs(exposed)}`;
-  if (notEnforced) return `Plex isn’t applying ${name}’s hide rules`;
+  if (notEnforced) return `Plex isn’t applying ${name}’s share filter`;
   return `${name} isn’t hiding every row`;
 }
 
@@ -195,10 +195,10 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
         const phrase = `${stuck} ${stuck === 1 ? "account" : "accounts"} can’t be hidden`;
         return cell("warn", "Nothing to hide yet", calloutShown ? phrase : toPrivacy(phrase));
       }
-      return cell("neutral", "Nothing to hide yet", "Every row is hidden before it appears");
+      return cell("neutral", "Nothing to hide yet", "Rows are hidden before they appear");
     }
     case "no_accounts":
-      return cell("neutral", "No one to hide from", "Only the owner’s account, or accounts you left alone");
+      return cell("neutral", "No one to hide from", "Only the owner or accounts left alone");
     case "counted": {
       const first = glance.exposed[0];
       const enforcement = privacy.data.enforcement;
@@ -261,7 +261,7 @@ function PlexCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
       label="Plex"
       tone="ok"
       value="Connected"
-      sub={`Server and plex.tv read ${timeAgo(privacy.data.read_at)}`}
+      sub={`Checked ${timeAgo(privacy.data.read_at)}`}
     />
   );
 }

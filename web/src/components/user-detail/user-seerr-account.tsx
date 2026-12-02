@@ -61,7 +61,7 @@ export function UserSeerrAccount({ user }: { user: User }) {
           <p role="alert" className="text-sm text-destructive-text">
             {apiErrorMessage(
               options.error,
-              "Couldn’t read the accounts from Overseerr.",
+              "Couldn’t read the Overseerr accounts.",
             )}
           </p>
           <Button variant="outline" size="sm" onClick={() => void options.refetch()}>
@@ -140,7 +140,7 @@ export function UserSeerrAccount({ user }: { user: User }) {
             )}
             {accounts.length === 0 && !chosenMissing ? (
               <p className="text-sm text-muted-foreground">
-                Overseerr has no accounts to choose from yet. Add one there, then come back.
+                Overseerr has no accounts yet. Add one there first.
               </p>
             ) : (
               <select
@@ -163,15 +163,13 @@ export function UserSeerrAccount({ user }: { user: User }) {
             )}
             {chosenId !== 0 && chosenId === requestAsId && (
               <p role="alert" className="text-sm text-warning">
-                Shortlist files its own requests as this account, so none of its
-                requests count as theirs.
+                Shortlist files its requests as this account, so none count as theirs.
               </p>
             )}
           </>
         )}
         <p className="text-sm text-muted-foreground">
-          Only needed when they use a local Overseerr account, are a managed
-          profile, or you request as one account and watch on another.
+          Only needed for a local Overseerr account, a managed profile, or when you request as one account and watch on another.
         </p>
         {patchUser.isError && (
           <p role="alert" className="text-sm text-destructive-text">

@@ -124,7 +124,7 @@ export function usePlexPin(
         if (disposedRef.current) return;
         setPhase("error");
         setError(
-          apiErrorMessage(caught, "Could not start the Plex login. Try again."),
+          apiErrorMessage(caught, "Couldn’t start the Plex login. Try again."),
         );
         return;
       }

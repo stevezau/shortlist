@@ -66,14 +66,11 @@ _public = APIRouter()
 
 
 class VersionOut(PassthroughModel):
-    """`GET /version`.
+    """The running version."""
 
-    ``extra="allow"`` is on EVERY response model in this file, nested ones included, and is not
-    optional: a strict Pydantic response model silently DROPS any key the handler returned but the
-    model does not declare. With it, an undeclared key passes through untouched — the model
-    documents the shape without filtering it, so a field missed here cannot vanish from the payload
-    and blank out a page.
-    """
+    # extra="allow" is on every response model in this file, nested ones included: a strict Pydantic response
+    # model drops any key the handler returned but the model does not declare, so a missed field would vanish and
+    # blank out a page.
 
     current_version: str
     latest_version: str | None
@@ -100,15 +97,19 @@ class HealthOut(PassthroughModel):
 
 @_public.get("/health", response_model=HealthOut)
 async def health() -> dict:
-    """Liveness only — this is the one unauthenticated endpoint, and Docker's HEALTHCHECK is its
-    consumer. It carries no version: an unauthenticated caller does not need to know which build to
-    look up advisories for. The UI reads it from `/system/version`, which is owner-gated."""
+    """Liveness check. This is the one unauthenticated endpoint and it carries no version. The UI reads the
+    version from `/system/version`, which requires the owner.
+    """
+    # Docker's HEALTHCHECK is the consumer. No version, so an unauthenticated caller cannot look up advisories for
+    # the build.
     return {"status": "ok"}
 
 
 class ApiTokenStatusOut(PassthroughModel):
-    """`GET /api-token`. No example or default is declared on `token` — a schema is documentation
-    that ships to the browser, and a credential has no business in one (plex-safety rule 9)."""
+    """Status of the owner API token."""
+
+    # No example or default is declared on `token`: a schema ships to the browser and a credential does not belong
+    # in one (plex-safety rule 9).
 
     enabled: bool
     created_at: str | None
@@ -117,8 +118,9 @@ class ApiTokenStatusOut(PassthroughModel):
 
 @_authed.get("/api-token", response_model=ApiTokenStatusOut)
 async def api_token_status(request: Request) -> dict:
-    """The owner API token itself (decrypted, for the owner to reveal/copy — like Sonarr/Radarr's key),
-    plus whether one exists and when it was made. Owner-gated; never exposed via GET /api/settings."""
+    """The owner API token itself (decrypted, so the owner can reveal and copy it), plus whether one exists and
+    when it was made. Owner only. Never returned by `GET /api/settings`.
+    """
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
         token = store.get(API_TOKEN_KEY)
@@ -158,7 +160,7 @@ class ApiTokenRevokedOut(PassthroughModel):
 
 @_authed.delete("/api-token", response_model=ApiTokenRevokedOut)
 async def revoke_api_token(request: Request) -> dict:
-    """Revoke the API token — any script still using it starts getting 401s on the next call."""
+    """Revoke the API token. Any script still using it gets 401 on its next call."""
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
         store.set(API_TOKEN_KEY, "")
@@ -177,8 +179,9 @@ class ImageProviderOut(PassthroughModel):
 
 @_authed.get("/image-provider", response_model=ImageProviderOut)
 async def image_provider(request: Request) -> dict:
-    """Whether the configured AI provider can generate poster images (and a plain-English reason if
-    not) — so the row editor can enable/disable the "Generate" poster option honestly."""
+    """Whether the configured AI provider can generate poster images, with a plain-English reason if not. The
+    row editor uses it to enable the "Generate" poster option.
+    """
     from shortlist.server.services.poster_service import image_provider_status
     from shortlist.server.settings_store import SettingsStore
 
@@ -188,7 +191,7 @@ async def image_provider(request: Request) -> dict:
 
 
 class LogLineOut(PassthroughModel):
-    """One parsed log entry. `ts` is None for a line the parser could not date (a raw traceback)."""
+    """One parsed log entry. `ts` is null for a line that could not be dated (a raw traceback)."""
 
     ts: str | None
     level: str
@@ -205,11 +208,9 @@ class LogsOut(PassthroughModel):
 
 @_authed.get("/logs", response_model=LogsOut)
 async def logs(request: Request, level: str = "DEBUG", q: str = "", limit: int = 1000) -> dict:
-    """The rotating log file, parsed and filtered — so a problem can be diagnosed from the app
-    instead of `docker logs`.
+    """The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.
 
-    Every line is redacted before it leaves the server: this view exists to be copied and shared
-    (that is what the export button is for), so it must never be the thing that leaks a token.
+    Every line is redacted before it leaves the server.
     """
     return await asyncio.get_running_loop().run_in_executor(
         None,
@@ -224,7 +225,7 @@ async def logs(request: Request, level: str = "DEBUG", q: str = "", limit: int =
 
 @_authed.get("/logs/download")
 async def logs_download(request: Request) -> Response:
-    """Every log file as a redacted zip — the attachment for a bug report."""
+    """Every log file as a redacted zip, for attaching to a bug report."""
     from shortlist.server.services.redaction import known_identifiers
 
     # Read here and passed in: `build_zip` redacts this server's own machine id and address by exact
@@ -246,9 +247,11 @@ async def logs_download(request: Request) -> Response:
 
 @_authed.get("/debug", response_class=PlainTextResponse)
 async def debug_bundle(request: Request) -> str:
-    """A pasteable diagnostics bundle for bug reports: version, DB migration head, scheduler jobs,
-    connection status, and record counts. Deliberately plain text and secrets-free — every connection
-    is reported as a yes/no, never a token or key (plex-safety rule 9)."""
+    """A pasteable diagnostics bundle for bug reports: version, database migration head, scheduler jobs,
+    connection status and record counts.
+
+    Plain text with no secrets. Each connection is reported as yes or no, never a token or key.
+    """
     from sqlalchemy import func, text
 
     from shortlist.server.db.models import PickRow, RequestCandidate, Run
@@ -326,8 +329,11 @@ async def libraries(request: Request) -> list[dict]:
 
 
 class LibraryCollectionOut(PassthroughModel):
-    """A candidate anchor. Title, because the shelf is ordered by title, not by rating key — plus
-    whether it has a position on a Plex shelf at all, which decides if it can anchor anything."""
+    """A candidate anchor: its title, and whether it has a position on a Plex shelf, which decides whether it
+    can anchor anything.
+    """
+
+    # Title, because the shelf is ordered by title, not by rating key.
 
     title: str
     #: False for ANY hub Plex reports as promoted nowhere, built-in or collection — it occupies no
@@ -339,22 +345,17 @@ class LibraryCollectionOut(PassthroughModel):
 
 @_authed.get("/libraries/{key}/collections", response_model=list[LibraryCollectionOut])
 async def library_collections(key: str, request: Request) -> list[dict]:
-    """A library's FOREIGN managed (orderable) collections — the candidate anchors for placing
-    Shortlist rows in the Recommended shelf that are not themselves ours.
+    """Collections in a library that Shortlist does not own and Plex can order: the candidate anchors for
+    placing Shortlist rows on the Recommended shelf.
 
-    Our own collections are excluded, because a Shortlist row is never anchored by TITLE: it is one
-    collection PER PERSON, so a title names one account's copy and would place the row for that one
-    account and nobody else. Anchoring to another Shortlist row is done by row slug instead
-    (`hub_anchor[library].row`), which the editor offers alongside this list — that is issue #81, and
-    forty identical-looking "Picked for You" entries in this list was the symptom.
-
-    Excluded by the invisible title MARKER, never by reading labels. `collection.labels` makes plexapi
-    silently re-read each collection and a read that comes back carrying no <Label> is
-    indistinguishable from an unlabelled row (plex-safety rule 4) — on those page loads the old
-    label-based filter emptied and every Shortlist row appeared here as a selectable anchor. That is
-    how the reporter came to have one saved: the option was a flicker, and it never placed anything.
-    The marker is in the title we already have, so it cannot fail that way.
+    Shortlist's own collections are excluded. To anchor to another Shortlist row, use its row slug
+    (`hub_anchor[library].row`) instead.
     """
+    # A Shortlist row is never anchored by title: a per-person row is one collection per person, so a title names
+    # one account's copy and places the row for that account only (issue #81). Our collections are excluded by the
+    # invisible title marker, never by reading labels: collection.labels makes plexapi re-read each collection,
+    # and a read that returns no Label looks like an unlabelled row (plex-safety rule 4), which once made every
+    # Shortlist row appear here.
     return await asyncio.get_running_loop().run_in_executor(
         None, lambda: read_library_anchor_choices(request.app.state, key)
     )
@@ -378,11 +379,14 @@ class OwnedCollectionsOut(PassthroughModel):
 
 @_authed.get("/owned-collections", response_model=OwnedCollectionsOut)
 async def owned_collections_audit(request: Request) -> dict:
-    """Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one per entry.
-    Each is flagged ``orphan`` when the label's owner is gone from the app — the USER for a per-person
-    row (all of a user's rows share their one label, so this is user-level), or the SHARED ROW for a
-    shared collection (1:1 with its slug). Independent of the database — this is exactly what a
-    cleanup/uninstall finds and removes, so the owner can eyeball nothing has drifted (rule 10)."""
+    """Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one entry each.
+
+    An entry is flagged `orphan` when the owner of its label is gone from the app: the person for a
+    per-person row, or the shared row for a shared collection. It does not use the database, so it shows
+    what a cleanup or uninstall would find and remove.
+    """
+    # Per-person rows share one label per user, so orphaning is user-level. Shared collections are 1:1 with their
+    # slug (rule 10).
     from shortlist.engine.clients.plex_pms import PlexClient
     from shortlist.engine.delivery import strip_marker
     from shortlist.engine.models import SHARED_LABEL_PREFIX
@@ -442,20 +446,20 @@ class UninstallSkippedOut(PassthroughModel):
 
 
 class UninstallFailedOut(PassthroughModel):
-    """An account plex.tv refused. The rest of the uninstall still ran (issue #96)."""
+    """An account plex.tv refused. The rest of the uninstall still ran."""
+
+    # Issue #96.
 
     user: str
     error: str
 
 
 class UninstallUnreachableOut(PassthroughModel):
-    """An account plex.tv's roster did not list, but that our own records say IS on this server.
+    """An account that plex.tv's roster did not list but that Shortlist's records say is on this server."""
 
-    Its own field rather than folded into `filters_failed`, because the two need different things
-    from the operator — a refused write is worth retrying, an absent roster entry means plex.tv gave
-    an answer we don't believe — and a consumer should never have to match on an error string to
-    tell them apart.
-    """
+    # A separate field from filters_failed because the two need different handling: a refused write is worth
+    # retrying, while an absent roster entry means plex.tv gave an answer we do not believe. A consumer should not
+    # have to match on an error string to tell them apart.
 
     user: str
     plex_account_id: int
@@ -511,17 +515,17 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
     # they might have unshared everybody, which is the opposite of the truth and stops them retrying
     # the one account that still carries our labels.
     if unreachable and not result["accounts_listed"]:
-        lead = "Preview only — nothing was changed. " if dry_run else ""
+        lead = "Preview only, nothing was changed. " if dry_run else ""
         on_file = accounts(unreachable + skipped)
         return (
             f"{lead}plex.tv listed none of the {on_file} on file. If you have already stopped sharing "
-            "this server with those people, there is nothing left to put back — otherwise this looks "
+            "this server with those people, there is nothing left to put back. Otherwise this looks "
             "like a failed read, so try again."
         )
 
     parts = []
     if failed:
-        parts.append(f"{failed} share filter{'' if failed == 1 else 's'} could not be restored — see the event log.")
+        parts.append(f"{failed} share filter{'' if failed == 1 else 's'} could not be restored. See the event log.")
     if unreachable:
         says = "is" if unreachable == 1 else "are"
         parts.append(f"plex.tv did not list {accounts(unreachable)} our records say {says} on this server.")
@@ -532,7 +536,7 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
         # The preview is the rehearsal the FAQ tells people to trust (rule 8). Swallowing "plex.tv
         # could not see N of your accounts" here hides the one signal that should make an operator
         # wait before typing UNINSTALL.
-        return " ".join(["Preview only — nothing was changed.", *parts])
+        return " ".join(["Preview only, nothing was changed.", *parts])
     if not parts:
         return "Your server is as we found it."
     if failed or unreachable:
@@ -542,11 +546,10 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
 
 @_authed.post("/uninstall", response_model=UninstallOut)
 async def uninstall(body: UninstallRequest, request: Request) -> dict:
-    """Trust feature: restore every snapshot, delete every shortlist collection, disable every row
-    and clear its schedule so nothing rebuilds, and report.
+    """Restore every share filter snapshot, delete every Shortlist collection, disable every row and clear its
+    schedule so nothing rebuilds, and report.
 
-    dry_run=true previews the plan; the real thing requires the literal confirmation
-    string UNINSTALL — this is the one deliberately scary button in the product.
+    `dry_run=true` previews the plan. The real run requires the confirmation string `UNINSTALL`.
     """
     if force_dry_run():
         # Safe mode (a demo/test instance pointed at a real server): uninstall only ever previews —
@@ -567,7 +570,7 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
     if not body.dry_run and state.run_service.is_running():
         raise HTTPException(
             status_code=409,
-            detail="A run is in progress — wait for it to finish or cancel it, then uninstall.",
+            detail="A run is in progress. Wait for it to finish or cancel it, then uninstall.",
         )
     loop = asyncio.get_running_loop()
 
@@ -743,13 +746,13 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
         total = len(targets)
         if total:
             emit(
-                f"Restoring share filters for {total} user{'' if total == 1 else 's'} via plex.tv "
-                f"(as fast as plex.tv accepts; backs off only if rate-limited)…"
+                f"Restoring share filters for {total} {'person' if total == 1 else 'people'} via plex.tv "
+                f"(it slows down if plex.tv rate-limits)…"
             )
         if skipped:
             emit(
-                f"Skipping {len(skipped)} account{'' if len(skipped) == 1 else 's'} no longer on your server — "
-                "their settings can't be reached to restore"
+                f"Skipping {len(skipped)} account{'' if len(skipped) == 1 else 's'} no longer on your server, "
+                "so their settings can't be reached to restore"
             )
         if unreachable_out:
             # Narrated too, not only reported at the end. The live log is what the operator watches;
@@ -757,8 +760,8 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
             # on a 40-account server, with nothing saying where the other two went.
             emit(
                 f"plex.tv did not list {len(unreachable_out)} account"
-                f"{'' if len(unreachable_out) == 1 else 's'} our records say are on this server — "
-                "their filters keep Shortlist's entries until a retry"
+                f"{'' if len(unreachable_out) == 1 else 's'} our records say are on this server. "
+                "Their filters keep Shortlist's entries until a retry"
             )
         for i, (snapshot, remote) in enumerate(targets, 1):
             emit(f"[{i}/{total}] Restoring {snapshot.username}'s share filter on plex.tv…")
@@ -789,7 +792,7 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
                             "dry_run": body.dry_run,
                         }
                     )
-                emit(f"    ✗ {snapshot.username} could not be restored — {detail}")
+                emit(f"    ✗ {snapshot.username} could not be restored: {detail}")
 
         return report(), per_user_events, None
 
@@ -822,8 +825,8 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
             status_code=500,
             detail=(
                 f"Uninstall stopped after restoring {done} share filter{'' if done == 1 else 's'}: {detail}. "
-                "Your rows are switched off and what it did change is in the event log — "
-                "run it again to finish the rest."
+                "Your rows are switched off. The event log shows what changed. "
+                "Run it again to finish the rest."
             ),
         ) from fatal
     logger.warning("UNINSTALL {}: {}", "preview" if body.dry_run else "executed", result)
@@ -852,7 +855,7 @@ async def get_backups(request: Request) -> list[dict]:
 
 
 class BackupCreatedOut(PassthroughModel):
-    """A manual backup carries no `created_at`: it was just taken, which is the answer."""
+    """A manual backup. It carries no `created_at` because it was just taken."""
 
     name: str
     size_bytes: int
@@ -885,24 +888,17 @@ class BackupRestoredOut(PassthroughModel):
 
 @_authed.post("/backups/restore", response_model=BackupRestoredOut)
 async def restore_backup_endpoint(body: RestoreRequest, request: Request) -> dict:
-    """Queue a restore from a named backup. It is applied when the app next starts.
+    """Queue a restore from a named backup. It is applied when the app next starts, and can be seen and
+    cancelled (`GET` and `DELETE` below) until then. A restore left waiting for over a day is not applied.
 
-    Not applied here: the running app has the database open, and swapping the file under its pooled
-    connections let the shutdown checkpoint write the old database back over the restored one, so the
-    restart this asks for undid the restore. `backups.apply_pending_restore` swaps it in at boot, takes the
-    pre-restore copy there (so it holds everything written until the restart), and audits it in the
-    database it restored. Until then it can be seen and cancelled (`GET`/`DELETE` below), and one left
-    waiting for over a day is not applied.
-
-    A restore is not a neutral rollback: the database is what decides WHO MAY SEE WHAT. Restoring a
-    copy taken before a shared row's audience was narrowed puts the wider audience back, and the
-    shared-exclude prune — the only un-hiding path Shortlist has — then removes the `label!=` excludes
-    that were hiding that row. That is correct for the config being restored, and it is exactly the
-    kind of change an operator does not expect from a button labelled "restore".
-
-    So it is stated, in the response and in the audit trail (rule 10), rather than left to be
-    discovered on someone's Home screen.
+    A restore changes who may see what. Restoring a copy taken before a shared row's audience was narrowed
+    brings the wider audience back, and the next privacy pass then removes the excludes that were hiding
+    that row. The response and the audit trail say so.
     """
+    # Not applied here: the running app has the database open, and swapping the file under its pooled connections
+    # let the shutdown checkpoint write the old database back over the restored one. backups.apply_pending_restore
+    # swaps it in at boot, takes the pre-restore copy there, and audits it in the restored database. The shared-
+    # exclude prune is the only un-hiding path Shortlist has (rule 10).
     from shortlist.server.services.backup import request_restore
 
     state = request.app.state
@@ -931,7 +927,7 @@ async def restore_backup_endpoint(body: RestoreRequest, request: Request) -> dic
         "privacy_note": (
             "This also restores who could see which rows at the time of the backup. If you have "
             "narrowed a shared row's audience since then, those people can see it again after the "
-            "next run — check Rows before restarting."
+            "next run. Check Rows before restarting."
         ),
     }
 
@@ -996,7 +992,9 @@ JobStatus = Literal["queued", "running", "done", "failed"]
 
 
 class JobOut(PassthroughModel):
-    """One background job row — the shape `_job_dict` builds, on both `/jobs` and `/jobs/catalog`."""
+    """One background job. The same shape on `/jobs` and `/jobs/catalog`."""
+
+    # Built by _job_dict.
 
     id: int
     kind: str
@@ -1041,30 +1039,18 @@ async def list_jobs(
     status: JobStatus | None = None,
     exclude_routine: bool = False,
 ) -> list[dict]:
-    """Recent background jobs, newest first — the "did that actually happen?" answer.
+    """Recent background jobs, newest first. Runs have their own page; this is everything else.
 
-    Maintenance work used to be fire-and-forget: it landed in the logs and the events table and
-    nowhere an operator would look. Runs keep their own page; this is everything else.
-
-    `kind` narrows it to one job type, which is how the Jobs page shows a single job's own history
-    without pulling every other kind's rows down with it. `before_id` pages backwards — pass the id
-    of the oldest job you already have.
-
-    `status` narrows it to one outcome, and it exists because the Jobs page's "N failed" badge
-    counts every failed row in the table while the feed behind it could only fetch the newest N.
-    Measured on a real server: 8 failures, all `privacy.sync`, at ids 587-596 — the newest hundred
-    jobs started at id 680, so filtering a fetched page client-side answered "8 failed" with an
-    empty list. A count over the whole table needs a filter over the whole table.
-
-    `exclude_routine` also drops a finished job whose result says it was `quiet` — a scheduled privacy sync
-    that found nothing to change. And it drops the high-volume automatic kinds (`JobKind.routine`) unless they FAILED,
-    and exists for the same reason `status` does: a client filter over a fetched page cannot work
-    when the noise outnumbers the news. Measured on a 46-user server, `watch.reconcile` was 165 of
-    the 197 jobs queued in a day, so the newest 30 rows the header polls were almost all reconciles
-    and nothing else could be seen behind them. The Jobs page does not pass it — that is where you
-    go to look at reconciles — and a failure is never dropped, because a reconcile that fails is the
-    only thing that would say a partial watch went uncredited.
+    `kind` narrows to one job type. `before_id` is a cursor: pass the id of the oldest job you already have
+    to get the next older page. `status` narrows to one outcome across the whole table. `exclude_routine`
+    drops finished jobs whose result was `quiet` (a scheduled privacy sync that found nothing to change) and
+    the high-volume automatic kinds, unless they failed. A failure is never dropped.
     """
+    # status and exclude_routine exist because a client-side filter over a fetched page cannot work when noise
+    # outnumbers news. Measured on a real server: 8 failed privacy.sync jobs sat behind the newest hundred, and on
+    # a 46-user server watch.reconcile was 165 of 197 jobs queued in a day. The Jobs page does not pass
+    # exclude_routine. A failed reconcile is the only signal that a partial watch went uncredited, so failures are
+    # kept.
     from sqlalchemy import and_, func, or_
 
     from shortlist.server.db.models import Job
@@ -1110,9 +1096,7 @@ class JobCatalogEntryOut(PassthroughModel):
 async def jobs_catalog(request: Request) -> list[dict]:
     """Every job Shortlist can run: what it does, when it next runs, and how it went last time.
 
-    The Jobs page is organised BY JOB, not by chronology — "is the roster sync healthy?" was
-    unanswerable from a flat list of the last 25 rows mixing every kind together. Each entry
-    carries enough to render a card without a second request per kind.
+    Each entry has enough to render a card without a second request per kind.
     """
     from sqlalchemy import func
 
@@ -1181,7 +1165,7 @@ class RunJobRequest(BaseModel):
 
 
 class JobRunOut(PassthroughModel):
-    """The receipt for `POST /jobs` — a subset of `JobOut` plus the sync-check preview lists."""
+    """The receipt for `POST /jobs`: a subset of `JobOut` plus the sync-check preview lists."""
 
     id: int
     kind: str
@@ -1194,10 +1178,8 @@ class JobRunOut(PassthroughModel):
 
 @_authed.post("/jobs", response_model=JobRunOut)
 async def run_job(body: RunJobRequest, request: Request) -> dict:
-    """Queue a maintenance job and drain immediately, so pressing a button still feels instant.
-
-    The queue is the SAFETY NET, not a delay: if this attempt fails the job stays queued and the
-    worker retries it with backoff, which is exactly what fire-and-forget could never do.
+    """Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the
+    worker retries it with backoff.
     """
     from shortlist.server.services.jobs import KINDS, enqueue, run_pending
 

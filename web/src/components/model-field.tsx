@@ -66,7 +66,7 @@ export function ModelField({
       </select>
       {error && !loading && (
         <p className="text-xs text-destructive-text" role="alert">
-          Couldn&rsquo;t load the model list. Check the key and the URL — you can
+          Couldn&rsquo;t load the model list. Check the key and the URL. You can
           still type a model name below.
         </p>
       )}

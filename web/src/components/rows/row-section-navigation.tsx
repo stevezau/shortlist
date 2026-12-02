@@ -87,9 +87,9 @@ export function RowSectionNavigation({ sections }: { sections: RowSection[] }) {
       className={cn(
         scrollStrip,
         // A horizontal scroller under the phone header; a vertical list beside the form from `lg` up.
-        "sticky top-14 z-20 -mx-4 flex gap-1 overflow-x-auto border-b bg-background/95 px-4 py-2 backdrop-blur-sm",
+        "sticky top-14 z-20 -mx-4 flex gap-1 overflow-x-auto border-b bg-background px-4 py-2",
         "md:top-0 md:-mx-8 md:px-8",
-        "lg:top-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none",
+        "lg:top-6 lg:mx-0 lg:flex-col lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0",
       )}
     >
       <p className="mb-1 hidden px-3 text-sm font-medium text-muted-foreground lg:block">Needs the Save button</p>

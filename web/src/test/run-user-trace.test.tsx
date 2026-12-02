@@ -124,7 +124,7 @@ describe("TraceView", () => {
   it("shows each returned title's fate — kept, or the plain reason it was dropped", async () => {
     render(<TraceView data={okTrace()} />);
     const searched = screen
-      .getByText(/Where we searched/)
+      .getByText(/Where Shortlist searched/)
       .closest("section") as HTMLElement;
     await userEvent.click(
       within(searched).getByText(/Follow it title by title/),
@@ -175,7 +175,7 @@ describe("TraceView", () => {
 
     expect(
       screen.getByText(
-        /The genres they watch most — movies: Drama, Thriller\./,
+        /The genres they watch most: movies: Drama, Thriller\./,
       ),
     ).toBeTruthy();
     // The media type with nothing to report is DROPPED, not printed as "Show — none".
@@ -227,7 +227,7 @@ describe("TraceView", () => {
   it("shows the delivered picks and their reasons as the final stage", () => {
     render(<TraceView data={okTrace()} />);
     const delivered = screen
-      .getByText(/What we put in Movies/)
+      .getByText(/What went in Movies/)
       .closest("section");
     expect(delivered).toBeTruthy();
     expect(
@@ -304,7 +304,7 @@ describe("TraceView", () => {
     };
     render(<TraceView data={data} />);
     const searched = screen
-      .getByText(/Where we searched/)
+      .getByText(/Where Shortlist searched/)
       .closest("section") as HTMLElement;
     // Rendered exactly once (not once as a bare source card and once as the rich card).
     expect(within(searched).getAllByText("AI web search")).toHaveLength(1);
@@ -334,7 +334,7 @@ describe("TraceView", () => {
       shares: { recent: 2, favourite: 1, older: 1 },
     };
     render(<TraceView data={data} />);
-    const searched = screen.getByText(/Where we searched/).closest("section") as HTMLElement;
+    const searched = screen.getByText(/Where Shortlist searched/).closest("section") as HTMLElement;
     expect(within(searched).getByText("favourite")).toBeTruthy();
     expect(within(searched).getByText("older")).toBeTruthy();
     expect(within(searched).queryByText("recent")).toBeNull();
@@ -370,7 +370,7 @@ describe("TraceView", () => {
     };
     render(<TraceView data={data} />);
     const searched = screen
-      .getByText(/Where we searched/)
+      .getByText(/Where Shortlist searched/)
       .closest("section") as HTMLElement;
     expect(
       within(searched).getByText(/2 searches failed and were skipped/),
@@ -404,9 +404,9 @@ describe("TraceView", () => {
     pick.seed_title = "Toy Story";
     render(<TraceView data={data} />);
     const ordered = screen
-      .getByText(/How we ordered the shortlist/)
+      .getByText(/How the shortlist was ordered/)
       .closest("section") as HTMLElement;
-    expect(within(ordered).getByText(/No AI decides this order/)).toBeTruthy();
+    expect(within(ordered).getByText(/Code decides this order. AI plays no part/)).toBeTruthy();
     // Grounded: 1 pick from 1 source and 1 watched title.
     expect(within(ordered).getByText(/1 source/)).toBeTruthy();
     expect(
@@ -428,7 +428,7 @@ describe("TraceView", () => {
     query.total = 8;
     render(<TraceView data={data} />);
     const searched = screen
-      .getByText(/Where we searched/)
+      .getByText(/Where Shortlist searched/)
       .closest("section") as HTMLElement;
     await userEvent.click(
       within(searched).getByText(/Follow it title by title/),
@@ -458,7 +458,7 @@ describe("TraceView", () => {
     query.total = 30;
     render(<TraceView data={data} />);
     const searched = screen
-      .getByText(/Where we searched/)
+      .getByText(/Where Shortlist searched/)
       .closest("section") as HTMLElement;
     await userEvent.click(
       within(searched).getByText(/Follow it title by title/),
@@ -496,7 +496,7 @@ describe("TraceView", () => {
     };
     render(<TraceView data={data} />);
     const searched = screen
-      .getByText(/Where we searched/)
+      .getByText(/Where Shortlist searched/)
       .closest("section") as HTMLElement;
     // The kept proposal reports it made the shortlist; the dropped one shows its reason; the
     // hallucination is struck through (no TMDB match).
@@ -545,11 +545,11 @@ describe("TraceView", () => {
       },
     });
     render(<TraceView data={data} />);
-    // The cold search step, not "Where we searched".
-    expect(screen.getByText(/What we pulled for Movies/)).toBeTruthy();
-    expect(screen.queryByText(/Where we searched/)).toBeNull();
+    // The cold search step, not "Where Shortlist searched".
+    expect(screen.getByText(/What Shortlist pulled for Movies/)).toBeTruthy();
+    expect(screen.queryByText(/Where Shortlist searched/)).toBeNull();
     // No taste-ranking step for a cold start.
-    expect(screen.queryByText(/How we ordered the shortlist/)).toBeNull();
+    expect(screen.queryByText(/How the shortlist was ordered/)).toBeNull();
     // The cold path explains the highest-rated fallback, not "most-watched" (both the step subtitle
     // and the source card say so — the copy self-corrected from "most-watched", which cold start isn't).
     expect(
@@ -557,7 +557,7 @@ describe("TraceView", () => {
     ).toBeGreaterThan(0);
     expect(screen.queryByText(/most-watched/)).toBeNull();
     // Still reaches a delivered ending (the pick from the shared fixture).
-    expect(screen.getByText(/What we put in Movies/)).toBeTruthy();
+    expect(screen.getByText(/What went in Movies/)).toBeTruthy();
   });
 
   it("overlays the request outcome onto a 'not in your libraries' drop", async () => {
@@ -584,7 +584,7 @@ describe("TraceView", () => {
     };
     render(<TraceView data={data} />);
     const searched = screen
-      .getByText(/Where we searched/)
+      .getByText(/Where Shortlist searched/)
       .closest("section") as HTMLElement;
     await userEvent.click(
       within(searched).getByText(/Follow it title by title/),
@@ -627,7 +627,7 @@ describe("TraceView", () => {
     expect(screen.getByText(/night to rebuild/i)).toBeTruthy();
     expect(screen.queryByText(/skipped this person/i)).toBeNull();
     // The trace itself must still be there — it is the whole point of the page.
-    expect(screen.getByText(/Where we searched/)).toBeTruthy();
+    expect(screen.getByText(/Where Shortlist searched/)).toBeTruthy();
   });
 
   it("still renders the library tabs when a reason coexists with stages", () => {
@@ -637,7 +637,7 @@ describe("TraceView", () => {
     render(<TraceView data={data} />);
 
     expect(screen.getByText(/heads up about this run/i)).toBeTruthy();
-    expect(screen.getByText(/Where we searched/)).toBeTruthy();
+    expect(screen.getByText(/Where Shortlist searched/)).toBeTruthy();
   });
 });
 
@@ -703,7 +703,7 @@ describe("TraceView · what Plex ratings did", () => {
 
     expect(
       screen.getByText(
-        /Across everything they.ve watched, 3 titles they rated 1★ or lower can.t be used as seeds/,
+        /Across everything they.ve watched, 3 titles they rated 1★ or lower aren.t used to find picks/,
       ),
     ).toBeTruthy();
     // The badge list is this library's visible subset — a different scope, so it must not repeat the
@@ -805,7 +805,7 @@ describe("TraceView · what Plex ratings did", () => {
       screen.getByText(/another tool is writing ratings on this account/),
     ).toBeTruthy();
     // It must not also claim the feature was doing its job.
-    expect(screen.queryByText(/can.t be used as seeds/)).toBeNull();
+    expect(screen.queryByText(/aren.t used to find picks/)).toBeNull();
   });
 
   it("invents no policy for a run recorded before one was traced", () => {
@@ -823,7 +823,7 @@ describe("TraceView · what Plex ratings did", () => {
     expect(screen.queryByText(/Plex ratings are/)).toBeNull();
     // ...but the old list still explains the gap in the seeds, exactly as it always did.
     expect(
-      screen.getByText(/Not used as seeds — they rated these low in Plex/),
+      screen.getByText(/Not used, because they rated these low in Plex/),
     ).toBeTruthy();
   });
 });
@@ -983,16 +983,16 @@ describe("TraceView — the flow explains freshness, the cut and release date", 
   it("says release date applied to the CUT, not merely to the order", () => {
     render(<TraceView data={withSelection()} />);
     expect(
-      screen.getByText(/Release date counted for 50%/i),
+      screen.getByText(/Newer titles were favoured by 50%/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/applied to the cut itself, not just the order/i),
+      screen.getByText(/in the cut as well as the order/i),
     ).toBeInTheDocument();
   });
 
   it("says release date leaned older when the weight was negative (#174)", () => {
     render(<TraceView data={withSelection({ recency: -0.4 })} />);
-    expect(screen.getByText(/leaned older by 40%/i)).toBeInTheDocument();
+    expect(screen.getByText(/Older titles were favoured by 40%/i)).toBeInTheDocument();
   });
 
   it("says release date was ignored rather than showing 0%", () => {
@@ -1114,10 +1114,10 @@ describe("TraceView for a shared row", () => {
     );
 
     expect(
-      screen.getByRole("heading", { name: /How we picked for 👥 Popular on Home Server/ }),
+      screen.getByRole("heading", { name: /How Shortlist picked for 👥 Popular on Home Server/ }),
     ).toBeInTheDocument();
-    expect(screen.getByText(/for this shared row/i)).toBeInTheDocument();
-    expect(screen.queryByText(/for this person/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/what the server watched through to what went in the row/i)).toBeInTheDocument();
+    expect(screen.queryByText(/what they watched through/i)).not.toBeInTheDocument();
   });
 });
 
@@ -1197,11 +1197,11 @@ describe("TraceView — a Your requests row", () => {
     // Nothing was searched or ranked for this row, so those steps would explain a run that never
     // happened.
     expect(screen.queryByText(/What they watched recently/)).toBeNull();
-    expect(screen.queryByText(/Where we searched/)).toBeNull();
+    expect(screen.queryByText(/Where Shortlist searched/)).toBeNull();
     expect(screen.queryByText(/What survived/)).toBeNull();
-    expect(screen.queryByText(/How we ordered the shortlist/)).toBeNull();
+    expect(screen.queryByText(/How the shortlist was ordered/)).toBeNull();
     // Still ends where every flow ends.
-    expect(screen.getByText(/What we put in Movies/)).toBeInTheDocument();
+    expect(screen.getByText(/What went in Movies/)).toBeInTheDocument();
   });
 
   it("counts one request in the singular", () => {
@@ -1284,7 +1284,7 @@ describe("TraceView — a Your requests row", () => {
     );
     expect(screen.getByText("What they asked for")).toBeInTheDocument();
     expect(screen.getByText(/What they watched recently/)).toBeInTheDocument();
-    expect(screen.getByText(/How we ordered the shortlist/)).toBeInTheDocument();
+    expect(screen.getByText(/How the shortlist was ordered/)).toBeInTheDocument();
   });
 });
 
@@ -1294,13 +1294,13 @@ describe("Trace seed action feedback", () => {
     const block = vi.spyOn(api, "blockSeed").mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ blocked_seeds: [] });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(<QueryClientProvider client={client}><TraceView data={okTrace()} userId={7} /></QueryClientProvider>);
-    expect(screen.queryByRole("button", { name: "Don’t seed" })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Edit seeds" }));
-    await userEvent.click(screen.getByRole("button", { name: "Don’t seed" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t block this seed");
-    expect(screen.queryByRole("button", { name: "Seed blocked" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Block title" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Edit titles" }));
+    await userEvent.click(screen.getByRole("button", { name: "Block title" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t block this title");
+    expect(screen.queryByRole("button", { name: "Blocked" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(await screen.findByRole("button", { name: "Seed blocked" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Blocked" })).toBeDisabled();
     expect(block).toHaveBeenLastCalledWith(7, { tmdbId: 862, title: "Toy Story", mediaType: "movie" });
     block.mockRestore();
   });
@@ -1332,7 +1332,7 @@ describe("Trace step navigation", () => {
     const { scroll } = layout();
     render(<TraceView data={okTrace()} />);
     fireEvent.change(screen.getByRole("combobox", { name: "Trace step" }), { target: { value: "Movies-searched" } });
-    const heading = screen.getByRole("heading", { name: /Where we searched/ });
+    const heading = screen.getByRole("heading", { name: /Where Shortlist searched/ });
     expect(scroll).toHaveBeenLastCalledWith({ top: 767, behavior: "smooth" });
     expect(heading).toHaveFocus();
     expect(heading.closest("section")).toHaveAttribute("data-navigation-highlight", "true");
@@ -1440,7 +1440,7 @@ describe("TraceView — the stage counts", () => {
     const counts = railCounts();
     // The two input stages count seeds and searches, so they say so: a bare "6" beside a title
     // count read as six titles found.
-    expect(counts["Watched recently"]).toBe("3 seeds");
+    expect(counts["Watched recently"]).toBe("3 titles searched");
     expect(counts["Searched"]).toBe("6 searches");
     // From the shortlist on, every stage counts titles, drawn from the same selection entries.
     const titles = ["Shortlisted", "Ordered", "Delivered"].map((stage) => {

@@ -128,7 +128,7 @@ def pattern_matches(label: str, pattern: str, people: list[UserProfile]) -> list
     return out
 
 
-def _iso(value: object) -> datetime | None:
+def parse_iso_utc(value: object) -> datetime | None:
     if not isinstance(value, str) or not value:
         return None
     try:
@@ -137,6 +137,28 @@ def _iso(value: object) -> datetime | None:
         return None
     # Every source stamps UTC; a bare timestamp would make the ledger's sort raise on comparison.
     return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+
+
+def seerr_identity(
+    people: list[UserProfile], read: dict[int, int | None]
+) -> tuple[dict[int, int | None], dict[int, int | None]]:
+    """Resolve Overseerr user ids to Plex account ids; the one place a requester becomes a person.
+
+    Args:
+        people: The roster.
+        read: Overseerr user id -> ``plexId`` as Overseerr reports it (empty when it could not be read).
+
+    Returns:
+        ``(seerr_plex, chosen)``: ``chosen`` holds the accounts the owner picked per person, and
+        ``seerr_plex`` is ``read`` overlaid by ``chosen``, so a chosen account beats ``plexId``.
+    """
+    # An account two people claim maps to nobody: the database forbids that, but a wrong guess here
+    # would put one person's requests in another's row.
+    chosen: dict[int, int | None] = {}
+    for p in people:
+        if p.seerr_user_id:
+            chosen[p.seerr_user_id] = None if p.seerr_user_id in chosen else p.plex_account_id
+    return {**read, **chosen}, chosen
 
 
 def collect_requests(
@@ -166,13 +188,7 @@ def collect_requests(
     """
     ledger = RequestLedger(titles=[], complete=True)
     by_plex = {p.plex_account_id: p for p in people}
-    # Overseerr user id -> the person the owner chose for it. An account two people claim maps to nobody:
-    # the database forbids that, but a wrong guess here would put one person's requests in another's row.
-    chosen: dict[int, int | None] = {}
-    for p in people:
-        if p.seerr_user_id:
-            chosen[p.seerr_user_id] = None if p.seerr_user_id in chosen else p.plex_account_id
-    seerr_plex: dict[int, int | None] = dict(chosen)
+    seerr_plex, chosen = seerr_identity(people, {})
     seerr_client = seerr or (SeerrClient(sources.overseerr) if sources.overseerr else None)
     # (media, tmdb id, person) -> pattern -> title. Pattern "" holds in every requests row the person
     # has; any other only in the rows using that pattern.
@@ -215,7 +231,7 @@ def collect_requests(
     if seerr_client is not None:
         try:
             read = seerr_client.user_plex_ids()
-            seerr_plex = {**read, **chosen}
+            seerr_plex, chosen = seerr_identity(people, read)
             # Only accounts Overseerr still has: a chosen one since deleted keeps crediting its tags, but
             # "linked" would contradict the picker, which says the account is gone.
             ledger.seerr_plex_ids = {pid for uid, pid in seerr_plex.items() if pid is not None and uid in read}
@@ -234,13 +250,13 @@ def collect_requests(
                 # A Seerr with an admin has at least one user, so this shape is a broken read.
                 ledger.complete = False
                 ledger.unreadable.add("Overseerr")
-                ledger.problems.append("Overseerr answered with no users and no requests — treated as a failed read")
+                ledger.problems.append("Overseerr answered with no users and no requests, so the read counts as failed")
             ledger.seerr_requests = len(rows)
             requesters = {r.get("requestedBy", {}).get("id") for r in rows if isinstance(r.get("requestedBy"), dict)}
             ledger.seerr_requesters = len(requesters)
             ledger.seerr_linked = len({u for u in requesters if seerr_plex.get(u) in by_plex})
             for r in rows:
-                t = _from_seerr_request(r, seerr_plex, chosen, by_plex, sources.exclude_seerr_user_id)
+                t = seerr_request_title(r, seerr_plex, chosen, by_plex, sources.exclude_seerr_user_id)
                 if t is not None:
                     add(t)
         except Exception as e:
@@ -284,8 +300,8 @@ def collect_requests(
             rec = media_dates.get((_SEERR_MEDIA_KIND[t.media_type], t.tmdb_id))
             if not rec:
                 continue
-            landed = _iso(rec.get("lastSeasonChange")) if t.media_type is MediaType.SHOW else None
-            landed = landed or _iso(rec.get("mediaAddedAt"))
+            landed = parse_iso_utc(rec.get("lastSeasonChange")) if t.media_type is MediaType.SHOW else None
+            landed = landed or parse_iso_utc(rec.get("mediaAddedAt"))
             if landed:
                 by_pattern[pattern] = replace(t, landed_at=landed)
 
@@ -333,7 +349,7 @@ def _merge_tag_matches(matches: list[TagMatch]) -> list[TagMatch]:
     return list(by_key.values())
 
 
-def _from_seerr_request(
+def seerr_request_title(
     r: dict,
     seerr_plex: dict[int, int | None],
     chosen: dict[int, int | None],
@@ -366,14 +382,14 @@ def _from_seerr_request(
     )
     landed = None
     if kind is MediaType.SHOW:
-        done = [_iso(s.get("updatedAt")) for s in seasons if s.get("status") == _REQ_COMPLETED]
-        landed = max((d for d in done if d), default=None) or _iso(media.get("lastSeasonChange"))
-    landed = landed or _iso(media.get("mediaAddedAt"))
+        done = [parse_iso_utc(s.get("updatedAt")) for s in seasons if s.get("status") == _REQ_COMPLETED]
+        landed = max((d for d in done if d), default=None) or parse_iso_utc(media.get("lastSeasonChange"))
+    landed = landed or parse_iso_utc(media.get("mediaAddedAt"))
     return RequestedTitle(
         tmdb_id=tmdb_id,
         media_type=kind,
         plex_account_id=int(plex_id),
-        requested_at=_iso(r.get("createdAt")),
+        requested_at=parse_iso_utc(r.get("createdAt")),
         landed_at=landed,
         on_disk=bool(on_disk),
         seasons_landed=bool(seasons_landed),
@@ -471,17 +487,17 @@ def _add_tagged(
                 continue
             if kind is MediaType.MOVIE:
                 on_disk = bool(item.get("hasFile"))
-                landed = _iso((item.get("movieFile") or {}).get("dateAdded"))
+                landed = parse_iso_utc((item.get("movieFile") or {}).get("dateAdded"))
             else:
                 on_disk = int((item.get("statistics") or {}).get("episodeFileCount") or 0) > 0
-                landed = _iso(item.get("added"))
+                landed = parse_iso_utc(item.get("added"))
             for pattern in row_patterns:
                 add(
                     RequestedTitle(
                         tmdb_id=tmdb_id,
                         media_type=kind,
                         plex_account_id=person.plex_account_id,
-                        requested_at=_iso(item.get("added")),
+                        requested_at=parse_iso_utc(item.get("added")),
                         landed_at=landed if on_disk else None,
                         on_disk=on_disk,
                         seasons_landed=True,

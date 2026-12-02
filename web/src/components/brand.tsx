@@ -65,7 +65,7 @@ export function HomeWordmark({ size }: { size?: keyof typeof SIZES }) {
   return (
     <Link
       to="/"
-      aria-label="Shortlist — go to dashboard"
+      aria-label="Shortlist, go to dashboard"
       className="rounded-md transition-opacity hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
     >
       <Wordmark size={size} />

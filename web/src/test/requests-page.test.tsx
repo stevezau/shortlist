@@ -185,7 +185,7 @@ describe("RequestsPage", () => {
     });
     renderPage();
     expect(await screen.findByText("Acquisition checks needing review")).toBeTruthy();
-    expect(screen.getByText(/Inspect the actual destination before allowing a title to be requested again/)).toBeTruthy();
+    expect(screen.getByText(/Check the destination before allowing a title to be requested again/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Allow retry" })).toBeTruthy();
     expect(screen.getByText("Active claims cannot be released.")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Allow retry" }));
@@ -200,13 +200,22 @@ describe("RequestsPage", () => {
 
   it("says a waiting movie was held by the owner's request filter, and how to send it anyway", async () => {
     listRequests.mockResolvedValue([
-      candidate({ id: 1, title: "BTS: Permission to Dance on Stage", detail: "held by your request filter — tag “concert film”" }),
+      candidate({ id: 1, title: "BTS: Permission to Dance on Stage", detail: "held by your request filter: tag “concert film”" }),
       candidate({ id: 2, title: "A drama", detail: "demand below auto_min_demand (4)" }),
     ]);
     renderPage();
     expect(await screen.findByText("BTS: Permission to Dance on Stage")).toBeTruthy();
     expect(screen.getAllByText(/Held by your request filter \(tag “concert film”\)/)).toHaveLength(1);
     expect(screen.getByText(/Send it yourself if you want it/i)).toBeTruthy();
+  });
+
+  it("reads the held reason the current backend writes, with a colon", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, title: "Concert", detail: "held by your request filter: tag “concert film”" }),
+    ]);
+    renderPage();
+    expect(await screen.findByText("Concert")).toBeTruthy();
+    expect(screen.getAllByText(/Held by your request filter \(tag “concert film”\)/)).toHaveLength(1);
   });
 
   it("warns when a waiting title is on the arr's exclusion list, naming the right app", async () => {
@@ -1256,8 +1265,8 @@ describe("RequestsPage", () => {
       const group = screen.getByRole("group", { name: "Actions for Sinners" });
       expect(within(group).getByRole("button", { name: /^Send to / })).toBeVisible();
       expect(within(group).getByLabelText("More actions for Sinners")).toBeTruthy();
-      expect(within(group).getByRole("button", { name: /^Reject — never suggest it again/ })).toBeTruthy();
-      expect(within(group).getByRole("button", { name: /^Dismiss — remove it for now, may come back/ })).toBeTruthy();
+      expect(within(group).getByRole("button", { name: /^Reject: never suggest it again/ })).toBeTruthy();
+      expect(within(group).getByRole("button", { name: /^Dismiss: remove it for now, may come back/ })).toBeTruthy();
       expect(screen.getByRole("checkbox", { name: "Select Sinners" })).not.toBeChecked();
     });
 

@@ -608,7 +608,7 @@ describe("RunDetailPage — grouped by library", () => {
       await screen.findByText(/No activity recorded for this run/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Runs from before this was added have no stored log/i),
+      screen.getByText(/Older runs have no stored log/i),
     ).toBeInTheDocument();
   });
 
@@ -659,7 +659,7 @@ describe("RunDetailPage — grouped by library", () => {
   });
 
   it("counts people mid-run instead of claiming a run 1-of-3 in is finishing up", async () => {
-    // Run #10 (2026-08-17): the header read "Finishing up · getting ready — reading your libraries"
+    // Run #10 (2026-08-17): the header read "Finishing up · getting ready: reading your libraries"
     // while the Rows tab beside it read "9 of 46 people done". `preparing` is the newest SERVER
     // line for the whole per-user stretch, so reading back to it reported the index build long
     // after it ended — under a lead-in that said the run was nearly over.
@@ -703,7 +703,7 @@ describe("RunDetailPage — grouped by library", () => {
     renderDetail("");
 
     expect(
-      await screen.findByText("building rows — 1 of 3 people done"),
+      await screen.findByText("building rows: 1 of 3 people done"),
     ).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Building your rows" })).toBeVisible();
     expect(screen.queryByText(/Finishing up/)).toBeNull();
@@ -747,7 +747,7 @@ describe("RunDetailPage — grouped by library", () => {
 
     expect(
       await screen.findByText(
-        "writing the row to Plex — Picked · TV Shows · adding 10 titles · removing 3 titles…",
+        "writing the row to Plex: Picked · TV Shows · adding 10 titles · removing 3 titles…",
       ),
     ).toBeInTheDocument();
   });
@@ -761,7 +761,7 @@ describe("RunDetailPage — grouped by library", () => {
     await expandRows();
 
     expect(
-      await screen.findByText("curating with AI — Picked…"),
+      await screen.findByText("curating with AI: Picked…"),
     ).toBeInTheDocument();
   });
 
@@ -910,7 +910,7 @@ describe("RunDetailPage — grouped by library", () => {
     // assertion can see it at all.
     const legend = screen.getByText(/What changed/i).parentElement!;
     expect(legend.textContent).toContain("Title Rotated out for variety");
-    expect(legend.textContent).toContain("#1\u20133 Top picks");
+    expect(legend.textContent).toContain("#1-3 Top picks");
 
     // "removed" now reads as rotation with the reason, not a bare scary count.
     expect(screen.getByText(/2 rotated out/)).toBeInTheDocument();
@@ -1013,7 +1013,7 @@ describe("RunDetail — a skipped person is not a success", () => {
     await expandRows();
 
     expect(
-      await screen.findByText(/3 skipped — nothing was built/i),
+      await screen.findByText(/3 skipped, nothing built/i),
     ).toBeInTheDocument();
     // …and the person panel explains WHY rather than leaving them on "Working on this person…".
     expect(
@@ -1164,7 +1164,7 @@ describe("RunDetail — 'N people failed with the same problem' (issue 7.1)", ()
     );
     const banner = commonLine.closest('[role="alert"]') as HTMLElement;
     expect(banner).toHaveTextContent(/2 people failed with the same problem/i);
-    expect(banner).toHaveTextContent(/server error \(500\)/i);
+    expect(banner).toHaveTextContent(/500 error/i);
   });
 
   it("does NOT claim commonality for two people with different unrecognised errors", async () => {
@@ -1257,7 +1257,7 @@ describe("RunDetail — where the phase breakdown lives", () => {
     expect(within(card).getByText(/ordering rows/i)).toBeInTheDocument();
   });
 
-  it("never shows a marker as a phase — 'all users done' has no duration", async () => {
+  it("never shows a marker as a phase — 'all people done' has no duration", async () => {
     // It is a MOMENT, not work: its "duration" is the gap to the next stage, which is ~0 by
     // definition, so it rendered an empty bar labelled "0s" that looked like a bug.
     getRun.mockResolvedValue(run([]));
@@ -1268,7 +1268,7 @@ describe("RunDetail — where the phase breakdown lives", () => {
     const card = headline.closest("div[class*='rounded']") as HTMLElement;
     await userEvent.click(screen.getByRole("button", { name: /time went/i }));
 
-    expect(within(card).queryByText(/all users done/i)).toBeNull();
+    expect(within(card).queryByText(/all people done/i)).toBeNull();
     expect(within(card).queryByText(/run finished/i)).toBeNull();
   });
 });
@@ -1559,6 +1559,6 @@ describe("RunDetailPage — header actions", () => {
 
     const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
     expect(within(header).queryByRole("button", { name: /Run again/ })).toBeNull();
-    expect(within(header).getByRole("button", { name: /Cancel run/ })).toBeInTheDocument();
+    expect(within(header).getByRole("button", { name: /Stop run/ })).toBeInTheDocument();
   });
 });

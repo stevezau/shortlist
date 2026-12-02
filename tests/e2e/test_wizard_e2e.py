@@ -101,10 +101,10 @@ def _choose_no_curator(page: Page) -> None:
     expect(page.get_by_role("heading", name="Add an AI provider (optional)")).to_be_visible()
     none_card = page.get_by_role("button", name=re.compile(r"^None\b"))
     expect(none_card).to_be_visible()
-    expect(none_card).to_contain_text("Fully functional")
+    expect(none_card).to_contain_text("Free. Ranks by how often")
     none_card.click()
     expect(none_card).to_have_attribute("aria-pressed", "true")
-    expect(page.get_by_text("Built-in picker ready — no AI provider needed.")).to_be_visible(timeout=LOAD)
+    expect(page.get_by_text("Built-in picker ready. No AI provider needed.")).to_be_visible(timeout=LOAD)
 
 
 #: Everyone step 4 offers: the three accounts plex.tv shares the server with, plus the owner —
@@ -115,14 +115,12 @@ WIZARD_USERS = ("sarah", "mike", "jess", "steve")
 def _pick_users(page: Page, *usernames: str) -> None:
     """Step 4: users sync from plex.tv on entry; enable the named ones."""
     page.get_by_role("button", name="Next").click()
-    expect(page.get_by_role("heading", name="Pick your users")).to_be_visible()
+    expect(page.get_by_role("heading", name="Users", exact=True)).to_be_visible()
 
     # The owner caveat is a design requirement, not decoration: the owner CANNOT be hidden
     # from, and they must learn that here rather than from their own Home screen tonight.
-    expect(page.get_by_text("Heads up, server owner")).to_be_visible()
-    expect(
-        page.get_by_text(re.compile("cannot hide other people.s rows from you in a library.s Collections tab"))
-    ).to_be_visible()
+    expect(page.get_by_text("Server owner", exact=True)).to_be_visible()
+    expect(page.get_by_text(re.compile("hide rows from the server owner.*Collections"))).to_be_visible()
 
     for username in WIZARD_USERS:
         expect(page.get_by_role("cell", name=username, exact=True)).to_be_visible(timeout=LOAD)
@@ -155,9 +153,9 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     _pick_users(page, "sarah", "mike", "jess")
 
     # --- No privacy step: rows are made private by the share-filter excludes the run writes, so the
-    # wizard goes Users -> Make it yours directly. --------------------------------------------------
+    # wizard goes Users -> Name your row directly. --------------------------------------------------
     page.get_by_role("button", name="Next").click()
-    expect(page.get_by_role("heading", name="Make it yours")).to_be_visible()
+    expect(page.get_by_role("heading", name="Name your row")).to_be_visible()
 
     # The card shows the RENDERED name now, not the raw template — asserting the literal
     # "{top_seed}" was pinning the bug where the button printed template syntax.
@@ -188,8 +186,8 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     # assertions below require that only Sarah and Mike receive rows.
     for username in ("sarah", "mike", "jess"):
         expect(page.get_by_text(username, exact=True)).to_be_visible()
-    expect(page.get_by_text(re.compile(r"^row built — \d+ picks"))).to_have_count(2)
-    expect(page.get_by_text(re.compile(r"^popular-title picks — 20 found"))).to_have_count(1)
+    expect(page.get_by_text(re.compile(r"^row built: \d+ picks"))).to_have_count(2)
+    expect(page.get_by_text(re.compile(r"^popular-title picks: 20 found"))).to_have_count(1)
 
     page.get_by_role("button", name="Go to dashboard").click()
     expect(page.get_by_role("heading", name="Dashboard")).to_be_visible(timeout=LOAD)

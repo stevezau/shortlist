@@ -159,7 +159,7 @@ describe("RowNewPage", () => {
   it("holds Your requests back when nothing can say who asked for what", async () => {
     getRequestRowSources.mockResolvedValue({ overseerr: "off", radarr: "off", sonarr: "off", problems: [] });
     renderPage("/rows/new?template=your-requests");
-    expect(await screen.findByText(/Needs a way to know who asked for what/)).toBeInTheDocument();
+    expect(await screen.findByText(/Needs Overseerr or Jellyseerr/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add row" })).toBeDisabled();
   });
 

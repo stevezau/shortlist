@@ -42,7 +42,7 @@ describe("AudiencePicker", () => {
         onChange={vi.fn()}
       />,
     );
-    expect(screen.getByText(/Nobody chosen/i)).toBeTruthy();
+    expect(screen.getByText(/Pick at least one person/i)).toBeTruthy();
   });
 });
 
@@ -69,13 +69,13 @@ describe("audience search and pagination", () => {
     const list = screen.getByRole("list", { name: "People" });
     expect(within(list).getAllByRole("listitem")).toHaveLength(10);
     expect(screen.getByRole("combobox", { name: "People per page" })).toHaveValue("10");
-    expect(screen.getByRole("status")).toHaveTextContent("1–10 of 31 people");
+    expect(screen.getByRole("status")).toHaveTextContent("1-10 of 31 people");
     expect(screen.getByRole("button", { name: "Previous page" })).toBeDisabled();
     expect(screen.queryByRole("switch")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(screen.getByRole("status")).toHaveTextContent("11–20 of 31 people");
+    expect(screen.getByRole("status")).toHaveTextContent("11-20 of 31 people");
     await userEvent.type(screen.getByRole("searchbox", { name: "Search people" }), "viewer 31");
-    expect(screen.getByRole("status")).toHaveTextContent("1–1 of 1 matching people");
+    expect(screen.getByRole("status")).toHaveTextContent("1-1 of 1 matching people");
     expect(screen.getByText("Viewer 31")).toBeVisible();
     expect(screen.getByText(/Shortlist disabled/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
@@ -96,7 +96,7 @@ describe("audience search and pagination", () => {
     await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
     expect(search).toHaveValue("");
     expect(search).toHaveFocus();
-    expect(screen.getByRole("status")).toHaveTextContent("1–10 of 31 people");
+    expect(screen.getByRole("status")).toHaveTextContent("1-10 of 31 people");
   });
 
   it("offers10,25,50 and All, resets the page on a size change and bounds the final page", async () => {
@@ -105,9 +105,9 @@ describe("audience search and pagination", () => {
     expect(within(size).getAllByRole("option").map((option) => option.textContent)).toEqual(["10", "25", "50", "All"]);
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
     await userEvent.selectOptions(size, "25");
-    expect(screen.getByRole("status")).toHaveTextContent("1–25 of 31 people");
+    expect(screen.getByRole("status")).toHaveTextContent("1-25 of 31 people");
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(screen.getByRole("status")).toHaveTextContent("26–31 of 31 people");
+    expect(screen.getByRole("status")).toHaveTextContent("26-31 of 31 people");
     expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
     await userEvent.selectOptions(size, "50");
     expect(within(screen.getByRole("list", { name: "People" })).getAllByRole("listitem")).toHaveLength(31);
@@ -122,7 +122,7 @@ describe("audience search and pagination", () => {
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
     rerender(<AudiencePicker {...props} users={roster.slice(0, 3)} />);
-    expect(screen.getByRole("status")).toHaveTextContent("1–3 of 3 people");
+    expect(screen.getByRole("status")).toHaveTextContent("1-3 of 3 people");
     expect(screen.getByText("Page 1 of 1")).toBeVisible();
     expect(onChange).not.toHaveBeenCalled();
   });
@@ -157,7 +157,7 @@ describe("audience search and pagination", () => {
 
   it("explains an empty roster without a misleading search result", () => {
     render(<AudiencePicker audience="everyone" audienceUserIds={[]} users={[]} onChange={vi.fn()} />);
-    expect(screen.getByText(/No users yet.*bring your Plex users/)).toBeVisible();
+    expect(screen.getByText(/No users yet.*Sync users/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
   });
 });

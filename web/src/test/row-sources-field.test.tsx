@@ -46,7 +46,7 @@ function renderLive(initial: string[]) {
 }
 
 const aiSwitch = () =>
-  screen.getByLabelText(/Enable Web search — what to watch next for this row/i);
+  screen.getByLabelText(/Enable AI web search for this row/i);
 
 describe("RowSourcesField", () => {
   beforeEach(() => {
@@ -71,10 +71,10 @@ describe("RowSourcesField", () => {
     renderField(["tmdb_similar"], () => {});
     // The custom mode renders a switch per known source, each labelled "…for this row".
     expect(
-      screen.getByLabelText(/Enable TMDB — similar titles for this row/i),
+      screen.getByLabelText(/Enable TMDB similar titles for this row/i),
     ).toBeTruthy();
     expect(
-      screen.getByLabelText(/Enable Trakt — related titles for this row/i),
+      screen.getByLabelText(/Enable Trakt related titles for this row/i),
     ).toBeTruthy();
   });
 
@@ -90,7 +90,7 @@ describe("RowSourcesField", () => {
     expect(aiSwitch()).toBeChecked(); // still on — intent preserved
     expect(onChange).not.toHaveBeenCalled(); // NOT auto-stripped
     expect(
-      screen.getByText(/Needs Claude, GPT, or Gemini/i),
+      screen.getByText(/Needs Claude, GPT or Gemini/i),
     ).toBeInTheDocument();
   });
 
@@ -112,7 +112,7 @@ describe("RowSourcesField", () => {
     // Briefly-live toggles let an owner turn on a source their setup can't actually run.
     expect(aiSwitch()).toBeDisabled();
     expect(
-      screen.getByLabelText(/Enable TMDB — similar titles for this row/i),
+      screen.getByLabelText(/Enable TMDB similar titles for this row/i),
     ).toBeDisabled();
   });
 
@@ -120,18 +120,18 @@ describe("RowSourcesField", () => {
     renderLive(["tmdb_similar"]);
 
     await userEvent.click(
-      screen.getByLabelText(/Enable TMDB — similar titles for this row/i),
+      screen.getByLabelText(/Enable TMDB similar titles for this row/i),
     );
 
     // It used to snap silently back to the global view, switches and all.
     expect(await screen.findByRole("status")).toHaveTextContent(
-      /falls back to the sources you switched on in Settings → Defaults → Title sources/i,
+      /None ticked: this row uses the global sources in Settings → Defaults → Title sources/i,
     );
     expect(
       screen.getByRole("link", { name: "Settings → Defaults → Title sources" }),
     ).toHaveAttribute("href", "/settings/defaults#sources");
     expect(
-      screen.getByLabelText(/Enable TMDB — similar titles for this row/i),
+      screen.getByLabelText(/Enable TMDB similar titles for this row/i),
     ).toBeTruthy();
   });
 });

@@ -167,7 +167,7 @@ function LibraryAnchor({
                   </optgroup>
                 )}
                 {offShelf.length > 0 && (
-                  <optgroup label="Not on a Plex shelf — can’t be used">
+                  <optgroup label="Not on a Plex shelf, can’t be used">
                     {offShelf.map((c) => (
                       <option key={c.title} value={`coll:${c.title}`} disabled>
                         {c.title}
@@ -194,11 +194,9 @@ function LibraryAnchor({
           named a library default that no longer exists. */}
       {entry?.row && (
         <p className="text-sm text-muted-foreground">
-          The other row needs its own placement switched on in this library too —
-          Shortlist can only hold two rows together if it is placing both. If that
-          one is set to <strong>Don’t position</strong>, or has nothing in this
-          library yet, this row goes to the top of the shelf instead, in your Rows
-          order.
+          The other row must be placed by Shortlist in this library too. If it is
+          set to <strong>Don’t position</strong> or has nothing here yet, this
+          row goes to the top of the shelf.
         </p>
       )}
       {anchorOffShelf && (
@@ -206,7 +204,7 @@ function LibraryAnchor({
           “{entry?.anchor}” isn’t on any of this library’s Plex shelves, so
           there’s no position to sit {mode === "before" ? "before" : "after"}.
           Turn it on in Plex (the library’s Manage Recommendations screen) or
-          choose something else — until then this row stays where it is.
+          choose something else. Until then this row stays where it is.
         </p>
       )}
       {rowSlug && entry?.row === rowSlug && (

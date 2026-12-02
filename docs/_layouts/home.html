@@ -2,10 +2,11 @@
 layout: default
 ---
 {%- comment -%}
-The landing page. One idea, shown before it is claimed: two people on the same server, two different
-rows, neither visible to the other. Then the one install, then how the privacy works, what it writes
-and how to undo it, the row kinds, and the questions that disqualify a reader (an AI key, Jellyfin)
-answered in the open.
+The landing page. The first screen says what Shortlist does and why in words (headline, one short
+paragraph, two buttons), then shows it: two people on the same server, two different rows, neither
+visible to the other, at a size that confirms the words without burying them (owner, 2026-12-02).
+Then how it picks, the row kinds, how the privacy works, the install, what it writes and how to undo
+it, and the questions that disqualify a reader (an AI key, Jellyfin) answered in the open.
 
 House style: plain words, almost no em dashes, plain H2s with no kicker above them. Anything every
 self-hosted app already has (a dark UI, a healthcheck, multi-arch images) is not a selling point and
@@ -20,12 +21,16 @@ in several places and pushed the proof (the two Homes) below the fold.
   <section class="home-hero">
     <div class="home-wide">
       <div class="home-hero__head">
-        <h1>Private recommendation rows for every Plex user</h1>
+        <h1>Every person on your Plex server gets their own recommendations</h1>
         <p class="home-hero__def">
-          Shortlist is a free, open-source, self-hosted tool that gives each person on your Plex
-          server their own rows (Picked for You, Because you watched, seasonal picks, the titles they
-          asked for), built from what they watched and hidden from everyone else.
+          On a big library, people scroll for ages before they pick something. Shortlist reads what
+          each person watched and fills their Plex Home screen with titles from your library they
+          haven&rsquo;t seen yet. Nobody sees anyone else&rsquo;s rows.
         </p>
+        <div class="home-hero__cta">
+          <a class="btn btn--primary btn--lg" href="#install">Install with Docker</a>
+          {% include github-button.html %}
+        </div>
       </div>
 
       {%- comment -%}
@@ -42,7 +47,7 @@ in several places and pushed the proof (the two Homes) below the fold.
             <picture>
               <source media="(max-width: 759px)" srcset="{{ '/images/hero-sarah-sm.webp' | relative_url }}" width="621" height="567">
               <img src="{{ '/images/hero-sarah.webp' | relative_url }}" width="928" height="652" loading="eager"
-                   alt="Sarah's Plex Home. Movies Picked for You: Fight Club, Parasite, Whiplash, Forrest Gump. Footer: Not on this Home: Jess's 2 rows, Mike's row.">
+                   alt="Sarah's Home screen in Plex. Movies Picked for You: Fight Club, Parasite, Whiplash, Forrest Gump. Footer: Not on this Home: Jess's 2 rows, Mike's row.">
             </picture>
             <p class="home-home__cap"><strong>Sarah</strong><span>Because you watched <i>GoodFellas</i></span></p>
           </div>
@@ -50,55 +55,67 @@ in several places and pushed the proof (the two Homes) below the fold.
             <picture>
               <source media="(max-width: 759px)" srcset="{{ '/images/hero-mike-sm.webp' | relative_url }}" width="621" height="567">
               <img src="{{ '/images/hero-mike.webp' | relative_url }}" width="928" height="652" loading="eager"
-                   alt="Mike's Plex Home. TV Shows Picked for You: The Expanse, Peaky Blinders, Ted Lasso, Sherlock. Footer: Not on this Home: Jess's 2 rows, Sarah's 2 rows.">
+                   alt="Mike's Home screen in Plex. TV Shows Picked for You: The Expanse, Peaky Blinders, Ted Lasso, Sherlock. Footer: Not on this Home: Jess's 2 rows, Sarah's 2 rows.">
             </picture>
             <p class="home-home__cap"><strong>Mike</strong><span>Because you watched <i>Breaking Bad</i></span></p>
           </div>
         </div>
-        <figcaption>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M3 3l18 18"/>
-            <path d="M10.6 5.1A9.9 9.9 0 0 1 12 5c5 0 9 4.5 9 7a12 12 0 0 1-2.2 3.2"/>
-            <path d="M6.6 6.7C4.3 8.1 3 10.3 3 12c0 2.5 4 7 9 7a9.6 9.6 0 0 0 4.4-1.1"/>
-            <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>
-          </svg>
-          Same server, same night. Neither can see the other&rsquo;s row.
-        </figcaption>
       </figure>
-
-      <div class="home-install" id="install">
-        {% include install.html bare=true %}
-        <div>
-          <p class="home-install__lead">
-            <strong>One file, one container.</strong> Save it as <code class="home-ic">docker-compose.yml</code>,
-            run <code class="home-ic">docker compose up -d</code>, then open
-            <code class="home-ic">http://your-host:5959</code>. The setup wizard connects Plex and builds
-            the first rows in about ten minutes.
-          </p>
-          <p class="home-install__small">
-            Add <code class="home-ic">SHORTLIST_DRY_RUN=1</code> to see every change it would make while
-            writing nothing to Plex. Other ways to install are in the
-            <a href="{{ '/getting-started/#other-ways-to-install' | relative_url }}">install guide</a>.
-          </p>
-          {% include github-button.html %}
-        </div>
-      </div>
 
       <ul class="home-facts" role="list" aria-label="Project status">
         <li><a href="{{ site.repo }}/releases/tag/v{{ site.stable_version }}">v{{ site.stable_version }}</a></li>
         <li>released {{ site.stable_released | date: "%-d %b %Y" }}</li>
         <li>MIT</li>
-        <li>needs Plex Pass and PMS 1.43.2+</li>
+        <li><a href="{{ '/getting-started/#requirements' | relative_url }}">needs Plex Pass</a></li>
         <li class="home-live">running nightly on a 40-user server</li>
       </ul>
     </div>
   </section>
 
-  <section class="section section--tint home-section--tight" id="rows">
+  <section class="section section--tint" id="how">
+    <div class="home-wide home-split">
+      <div>
+        <h2>How it picks</h2>
+        <p class="section__lede">
+          Each night Shortlist looks at what each person watched and rebuilds their rows from your
+          library. You choose the schedule.
+        </p>
+        <a class="home-more" href="{{ '/guides/rows/what-goes-in/' | relative_url }}">
+          How a row is filled
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+      <div>
+        <ol class="home-how">
+          <li>
+            <strong>Reads their watch history from Plex.</strong>
+            Nothing to install on their devices, and no Tautulli needed.
+          </li>
+          <li>
+            <strong>Finds titles like the ones they enjoyed.</strong>
+            Suggestions come from TMDB, a free movie and TV database, and only titles in your library
+            they haven't seen are kept.
+          </li>
+          <li>
+            <strong>Fills their rows in Plex.</strong>
+            The best matches go into that person's rows. Their page in Shortlist shows why each title
+            was picked.
+          </li>
+        </ol>
+        <p class="home-how__extra">
+          Optional: an AI model can search the web for recent releases, and titles you don't have can
+          go to Radarr, Sonarr or Overseerr as requests.
+          <a href="{{ '/guides/ai/' | relative_url }}">AI and cost</a>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section home-section--tight" id="rows">
     <div class="home-wide reveal">
       <div class="home-kinds-head">
         <h2>Rows you can add</h2>
-        <p>Start from a template or build your own. Each is built per person, except Popular on this server.</p>
+        <p>Each is built per person, except Popular on this server.</p>
       </div>
       {%- comment -%}
       Each tile is the row as Plex titles it, from the template defaults in web/src/lib/row-templates.ts
@@ -108,88 +125,57 @@ in several places and pushed the proof (the two Homes) below the fold.
       <ul class="home-kinds" role="list">
         <li class="home-kind">
           <div class="home-kind__screen">
-            <p class="home-kind__row">✨ Movies Picked for You</p>
+            <p class="home-kind__row">Movies Picked for You</p>
             <div class="home-kind__posters">
               <img src="{{ '/images/poster-forrest-gump.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
               <img src="{{ '/images/poster-whiplash.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
               <img src="{{ '/images/poster-parasite.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
             </div>
           </div>
-          <p class="home-kind__desc"><strong>Picked for You.</strong> Their whole recent history, blended into one set.</p>
+          <p class="home-kind__desc"><strong>Picked for You.</strong> Built from their whole recent history.</p>
         </li>
         <li class="home-kind">
           <div class="home-kind__screen">
-            <p class="home-kind__row">🎯 Because you watched Heat</p>
+            <p class="home-kind__row">Because you watched Heat</p>
             <div class="home-kind__posters">
               <img src="{{ '/images/poster-se7en.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
               <img src="{{ '/images/poster-fight-club.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
               <img src="{{ '/images/poster-parasite.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
             </div>
           </div>
-          <p class="home-kind__desc"><strong>Because you watched&hellip;</strong> One recent title, and things like it. The title says why.</p>
+          <p class="home-kind__desc"><strong>Because you watched&hellip;</strong> One recent title, and things like it.</p>
         </li>
         <li class="home-kind">
           <div class="home-kind__screen">
-            <p class="home-kind__row">☕ TV Shows you&rsquo;ve already seen</p>
-            <div class="home-kind__posters">
-              <img src="{{ '/images/poster-better-call-saul.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
-              <img src="{{ '/images/poster-succession.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
-              <img src="{{ '/images/poster-true-detective.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
-            </div>
-          </div>
-          <p class="home-kind__desc"><strong>Watch it again.</strong> Favourites they&rsquo;ve finished, back in front of them.</p>
-        </li>
-        <li class="home-kind">
-          <div class="home-kind__screen">
-            <p class="home-kind__row">👥 Popular TV Shows on this server</p>
+            <p class="home-kind__row">Popular TV Shows on this server</p>
             <div class="home-kind__posters">
               <img src="{{ '/images/poster-ted-lasso.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
               <img src="{{ '/images/poster-the-bear.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
               <img src="{{ '/images/poster-severance.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
             </div>
           </div>
-          <p class="home-kind__desc"><strong>Popular on this server.</strong> What several people here watched. Nothing personal in it.</p>
+          <p class="home-kind__desc"><strong>Popular on this server.</strong> What several people here watched.</p>
           <span class="tag">shared</span>
-        </li>
-        <li class="home-kind">
-          <div class="home-kind__screen">
-            <p class="home-kind__row">🎃 Halloween picks</p>
-            <div class="home-kind__posters">
-              <img src="{{ '/images/poster-black-mirror.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
-              <img src="{{ '/images/poster-se7en.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
-              <img src="{{ '/images/poster-true-detective.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
-            </div>
-          </div>
-          <p class="home-kind__desc"><strong>Seasonal.</strong> Halloween, Christmas, Valentine&rsquo;s and your own dates. Hidden between seasons.</p>
-        </li>
-        <li class="home-kind">
-          <div class="home-kind__screen">
-            <p class="home-kind__row">📬 TV Shows you asked for</p>
-            <div class="home-kind__posters">
-              <img src="{{ '/images/poster-the-expanse.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
-              <img src="{{ '/images/poster-sherlock.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
-              <img src="{{ '/images/poster-peaky-blinders.webp' | relative_url }}" width="160" height="240" loading="lazy" decoding="async" alt="">
-            </div>
-          </div>
-          <p class="home-kind__desc"><strong>Your requests.</strong> What they asked for in Overseerr, once it&rsquo;s on Plex.</p>
         </li>
       </ul>
       <div class="home-kinds-more">
-        <span>Also as templates:</span>
+        <span>More ready-made rows:</span>
         <ul class="home-chips" role="list">
-          <li>🌱 New Movies to try</li>
-          <li>🕰️ Movies from the vault</li>
-          <li>🍿 Tonight&rsquo;s Movies</li>
-          <li>📺 More TV Shows to watch</li>
+          <li>Watch it again</li>
+          <li>Seasonal picks</li>
+          <li>Your requests</li>
+          <li>New Movies to try</li>
+          <li>Movies from the vault</li>
+          <li>Tonight&rsquo;s Movies</li>
+          <li>More TV Shows to watch</li>
         </ul>
         <a href="{{ '/guides/rows/' | relative_url }}">Rows and templates</a>
-        <a href="{{ '/guides/rows/what-goes-in/' | relative_url }}">How a row is filled</a>
         <a href="{{ '/guides/ai/' | relative_url }}">AI and cost</a>
       </div>
     </div>
   </section>
 
-  <section class="section" id="privacy">
+  <section class="section section--tint" id="privacy">
     <div class="home-wide home-split">
       <div>
         <h2>How it stays private</h2>
@@ -211,6 +197,29 @@ in several places and pushed the proof (the two Homes) below the fold.
     </div>
   </section>
 
+  <section class="section" id="install">
+    <div class="home-wide">
+      <h2>Install</h2>
+      <div class="home-install">
+        {% include install.html bare=true %}
+        <div>
+          <p class="home-install__lead">
+            Save it as <code class="home-ic">docker-compose.yml</code>, run
+            <code class="home-ic">docker compose up -d</code>, then open
+            <code class="home-ic">http://your-host:5959</code>. The setup wizard connects Plex and builds
+            the first rows in about ten minutes.
+          </p>
+          <p class="home-install__small">
+            Add <code class="home-ic">SHORTLIST_DRY_RUN=1</code> to see every change it would make while
+            writing nothing to Plex. Other ways to install are in the
+            <a href="{{ '/getting-started/#other-ways-to-install' | relative_url }}">install guide</a>.
+          </p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
   <section class="section section--tint" id="writes">
     <div class="home-wide reveal">
       <h2>What it writes to your server, and how to undo it</h2>
@@ -218,40 +227,39 @@ in several places and pushed the proof (the two Homes) below the fold.
         <div class="home-ledger__col">
           <h3><svg class="home-ledger__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 8v8M8 12h8"/></svg>Creates</h3>
           <ul>
-            <li><strong>One Plex collection per row</strong>, labelled <code>shortlist_&lt;person&gt;</code> so it can always tell its own from yours.</li>
-            <li><strong>One hide entry</strong>, <code>label!=shortlist_&lt;person&gt;</code>, merged into every other account&rsquo;s sharing filter.</li>
-            <li><strong>Home and Recommended placement</strong> for its own rows, after the hide entries exist.</li>
+            <li>One Plex collection per row, labelled <code>shortlist_&lt;person&gt;</code>.</li>
+            <li>A share filter entry for that label in every other account.</li>
+            <li>Placement on Home and the Recommended shelf.</li>
           </ul>
         </div>
         <div class="home-ledger__col">
           <h3><svg class="home-ledger__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></svg>Never touches</h3>
           <ul>
-            <li><strong>Collections it didn&rsquo;t make.</strong> Kometa, Agregarr and the rest keep their items, names and artwork.</li>
-            <li><strong>Your own sharing-filter entries.</strong> It reads the filter, adds its line, and leaves the rest exactly as written.</li>
-            <li><strong>The server owner&rsquo;s account</strong>, which Plex can&rsquo;t restrict, and managed users&rsquo; parental-control profiles.</li>
+            <li>Collections it didn&rsquo;t make. Kometa, Agregarr and others keep their items, names and artwork.</li>
+            <li>Your own share filter entries. It adds its line and leaves the rest as written.</li>
+            <li>The server owner&rsquo;s account, which Plex can&rsquo;t restrict, and managed users&rsquo; parental-control profiles.</li>
           </ul>
         </div>
         <div class="home-ledger__col home-ledger__col--undo">
           <h3><svg class="home-ledger__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>Uninstall restores</h3>
           <ul>
-            <li><strong>Every sharing filter</strong>, from a snapshot taken before Shortlist&rsquo;s first change to it.</li>
-            <li><strong>A preview first.</strong> The in-app uninstall shows the restores and the collection deletes, then names any account it couldn&rsquo;t restore.</li>
-            <li><strong>Run it before removing the container.</strong> Deleting the container alone leaves Plex as it is.</li>
+            <li>Every share filter, from a snapshot taken before Shortlist&rsquo;s first change.</li>
+            <li>The in-app uninstall previews the restores and deletes, then names any account it couldn&rsquo;t restore.</li>
+            <li>Run it before removing the container. Deleting the container alone leaves Plex as it is.</li>
           </ul>
         </div>
       </div>
       <p class="home-ledger__note">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/></svg>
-        <span>One exception to &ldquo;never touches&rdquo;: placing rows on the Recommended shelf can move other
-        shelves, keeping their order relative to each other.</span>
+        <span>Placing rows on the Recommended shelf can reorder other shelves. Their order relative to each other is kept.</span>
       </p>
     </div>
   </section>
 
 
   {%- comment -%}
-  The two questions that disqualify a reader are answered first and open, in their short form
-  (`short` / `short_a` in _data/faq.yml). The rest keep the wording people type into a search box.
+  The two questions that disqualify a reader are answered first and open, under their `short`
+  wording (_data/faq.yml). The rest keep the wording people type into a search box.
   The FAQPage structured data (faq-jsonld.html) is emitted below from the same list, and on /faq/.
   {%- endcomment -%}
   <section class="section" id="faq">
@@ -268,7 +276,7 @@ in several places and pushed the proof (the two Homes) below the fold.
         {%- for q in pinned -%}
         <details open class="faq--pinned">
           <summary>{{ q.short | default: q.q }}</summary>
-          <div class="faq__body">{{ q.short_a | default: q.a | markdownify }}</div>
+          <div class="faq__body">{{ q.a | markdownify }}</div>
         </details>
         {%- endfor -%}
         {%- for q in site.data.faq -%}
@@ -284,19 +292,5 @@ in several places and pushed the proof (the two Homes) below the fold.
   </section>
 
   {% include faq-jsonld.html %}
-
-  <section class="section section--tint home-close">
-    <div class="home-wide home-split">
-      <div>
-        <h2>Install it tonight</h2>
-        <p class="section__lede">
-          The same file as above. Save it, run <code class="home-ic">docker compose up -d</code>, open port
-          5959. If something breaks, <a href="{{ site.repo }}/issues/new/choose">open an issue</a>.
-        </p>
-        {% include github-button.html %}
-      </div>
-      {% include install.html bare=true %}
-    </div>
-  </section>
 
 </main>

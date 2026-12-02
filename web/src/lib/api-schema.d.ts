@@ -210,29 +210,19 @@ export interface paths {
         post?: never;
         /**
          * Delete Collection
-         * @description Delete a row, or with ``dry_run=true`` report what deleting it would do and write nothing.
+         * @description Delete a row. With `dry_run=true`, report what deleting it would do and write nothing.
          *
-         *     A query parameter rather than a body: `DELETE` bodies are awkward through both `fetch` and
-         *     FastAPI, and this works with the SPA's existing `request()` helper unchanged.
-         *
-         *     `POST /{id}/cleanup?dry_run=true` already previews the PLEX half. What only this can show is the
-         *     LOCAL half, and one part of it is a genuine surprise: deleting this row silently strips every
-         *     OTHER row's shelf placement that was positioned relative to it, changing where two other people's
-         *     rows appear. That was logged after the fact and warned about nowhere.
-         *
-         *     A preview answers 200 with :class:`RowDeletePreviewOut` instead of the delete's 204.
+         *     A preview answers 200 with the preview body instead of the delete's 204. `POST
+         *     /{id}/cleanup?dry_run=true` previews the Plex side. This preview shows the local side, including that
+         *     deleting a row removes the shelf placement of every other row positioned relative to it, which can
+         *     change where other people's rows appear.
          */
         delete: operations["delete_collection_api_collections__collection_id__delete"];
         options?: never;
         head?: never;
         /**
          * Update Collection
-         * @description Edit a row: validate → apply → plan the Plex work → enqueue it → drain.
-         *
-         *     The decision table for "what does this edit owe Plex" lives in `shortlist/server/services/row_changes.py`, not here.
-         *     It used to be eleven mutable flags accumulated down this handler and eight conditional
-         *     dispatches at the bottom — untestable without a Plex context, and the place a missed branch
-         *     silently left someone's row on the wrong Home screen.
+         * @description Edit a row. Validates the change, applies it, then queues and runs the Plex work it needs.
          */
         patch: operations["update_collection_api_collections__collection_id__patch"];
         trace?: never;
@@ -269,12 +259,11 @@ export interface paths {
         put?: never;
         /**
          * Cleanup Collection
-         * @description Remove this row's collections from Plex, for everyone who has it, without waiting for a run.
+         * @description Remove this row's collections from Plex for everyone who has it, without waiting for a run.
          *
-         *     Removal only — it never creates or promotes, so it can never leak: deleting a row can only make
-         *     the server more private. A per-person row's
-         *     collection for each user is pinned by the exact title the last run delivered (recorded in that
-         *     run's breakdown); a shared row is addressed by its own label. dry_run previews the plan.
+         *     Removal only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for
+         *     each person is found by the exact title the last run delivered. A shared row is found by its own label.
+         *     `dry_run` previews the plan.
          */
         post: operations["cleanup_collection_api_collections__collection_id__cleanup_post"];
         delete?: never;
@@ -292,12 +281,7 @@ export interface paths {
         };
         /**
          * Collection Effectiveness
-         * @description How this row has actually performed — delivered, watched, and the landing rate.
-         *
-         *     Its own endpoint rather than a slice of `/api/report/effectiveness`, which is ~30 queries and
-         *     runs in a worker thread for that reason; this is four, so opening the row editor costs nothing
-         *     like opening the dashboard. Both read the same columns through `report_service`, so they cannot
-         *     drift apart on what counts as a hit.
+         * @description How this row has performed: delivered, watched, and the landing rate.
          */
         get: operations["collection_effectiveness_api_collections__collection_id__effectiveness_get"];
         put?: never;
@@ -319,21 +303,17 @@ export interface paths {
          * Get Poster Image
          * @description Serve a row's current poster image: the uploaded original, or a rendered preview.
          *
-         *     For a built-in "text" poster the preview is cheap, so it's rendered on demand if not already
-         *     cached (the thumbnail always shows). For an "ai" poster only a previously-generated image is
-         *     served — a GET never spends money generating one.
+         *     A text poster is rendered on demand if it is not cached. An AI poster is served only if one was
+         *     generated before. This call never generates one.
          */
         get: operations["get_poster_image_api_collections__collection_id__poster_image_get"];
         put?: never;
         post?: never;
         /**
          * Delete Poster Image
-         * @description Remove a row's uploaded poster image, and put the artwork on Plex back to default.
+         * @description Remove a row's uploaded poster image and put the Plex artwork back to default.
          *
-         *     Clearing the stored bytes used to be all this did, leaving `mode` as "upload" with nothing to
-         *     upload — so the row kept the artwork Shortlist had already pushed to Plex, for ever, with no way
-         *     to reach it: the PATCH path only reverts when a row that HAD a mode drops to none, and the mode
-         *     never dropped. "Delete the image" now means the image is gone from both places.
+         *     The image is removed from both Shortlist and Plex.
          */
         delete: operations["delete_poster_image_api_collections__collection_id__poster_image_delete"];
         options?: never;
@@ -376,10 +356,10 @@ export interface paths {
         put?: never;
         /**
          * Upload Poster Image
-         * @description Store an uploaded poster image for a row and switch it into upload mode.
+         * @description Store an uploaded poster image for a row and switch the row to upload mode.
          *
-         *     Normalizes the image (downscale to poster size + JPEG) before it hits the DB, so a phone photo
-         *     doesn't bloat /config. Any generate-mode text the user typed is preserved.
+         *     The image is downscaled to poster size and saved as JPEG. Any text the person typed for a generated
+         *     poster is kept.
          */
         post: operations["upload_poster_image_api_collections__collection_id__poster_upload_post"];
         delete?: never;
@@ -497,9 +477,10 @@ export interface paths {
         };
         /**
          * Audit Log
-         * @description The audit trail, newest first. `before_id` pages backwards — pass the id of the oldest entry
-         *     you already have. A cursor, not an offset: events are appended while you read. Every filter given
-         *     applies.
+         * @description The audit trail, newest first.
+         *
+         *     `before_id` is a cursor: pass the id of the oldest entry you already have to get the next older page.
+         *     Every filter given applies.
          */
         get: operations["audit_log_api_events_log_get"];
         put?: never;
@@ -542,8 +523,8 @@ export interface paths {
         put?: never;
         /**
          * Dismiss
-         * @description Hide a notification by id. The id encodes its state (run id / version), so the SAME condition
-         *     stays hidden but a new failure or a newer release surfaces again on its own.
+         * @description Hide a notification by id. The id encodes its state (run id or version), so the same condition stays
+         *     hidden, and a new failure or a newer release shows again.
          */
         post: operations["dismiss_api_notifications_dismiss_post"];
         delete?: never;
@@ -601,23 +582,11 @@ export interface paths {
         };
         /**
          * Pick Poster
-         * @description One delivered pick's artwork, streamed from the PMS.
+         * @description One delivered pick's artwork, streamed from the Plex server.
          *
-         *     404 rather than a placeholder image when the item or its artwork is gone: a pick's ratingKey goes
-         *     stale when a title is removed and re-added, and the SPA already renders a tile of the right size
-         *     for that. Answering with a picture would make a missing item indistinguishable from a real one.
-         *     502 when the PMS itself failed, for the same reason — an outage is not "this title has no art".
-         *
-         *     Args:
-         *         rating_key: The pick's Plex ratingKey. `0` means the pipeline never matched the title.
-         *         request: The live request, for the app state and `If-None-Match`.
-         *
-         *     Returns:
-         *         The image bytes with the PMS's own content type, or a `304` when the browser's copy is
-         *         current.
-         *
-         *     Raises:
-         *         HTTPException: `404` when there is no artwork to serve, `502` when Plex could not be read.
+         *     Answers 404 when the item or its artwork is gone, and 502 when Plex itself failed. `rating_key` is the
+         *     pick's Plex ratingKey; 0 means no library title was matched. Supports `If-None-Match` and answers 304
+         *     when the browser's copy is current.
          */
         get: operations["pick_poster_api_picks__rating_key__poster_get"];
         put?: never;
@@ -666,14 +635,9 @@ export interface paths {
         };
         /**
          * Effectiveness
-         * @description The dashboard tracking report: headline counts for the chosen window with their change vs the
-         *     previous equal period, the landing rate over a matured cohort, watch momentum, per-user and
-         *     per-row breakdowns, the titles landing best, requests that paid off, and a recent-watches feed.
-         *
-         *     Deliberately a plain `def`, not `async def`: the computation is ~30 synchronous queries, one of
-         *     them a `GROUP BY user_id, tmdb_id, media_type` over the whole picks table. On the event loop that
-         *     stalled SSE, `/api/system/health` and every other request for as long as it took; as a sync
-         *     handler Starlette runs it in a worker thread instead.
+         * @description The dashboard tracking report: headline counts for the chosen window with their change against the
+         *     previous equal period, the landing rate over a matured cohort, watch momentum, per-person and per-row
+         *     breakdowns, the titles landing best, requests that paid off, and a recent-watches feed.
          */
         get: operations["effectiveness_api_report_get"];
         put?: never;
@@ -695,12 +659,8 @@ export interface paths {
          * Deleted Rows
          * @description History belonging to rows that no longer exist, with how much of it there is.
          *
-         *     "History", not "pick history": a SHARED row writes no `picks` at all, so for one of those the
-         *     `picks` field counts its `shared_row_watches` credits. The field name is kept for wire
-         *     compatibility; see `DeletedRowOut.picks`.
-         *
-         *     Its own endpoint rather than a field on the report: the report is windowed, and "what can I clear"
-         *     is a question about ALL of a deleted row's history, not the last 30 days of it.
+         *     A shared row writes no picks, so for those rows the `picks` field counts shared-row watch credits
+         *     instead. This covers all of a deleted row's history, not only the report window.
          */
         get: operations["deleted_rows_api_report_deleted_rows_get"];
         put?: never;
@@ -709,20 +669,10 @@ export interface paths {
          * Clear Deleted Rows
          * @description Permanently delete the history of rows that no longer exist. `slug` clears just one.
          *
-         *     "History", not "pick history": a SHARED row writes no `picks` at all, so what is removed for one
-         *     is its `shared_row_watches` credits. The returned `picks` field counts BOTH (its name is kept for
-         *     wire compatibility); the audit event splits them as `pick_rows` + `shared_watches`.
-         *
-         *     This is the one destructive action on the dashboard, so it is deliberately narrow:
-         *
-         *     * Only slugs with no live Collection are eligible — the eligible set is recomputed here rather
-         *       than trusted from the request, so naming a live row's slug deletes nothing.
-         *     * Only `picks` and `shared_row_watches` rows are touched. `deliveries` is left alone: it is the
-         *       ledger of what still exists on Plex, and clearing it would strand a real collection with nothing
-         *       left to clean it up.
-         *     * These picks disappear from everywhere they are counted — not just this dashboard. The per-user
-         *       lifetime stats and a person's pick history on their own page are read from the same rows, so the
-         *       UI has to say "history", not "the numbers above".
+         *     Only slugs with no live row are eligible, so naming a live row's slug deletes nothing. Picks and
+         *     shared-row watch credits are removed, and the returned `picks` field counts both. Delivery records are
+         *     kept so Plex collections can still be cleaned up. The removed picks no longer count anywhere, including
+         *     per-person stats and pick history.
          */
         delete: operations["clear_deleted_rows_api_report_deleted_rows_delete"];
         options?: never;
@@ -739,10 +689,8 @@ export interface paths {
         };
         /**
          * Engagement
-         * @description What people did with their picks: per person, per title, and where abandons cluster.
-         *
-         *     The detail behind the dashboard's Dropped tile. Sync like `effectiveness` and for the same reason
-         *     — it is a scan of `picks`, and running that on the event loop stalls SSE and every other request.
+         * @description What people did with their picks: per person, per title, and where abandons cluster. The detail behind
+         *     the dashboard's Dropped tile.
          */
         get: operations["engagement_api_report_engagement_get"];
         put?: never;
@@ -764,16 +712,9 @@ export interface paths {
         put?: never;
         /**
          * Trigger Sync
-         * @description Run the daily watch-status sync on demand — refresh every user's watched picks now.
+         * @description Run the daily watch-status sync now, refreshing every person's watched picks.
          *
-         *     Queued as a real `sync.history` JOB, the same one the Jobs page runs, rather than the bare
-         *     background task this used to be. That task did the work but left no `jobs` row, so nothing that
-         *     tracks jobs could see it: no toast, nothing in the header's activity popover, nothing in Jobs →
-         *     Activity. The Jobs page appeared to show it only because its progress bar listens to the SSE
-         *     `sync.progress` stream — a second, unrelated channel. One button, two mechanisms, and only one of
-         *     them visible.
-         *
-         *     Going through the queue also means it is durable and retried, which fire-and-forget never was.
+         *     Queued as a `sync.history` job, the same one the Jobs page runs, so it is durable and retried.
          */
         post: operations["trigger_sync_api_report_sync_post"];
         delete?: never;
@@ -791,32 +732,12 @@ export interface paths {
         };
         /**
          * List Requests
-         * @description The whole inbox: pending first (most-wanted, best-rated on top), then sent, then rejected.
+         * @description The whole inbox: pending first (most wanted and best rated on top), then sent, then rejected, capped at
+         *     500 rows. Rows the owner cleared from the Sent log are excluded.
          *
-         *     Rows the owner cleared from the Sent log (``hidden``) are excluded — they stay in the DB as sent
-         *     tombstones (so the title isn't re-requested) but never show in the UI again.
-         *
-         *     Args:
-         *         request: The FastAPI request, for the session factory.
-         *         wanted_by: Repeated query parameter (``?wanted_by=sarah&wanted_by=mike``) naming the people
-         *             whose titles to keep — matched against ``wanters``, which holds bare Plex usernames.
-         *             A title is kept if ANY of the named people wanted it (union, not intersection), matching
-         *             what the inbox's "Wanted by" chips mean. Omitted (or empty) means everyone, which is the
-         *             unfiltered inbox — no caller that leaves it off sees any change.
-         *
-         *     Returns:
-         *         The matching rows, capped at :data:`MAX_INBOX`.
-         *
-         *     The cap is applied AFTER the status sort, in Python, because the ordering is by
-         *     (status, demand, rating) and a SQL LIMIT before that sort would cut arbitrary rows rather than
-         *     the tail of the history. ``wanted_by`` is applied BEFORE the cap — a filter applied to the capped
-         *     page could only ever search the 500 rows the cap left, and "what does this new person still
-         *     need?" is precisely the question that wants everything on file for one person.
-         *
-         *     The name filter runs in Python rather than SQL: the read below is already unbounded (`.all()`
-         *     over every non-hidden row — the cap bounds the PAYLOAD, not the query), so filtering the rows
-         *     already in memory costs nothing extra, and it avoids depending on SQLite's JSON1 `json_each` to
-         *     ask whether a JSON array column contains a value.
+         *     `wanted_by` is a repeated query parameter (`?wanted_by=sarah&wanted_by=mike`) naming people by Plex
+         *     username. A title is kept if any named person wanted it. Omitted or empty means everyone. The filter
+         *     applies before the cap.
          */
         get: operations["list_requests_api_requests_get"];
         put?: never;
@@ -878,12 +799,10 @@ export interface paths {
         put?: never;
         /**
          * Clear Requests
-         * @description Clear the given SENT titles from the send log — hide them, don't delete them.
+         * @description Hide the given sent titles from the send log.
          *
-         *     A sent row is a load-bearing tombstone: dropping it lets a still-downloading title look "missing"
-         *     and get re-requested every night (see ``delete_requests``). So "clear" sets ``hidden`` instead —
-         *     the row stays ``sent`` and keeps protecting against re-request, but never shows in the inbox again.
-         *     Only ``sent`` rows are cleared; a pending/rejected id is ignored (those have Delete / Reject).
+         *     The row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only
+         *     sent rows are cleared. Pending and rejected ids are ignored.
          */
         post: operations["clear_requests_api_requests_clear_post"];
         delete?: never;
@@ -903,15 +822,13 @@ export interface paths {
         put?: never;
         /**
          * Delete Requests
-         * @description Remove the given titles from the inbox entirely, leaving no trace.
+         * @description Remove the given titles from the inbox entirely.
          *
-         *     Unlike ``/reject`` (a permanent tombstone), a deleted row is gone — so if a later run's picks turn
-         *     up the same title again, it returns to the pending queue. Two uses: clear a title off the list
-         *     without blocking it forever, or delete a previously *rejected* title to let it come back.
+         *     Unlike `/reject`, the title can return to the pending queue if a later run picks it again. Use it to
+         *     clear a title without blocking it, or to lift a rejection.
          *
-         *     ``sent`` rows are never deleted: that status is a load-bearing tombstone (``_persist_request_queue``)
-         *     that stops a still-downloading title from being seen as "missing" and re-requested every night.
-         *     Dropping it would resurrect that bug, so a ``sent`` id in the request is skipped, not deleted.
+         *     Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
+         *     still downloading from being requested again.
          */
         post: operations["delete_requests_api_requests_delete_post"];
         delete?: never;
@@ -931,9 +848,9 @@ export interface paths {
         put?: never;
         /**
          * Hold Preview
-         * @description Which movies waiting in the inbox these genres/tags would hold — the settings page's live check.
-         *
-         *     Reads TMDB through the shared cache, so a title a run already looked at costs nothing. Nothing is saved.
+         * @description Which waiting titles these picks would hold. Judged as a run judges them: the same genre and tag match,
+         *     then the same exceptions, with the rating the inbox recorded. Reads TMDB through the shared cache. Nothing
+         *     is saved.
          */
         post: operations["hold_preview_api_requests_hold_preview_post"];
         delete?: never;
@@ -955,10 +872,9 @@ export interface paths {
          * Reject Requests
          * @description Permanently dismiss the given titles.
          *
-         *     A rejected title is kept on file as a tombstone: it leaves the pending list AND every later run
-         *     skips re-queuing it (``_persist_request_queue`` only touches ``pending`` rows), so a dismissed
-         *     suggestion can never come back on its own. Use ``/delete`` instead to remove a title without
-         *     blocking it — or to lift a rejection so a future run may surface it again.
+         *     A rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use
+         *     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
+         *     again.
          */
         post: operations["reject_requests_api_requests_reject_post"];
         delete?: never;
@@ -978,11 +894,9 @@ export interface paths {
         put?: never;
         /**
          * Restore Requests
-         * @description Un-reject: move rejected titles back to the pending queue (Waiting) so they can be sent again.
+         * @description Move rejected titles back to the pending queue (Waiting) so they can be sent again.
          *
-         *     Only ``rejected`` rows are restored; ``pending``/``sent`` are left as they are. The row keeps its
-         *     recorded demand/wanters/why/tags, so it reappears in Waiting exactly as it was, ready to send —
-         *     unlike a run, which would only re-surface it if the same taste turned it up again.
+         *     Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
          */
         post: operations["restore_requests_api_requests_restore_post"];
         delete?: never;
@@ -1000,11 +914,10 @@ export interface paths {
         };
         /**
          * Get Row Sources
-         * @description Read every request source once and say whether a "Your requests" row can be built from it.
+         * @description Read every request source once and report whether a "Your requests" row can be built from it.
          *
-         *     Read-only: nothing is written to Overseerr, the Arrs, or Plex. A source that is down reads as
-         *     "unreachable" with the reason in `problems` — never a 500, because the screen this feeds exists
-         *     precisely to show the owner what is wrong.
+         *     Read-only: nothing is written to Overseerr, Sonarr, Radarr or Plex. A source that is down is reported as
+         *     unreachable with the reason in `problems`, not as a 500.
          */
         get: operations["get_row_sources_api_requests_row_sources_get"];
         put?: never;
@@ -1026,11 +939,11 @@ export interface paths {
         put?: never;
         /**
          * Send Requests
-         * @description Ask Sonarr/Radarr for the chosen pending titles.
+         * @description Ask Sonarr or Radarr for the chosen pending titles.
          *
-         *     A dry run previews the outcomes without asking and leaves every row pending. A real send marks a
-         *     row ``sent`` only when the app accepted it. Known skips leave it available for another attempt;
-         *     uncertain outcomes keep a durable claim until the owner checks the destination and releases it.
+         *     A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
+         *     sent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes
+         *     keep a claim on the row until the owner checks the destination and releases it.
          */
         post: operations["send_requests_api_requests_send_post"];
         delete?: never;
@@ -1048,18 +961,36 @@ export interface paths {
         };
         /**
          * Get Arr Status
-         * @description Arr download status for every request row, keyed by request id, plus per-app reachability.
+         * @description Download status from Sonarr and Radarr for every request row, keyed by request id, plus whether each app
+         *     answered.
          *
-         *     Covers waiting rows as well as sent ones. A waiting title is normally absent from the Arrs — the
-         *     nightly pass drops anything they already track — so a status there means the owner (or another
-         *     tool) added it by hand since, which is exactly the case where "why is this still waiting?" needs
-         *     an answer. Rejected rows are skipped: nothing is going to happen to them.
-         *
-         *     Whole-library maps, not per-title lookups, so the cost is a handful of calls no matter how long
-         *     the inbox is — which is what makes it cheap enough for the inbox to poll. Runs in an executor
-         *     since the Arr clients are sync. A title neither app tracks appears as None.
+         *     Covers waiting rows as well as sent ones. A waiting title is normally absent from both apps, so a status
+         *     there means it was added by hand. Rejected rows are skipped. A title neither app tracks is null.
          */
         get: operations["get_arr_status_api_requests_status_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/requests/tmdb-companies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tmdb Companies
+         * @description TMDB production companies whose name matches ``q``, best first, for the holds' "From a studio" exception.
+         *
+         *     Re-ranked from TMDB's first two pages (`TmdbClient.search_companies`): its own order buries the studios
+         *     an owner means under regional offices and archives of the same name.
+         */
+        get: operations["tmdb_companies_api_requests_tmdb_companies_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1077,12 +1008,10 @@ export interface paths {
         };
         /**
          * List Runs
-         * @description Recent runs, newest first. `collection` (a row slug) narrows to runs that actually built that
-         *     row — the ones whose picks carry its slug — so the Rows page can link a row to its own history.
+         * @description Recent runs, newest first.
          *
-         *     `before_id` pages backwards through history: pass the id of the oldest run you already have.
-         *     Cursor rather than offset because runs are inserted while you read — an offset would skip or
-         *     repeat rows as the list shifts under you.
+         *     `collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of
+         *     the oldest run you already have to get the next older page.
          */
         get: operations["list_runs_api_runs_get"];
         put?: never;
@@ -1090,9 +1019,8 @@ export interface paths {
         post: operations["trigger_run_api_runs_post"];
         /**
          * Clear Runs
-         * @description Delete all run history (the Runs list and per-user detail/traces). Picks are KEPT so the
-         *     dashboard's lifetime metrics survive. Delivered membership is independent, so watch tracking
-         *     and carry-forward keep working. Changes nothing on Plex.
+         * @description Delete all run history (the Runs list and per-person detail and traces). Picks are kept, so the
+         *     dashboard's lifetime metrics and watch tracking keep working. Nothing changes on Plex.
          */
         delete: operations["clear_runs_api_runs_delete"];
         options?: never;
@@ -1148,12 +1076,10 @@ export interface paths {
         put?: never;
         /**
          * Cancel Run
-         * @description Ask the in-flight run to stop. Cooperative — it finishes the person it's on, then stops, and
-         *     still merges the privacy filters + promotes everyone delivered so far.
+         * @description Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share
+         *     filters and promotes every row delivered so far.
          *
-         *     Idempotent: asking twice succeeds, because a run that is already stopping is the state the caller
-         *     wanted. Only a run this process isn't executing at all gets the 409 — which is what that message
-         *     has always claimed and, until the second press stopped being an error, frequently was not.
+         *     Asking twice succeeds. Answers 409 only when this server is not executing that run.
          */
         post: operations["cancel_run_api_runs__run_id__cancel_post"];
         delete?: never;
@@ -1171,14 +1097,11 @@ export interface paths {
         };
         /**
          * Get Run Log
-         * @description The run's activity log: per-user stages, then the server-wide phases that follow them.
+         * @description The run's activity log: per-person stages, then the server-wide phases after them.
          *
-         *     Served from the live in-memory tail while the run is in flight and from `run_log_lines`
-         *     afterwards, so a run whose process has since restarted still has a readable log.
-         *
-         *     `after_seq` returns only lines past that sequence number, for topping up without refetching the
-         *     whole feed. `format=text` renders it as plain text for the download button — that branch returns
-         *     a `Response` directly, which FastAPI hands back untouched, so the schema describes the JSON one.
+         *     Served live while the run is in flight and from stored lines afterwards. `after_seq` returns only lines
+         *     past that sequence number. `format=text` returns plain text for download. The schema describes the JSON
+         *     form.
          */
         get: operations["get_run_log_api_runs__run_id__log_get"];
         put?: never;
@@ -1198,14 +1121,11 @@ export interface paths {
         };
         /**
          * Get Run Shared Row Trace
-         * @description The full pipeline trace for one SHARED row in one run — the per-row twin of the user trace.
+         * @description The full pipeline trace for one shared row in one run.
          *
-         *     Same response model, because a shared row runs the same pipeline minus the per-person history
-         *     stage (it is built from pooled watching, so it records `gathers` and no `history`). The row's
-         *     TITLE is served as `username`/`display_name` so a single trace view renders both without forking.
-         *
-         *     Empty `{}` on a run recorded before shared rows were persisted — the UI reads that as "no trace
-         *     for this run", not an error, exactly as it does for a user.
+         *     Same response model as the person trace. A shared row is built from pooled watching, so it has `gathers`
+         *     and no `history`. The row's title is returned as `username` and `display_name`. The body is `{}` for a
+         *     run recorded before shared rows were traced.
          */
         get: operations["get_run_shared_row_trace_api_runs__run_id__rows__collection_slug__trace_get"];
         put?: never;
@@ -1225,10 +1145,11 @@ export interface paths {
         };
         /**
          * Get Run User Trace
-         * @description The full pipeline trace for one user in one run: seeds derived, each candidate source's
-         *     queries and returns, the web-search / RAG prompts, and the titles proposed. Fetched on demand
-         *     (it's a large blob) so the run-detail page stays light. Empty ``{}`` on a run predating the
-         *     feature or a skipped/cold user — the UI reads that as "no trace for this run", not an error.
+         * @description The full pipeline trace for one person in one run: the seeds, each candidate source's queries and
+         *     results, the web search and RAG prompts, and the titles proposed.
+         *
+         *     Fetched on demand because it is large. The body is `{}` for a run that recorded no trace, or for a
+         *     skipped person.
          */
         get: operations["get_run_user_trace_api_runs__run_id__users__user_id__trace_get"];
         put?: never;
@@ -1248,11 +1169,9 @@ export interface paths {
         };
         /**
          * Schedule
-         * @description Everything on a timer, each with its cron, its next fire time, and how to change it.
+         * @description Everything on a timer, with its cron, next fire time, and how to change it.
          *
-         *     Rows are grouped by shared cron, exactly as the scheduler groups them — three rows on `30 3 * * *`
-         *     are ONE trigger that builds all three, and listing them as three separate 03:30 entries would
-         *     misrepresent what the server does.
+         *     Rows are grouped by shared cron: three rows on `30 3 * * *` are one trigger that builds all three.
          */
         get: operations["schedule_api_schedule_get"];
         put?: never;
@@ -1296,7 +1215,7 @@ export interface paths {
         };
         /**
          * Library Search
-         * @description Films and shows in the libraries whose title contains ``q``, for picking by hand.
+         * @description Films and shows in the libraries whose title contains `q`, for picking by hand.
          */
         get: operations["library_search_api_seasons_library_search_get"];
         put?: never;
@@ -1318,10 +1237,10 @@ export interface paths {
         put?: never;
         /**
          * Next Date
-         * @description When a draft date rule next falls, or why it can't be used — from the rule alone.
+         * @description When a draft date rule next falls, or why it cannot be used.
          *
-         *     The editor's "Next: …" line asks this rather than the count, so a count that fails (no TMDB key, Plex
-         *     down) never takes the date with it. Reads no clock but the server's, and nothing else.
+         *     Depends on the rule alone, so a failed count (no TMDB key, Plex down) does not stop the date from
+         *     showing. Uses only the server's clock.
          */
         post: operations["next_date_api_seasons_next_date_post"];
         delete?: never;
@@ -1339,7 +1258,8 @@ export interface paths {
         };
         /**
          * Plex Collections
-         * @description The libraries' collections whose title contains ``q``, in any case, by title. Never one of Shortlist's.
+         * @description The libraries' collections whose title contains `q` (any case), ordered by title. Collections owned by
+         *     Shortlist are excluded.
          */
         get: operations["plex_collections_api_seasons_plex_collections_get"];
         put?: never;
@@ -1359,7 +1279,7 @@ export interface paths {
         };
         /**
          * List Presets
-         * @description The ready-made seasons not added yet (#137 D9).
+         * @description The ready-made seasons not added yet.
          */
         get: operations["list_presets_api_seasons_presets_get"];
         put?: never;
@@ -1383,8 +1303,8 @@ export interface paths {
          * Preview Season
          * @description Count a draft season's titles in one row's libraries, as a run would, without saving anything.
          *
-         *     Only the row's own media type and libraries count: that is all the row draws from (#137 I-1). An invalid
-         *     date rule still counts: the editor shows what is wrong with the date beside the count.
+         *     Only the row's own media type and libraries count. An invalid date rule still counts, and the editor
+         *     shows the date problem beside the count.
          */
         post: operations["preview_season_api_seasons_preview_post"];
         delete?: never;
@@ -1402,7 +1322,10 @@ export interface paths {
         };
         /**
          * Tmdb Tags
-         * @description TMDB tags whose name matches ``q``, each with how many films TMDB tags with it.
+         * @description TMDB tags whose name matches `q`, each with how many films (or, for `media=show`, shows) carry it.
+         *
+         *     Tags are one id space for both, so only the count differs: a tag's film count says little about how
+         *     many shows it would hold.
          */
         get: operations["tmdb_tags_api_seasons_tmdb_tags_get"];
         put?: never;
@@ -1489,12 +1412,13 @@ export interface paths {
          * Curator Models
          * @description Model ids an AI provider offers, for the model picker.
          *
-         *     Lists the provider being edited: the request may carry the (unsaved) provider + key/URL from the
-         *     settings form, so switching provider or typing a new key updates the dropdown live. Blank fields
-         *     fall back to the SAVED settings, and a redacted key means 'use the saved key'. The key builds the
-         *     client in memory only — never logged (only the exception CLASS is, since an SDK can embed the key
-         *     in error text). Best-effort: no key yet, an offline Ollama, or a provider without a models
-         *     endpoint returns an empty list, and the UI falls back to the free-text override.
+         *     Lists the provider being edited. The request may carry the unsaved provider and key or URL from the
+         *     settings form, so the dropdown updates as the form changes. A blank field falls back to the saved
+         *     setting, and a redacted key means use the saved key. The key builds the client in memory only and is
+         *     never logged.
+         *
+         *     Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
+         *     list, and the UI falls back to a free-text field.
          */
         post: operations["curator_models_api_settings_curator_models_post"];
         delete?: never;
@@ -1537,8 +1461,7 @@ export interface paths {
          * Overseerr Options
          * @description The instance's accounts, so the UI can offer a "request as" dropdown.
          *
-         *     The *seerr equivalent of ``arr_options``, and deliberately much smaller: quality profiles and
-         *     root folders are Overseerr's business on this route, so the only choice left to Shortlist is
+         *     Quality profiles and root folders are managed in Overseerr, so the only choice left to Shortlist is
          *     whose name the request goes out under.
          */
         get: operations["overseerr_options_api_settings_overseerr_options_get"];
@@ -1621,9 +1544,8 @@ export interface paths {
          * List Servers
          * @description Every Plex server this account can reach, with each advertised address tested.
          *
-         *     This is what makes the URL field a picker instead of a guess: Plex advertises several
-         *     addresses per server (LAN, hostname, relay), and only the owner's network knows which one
-         *     actually works from where Shortlist runs — so we try them all and report what answered.
+         *     Plex advertises several addresses per server (LAN, hostname, relay). Each is tried from where Shortlist
+         *     runs, and the result is reported.
          */
         get: operations["list_servers_api_setup_servers_get"];
         put?: never;
@@ -1661,7 +1583,7 @@ export interface paths {
         };
         /**
          * Ai Decisions
-         * @description What the AI curator actually did for this person: tokens spent per step, and any error.
+         * @description What the AI curator did for this person: tokens spent per step, and any error.
          */
         get: operations["ai_decisions_api_support_ai_get"];
         put?: never;
@@ -1707,9 +1629,7 @@ export interface paths {
          * Clocks
          * @description Timezones and the next scheduled fire times.
          *
-         *     Every timestamp in the database is UTC and every line in the log is local. Reading one as the
-         *     other inverts the order of events, which has cost this project real debugging time — so the
-         *     offset is stated outright rather than left to be inferred.
+         *     Database timestamps are UTC and log lines are local time. The offset is stated here.
          */
         get: operations["clocks_api_support_clocks_get"];
         put?: never;
@@ -1729,11 +1649,10 @@ export interface paths {
         };
         /**
          * Config
-         * @description Where each setting's value came from: an environment variable, or the database.
+         * @description Where each setting's value came from: an environment variable or the database.
          *
-         *     Env vars are ONE-TIME seeds — read into the database on first boot and ignored for ever after —
-         *     which surprises people who then edit their compose file and see nothing change. This says so per
-         *     key. Secret values are never rendered; only whether one is set.
+         *     Environment variables seed the database on first boot and are ignored afterwards. Secret values are
+         *     never shown, only whether one is set.
          */
         get: operations["config_api_support_config_get"];
         put?: never;
@@ -1753,11 +1672,10 @@ export interface paths {
         };
         /**
          * Connection
-         * @description Per person: do we hold a working share token, and which libraries has it ever read?
+         * @description Per person: whether Shortlist holds a working share token, and which libraries it has read.
          *
-         *     A library that silently refuses someone's token is indistinguishable from a person who watches
-         *     nothing — both produce an empty watched set. Only this pairing separates them, and getting it
-         *     wrong sends a maintainer hunting the recommendation engine for a permissions bug.
+         *     A library that refuses someone's token looks the same as a person who watches nothing, since both give
+         *     an empty watched set. This pairing separates them.
          */
         get: operations["connection_api_support_connection_get"];
         put?: never;
@@ -1777,10 +1695,7 @@ export interface paths {
         };
         /**
          * Database
-         * @description Migration head plus proof the schema actually has what the ORM claims.
-         *
-         *     Head alone is not health: a migration that no-ops on a real database still stamps its version,
-         *     and this project has shipped exactly that. So the tables and indexes are counted, not assumed.
+         * @description Migration head, plus a check that the schema has the expected tables and indexes.
          */
         get: operations["database_api_support_database_get"];
         put?: never;
@@ -1847,7 +1762,7 @@ export interface paths {
         put?: never;
         /**
          * Enable
-         * @description Switch support mode on for `_SUPPORT_HOURS`. Re-enabling extends from now, it does not stack.
+         * @description Switch support mode on for 24 hours. Enabling again extends from now. It does not stack.
          */
         post: operations["enable_api_support_enable_post"];
         delete?: never;
@@ -1865,15 +1780,9 @@ export interface paths {
         };
         /**
          * Errors
-         * @description Recent WARNING and ERROR log lines — the part of a bug report nobody remembers to attach.
+         * @description Recent WARNING and ERROR log lines, redacted, capped in length.
          *
-         *     Everything here is already redacted by `log_reader.scrub` (an alias for `http_retry.redact`),
-         *     which covers more credential shapes than this module's own `_scrub`: query params, header forms,
-         *     Bearer credentials. Over-redaction is fine; a leaked token is not (rule 9).
-         *
-         *     Capped hard, because this rides along in a report someone pastes into a chat window. When the tail
-         *     is not enough, the full redacted log zip is a separate download (`/api/system/logs/download`) and
-         *     the block says so.
+         *     The full redacted log zip is a separate download at `/api/system/logs/download`.
          */
         get: operations["errors_api_support_errors_get"];
         put?: never;
@@ -1893,10 +1802,7 @@ export interface paths {
         };
         /**
          * Funnel
-         * @description Counts at each stage from TMDB pool to delivered row — "why is my row short", answered.
-         *
-         *     A short row has one cause per stage, and they need completely different fixes: a thin library, an
-         *     over-tight watched cap, a genre filter, or the AI declining. Only the counts distinguish them.
+         * @description Counts at each stage from the TMDB pool to the delivered row, showing why a row is short.
          */
         get: operations["funnel_api_support_funnel_get"];
         put?: never;
@@ -1956,10 +1862,7 @@ export interface paths {
         };
         /**
          * Libraries
-         * @description Every library with its key, type and TMDB-id coverage.
-         *
-         *     A library whose TYPE is not what everyone assumes, or that holds titles Plex never matched, is
-         *     invisible in a log and explains a whole class of "nothing gets recommended from here".
+         * @description Every library with its key, type and TMDB id coverage.
          */
         get: operations["libraries_api_support_libraries_get"];
         put?: never;
@@ -1979,11 +1882,11 @@ export interface paths {
         };
         /**
          * Why Missing
-         * @description Why a title never appeared — usually the real question, and nothing else answers it.
+         * @description Why a title never appeared.
          *
-         *     Walks the last run's trace for this person and reports the first stage that rejected the title:
-         *     it was never pooled, the library does not hold it, it counted as already-watched, a genre filter
-         *     dropped it, or it simply lost the ranking cut.
+         *     Walks the last run's trace for this person and reports the first stage that rejected the title: it was
+         *     never pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or
+         *     it lost the ranking cut.
          */
         get: operations["why_missing_api_support_missing_get"];
         put?: never;
@@ -2003,8 +1906,8 @@ export interface paths {
         };
         /**
          * Person
-         * @description One person's watch read, library by library — the tool that separates "watches nothing" from
-         *     "a library silently refused their token", which look identical everywhere else.
+         * @description One person's watch read, library by library. Separates a person who watches nothing from a library that
+         *     refused their token.
          */
         get: operations["person_api_support_person__slug__get"];
         put?: never;
@@ -2044,11 +1947,9 @@ export interface paths {
         };
         /**
          * Read As
-         * @description Read the PMS AS one person, using their own share token, and show the raw response.
+         * @description Read the Plex server as one person, using their own share token, and show the raw response.
          *
-         *     The one thing nobody can do from a browser: a maintainer cannot log in as someone else's Plex
-         *     account, and the owner's own view answers a different question. Reading the library through the
-         *     share token is what settles "is this actually marked watched for THEM".
+         *     This answers whether a title is marked watched for that person, which the owner's own view cannot.
          */
         get: operations["read_as_api_support_read_as_get"];
         put?: never;
@@ -2068,15 +1969,10 @@ export interface paths {
         };
         /**
          * Report Zip
-         * @description The whole report AND every redacted log file, as one attachment.
+         * @description The whole report and every redacted log file, as one zip attachment.
          *
-         *     The text report is deliberately capped so it can be pasted into a chat window — newest 40
-         *     warnings, five runs. That is enough to name most problems and not enough for one that needs
-         *     history, and asking someone to then find the Logs page and export separately is a step that does
-         *     not happen. This is the one button for "give them everything".
-         *
-         *     Log files are redacted by `log_reader.build_zip`, file by file, because an export is the single
-         *     most likely thing to end up in a public issue tracker.
+         *     The text report is capped so it can be pasted into chat (newest 40 warnings, five runs). Log files are
+         *     redacted file by file, by log_reader.build_zip.
          */
         get: operations["report_zip_api_support_report_zip_get"];
         put?: never;
@@ -2096,12 +1992,10 @@ export interface paths {
         };
         /**
          * Row Schedule
-         * @description When each row last rebuilt, and when it is next due to.
+         * @description When each row last rebuilt, and when it is next due.
          *
-         *     The gap this closes: the refresh cadence is exactly that — a cadence. At the 8-day default a row
-         *     re-selects its titles about weekly and redelivers the same picks on every other night, and the
-         *     engine logs that decision NOWHERE. So "I changed the setting and nothing happened" has been
-         *     unanswerable — the setting was fine, the row simply had not rebuilt yet.
+         *     A row re-selects its titles on its refresh cadence (8 days by default) and redelivers the same picks on
+         *     the nights between.
          */
         get: operations["row_schedule_api_support_row_schedule_get"];
         put?: never;
@@ -2121,10 +2015,8 @@ export interface paths {
         };
         /**
          * Rows
-         * @description Every row's effective settings, with the SOURCE of each winning value.
-         *
-         *     "But I set it to 0%" is answerable only by showing whether the global default or a per-row
-         *     override actually applied — the two are indistinguishable from the row editor alone.
+         * @description Every row's effective settings, with the source of each winning value (global default or per-row
+         *     override).
          */
         get: operations["rows_api_support_rows_get"];
         put?: never;
@@ -2144,10 +2036,7 @@ export interface paths {
         };
         /**
          * Recent Runs
-         * @description The last few runs, and WHO failed in each — the other thing a report always needs.
-         *
-         *     The timeline says a run finished with a status. This says which people it could not build and why,
-         *     which is the difference between "a run failed" and something actionable.
+         * @description The last few runs, and which people failed in each, with the reason.
          */
         get: operations["recent_runs_api_support_runs_get"];
         put?: never;
@@ -2167,10 +2056,7 @@ export interface paths {
         };
         /**
          * Settings History
-         * @description Settings changes, newest first — turning "but I set it to 0%" into a timestamp.
-         *
-         *     Paired with the row schedule: a change made after a row's last rebuild has not reached that row
-         *     yet, which is the commonest reason a correct setting appears to do nothing.
+         * @description Settings changes, newest first. A change made after a row's last rebuild has not reached that row yet.
          */
         get: operations["settings_history_api_support_settings_history_get"];
         put?: never;
@@ -2190,11 +2076,10 @@ export interface paths {
         };
         /**
          * Sharing
-         * @description Every account's live share filters, with OUR exclusions separated from everything else.
+         * @description Every account's live share filters, with Shortlist's own excludes separated from everything else.
          *
-         *     Rows are made private by merging `label!=shortlist_<user>` into each other account's filters, and
-         *     the event log records what CHANGED. Nothing shows what is true right now — so a filter that was
-         *     never written, or was overwritten by another tool, is invisible until someone reports a leak.
+         *     Rows are hidden by merging `label!=shortlist_<user>` into each other account's filters. This shows what
+         *     is true now, so a filter that was never written or was overwritten by another tool is visible.
          */
         get: operations["sharing_api_support_sharing_get"];
         put?: never;
@@ -2236,13 +2121,7 @@ export interface paths {
          * Suggestions
          * @description People and titles to offer as you type, for the checks that take a name.
          *
-         *     Exists because a username typed from memory is the commonest way one of these checks comes back
-         *     empty — and an empty result is indistinguishable from "nothing is wrong", which is the worst
-         *     answer a diagnostic can give. The person operating the page may not know that Plex usernames are
-         *     not display names, or how a title is spelled in the library.
-         *
-         *     Deliberately DB-only and unconditional: no Plex call, so it still populates when the server is
-         *     unreachable, which is exactly when these checks are being used.
+         *     Reads the database only, with no Plex call, so it still works when the server is unreachable.
          */
         get: operations["suggestions_api_support_suggestions_get"];
         put?: never;
@@ -2262,21 +2141,12 @@ export interface paths {
         };
         /**
          * Surfaces
-         * @description Where every Shortlist row is ACTUALLY showing on the server, versus where it should be.
+         * @description Where every Shortlist row is showing on the server, compared with where it should be.
          *
-         *     The gap this closes: rows are hidden from other people by share filters, but the server OWNER has
-         *     no share filter (plex-safety rule 5), so the only thing keeping somebody else's row off the
-         *     owner's Home screen is the row's own ``promotedToOwnHome`` flag. Nothing reported those flags, so
-         *     "the admin can see another user's row" was uninvestigable (issue #75).
-         *
-         *     Two things are checked, and they are different in kind:
-         *
-         *     * An INVARIANT — a per-person row that is not the owner's must never claim the owner's Home.
-         *       No configuration makes that correct, so a violation is always a bug.
-         *     * A CONSEQUENCE — the Recommended shelf is one flag per collection, and the owner has no filter,
-         *       so a row set to show on friends' library shelves also appears on the OWNER's. That is a Plex
-         *       limitation (see `RowSpec.show_friends_library`), so it is reported as an explanation, not a
-         *       fault: the fix is a settings change, not a code change.
+         *     Two things are checked. An invariant: a per-person row that is not the owner's must never be on the
+         *     owner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per
+         *     collection and the owner has no share filter, so a row set to show on other people's library shelves
+         *     also appears on the owner's. That is reported as an explanation, and the fix is a settings change.
          */
         get: operations["surfaces_api_support_surfaces_get"];
         put?: never;
@@ -2296,17 +2166,7 @@ export interface paths {
         };
         /**
          * Timeline
-         * @description Runs, jobs and audited events on one axis, newest first.
-         *
-         *     Rendered in BOTH local and UTC. The database stores UTC and the log prints local, so a timeline
-         *     that picked one would be misread against the other — which is precisely the mistake this is here
-         *     to stop someone making.
-         *
-         *     ``user`` is a PLAIN default, not ``Query(default="")``. `bundle` calls these handlers directly,
-         *     which bypasses FastAPI's dependency injection — so a `Query(...)` default arrives as a
-         *     `fastapi.params.Query` OBJECT, which is truthy and then blows up on `in`. That silently cost the
-         *     downloaded diagnostic its whole runs/jobs/events section on every install. FastAPI still parses
-         *     `?user=` from the query string for a plain str parameter, so nothing is lost by dropping it.
+         * @description Runs, jobs and audited events on one timeline, newest first, with times in both local time and UTC.
          */
         get: operations["timeline_api_support_timeline_get"];
         put?: never;
@@ -2326,11 +2186,7 @@ export interface paths {
         };
         /**
          * Title Lookup
-         * @description Where one title stands for every person: watched record, episodes, whether it counts, delivery.
-         *
-         *     The tool this whole surface was built for. A run log records how MANY titles a watch read
-         *     returned and never WHICH, so "is this in their watched set" has been unanswerable from the
-         *     outside — this is that missing column.
+         * @description Where one title stands for every person: watched record, episodes, whether it counts, and delivery.
          */
         get: operations["title_lookup_api_support_title_get"];
         put?: never;
@@ -2350,8 +2206,8 @@ export interface paths {
         };
         /**
          * Api Token Status
-         * @description The owner API token itself (decrypted, for the owner to reveal/copy — like Sonarr/Radarr's key),
-         *     plus whether one exists and when it was made. Owner-gated; never exposed via GET /api/settings.
+         * @description The owner API token itself (decrypted, so the owner can reveal and copy it), plus whether one exists and
+         *     when it was made. Owner only. Never returned by `GET /api/settings`.
          */
         get: operations["api_token_status_api_system_api_token_get"];
         put?: never;
@@ -2363,7 +2219,7 @@ export interface paths {
         post: operations["create_api_token_api_system_api_token_post"];
         /**
          * Revoke Api Token
-         * @description Revoke the API token — any script still using it starts getting 401s on the next call.
+         * @description Revoke the API token. Any script still using it gets 401 on its next call.
          */
         delete: operations["revoke_api_token_api_system_api_token_delete"];
         options?: never;
@@ -2410,23 +2266,12 @@ export interface paths {
         put?: never;
         /**
          * Restore Backup Endpoint
-         * @description Queue a restore from a named backup. It is applied when the app next starts.
+         * @description Queue a restore from a named backup. It is applied when the app next starts, and can be seen and
+         *     cancelled (`GET` and `DELETE` below) until then. A restore left waiting for over a day is not applied.
          *
-         *     Not applied here: the running app has the database open, and swapping the file under its pooled
-         *     connections let the shutdown checkpoint write the old database back over the restored one, so the
-         *     restart this asks for undid the restore. `backups.apply_pending_restore` swaps it in at boot, takes the
-         *     pre-restore copy there (so it holds everything written until the restart), and audits it in the
-         *     database it restored. Until then it can be seen and cancelled (`GET`/`DELETE` below), and one left
-         *     waiting for over a day is not applied.
-         *
-         *     A restore is not a neutral rollback: the database is what decides WHO MAY SEE WHAT. Restoring a
-         *     copy taken before a shared row's audience was narrowed puts the wider audience back, and the
-         *     shared-exclude prune — the only un-hiding path Shortlist has — then removes the `label!=` excludes
-         *     that were hiding that row. That is correct for the config being restored, and it is exactly the
-         *     kind of change an operator does not expect from a button labelled "restore".
-         *
-         *     So it is stated, in the response and in the audit trail (rule 10), rather than left to be
-         *     discovered on someone's Home screen.
+         *     A restore changes who may see what. Restoring a copy taken before a shared row's audience was narrowed
+         *     brings the wider audience back, and the next privacy pass then removes the excludes that were hiding
+         *     that row. The response and the audit trail say so.
          */
         post: operations["restore_backup_endpoint_api_system_backups_restore_post"];
         /**
@@ -2448,9 +2293,10 @@ export interface paths {
         };
         /**
          * Debug Bundle
-         * @description A pasteable diagnostics bundle for bug reports: version, DB migration head, scheduler jobs,
-         *     connection status, and record counts. Deliberately plain text and secrets-free — every connection
-         *     is reported as a yes/no, never a token or key (plex-safety rule 9).
+         * @description A pasteable diagnostics bundle for bug reports: version, database migration head, scheduler jobs,
+         *     connection status and record counts.
+         *
+         *     Plain text with no secrets. Each connection is reported as yes or no, never a token or key.
          */
         get: operations["debug_bundle_api_system_debug_get"];
         put?: never;
@@ -2470,9 +2316,8 @@ export interface paths {
         };
         /**
          * Health
-         * @description Liveness only — this is the one unauthenticated endpoint, and Docker's HEALTHCHECK is its
-         *     consumer. It carries no version: an unauthenticated caller does not need to know which build to
-         *     look up advisories for. The UI reads it from `/system/version`, which is owner-gated.
+         * @description Liveness check. This is the one unauthenticated endpoint and it carries no version. The UI reads the
+         *     version from `/system/version`, which requires the owner.
          */
         get: operations["health_api_system_health_get"];
         put?: never;
@@ -2492,8 +2337,8 @@ export interface paths {
         };
         /**
          * Image Provider
-         * @description Whether the configured AI provider can generate poster images (and a plain-English reason if
-         *     not) — so the row editor can enable/disable the "Generate" poster option honestly.
+         * @description Whether the configured AI provider can generate poster images, with a plain-English reason if not. The
+         *     row editor uses it to enable the "Generate" poster option.
          */
         get: operations["image_provider_api_system_image_provider_get"];
         put?: never;
@@ -2513,38 +2358,19 @@ export interface paths {
         };
         /**
          * List Jobs
-         * @description Recent background jobs, newest first — the "did that actually happen?" answer.
+         * @description Recent background jobs, newest first. Runs have their own page; this is everything else.
          *
-         *     Maintenance work used to be fire-and-forget: it landed in the logs and the events table and
-         *     nowhere an operator would look. Runs keep their own page; this is everything else.
-         *
-         *     `kind` narrows it to one job type, which is how the Jobs page shows a single job's own history
-         *     without pulling every other kind's rows down with it. `before_id` pages backwards — pass the id
-         *     of the oldest job you already have.
-         *
-         *     `status` narrows it to one outcome, and it exists because the Jobs page's "N failed" badge
-         *     counts every failed row in the table while the feed behind it could only fetch the newest N.
-         *     Measured on a real server: 8 failures, all `privacy.sync`, at ids 587-596 — the newest hundred
-         *     jobs started at id 680, so filtering a fetched page client-side answered "8 failed" with an
-         *     empty list. A count over the whole table needs a filter over the whole table.
-         *
-         *     `exclude_routine` also drops a finished job whose result says it was `quiet` — a scheduled privacy sync
-         *     that found nothing to change. And it drops the high-volume automatic kinds (`JobKind.routine`) unless they FAILED,
-         *     and exists for the same reason `status` does: a client filter over a fetched page cannot work
-         *     when the noise outnumbers the news. Measured on a 46-user server, `watch.reconcile` was 165 of
-         *     the 197 jobs queued in a day, so the newest 30 rows the header polls were almost all reconciles
-         *     and nothing else could be seen behind them. The Jobs page does not pass it — that is where you
-         *     go to look at reconciles — and a failure is never dropped, because a reconcile that fails is the
-         *     only thing that would say a partial watch went uncredited.
+         *     `kind` narrows to one job type. `before_id` is a cursor: pass the id of the oldest job you already have
+         *     to get the next older page. `status` narrows to one outcome across the whole table. `exclude_routine`
+         *     drops finished jobs whose result was `quiet` (a scheduled privacy sync that found nothing to change) and
+         *     the high-volume automatic kinds, unless they failed. A failure is never dropped.
          */
         get: operations["list_jobs_api_system_jobs_get"];
         put?: never;
         /**
          * Run Job
-         * @description Queue a maintenance job and drain immediately, so pressing a button still feels instant.
-         *
-         *     The queue is the SAFETY NET, not a delay: if this attempt fails the job stays queued and the
-         *     worker retries it with backoff, which is exactly what fire-and-forget could never do.
+         * @description Queue a maintenance job and run it immediately. If the attempt fails, the job stays queued and the
+         *     worker retries it with backoff.
          */
         post: operations["run_job_api_system_jobs_post"];
         delete?: never;
@@ -2564,9 +2390,7 @@ export interface paths {
          * Jobs Catalog
          * @description Every job Shortlist can run: what it does, when it next runs, and how it went last time.
          *
-         *     The Jobs page is organised BY JOB, not by chronology — "is the roster sync healthy?" was
-         *     unanswerable from a flat list of the last 25 rows mixing every kind together. Each entry
-         *     carries enough to render a card without a second request per kind.
+         *     Each entry has enough to render a card without a second request per kind.
          */
         get: operations["jobs_catalog_api_system_jobs_catalog_get"];
         put?: never;
@@ -2606,21 +2430,11 @@ export interface paths {
         };
         /**
          * Library Collections
-         * @description A library's FOREIGN managed (orderable) collections — the candidate anchors for placing
-         *     Shortlist rows in the Recommended shelf that are not themselves ours.
+         * @description Collections in a library that Shortlist does not own and Plex can order: the candidate anchors for
+         *     placing Shortlist rows on the Recommended shelf.
          *
-         *     Our own collections are excluded, because a Shortlist row is never anchored by TITLE: it is one
-         *     collection PER PERSON, so a title names one account's copy and would place the row for that one
-         *     account and nobody else. Anchoring to another Shortlist row is done by row slug instead
-         *     (`hub_anchor[library].row`), which the editor offers alongside this list — that is issue #81, and
-         *     forty identical-looking "Picked for You" entries in this list was the symptom.
-         *
-         *     Excluded by the invisible title MARKER, never by reading labels. `collection.labels` makes plexapi
-         *     silently re-read each collection and a read that comes back carrying no <Label> is
-         *     indistinguishable from an unlabelled row (plex-safety rule 4) — on those page loads the old
-         *     label-based filter emptied and every Shortlist row appeared here as a selectable anchor. That is
-         *     how the reporter came to have one saved: the option was a flicker, and it never placed anything.
-         *     The marker is in the title we already have, so it cannot fail that way.
+         *     Shortlist's own collections are excluded. To anchor to another Shortlist row, use its row slug
+         *     (`hub_anchor[library].row`) instead.
          */
         get: operations["library_collections_api_system_libraries__key__collections_get"];
         put?: never;
@@ -2640,11 +2454,9 @@ export interface paths {
         };
         /**
          * Logs
-         * @description The rotating log file, parsed and filtered — so a problem can be diagnosed from the app
-         *     instead of `docker logs`.
+         * @description The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.
          *
-         *     Every line is redacted before it leaves the server: this view exists to be copied and shared
-         *     (that is what the export button is for), so it must never be the thing that leaks a token.
+         *     Every line is redacted before it leaves the server.
          */
         get: operations["logs_api_system_logs_get"];
         put?: never;
@@ -2664,7 +2476,7 @@ export interface paths {
         };
         /**
          * Logs Download
-         * @description Every log file as a redacted zip — the attachment for a bug report.
+         * @description Every log file as a redacted zip, for attaching to a bug report.
          */
         get: operations["logs_download_api_system_logs_download_get"];
         put?: never;
@@ -2684,11 +2496,11 @@ export interface paths {
         };
         /**
          * Owned Collections Audit
-         * @description Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one per entry.
-         *     Each is flagged ``orphan`` when the label's owner is gone from the app — the USER for a per-person
-         *     row (all of a user's rows share their one label, so this is user-level), or the SHARED ROW for a
-         *     shared collection (1:1 with its slug). Independent of the database — this is exactly what a
-         *     cleanup/uninstall finds and removes, so the owner can eyeball nothing has drifted (rule 10).
+         * @description Read-only cleanup audit: every Shortlist-labelled collection currently on Plex, one entry each.
+         *
+         *     An entry is flagged `orphan` when the owner of its label is gone from the app: the person for a
+         *     per-person row, or the shared row for a shared collection. It does not use the database, so it shows
+         *     what a cleanup or uninstall would find and remove.
          */
         get: operations["owned_collections_audit_api_system_owned_collections_get"];
         put?: never;
@@ -2710,11 +2522,10 @@ export interface paths {
         put?: never;
         /**
          * Uninstall
-         * @description Trust feature: restore every snapshot, delete every shortlist collection, disable every row
-         *     and clear its schedule so nothing rebuilds, and report.
+         * @description Restore every share filter snapshot, delete every Shortlist collection, disable every row and clear its
+         *     schedule so nothing rebuilds, and report.
          *
-         *     dry_run=true previews the plan; the real thing requires the literal confirmation
-         *     string UNINSTALL — this is the one deliberately scary button in the product.
+         *     `dry_run=true` previews the plan. The real run requires the confirmation string `UNINSTALL`.
          */
         post: operations["uninstall_api_system_uninstall_post"];
         delete?: never;
@@ -2855,12 +2666,7 @@ export interface paths {
         };
         /**
          * List Users
-         * @description Every user with their badges, watch depth, picks watched in 30 days and a pick preview.
-         *
-         *     Deliberately a plain `def`, not `async def`: it issues a handful of synchronous queries. On the
-         *     event loop that stalls SSE, `/api/system/health` and every other request for the duration; as a
-         *     sync handler Starlette runs it in a worker thread instead. Each metric is ONE grouped query for
-         *     everyone, never one per person — a 40-account server used to cost ~80 round-trips here.
+         * @description Every person with their badges, watch depth, picks watched in 30 days and a pick preview.
          */
         get: operations["list_users_api_users_get"];
         put?: never;
@@ -2882,8 +2688,8 @@ export interface paths {
          * Search Titles
          * @description Look a title up on TMDB, for the "block a seed" picker.
          *
-         *     Owner-gated like the rest of this router. Returns at most one match per query — TMDB's own best
-         *     guess — because the only thing the caller needs is a tmdb_id to attach a name to.
+         *     Owner only. Returns at most one match per query, TMDB's best guess, since the caller only needs a
+         *     tmdb_id.
          */
         get: operations["search_titles_api_users_search_titles_get"];
         put?: never;
@@ -2905,10 +2711,11 @@ export interface paths {
         put?: never;
         /**
          * Set All Users Enabled
-         * @description Enable or disable EVERY user at once. Disabling removes each newly-disabled user's rows from
-         *     Plex now and writes their share filters — the same cleanup the per-user toggle does, so 'off'
-         *     means gone, not merely 'not refreshed'. Enabling gives back the shared rows that disabling hid;
-         *     their own rows rebuild on the next run. Best-effort + audited.
+         * @description Enable or disable every user at once.
+         *
+         *     Disabling removes each newly disabled person's rows from Plex now and writes their share filters, the
+         *     same cleanup the per-person toggle does. Enabling gives back the shared rows that disabling hid, and
+         *     their own rows rebuild on the next run. Best effort and audited.
          */
         post: operations["set_all_users_enabled_api_users_set_enabled_post"];
         delete?: never;
@@ -2928,19 +2735,10 @@ export interface paths {
         put?: never;
         /**
          * Sync Users
-         * @description Pull shared + Home users — and the owner — from plex.tv into the users table (idempotent).
+         * @description Pull shared and Home users, and the owner, from plex.tv into the users table. Safe to repeat.
          *
-         *     Queued as a `sync.users` JOB and drained inline, rather than called directly. `sync.users` is a
-         *     WRITER despite its name — it renames Shortlist collections on the PMS when a display name has
-         *     drifted — and both things that make that safe live in the job runner, not in the function:
-         *     `_claimable` refuses to start a writer while a run is in flight, and the runner holds
-         *     `plex_writer_lock()` for the duration. Calling it straight from here bypassed both, so pressing
-         *     "Sync from Plex" mid-run could rename a collection the run was converging against. The run
-         *     matches collections by rendered TITLE, so that makes a live row look orphaned — and converge
-         *     deletes orphans. (jobs-and-runs-design.md §12; the CATALOG entry for this kind spells out the
-         *     same failure.)
-         *
-         *     Drained inline so the button still returns the counts it always has.
+         *     Queued as a `sync.users` job and run inline, so the button still returns counts. The job renames
+         *     Shortlist collections on Plex when a display name has changed, so it waits for any run in flight.
          */
         post: operations["sync_users_api_users_sync_post"];
         delete?: never;
@@ -2961,20 +2759,11 @@ export interface paths {
         post?: never;
         /**
          * Remove Departed User
-         * @description File away someone Plex no longer has: drop their picks and run history, hide them from the list.
+         * @description Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
          *
-         *     NOT a delete, and the difference is load-bearing. `restriction_snapshots` is keyed to `users.id`
-         *     with `ON DELETE RESTRICT` (migration 0055) and holds the only copy of this account's share filters
-         *     as they were BEFORE Shortlist touched them — what uninstall restores from (plex-safety rule 2).
-         *     Uninstall skips any snapshot whose user row has gone, so deleting the row would quietly cost that
-         *     person their restore. The row stays as the snapshot's anchor and leaves the UI instead.
-         *
-         *     Refused for anyone still on the share (409): on an active account this would read as "delete this
-         *     user", dropping their history while the nightly run keeps rebuilding their row.
-         *
-         *     Their share-filter excludes are not touched here. Once their collection is gone, the next privacy
-         *     pass prunes the dead label on its own — under both guards in `sync_user_restrictions`, which is a
-         *     safer place for that decision than a button.
+         *     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
+         *     restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not
+         *     touched here; once their collection is gone, the next privacy pass prunes the dead label.
          */
         delete: operations["remove_departed_user_api_users__user_id__delete"];
         options?: never;
@@ -2996,8 +2785,8 @@ export interface paths {
          * Block Seed
          * @description Stop a title being used as a seed for this person's recommendations.
          *
-         *     Blocking a seed does not ban the title outright — it stops that watch from SHAPING their picks,
-         *     which is the thing you want after a one-off that isn't representative of them.
+         *     The title is not banned. That watch stops shaping their picks, which suits a one-off that is not
+         *     representative of them.
          */
         post: operations["block_seed_api_users__user_id__blocked_seeds_post"];
         delete?: never;
@@ -3035,7 +2824,7 @@ export interface paths {
         };
         /**
          * User History
-         * @description Recent watch history for this user, from Tautulli/Plex — the same source recommendations use.
+         * @description Recent watch history for this person, from Tautulli or Plex, the same source recommendations use.
          */
         get: operations["user_history_api_users__user_id__history_get"];
         put?: never;
@@ -3079,16 +2868,7 @@ export interface paths {
          * User Outcomes
          * @description What this person did with the picks they were given: finished, part-watched, or abandoned.
          *
-         *     The user page could show what Shortlist DELIVERED and what they had watched on Plex, but not the
-         *     join of the two — whether the recommendations were actually seen out. That is the question the
-         *     dashboard answers for the whole server, and it is at least as interesting per person.
-         *
-         *     Reuses `resolve_outcomes`, the same function the dashboard reads, rather than re-deriving the
-         *     classification here. Two places deciding what "finished" means is how the user page and the
-         *     dashboard come to disagree about the same title.
-         *
-         *     A plain `def`: `resolve_outcomes` is synchronous and walks the picks table, so Starlette runs it
-         *     in a worker thread instead of stalling the event loop (see the effectiveness handler).
+         *     Uses the same classification as the dashboard.
          */
         get: operations["user_outcomes_api_users__user_id__outcomes_get"];
         put?: never;
@@ -3129,7 +2909,7 @@ export interface paths {
         get?: never;
         /**
          * Set User Row Override
-         * @description Mute or resize one row for one person — upserts their override.
+         * @description Mute or resize one row for one person. Creates or updates their override.
          */
         put: operations["set_user_row_override_api_users__user_id__rows__collection_id__put"];
         post?: never;
@@ -3148,7 +2928,7 @@ export interface paths {
         };
         /**
          * User Runs
-         * @description This user's recent run results — status, what changed, and the picks with their reasons.
+         * @description This person's recent run results: status, what changed, and the picks with their reasons.
          */
         get: operations["user_runs_api_users__user_id__runs_get"];
         put?: never;
@@ -3168,10 +2948,8 @@ export interface paths {
         };
         /**
          * User Runs Summary
-         * @description How many runs included this person, against how many there have been.
-         *
-         *     A run is server-wide, so "6 runs" on a person's page is only honest next to "of 148" — otherwise
-         *     the page reads as though the server has run six times.
+         * @description How many runs included this person, against how many there have been. A run is server-wide, so the pair
+         *     is the honest figure.
          */
         get: operations["user_runs_summary_api_users__user_id__runs_summary_get"];
         put?: never;
@@ -3193,10 +2971,8 @@ export interface paths {
          * User Watched
          * @description Search one person's watched set.
          *
-         *     Reads the local `watched_titles` cache, so unlike `/history` it never touches Plex: it is a DB
-         *     query, it can search the WHOLE set rather than the page on screen, and it shows the same titles
-         *     the recommender excludes from. One row per TITLE — a title held in two libraries is merged, and
-         *     names both.
+         *     Reads the local watched cache, so unlike `/history` it does not call Plex. It searches the whole set and
+         *     shows the titles the recommender excludes. A title held in two libraries is merged and names both.
          */
         get: operations["user_watched_api_users__user_id__watched_get"];
         put?: never;
@@ -3237,11 +3013,6 @@ export interface paths {
         /**
          * List Snapshots
          * @description Transfers that can still be undone, newest first.
-         *
-         *     Without this the undo was reachable only from the in-flight response of the transfer that created
-         *     it — so the one case the durable queue exists for (a reverse proxy timing the request out at 60s,
-         *     a 503 while a run holds the Plex lock, or simply a page reload) was also the case where the
-         *     destructive run completed and its undo could not be found.
          */
         get: operations["list_snapshots_api_watching_account_snapshots_get"];
         put?: never;
@@ -3265,17 +3036,15 @@ export interface paths {
          * Transfer
          * @description Replicate one account's watch state onto a watching account.
          *
-         *     The source defaults to the owner — the case the guide walks through — but `from_user_id` names
-         *     any account, because someone who already moved once has their history there rather than on the
-         *     admin account they left. It is read with THAT account's own server token.
+         *     The source defaults to the owner. `from_user_id` names any other account, read with that account's own
+         *     server token.
          *
-         *     Mirrors: the target ends up matching the source, which means un-marking anything the source has
-         *     not watched. That is what makes it a replica rather than a merge, and it is what repairs an account
-         *     the pre-1.x transfer spoiled by scrobbling show keys. It is also the only path here that can
-         *     delete watch history, so a snapshot is taken before the first write and `/undo` restores it.
+         *     The target ends up matching the source, which means un-marking anything the source has not watched. This
+         *     is the only call here that can delete watch history, so a snapshot is taken before the first write and
+         *     `/undo` restores it.
          *
-         *     Plex stamps every write `now` and accepts no date, so the writes go oldest-first — the dates
-         *     cannot be replicated, but the ORDER can, which is what Continue Watching sorts on.
+         *     Plex stamps every write with the current time and accepts no date, so writes go oldest first. The dates
+         *     cannot be copied but the order can, and Continue Watching sorts on order.
          */
         post: operations["transfer_api_watching_account_transfer_post"];
         delete?: never;
@@ -3297,9 +3066,7 @@ export interface paths {
          * Undo
          * @description Put the watching account back exactly as the transfer found it.
          *
-         *     Restores from the snapshot rather than replaying the writes backwards — with counts and offsets,
-         *     not just watched/unwatched, because re-marking a rewatched film once would leave a third state
-         *     that existed on neither account.
+         *     Restores from the snapshot, including counts and offsets, not just watched and unwatched.
          */
         post: operations["undo_api_watching_account_undo_post"];
         delete?: never;
@@ -3499,7 +3266,7 @@ export interface components {
     schemas: {
         /**
          * AccountPrivacyOut
-         * @description One Plex account's share filter, as plex.tv reports it RIGHT NOW.
+         * @description One Plex account's share filter as plex.tv reports it right now.
          */
         AccountPrivacyOut: {
             /** Account Id */
@@ -3551,8 +3318,10 @@ export interface components {
         };
         /**
          * AiInstructionsIn
-         * @description What AI web search should look for on this row (#138). ``default`` uses the built-in wording
-         *     plus the server-wide instructions; ``add`` appends ``text`` to them; ``own`` replaces them.
+         * @description What AI web search should look for on this row.
+         *
+         *     `default` uses the built-in wording plus the server-wide instructions. `add` appends `text` to them.
+         *     `own` replaces them.
          */
         AiInstructionsIn: {
             /**
@@ -3607,8 +3376,7 @@ export interface components {
         };
         /**
          * ApiTokenStatusOut
-         * @description `GET /api-token`. No example or default is declared on `token` — a schema is documentation
-         *     that ships to the browser, and a credential has no business in one (plex-safety rule 9).
+         * @description Status of the owner API token.
          */
         ApiTokenStatusOut: {
             /** Created At */
@@ -3631,12 +3399,10 @@ export interface components {
         };
         /**
          * ArrStatusOut
-         * @description Per-row download status, plus whether each app actually answered.
+         * @description Per-row download status, plus whether each app answered.
          *
-         *     ``reach`` is the half this used to omit. A failed Arr lookup is swallowed on purpose (one app
-         *     being down must not blank the other), so an unreachable Radarr produced an all-``null`` map —
-         *     byte-identical to "Radarr is fine and tracks none of these". The inbox therefore showed no
-         *     badges, for ever, with nothing anywhere saying why.
+         *     `reach` says whether Radarr and Sonarr could be read, so an unreachable app can be told apart from an
+         *     app that tracks none of the titles.
          */
         ArrStatusOut: {
             /**
@@ -3664,7 +3430,7 @@ export interface components {
         };
         /**
          * BackupCreatedOut
-         * @description A manual backup carries no `created_at`: it was just taken, which is the answer.
+         * @description A manual backup. It carries no `created_at` because it was just taken.
          */
         BackupCreatedOut: {
             /** Name */
@@ -3715,11 +3481,7 @@ export interface components {
         };
         /**
          * BlockedSeedOut
-         * @description One blocked seed, always as a RECORD.
-         *
-         *     The bare-int list an old install stores is normalised by `blocked_entries` before it reaches here,
-         *     so this shape is what both endpoints return whichever way the prefs are stored — see
-         *     `shortlist/server/prefs.py`.
+         * @description One blocked seed, always returned as a record.
          */
         BlockedSeedOut: {
             /** Media Type */
@@ -3832,7 +3594,8 @@ export interface components {
         };
         /**
          * CollectionIO
-         * @description A Plex collection, by library and title — never ratingKey: Kometa recreates its seasonal ones each year.
+         * @description A Plex collection, identified by library and title. The ratingKey is not used because Kometa recreates
+         *     its seasonal collections each year.
          */
         CollectionIO: {
             /** Section Key */
@@ -3963,14 +3726,14 @@ export interface components {
             pin_top: boolean;
             /**
              * Placement
-             * @description Where the OWNER's own collection appears.
+             * @description Where the owner's own collection appears.
              * @default both
              * @enum {string}
              */
             placement: "both" | "home" | "library" | "off";
             /**
              * Placement Friends
-             * @description Where each FRIEND's own collection appears.
+             * @description Where each friend's own collection appears.
              * @default both
              * @enum {string}
              */
@@ -4043,6 +3806,11 @@ export interface components {
              * @default
              */
             request_tag: string;
+            /**
+             * Requests Early Refresh
+             * @default true
+             */
+            requests_early_refresh: boolean;
             /**
              * Requests Row
              * @default false
@@ -4143,7 +3911,7 @@ export interface components {
         };
         /**
          * CollectionOut
-         * @description A curated-row definition — the response shape of :func:`serialize_row` (``services/row_editing.py``).
+         * @description A curated row definition.
          */
         CollectionOut: {
             ai_instructions: components["schemas"]["AiInstructionsOut"];
@@ -4245,13 +4013,13 @@ export interface components {
             pin_top: boolean;
             /**
              * Placement
-             * @description Where the OWNER's own collection appears.
+             * @description Where the owner's own collection appears.
              * @enum {string}
              */
             placement: "both" | "home" | "library" | "off";
             /**
              * Placement Friends
-             * @description Where each FRIEND's own collection appears.
+             * @description Where each friend's own collection appears.
              * @enum {string}
              */
             placement_friends: "both" | "home" | "library" | "off";
@@ -4305,7 +4073,7 @@ export interface components {
             req_min_rating: number | null;
             /**
              * Req Min Rating Other
-             * @description Rating another language must reach for this row to auto-send it. Null inherits the global requests.min_rating_other, which may itself be unset — in which case this row derives from its own req_min_rating plus 1.5.
+             * @description Rating another language must reach for this row to auto-send it. Null uses the global requests.min_rating_other. If that is also unset, the row uses its own req_min_rating plus 1.5.
              */
             req_min_rating_other: number | null;
             /** Req Min Votes */
@@ -4343,6 +4111,8 @@ export interface components {
             req_sonarr_root_folder: string | null;
             /** Request Tag */
             request_tag: string;
+            /** Requests Early Refresh */
+            requests_early_refresh: boolean;
             /** Requests Row */
             requests_row: boolean;
             /** Requests Tag Pattern */
@@ -4381,7 +4151,7 @@ export interface components {
             show_days: number[];
             /**
              * Shown Today
-             * @description Whether this row is on its surfaces today, judged on the SERVER's clock — which is the clock the midnight schedule and Plex follow, not the viewer's.
+             * @description Whether this row is on its surfaces today, judged on the server's clock. That is the clock the midnight schedule and Plex follow, not the viewer's.
              */
             shown_today: boolean;
             /** Size */
@@ -4425,6 +4195,31 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** CompanyOut */
+        CompanyOut: {
+            /** Country */
+            country: string;
+            /** Id */
+            id: number;
+            /**
+             * Logo Path
+             * @default
+             */
+            logo_path: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** CompanyRefOut */
+        CompanyRefOut: {
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * ConfiguredDestination
          * @description A credential-free, currently configured service endpoint.
@@ -4445,7 +4240,7 @@ export interface components {
         };
         /**
          * ConnectionTestOut
-         * @description `message` is plain English either way — the success line, or a redacted failure (rule 9).
+         * @description `message` is plain English either way: the success line, or a redacted failure.
          */
         ConnectionTestOut: {
             /** Message */
@@ -4540,8 +4335,8 @@ export interface components {
         };
         /**
          * CoverageOut
-         * @description Who is actually covered. `users_enabled`/`rows_enabled` describe the server as it is NOW and
-         *     are deliberately not windowed.
+         * @description Who is covered. `users_enabled` and `rows_enabled` describe the server now and are not limited to the
+         *     report window.
          */
         CoverageOut: {
             /** Rows Enabled */
@@ -4576,10 +4371,11 @@ export interface components {
         };
         /**
          * CuratorModelsRequest
-         * @description Optional live overrides from the settings form so the model picker can list the provider being
-         *     edited BEFORE it's saved. Any blank field falls back to the saved setting; a redacted api key
-         *     ('•••••') means 'use the saved key'. The key is used only to build the client in memory — never
-         *     logged (only the exception class is).
+         * @description Optional live overrides from the settings form, so the model picker can list the provider being edited
+         *     before it is saved.
+         *
+         *     A blank field falls back to the saved setting. A redacted API key ("•••••") means use the saved key. The
+         *     key is used only to build the client in memory and is never logged.
          */
         CuratorModelsRequest: {
             /** Api Key */
@@ -4591,7 +4387,7 @@ export interface components {
         };
         /**
          * DateRuleIO
-         * @description When a season falls: see `seasons.DateRule`. ``weekday`` is Monday=0; ``nth`` is 1-4, or -1 for the last.
+         * @description When a season falls. `weekday` is Monday=0. `nth` is 1 to 4, or -1 for the last.
          */
         DateRuleIO: {
             /**
@@ -4751,10 +4547,10 @@ export interface components {
         };
         /**
          * EnforcementOut
-         * @description The last time a run looked through a real account's eyes at their Home screen.
+         * @description The last time a run viewed a real account's Home screen as that account.
          *
-         *     `measured` is the whole point. An empty `not_enforced` on an unmeasured run is not "all clear" —
-         *     it is "nobody looked", and rendering the two the same is how a live alert gets cleared.
+         *     `measured` says whether any run did. An empty `not_enforced` with `measured` false means nobody looked,
+         *     not that everything is hidden.
          */
         EnforcementOut: {
             /** Measured */
@@ -4806,9 +4602,8 @@ export interface components {
          * EngagementPickOut
          * @description One pick and what became of it.
          *
-         *     `percent` is NULL where no live session ever observed the play — which is not 0%. Plex's watched
-         *     flag cannot see a partial play at all, so "we never watched this happen" and "they bailed at the
-         *     start" are genuinely different states and are not collapsed.
+         *     `percent` is null when no live session observed the play. That is different from 0%, because Plex's
+         *     watched flag cannot see a partial play.
          */
         EngagementPickOut: {
             /** Finished At */
@@ -4847,6 +4642,21 @@ export interface components {
             scope: string;
             /** Ts */
             ts: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** ExceptedTitleOut */
+        ExceptedTitleOut: {
+            /** Exception */
+            exception: string;
+            /** Reason */
+            reason: string;
+            /** Title */
+            title: string;
+            /** Tmdb Id */
+            tmdb_id: number;
+            /** Year */
+            year: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -5032,6 +4842,8 @@ export interface components {
         };
         /** HeldTitleOut */
         HeldTitleOut: {
+            /** Companies */
+            companies?: components["schemas"]["CompanyRefOut"][];
             /** Reason */
             reason: string;
             /** Story */
@@ -5081,11 +4893,21 @@ export interface components {
         };
         /**
          * HoldPreviewIn
-         * @description Genres and tags the owner is considering, before they are saved.
+         * @description One media type's genres, tags and exceptions the owner is considering, before they are saved.
          */
         HoldPreviewIn: {
+            /** Except Companies */
+            except_companies?: number[];
+            /** Except Min Rating */
+            except_min_rating?: number | null;
             /** Genres */
             genres?: number[];
+            /**
+             * Media Type
+             * @default movie
+             * @enum {string}
+             */
+            media_type: "movie" | "show";
             /** Tags */
             tags?: number[];
         };
@@ -5093,10 +4915,14 @@ export interface components {
         HoldPreviewOut: {
             /** Checked */
             checked: number;
+            /** Excepted */
+            excepted?: components["schemas"]["ExceptedTitleOut"][];
             /** Held */
             held: components["schemas"]["HeldTitleOut"][];
             /** Unread */
             unread: number;
+            /** Waiting */
+            waiting: number;
         } & {
             [key: string]: unknown;
         };
@@ -5118,14 +4944,11 @@ export interface components {
         };
         /**
          * HubAnchorIn
-         * @description A per-library shelf placement for one row: the very TOP (``top``), or after/before either
-         *     another Shortlist ROW (``row``, a row slug) or a foreign collection (``anchor``, a title).
-         *     ``top`` needs neither; otherwise exactly one of ``row``/``anchor`` must be set. ``enabled``
-         *     false is a placement in its own right — "never position this row" — and needs neither.
+         * @description A per-library shelf placement for one row: the very top (`top`), or after or before another Shortlist
+         *     row (`row`, a row slug) or a foreign collection (`anchor`, a title).
          *
-         *     ``row`` is a slug rather than a title because a per-person row is one Plex collection PER PERSON:
-         *     a title names one account's copy and is meaningless for everyone else, which is what made the
-         *     picker offer forty identical-looking options and place none of them (issue #81).
+         *     `top` needs neither. Otherwise exactly one of `row` and `anchor` must be set. `enabled` false means
+         *     never position this row, and needs neither.
          */
         HubAnchorIn: {
             /**
@@ -5156,9 +4979,7 @@ export interface components {
         };
         /**
          * HubAnchorOut
-         * @description A stored shelf placement. Defaulted, unlike the rest of these response fields: rows saved
-         *     before ``top`` existed have only ``anchor``/``before``, and filling in the same default
-         *     `HubAnchorIn` would have written is what those rows already mean.
+         * @description A stored shelf placement for one library.
          */
         HubAnchorOut: {
             /**
@@ -5232,7 +5053,7 @@ export interface components {
         };
         /**
          * JobOut
-         * @description One background job row — the shape `_job_dict` builds, on both `/jobs` and `/jobs/catalog`.
+         * @description One background job. The same shape on `/jobs` and `/jobs/catalog`.
          */
         JobOut: {
             /** Attempts */
@@ -5271,7 +5092,7 @@ export interface components {
         };
         /**
          * JobRunOut
-         * @description The receipt for `POST /jobs` — a subset of `JobOut` plus the sync-check preview lists.
+         * @description The receipt for `POST /jobs`: a subset of `JobOut` plus the sync-check preview lists.
          */
         JobRunOut: {
             /** Detail */
@@ -5297,7 +5118,7 @@ export interface components {
         JsonValue: unknown;
         /**
          * LandingOut
-         * @description The landing rate over a matured cohort — picks old enough to have had their chance.
+         * @description The landing rate over a matured cohort: picks old enough to have had their chance to be watched.
          */
         LandingOut: {
             /** Cohort From */
@@ -5321,8 +5142,8 @@ export interface components {
         };
         /**
          * LibraryCollectionOut
-         * @description A candidate anchor. Title, because the shelf is ordered by title, not by rating key — plus
-         *     whether it has a position on a Plex shelf at all, which decides if it can anchor anything.
+         * @description A candidate anchor: its title, and whether it has a position on a Plex shelf, which decides whether it
+         *     can anchor anything.
          */
         LibraryCollectionOut: {
             /** On Shelf */
@@ -5427,7 +5248,7 @@ export interface components {
         };
         /**
          * LogLineOut
-         * @description One parsed log entry. `ts` is None for a line the parser could not date (a raw traceback).
+         * @description One parsed log entry. `ts` is null for a line that could not be dated (a raw traceback).
          */
         LogLineOut: {
             /** Level */
@@ -5463,11 +5284,7 @@ export interface components {
         };
         /**
          * NotificationOut
-         * @description One alert as the React bell renders it — plain text throughout, no HTML.
-         *
-         *     ``extra="allow"`` (here and on the wrapper) is not optional: a strict Pydantic response model
-         *     silently DROPS any key it does not declare, so a field missed here would vanish from the payload
-         *     instead of failing loudly.
+         * @description One alert as the bell in the UI shows it. Plain text, no HTML.
          */
         NotificationOut: {
             /** Action Label */
@@ -5737,12 +5554,8 @@ export interface components {
         };
         /**
          * PinOut
-         * @description A freshly created plex.tv PIN. The `code` is what the owner types into plex.tv/link — it is
-         *     short-lived and useless without the same `client_id`, and it is not a Shortlist credential.
-         *
-         *     ``extra="allow"`` is on every response model in this file: a strict Pydantic response model
-         *     silently DROPS any key it does not declare, so a field missed here would vanish from the payload
-         *     rather than fail loudly. The model documents the shape; it never filters it.
+         * @description A newly created plex.tv PIN. `code` is what the owner types at plex.tv/link. It is short-lived, useless
+         *     without the same `client_id`, and is not a Shortlist credential.
          */
         PinOut: {
             /** Client Id */
@@ -5756,9 +5569,8 @@ export interface components {
         };
         /**
          * PinStatusOut
-         * @description The poll result. Until the owner approves in Plex it is `linked: false` and the identity
-         *     fields are null; the Plex auth token is NEVER part of this payload (it is held server-side,
-         *     keyed to the session, so an XSS in the SPA cannot steal it).
+         * @description The poll result. Until the owner approves in Plex it is `linked: false` and the identity fields are
+         *     null. The Plex auth token is never part of this payload.
          */
         PinStatusOut: {
             /** Account Id */
@@ -5832,10 +5644,12 @@ export interface components {
         };
         /**
          * PosterIn
-         * @description A row's custom-poster config. ``mode`` "" leaves Plex artwork alone; "upload" uses the image
-         *     stored via the upload endpoint; "text" renders ``title``/``subtitle`` with the built-in Pillow
-         *     engine (no AI); "ai" renders them with the curator provider's image model. The text fields share
-         *     the row-name placeholders ({user}/{library_name}/{top_seed}).
+         * @description A row's custom poster settings.
+         *
+         *     `mode` "" leaves Plex artwork alone. "upload" uses the image stored through the upload endpoint. "text"
+         *     renders `title` and `subtitle` with the built-in text renderer (no AI). "ai" renders them with the AI
+         *     provider's image model. The text fields accept the row-name placeholders {user}, {library_name} and
+         *     {top_seed}.
          */
         PosterIn: {
             /**
@@ -5863,7 +5677,7 @@ export interface components {
         };
         /**
          * PosterOut
-         * @description A row's poster config as the editor reads it — never the image bytes.
+         * @description A row's poster settings as the editor reads them. Never includes the image bytes.
          */
         PosterOut: {
             /** Has Image */
@@ -5894,7 +5708,7 @@ export interface components {
         };
         /**
          * PresetOut
-         * @description A ready-made season's save fields plus catalogue metadata. ``preset`` is ``key``.
+         * @description A ready-made season's save fields plus catalogue metadata. `preset` equals `key`.
          */
         PresetOut: {
             /**
@@ -6020,14 +5834,8 @@ export interface components {
         };
         /**
          * ProbeCheckOut
-         * @description One line of the wizard's step-1 checklist: did it pass, and what to say about it.
-         *
-         *     This is the one shape here with an OPTIONAL field, which is why its route sets
-         *     ``response_model_exclude_unset``. `extra="allow"` stops a model dropping a key, but nothing stops
-         *     it INVENTING one: without that flag every check the probe sends without a `value` — and the whole
-         *     `tautulli` entry on a server that has none — would arrive as an explicit `null` the handler never
-         *     wrote. The flag makes the payload byte-identical to the dict, which is the entire contract these
-         *     models are meant to keep.
+         * @description One line of the wizard's step 1 checklist: whether it passed, and what to say about it. `value` is
+         *     optional and omitted when the probe has none.
          */
         ProbeCheckOut: {
             /** Message */
@@ -6041,11 +5849,7 @@ export interface components {
         };
         /**
          * ProbeChecksOut
-         * @description The checklist itself.
-         *
-         *     `tautulli` runs only when the form supplied a Tautulli URL, so it is the one check that can be
-         *     absent — and it therefore needs the default. Without one it would be REQUIRED, and every probe of
-         *     a server with no Tautulli would fail response validation with a 500 instead of rendering.
+         * @description The checklist. `tautulli` runs only when the form supplied a Tautulli URL, so it can be absent.
          */
         ProbeChecksOut: {
             libraries: components["schemas"]["ProbeCheckOut"];
@@ -6151,12 +5955,8 @@ export interface components {
         };
         /**
          * RejectedOut
-         * @description How many rows the action actually touched — not how many ids were sent. Each of the four
-         *     inbox actions skips the statuses it does not own, so the count is the only honest receipt.
-         *
-         *     ``extra="allow"`` is on every response model here (and every nested one): a strict model would
-         *     silently DROP any key the handler returns but the model has not declared, so a field missed
-         *     here would vanish from the payload rather than fail loudly.
+         * @description How many rows the action changed, which can be fewer than the ids sent. Each inbox action skips statuses
+         *     it does not own.
          */
         RejectedOut: {
             /** Rejected */
@@ -6179,7 +5979,7 @@ export interface components {
         };
         /**
          * RemovedOut
-         * @description What `DELETE /users/{id}` dropped. `user_id` is still valid — the row is archived, not deleted.
+         * @description What `DELETE /users/{id}` dropped. `user_id` is still valid: the person is archived, not deleted.
          */
         RemovedOut: {
             /** Picks Deleted */
@@ -6378,7 +6178,7 @@ export interface components {
         };
         /**
          * RowDeletePreviewOut
-         * @description What `DELETE /collections/{id}?dry_run=true` WOULD do. Nothing is written.
+         * @description What `DELETE /collections/{id}?dry_run=true` would do. Nothing is written.
          */
         RowDeletePreviewOut: {
             /** Anchors Cleared */
@@ -6429,8 +6229,8 @@ export interface components {
         };
         /**
          * RowLibraryEffectiveness
-         * @description One library's share of a row's matured cohort. A row that builds in two libraries is two Plex
-         *     collections and genuinely performs differently in each, so they are never merged into one line.
+         * @description One library's share of a row's matured cohort. A row built in two libraries is two Plex collections,
+         *     each reported on its own line.
          */
         RowLibraryEffectiveness: {
             /** Delivered */
@@ -6448,8 +6248,8 @@ export interface components {
         };
         /**
          * RowMaturedCohort
-         * @description The picks old enough to be judged: delivered at least `matured_days` ago, so every one of them
-         *     has had its full window to be watched.
+         * @description The picks old enough to be judged: delivered at least `matured_days` ago, so each has had its full
+         *     window to be watched.
          */
         RowMaturedCohort: {
             /** Cohort To */
@@ -6467,7 +6267,7 @@ export interface components {
         };
         /**
          * RowOverrideOut
-         * @description This person's stored tweaks for one row. `None` on either field means "use the row's own".
+         * @description This person's stored tweaks for one row. `None` on either field means use the row's own.
          */
         RowOverrideOut: {
             /** Favourite Count */
@@ -6700,7 +6500,7 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant";
+            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed";
             /** Users */
             users: components["schemas"]["RunUserOut"][];
             web_share?: components["schemas"]["WebShareOut"] | null;
@@ -6709,10 +6509,10 @@ export interface components {
         };
         /**
          * RunFinishedEvent
-         * @description Event ``run.finished`` — a run reached a terminal state.
+         * @description Event `run.finished`: a run reached a final state.
          *
-         *     `aborted` is a cancel that still completed its privacy merge and promotion, so it is an outcome
-         *     rather than a failure; the UI distinguishes the three.
+         *     `aborted` is a cancel that still completed its share-filter merge and promotion, so it is an outcome,
+         *     not a failure.
          */
         RunFinishedEvent: {
             /** Error */
@@ -6746,11 +6546,7 @@ export interface components {
         };
         /**
          * RunLogLineOut
-         * @description One line of a run's activity log.
-         *
-         *     Everything but `seq` is optional because the live in-memory tail hands back exactly what the
-         *     progress hook pushed, key for key — only the durable `run_log_lines` read fills every field in.
-         *     `seq` is the exception: the buffer's sink stamps it on the way in, so it is always there.
+         * @description One line of a run's activity log. Every field except `seq` is optional.
          */
         RunLogLineOut: {
             /** Counts */
@@ -6802,8 +6598,8 @@ export interface components {
         };
         /**
          * RunProgressEvent
-         * @description Event ``run.progress`` — a run entered a non-terminal state. `cancelling` is published the
-         *     moment /cancel is accepted; the run keeps going until the person it is on finishes.
+         * @description Event `run.progress`: a run entered a non-final state. `cancelling` is published when /cancel is
+         *     accepted, and the run continues until the person it is on finishes.
          */
         RunProgressEvent: {
             /** Run Id */
@@ -6830,11 +6626,8 @@ export interface components {
         };
         /**
          * RunSharedRowOut
-         * @description One SHARED row's outcome in a run — the per-row twin of `RunUserOut`.
-         *
-         *     A shared row is built once for the whole server from pooled history, so it belongs to nobody and
-         *     never appears in `users`. Before it had a record of its own, a run whose only work was a shared
-         *     row rendered as a wall of skipped people with its actual output nowhere on screen.
+         * @description One shared row's outcome in a run. A shared row is built once for the whole server from pooled history,
+         *     so it belongs to no person and does not appear in `users`.
          */
         RunSharedRowOut: {
             /** Breakdown */
@@ -6902,14 +6695,14 @@ export interface components {
              * Trigger
              * @enum {string}
              */
-            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant";
+            trigger: "schedule" | "manual" | "wizard" | "resume" | "assistant" | "request_landed";
         } & {
             [key: string]: unknown;
         };
         /**
          * RunUserOut
-         * @description One person's outcome in a run. Users who haven't finished yet appear with the same keys and
-         *     `status: "pending"`, so the shape does not change mid-run.
+         * @description One person's outcome in a run. People who have not finished appear with the same keys and `status:
+         *     "pending"`, so the shape does not change mid-run.
          */
         RunUserOut: {
             /** Breakdown */
@@ -6959,11 +6752,10 @@ export interface components {
         };
         /**
          * RunUserTraceOut
-         * @description The full pipeline trace for one user in one run.
+         * @description The full pipeline trace for one person in one run.
          *
-         *     Also serves a SHARED row's trace, which has the same stages minus `history` — a shared row is
-         *     built from pooled watching, so it records `gathers` and no per-person history. `username` and
-         *     `display_name` carry the row's title there, so one trace view renders both without a fork.
+         *     It also serves a shared row's trace, which has the same stages without `history`. `username` and
+         *     `display_name` carry the row's title there.
          */
         RunUserTraceOut: {
             /** Breakdown */
@@ -7019,10 +6811,6 @@ export interface components {
         /**
          * ScheduleJobOut
          * @description One scheduled job.
-         *
-         *     ``extra="allow"`` is on every model in this file, nested ones included: a strict Pydantic
-         *     response model silently DROPS undeclared keys from the payload, so a field missed here would
-         *     disappear from the response instead of failing loudly. The model documents; it never filters.
          */
         ScheduleJobOut: {
             /** Cron */
@@ -7072,7 +6860,7 @@ export interface components {
         };
         /**
          * ScheduleRowsOut
-         * @description The rows sharing one cron — ONE trigger that builds all of them, not one entry each.
+         * @description The rows sharing one cron. One trigger builds all of them.
          */
         ScheduleRowsOut: {
             /** Cron */
@@ -7088,7 +6876,7 @@ export interface components {
         };
         /**
          * SeasonDateOut
-         * @description When a date rule next falls (ISO), or, with ``next_date`` None, why the rule can't be used.
+         * @description When a date rule next falls (ISO date). When `next_date` is null, says why the rule cannot be used.
          */
         SeasonDateOut: {
             /** Next Date */
@@ -7241,7 +7029,7 @@ export interface components {
         };
         /**
          * SeasonStatusOut
-         * @description Where a seasonal row is in its calendar today, judged on the SERVER's clock.
+         * @description Where a seasonal row is in its calendar today, judged on the server's clock.
          */
         SeasonStatusOut: {
             next: components["schemas"]["shortlist__server__api__collections__SeasonWindowOut"] | null;
@@ -7302,8 +7090,8 @@ export interface components {
         };
         /**
          * SendOutcomeOut
-         * @description What the Arr said about one title. `status` is the engine's outcome — "requested",
-         *     "would_request" on a dry run, or a skip/error reason the owner can act on.
+         * @description What Sonarr or Radarr said about one title. `status` is `requested`, `would_request` on a dry run, or a
+         *     skip or error reason the owner can act on.
          */
         SendOutcomeOut: {
             /** Detail */
@@ -7335,11 +7123,9 @@ export interface components {
         };
         /**
          * SessionOut
-         * @description Who the caller is, and whether this instance demands a sign-in at all.
+         * @description Who the caller is, and whether this instance requires a sign-in.
          *
-         *     The signed cookie's contents are spread into the response, so `account_id`/`username` are
-         *     present only once signed in — they are declared optional rather than left to `extra`, so the
-         *     SPA gets real types for the two fields it actually reads.
+         *     `account_id` and `username` are present only once signed in.
          */
         SessionOut: {
             /** Account Id */
@@ -7439,14 +7225,8 @@ export interface components {
         };
         /**
          * SettingsOut
-         * @description The whole settings store, flat: `{"row.size": 15, "plex.url": "…", …}`.
-         *
-         *     Deliberately declares NO fields. The key set is genuinely dynamic — `settings_store.DEFAULTS`
-         *     plus whatever rows the database holds, minus `PRIVATE_KEYS` — so enumerating it here would be a
-         *     second copy of `DEFAULTS` that silently goes stale, and a strict model would DROP every key it
-         *     had not caught up with. ``extra="allow"`` passes all of them through untouched, which is the
-         *     honest description of this endpoint: an open map, with secrets already redacted to "•••••" by
-         *     `all_public()`.
+         * @description The whole settings store as a flat map, for example `{"row.size": 15, "plex.url": "…"}`. Secrets are
+         *     redacted to "•••••".
          */
         SettingsOut: {
             [key: string]: unknown;
@@ -7460,7 +7240,7 @@ export interface components {
         };
         /**
          * SnapshotOut
-         * @description One un-restored snapshot — an undo that is still available.
+         * @description One snapshot that has not been restored: an undo that is still available.
          */
         SnapshotOut: {
             /** Complete */
@@ -7491,10 +7271,9 @@ export interface components {
         };
         /**
          * SyncFinishedEvent
-         * @description Event ``sync.finished`` — a Tools-page sync ended.
+         * @description Event `sync.finished`: a Tools page sync ended.
          *
-         *     The two syncs report different things because they did different work, so most fields belong to
-         *     one of them: `count` to the watched sync, `added`/`updated`/`total` to the users sync.
+         *     `count` belongs to the watched sync. `added`, `updated` and `total` belong to the users sync.
          */
         SyncFinishedEvent: {
             /** Added */
@@ -7519,11 +7298,11 @@ export interface components {
         };
         /**
          * SyncProgressEvent
-         * @description Event ``sync.progress`` — a Tools-page sync moved.
+         * @description Event `sync.progress`: a sync started from the Tools page moved.
          *
-         *     The watched sync is one determinate `done`/`total` loop over users. The users sync has two
-         *     phases: an indeterminate `fetch` (one opaque plex.tv + Tautulli round-trip), then a determinate
-         *     `save` bar over the roster upsert.
+         *     The watched sync is a `done` and `total` loop over people. The users sync has two phases: an
+         *     indeterminate `fetch` (one round trip to plex.tv and Tautulli), then a `save` bar over the roster
+         *     update.
          */
         SyncProgressEvent: {
             /** Done */
@@ -7563,7 +7342,7 @@ export interface components {
         };
         /**
          * TagMatchOut
-         * @description How one requester tag on Radarr/Sonarr resolved — the preview under "Use my own tags".
+         * @description How one requester tag on Radarr or Sonarr resolved, shown as the preview under "Use my own tags".
          */
         TagMatchOut: {
             /** Ambiguous */
@@ -7589,9 +7368,11 @@ export interface components {
             /** Id */
             id: number;
             /** Movies */
-            movies: number;
+            movies?: number | null;
             /** Name */
             name: string;
+            /** Shows */
+            shows?: number | null;
         } & {
             [key: string]: unknown;
         };
@@ -7700,7 +7481,7 @@ export interface components {
         };
         /**
          * ThemePickIO
-         * @description A title a theme names by TMDB id; ``origin`` says whether the AI or the owner chose it.
+         * @description A title a theme names by TMDB id; `origin` says whether the AI or the owner chose it.
          */
         ThemePickIO: {
             /**
@@ -7889,9 +7670,7 @@ export interface components {
          * TransferOut
          * @description The result of one replication.
          *
-         *     `unmarks` and `offsets_cleared` are the destructive half and are reported separately from
-         *     `applied` on purpose: "wrote 11,000 things" and "removed 412 watches from that account" are not
-         *     the same sentence, and only the second needs anybody's consent.
+         *     `unmarks` and `offsets_cleared` are the destructive half and are reported separately from `applied`.
          */
         TransferOut: {
             /** Applied */
@@ -7972,7 +7751,7 @@ export interface components {
         };
         /**
          * UninstallFailedOut
-         * @description An account plex.tv refused. The rest of the uninstall still ran (issue #96).
+         * @description An account plex.tv refused. The rest of the uninstall still ran.
          */
         UninstallFailedOut: {
             /** Error */
@@ -8007,8 +7786,8 @@ export interface components {
         };
         /**
          * UninstallProgressEvent
-         * @description Event ``uninstall.progress`` — one live step of a REAL uninstall (the dry-run preview is
-         *     instant and streams nothing).
+         * @description Event `uninstall.progress`: one live step of a real uninstall. The dry-run preview is instant and
+         *     streams nothing.
          */
         UninstallProgressEvent: {
             /** Done */
@@ -8049,12 +7828,7 @@ export interface components {
         };
         /**
          * UninstallUnreachableOut
-         * @description An account plex.tv's roster did not list, but that our own records say IS on this server.
-         *
-         *     Its own field rather than folded into `filters_failed`, because the two need different things
-         *     from the operator — a refused write is worth retrying, an absent roster entry means plex.tv gave
-         *     an answer we don't believe — and a consumer should never have to match on an error string to
-         *     tell them apart.
+         * @description An account that plex.tv's roster did not list but that Shortlist's records say is on this server.
          */
         UninstallUnreachableOut: {
             /** Plex Account Id */
@@ -8087,7 +7861,7 @@ export interface components {
         };
         /**
          * UserOut
-         * @description One person — the response shape of :func:`user_dict`.
+         * @description One person.
          */
         UserOut: {
             /** Avatar Url */
@@ -8162,12 +7936,7 @@ export interface components {
         };
         /**
          * UserPickOut
-         * @description One delivered pick as the USER pages render it — the response shape of :func:`pick_dict`.
-         *
-         *     Not ``PickOut``: the run detail publishes its own, narrower pick shape under that name
-         *     (``api/schemas_runs.py``), and two models sharing a name make FastAPI fall back to
-         *     fully-qualified schema names for both — which the SPA then generates as
-         *     ``shortlist__server__api__serializers__PickOut``.
+         * @description One delivered pick as the person pages show it.
          */
         UserPickOut: {
             /** Affinity */
@@ -8347,13 +8116,7 @@ export interface components {
         ValueType: "boolean" | "integer" | "number" | "string" | "string_list" | "integer_list" | "object";
         /**
          * VersionOut
-         * @description `GET /version`.
-         *
-         *     ``extra="allow"`` is on EVERY response model in this file, nested ones included, and is not
-         *     optional: a strict Pydantic response model silently DROPS any key the handler returned but the
-         *     model does not declare. With it, an undeclared key passes through untouched — the model
-         *     documents the shape without filtering it, so a field missed here cannot vanish from the payload
-         *     and blank out a page.
+         * @description The running version.
          */
         VersionOut: {
             /** Current Version */
@@ -8426,9 +8189,7 @@ export interface components {
          * WatchedLibraryOut
          * @description One Plex library this person has a cached watch in.
          *
-         *     The `media_type` is what lets the page decide whether a library filter is worth showing: one
-         *     library per type means the Movies/Shows buttons already draw every distinction a library choice
-         *     could, and a second control offering the same two words is noise (#111).
+         *     `media_type` lets a page decide whether a library filter is worth showing.
          */
         WatchedLibraryOut: {
             /** Media Type */
@@ -8442,9 +8203,7 @@ export interface components {
          * WatchedPageOut
          * @description A page of the watched set, plus how complete the set behind it is.
          *
-         *     The staleness fields travel WITH the page on purpose: this list is a cache, and a page that
-         *     doesn't say when it was last filled invites "I watched that, why is it recommended?" — the exact
-         *     question this endpoint exists to answer.
+         *     The staleness fields come with each page because the list is a cache.
          */
         WatchedPageOut: {
             /** Dislike Threshold */
@@ -8468,11 +8227,10 @@ export interface components {
         };
         /**
          * WatchedTitleOut
-         * @description One TITLE from the cached watched set — the set recommendations are actually filtered against.
+         * @description One title from the cached watched set, the set recommendations are filtered against.
          *
-         *     One title, not one stored row: a title held in two Plex libraries is cached once per library, and
-         *     those copies are merged here (issue #111). `libraries` names the ones it was found in, and every
-         *     other field is merged to the claim the engine acts on — see `_merge_watched_copies`.
+         *     A title held in two Plex libraries is cached once per library and merged here. `libraries` names the
+         *     libraries it was found in.
          */
         WatchedTitleOut: {
             /** Leaf Count */
@@ -8538,7 +8296,7 @@ export interface components {
         };
         /**
          * WebShareOut
-         * @description The share of a run's delivered picks that the AI web search found (#152). None = no picks to share.
+         * @description The share of a run's delivered picks that the AI web search found. None means there were no picks.
          */
         WebShareOut: {
             /** All */
@@ -8593,7 +8351,7 @@ export interface components {
         };
         /**
          * WizardStateSavedOut
-         * @description The receipt for `PUT /state` — an echo, not a re-read: `state` is deliberately not returned.
+         * @description The receipt for `PUT /state`. It does not echo `state` back.
          */
         WizardStateSavedOut: {
             /** Completed */
@@ -9413,7 +9171,7 @@ export interface operations {
         parameters: {
             query?: {
                 scope?: string | null;
-                /** @description Only scopes starting with this, e.g. `run.`. Case-insensitive on SQLite (it is a LIKE). */
+                /** @description Only scopes starting with this, e.g. `run.`. Case-insensitive on SQLite (a LIKE match). */
                 scope_prefix?: string | null;
                 /** @description Only the scopes that record a write to Plex or plex.tv. Includes dry-run audit rows (`message.dry_run` true), which changed nothing on Plex; the UI labels them as dry runs. */
                 plex_writes?: boolean;
@@ -10011,7 +9769,7 @@ export interface operations {
             query?: {
                 /** @description An own-tag pattern to preview, e.g. req-{username} */
                 pattern?: string;
-                /** @description The requests row being edited. Its pattern is the typed one; every OTHER enabled requests row's pattern joins it, because a run judges a tag against all of them. Omitted, every enabled requests row's saved pattern joins the typed one. */
+                /** @description The requests row being edited. Its pattern is the typed one, and every other enabled requests row's pattern joins it, because a run judges a tag against all of them. Omitted, every enabled requests row's saved pattern joins the typed one. */
                 row_id?: number | null;
             };
             header?: never;
@@ -10089,6 +9847,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ArrStatusOut"];
+                };
+            };
+        };
+    };
+    tmdb_companies_api_requests_tmdb_companies_get: {
+        parameters: {
+            query?: {
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -10584,6 +10373,7 @@ export interface operations {
         parameters: {
             query?: {
                 q?: string;
+                media?: "movie" | "show";
             };
             header?: never;
             path?: never;

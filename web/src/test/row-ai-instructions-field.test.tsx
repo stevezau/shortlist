@@ -180,7 +180,7 @@ describe("RowAiInstructionsField", () => {
     renderField({ value: { mode: "add", text: "x" }, backend: "native", inert: "no_native_search" });
     expect(
       screen.getByText(
-        "Your AI provider can't search the web itself, so these instructions have no effect. Choose Exa or SearXNG in Settings → Connections.",
+        "Your AI provider can't search the web itself, so these instructions have no effect. Choose Exa, SearXNG or Keenable in Settings → Connections.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/needs an AI provider/)).toBeNull();
@@ -188,11 +188,11 @@ describe("RowAiInstructionsField", () => {
 
   it("explains what the instructions steer on Exa and SearXNG, and says nothing extra on native", () => {
     renderField({ value: { mode: "add", text: "x" }, backend: "exa" });
-    expect(screen.getByText(/You search with Exa, a web-search service\./)).toBeInTheDocument();
+    expect(screen.getByText(/You search with Exa\./)).toBeInTheDocument();
     expect(screen.getByText(/these instructions decide which of Exa's titles the AI keeps/)).toBeInTheDocument();
     cleanup();
     renderField({ value: { mode: "add", text: "x" }, backend: "searxng" });
-    expect(screen.getByText(/You search with SearXNG, a self-hosted search engine/)).toBeInTheDocument();
+    expect(screen.getByText(/You search with SearXNG\./)).toBeInTheDocument();
     cleanup();
     renderField({ value: { mode: "add", text: "x" }, backend: "native" });
     expect(screen.queryByText(/You search with/)).toBeNull();
@@ -203,7 +203,7 @@ describe("RowAiInstructionsField", () => {
     previewWebPrompt.mockResolvedValue({ backend: "native", system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
     renderField({ value: { mode: "add", text: "x" } });
     expect(previewWebPrompt).not.toHaveBeenCalled();
-    await userEvent.click(screen.getByText("Exactly what's sent"));
+    await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText(/SYSTEM TEXT/)).toBeInTheDocument();
     expect(previewWebPrompt).toHaveBeenCalledWith({ ai_instructions: { mode: "add", text: "x" } });
     expect(screen.getByText("Then the person's 20 most recent watches are added.")).toBeInTheDocument();
@@ -216,7 +216,7 @@ describe("RowAiInstructionsField", () => {
   ] as const)("native footnote mentions the recent-releases line only when it is sent (%s)", async (_name, value, sent) => {
     previewWebPrompt.mockResolvedValue({ backend: "native", system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
     renderField({ value: { ...value } });
-    await userEvent.click(screen.getByText("Exactly what's sent"));
+    await userEvent.click(screen.getByText("What's sent"));
     await screen.findByText(/SYSTEM TEXT/);
     const line = screen.queryByText(/asking for titles released in the last two years/);
     expect(line !== null).toBe(sent);
@@ -226,7 +226,7 @@ describe("RowAiInstructionsField", () => {
     getSettings.mockResolvedValue({ "llm_web.instructions": "Favour classics." } as Settings);
     previewWebPrompt.mockResolvedValue({ backend: "native", system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
     renderField({ value: { mode: "add", text: "x" } });
-    await userEvent.click(screen.getByText("Exactly what's sent"));
+    await userEvent.click(screen.getByText("What's sent"));
     await screen.findByText(/SYSTEM TEXT/);
     expect(screen.queryByText(/asking for titles released/)).toBeNull();
   });
@@ -237,14 +237,14 @@ describe("RowAiInstructionsField", () => {
   ])("says what else is sent on %s", async (backend, footnote) => {
     previewWebPrompt.mockResolvedValue({ backend, system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
     renderField({ value: { mode: "add", text: "x" }, backend });
-    await userEvent.click(screen.getByText("Exactly what's sent"));
+    await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText(footnote)).toBeInTheDocument();
   });
 
   it("offers a retry when the preview can't load", async () => {
     previewWebPrompt.mockRejectedValueOnce(new Error("boom"));
     renderField({ value: { mode: "add", text: "x" } });
-    await userEvent.click(screen.getByText("Exactly what's sent"));
+    await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText("Couldn't load the preview.")).toBeInTheDocument();
     previewWebPrompt.mockResolvedValue({ backend: "native", system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));

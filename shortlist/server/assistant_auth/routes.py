@@ -77,7 +77,7 @@ def require_browser_owner(request: Request) -> BrowserOwner:
     browser_session = read_session(request)
     owner_account_id = request.app.state.owner_account_id()
     if browser_session is None:
-        raise HTTPException(status_code=401, detail="not signed in — use Login with Plex")
+        raise HTTPException(status_code=401, detail="Not signed in. Use Login with Plex.")
     if owner_account_id is None or browser_session.get("account_id") != owner_account_id:
         raise HTTPException(status_code=403, detail="only the server owner can manage assistant access")
     return BrowserOwner(account_id=owner_account_id)

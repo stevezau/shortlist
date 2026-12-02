@@ -1,7 +1,9 @@
 ---
 title: Best Plex recommendation tools in 2026, compared
 heading: Best Plex recommendation tools in 2026, compared
-description: What each tool actually does, and which ones give every Plex user their own private recommendations.
+description: What each tool does, and which ones give every Plex user their own private recommendations.
+redirect_from:
+  - /kometa-per-user-recommendations/
 # Re-checking this page against the projects it names? Change this date. Every tool fact on the page,
 # the release dates in the table included, is meant to be true as of it. A claim a project's README
 # does not make is "Unknown" in the table and left out of the prose.
@@ -16,7 +18,7 @@ toc: false
 <span class="answer__date">As of <time datetime="{{ page.facts_checked | date: '%Y-%m-%d' }}">{{ page.facts_checked | date: "%-d %B %Y" }}</time></span>
 </div>
 <ul class="verdicts">
-<li class="verdicts__ours"><span class="verdicts__tool"><a href="#shortlist">Shortlist</a></span><span class="verdicts__need">For private per-user rows: each person gets their own rows (Picked for You, Because you watched, seasonal and more) on their Plex Home, hidden from every other account.</span></li>
+<li class="verdicts__ours"><span class="verdicts__tool"><a href="#shortlist">Shortlist</a></span><span class="verdicts__need">For private per-user rows: each person gets their own rows on their Home screen, hidden from every other account.</span></li>
 <li><span class="verdicts__tool"><a href="#immaculaterr">Immaculaterr</a></span><span class="verdicts__need">For the richest set of automatic collections, reacting in real time, when it doesn&rsquo;t matter who sees whose row.</span></li>
 <li><span class="verdicts__tool"><a href="#curatarr">Curatarr</a></span><span class="verdicts__need">For per-user collections without Docker: standalone binaries for Windows, macOS and Linux.</span></li>
 <li><span class="verdicts__tool"><a href="#suggestarr">SuggestArr</a></span><span class="verdicts__need">For getting new content: it requests titles like what you watched through Seerr.</span></li>
@@ -28,10 +30,8 @@ toc: false
 <p class="answer__disclosure"><strong>Disclosure:</strong> Shortlist is my project, so read its row with that in mind. I&rsquo;ve tried to be accurate about everything else and to say plainly where another tool is the better pick.</p>
 </section>
 
-There are a lot of these now, they overlap confusingly, and the READMEs all say "personalized
-recommendations". The real split is between tools that _add_ content, tools that _organise_ it,
-dashboards you open to choose, and tools that put a different row on each person's Plex Home. Only
-the last group can be private, and that is where they differ most.
+The tools split into four groups: add content, organise content, dashboards you open to choose, and
+a different row on each person's Home screen. Only the last group can be private.
 
 ## The comparison
 
@@ -52,10 +52,10 @@ the last group can be private, and that is where they differ most.
 <tr class="compare__ours">
 <td><a href="#shortlist">Shortlist</a></td>
 <td><span class="yes">Yes</span></td>
-<td><span class="yes">Yes</span><span class="q">hidden by sharing filters before the row is shown</span></td>
+<td><span class="yes">Yes</span><span class="q">hidden by share filters before the row is shown</span></td>
 <td><span class="yes">Yes</span><span class="q">only after the hiding is in place</span></td>
 <td><span class="yes">Yes</span><span class="q">built-in picker needs no key</span></td>
-<td><span class="yes">Yes</span><span class="q">v1.12.2, 21 Oct 2026</span></td>
+<td><span class="yes">Yes</span><span class="q">v1.15.0, 8 Nov 2026</span></td>
 <td class="compare__pick">each person should get rows nobody else can see</td>
 </tr>
 <tr>
@@ -146,7 +146,7 @@ the last group can be private, and that is where they differ most.
 <td><span class="no">No</span></td>
 <td><span class="no">No</span><span class="q">OpenAI required</span></td>
 <td><span class="no">No</span><span class="q">no releases; last commit May 2023</span></td>
-<td class="compare__pick">listed only because it still ranks in search</td>
+<td class="compare__pick">listed for completeness</td>
 </tr>
 </tbody>
 </table>
@@ -158,36 +158,24 @@ the last group can be private, and that is where they differ most.
 
 ### Shortlist
 
-Per-user rows (Picked for You, Because you watched, Watch it again, seasonal picks, a "Your requests"
-row and a shared Popular on this server row, from eleven templates) built from each person's own watch
-history, made private with Plex's label restrictions. Every other account's share filter gets `label!=shortlist_<user>` merged into it,
-so each personal row is hidden from other supported accounts. The
-[server owner and some restriction profiles](plex-per-user-collections.md#two-things-to-watch-out-for)
-are exceptions. Rows are delivered unpromoted, exclusions merged, and only then promoted onto Home.
-
-Share filters are snapshotted before the first write. The in-app uninstall flow previews restoring
-them and reports any accounts it cannot restore; removing the container alone does not clean up Plex.
-Sharing filters are merged rather than rebuilt, and the owner is skipped. Everything supports
-`--dry-run`. AI is optional; the built-in picker needs no keys.
-
-Plex-only, and it will stay that way: the privacy model depends on Plex's label-based share filters,
-which Jellyfin and Emby don't have. Needs Plex Media Server 1.43.2.10687+ and a Plex Pass on the
-admin account. MIT.
+Per-user rows (Picked for You, Because you watched, Watch it again, seasonal picks and more) built
+from each person's own watch history and hidden from every other account with Plex share filters.
+Plex-only, MIT, with AI optional. Install steps and requirements are in [Getting started](getting-started.md).
 
 <p class="pick"><strong>Pick this if</strong> each person on your server should get their own rows, and nobody else should see them.</p>
 
 ### Immaculaterr
 
 [ohmzi/Immaculaterr](https://github.com/ohmzi/Immaculaterr). The most feature-dense of these.
-Event-driven rather than purely scheduled: when someone finishes a film or an episode it can build
+Event-driven as well as scheduled: when someone finishes a film or an episode it can build
 their rows straight away, alongside scheduled refreshes, discovery and library cleanup. Builds a lot
 of named collections ("Based on your recently watched", "Change of Taste", "Fresh Out Of The Oven"),
 supports profiles with their own users, media types and filters, and integrates with Radarr and
 Sonarr. Ships on both GHCR and Docker Hub.
 
 Gives each monitored viewer separate rows and separate history, and pins rows to the Plex surfaces
-that viewer can see, but it doesn't claim per-user _privacy_, which is a different thing from
-per-user content. Licensed under its own terms rather than a standard open-source licence.
+that viewer can see. It makes no claim to hide one person's rows from another. Licensed under its own
+terms, not a standard open-source licence.
 
 <p class="pick"><strong>Pick this if</strong> you want the richest set of automatic collections and a tool that reacts in real time, and you&rsquo;re relaxed about other users seeing each other&rsquo;s rows.</p>
 
@@ -203,7 +191,7 @@ calls this UI-level separation rather than access control: the server owner sees
 and someone who knows a collection's ID can still fetch it through the Plex API.
 
 Distributed as standalone binaries for Windows, macOS (Apple Silicon) and Linux, as a container image,
-and from source. The binaries need no Docker, which is genuinely the easiest install here. Licensed
+and from source. The binaries need no Docker, which makes it the easiest install here. Licensed
 AGPL-3.0 since version 2.17.0 (MIT before that).
 
 <p class="pick"><strong>Pick this if</strong> you want per-user recommendations without running Docker, and care about what to acquire next as much as what to watch.</p>
@@ -211,7 +199,7 @@ AGPL-3.0 since version 2.17.0 (MIT before that).
 ### Diskovarr
 
 [Lebbitheplow/diskovarr](https://github.com/Lebbitheplow/diskovarr). A different shape: a separate
-discovery app your users sign into, for Plex and Jellyfin, rather than rows on Plex Home. Personalised
+discovery app your users sign into, for Plex and Jellyfin, rather than rows on the Home screen. Personalised
 carousels with reason tags, watchlist sync, a request queue that routes to Overseerr, Radarr and
 Sonarr, reviews and a yearly "Wrapped". Its feature surface is much broader than Shortlist's.
 
@@ -232,12 +220,12 @@ user.
 
 It writes nothing to Plex. No licence file in the repository.
 
-<p class="pick"><strong>Pick this if</strong> you already run Tautulli, are happy to use Gemini, and want per-user suggestions on a web page or in an email rather than on Plex Home.</p>
+<p class="pick"><strong>Pick this if</strong> you already run Tautulli, are happy to use Gemini, and want per-user suggestions on a web page or in an email rather than on the Home screen.</p>
 
 ### Nextt
 
 [WhiskeyCoder/Nextt](https://github.com/WhiskeyCoder/Nextt). A self-hosted what-to-watch dashboard
-for Plex or Jellyfin. It reads your 4&ndash;5 star ratings, or recent watch history if you don't
+for Plex or Jellyfin. It reads your 4 to 5 star ratings, or recent watch history if you don't
 rate, fetches matching titles from TMDB, and sends requests to Overseerr or Jellyseerr. No AI. Ships
 as a Docker image.
 
@@ -253,15 +241,20 @@ from your watch history, a Kometa config builder that saves you writing YAML, an
 It also builds preset collections, each with its own Home, Recommended and Friends visibility.
 There's a hosted Cloud beta so friends can request without access to your apps.
 
-<p class="pick"><strong>Pick this if</strong> the real problem is your household staring at the library unable to choose, or you want a Kometa config builder; that feature has little competition.</p>
+<p class="pick"><strong>Pick this if</strong> the problem is your household staring at the library unable to choose, or you want a Kometa config builder; that feature has little competition.</p>
 
 ### Kometa
 
 [kometa.wiki](https://kometa.wiki/). Formerly Plex Meta Manager. A metadata and collection builder: it
-creates collections from rules you write in YAML (by genre, by decade, by Trakt list, by almost
-anything) and manages artwork and metadata beautifully. It is not a recommender. It doesn't read
-anyone's watch history to decide what to suggest, and its collections are library-wide. Shortlist is
-built to run alongside it.
+creates collections from rules you write in YAML (by genre, by decade, by Trakt list and more) and
+manages artwork and metadata. It does not recommend: it doesn't read anyone's watch history, and its
+collections are library-wide, so it can't give one person their own row.
+
+Shortlist runs alongside it. Shortlist only changes collections that carry its own `shortlist_*`
+label, so Kometa's collections and overlays are left alone, and placing Shortlist's rows keeps other
+shelves in their relative order. A workable split is Kometa for the shared shelves (genres,
+franchises, Top 250) and Shortlist for the rows that differ per person. See the
+[FAQ](faq.md#will-it-fight-with-kometa).
 
 <p class="pick"><strong>Pick this if</strong> you want to shape and organise the library you already have.</p>
 
@@ -269,15 +262,15 @@ built to run alongside it.
 
 [giuseppe99barchetta/SuggestArr](https://github.com/giuseppe99barchetta/SuggestArr). Watches what
 you recently played and requests similar content through Seerr, so your library keeps growing with
-things you'll probably like. Works with Plex, Jellyfin and Emby. It's about acquisition, not
-presentation: its output is new files on your disk, not a row on anyone's home screen.
+things you'll probably like. Works with Plex, Jellyfin and Emby. It handles acquisition: its output is
+new files on your disk, not a row on anyone's home screen.
 
 <p class="pick"><strong>Pick this if</strong> your complaint is &ldquo;my library never has anything new&rdquo;.</p>
 
 ### TV-Show-Recommendations-for-Plex
 
 [netplexflix/TV-Show-Recommendations-for-Plex](https://github.com/netplexflix/TV-Show-Recommendations-for-Plex).
-A well-documented Python script rather than a service. Builds a taste profile from watch history,
+A well-documented Python script that you run yourself. Builds a taste profile from watch history,
 scores unwatched shows, and can label them in Plex or push new titles to Sonarr via Trakt. Reads
 other users' history through Tautulli. A companion
 [Movie Recommendations](https://github.com/netplexflix/Movie-Recommendations-for-Plex) script covers
@@ -289,23 +282,22 @@ films. Last updated March 2025, and no licence file.
 
 [rocstack/plex-recommendations-ai](https://github.com/rocstack/plex-recommendations-ai). Creates a
 single collection of recommendations using OpenAI over your watch history. One of the earliest tools
-in this space; not per-user, and unchanged since May 2023. Listed because it still ranks well in
-search results. No licence file.
+in this space; not per-user, and unchanged since May 2023. No licence file.
 
-<p class="note"><strong>A note on Recommendarr:</strong> there are several unrelated repositories under that name and near-spellings, so check what you&rsquo;re installing. Like SuggestArr, it is oriented toward what to <em>add</em>, not toward per-user rows.</p>
+<p class="note"><strong>A note on Recommendarr:</strong> there are several unrelated repositories under that name and near-spellings, so check what you&rsquo;re installing. Like SuggestArr, it focuses on what to <em>add</em> and has no per-user rows.</p>
 
-## The three questions that actually narrow the list
+## Three questions that narrow the list
 
-**1. Do you want content acquired, or content surfaced?** SuggestArr and Recommendarr add files to
+1. Do you want content acquired, or content surfaced? SuggestArr and Recommendarr add files to
 your library. Kometa organises the files you have. Neither changes what any individual sees on their
 home screen.
 
-**2. Do you need rows to be private, or just personal?** _Personal_ means the titles are chosen for
+2. Do you need rows to be private, or just personal? _Personal_ means the titles are chosen for
 one person. _Private_ means nobody else can see the row. Most tools do the first. Doing the second
-requires Plex's label restrictions on share filters, a minimum server version, a Plex Pass, and
-careful write ordering.
+requires Plex's label restrictions on share filters, a recent server version and Plex Pass. See
+[per-user collections](plex-per-user-collections.md).
 
-**3. Does it need to coexist with what you already run?** Check that whatever you pick scopes its
+3. Does it need to coexist with what you already run? Check that whatever you pick scopes its
 writes to its own collections, and if you run Kometa, that the two won't overwrite each other.
 
 ## Related
@@ -313,4 +305,3 @@ writes to its own collections, and if you run Kometa, that the two won't overwri
 - [How to improve Plex recommendations](improve-plex-recommendations.md), before installing anything
 - [AI recommendations for Plex](plex-ai-recommendations.md): which tools need an API key and why
 - [Per-user collections](plex-per-user-collections.md): the privacy mechanism, and how to do it by hand
-- [Getting started](getting-started.md): installing Shortlist

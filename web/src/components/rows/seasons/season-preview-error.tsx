@@ -50,7 +50,7 @@ export function SeasonPreviewError({
       {setup ? (
         <p className="text-muted-foreground">
           {settingsLink}
-          {settingsLink && " — "}The count runs again when you come back to this tab.
+          {settingsLink && ". "}The count runs again when you come back to this tab.
         </p>
       ) : (
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>

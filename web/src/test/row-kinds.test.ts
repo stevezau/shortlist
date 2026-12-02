@@ -89,7 +89,7 @@ describe("kind metadata", () => {
     expect(KIND_META).toEqual({
       picked: {
         title: "Picked for You",
-        description: "Titles they haven't seen yet, matched to everything they like.",
+        description: "New titles matched to their taste.",
       },
       byw: {
         title: "Because you watched",
@@ -102,16 +102,16 @@ describe("kind metadata", () => {
       },
       requests: {
         title: "Your requests",
-        description: "What they asked for in Overseerr that's now on Plex, newest first. Never recommendations.",
+        description: "Titles they requested in Overseerr that are now on Plex.",
       },
       seasonal: {
         title: "Seasonal",
         description:
-          "Only appears around the holidays you pick, like Halloween or Christmas, or a season you add yourself. Filled in any of the ways above.",
+          "Shows only during seasons you pick (Halloween, Christmas, your own). Filled any of the ways above.",
       },
       popular: {
         title: "Popular on this server",
-        description: "What lots of people here are watching. Everyone sees the same row.",
+        description: "What many people here are watching. One shared row.",
       },
     });
   });
@@ -331,7 +331,7 @@ const EXTRA: Record<keyof typeof FIXTURES, RowSettingKey[]> = {
     "requests",
   ],
   popular: ["min_watchers"],
-  requests: ["requests_window_days", "requests_sources", "requests_tag_pattern"],
+  requests: ["requests_window_days", "requests_early_refresh", "requests_sources", "requests_tag_pattern"],
 };
 
 function expected(
@@ -978,14 +978,14 @@ describe("round trip: the kind asked for is the kind read back", () => {
 
 describe("describeKindChange", () => {
   const PER_PERSON_TO_SHARED =
-    "Saving removes everyone's own copy of this row from Plex right away. One shared row, the same for everyone who gets it, is built the next time the row runs, if enough people have watched titles in common. Until then, nobody has this row.";
+    "Saving removes each person's row from Plex now. One shared row is built on the next run if enough people have watched titles in common. Until then nobody has it.";
   const SHARED_TO_PER_PERSON =
-    "Saving removes the shared row from Plex right away. Each person gets their own private row the next time the row runs. Until then, nobody has this row.";
+    "Saving removes the shared row from Plex now. Each person's own row is built on the next run.";
   const SEASONS =
-    "Saving applies the season dates on Plex straight away. If today is outside them, the row is hidden now.";
-  const NEXT_RUN = "Nothing changes on Plex until you save and the row next runs.";
+    "Saving applies the season dates on Plex now. If today is outside them, the row is hidden.";
+  const NEXT_RUN = "Plex changes after you save and the row next runs.";
   const LEAVING_SEASONS =
-    "If it's hidden between seasons right now, saving puts it back on Plex straight away, still holding the titles from its last season.";
+    "If the row is hidden between seasons, saving puts it back on Plex now.";
 
   describe("the Plex note", () => {
     it("warns that per person → shared deletes everyone's copy at save", () => {
@@ -1035,7 +1035,7 @@ describe("describeKindChange", () => {
     it("says a switched-off row isn't on Plex, build flip included, without promising nothing happens at save", () => {
       // An off row has no collections and doesn't run, but a build flip still queues a share-filter
       // pass at save (`plan_row_changes`), so the note can't say nothing changes on Plex.
-      const OFF = "This row is switched off, so it isn't on Plex. These settings apply when you turn it back on.";
+      const OFF = "This row is off, so it isn't on Plex. These settings apply when you turn it on.";
       for (const [from, choice] of [
         [FIXTURES.picked, { kind: "popular", fill: "popular" }],
         [FIXTURES.picked, { kind: "seasonal", fill: "picked" }],
@@ -1268,18 +1268,18 @@ describe("describeKindChange", () => {
       // Its 3 watches are the owner's own and stay; only the settings on screen change.
       expect(describeKindChange(row2, { kind: "picked", fill: "picked" }, CTX).lines).toEqual([
         "Adds a setting this kind uses: Titles refresh every.",
-        "Hides settings this kind doesn't use: Take turns between their last watches and Name for someone who's new. What they're set to is kept, so switching back restores it.",
+        "Hides settings this kind doesn't use: Take turns between their last watches and Name for new people. What they're set to is kept, so switching back restores it.",
       ]);
     });
 
     it("describes a Picked for You row becoming Popular on this server", () => {
       const from = row({ request_tag: "family" });
       expect(describeKindChange(from, { kind: "popular", fill: "popular" }, CTX).lines).toEqual([
-        "Makes it one shared row, the same for everyone who gets it.",
+        "Makes it one shared row.",
         "Clears the request tag “family”.",
         "A shared row never asks for missing titles.",
         "Adds a setting this kind uses: How many people must have watched a title.",
-        "Hides settings this kind doesn't use: How many recent watches to match, When someone hasn't watched enough, Sources, Already-watched titles, Only series they haven't started, Recent releases, Length, year and rating limits, Titles refresh every and Hold when they aren't watching. What they're set to is kept, so switching back restores it.",
+        "Hides settings this kind doesn't use: Recent watches to match, Fallback for new people, Sources, Already-watched titles, Only series they haven't started, Recent releases, Length, year and rating limits, Titles refresh every and Hold for inactive people. What they're set to is kept, so switching back restores it.",
       ]);
     });
 
@@ -1288,7 +1288,7 @@ describe("describeKindChange", () => {
       // is the owner's choice — so the dialog can't promise it.
       expect(describeKindChange(row({ media: "movie" }), { kind: "byw", fill: "byw" }, CTX).lines).toEqual([
         "Based on their latest film.",
-        "Adds settings this kind uses: Take turns between their last watches and Name for someone who's new.",
+        "Adds settings this kind uses: Take turns between their last watches and Name for new people.",
       ]);
     });
 
@@ -1313,7 +1313,7 @@ describe("describeKindChange", () => {
         "Leads the row with favourites they've already finished, then fills it with new picks.",
         "Stops taking turns between their last 3 watches.",
         "Turns off Only series they haven't started, which can't be combined with Watch it again.",
-        "Adds settings this kind uses: Skip titles finished recently, Titles refresh every and Hold when they aren't watching.",
+        "Adds settings this kind uses: Skip titles finished recently, Titles refresh every and Hold for inactive people.",
         // Its 0% cap is kept, not raised, so it is hidden like any other setting the kind doesn't use.
         "Hides a setting this kind doesn't use: Already-watched titles. What it's set to is kept, so switching back restores it.",
       ]);
@@ -1401,7 +1401,7 @@ describe("describeKindChange", () => {
 
     describe("says it picks new titles every night whenever the row it ends up as follows a watch", () => {
       it("names the line in the kind block's own words", () => {
-        expect(NIGHTLY_LINE).toBe("Picks new titles every night, so it keeps up with their latest watch.");
+        expect(NIGHTLY_LINE).toBe("Picks new titles every night.");
       });
 
       it("when the optional {top_seed} name is taken, and not when it isn't", () => {
@@ -1473,7 +1473,7 @@ describe("renameProblem", () => {
     // Only Picked for You and Popular refuse it, and neither follows a watch: Picked for You would
     // read back as Because you watched, and a shared row has no watch to fill it with.
     expect(renameProblem("Picks {top_seed}", [TOP_SEED])).toBe(
-      "A name with {top_seed} names the watch a row follows, and this kind doesn't follow one.",
+      "{top_seed} only works on a row that follows a watch.",
     );
     expect(renameProblem("{season_emoji} picks", [SEASON, SEASON_EMOJI])).toBe(
       "A name with {season_emoji} only works on a seasonal row.",
@@ -1488,13 +1488,13 @@ describe("renameProblem", () => {
       "Keep {top_seed} in the name: the change you confirmed names the row after their latest watch.",
     );
     expect(renameProblem("Gems from {top_seed}", [], "Halloween hits")).toBe(
-      "The change you confirmed doesn't name the row after a watch, so the name can't use {top_seed}.",
+      "This kind has no watch to name the row after. Remove {top_seed}.",
     );
     expect(renameProblem("Gems from {top_seed}", [], BYW_NAME)).toBeNull();
     expect(renameProblem("Halloween forever", [], "Halloween hits")).toBeNull();
     // A placeholder the kind refuses outright is the reason given, not the confirmed name's.
     expect(renameProblem("Picks {top_seed}", [TOP_SEED], PICKS_NAME)).toBe(
-      "A name with {top_seed} names the watch a row follows, and this kind doesn't follow one.",
+      "{top_seed} only works on a row that follows a watch.",
     );
   });
 });

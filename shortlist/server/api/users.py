@@ -109,12 +109,10 @@ class BulkEnabledOut(PassthroughModel):
 
 
 class BlockedSeedOut(PassthroughModel):
-    """One blocked seed, always as a RECORD.
+    """One blocked seed, always returned as a record."""
 
-    The bare-int list an old install stores is normalised by `blocked_entries` before it reaches here,
-    so this shape is what both endpoints return whichever way the prefs are stored — see
-    `shortlist/server/prefs.py`.
-    """
+    # The bare-int list an old install stores is normalised by blocked_entries before it reaches here
+    # (shortlist/server/prefs.py).
 
     tmdb_id: int
     title: str
@@ -172,12 +170,13 @@ class WatchItemOut(PassthroughModel):
 
 
 class WatchedTitleOut(PassthroughModel):
-    """One TITLE from the cached watched set — the set recommendations are actually filtered against.
+    """One title from the cached watched set, the set recommendations are filtered against.
 
-    One title, not one stored row: a title held in two Plex libraries is cached once per library, and
-    those copies are merged here (issue #111). `libraries` names the ones it was found in, and every
-    other field is merged to the claim the engine acts on — see `_merge_watched_copies`.
+    A title held in two Plex libraries is cached once per library and merged here. `libraries` names the
+    libraries it was found in.
     """
+
+    # Issue #111. Every other field is merged to the claim the engine acts on; see _merge_watched_copies.
 
     title: str
     # The Plex ratingKey of the copy `title` and `year` came from, so the page can draw its artwork
@@ -206,10 +205,10 @@ class WatchedTitleOut(PassthroughModel):
 class WatchedLibraryOut(PassthroughModel):
     """One Plex library this person has a cached watch in.
 
-    The `media_type` is what lets the page decide whether a library filter is worth showing: one
-    library per type means the Movies/Shows buttons already draw every distinction a library choice
-    could, and a second control offering the same two words is noise (#111).
+    `media_type` lets a page decide whether a library filter is worth showing.
     """
+
+    # With one library per type, the Movies and Shows buttons already cover every choice (#111).
 
     name: str
     media_type: str  # movie | show
@@ -218,9 +217,7 @@ class WatchedLibraryOut(PassthroughModel):
 class WatchedPageOut(PassthroughModel):
     """A page of the watched set, plus how complete the set behind it is.
 
-    The staleness fields travel WITH the page on purpose: this list is a cache, and a page that
-    doesn't say when it was last filled invites "I watched that, why is it recommended?" — the exact
-    question this endpoint exists to answer.
+    The staleness fields come with each page because the list is a cache.
     """
 
     items: list[WatchedTitleOut]
@@ -368,13 +365,9 @@ def _preview_titles(session: Session) -> dict[int, list[str]]:
 
 @router.get("", response_model=list[UserOut])
 def list_users(request: Request) -> list[dict]:
-    """Every user with their badges, watch depth, picks watched in 30 days and a pick preview.
-
-    Deliberately a plain `def`, not `async def`: it issues a handful of synchronous queries. On the
-    event loop that stalls SSE, `/api/system/health` and every other request for the duration; as a
-    sync handler Starlette runs it in a worker thread instead. Each metric is ONE grouped query for
-    everyone, never one per person — a 40-account server used to cost ~80 round-trips here.
-    """
+    """Every person with their badges, watch depth, picks watched in 30 days and a pick preview."""
+    # A plain def, not async def: a handful of synchronous queries would stall SSE and other requests on the event
+    # loop. Each metric is one grouped query for everyone, never one per person.
     with request.app.state.sessions() as session:
         depths = _watch_depths(session)
         exposed = _unhidden_row_counts(session)
@@ -402,10 +395,12 @@ def list_users(request: Request) -> list[dict]:
 
 @router.post("/set-enabled", response_model=BulkEnabledOut)
 async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
-    """Enable or disable EVERY user at once. Disabling removes each newly-disabled user's rows from
-    Plex now and writes their share filters — the same cleanup the per-user toggle does, so 'off'
-    means gone, not merely 'not refreshed'. Enabling gives back the shared rows that disabling hid;
-    their own rows rebuild on the next run. Best-effort + audited."""
+    """Enable or disable every user at once.
+
+    Disabling removes each newly disabled person's rows from Plex now and writes their share filters, the
+    same cleanup the per-person toggle does. Enabling gives back the shared rows that disabling hid, and
+    their own rows rebuild on the next run. Best effort and audited.
+    """
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
@@ -467,8 +462,8 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
 async def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     """Stop a title being used as a seed for this person's recommendations.
 
-    Blocking a seed does not ban the title outright — it stops that watch from SHAPING their picks,
-    which is the thing you want after a one-off that isn't representative of them.
+    The title is not banned. That watch stops shaping their picks, which suits a one-off that is not
+    representative of them.
     """
     with request.app.state.sessions() as session:
         user = session.get(User, user_id)
@@ -510,8 +505,8 @@ async def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
 async def search_titles(request: Request, q: str, media_type: str = "movie") -> list[dict]:
     """Look a title up on TMDB, for the "block a seed" picker.
 
-    Owner-gated like the rest of this router. Returns at most one match per query — TMDB's own best
-    guess — because the only thing the caller needs is a tmdb_id to attach a name to.
+    Owner only. Returns at most one match per query, TMDB's best guess, since the caller only needs a
+    tmdb_id.
     """
     if media_type not in ("movie", "show"):
         raise HTTPException(status_code=422, detail="media_type must be 'movie' or 'show'")
@@ -522,7 +517,7 @@ async def search_titles(request: Request, q: str, media_type: str = "movie") -> 
     # curator, neither of which a title lookup needs.
     _config, tmdb = request.app.state.run_service.build_requests_context()
     if tmdb is None:
-        raise HTTPException(status_code=503, detail="TMDB is not configured — add an API key in Settings.")
+        raise HTTPException(status_code=503, detail="TMDB is not configured. Add an API key in Settings.")
 
     def lookup():
         return tmdb.search(query, media_type)
@@ -567,17 +562,10 @@ class UserPickOutcomeOut(PassthroughModel):
 def user_outcomes(user_id: int, request: Request) -> list[dict]:
     """What this person did with the picks they were given: finished, part-watched, or abandoned.
 
-    The user page could show what Shortlist DELIVERED and what they had watched on Plex, but not the
-    join of the two — whether the recommendations were actually seen out. That is the question the
-    dashboard answers for the whole server, and it is at least as interesting per person.
-
-    Reuses `resolve_outcomes`, the same function the dashboard reads, rather than re-deriving the
-    classification here. Two places deciding what "finished" means is how the user page and the
-    dashboard come to disagree about the same title.
-
-    A plain `def`: `resolve_outcomes` is synchronous and walks the picks table, so Starlette runs it
-    in a worker thread instead of stalling the event loop (see the effectiveness handler).
+    Uses the same classification as the dashboard.
     """
+    # Reuses resolve_outcomes so the user page and the dashboard cannot disagree about a title. A plain def
+    # because resolve_outcomes is synchronous and walks the picks table; Starlette runs it in a worker thread.
     with request.app.state.sessions() as session:
         if session.get(User, user_id) is None:
             raise HTTPException(status_code=404, detail="user not found")
@@ -617,7 +605,7 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
 
 @router.get("/{user_id}/runs", response_model=list[UserRunOut])
 async def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50)) -> list[dict]:
-    """This user's recent run results — status, what changed, and the picks with their reasons."""
+    """This person's recent run results: status, what changed, and the picks with their reasons."""
     with request.app.state.sessions() as session:
         if session.get(User, user_id) is None:
             raise HTTPException(status_code=404, detail="user not found")
@@ -655,10 +643,8 @@ async def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1,
 
 @router.get("/{user_id}/runs/summary", response_model=UserRunsSummaryOut)
 async def user_runs_summary(user_id: int, request: Request) -> dict:
-    """How many runs included this person, against how many there have been.
-
-    A run is server-wide, so "6 runs" on a person's page is only honest next to "of 148" — otherwise
-    the page reads as though the server has run six times.
+    """How many runs included this person, against how many there have been. A run is server-wide, so the pair
+    is the honest figure.
     """
     with request.app.state.sessions() as session:
         if session.get(User, user_id) is None:
@@ -670,7 +656,7 @@ async def user_runs_summary(user_id: int, request: Request) -> dict:
 
 @router.get("/{user_id}/history", response_model=list[WatchItemOut])
 async def user_history(user_id: int, request: Request, limit: int = Query(25, ge=1, le=100)) -> list[dict]:
-    """Recent watch history for this user, from Tautulli/Plex — the same source recommendations use."""
+    """Recent watch history for this person, from Tautulli or Plex, the same source recommendations use."""
 
     def fetch():
         return request.app.state.run_service.user_history(user_id, limit=min(limit, 100))
@@ -745,10 +731,8 @@ async def user_watched(
 ) -> dict:
     """Search one person's watched set.
 
-    Reads the local `watched_titles` cache, so unlike `/history` it never touches Plex: it is a DB
-    query, it can search the WHOLE set rather than the page on screen, and it shows the same titles
-    the recommender excludes from. One row per TITLE — a title held in two libraries is merged, and
-    names both.
+    Reads the local watched cache, so unlike `/history` it does not call Plex. It searches the whole set and
+    shows the titles the recommender excludes. A title held in two libraries is merged and names both.
     """
     page = request.app.state.run_service.user_watched(
         user_id, q=q, media_type=media_type, library=library, limit=limit, offset=offset
@@ -760,20 +744,15 @@ async def user_watched(
 
 @router.post("/sync", response_model=UserSyncOut)
 async def sync_users(request: Request) -> dict:
-    """Pull shared + Home users — and the owner — from plex.tv into the users table (idempotent).
+    """Pull shared and Home users, and the owner, from plex.tv into the users table. Safe to repeat.
 
-    Queued as a `sync.users` JOB and drained inline, rather than called directly. `sync.users` is a
-    WRITER despite its name — it renames Shortlist collections on the PMS when a display name has
-    drifted — and both things that make that safe live in the job runner, not in the function:
-    `_claimable` refuses to start a writer while a run is in flight, and the runner holds
-    `plex_writer_lock()` for the duration. Calling it straight from here bypassed both, so pressing
-    "Sync from Plex" mid-run could rename a collection the run was converging against. The run
-    matches collections by rendered TITLE, so that makes a live row look orphaned — and converge
-    deletes orphans. (jobs-and-runs-design.md §12; the CATALOG entry for this kind spells out the
-    same failure.)
-
-    Drained inline so the button still returns the counts it always has.
+    Queued as a `sync.users` job and run inline, so the button still returns counts. The job renames
+    Shortlist collections on Plex when a display name has changed, so it waits for any run in flight.
     """
+    # sync.users is a writer despite its name. The job runner's _claimable refuses to start a writer while a run
+    # is in flight, and the runner holds plex_writer_lock() for the duration. Calling the function directly
+    # bypassed both, so a rename mid-run could make a live row look orphaned, and converge deletes orphans (jobs-
+    # and-runs-design.md section 12).
     from shortlist.server.db.models import Job
     from shortlist.server.services.jobs import enqueue, run_pending
 
@@ -798,7 +777,7 @@ async def sync_users(request: Request) -> dict:
 
 
 class RemovedOut(PassthroughModel):
-    """What `DELETE /users/{id}` dropped. `user_id` is still valid — the row is archived, not deleted."""
+    """What `DELETE /users/{id}` dropped. `user_id` is still valid: the person is archived, not deleted."""
 
     user_id: int
     picks_deleted: int
@@ -807,21 +786,16 @@ class RemovedOut(PassthroughModel):
 
 @router.delete("/{user_id}", response_model=RemovedOut)
 async def remove_departed_user(user_id: int, request: Request) -> dict:
-    """File away someone Plex no longer has: drop their picks and run history, hide them from the list.
+    """Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
 
-    NOT a delete, and the difference is load-bearing. `restriction_snapshots` is keyed to `users.id`
-    with `ON DELETE RESTRICT` (migration 0055) and holds the only copy of this account's share filters
-    as they were BEFORE Shortlist touched them — what uninstall restores from (plex-safety rule 2).
-    Uninstall skips any snapshot whose user row has gone, so deleting the row would quietly cost that
-    person their restore. The row stays as the snapshot's anchor and leaves the UI instead.
-
-    Refused for anyone still on the share (409): on an active account this would read as "delete this
-    user", dropping their history while the nightly run keeps rebuilding their row.
-
-    Their share-filter excludes are not touched here. Once their collection is gone, the next privacy
-    pass prunes the dead label on its own — under both guards in `sync_user_restrictions`, which is a
-    safer place for that decision than a button.
+    The person's record stays, because it anchors their saved share filter snapshot, which uninstall
+    restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not
+    touched here; once their collection is gone, the next privacy pass prunes the dead label.
     """
+    # restriction_snapshots is keyed to users.id with ON DELETE RESTRICT (migration 0055) and holds the only copy
+    # of the account's original share filters (plex-safety rule 2). Uninstall skips any snapshot whose user row is
+    # gone, so deleting the row would cost that person their restore. The prune runs under both guards in
+    # sync_user_restrictions.
     state = request.app.state
     with state.sessions() as session:
         user = session.get(User, user_id)
@@ -830,7 +804,7 @@ async def remove_departed_user(user_id: int, request: Request) -> dict:
         if user.departed_at is None:
             raise HTTPException(
                 status_code=409,
-                detail=f"{user.display_name} still shares this server — turn them off instead of removing them",
+                detail=f"{user.display_name} still shares this server. Turn them off instead of removing them.",
             )
         session.query(RowDeliverySnapshot).filter_by(user_id=user_id).delete(synchronize_session=False)
         picks = session.query(PickRow).filter_by(user_id=user_id).delete(synchronize_session=False)

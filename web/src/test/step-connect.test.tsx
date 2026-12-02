@@ -164,24 +164,24 @@ describe("StepConnect", () => {
     });
   });
 
-  it("keeps the URL field and Run checks behind Advanced, and Link as the only action", async () => {
+  it("keeps the URL field and Run checks behind Server address, and Link as the only action", async () => {
     getServers.mockResolvedValue([
       serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: true }]),
     ]);
     renderStep();
     await waitFor(() => expect(setupProbe).toHaveBeenCalledTimes(1));
 
-    const advanced = screen.getByText("Advanced").closest("details");
+    const advanced = screen.getByText("Server address").closest("details");
     expect(advanced).not.toHaveAttribute("open");
     expect(advanced).toContainElement(screen.getByLabelText(/Plex server URL/i));
   });
 
-  it("opens Advanced by itself when no discovered address answered", async () => {
+  it("opens Server address by itself when no discovered address answered", async () => {
     getServers.mockResolvedValue([
       serverWith([{ uri: UNREACHABLE, local: true, relay: false, ok: false }]),
     ]);
     renderStep();
     await screen.findByRole("button", { name: /192-168-1-10/i });
-    expect(screen.getByText("Advanced").closest("details")).toHaveAttribute("open");
+    expect(screen.getByText("Server address").closest("details")).toHaveAttribute("open");
   });
 });

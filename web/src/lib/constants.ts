@@ -37,9 +37,9 @@ export const WATCHED_PCT_DEFAULT = 0;
 /** Human sentence describing a given whole-percent cap, for helper text under the control. */
 export function watchedPctDescription(pct: number): string {
   if (pct <= 0)
-    return "Only fresh picks — nothing they’ve watched, including shows they’ve only started.";
+    return "Only fresh picks: nothing they’ve watched, including shows they’ve only started.";
   if (pct >= 100)
-    return "No filtering — already-watched titles can fill the whole row.";
+    return "No filtering. Watched titles can fill the whole row.";
   return `Up to ${pct}% of the row may be things they’ve finished; the rest stays fresh. Shows they’ve only started still count as fresh here.`;
 }
 
@@ -90,10 +90,10 @@ export function clampRefreshDays(value: number): number {
 /** Human sentence describing a cadence in days, for helper text under the control. */
 export function refreshDaysDescription(days: number): string {
   if (days <= 0)
-    return "Frozen — once built, the row never changes on its own. Pin a shelf you want to stay put.";
+    return "Frozen: the row never changes after it is built.";
   if (days === 1)
-    return "Titles refresh every night — the strongest two-thirds stay, the rest are swapped for new picks. Most variety, most Plex writes.";
-  return `Titles refresh every ${days} days: keeps the strongest two-thirds and swaps the rest for new picks. On the other nights the row stays exactly as it is.`;
+    return "Titles refresh every night: the strongest two-thirds stay and the rest are swapped for new picks. Most variety, most writes to Plex.";
+  return `Titles refresh every ${days} days: keeps the strongest two-thirds and swaps the rest for new picks. On other nights the row stays as it is.`;
 }
 
 /** Terse label for a row card's "this row overrides the cadence" badge. */
@@ -190,10 +190,10 @@ export function recencyDescription(pct: number, currentYear: number): string {
   if (pct < 0) {
     const oldestAge = Math.max(...RECENCY_ERA_AGES);
     const boost = Math.round((recencyWeight(oldestAge, pct) - 1) * 100);
-    return `Leans older: a ${oldestAge}-year-old title scores ${boost}% higher than one from this year. It is a nudge, not a filter — it only reorders titles your sources already found; use the minimum and maximum year to rule eras out.`;
+    return `Leans older: a ${oldestAge}-year-old title scores ${boost}% higher than one from this year. It reorders titles your sources already found. Use the minimum and maximum year to exclude eras.`;
   }
   if (pct <= 0)
-    return "Off — release date is ignored. A great 1994 film ranks like a great one from this year.";
+    return "Off: release date is ignored.";
   // The age at which a title is worth about half a brand-new one: half-life / strength.
   const halfAge = Math.round(
     RECENCY_HALF_LIFE_YEARS / (Math.min(100, pct) / 100),
@@ -204,10 +204,10 @@ export function recencyDescription(pct: number, currentYear: number): string {
   const oldestAge = Math.max(...RECENCY_ERA_AGES);
   if (halfAge > oldestAge) {
     const weight = Math.round(recencyWeight(oldestAge, pct) * 100);
-    return `Barely on — even a ${currentYear - oldestAge} title still ranks at ${weight}% of one from this year. Nudge it further right for a clearer lean towards new releases.`;
+    return `Barely on: a ${currentYear - oldestAge} title still ranks at ${weight}% of one from this year.`;
   }
   const halfYear = currentYear - halfAge;
-  return `A ${halfYear} title ranks about half as strongly as one from this year. Older titles still reach rows — they just have to be a better match to earn it.`;
+  return `A ${halfYear} title ranks about half as strongly as one from this year. Older titles still appear if they match better.`;
 }
 
 /** Terse label for a row card's "this row overrides the release-date weight" badge. */

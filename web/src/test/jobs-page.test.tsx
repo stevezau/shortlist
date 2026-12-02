@@ -172,7 +172,7 @@ describe("JobsPage — sync users and watch history", () => {
     );
 
     expect(
-      await screen.findByText(/synced 7 users — 2 added, 5 updated/i),
+      await screen.findByText(/synced 7 users: 2 added, 5 updated/i),
     ).toBeInTheDocument();
   });
 
@@ -282,7 +282,7 @@ describe("JobsPage — sync users and watch history", () => {
       resolve({ added: 1, updated: 5, total: 6 });
     });
     expect(
-      await screen.findByText(/synced 6 users — 1 added, 5 updated/i),
+      await screen.findByText(/synced 6 users: 1 added, 5 updated/i),
     ).toBeInTheDocument();
   });
 });
@@ -400,7 +400,7 @@ describe("JobsPage — sync check", () => {
   });
 
   it("confirms at the click before deleting a collection", async () => {
-    // The preview callout already names every collection and says it cannot be undone — so the
+    // The preview callout already names every collection and says it cannot be undone: so the
     // audit's "no confirm" was half wrong. What was missing is a confirm AT THE CLICK, which every
     // other irreversible Plex write in this app has (row delete, row cleanup, disable-everyone,
     // backup restore). This one button bundled reversible demotions and an irreversible delete
@@ -738,7 +738,7 @@ describe("JobsPage — sync check", () => {
 
     expect(await screen.findByText(/^Automatic$/)).toBeInTheDocument();
     expect(
-      screen.getByText(/nothing has needed one of these yet/i),
+      screen.getByText(/none have run yet/i),
     ).toBeInTheDocument();
     expect(
       screen.getByText("1 job that hasn’t needed to run"),

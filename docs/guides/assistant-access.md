@@ -1,68 +1,51 @@
 ---
-title: "Connect an AI assistant to Shortlist (Plex recommendations)"
+title: "Connect an AI assistant"
 description: Enable Shortlist's MCP endpoint, approve one named assistant connection, and connect local or hosted clients without sharing the owner API token.
 heading: Connect an assistant
 updated: 2026-10-08
 ---
 
-Assistant access is optional. It gives an MCP client a named connection to Shortlist, with its own
-expiry and disconnect switch. The owner chooses **View only** or **Manage Shortlist** when connecting.
-Existing connections keep their current permissions until the owner explicitly changes their access.
+Assistant access lets an MCP client such as Claude, ChatGPT or Codex manage Shortlist for you. It is
+off until you set `SHORTLIST_MCP_URL` (see [Before connecting](#before-connecting)). Each assistant
+gets a named connection with its own expiry and disconnect switch, and you choose **View only** or
+**Manage Shortlist** when you connect it.
 
 This is separate from **Settings → System → API access**. That API token has the owner's full power.
 Never put it in an MCP client. Assistant credentials begin with `shla_` and work only at the MCP
 endpoint.
 
-## What an assistant can manage
+## What an assistant can do
 
-MCP supports assisted setup after Plex ownership is linked, the advertised non-secret settings,
-people and their row overrides, saved themes, rows, audiences, seasons, schedules, recommendation
-previews, authorized runs, requests and supported maintenance. Use the current tool schemas and
-catalogs to discover the available fields and operations. A configured integration still needs a
-successful service test; a saved row still needs a successful run and delivery check.
+An assistant can help with:
 
-For an existing per-person Explore row, `shortlist_plan_people` can select a saved
-`up_next_theme_id` in `row_overrides`. This replaces the queued theme without generating a new
-theme or changing Plex immediately. Inspect it with `shortlist_get_person_row_settings` when
-the connection also permits the personal theme details; a redacted read does not mean the
-selection failed. Assistants can save a theme they authored; provider generation remains in the
-owner browser and in configured Shortlist automation.
+- Assisted setup once Plex ownership is linked.
+- Non-secret settings, people and their row overrides, saved themes, rows, audiences, seasons and
+  schedules.
+- Recommendation previews, authorized runs, requests and supported maintenance.
 
-MCP does not expose every owner API or browser action. Installation, deployment timezone and URL,
-Plex ownership, secret entry, connection permissions and exact approvals require the owner or
-deployment operator. Custom poster file uploads, backup and restore, watching-account transfer
-and undo, notification test sends, owner support diagnostics and uninstall also remain owner or
-deployment actions. Releasing an uncertain acquisition for retry requires owner inspection because
-a retry could repeat a request.
+A configured integration still needs a successful service test, and a saved row still needs a
+successful run and delivery check.
 
-An assistant can explain those steps and continue after the owner completes them. It must not
-claim to have performed an unsupported action, use the unrestricted owner API token as a fallback,
-or treat one approved change as authority for unrelated actions. These boundaries also apply to a
-Manage Shortlist connection.
+Only you can do these, and a Manage Shortlist connection doesn't change that:
+
+- Install Shortlist, set the deployment timezone and URL, link Plex ownership, enter secrets and
+  approve connection permissions and exact plans.
+- Upload custom posters, back up and restore, transfer or undo the watching account, send
+  notification tests, run support diagnostics and uninstall.
+- Release an uncertain acquisition for retry, because a retry could repeat a request.
+
+An assistant can explain those steps and continue after you complete them. See the
+[assistant reference](../reference/assistant.md) for tool names and fields.
 
 ## Before connecting
 
-Shortlist must already be installed and claimed by its Plex server owner. A hosted chat cannot
-install a container through a server that does not exist, and signing into an OAuth consent page
-does not claim a new Shortlist installation. Plex ownership is therefore a browser setup step.
+Install Shortlist and sign in with Plex first. An assistant can't do that for you. After that, an
+assistant can help finish setup. It starts by checking what is still missing (credentials, libraries,
+people, wizard completion) and sends you to the browser step for anything it can't do, such as
+entering the TMDB key. You review and approve the people sync and the final setup step.
 
-After an owner is linked, an assistant can help complete the validated setup workflow. Start with
-`shortlist_get_setup_status`; it separately reports credentials, library discovery, roster discovery
-and wizard completion. A check with `ready: null` and `blocked_by: "missing_permission"` is
-unavailable to this connection, not a failed setup step. Review the connection's access instead of
-repeating Plex login or setup based on that result. If TMDB metadata is missing, `shortlist_start_connection` for `tmdb` opens
-the canonical browser setup step for entering the key. It never accepts a key in MCP. When people
-are missing, prepare `shortlist_plan_maintenance` with `task: "people.sync"`; the owner reviews the
-exact roster/privacy reconciliation and the resulting operation queues Shortlist's existing durable
-sync. Once ownership, metadata, a usable movie or show library and a non-removed roster are ready,
-prepare `task: "setup.complete"` for owner review. That task validates the prerequisites before it
-marks the wizard complete. Do not try to write `setup.completed` through generic configuration.
-
-The setup result also names the installation timezone. It is deployment-managed, so an assistant
-can use it when planning cron schedules but cannot change it through MCP.
-
-Choose the one canonical address that clients will use. It must finish with `/mcp` and include the
-base path if Shortlist has one:
+Choose the one address that clients will use. It must end with `/mcp` and include the base path if
+Shortlist has one:
 
 ```text
 https://media.example.com/shortlist/mcp
@@ -75,47 +58,35 @@ http://127.0.0.1:5959/mcp
 ```
 
 Set that exact address as `SHORTLIST_MCP_URL` on the Shortlist container and restart it. Shortlist
-does not infer this security-sensitive address from a request's `Host` or forwarding headers.
-Plain HTTP on a LAN address is refused; use HTTPS when the address is not loopback.
+does not infer this security-sensitive address from a request's `Host` or forwarding headers. Plain
+HTTP on a LAN address is refused. Use HTTPS when the address is not loopback.
 
-If the setup wizard is still open, begin the OAuth connection from your MCP client. Its owner
-consent page is available after Plex ownership is linked, before the wizard is complete. The
-browser names the client and lets the owner choose View only or Manage Shortlist. OAuth grants only
-permissions the client requested within that role; a client that requests only reads does not gain
-management powers. Existing connections selected during OAuth consent keep their current limits.
+If the setup wizard is still open, start the OAuth connection from your MCP client. The consent page
+is available once Plex ownership is linked. The browser names the client and lets you choose View
+only or Manage Shortlist. A client that requests only reads doesn't gain management powers.
 
-Open **Settings → AI assistants** to reach the connections page, then choose **New connection**.
-You can also search Settings for **MCP**, **ChatGPT**, **Claude** or **Codex**. Under
-**System → AI assistants**, the card should say **Enabled**; its **Manage connections** button
-opens the same page.
+To add a connection, open **Settings → AI assistants** and choose **New connection**. The **System → AI
+assistants** card should say **Enabled**, and its **Manage connections** button opens the same page.
 
 ## Approve a connection
 
 Give the connection a name, choose **View only** or **Manage Shortlist**, then press **Connect**.
-View only can read settings, rows, people and activity but cannot prepare or apply changes, start
-runs, cancel work or dispatch requests. Manage Shortlist covers supported changes and normal runs
-of saved rows for current and future people and libraries. Row audiences and Plex sharing rules
-still decide who sees each row. **Normal runs use Shortlist's configured services and may incur
-provider charges.** Shortlist does not set an app-wide spending cap for these runs. The assistant
-cannot supply a prompt, model, service URL or paid budget override to a configured run.
 
-Manage Shortlist resolves current service endpoints when a tool runs. A removed service is no
-longer available, and a configured URL change invalidates an action pinned to the old address.
-Caller-supplied URLs never gain access from this approval.
+- **View only** can read settings, rows, people and activity. It can't prepare or apply changes,
+  start runs, cancel work or dispatch requests.
+- **Manage Shortlist** covers supported changes and normal runs of saved rows for current and future
+  people and libraries. Row audiences and Plex sharing rules still decide who sees each row.
 
-Service addresses and credentials remain owner-only setup. An assistant can open the appropriate
-browser handoff, but cannot enter an API key, password or arbitrary endpoint through MCP. Changing
-non-secret settings still follows each setting's catalog contract. Protected maintenance and
-external effects keep their exact plan and owner-review requirements; Manage access does not remove
-those per-action checks.
+Normal runs use Shortlist's configured services and may incur provider charges. Shortlist doesn't
+set an app-wide spending cap for these runs. The assistant can't supply a prompt, model, service URL
+or paid budget override to a configured run.
 
-Existing connections show **Existing access** until you explicitly select one of the two roles.
-This change is guarded by the connection revision, so a stale page cannot silently replace newer
-authority. Historical provider-call allowance and usage remain recorded; selecting Manage
-authorizes normal configured runs without resetting those counters. Older grants retain their
-existing run and lifetime allowance rules until that selection. Existing OAuth tokens retain their
-issued scope ceiling; reconnect and consent again if the client needs a newly available permission.
-**Disconnect** revokes local credentials and OAuth tokens immediately.
+Service addresses and credentials stay owner-only. An assistant can open the browser handoff for a
+connection but can't enter an API key, password or endpoint through MCP. Protected maintenance and
+external effects still need their exact plan and your review.
+
+**Disconnect** revokes local credentials and OAuth tokens immediately. If a client needs a newly
+available permission, reconnect and consent again.
 
 ## Connect on the same machine
 
@@ -141,8 +112,7 @@ read -rsp 'Shortlist assistant credential: ' SHORTLIST_MCP_CREDENTIAL
 export SHORTLIST_MCP_CREDENTIAL
 ```
 
-Codex reads the bearer value from the environment rather than the TOML file. Its
-[MCP configuration reference](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) documents both
+Codex's [MCP configuration reference](https://learn.chatgpt.com/docs/extend/mcp?surface=cli) covers
 HTTP servers and environment-backed credentials.
 
 ### Optional stdio bridge
@@ -196,8 +166,8 @@ Then add this server to `.mcp.json`, preserving the literal `${...}` references:
 }
 ```
 
-The credential travels in the child process environment, without being stored in this JSON or
-expanded into a command argument. Review project MCP configuration before trusting it.
+The JSON holds only references. The credential stays in the environment. Review project MCP
+configuration before trusting it.
 
 ## Connect a hosted assistant
 
@@ -211,8 +181,8 @@ The network path depends on the host:
 
 - ChatGPT developer connections need public HTTPS or a supported
   [Secure MCP Tunnel](https://developers.openai.com/api/docs/guides/secure-mcp-tunnels). Tunnel access
-  depends on OpenAI account, workspace and organization permissions. The MCP path can travel through
-  a tunnel while the browser-facing OAuth server may still need its own reachable route.
+  depends on your OpenAI account, workspace and organization permissions. The browser-facing OAuth
+  server may still need its own reachable route.
 - Claude custom connectors connect from Anthropic's cloud, including when configured in Claude
   Desktop. Anthropic's [remote connector guide](https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp)
   says the endpoint must be reachable from its published IP ranges. A local Claude Desktop stdio
@@ -230,9 +200,7 @@ and select it in a conversation. Ask it to call `shortlist_get_instance` and
 [custom MCP connection guide](https://developers.openai.com/api/docs/guides/custom-mcp-server)
 for the current client controls.
 
-Shortlist's protocol, discovery, registration and consent flows have automated and SDK-level tests.
-The complete current ChatGPT and Claude hosted connection screens have not yet been validated
-end-to-end against a released Shortlist image. Treat those two recipes as compatibility testing until
+The ChatGPT and Claude hosted flows are untested against a release. Treat them as experimental until
 the release notes name a verified host and version.
 
 ## Reverse proxy routes
@@ -251,7 +219,7 @@ the origin root, so forward these to the same Shortlist container too:
 /.well-known/oauth-authorization-server/shortlist/assistant/oauth
 ```
 
-Those paths deliberately sit outside `/shortlist/`. Test the MCP endpoint, both discovery documents,
+Those paths sit outside `/shortlist/`. Test the MCP endpoint, both discovery documents,
 the owner login/consent page and the client's callback through the public address. Do not rewrite the
 canonical resource or issuer to an internal container address. See
 [Serving from a subpath](../reference/environment.md#serving-from-a-subpath) for the normal proxy
@@ -260,89 +228,63 @@ configuration.
 ## Secrets and owner handoffs
 
 Assistant tools never accept or return Plex tokens, API keys or passwords. When a connection needs
-one, Shortlist returns an opaque, grant-bound handoff and opens the exact card under **Settings →
-Connections**. Enter the secret there in the owner browser. The available cards cover Plex, TMDB,
-AI providers and web search (including Exa and SearXNG), Tautulli, Trakt, MDBList, Overseerr,
-Radarr, Sonarr and notification webhooks.
+one, Shortlist opens the exact card under **Settings → Connections** and you enter the secret there.
+The cards cover Plex, TMDB, AI providers and web search (including Exa and SearXNG), Tautulli,
+Trakt, MDBList, Overseerr, Radarr, Sonarr and notification webhooks.
 
-A handoff status says only that it is waiting, changed, configured or expired. **Configured does not
-prove that the provider accepted the credential or that it is reachable.** Use the card's safe Test
-action where available. Some tests make a real external request and can use a provider quota; a
+A handoff status says only that it is waiting, changed, configured or expired. Configured does not
+prove that the provider accepted the credential or that it is reachable. Use the card's Test action
+where available. Some tests make a real external request and can use a provider quota, and a
 notification test sends a real webhook.
 
-For a change outside a grant's standing authority, Shortlist gives the assistant a link such as
-`/assistant/changes/<id>`. The owner page shows the resolved plan, required authority and external
-effects. Approval covers that content hash and grant revision once; changing the plan invalidates it.
+For a change outside a connection's standing authority, Shortlist gives the assistant a link such as
+`/assistant/changes/<id>`. That page shows the resolved plan, the authority it needs and its external
+effects. Your approval covers that exact plan once.
 
 ## Build rows with an assistant
 
-Start by asking the assistant to inspect the installation, available libraries, people, row
-templates and settings catalog. The template response includes one shared row-field definition map
-with accepted types, defaults, nested shapes and important effects, plus the MCP creation defaults.
-The assistant should use those returned IDs and schemas rather than inventing them. New assistant
-rows are inactive until explicitly enabled; their stored cron is not active while disabled.
+Ask the assistant to inspect your installation: libraries, people, row templates and settings. Then:
 
-A complete workflow is:
+1. Describe the rows, audience and schedule you want. The assistant discovers your installation and
+   resolves title names to TMDB IDs.
+2. It prepares a theme and an inactive row together. The theme can contain picks written by ChatGPT
+   or Claude, and saving those picks makes no Shortlist provider call.
+3. Review the resolved plan and apply it.
+4. It configures audience, libraries and automation in a separate plan. Paid recurring work needs your
+   exact approval in the browser. Fixed themes also receive AI top-ups unless AI is paused.
+5. It previews the saved row with a dry run, then applies a live run and follows its run report. A
+   preview writes nothing to Plex but can still spend on AI selection and search.
 
-1. Describe the rows, audience and schedule you want. Let the assistant discover the current
-   installation and resolve title names to TMDB IDs.
-2. Ask it to prepare a theme and an inactive row together with `shortlist_plan_setup`. The theme
-   can contain picks written by ChatGPT or Claude. Saving those picks makes no Shortlist provider
-   call. That trusted supplied theme makes `ai_paused: true` valid when you want to prevent later
-   top-ups; omit `ai_paused` for a non-themed row.
-3. Review the resolved plan. Apply it using its change ID and an idempotency key. Both objects
-   are saved together, or neither is saved.
-4. Configure audience, libraries and automation in a separate row plan. Enabling paid recurring
-   work requires the owner's exact browser approval. Fixed themes also receive AI top-ups unless
-   AI is paused; a saved list alone does not imply that automation is free.
-5. Preview the saved row with dry-run enabled, then apply a live run and follow its operation
-   receipt and run report. A Manage Shortlist run uses the saved provider, search, poster and
-   acquisition settings. The assistant supplies only saved row and person IDs, `dry_run` and
-   `include_shared`. A preview can still spend on AI selection and search; it skips image
-   rendering and acquisition sends.
+New assistant rows are inactive until you enable them. The assistant supplies only saved row and
+person IDs, `dry_run` and `include_shared`. Everything else comes from your saved settings. The
+[run reference](../reference/assistant.md#configured-runs) lists the report fields, including privacy
+warnings: Plex restriction profiles can prevent hiding other people's rows even when the run
+completed.
 
-Read the report's `selected_row_ids` as the requested builds and `affected_row_ids` as its wider
-privacy and shelf-management footprint (`row_ids` remains a compatibility alias for that footprint).
-Shared `pick_count` counts selected candidates, not confirmed deliveries; a report with `dry_run:
-true` is a preview that writes nothing to Plex. An `ok` row with zero candidates returns `no_picks`.
-A shared row can complete no delivery because its audience lacks common viewing. Its safe
-`reason_code` and guidance explain recognized cases; unknown cases require the owner to inspect
-Runs. Review `privacy_warnings` too: Plex restriction profiles can prevent hiding other people's
-rows even when the operation completed. The report omits private history and raw provider errors.
+Google native Search may perform several billable searches inside one provider request, and
+Shortlist can't cap that cost.
 
-Configured runs recheck the saved provider, model, destination, current role and token permissions
-before each external effect. They record started and uncertain outcomes and do not retry an
-uncertain effect. Google native Search may perform several billable searches inside one provider
-request; Shortlist cannot cap its monetary cost. The
-[run reference](../reference/assistant.md#configured-runs) shows the accepted selectors and the
-different rules retained by older connections.
+Sending acquisition requests uses a fixed, reviewed batch. An uncertain result isn't sent again
+automatically. Open **Requests → Acquisition checks needing review**, inspect the destination
+service, and use **Allow retry** only if another send is appropriate. An assistant can't override its
+own uncertain outcome.
 
-Other tools manage people, seasons, non-secret settings and request candidates within the grant's
-scope. Sending acquisition requests uses a fixed, reviewed batch and rechecks access before each
-title. An uncertain external result is not sent again automatically, even through a new plan.
-Open **Requests → Acquisition checks needing review** and inspect the actual destination service.
-After checking whether the title arrived, use **Allow retry** only if another send is appropriate.
-Releasing a claim does not send the title. Active claims cannot be released. This recovery is an
-owner-browser action; an assistant cannot override its own uncertain outcome.
-
-Maintenance tools name their effects: a cache refresh is separate from removing delivered rows.
-`people.sync` is the named, owner-reviewed roster/privacy reconciliation step; `setup.complete`
-is the named, owner-reviewed validation that finishes an eligible wizard. Row cleanup removes
-Shortlist-owned collections and needs exact owner approval; an enabled row can create them again
-on its next run. Uninstall remains an owner-browser action.
+Maintenance tools name their effects: a cache refresh is separate from removing delivered rows. Row
+cleanup removes Shortlist-owned collections and needs your exact approval. An enabled row can create
+them again on its next run. Uninstall stays an owner-browser action.
 
 For the tool families, plan lifecycle and permission boundaries, see the
 [assistant reference](../reference/assistant.md).
 
 ## Disconnect or stop ongoing work
 
-Return to **AI assistants** and choose **Disconnect** on the named connection. Local credentials, OAuth access and
-refresh credentials tied to it stop working. The legacy owner API token is unaffected because it is
-a separate credential.
+Return to **AI assistants** and choose **Disconnect** on the named connection. Its local credentials,
+OAuth access and refresh credentials stop working. The owner API token is a separate credential and is
+unaffected.
 
-Revocation does not silently delete or disable work the connection already created. In particular,
-a schedule can continue after its grant expires or is revoked. Review **Activity → Jobs**, disable
-the schedule or row if needed, and use Shortlist's normal undo or repair flow for completed changes.
+Revocation doesn't delete or disable work the connection already created. A schedule can continue
+after its connection expires or is revoked. Review **Activity → Jobs**, disable the schedule or row if
+needed, and use Shortlist's normal undo or repair flow for completed changes.
 
-After revocation, **Remove** clears the old connection record and its credentials from the connections
-list. It does not erase Shortlist's activity history or audit record.
+After revocation, **Remove** clears the old connection record and its credentials from the list. It
+doesn't erase Shortlist's activity history or audit record.

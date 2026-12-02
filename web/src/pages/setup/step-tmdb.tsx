@@ -94,7 +94,7 @@ export function StepTmdb({ data, update }: StepProps) {
           <div>
             <p className="font-medium">Copy the API Key</p>
             <p className="mt-0.5 text-sm text-muted-foreground">
-              It is 32 characters &mdash; not the long Read Access Token.
+              Use the 32-character API Key. The Read Access Token will not work.
             </p>
           </div>
         </li>
@@ -113,7 +113,7 @@ export function StepTmdb({ data, update }: StepProps) {
               // so you can't sail through on the old key's pass after changing it.
               if (data.tmdb_set) update({ tmdb_set: false });
             }}
-            placeholder="32 characters"
+            placeholder="API Key"
             autoComplete="off"
             className="min-w-0 flex-1 basis-64"
           />
@@ -139,7 +139,7 @@ export function StepTmdb({ data, update }: StepProps) {
         )}
         {saveTmdb.isError && (
           <p role="alert" className="text-sm text-destructive-text">
-            {apiErrorMessage(saveTmdb.error, "Could not save that TMDB key.")}
+            {apiErrorMessage(saveTmdb.error, "Couldn’t save that TMDB key. Try again.")}
           </p>
         )}
       </div>
@@ -148,13 +148,11 @@ export function StepTmdb({ data, update }: StepProps) {
           connected, so a returning owner sees what is saved. */}
       <details className="group rounded-xl border bg-card" open={data.history_source === "tautulli" || undefined}>
         <summary className="cursor-pointer px-5 py-3 text-sm font-medium text-muted-foreground">
-          Use Tautulli for friendlier names (optional)
+          Use Tautulli for display names (optional)
         </summary>
         <div className="space-y-4 border-t px-5 py-4">
           <p className="text-sm text-muted-foreground">
-            Watch history comes straight from Plex, per user, with no setup. Tautulli is only used for
-            the friendlier names it knows people by &mdash; skip it and Shortlist uses each
-            account&rsquo;s Plex username.
+            Tautulli supplies display names. Without it Shortlist uses each account&rsquo;s Plex username.
           </p>
           <div className="space-y-2">
             <Label htmlFor={urlId}>Tautulli URL</Label>
@@ -191,10 +189,10 @@ export function StepTmdb({ data, update }: StepProps) {
           {saveAndTest.isError && (
             <TestResult
               error={saveAndTest.error}
-              errorFallback="Could not reach Tautulli. Check the URL and key."
+              errorFallback="Couldn’t reach Tautulli. Check the URL and key, then try again."
             />
           )}
-          {data.history_source === "tautulli" && <Badge variant="success">Using Tautulli for display names</Badge>}
+          {data.history_source === "tautulli" && <Badge variant="success">Connected</Badge>}
         </div>
       </details>
     </div>

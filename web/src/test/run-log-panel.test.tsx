@@ -54,7 +54,7 @@ describe("RunLogPanel — lines the run logged at a level", () => {
 
     const message = log.getByText(/no tmdb:\/\/ guid/);
     expect(message).toHaveClass("text-warning");
-    expect(message).toHaveTextContent(/^warning — Plex returned/);
+    expect(message).toHaveTextContent(/^warning: Plex returned/);
     // A blank subject rendered as an empty bold column; it has no person, like a server-wide phase.
     expect(message.previousElementSibling).toHaveTextContent("——");
   });

@@ -1,10 +1,8 @@
 title: Shortlist
 tagline: Per-user Plex recommendations, built from each person's own watch history
 description: >-
-  Give every user on your Plex server their own recommendations, based on what
-  they actually watched. Shortlist builds private rows ("Picked for You",
-  "Because you watched" and more) on each person's Plex home screen, using Plex sharing filters. Self-hosted, one Docker
-  container, no AI key required.
+  Shortlist is a free, open-source, self-hosted tool that gives each person on your Plex server
+  their own rows, built from what they watched and hidden from everyone else.
 
 # Where the site lives. Every page derives its links from these two through
 # `relative_url` / `absolute_url`, so moving the site is a change to these two lines
@@ -22,9 +20,9 @@ baseurl: ""
 repo: https://github.com/stevezau/shortlist
 
 # Update both when a stable release is published; previews remain explicitly marked. The landing
-# page's status line renders them as "v1.12.2 · released 21 Oct 2026".
-stable_version: 1.12.2
-stable_released: 2026-10-21
+# page's status line renders them as "v<version> · released <date>".
+stable_version: 1.16.0
+stable_released: 2026-12-02
 
 # GoatCounter site code (the part before .goatcounter.com). Empty means no analytics tag at all:
 # head.html emits the script only when this is set. The install include's Copy button also counts
@@ -75,7 +73,7 @@ nav:
     blurb: Install, wizard, first run
   - title: Guides
     url: /guides/
-    blurb: How to do the things people actually want to do
+    blurb: How to do the things you want to do
     children:
       - title: The web interface
         url: /guides/interface/
@@ -129,20 +127,16 @@ nav:
     blurb: Privacy, Kometa, uninstall
   - title: Plex how-to
     url: /plex-how-to/
-    blurb: What Plex itself can and can't do, and the manual methods
+    blurb: What Plex does, and the manual methods
     children:
       - title: Improving Plex's recommendations
         url: /improve-plex-recommendations/
-      - title: Recommendations from watch history
-        url: /plex-recommendations-watch-history/
       - title: Per-user collections
         url: /plex-per-user-collections/
       - title: AI recommendations
         url: /plex-ai-recommendations/
       - title: Tools compared
         url: /plex-recommendation-tools/
-      - title: Kometa and per-user rows
-        url: /kometa-per-user-recommendations/
 
 # jekyll-redirect-from keeps the URLs of merged pages working: a page's `redirect_from:` front matter
 # publishes a small redirect page at each old address. It is on the GitHub Pages allow-list.

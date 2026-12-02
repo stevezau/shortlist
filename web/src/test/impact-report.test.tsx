@@ -788,7 +788,7 @@ describe("ImpactReport", () => {
     renderReport();
 
     expect(
-      await screen.findByText(/Nothing has reached anyone's rows yet/i),
+      await screen.findByText(/Nothing has been delivered yet/i),
     ).toBeTruthy();
   });
 
@@ -872,7 +872,7 @@ describe("ImpactReport", () => {
     // 3 runs exist, so "nothing yet" would be a lie — the window is just too short.
     expect(
       await screen.findByText(
-        /Nothing reached a row, and nothing was watched, in the last 30 days/i,
+        /No picks delivered or watched in the last 30 days/i,
       ),
     ).toBeTruthy();
   });

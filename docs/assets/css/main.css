@@ -45,6 +45,7 @@
   --wide: 1200px;
   --radius: 14px;
   --radius-sm: 9px;
+  --on-accent: #1a1200;
 
   --nav-h: 60px;
   --ease: cubic-bezier(0.4, 0, 0.2, 1);
@@ -71,6 +72,8 @@
   --accent-quiet: rgba(229, 160, 13, 0.12);
   --accent-line: rgba(229, 160, 13, 0.34);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 12px 32px -12px rgba(0, 0, 0, 0.7);
+  /* Screenshots are dark, so on the dark page a soft shadow only reads as a faint halo. */
+  --shot-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-lg:
     0 2px 4px rgba(0, 0, 0, 0.5), 0 32px 64px -24px rgba(0, 0, 0, 0.85);
   --code-bg: #0f0f13;
@@ -82,6 +85,7 @@
 }
 
 :root[data-theme="light"] {
+  --shot-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
   --bg: #fcfcfb;
   --bg-soft: #f6f6f4;
   --surface: #ffffff;
@@ -168,7 +172,7 @@ a:hover {
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 
 h1,
@@ -214,7 +218,7 @@ hr {
   top: -3rem;
   z-index: 200;
   background: var(--accent);
-  color: #1a1200;
+  color: var(--on-accent);
   padding: 0.6rem 1rem;
   border-radius: var(--radius-sm);
   font-weight: 600;
@@ -240,9 +244,7 @@ hr {
   display: flex;
   align-items: center;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in srgb, var(--bg) 82%, transparent);
-  backdrop-filter: saturate(180%) blur(14px);
-  -webkit-backdrop-filter: saturate(180%) blur(14px);
+  background: var(--bg);
 }
 
 .nav__inner {
@@ -269,7 +271,7 @@ hr {
   width: 27px;
   height: 27px;
   flex: none;
-  border-radius: 7px;
+  border-radius: var(--radius-sm);
 }
 
 .nav__links {
@@ -402,7 +404,7 @@ hr {
 
 .search-btn kbd {
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   padding: 0.05rem 0.3rem;
   font-size: 0.75rem;
   color: var(--muted);
@@ -444,7 +446,7 @@ hr {
     display: block;
     padding: 0.7rem;
     color: var(--muted);
-    border-radius: 0.5rem;
+    border-radius: var(--radius-sm);
   }
   .mobile-nav a[aria-current],
   .mobile-nav a:hover {
@@ -555,7 +557,7 @@ hr {
 
 .btn--primary {
   background: var(--amber);
-  color: #1a1200;
+  color: var(--on-accent);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.22) inset;
 }
 
@@ -624,18 +626,48 @@ hr {
 
 .home-hero__head {
   display: grid;
-  gap: 0.9rem 3rem;
-  align-items: end;
-  margin-bottom: clamp(1.25rem, 0.9rem + 1vw, 1.6rem);
+  gap: 1rem;
+  justify-items: start;
+  margin-bottom: clamp(1.75rem, 1.2rem + 1.6vw, 2.5rem);
 }
 
-@media (min-width: 1000px) {
+.home-hero__cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+/* From tablet up the hero is one centred column: the words, then the two Homes as one pair beneath
+   them, so neither side of the screen is left empty beside the other. */
+@media (min-width: 760px) {
   .home-hero__head {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+  }
+
+  .home-hero__cta {
+    justify-content: center;
+  }
+
+  .home-homes {
+    margin-inline: auto;
+  }
+
+  .home-hero .home-facts {
+    justify-content: center;
+    margin-left: 0;
+    clip-path: none;
+  }
+
+  .home-hero .home-facts li:first-child::before {
+    display: none;
   }
 }
 
 .home-hero h1 {
+  max-width: 30ch;
+  text-wrap: balance;
   font-size: clamp(2.05rem, 1.15rem + 3vw, 3.5rem);
   letter-spacing: -0.028em;
   font-weight: 700;
@@ -646,7 +678,7 @@ hr {
   margin: 0;
   font-size: clamp(1.02rem, 0.96rem + 0.3vw, 1.14rem);
   color: var(--text-soft);
-  max-width: 34rem;
+  max-width: 40rem;
   text-wrap: pretty;
 }
 
@@ -661,9 +693,12 @@ hr {
   gap: clamp(1rem, 0.6rem + 0.8vw, 1.25rem);
 }
 
+/* Capped so the pair confirms the headline without filling the first screen: each Home is about
+   470px wide, 330px tall, and the pair ends inside an 800px-tall laptop screen. */
 @media (min-width: 760px) {
   .home-homes {
     grid-template-columns: 1fr 1fr;
+    max-width: 60rem;
   }
 }
 
@@ -694,29 +729,11 @@ hr {
   color: var(--text);
 }
 
-.home-stage figcaption {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 1rem 0.2rem 0;
-  padding-top: 0.85rem;
-  border-top: 1px solid var(--border);
-  color: var(--text);
-  font-size: 0.95rem;
-  font-weight: 560;
-}
-
-.home-stage figcaption svg {
-  width: 17px;
-  height: 17px;
-  flex: none;
-  color: var(--amber);
-}
 
 .home-install {
   display: grid;
   gap: 1.25rem clamp(2rem, 1rem + 3vw, 3.5rem);
-  margin-top: clamp(1.5rem, 1rem + 1.6vw, 2.25rem);
+  margin-top: 1.25rem;
   align-items: start;
 }
 
@@ -748,7 +765,7 @@ hr {
 .home-ic {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   padding: 0.08em 0.36em;
   color: var(--accent-text);
   font-size: 0.86em;
@@ -841,6 +858,52 @@ hr {
   margin: 0.35rem 0 0;
 }
 
+.home-how {
+  counter-reset: how;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1.1rem;
+}
+
+.home-how li {
+  counter-increment: how;
+  position: relative;
+  padding-left: 2.6rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.home-how li::before {
+  content: counter(how);
+  position: absolute;
+  left: 0;
+  top: 0.05rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent-soft, rgba(229, 160, 13, 0.14));
+  color: var(--accent-text);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.home-how strong {
+  display: block;
+  color: var(--text);
+}
+
+.home-how__extra {
+  margin: 1.4rem 0 0;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+
 .home-more {
   display: inline-flex;
   align-items: center;
@@ -894,7 +957,7 @@ hr {
   width: 30px;
   height: 30px;
   padding: 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
   background: var(--surface-2);
   color: var(--text-soft);
@@ -958,7 +1021,7 @@ hr {
   font-size: 0.85em;
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   padding: 0.06em 0.34em;
   color: var(--accent-text);
   overflow-wrap: anywhere;
@@ -1005,7 +1068,7 @@ hr {
   font-size: 0.95rem;
 }
 
-/* Six little Plex rows: the title as Plex shows it over three posters, on the same dark "screen" in
+/* Three little Plex rows: the title as Plex shows it over three posters, on the same dark "screen" in
    both themes (Plex is dark, like the hero captures), with the kind's own line under it. */
 .home-kinds {
   list-style: none;
@@ -1015,13 +1078,7 @@ hr {
   gap: clamp(1.25rem, 0.9rem + 1vw, 1.75rem) clamp(1rem, 0.6rem + 1vw, 1.5rem);
 }
 
-@media (min-width: 700px) {
-  .home-kinds {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1100px) {
+@media (min-width: 800px) {
   .home-kinds {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
@@ -1036,7 +1093,7 @@ hr {
 .home-kind__screen {
   padding: 0.95rem 0 1rem 1rem;
   border: 1px solid rgba(255, 255, 255, 0.08);
-  border-radius: 12px;
+  border-radius: var(--radius);
   background: #141417;
   box-shadow: var(--shadow);
   overflow: hidden;
@@ -1069,7 +1126,7 @@ hr {
   height: auto;
   aspect-ratio: 2 / 3;
   object-fit: cover;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   border: 1px solid rgba(255, 255, 255, 0.1);
   background: #1d1d22;
 }
@@ -1136,10 +1193,6 @@ hr {
 
 .faq details[open].faq--pinned summary::after {
   display: none;
-}
-
-.home-close .section__lede {
-  margin-bottom: 1.25rem;
 }
 
 @media (max-width: 480px) {
@@ -1281,7 +1334,7 @@ hr {
 .flow__step--final .flow__num {
   background: var(--accent);
   border-color: var(--accent);
-  color: #1a1200; /* same near-black the amber buttons use; white on amber is 2.2:1 */
+  color: var(--on-accent); /* white on amber is 2.2:1 */
 }
 
 .flow__body strong {
@@ -1458,7 +1511,7 @@ hr {
   gap: 0.35rem;
   padding: 0.3rem 0.6rem;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--muted);
   font: inherit;
@@ -1489,7 +1542,7 @@ hr {
 .copy--primary {
   background: var(--amber);
   border-color: transparent;
-  color: #1a1200;
+  color: var(--on-accent);
   font-weight: 650;
   font-size: 0.8rem;
   padding: 0.35rem 0.8rem;
@@ -1498,7 +1551,7 @@ hr {
 .copy--primary:hover {
   background: var(--amber-bright);
   border-color: transparent;
-  color: #1a1200;
+  color: var(--on-accent);
 }
 
 .codeblock pre code {
@@ -1690,12 +1743,6 @@ hr {
   width: 13px;
   height: 13px;
   flex: none;
-}
-
-/* Sub-pages sit under their section rather than reading as siblings of it. */
-.footer__kid {
-  padding-left: 0.75rem;
-  font-size: 0.9em;
 }
 
 .footer a:hover {
@@ -1952,7 +1999,7 @@ hr {
 .prose :not(pre) > code {
   background: var(--surface-2);
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   padding: 0.1em 0.38em;
   color: var(--accent-text);
   /* NOT `nowrap`. It defeated the `overflow-wrap` beside it, so a long inline code span — an API
@@ -2355,6 +2402,7 @@ hr {
   width: 100%;
   height: auto;
   margin: 0;
+  box-shadow: var(--shot-shadow);
 }
 
 .prose .shot figcaption {
@@ -2413,7 +2461,7 @@ hr {
   height: 78px;
   object-fit: cover;
   margin: 0;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
 }
 
 .reasons strong {
@@ -2683,8 +2731,9 @@ hr {
 }
 
 .prose .pick {
-  padding: 0.15rem 0 0.15rem 0.9rem;
-  border-left: 3px solid var(--accent-line);
+  padding: 0.6rem 0.9rem;
+  background: var(--accent-quiet);
+  border-radius: var(--radius-sm);
 }
 
 .prose .note {
@@ -2780,7 +2829,7 @@ hr {
 .search-results mark {
   background: var(--accent-quiet);
   color: var(--accent-text);
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
   padding: 0 2px;
 }
 
@@ -2842,7 +2891,12 @@ hr {
   max-width: 100% !important;
 }
 .preview-gallery figure { margin: 0; }
-.preview-gallery img { width: 100%; border: 1px solid var(--border); border-radius: 0.75rem; }
+.preview-gallery img {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shot-shadow);
+}
 .preview-gallery figcaption { color: var(--muted); margin-top: 0.5rem; }
 
 /* Reference tables, wide screens: the Default column keeps room for a short value, and short code in

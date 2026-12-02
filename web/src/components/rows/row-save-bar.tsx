@@ -38,7 +38,7 @@ export function RowSaveBar({
     <div
       role="region"
       aria-label="Unsaved changes"
-      className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-x-2 gap-y-2 border-t bg-background/95 px-4 py-3 backdrop-blur-sm md:-mx-8 md:px-8"
+      className="sticky bottom-0 z-10 -mx-4 flex flex-wrap items-center justify-end gap-x-2 gap-y-2 border-t bg-background px-4 py-3 md:-mx-8 md:px-8"
     >
       <p
         role="status"
@@ -55,9 +55,9 @@ export function RowSaveBar({
             {summary}
           </>
         ) : isNew ? (
-          "Nothing is on Plex until you add the row."
+          "Not on Plex until you add the row."
         ) : (
-          "Row settings up to date"
+          "Saved"
         )}
       </p>
       {isNew ? (

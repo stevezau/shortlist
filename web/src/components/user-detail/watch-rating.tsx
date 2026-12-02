@@ -50,11 +50,11 @@ const IGNORED_TITLE: Record<
   string
 > = {
   "tool-written":
-    "Not a rating anyone typed — Plex only writes whole numbers, so another tool set this one. It doesn’t affect their picks.",
+    "Not set by the person (another tool wrote it), so it is ignored.",
   "distrusted-account":
-    "Another tool is writing ratings on this account, so Shortlist ignores all of them.",
+    "Another tool writes ratings on this account, so Shortlist ignores all of them.",
   "switched-off":
-    "Plex ratings are switched off in Settings, so this doesn’t affect their picks.",
+    "Plex ratings are off in Settings, so this is ignored.",
 };
 
 /** What someone rated a title, shown beside the watch it belongs to.
@@ -77,12 +77,12 @@ export function WatchRating({
     return (
       <span
         className="inline-flex items-center gap-1 text-destructive-text"
-        title="They rated this low in Plex, so it isn’t used to find similar titles for them. They can change that themselves in Plex."
+        title="Rated low in Plex, so it is not used to find similar titles."
       >
         <Star className="h-3 w-3 fill-current" aria-hidden />
-        {verdict.stars} · not seeding
+        {verdict.stars} · not used
         <span className="sr-only">
-          — rated {label}, so it no longer shapes their picks
+          Rated {label}, so it no longer shapes their picks
         </span>
       </span>
     );
@@ -102,7 +102,7 @@ export function WatchRating({
     >
       <Star className="h-3 w-3 fill-current" aria-hidden />
       {verdict.stars}
-      <span className="sr-only">— rated {label}</span>
+      <span className="sr-only">Rated {label}</span>
     </span>
   );
 }

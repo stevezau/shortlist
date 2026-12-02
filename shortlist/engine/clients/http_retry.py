@@ -131,12 +131,18 @@ def get(url: str, *, attempts: int = DEFAULT_ATTEMPTS, status_attempts: int | No
 
 
 def idempotent_post(
-    url: str, *, attempts: int = DEFAULT_ATTEMPTS, status_attempts: int | None = None, **kwargs
+    url: str,
+    *,
+    attempts: int = DEFAULT_ATTEMPTS,
+    status_attempts: int | None = None,
+    retry_status: frozenset[int] = _GET_RETRY_STATUS,
+    **kwargs,
 ) -> httpx.Response:
     """A POST that is safe to repeat — a search API whose body is just a query.
 
     Same retry set as `get`: any timeout or transport error, plus 429 and 5xx. Never use this for a
-    call that changes state on the far side; that is what `request` is for.
+    call that changes state on the far side; that is what `request` is for. A caller that handles a
+    429 itself narrows `retry_status`.
     """
     return _send(
         "POST",
@@ -144,7 +150,7 @@ def idempotent_post(
         attempts=attempts,
         status_attempts=status_attempts,
         retry_exc=_GET_RETRY_EXC,
-        retry_status=_GET_RETRY_STATUS,
+        retry_status=retry_status,
         **kwargs,
     )
 

@@ -159,7 +159,7 @@ describe("ConnectionsSection", () => {
       renderSection({});
       expect(screen.getByTestId("connection-llm")).toBeInTheDocument();
       expect(screen.queryAllByTestId("connection-llm")).toHaveLength(1);
-      expect(screen.getByText("AI & Web search")).toBeInTheDocument();
+      expect(screen.getByText("AI web search")).toBeInTheDocument();
     });
 
     it("shows only the chosen backend's fields", async () => {
@@ -194,6 +194,46 @@ describe("ConnectionsSection", () => {
       expect(
         within(card).queryByLabelText(/Exa API key/i),
       ).not.toBeInTheDocument();
+    });
+
+    it("offers an optional Keenable key and none of the other backends' fields", async () => {
+      renderSection({ "llm_web.search_provider": "keenable" });
+      const card = screen.getByTestId("connection-llm");
+      await userEvent.click(
+        within(card).getByRole("button", { name: /edit|set up/i }),
+      );
+      expect(
+        within(card).getByLabelText(/Keenable API key \(optional/i),
+      ).toBeInTheDocument();
+      expect(within(card).queryByLabelText(/Exa API key/i)).not.toBeInTheDocument();
+      expect(within(card).queryByLabelText(/SearXNG address/i)).not.toBeInTheDocument();
+    });
+
+    it("tests Keenable with no key saved, because choosing it is the whole setup", async () => {
+      renderSection({
+        "llm_web.search_provider": "keenable",
+        "curator.provider": "anthropic",
+      });
+      await waitFor(() =>
+        expect(testConnection.mock.calls.map((c) => c[0])).toContain("keenable"),
+      );
+    });
+
+    it("disables None under Keenable — something must read the snippets", async () => {
+      const card = await openWebSearchCard({
+        "llm_web.search_provider": "keenable",
+      });
+      expect(within(card).getByRole("button", { name: "None" })).toBeDisabled();
+      expect(within(card).getByRole("button", { name: /Local/i })).toBeEnabled();
+    });
+
+    it("says in the hint that Keenable logs queries with or without a key", async () => {
+      const card = await openWebSearchCard({
+        "llm_web.search_provider": "keenable",
+      });
+      expect(
+        within(card).getByText(/logs queries and IP addresses with or without a key/i),
+      ).toBeInTheDocument();
     });
 
     it("asks for one backend's fields, never both", () => {
@@ -312,15 +352,15 @@ describe("ConnectionsSection", () => {
         "llm_web.search_provider": "exa",
         "exa.search_type": "deep-lite",
       });
-      expect(within(card).getByText(/every single test/i)).toBeInTheDocument();
-      expect(within(card).queryByText(/unreliable/i)).not.toBeInTheDocument();
+      expect(within(card).getByText(/most titles in testing/i)).toBeInTheDocument();
+      expect(within(card).queryByText(/vary run to run/i)).not.toBeInTheDocument();
 
       await userEvent.click(
         within(card).getByRole("button", { name: "Instant" }),
       );
-      expect(within(card).getByText(/unreliable/i)).toBeInTheDocument();
+      expect(within(card).getByText(/vary run to run/i)).toBeInTheDocument();
       expect(
-        within(card).queryByText(/every single test/i),
+        within(card).queryByText(/most titles in testing/i),
       ).not.toBeInTheDocument();
     });
 
@@ -330,7 +370,7 @@ describe("ConnectionsSection", () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "exa",
       });
-      expect(within(card).getByText(/every single test/i)).toBeInTheDocument();
+      expect(within(card).getByText(/most titles in testing/i)).toBeInTheDocument();
     });
 
     it("says Gemini won't refresh its picks, without blocking the choice", async () => {
@@ -434,7 +474,7 @@ describe("ConnectionsSection", () => {
         "curator.provider": "none",
       });
       expect(
-        within(searx).getByText(/something has to read them/i),
+        within(searx).getByText(/SearXNG returns raw pages/i),
       ).toBeInTheDocument();
     });
 
@@ -530,7 +570,7 @@ describe("ConnectionsSection", () => {
     // matched happily when this sentence did not exist at all.
     expect(
       await within(card).findByText(
-        /results are shared by everyone and reused for 7 days/,
+        /results cached for 7 days/,
       ),
     ).toBeInTheDocument();
   });

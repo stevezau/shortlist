@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -60,8 +60,9 @@ vi.mock("@/lib/api", () => {
       getArrOptions: () =>
         Promise.resolve({ quality_profiles: [], root_folders: [] }),
       getSeerrOptions: () => getSeerrOptions(),
-      previewHolds: () => Promise.resolve({ checked: 0, held: [], unread: 0 }),
+      previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
       getTmdbTags: () => Promise.resolve([]),
+      getTmdbCompanies: () => Promise.resolve([]),
     },
   };
 });
@@ -181,11 +182,12 @@ describe("RequestsSettings", () => {
       "requests.hold_genres": [99],
       "requests.hold_tags": { "9716": "stand-up comedy" },
     });
-    expect(await screen.findByRole("button", { name: "Documentary" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByRole("button", { name: /Remove tag stand-up comedy/i })).toBeInTheDocument();
+    const movies = within(await screen.findByRole("group", { name: "Movies" }));
+    expect(movies.getByRole("button", { name: "Documentary" })).toHaveAttribute("aria-pressed", "true");
+    expect(movies.getByRole("button", { name: /Remove tag stand-up comedy/i })).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Music" }));
-    await userEvent.click(screen.getByRole("button", { name: "Add tag concert film" }));
+    await userEvent.click(movies.getByRole("button", { name: "Music" }));
+    await userEvent.click(movies.getByRole("button", { name: "Add tag concert film" }));
     await waitFor(() =>
       expect(putSettings.mock.calls.at(-1)?.[0]).toMatchObject({
         "requests.hold_genres": [99, 10402],
@@ -194,9 +196,33 @@ describe("RequestsSettings", () => {
     );
   });
 
+  it("saves the Shows panel to its own keys, leaving the movie picks alone", async () => {
+    renderPanel({
+      "requests.enabled": true,
+      "requests.hold_genres": [99],
+      "requests.hold_show_except_min_rating": 8.5,
+    });
+    const shows = within(await screen.findByRole("group", { name: "Shows" }));
+    // The saved movie genre is a movie pick: the Shows panel's Documentary is its own button.
+    expect(shows.getByRole("button", { name: "Documentary" })).toHaveAttribute("aria-pressed", "false");
+    expect(shows.getByRole("button", { name: /Send anyway if/ })).toHaveTextContent("1 exception");
+
+    await userEvent.click(shows.getByRole("button", { name: "Reality" }));
+    await userEvent.click(shows.getByRole("button", { name: "Add tag anime" }));
+    await waitFor(() =>
+      expect(putSettings.mock.calls.at(-1)?.[0]).toMatchObject({
+        "requests.hold_genres": [99],
+        "requests.hold_show_genres": [10764],
+        "requests.hold_show_tags": { "210024": "anime" },
+        "requests.hold_show_except_companies": {},
+        "requests.hold_show_except_min_rating": 8.5,
+      }),
+    );
+  });
+
   it("hides the hold picks while auto-send is off, when every title waits anyway", async () => {
     renderPanel({ "requests.enabled": true, "requests.auto_send": false });
-    await screen.findByText(/Send on its own, or ask me first/i);
+    await screen.findByText(/Approval/i);
     expect(screen.queryByText(/Don.t request these automatically/i)).toBeNull();
   });
 
@@ -232,7 +258,7 @@ describe("RequestsSettings", () => {
     const after = screen.getByLabelText(/Released on or after/i);
     await userEvent.type(after, "2010");
     expect(
-      await screen.findByText(/no titles can\s+match this range/i),
+      await screen.findByText(/no titles can match/i),
     ).toBeTruthy();
   });
 
@@ -256,7 +282,7 @@ describe("RequestsSettings", () => {
     renderPanel(WITH_SAVED_MDBLIST_KEY);
     // Connected: a plain confirmation pointing to Connections, and no warning.
     expect(
-      await screen.findByText(/Using your MDBList connection/i),
+      await screen.findByText(/Uses the MDBList key/i),
     ).toBeTruthy();
     expect(screen.queryByText(/MDBList isn.t connected/i)).toBeNull();
   });
@@ -266,7 +292,7 @@ describe("RequestsSettings", () => {
     // here — a regression dropping the `!== "tmdb"` guard would wrongly show one of them.
     renderPanel({ "requests.enabled": true, "requests.rating_source": "tmdb" });
     expect(await screen.findByText("Guardrails")).toBeTruthy();
-    expect(screen.queryByText(/Using your MDBList connection/i)).toBeNull();
+    expect(screen.queryByText(/Uses the MDBList key/i)).toBeNull();
     expect(screen.queryByText(/MDBList isn.t connected/i)).toBeNull();
   });
 
@@ -349,7 +375,7 @@ describe("RequestsSettings", () => {
   it("teaches the auto-send choice before the guardrails it sits on top of", async () => {
     renderPanel({ "requests.enabled": true });
     const autoSend = await screen.findByText(
-      "Send on its own, or ask me first",
+      "Approval",
     );
     const guardrails = screen.getByText("Guardrails");
     // DOCUMENT_POSITION_FOLLOWING (4): guardrails come AFTER the auto-send fieldset. Read the other
@@ -370,7 +396,7 @@ describe("RequestsSettings", () => {
     ).toBeNull();
 
     await userEvent.click(
-      screen.getByLabelText(/Send the strongest titles without asking/i),
+      screen.getByLabelText(/Send the strongest titles automatically/i),
     );
     expect(
       screen.getByText(/Most to send automatically in one run/i),
@@ -408,7 +434,7 @@ describe("RequestsSettings", () => {
       );
       expect((bar as HTMLInputElement).value).toBe("8.5");
       expect(
-        screen.getByText(/Following your minimum rating, plus 1.5/i),
+        screen.getByText(/Minimum rating plus 1.5/i),
       ).toBeTruthy();
     });
 
@@ -572,7 +598,7 @@ describe("RequestsSettings", () => {
       // Wait for the fetched list FIRST. The label exists on first paint, so asserting off
       // `findByLabelText` alone reads the screen before it knows which account it is describing —
       // the same early-read trap in its presence form.
-      await screen.findByRole("option", { name: /Shortlist — requests wait/ });
+      await screen.findByRole("option", { name: /Shortlist: requests wait/ });
 
       expect(
         screen.getByText(/Want to check them in Overseerr/),
@@ -681,7 +707,7 @@ describe("RequestsSettings", () => {
       renderPanel(VIA_SEERR);
       expect(
         await screen.findByRole("option", {
-          name: /Shortlist — requests wait for approval/,
+          name: /Shortlist: requests wait for approval/,
         }),
       ).toBeTruthy();
       // The default account is already the first option; listing it AGAIN just asks "which of
@@ -697,7 +723,7 @@ describe("RequestsSettings", () => {
       renderPanel(VIA_SEERR);
       expect(
         await screen.findByText(
-          /approved there automatically, so they start downloading/,
+          /approved automatically and start downloading/,
         ),
       ).toBeTruthy();
     });
@@ -707,7 +733,7 @@ describe("RequestsSettings", () => {
       const picker = (await screen.findByLabelText(
         "Request as",
       )) as HTMLSelectElement;
-      await screen.findByRole("option", { name: /Shortlist — requests wait/ });
+      await screen.findByRole("option", { name: /Shortlist: requests wait/ });
       await userEvent.selectOptions(picker, "4");
       expect(
         await screen.findByText(/filed in Overseerr for you to approve there/),
@@ -723,7 +749,7 @@ describe("RequestsSettings", () => {
         "requests.overseerr.request_as_user_id": 4,
       });
       expect(await screen.findByText(/approve each title twice/)).toBeTruthy();
-      expect(screen.getByText(/decide in only one place/)).toBeTruthy();
+      expect(screen.getByText(/Match the bars below to your guardrails/)).toBeTruthy();
     });
 
     it("stays quiet about the trap when there is only one gate", async () => {
@@ -797,7 +823,7 @@ describe("RequestsSettings", () => {
     it("says nothing of the sort for an account made for this", async () => {
       renderPanel({ ...VIA_SEERR, "requests.overseerr.request_as_user_id": 4 });
       expect(
-        await screen.findByRole("option", { name: /Shortlist — requests wait/ }),
+        await screen.findByRole("option", { name: /Shortlist: requests wait/ }),
       ).toBeTruthy();
       expect(screen.queryByText(/count against their quota/)).toBeNull();
     });

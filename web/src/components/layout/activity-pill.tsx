@@ -25,7 +25,7 @@ const LINGER_MS = 8_000;
  * disappears — no activity means Shortlist is idle.
  */
 const RUN_PILL_TEXT = {
-  ok: "run finished — ok",
+  ok: "run finished, ok",
   stopped: "run stopped",
   failed: "run failed",
 } as const;
@@ -48,7 +48,7 @@ export function ActivityPill() {
   useSSE({
     onRunUserStage: (event) =>
       show({
-        text: `${event.user} — ${describeStage(event.stage, event.counts ?? {})}`,
+        text: `${event.user}: ${describeStage(event.stage, event.counts ?? {})}`,
         tone: "active",
       }),
     onRunFinished: (event) =>

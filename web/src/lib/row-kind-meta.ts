@@ -39,7 +39,7 @@ export const SEASONAL_FILLS: readonly RowFill[] = ROW_FILLS.filter((fill) => fil
 export const KIND_META: Readonly<Record<RowKind, KindMeta>> = {
   picked: {
     title: "Picked for You",
-    description: "Titles they haven't seen yet, matched to everything they like.",
+    description: "New titles matched to their taste.",
   },
   byw: {
     title: "Because you watched",
@@ -51,16 +51,16 @@ export const KIND_META: Readonly<Record<RowKind, KindMeta>> = {
   },
   requests: {
     title: "Your requests",
-    description: "What they asked for in Overseerr that's now on Plex, newest first. Never recommendations.",
+    description: "Titles they requested in Overseerr that are now on Plex.",
   },
   seasonal: {
     title: "Seasonal",
     description:
-      "Only appears around the holidays you pick, like Halloween or Christmas, or a season you add yourself. Filled in any of the ways above.",
+      "Shows only during seasons you pick (Halloween, Christmas, your own). Filled any of the ways above.",
   },
   popular: {
     title: "Popular on this server",
-    description: "What lots of people here are watching. Everyone sees the same row.",
+    description: "What many people here are watching. One shared row.",
   },
 };
 
@@ -75,7 +75,7 @@ export const FILL_META: Readonly<Record<RowFill, KindMeta>> = {
 export const KIND_GROUP: Readonly<KindMeta> = {
   title: "What kind of row is this?",
   description:
-    "Each kind fills the row in a different way. Pick one, and the settings below change to match it. You can switch later: you'll see exactly what will change before anything is saved.",
+    "Pick a kind; the settings below change to match. Switching later shows a preview of the changes.",
 };
 
 /**
@@ -86,5 +86,5 @@ export const KIND_GROUP: Readonly<KindMeta> = {
 export const AI_KIND_META: Readonly<KindMeta> = {
   title: "AI row",
   description:
-    "Describe the row in your own words. The AI writes the list once, then Shortlist picks from it for each person every run, with no more AI.",
+    "Describe the row in your own words. The AI writes the list once. Each run picks from it per person, with no more AI.",
 };

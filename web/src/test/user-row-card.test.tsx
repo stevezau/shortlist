@@ -427,6 +427,6 @@ describe("UserRowCard — history mix", () => {
     getUserRows.mockResolvedValue([row()]);
     renderSection();
     await userEvent.click(await screen.findByRole("button", { name: /Customize for this person/i }));
-    expect(await screen.findByText(/one more Exa search, cached a week\.$/)).toBeInTheDocument();
+    expect(await screen.findByText(/adds one Exa search \(cached a week\)\.$/)).toBeInTheDocument();
   });
 });

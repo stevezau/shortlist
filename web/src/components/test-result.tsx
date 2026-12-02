@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 export function TestResult({
   result,
   error,
-  errorFallback = "The test could not be completed.",
+  errorFallback = "Test failed.",
   as: Tag = "p",
   className,
 }: {

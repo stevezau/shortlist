@@ -130,9 +130,9 @@ export function ShowSeasonsControl({
 
       {notSendable && (
         <p role="alert" className="text-sm text-destructive">
-          “{SONARR_MONITOR_LABELS[mode]}” is saved here, but it won’t be sent:
-          Overseerr only takes seasons. Pick first or last seasons to ask for a
-          part of a show.
+          “{SONARR_MONITOR_LABELS[mode]}” is saved here but won’t be sent, because
+          Overseerr requests whole seasons only. Pick first or last seasons to
+          request part of a show.
         </p>
       )}
       {target === "overseerr" ? (

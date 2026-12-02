@@ -126,14 +126,15 @@ def closed_set_out(values: set[str], description: str) -> Field:
 
 
 class HubAnchorIn(BaseModel):
-    """A per-library shelf placement for one row: the very TOP (``top``), or after/before either
-    another Shortlist ROW (``row``, a row slug) or a foreign collection (``anchor``, a title).
-    ``top`` needs neither; otherwise exactly one of ``row``/``anchor`` must be set. ``enabled``
-    false is a placement in its own right — "never position this row" — and needs neither.
+    """A per-library shelf placement for one row: the very top (`top`), or after or before another Shortlist
+    row (`row`, a row slug) or a foreign collection (`anchor`, a title).
 
-    ``row`` is a slug rather than a title because a per-person row is one Plex collection PER PERSON:
-    a title names one account's copy and is meaningless for everyone else, which is what made the
-    picker offer forty identical-looking options and place none of them (issue #81)."""
+    `top` needs neither. Otherwise exactly one of `row` and `anchor` must be set. `enabled` false means
+    never position this row, and needs neither.
+    """
+
+    # row is a slug, not a title, because a per-person row is one Plex collection per person and a title names one
+    # account's copy (issue #81).
 
     anchor: str = Field(default="", max_length=255)
     row: str = Field(default="", max_length=255)
@@ -145,10 +146,13 @@ class HubAnchorIn(BaseModel):
 
 
 class PosterIn(BaseModel):
-    """A row's custom-poster config. ``mode`` "" leaves Plex artwork alone; "upload" uses the image
-    stored via the upload endpoint; "text" renders ``title``/``subtitle`` with the built-in Pillow
-    engine (no AI); "ai" renders them with the curator provider's image model. The text fields share
-    the row-name placeholders ({user}/{library_name}/{top_seed})."""
+    """A row's custom poster settings.
+
+    `mode` "" leaves Plex artwork alone. "upload" uses the image stored through the upload endpoint. "text"
+    renders `title` and `subtitle` with the built-in text renderer (no AI). "ai" renders them with the AI
+    provider's image model. The text fields accept the row-name placeholders {user}, {library_name} and
+    {top_seed}.
+    """
 
     mode: str = closed_set(POSTER_MODES, "", 'Poster source; "" leaves Plex artwork alone.')
     title: str = Field(default="", max_length=120)
@@ -157,8 +161,13 @@ class PosterIn(BaseModel):
 
 
 class AiInstructionsIn(StrictRequestModel):
-    """What AI web search should look for on this row (#138). ``default`` uses the built-in wording
-    plus the server-wide instructions; ``add`` appends ``text`` to them; ``own`` replaces them."""
+    """What AI web search should look for on this row.
+
+    `default` uses the built-in wording plus the server-wide instructions. `add` appends `text` to them.
+    `own` replaces them.
+    """
+
+    # Issue #138.
 
     mode: str = closed_set(set(INSTRUCTION_MODES), "default", "AI instructions must be default, add or own")
     text: str = Field(default="", max_length=MAX_INSTRUCTIONS_CHARS)
@@ -289,8 +298,8 @@ class CollectionIn(StrictRequestModel):
     seed_window: int = Field(default=1, ge=1, le=20)
     pick_order: str = closed_set(ORDERS, "best", "How the delivered collection is ordered.")
     library_keys: list[str] = Field(default_factory=list)  # [] -> every library of the row's media type
-    placement: str = closed_set(PLACEMENTS, "both", "Where the OWNER's own collection appears.")
-    placement_friends: str = closed_set(PLACEMENTS, "both", "Where each FRIEND's own collection appears.")
+    placement: str = closed_set(PLACEMENTS, "both", "Where the owner's own collection appears.")
+    placement_friends: str = closed_set(PLACEMENTS, "both", "Where each friend's own collection appears.")
     # WHICH DAYS the row appears, as ISO weekdays (1=Mon .. 7=Sun). [] -> every day. The pair with
     # `placement` is the whole of "When it appears" (issue #102): placement is WHERE, this is WHEN.
     show_days: list[int] = Field(
@@ -332,6 +341,8 @@ class CollectionIn(StrictRequestModel):
     requests_window_days: int = Field(default=90, ge=0, le=3650)
     # How the *arrs tag a person's requests, e.g. "req-{username}"; empty -> only a person's own tag.
     requests_tag_pattern: str = Field(default="", max_length=128)
+    # Rebuild this row soon after one of its requests lands (#191); saved off for a non-requests row.
+    requests_early_refresh: bool = True
 
     # The seasons this row follows (discussion #124); [] -> not seasonal. Out of season the row is hidden,
     # and it shows from `season_lead_days` before each season's day to `season_after_days` after it.
@@ -482,7 +493,7 @@ def validate_row(body: CollectionIn) -> None:
             crontab_trigger(body.schedule.strip())
         except ValueError as e:
             raise HTTPException(
-                status_code=422, detail=f"invalid schedule — needs a 5-field cron (e.g. '30 3 * * *'): {e}"
+                status_code=422, detail=f"Invalid schedule. It needs a 5-field cron (e.g. '30 3 * * *'): {e}"
             ) from e
     for lib, anchor in body.hub_anchor.items():
         if not anchor.enabled:
@@ -527,7 +538,7 @@ def validate_requests_row(
     if seasons:
         raise HTTPException(
             status_code=422,
-            detail="A requests row can't be seasonal — it shows what they asked for whenever it lands",
+            detail="A requests row can't be seasonal. It shows what they asked for whenever it lands.",
         )
     if has_theme:
         raise HTTPException(status_code=422, detail="A requests row can't also be an AI row")
@@ -561,7 +572,7 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
             if hop == editing_slug:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"hub_anchor[{lib}]: that would make a loop — '{target}' already leads back here",
+                    detail=f"hub_anchor[{lib}]: that would make a loop. '{target}' already leads back here",
                 )
             if hop in seen:
                 # A loop further down the chain that this edit did not create. Refusing here would
@@ -615,8 +626,7 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
     if rewatch and unstarted_only:
         raise HTTPException(
             status_code=422,
-            detail="a rewatch row can't also exclude everything already started — "
-            "they ask for opposite things, so the row would fill with titles nobody has seen",
+            detail="A rewatch row can't also exclude everything already started. They ask for opposite things.",
         )
     # "Shows only" in the field's own docs, and structurally: `started_shows` yields only show keys, so
     # on a movies row the flag is inert. Storing an inert setting the editor won't even show is how a
@@ -624,8 +634,7 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
     if unstarted_only and media == "movie":
         raise HTTPException(
             status_code=422,
-            detail="unstarted_only applies to shows — a movie is finished the moment it is watched, "
-            "so there is no 'started' state to exclude",
+            detail="unstarted_only applies to shows only.",
         )
 
 
@@ -807,6 +816,7 @@ def serialize_row(
         "requests_row": bool(collection.requests_row),
         "requests_window_days": collection.requests_window_days,
         "requests_tag_pattern": collection.requests_tag_pattern or "",
+        "requests_early_refresh": bool(collection.requests_early_refresh),
         "unstarted_only": bool(collection.unstarted_only),
         "refresh_days": collection.refresh_days,
         "idle_hold_days": collection.idle_hold_days,
@@ -916,11 +926,9 @@ def validate_theme(
     if theme is None:
         raise HTTPException(status_code=422, detail="That theme doesn't exist. Write or pick one first.")
     if build != "per_person":
-        raise HTTPException(status_code=422, detail="An AI row is always one row per person, never a shared row.")
+        raise HTTPException(status_code=422, detail="An AI row is always one row per person.")
     if seasons:
-        raise HTTPException(
-            status_code=422, detail="An AI row can't also follow seasons — a theme has no calendar of its own."
-        )
+        raise HTTPException(status_code=422, detail="An AI row can't also follow seasons.")
     if rewatch:
         raise HTTPException(status_code=422, detail="An AI row can't also be a rewatch row")
     if requests_row:
@@ -1057,9 +1065,9 @@ def reject_duplicate_name(
         where = "\u201cName for people with nothing watched yet\u201d"
     raise HTTPException(
         status_code=422,
-        detail=f"{culprit!r} is already the title of {whose}, which can build in the same library — two rows "
-        f"with the same title in one library become a single collection on Plex, so pick a different {where} "
-        "or build the two rows in different libraries",
+        detail=f"{culprit!r} is already the title of {whose}, which can build in the same library. "
+        f"Rows in one library need different titles. Pick a different {where} "
+        "or build the two rows in different libraries.",
     )
 
 
@@ -1126,8 +1134,8 @@ def reject_new_person_title_clash(
     raise HTTPException(
         status_code=422,
         detail=f"{title!r} would be the title of this row for {who}"
-        f" and of the row {other.name!r} ({other.slug}) too, in a library both build in — two rows with the same "
-        "title in one library become a single collection on Plex, so pick a different name, theme or library.",
+        f" and of the row {other.name!r} ({other.slug}) too, in a library both build in. "
+        "Rows in one library need different titles. Pick a different name, theme or library.",
     )
 
 
@@ -1240,7 +1248,7 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
         return
     known = {user_id for (user_id,) in session.query(User.id).filter(User.id.in_(wanted)).all()}
     if unknown := [user_id for user_id in wanted if user_id not in known]:
-        raise HTTPException(status_code=422, detail=f"no such user(s): {unknown} — the audience must be existing users")
+        raise HTTPException(status_code=422, detail=f"No such user(s): {unknown}. The audience must be existing users.")
 
 
 def known_seasons(slugs: list[str], *, catalogue: seasons_mod.Catalogue) -> list[str]:
@@ -1305,6 +1313,7 @@ PATCHABLE_COLUMNS = (
     "requests_row",
     "requests_window_days",
     "requests_tag_pattern",
+    "requests_early_refresh",
     "unstarted_only",
     "refresh_days",
     "idle_hold_days",
@@ -1371,8 +1380,8 @@ def stranded_sections(
             logger.warning("could not read libraries to narrow row scope ({}) — nothing removed", type(e).__name__)
             if unreadable is not None:
                 unreadable.append(
-                    "Plex could not be reached, so which libraries this row would leave is unknown — "
-                    "it may remove collections this preview does not list. Check the connection and preview again."
+                    "Plex could not be reached, so which libraries this row would leave is unknown. "
+                    "It may remove collections this preview does not list. Check the connection and preview again."
                 )
             return set()
 
@@ -1426,6 +1435,10 @@ def apply_row_patch(
             if column == "name_template" and is_default:
                 continue
             setattr(collection, column, getattr(body, column))
+    if not collection.requests_row:
+        collection.requests_early_refresh = False  # only a requests row has requests to wait for
+    elif "requests_row" in sent and "requests_early_refresh" not in sent:
+        collection.requests_early_refresh = True  # a row turned into a requests row starts on
     if "theme_id" in sent and body.theme_id is None:
         # Without a theme the row is no longer an AI row, and these exist only on one.
         for column, default in EXPLORE_DEFAULTS.items():

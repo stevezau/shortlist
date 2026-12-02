@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 from pydantic import Field, JsonValue
 from sqlalchemy import select
 
+from shortlist.engine.clients.search import KEENABLE_DESTINATION
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.models import ResetBehavior, ValueType
 from shortlist.server.catalogs.settings import get_setting_definition
@@ -116,6 +117,10 @@ class SettingsAdapter:
                     "Assistant-configured service URLs must not contain credentials, queries or fragments."
                 )
             destinations.append(str(value).rstrip("/"))
+        # Exa and SearXNG need a key or address the owner enters in the browser; Keenable needs neither,
+        # so choosing it is what starts sending queries to a new host, and the approval must name it.
+        if "llm_web.search_provider" in mutation.changed and body.values.get("llm_web.search_provider") == "keenable":
+            destinations.append(KEENABLE_DESTINATION)
         recurring_external = bool(capabilities & {Capability.AI_GENERATE.value, Capability.REQUESTS_SEND.value})
         effects = (
             (EffectIntent("assistant.converge", {"domain": "settings", "steps": list(mutation.steps)}, "settings"),)

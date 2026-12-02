@@ -119,7 +119,7 @@ function AccountsNotRestored({
           <span className="font-medium">plex.tv didn&rsquo;t list:</span>{" "}
           {names(unreachable)}.{" "}
           {preview
-            ? "Your records say they are still on this server, so this looks like plex.tv giving an incomplete answer. Worth waiting a few minutes before you uninstall."
+            ? "Your records say they are still on this server, so plex.tv may have returned an incomplete list. Wait a few minutes and try again."
             : "Your records say they are still on this server, so their share filters still carry the entries Shortlist added. Run the uninstall again to retry."}
         </p>
       )}
@@ -131,7 +131,7 @@ function AccountsNotRestored({
             ? "Their Plex account has"
             : "Their Plex accounts have"}{" "}
           left the share, so Shortlist can no longer reach their settings.
-          Nothing to fix — this is expected.
+          Nothing to do.
         </p>
       )}
     </div>
@@ -179,7 +179,7 @@ export function UninstallPage() {
             Uninstall Shortlist
           </>
         }
-        subtitle="Remove Shortlist from this server and put Plex back exactly as it was."
+        subtitle="Remove Shortlist from this server and restore your original sharing settings."
       />
 
       {done ? (
@@ -203,8 +203,7 @@ export function UninstallPage() {
               {done.collections_deleted.length} collection
               {done.collections_deleted.length === 1 ? "" : "s"} deleted ·{" "}
               {done.rows_disabled} row{done.rows_disabled === 1 ? "" : "s"}{" "}
-              switched off. {done.message} Nothing will rebuild — set Shortlist
-              up again any time to start fresh.
+              switched off. {done.message} Set Shortlist up again later to start fresh.
             </p>
             <AccountsNotRestored result={done} />
             {log.length > 0 && <LogBox lines={log} />}
@@ -222,11 +221,7 @@ export function UninstallPage() {
         <Card className="border-destructive/40">
           <CardContent className="space-y-4 pt-6">
             <p className="text-sm text-muted-foreground">
-              This deletes every Shortlist collection, removes the labels
-              Shortlist added, restores each user&rsquo;s share filters from the
-              original pre-Shortlist snapshots, and switches off every row so
-              nothing rebuilds. Your Plex server ends up as Shortlist found it.
-              This cannot be undone.
+              Deletes every Shortlist row and label, restores each person&rsquo;s share filters from their saved snapshots, and switches off all rows. This cannot be undone.
             </p>
 
             {preview.isPending && (
@@ -239,7 +234,7 @@ export function UninstallPage() {
               <MutationAlert
                 error={preview.error}
                 lead="Uninstall stays locked until this preview loads."
-                fallback="Couldn’t work out what uninstall would change. Try again."
+                fallback="Couldn’t load the preview of what uninstall will change. Try again."
                 onRetry={() => void preview.refetch()}
                 retryDisabled={preview.isFetching}
               />
@@ -275,10 +270,7 @@ export function UninstallPage() {
                     className="h-4 w-4 shrink-0 animate-spin"
                     aria-hidden="true"
                   />
-                  Uninstalling — restoring each user&rsquo;s share filters goes
-                  through plex.tv, as fast as plex.tv accepts; Shortlist only
-                  slows down if plex.tv rate-limits it. Every step streams
-                  below.
+                  Uninstalling. Restoring share filters through plex.tv can take a while.
                 </p>
                 <LogBox lines={log.length ? log : ["Starting…"]} />
               </div>

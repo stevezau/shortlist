@@ -108,20 +108,18 @@ function RunFailureBanner({ run }: { run: RunDetail }) {
     >
       <p className="font-medium text-foreground">
         {blockers.length > 0
-          ? "Nothing was promoted — Plex wouldn’t accept a share filter"
+          ? "Nothing was promoted: Plex wouldn’t accept a share filter"
           : run.error
             ? "This run didn’t finish cleanly"
             : peopleFailedHeadline(perUser)}
       </p>
       {blockers.length > 0 && (
         <p className="text-muted-foreground">
-          Rows are only put on Home once every other account is set to hide
-          them. Plex refused that change for{" "}
+          Plex refused the share filter for{" "}
           {blockers.length === 1
             ? "this account"
             : `${blockers.length} accounts`}
-          , so the rows were built but deliberately left hidden rather than risk
-          showing one person’s row to someone else.
+          , so rows were built but not put on the Home screen. This keeps one person’s row from showing to another.
         </p>
       )}
       {blockers.length === 0 && !run.error ? (
@@ -267,7 +265,7 @@ export function RunDetailPage() {
       {!Number.isFinite(runId) ? (
         <EmptyState
           title="That run doesn’t exist"
-          hint="The link may be wrong or the run was removed."
+          hint="Run not found."
           action={
             <Button asChild variant="outline">
               <Link to="/runs">Back to all runs</Link>
@@ -340,7 +338,7 @@ export function RunDetailPage() {
                         going there is no summary yet, so the status rides here. */}
                     {run.dry_run && (
                       <Badge variant="outline">
-                        Test run — nothing was written to Plex
+                        Dry run. Nothing was written to Plex.
                       </Badge>
                     )}
                     {/* The same file the Log tab's Download gives, without opening the tab first. */}
@@ -361,9 +359,9 @@ export function RunDetailPage() {
                             loading={cancel.isPending}
                             disabled={cancel.isPending || stopping}
                             onClick={() => cancel.mutate(run.id)}
-                            title="Stop this run. It finishes the person it's on, then stops — everyone already done stays."
+                            title="Finishes the current person, then stops. Everyone already done stays."
                           >
-                            {stopping ? "Stopping…" : "Cancel run"}
+                            {stopping ? "Stopping…" : "Stop run"}
                           </Button>
                         </>
                       )}
@@ -389,7 +387,7 @@ export function RunDetailPage() {
               {startRun.isError && (
                 <MutationAlert
                   error={startRun.error}
-                  fallback="Couldn’t start that run. Check the server log and try again."
+                  fallback="Couldn’t start that run. Check the server log, then try again."
                 />
               )}
 

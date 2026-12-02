@@ -84,19 +84,17 @@ export function BackupPanel() {
     <div className="space-y-4">
       <div className="space-y-1.5 rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
         <p>
-          <span className="font-medium text-foreground">What:</span> settings,
-          rows, people, run history — and each user&rsquo;s original Plex share
-          filters.
+          Backups hold settings, rows, people, run history and each
+          user&rsquo;s original Plex share filters.
         </p>
         <p>
-          <span className="font-medium text-foreground">Why:</span> those share
-          filters are the only record of how sharing looked before Shortlist.
-          Uninstall restores from them.
+          Those share filters are the only record of how sharing looked before
+          Shortlist. Uninstall restores from them.
         </p>
         <p>
           Saved to <span className="font-mono text-xs">/config/backups</span>.{" "}
           <span className="font-mono text-xs">secret.key</span> isn&rsquo;t
-          included — keep a copy, or a restored backup can&rsquo;t read your
+          included. Keep a copy, or a restored backup can&rsquo;t read your
           saved keys.
         </p>
       </div>
@@ -144,14 +142,14 @@ export function BackupPanel() {
             <span className="font-mono text-xs">
               {waiting.backup.replace("shortlist_", "").replace(".db", "")}
             </span>
-            ; a copy of the current database is saved first. Until then
-            Shortlist keeps running as it is, and if it has not restarted by{" "}
+            ; a copy of the current database is saved first. Shortlist keeps
+            running unchanged until then. If it has not restarted by{" "}
             {formatDate(restoreDeadline(waiting.requested_at))} the restore is
             dropped.
           </p>
           <p className="text-muted-foreground">
-            It also puts back who could see which rows at the time of the
-            backup, so check Rows before restarting.
+            Restoring also resets who can see which rows to the state in the
+            backup. Check Rows before restarting.
           </p>
           <Button
             size="sm"
@@ -164,7 +162,7 @@ export function BackupPanel() {
           {cancelRestore.isError && (
             <MutationAlert
               error={cancelRestore.error}
-              fallback="Couldn’t cancel the restore."
+              fallback="Couldn’t cancel the restore. Try again."
             />
           )}
         </div>
@@ -193,7 +191,7 @@ export function BackupPanel() {
         <div className="space-y-1">
           <MutationAlert
             error={restore.error}
-            fallback="Couldn’t restore that backup."
+            fallback="Couldn’t restore that backup. Try again."
           />
           {/* NO reassurance about your current database, in either direction. An earlier draft
               promised a `pre-restore` copy "either way"; it is not taken either way. A missing file
@@ -203,11 +201,10 @@ export function BackupPanel() {
               the one case that has none. Say what to check; claim nothing about the outcome. */}
           <p className="text-xs text-muted-foreground">
             The backup may have been cleared out by the &ldquo;Keep&rdquo;
-            limit above &mdash; reload this page and pick another.
+            limit above. Reload this page and pick another.
             If it&rsquo;s still listed, check{" "}
             <span className="font-mono">/config</span> is writable and has room,
-            then try again. If it keeps failing, restore the file by hand rather
-            than retrying: the{" "}
+            then try again. If it keeps failing, restore the file by hand. The{" "}
             <Link
               to="/activity?tab=log"
               className="font-medium underline underline-offset-2"
@@ -226,9 +223,9 @@ export function BackupPanel() {
           role="alert"
           className="rounded-md border border-warning/40 bg-warning/5 p-2 text-sm"
         >
-          Restoring also puts back who could see which rows at the time of the
+          Restoring also resets who can see which rows to the state in the
           backup. If you have narrowed a shared row&rsquo;s audience since then,
-          those people will be able to see it again after the next run.
+          those people can see it again after the next run.
         </p>
       )}
 
@@ -295,7 +292,7 @@ export function BackupPanel() {
       )}
       {backups.data && backups.data.length === 0 && (
         <p className="text-sm text-muted-foreground">
-          No backups yet. One will be created automatically{" "}
+          No backups yet. One is created automatically{" "}
           {describeBackupSchedule(backupCron)}.
         </p>
       )}

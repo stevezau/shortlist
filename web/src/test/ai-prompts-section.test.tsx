@@ -84,7 +84,7 @@ describe("AiPromptsSection", () => {
   it("shows exactly what is sent: the guidance, then the mechanics", async () => {
     renderSection({ ...blankInput(), ai_instructions: { mode: "own", text: "Only films before 2000." } });
 
-    const sent = await screen.findByLabelText("Exactly what’s sent");
+    const sent = await screen.findByLabelText("What’s sent");
     expect(sent).toHaveTextContent("Only films before 2000. Reply with JSON only.");
   });
 
@@ -95,7 +95,7 @@ describe("AiPromptsSection", () => {
     await userEvent.type(screen.getByLabelText("Your guidance"), "Prefer the 90s.");
 
     expect(set).toHaveBeenLastCalledWith({ ai_instructions: { mode: "own", text: "Prefer the 90s." } });
-    expect(screen.getByLabelText("Exactly what’s sent")).toHaveTextContent("Prefer the 90s. Reply with JSON only.");
+    expect(screen.getByLabelText("What’s sent")).toHaveTextContent("Prefer the 90s. Reply with JSON only.");
   });
 
   it("adds to the default instead of replacing it", async () => {
@@ -103,7 +103,7 @@ describe("AiPromptsSection", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Add to the default" }));
     await userEvent.type(screen.getByLabelText("Also tell the AI"), "No horror.");
 
-    expect(screen.getByLabelText("Exactly what’s sent")).toHaveTextContent(
+    expect(screen.getByLabelText("What’s sent")).toHaveTextContent(
       "You curate themed rows. No horror. Reply with JSON only.",
     );
   });

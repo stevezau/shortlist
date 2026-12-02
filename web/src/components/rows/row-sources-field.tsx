@@ -86,8 +86,7 @@ export function RowSourcesField({
     <div className="space-y-3 border-t pt-4">
       <Label>Recommendation sources</Label>
       <p className="text-sm text-muted-foreground">
-        Where this row looks for titles. Different sources give different rows
-        their own character.
+        Sources for this row.
       </p>
       <Segmented
         value={custom ? "custom" : "global"}
@@ -100,7 +99,7 @@ export function RowSourcesField({
       {settings.isError && (
         <p role="alert" className="text-sm text-warning">
           Couldn&rsquo;t check which sources your connections allow, so they
-          stay locked. Reload the page to try again.
+          stay locked. Reload the page.
         </p>
       )}
       {!custom ? (
@@ -110,7 +109,7 @@ export function RowSourcesField({
             Settings → Defaults → Title sources
           </Link>
           {globalSourceLabels(settings.data) &&
-            ` — currently ${globalSourceLabels(settings.data)}`}
+            ` (currently ${globalSourceLabels(settings.data)})`}
           .
         </p>
       ) : (
@@ -146,13 +145,11 @@ export function RowSourcesField({
             // inferred from switches the owner just turned all the way off. Advisory, not an error,
             // so it's role="status".
             <p role="status" className="text-sm text-warning">
-              Nothing ticked, so this row falls back to the sources you switched
-              on in{" "}
+              None ticked: this row uses the global sources in{" "}
               <Link to={GLOBAL_SOURCES_HREF} className={LINK_CLASS}>
                 Settings → Defaults → Title sources
               </Link>
-              , the set every row starts from.
-              Tick at least one above to give this row its own.
+              .
             </p>
           ) : (
             <p className="text-xs text-muted-foreground">

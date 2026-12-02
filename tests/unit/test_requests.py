@@ -607,7 +607,7 @@ class TestRequestMissing:
         # is — and there is exactly one remedy, which is to add the show in Sonarr by hand.
         detail = report.outcomes[0].detail
         assert "TMDB has no TheTVDB id" in detail
-        assert "add it in Sonarr yourself" in detail, f"the reason must say what to do, got: {detail!r}"
+        assert "Add it in Sonarr yourself" in detail, f"the reason must say what to do, got: {detail!r}"
 
     def test_a_show_without_a_tvdb_id_never_takes_an_auto_send_slot(self, monkeypatch):
         """It used to win a slot, be skipped at the send, and land in neither `sent` nor `queued` — so
@@ -632,7 +632,7 @@ class TestRequestMissing:
         [held] = report.queued
         assert held.tmdb_id == 20
         assert held.detail.startswith("no TheTVDB id"), held.detail
-        assert "add this show in Sonarr yourself" in held.detail
+        assert "Add this show in Sonarr yourself" in held.detail
 
     def test_a_movie_with_no_radarr_set_up_never_takes_an_auto_send_slot(self, monkeypatch):
         """The same loop as the no-TheTVDB show, one step earlier: a movie on a server with no usable
@@ -655,7 +655,7 @@ class TestRequestMissing:
         assert held.detail.startswith("Radarr isn't fully set up"), held.detail
 
     def test_a_show_with_no_sonarr_set_up_is_held_for_that_not_for_its_tvdb_id(self, monkeypatch):
-        """The mirror cell. With no Sonarr, "add this show in Sonarr yourself" would be wrong advice."""
+        """The mirror cell. With no Sonarr, "Add this show in Sonarr yourself" would be wrong advice."""
         radarr = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: radarr)
         demand = self._demand(
@@ -2054,7 +2054,7 @@ class TestOverseerrTarget:
         )
         assert fake.requests == []
         assert [o.status for o in report.outcomes] == ["skipped_no_tvdb"]
-        assert "add it in Sonarr yourself" in report.outcomes[0].detail
+        assert "Add it in Sonarr yourself" in report.outcomes[0].detail
 
     def test_a_failed_state_fetch_fails_open(self, monkeypatch):
         """Same contract as the Arr reconcile: a redundant request is a far smaller sin than
@@ -2179,7 +2179,7 @@ class TestATitleThatCannotBeSentNeverHoldsASlot:
         report, sent = self._night(monkeypatch, cfg, recently_refused=refused)
         assert sent == [550]
         [held] = [m for m in report.queued if m.tmdb_id == 1399]
-        assert held.detail == "refused when last sent, tried again in a week — TMDB lists no seasons for this show yet"
+        assert held.detail == "refused when last sent, tried again in a week: TMDB lists no seasons for this show yet"
 
     @pytest.mark.parametrize(
         "target",

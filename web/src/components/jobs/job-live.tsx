@@ -98,7 +98,7 @@ export function SyncUsersLive({
       {syncUsers.isError && (
         <MutationAlert
           error={syncUsers.error}
-          fallback="Couldn't reach plex.tv to refresh the user list. Try again."
+          fallback="Couldn’t refresh the user list from plex.tv. Try again."
           onRetry={() => syncUsers.mutate()}
         />
       )}
@@ -106,7 +106,7 @@ export function SyncUsersLive({
         <Succeeded>
           {syncUsers.data.added > 0 ||
           syncUsers.data.updated > 0
-            ? `Synced ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "user" : "users"} — ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
+            ? `Synced ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "user" : "users"}: ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
             : `All ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "user is" : "users are"} already up to date.`}
         </Succeeded>
       )}
@@ -141,7 +141,7 @@ export function SyncWatchedLive({
       {syncWatched.isError && (
         <MutationAlert
           error={syncWatched.error}
-          fallback="Couldn't start the sync. Check the Plex connection and try again."
+          fallback="Couldn’t start the sync. Check the Plex connection, then try again."
           onRetry={() => syncWatched.mutate()}
         />
       )}
@@ -150,19 +150,19 @@ export function SyncWatchedLive({
           role="alert"
           className="text-sm text-destructive-text"
         >
-          The sync couldn&rsquo;t finish
+          Couldn&rsquo;t finish the sync
           {watchedResult.error
             ? ` (${watchedResult.error})`
             : ""}
-          . Check the Plex connection and try again.
+          . Check the Plex connection, then try again.
         </p>
       )}
       {!watchedRunning && watchedResult?.ok && (
         <Succeeded>
           Synced {watchedResult.count ?? 0}{" "}
-          {watchedResult.count === 1 ? "user" : "users"} — watch
+          {watchedResult.count === 1 ? "user" : "users"}. Watch
           history is up to date and the effectiveness report
-          reflects it now.
+          reflects it.
         </Succeeded>
       )}
       {/* No bus result yet (SSE not connected) but the POST was accepted. */}
@@ -170,9 +170,8 @@ export function SyncWatchedLive({
         !watchedResult &&
         syncWatched.isSuccess && (
           <Succeeded>
-            Sync started — it runs in the background across
-            every user. The effectiveness report updates on its
-            own once it finishes.
+            Sync started. It runs in the background and the
+            effectiveness report updates when it finishes.
           </Succeeded>
         )}
     </div>
@@ -195,13 +194,13 @@ export function DriftLive({
       {driftPreview.isError && (
         <MutationAlert
           error={driftPreview.error}
-          fallback="Couldn't run the sync check. Try again."
+          fallback="Couldn’t run the sync check. Try again."
         />
       )}
       {driftFix.isError && (
         <MutationAlert
           error={driftFix.error}
-          fallback="Couldn't fix those rows. Try again."
+          fallback="Couldn’t fix those rows. Try again."
         />
       )}
       {/* Deletions get their own callout above the summary. Folding them into the "N
@@ -211,10 +210,9 @@ export function DriftLive({
           <strong className="text-foreground">
             This will delete {orphans.length} collection
             {orphans.length === 1 ? "" : "s"}
-          </strong>{" "}
-          &mdash; {orphans.join(", ")}. Shortlist no longer
-          knows who they belong to, so hiding them would leave
-          them in your Collections tab for ever. This cannot be
+          </strong>
+          : {orphans.join(", ")}. Shortlist can no longer tell who
+          they belong to, so it cannot hide them. This cannot be
           undone.
         </p>
       )}
@@ -225,8 +223,8 @@ export function DriftLive({
         !driftPreview.data.error &&
         driftPreview.data.status !== "done" && (
           <p className="text-sm text-muted-foreground">
-            Waiting for the current run to finish — the check
-            will run straight after.
+            Waiting for the current run to finish. The check
+            runs after it.
           </p>
         )}
       {driftPreview.data &&
@@ -234,7 +232,7 @@ export function DriftLive({
         driftPreview.data.status === "done" && (
           <p className="text-sm text-muted-foreground">
             {drifted.length === 0 && orphans.length === 0
-              ? "Everything is in sync — nothing to fix."
+              ? "Everything is in sync."
               : `${drifted.length} row${drifted.length === 1 ? "" : "s"} drifted onto your Home screen: ${drifted.join(", ")}`}
           </p>
         )}
@@ -276,7 +274,7 @@ export function PrivacySyncLive({ privacySync }: { privacySync: Result<typeof ap
   return (
     <MutationAlert
       error={privacySync.error}
-      fallback="Couldn't start that job. Try again."
+      fallback="Couldn’t start that job. Try again."
       onRetry={() => privacySync.mutate()}
     />
   );
@@ -293,14 +291,14 @@ export function BackupLive({ backupNow }: { backupNow: Result<typeof api.createB
         <div className="space-y-1">
           <MutationAlert
             error={backupNow.error}
-            fallback="Couldn’t take a backup."
+            fallback="Couldn’t take a backup. Try again."
             onRetry={() => backupNow.mutate()}
           />
           <p className="text-xs text-muted-foreground">
             Backups are written next to your database, in{" "}
             <span className="font-mono">/config/backups</span>.
             Check the disk has room and that Shortlist can write
-            there — the{" "}
+            there. The{" "}
             <Link
               to="/activity?tab=log"
               className="font-medium underline underline-offset-2"
@@ -330,7 +328,7 @@ export function PruneLive({ pruneNow }: { pruneNow: Result<typeof api.runJob> })
       {pruneNow.isError && (
         <MutationAlert
           error={pruneNow.error}
-          fallback="Couldn't clear out old records. Try again."
+          fallback="Couldn’t clear old records. Try again."
           onRetry={() => pruneNow.mutate()}
         />
       )}
@@ -341,13 +339,13 @@ export function PruneLive({ pruneNow }: { pruneNow: Result<typeof api.runJob> })
         !pruneNow.data.error &&
         pruneNow.data.status !== "done" && (
           <p className="text-sm text-muted-foreground">
-            Queued — it will run as soon as there's a free slot.
+            Queued. It runs when a job slot is free.
           </p>
         )}
       {pruneNow.data?.status === "done" && (
         <Succeeded>
           {pruneNow.data.detail ||
-            "There was nothing old enough to clear out."}
+            "Nothing old enough to clear."}
         </Succeeded>
       )}
       {pruneNow.data?.error && (

@@ -431,7 +431,7 @@ def summarise(comparison: Comparison) -> str:
     """
     a, b = comparison.outcomes_a, comparison.outcomes_b
     if not a or len(a) != len(b):
-        return "No comparable cases — nothing to summarise."
+        return "No comparable cases to summarise."
 
     def rate(rows: list[ReplayOutcome], pick) -> float:
         return sum(pick(r) for r in rows) / len(rows)
@@ -449,14 +449,14 @@ def summarise(comparison: Comparison) -> str:
         f"  better/worse/same {wins} / {losses} / {ties}",
     ]
     if decided == 0:
-        lines.append("  Every case tied — this change did nothing measurable here.")
+        lines.append("  Every case tied. This change did nothing measurable here.")
     else:
         agreement = max(wins, losses) / decided
         direction = "better" if wins > losses else "worse"
         if agreement >= TRUST_THRESHOLD:
             lines.append(
                 f"  {agreement:.0%} of decided cases agree it is {direction}. Consistent enough to be "
-                f"worth acting on — still read the per-case table for who got worse."
+                f"worth acting on. Still read the per-case table for who got worse."
             )
         else:
             lines.append(

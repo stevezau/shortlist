@@ -40,7 +40,7 @@ export function SeasonTagPicker({
         </h4>
         <p className="text-sm text-muted-foreground">
           Words people tag films with on TMDB, like “thanksgiving” or “fireworks”. New films with a tag
-          join the season by themselves.
+          join the season automatically.
         </p>
       </div>
 
@@ -68,7 +68,7 @@ export function SeasonTagPicker({
           >
             <span className="font-medium">{tag.name}</span>{" "}
             <span className="text-muted-foreground">
-              — {tag.movies} {tag.movies === 1 ? "film" : "films"} on TMDB
+              ({tag.movies} {tag.movies === 1 ? "film" : "films"} on TMDB)
             </span>
           </SearchResultRow>
         )}

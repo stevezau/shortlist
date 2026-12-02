@@ -62,7 +62,7 @@ describe("AssistantAccessCard", () => {
       "href",
       "/assistant-access",
     );
-    expect(screen.getByText(/never needs your owner API token/i)).toBeVisible();
+    expect(screen.getByText(/do not use your owner API token/i)).toBeVisible();
     expect(screen.getByText(/view or manage Shortlist/i)).toBeVisible();
     expect(screen.getByText(/View only or Manage Shortlist/i)).toBeVisible();
   });

@@ -43,10 +43,12 @@ class SettingsUpdate(BaseModel):
 
 
 class CuratorModelsRequest(BaseModel):
-    """Optional live overrides from the settings form so the model picker can list the provider being
-    edited BEFORE it's saved. Any blank field falls back to the saved setting; a redacted api key
-    ('•••••') means 'use the saved key'. The key is used only to build the client in memory — never
-    logged (only the exception class is)."""
+    """Optional live overrides from the settings form, so the model picker can list the provider being edited
+    before it is saved.
+
+    A blank field falls back to the saved setting. A redacted API key ("•••••") means use the saved key. The
+    key is used only to build the client in memory and is never logged.
+    """
 
     provider: str | None = None
     api_key: str | None = None
@@ -92,23 +94,20 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
         raise HTTPException(
             status_code=409,
             detail=(
-                "That points at a different Plex server. Shortlist's rows, share-filter snapshots and "
-                "user list all belong to the server it is linked to, so switching is a re-link rather "
-                "than a settings change — uninstall from Settings → Danger Zone first, then set up again."
+                "That is a different Plex server. To switch servers, uninstall from Settings → Danger Zone, "
+                "then set up again."
             ),
         )
 
 
 class SettingsOut(PassthroughModel):
-    """The whole settings store, flat: `{"row.size": 15, "plex.url": "…", …}`.
-
-    Deliberately declares NO fields. The key set is genuinely dynamic — `settings_store.DEFAULTS`
-    plus whatever rows the database holds, minus `PRIVATE_KEYS` — so enumerating it here would be a
-    second copy of `DEFAULTS` that silently goes stale, and a strict model would DROP every key it
-    had not caught up with. ``extra="allow"`` passes all of them through untouched, which is the
-    honest description of this endpoint: an open map, with secrets already redacted to "•••••" by
-    `all_public()`.
+    """The whole settings store as a flat map, for example `{"row.size": 15, "plex.url": "…"}`. Secrets are
+    redacted to "•••••".
     """
+
+    # Declares no fields on purpose: the key set is open (settings_store.DEFAULTS plus database rows, minus
+    # PRIVATE_KEYS), so listing it here would be a second copy of DEFAULTS that goes stale. extra="allow" passes
+    # every key through.
 
 
 @router.get("", response_model=SettingsOut)
@@ -177,6 +176,7 @@ _TESTABLE_SERVICES = frozenset(
         "trakt",
         "exa",
         "searxng",
+        "keenable",
         "native_search",
         "notify",
         "llm",
@@ -185,7 +185,7 @@ _TESTABLE_SERVICES = frozenset(
 
 
 class ConnectionTestOut(PassthroughModel):
-    """`message` is plain English either way — the success line, or a redacted failure (rule 9)."""
+    """`message` is plain English either way: the success line, or a redacted failure."""
 
     ok: bool
     message: str
@@ -233,8 +233,8 @@ async def test_connection(service: str, request: Request) -> dict:
                 curator = make_curator(get("curator.provider"), **curator_kwargs(get))
                 if not getattr(curator, "supports_native_web_search", False):
                     raise RuntimeError(
-                        "This AI provider cannot search the web on its own — only Claude, GPT and "
-                        "Gemini can. Choose Exa or SearXNG as the search backend, or change provider."
+                        "This AI provider cannot search the web on its own. Only Claude, GPT and "
+                        "Gemini can. Choose Exa, SearXNG or Keenable as the search backend, or change provider."
                     )
                 found = curator.recommend_web(_PROBE_PROFILE, [], 3)
                 if not found:
@@ -250,7 +250,7 @@ async def test_connection(service: str, request: Request) -> dict:
                         "means the account's plan or model can't use the web-search tool. Choose Exa "
                         "or SearXNG as the search backend instead, or switch to a model that can."
                     )
-                return f"ok — the provider's own web search returned {len(found)} titles"
+                return f"ok. The provider's own web search returned {len(found)} titles"
             if service == "notify":
                 # The one test on this page that is not a ping: it really posts a message, because a
                 # test button that exercised its own private send path would prove nothing about the
@@ -267,6 +267,10 @@ async def test_connection(service: str, request: Request) -> dict:
                 return SearxngClient(
                     url, username=get("searxng.username") or "", password=get("searxng.password") or ""
                 ).ping()
+            if service == "keenable":
+                from shortlist.engine.clients.search import KeenableClient
+
+                return KeenableClient(get("keenable.apikey") or "").ping()
             # service == "llm"
             from shortlist.engine.curator import make_curator
             from shortlist.server.services.context_builder import curator_kwargs
@@ -274,7 +278,7 @@ async def test_connection(service: str, request: Request) -> dict:
             curator = make_curator(get("curator.provider"), **curator_kwargs(get))
             if hasattr(curator, "ping"):
                 return f"Curator replied: {curator.ping()!r}"
-            return "Built-in picker — no AI, nothing to test, always works"
+            return "Built-in picker. There is no AI to test."
 
     try:
         message = await asyncio.get_running_loop().run_in_executor(None, probe)
@@ -367,10 +371,10 @@ class SeerrOptionsOut(PassthroughModel):
 async def overseerr_options(request: Request) -> dict:
     """The instance's accounts, so the UI can offer a "request as" dropdown.
 
-    The *seerr equivalent of ``arr_options``, and deliberately much smaller: quality profiles and
-    root folders are Overseerr's business on this route, so the only choice left to Shortlist is
+    Quality profiles and root folders are managed in Overseerr, so the only choice left to Shortlist is
     whose name the request goes out under.
     """
+    # Counterpart of arr_options, much smaller.
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
@@ -404,13 +408,15 @@ class CuratorModelsOut(PassthroughModel):
 async def curator_models(request: Request, body: CuratorModelsRequest | None = None) -> dict:
     """Model ids an AI provider offers, for the model picker.
 
-    Lists the provider being edited: the request may carry the (unsaved) provider + key/URL from the
-    settings form, so switching provider or typing a new key updates the dropdown live. Blank fields
-    fall back to the SAVED settings, and a redacted key means 'use the saved key'. The key builds the
-    client in memory only — never logged (only the exception CLASS is, since an SDK can embed the key
-    in error text). Best-effort: no key yet, an offline Ollama, or a provider without a models
-    endpoint returns an empty list, and the UI falls back to the free-text override.
+    Lists the provider being edited. The request may carry the unsaved provider and key or URL from the
+    settings form, so the dropdown updates as the form changes. A blank field falls back to the saved
+    setting, and a redacted key means use the saved key. The key builds the client in memory only and is
+    never logged.
+
+    Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
+    list, and the UI falls back to a free-text field.
     """
+    # Only the exception class is logged, since an SDK can embed the key in error text.
 
     from shortlist.server.services.context_builder import curator_kwargs
 

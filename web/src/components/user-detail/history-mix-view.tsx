@@ -87,7 +87,7 @@ export function HistoryMixView({
     return (
       <MutationAlert
         error={query.error}
-        fallback="Couldn’t read this week’s mix. Check that Plex is reachable and try again."
+        fallback="Couldn’t read this week’s mix. Check that Plex is reachable, then try again."
         onRetry={() => void query.refetch()}
       />
     );

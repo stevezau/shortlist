@@ -70,7 +70,7 @@ function WatchSyncButton() {
       </button>
       {syncNow.isError && (
         <span role="alert" className="block text-[13px] font-normal text-destructive-text">
-          Couldn’t start the sync.
+          Couldn’t start the sync. Try again.
         </span>
       )}
     </>
@@ -267,7 +267,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
   if (trend.length === 0 || trend.every((week) => week.watched === 0))
     return (
       <p className="text-sm text-muted-foreground">
-        No watches recorded yet — this fills in as people watch their picks.
+        No watches yet.
       </p>
     );
   if (trend.length < 3)
@@ -277,7 +277,7 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
           {trend.reduce((s, t) => s + t.watched, 0)}
         </p>
         <p className="text-xs text-muted-foreground">
-          watched this week — chart fills in after a few weeks
+          watched this week
         </p>
       </div>
     );
@@ -595,7 +595,7 @@ function ByPerson({ people }: { people: EffectivenessReport["per_user"] }) {
     <>
       {active.length === 0 && idle.length === 0 ? (
         <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">
-          Nobody was delivered a pick in this window.
+          No picks in this window.
         </p>
       ) : (
         <>
@@ -603,7 +603,7 @@ function ByPerson({ people }: { people: EffectivenessReport["per_user"] }) {
           {shown.length > 0 && <div className="divide-y">{shown.map(line)}</div>}
           {active.length === 0 && (
             <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">
-              Nobody watched a pick in this window.
+              No watched picks in this window.
             </p>
           )}
           {/* Positional, not a fresh claim. This is the TAIL of the list above — people 11 and
@@ -796,7 +796,7 @@ function DeletedRows({
               {totalPicks} history {totalPicks === 1 ? "record" : "records"} in
               total
               {windowLabel && (
-                <> &mdash; the lines above show only {windowLabel}</>
+                <>, but the lines above show only {windowLabel}</>
               )}
               .
             </p>
@@ -804,9 +804,9 @@ function DeletedRows({
           {/* Say what it costs BEFORE asking. "The totals above" would under-warn: the same picks
               back each person's lifetime stats and their own pick history, so those drop too. */}
           <p className="text-muted-foreground">
-            Their history disappears from every total that counts it &mdash;
-            here and on each person&rsquo;s page. This can&rsquo;t be undone.
-            Rows that still exist are never touched.
+            Their history disappears from every total that counts it, here and on
+            each person&rsquo;s page. This can&rsquo;t be undone. Rows that still
+            exist are not affected.
           </p>
           <div className="flex gap-2">
             <Button
@@ -929,8 +929,8 @@ function ReportBody({
       <div className="space-y-3 px-4 py-4 text-sm text-muted-foreground sm:px-5">
         <p>
           {runs.total === 0
-            ? "Nothing has reached anyone's rows yet. Build them once from Runs — “Run all rows now” — and this page fills in as people start watching what Shortlist picked."
-            : `Nothing reached a row, and nothing was watched, in ${WINDOW_PHRASE[reportWindow]}. Try a longer window.`}
+            ? "Nothing has been delivered yet. Run all rows from Runs, and this page fills in as people watch their picks."
+            : `No picks delivered or watched in ${WINDOW_PHRASE[reportWindow]}. Try a longer window.`}
         </p>
         <Button asChild variant="outline" size="sm">
           <Link to="/runs">Open Runs</Link>
@@ -951,7 +951,7 @@ function ReportBody({
         {impact(
           <p>
             Nothing watched yet
-            {report.first_pick ? ` — counting started ${formatDate(report.first_pick)}` : ""}.
+            {report.first_pick ? `, counting started ${formatDate(report.first_pick)}` : ""}.
           </p>,
           true,
         )}
@@ -966,7 +966,7 @@ function ReportBody({
 
       <div className={cn("space-y-4", dim)}>
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <Section title="Watches per week" hint="Last 16 weeks, regardless of the window above">
+          <Section title="Watches per week" hint="Last 16 weeks (ignores the window above)">
             <Trend trend={report.trend} />
           </Section>
           <WhoIsWatching report={report} reportWindow={reportWindow} />

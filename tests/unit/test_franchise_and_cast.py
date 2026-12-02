@@ -210,19 +210,19 @@ class TestReasonFor:
         c = candidate(10, title="Arrival")
         c.genres = ["Sci-Fi"]
 
-        assert reason_for(c) == "Because you watched Dune — more sci-fi"
+        assert reason_for(c) == "Because you watched Dune: more sci-fi"
 
     def test_a_franchise_match_adds_a_clause(self):
         c = candidate(10)
         c.attributions.append(Attribution("franchise", "Dune", 1, "the Dune saga"))
 
-        assert reason_for(c) == "Because you watched Dune — also part of the Dune saga"
+        assert reason_for(c) == "Because you watched Dune: also part of the Dune saga"
 
     def test_a_cast_match_names_the_actor_and_the_seed(self):
         c = candidate(10)
         c.attributions.append(Attribution("cast", "Dune", 1, "Zendaya"))
 
-        assert reason_for(c) == "Because you watched Dune — shares Zendaya with Dune"
+        assert reason_for(c) == "Because you watched Dune: shares Zendaya with Dune"
 
     def test_similarity_alone_adds_nothing(self):
         """The sentence already said it; repeating it would pad every reason on the server."""

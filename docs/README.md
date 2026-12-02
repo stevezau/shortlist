@@ -1,5 +1,5 @@
 <!--
-Browsing this folder on github.com? You're in the right place — these .md files
+Browsing this folder on github.com? You're in the right place, these .md files
 are the docs. They're also published as a website, which is easier to read:
 
     https://shortlistapp.dev/
@@ -25,17 +25,15 @@ outage, is the comment above `url:` in _config.yml.
 | [Guides](guides.md)                                       | Rows, schedules, requests, AI cost, troubleshooting                |
 | [Reference](reference.md)                                 | Configuration keys, API endpoints, environment variables, defaults |
 | [FAQ](faq.md)                                             | Privacy model, Plex requirements, Kometa coexistence, uninstalling |
-| [Plex how-to](plex-how-to.md)                             | What Plex itself can and can't do, and the manual methods          |
-| [Per-user Plex collections](plex-per-user-collections.md) | The label + share-filter mechanism everything above is built on    |
+| [Plex how-to](plex-how-to.md)                             | What Plex does about recommendations, and the manual methods       |
+| [Per-user Plex collections](plex-per-user-collections.md) | The label and share-filter mechanism that keeps rows private       |
 | [How a row is filled](guides/rows/what-goes-in.md)        | Because you watched and Watch it again rows, cold start, title order |
 | [AI and cost](guides/ai.md)                               | What AI adds, which search backend to pick, keeping the bill small |
 
-**The short version:** run the container, log in with Plex, pick your users, and every night each
-user gets a personal "✨ Picked for You" row built from their own watch history, using Plex sharing
-filters. The server owner and Plex restriction profiles have visibility exceptions. Each row is delivered unpromoted, the exclusions that keep it private are merged into everyone
-else's share — straight away for someone's first row or a new shared row — and only then is it promoted onto Home. Your
-share filters are snapshotted first. Use the in-app uninstall flow to preview and restore them
-before removing the container; deleting Docker alone does not clean up Plex.
+Run the container, log in with Plex and pick your users. Every night each person
+gets their own rows (such as "Picked for You") built from their watch history, hidden from other
+accounts with Plex share filters. Use the in-app uninstall to restore your share filters before
+removing the container.
 
 ## Checking the website
 

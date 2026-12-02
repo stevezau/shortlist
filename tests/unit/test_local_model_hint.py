@@ -125,5 +125,5 @@ def test_ping_appends_the_warning():
     respx.get(f"{ROOT}/api/version").respond(json=_fixture("ollama_api_version.json"))
     respx.get(f"{ROOT}/api/ps").respond(json=ps)
     result = OpenAICompatibleCurator(f"{ROOT}/v1", model="llama3.1:8b").ping()
-    assert result.startswith("connected — 1 model(s) available")
+    assert result.startswith("connected, 1 model(s) available")
     assert "2,048" in result

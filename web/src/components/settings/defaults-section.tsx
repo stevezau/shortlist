@@ -51,7 +51,7 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
       id="row-defaults"
       modifiedCount={countModified([mName, mSize])}
       title="Row defaults"
-      description="What a new row is called and how many titles it holds. Existing rows keep their own."
+      description="Default name and size for new rows."
     >
       {!inSaveBar && (
         <SaveStatus
@@ -91,7 +91,7 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
           </div>
           <details className="group text-xs text-muted-foreground">
             <summary className="flex w-fit cursor-pointer items-center gap-1.5 text-accent-foreground underline-offset-2 hover:underline list-none [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />How name variables work</summary>
-            <p className="max-w-prose pt-2 leading-relaxed">Library name becomes Movies or TV Shows; user becomes the person’s name; top seed becomes a title they recently watched. Row names do not change your Plex sharing settings.</p>
+            <p className="max-w-prose pt-2 leading-relaxed">{"{library_name}"} becomes Movies or TV Shows, {"{user}"} the person’s name and {"{top_seed}"} a title they recently watched.</p>
           </details>
           <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 rounded-md border bg-elevated px-3 py-2.5">
             <span className="text-xs text-muted-foreground">On Plex this looks like</span>

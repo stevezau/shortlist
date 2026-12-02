@@ -98,9 +98,10 @@ router = APIRouter(prefix="/collections", tags=["collections"], dependencies=[De
 
 
 class HubAnchorOut(PassthroughModel):
-    """A stored shelf placement. Defaulted, unlike the rest of these response fields: rows saved
-    before ``top`` existed have only ``anchor``/``before``, and filling in the same default
-    `HubAnchorIn` would have written is what those rows already mean."""
+    """A stored shelf placement for one library."""
+
+    # Defaulted, unlike the other response fields: rows saved before `top` existed carry only `anchor` and
+    # `before`, and the HubAnchorIn default is what those rows already mean.
 
     anchor: str = ""
     row: str = ""
@@ -109,7 +110,7 @@ class HubAnchorOut(PassthroughModel):
 
 
 class PosterOut(PassthroughModel):
-    """A row's poster config as the editor reads it — never the image bytes."""
+    """A row's poster settings as the editor reads them. Never includes the image bytes."""
 
     mode: str = closed_set_out(POSTER_MODES, 'Poster source; "" leaves Plex artwork alone.')
     title: str
@@ -147,7 +148,7 @@ class SeasonWindowOut(PassthroughModel):
 
 
 class SeasonStatusOut(PassthroughModel):
-    """Where a seasonal row is in its calendar today, judged on the SERVER's clock."""
+    """Where a seasonal row is in its calendar today, judged on the server's clock."""
 
     #: The season it shows today, or null between seasons (the row is hidden).
     showing: SeasonWindowOut | None
@@ -171,7 +172,9 @@ class AiInstructionsOut(PassthroughModel):
 
 
 class CollectionOut(PassthroughModel):
-    """A curated-row definition — the response shape of :func:`serialize_row` (``services/row_editing.py``)."""
+    """A curated row definition."""
+
+    # Response shape of serialize_row (services/row_editing.py).
 
     id: int
     slug: str
@@ -201,6 +204,7 @@ class CollectionOut(PassthroughModel):
     requests_row: bool
     requests_window_days: int
     requests_tag_pattern: str
+    requests_early_refresh: bool
     unstarted_only: bool
     refresh_days: int | None
     idle_hold_days: int | None
@@ -270,9 +274,9 @@ class CollectionOut(PassthroughModel):
     )
     req_min_rating_other: float | None = Field(
         description=(
-            "Rating another language must reach for this row to auto-send it. Null inherits the "
-            "global requests.min_rating_other, which may itself be unset — in which case this row "
-            "derives from its own req_min_rating plus 1.5."
+            "Rating another language must reach for this row to auto-send it. Null uses the global "
+            "requests.min_rating_other. If that is also unset, the row uses its own req_min_rating "
+            "plus 1.5."
         )
     )
     req_auto_user_tag: bool | None = Field(
@@ -283,14 +287,14 @@ class CollectionOut(PassthroughModel):
         ),
     )
     pick_order: str = closed_set_out(ORDERS, "How the delivered collection is ordered.")
-    placement: str = closed_set_out(PLACEMENTS, "Where the OWNER's own collection appears.")
-    placement_friends: str = closed_set_out(PLACEMENTS, "Where each FRIEND's own collection appears.")
+    placement: str = closed_set_out(PLACEMENTS, "Where the owner's own collection appears.")
+    placement_friends: str = closed_set_out(PLACEMENTS, "Where each friend's own collection appears.")
     show_days: list[int] = Field(
         description="Days this row appears, as ISO weekdays (1=Monday .. 7=Sunday). Empty means every day."
     )
     shown_today: bool = Field(
         description=(
-            "Whether this row is on its surfaces today, judged on the SERVER's clock — which is the "
+            "Whether this row is on its surfaces today, judged on the server's clock. That is the "
             "clock the midnight schedule and Plex follow, not the viewer's."
         )
     )
@@ -335,7 +339,7 @@ class CollectionOut(PassthroughModel):
 
 
 class RowDeletePreviewOut(PassthroughModel):
-    """What `DELETE /collections/{id}?dry_run=true` WOULD do. Nothing is written."""
+    """What `DELETE /collections/{id}?dry_run=true` would do. Nothing is written."""
 
     dry_run: bool
     #: Collection titles that would be removed from Plex, for everyone who has this row.
@@ -409,13 +413,9 @@ async def create_collection(body: CollectionIn, request: Request) -> dict:
 
 @router.patch("/{collection_id}", response_model=CollectionOut)
 async def update_collection(collection_id: int, body: CollectionIn, request: Request) -> dict:
-    """Edit a row: validate → apply → plan the Plex work → enqueue it → drain.
-
-    The decision table for "what does this edit owe Plex" lives in `shortlist/server/services/row_changes.py`, not here.
-    It used to be eleven mutable flags accumulated down this handler and eight conditional
-    dispatches at the bottom — untestable without a Plex context, and the place a missed branch
-    silently left someone's row on the wrong Home screen.
-    """
+    """Edit a row. Validates the change, applies it, then queues and runs the Plex work it needs."""
+    # The table of what an edit owes Plex lives in services/row_changes.py. It replaced a set of mutable flags and
+    # conditional dispatches in this handler that could not be tested without a Plex context.
     validate_row(body)
     # Only touch fields the request actually sent, so a partial PATCH (e.g. an enable toggle) never
     # resets the columns it omitted back to CollectionIn's defaults.
@@ -447,7 +447,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
         theme = None
         if is_default and body.theme_id is not None:
             raise HTTPException(
-                status_code=422, detail="The default row can't be an AI row — add a new row from the AI template."
+                status_code=422, detail="The default row can't be an AI row. Add a new row from the AI template."
             )
         if sent & {"theme_id", "build", "seasons", "rewatch", "requests_row"}:
             theme = validate_theme(
@@ -478,7 +478,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
             if "seasons" in sent and body.seasons:
                 raise HTTPException(
                     status_code=422,
-                    detail="The default row can't follow seasons — add a new row from the Seasonal template.",
+                    detail="The default row can't follow seasons. Add a new row from the Seasonal template.",
                 )
             if "name" in sent:
                 reject_season_name_without_seasons(body.name, [])
@@ -777,18 +777,14 @@ async def _plan_view(state, plan: list[PlannedWork], change: RowChange, *, warni
     responses={200: {"model": RowDeletePreviewOut, "description": "A dry-run preview; nothing was deleted."}},
 )
 async def delete_collection(collection_id: int, request: Request, dry_run: bool = False) -> Response | None:
-    """Delete a row, or with ``dry_run=true`` report what deleting it would do and write nothing.
+    """Delete a row. With `dry_run=true`, report what deleting it would do and write nothing.
 
-    A query parameter rather than a body: `DELETE` bodies are awkward through both `fetch` and
-    FastAPI, and this works with the SPA's existing `request()` helper unchanged.
-
-    `POST /{id}/cleanup?dry_run=true` already previews the PLEX half. What only this can show is the
-    LOCAL half, and one part of it is a genuine surprise: deleting this row silently strips every
-    OTHER row's shelf placement that was positioned relative to it, changing where two other people's
-    rows appear. That was logged after the fact and warned about nowhere.
-
-    A preview answers 200 with :class:`RowDeletePreviewOut` instead of the delete's 204.
+    A preview answers 200 with the preview body instead of the delete's 204. `POST
+    /{id}/cleanup?dry_run=true` previews the Plex side. This preview shows the local side, including that
+    deleting a row removes the shelf placement of every other row positioned relative to it, which can
+    change where other people's rows appear.
     """
+    # dry_run is a query parameter because DELETE bodies are awkward through fetch and FastAPI.
     state = request.app.state
     with state.sessions() as session:
         collection = session.get(Collection, collection_id)
@@ -1006,12 +1002,11 @@ class CleanupRequest(BaseModel):
 
 @router.post("/{collection_id}/cleanup", response_model=CleanupOut)
 async def cleanup_collection(collection_id: int, body: CleanupRequest, request: Request) -> dict:
-    """Remove this row's collections from Plex, for everyone who has it, without waiting for a run.
+    """Remove this row's collections from Plex for everyone who has it, without waiting for a run.
 
-    Removal only — it never creates or promotes, so it can never leak: deleting a row can only make
-    the server more private. A per-person row's
-    collection for each user is pinned by the exact title the last run delivered (recorded in that
-    run's breakdown); a shared row is addressed by its own label. dry_run previews the plan.
+    Removal only: it never creates or promotes, so it cannot expose a row. A per-person row's collection for
+    each person is found by the exact title the last run delivered. A shared row is found by its own label.
+    `dry_run` previews the plan.
     """
     state = request.app.state
     with state.sessions() as session:
@@ -1298,10 +1293,10 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
 
 @router.post("/{collection_id}/poster/upload", response_model=PosterUploadOut)
 async def upload_poster_image(collection_id: int, request: Request, file: Annotated[UploadFile, File()]) -> dict:
-    """Store an uploaded poster image for a row and switch it into upload mode.
+    """Store an uploaded poster image for a row and switch the row to upload mode.
 
-    Normalizes the image (downscale to poster size + JPEG) before it hits the DB, so a phone photo
-    doesn't bloat /config. Any generate-mode text the user typed is preserved.
+    The image is downscaled to poster size and saved as JPEG. Any text the person typed for a generated
+    poster is kept.
     """
     # Refuse on the declared length BEFORE reading the body: `await file.read()` buffers the whole
     # upload (Starlette spills past ~1 MB to a temp file), so checking the size afterwards means a
@@ -1312,12 +1307,12 @@ async def upload_poster_image(collection_id: int, request: Request, file: Annota
     # refused here by a check that is only meant to catch the obviously-too-big.
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > poster_service.MAX_UPLOAD_BYTES + 4096:
-        raise HTTPException(status_code=413, detail="that image is too large — keep it under 8 MB")
+        raise HTTPException(status_code=413, detail="The image is over 8 MB. Use a smaller one.")
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=422, detail="no file was uploaded")
     if len(raw) > poster_service.MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="that image is too large — keep it under 8 MB")
+        raise HTTPException(status_code=413, detail="The image is over 8 MB. Use a smaller one.")
     try:
         image, content_type = poster_service.normalize_upload(raw)
     except ValueError as exc:
@@ -1343,9 +1338,8 @@ async def upload_poster_image(collection_id: int, request: Request, file: Annota
 async def get_poster_image(collection_id: int, request: Request) -> Response:
     """Serve a row's current poster image: the uploaded original, or a rendered preview.
 
-    For a built-in "text" poster the preview is cheap, so it's rendered on demand if not already
-    cached (the thumbnail always shows). For an "ai" poster only a previously-generated image is
-    served — a GET never spends money generating one.
+    A text poster is rendered on demand if it is not cached. An AI poster is served only if one was
+    generated before. This call never generates one.
     """
     state = request.app.state
     with state.sessions() as session:
@@ -1410,12 +1404,9 @@ async def preview_poster(collection_id: int, body: PosterIn, request: Request) -
 
 @router.delete("/{collection_id}/poster/image", status_code=204)
 async def delete_poster_image(collection_id: int, request: Request) -> None:
-    """Remove a row's uploaded poster image, and put the artwork on Plex back to default.
+    """Remove a row's uploaded poster image and put the Plex artwork back to default.
 
-    Clearing the stored bytes used to be all this did, leaving `mode` as "upload" with nothing to
-    upload — so the row kept the artwork Shortlist had already pushed to Plex, for ever, with no way
-    to reach it: the PATCH path only reverts when a row that HAD a mode drops to none, and the mode
-    never dropped. "Delete the image" now means the image is gone from both places.
+    The image is removed from both Shortlist and Plex.
     """
     state = request.app.state
     with state.sessions() as session:
@@ -1432,8 +1423,8 @@ async def delete_poster_image(collection_id: int, request: Request) -> None:
 
 
 class RowLibraryEffectiveness(PassthroughModel):
-    """One library's share of a row's matured cohort. A row that builds in two libraries is two Plex
-    collections and genuinely performs differently in each, so they are never merged into one line."""
+    """One library's share of a row's matured cohort. A row built in two libraries is two Plex collections,
+    each reported on its own line."""
 
     library: str
     delivered: int
@@ -1446,8 +1437,9 @@ class RowLibraryEffectiveness(PassthroughModel):
 
 
 class RowMaturedCohort(PassthroughModel):
-    """The picks old enough to be judged: delivered at least `matured_days` ago, so every one of them
-    has had its full window to be watched."""
+    """The picks old enough to be judged: delivered at least `matured_days` ago, so each has had its full
+    window to be watched.
+    """
 
     delivered: int
     watched: int
@@ -1475,13 +1467,10 @@ class RowEffectivenessOut(PassthroughModel):
 
 @router.get("/{collection_id}/effectiveness", response_model=RowEffectivenessOut)
 async def collection_effectiveness(collection_id: int, request: Request) -> dict:
-    """How this row has actually performed — delivered, watched, and the landing rate.
-
-    Its own endpoint rather than a slice of `/api/report/effectiveness`, which is ~30 queries and
-    runs in a worker thread for that reason; this is four, so opening the row editor costs nothing
-    like opening the dashboard. Both read the same columns through `report_service`, so they cannot
-    drift apart on what counts as a hit.
-    """
+    """How this row has performed: delivered, watched, and the landing rate."""
+    # Separate from /api/report/effectiveness, which runs about 30 queries in a worker thread. This runs four, so
+    # opening the row editor stays cheap. Both read the same columns through report_service, so they agree on what
+    # counts as a hit.
     with request.app.state.sessions() as session:
         collection = session.get(Collection, collection_id)
         if collection is None:

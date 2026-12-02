@@ -23,6 +23,7 @@ from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.clients.search import (
     DEFAULT_EXA_SEARCH_TYPE,
     ExaClient,
+    KeenableClient,
     SearxngClient,
     WebSearchProvider,
 )
@@ -35,6 +36,7 @@ from shortlist.engine.history import ShareTokenWatchSource, distinct_recent, rat
 from shortlist.engine.models import (
     ArrTarget,
     EngineConfig,
+    HoldFilter,
     HubAnchor,
     MediaType,
     OverTime,
@@ -145,7 +147,8 @@ def make_search_client(
     external backend" (``candidates.EXTERNAL_SEARCH_MODES``), so adding a provider never touches it.
 
     The backend is whatever the owner chose, and ONLY that: an unconfigured ``exa``/``searxng``
-    yields None rather than falling through to the other. A fallback would be actively harmful in
+    yields None rather than falling through to the other. (``keenable`` needs no setup: with no key it
+    searches Keenable's keyless endpoint, because the owner picked Keenable.) A fallback would be actively harmful in
     both directions — it would send a self-hoster's watch history to a paid vendor they didn't pick,
     or quietly downgrade a paying owner to a box that may be switched off.
 
@@ -174,6 +177,8 @@ def make_search_client(
             password=str(get("searxng.password") or ""),
             **kwargs,
         )
+    if mode == "keenable":
+        return KeenableClient(str(get("keenable.apikey") or ""), **kwargs)
     return None  # native: the provider searches for itself, so there is no external client
 
 
@@ -220,7 +225,7 @@ def _refuse_a_different_server(session, machine_id: str) -> None:
         return
     raise RuntimeError(
         f"Plex at this URL reports machine {machine_id}, but Shortlist is linked to {server.machine_id}. "
-        "Refusing to run against a different server — re-link from setup if the move is intentional."
+        "Refusing to run against a different server. Re-link from setup if the move is intentional."
     )
 
 
@@ -236,6 +241,20 @@ def _optional_float(raw: object) -> float | None:
         return float(raw)
     except (TypeError, ValueError):
         return None
+
+
+def _hold_filter(store: SettingsStore, prefix: str) -> HoldFilter:
+    """One media type's hold picks: ``<prefix>genres``, ``tags``, ``except_companies``, ``except_min_rating``.
+
+    The movie keys have no media word in them (``requests.hold_genres``) because they predate the show
+    ones, so an upgrade reads the owner's existing picks as the movie picks they always were.
+    """
+    return HoldFilter(
+        genres=frozenset(int(g) for g in store.get(f"{prefix}genres") or []),
+        tags=frozenset(int(t) for t in store.get(f"{prefix}tags") or {}),
+        except_companies=frozenset(int(c) for c in store.get(f"{prefix}except_companies") or {}),
+        except_min_rating=_optional_float(store.get(f"{prefix}except_min_rating")),
+    )
 
 
 def row_request_overrides(collection: Collection) -> RequestOverrides | None:
@@ -428,7 +447,7 @@ class ContextBuilder:
             plex_url = store.get("plex.url")
             plex_token = store.get("plex.token")
             if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet — finish setup first")
+                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
             plex_timeout = int(store.get("plex.timeout_s") or 45)
             # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
             # per-call timeout (default 45s) gives those headroom instead of timing out + retrying.
@@ -631,7 +650,7 @@ class ContextBuilder:
             plex_url = store.get("plex.url")
             plex_token = store.get("plex.token")
             if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet — finish setup first")
+                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
             plex = PlexClient(plex_url, plex_token, timeout=int(store.get("plex.timeout_s") or 45))
             _refuse_a_different_server(session, plex.machine_id)
             plextv = PlexTvClient(plex_token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
@@ -1640,8 +1659,8 @@ class ContextBuilder:
             auto_user_tag=bool(store.get("requests.auto_user_tag")),
             sonarr_monitor=store.get("requests.sonarr.monitor") or "all",
             season_count=int(store.get("requests.season_count") or 1),
-            hold_genres=frozenset(int(g) for g in store.get("requests.hold_genres") or []),
-            hold_tags=frozenset(int(t) for t in store.get("requests.hold_tags") or {}),
+            hold_movies=_hold_filter(store, "requests.hold_"),
+            hold_shows=_hold_filter(store, "requests.hold_show_"),
             language_mode=store.get("requests.language_mode") or "any",
             preferred_languages=normalise_languages(store.get("requests.preferred_languages")),
             # Read WITHOUT `or`: None means "follow min_rating + the gap" and 0.0 is a real bar, so

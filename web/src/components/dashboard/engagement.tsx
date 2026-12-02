@@ -46,10 +46,10 @@ const BOUNCE_FLOOR_PERCENT = 5;
  *  `WHY_GAVE_UP_FINDING` is this rule plus that floor, and it is the only one the findings card
  *  shows. The identical sentence on both cards would read as a contradiction: "48 gave up
  *  part-way" above a list containing none of them. */
-export const WHY_GAVE_UP = `Only films, and only after ${SETTLED_AFTER_HOURS}h with no further play — the clock restarts if they come back, and a series is never counted here.`;
+export const WHY_GAVE_UP = `Films only, counted after ${SETTLED_AFTER_HOURS}h with no further play. The count resets if they come back. Series are not counted.`;
 
 /** The findings list's version: the same rule, plus why the shortest ones are missing from it. */
-const WHY_GAVE_UP_FINDING = `${WHY_GAVE_UP} Ones under ${BOUNCE_FLOOR_PERCENT}% in are counted above but not listed here — that is too little to tell a wrong pick from a mis-click.`;
+const WHY_GAVE_UP_FINDING = `${WHY_GAVE_UP} Ones under ${BOUNCE_FLOOR_PERCENT}% in are counted above but not listed here, because that is too short to tell a wrong pick from a mis-click.`;
 
 type Problem = {
   key: string;
@@ -76,7 +76,7 @@ function idlePeople(coverage: EffectivenessReport["coverage"]): Problem | null {
     ),
     hint:
       idle >= coverage.users_with_picks / 2
-        ? "More than half. That usually means the row is not where they look, rather than that the picks are wrong."
+        ? "More than half. Usually the row is not where they look."
         : undefined,
   };
 }
@@ -117,7 +117,7 @@ function unwatchedRequests(
         titles were fetched for people and none have been watched since
       </>
     ),
-    hint: "Worth checking they actually arrived, and that the row picked them up afterwards.",
+    hint: "Check that the titles arrived and the row picked them up.",
   };
 }
 

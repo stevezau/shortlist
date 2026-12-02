@@ -118,20 +118,20 @@ describe("UserDetailBody — which tab the URL selects", () => {
 
 describe("UserDetailBody — how a row card names its row", () => {
   it("fills {library_name} with the card's own library, instead of printing the token and the library both", async () => {
-    // The card knows exactly which library it is — it said so in a "— Movies" suffix, right after
+    // The card knows exactly which library it is — it said so in a "· Movies" suffix, right after
     // the literal "{library_name}" it could have filled.
     userRows.current = [userRow({})];
     renderAt("/users/1");
 
     expect(await screen.findByText("📬 Movies you asked for")).toBeInTheDocument();
     expect(screen.queryByText(/\{library_name\}/)).toBeNull();
-    expect(screen.queryByText(/— Movies/)).toBeNull();
+    expect(screen.queryByText(/ · Movies/)).toBeNull();
   });
 
   it("keeps the library suffix on a row whose name does not mention its library", async () => {
     userRows.current = [userRow({ name: "✨ Picked for You", collection_id: 6 })];
     renderAt("/users/1");
 
-    expect(await screen.findByText("✨ Picked for You — Movies")).toBeInTheDocument();
+    expect(await screen.findByText("✨ Picked for You · Movies")).toBeInTheDocument();
   });
 });

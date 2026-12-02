@@ -75,8 +75,17 @@ DEFAULTS: dict[str, Any] = {
     # Hybrid tier: titles clearing these higher bars auto-send; the rest queue for manual approval.
     "requests.auto_send": True,  # False = fully manual (every qualifying title waits for approval)
     # TMDB movie genre ids / tag ids ({"id": name}) never requested automatically: they wait in the inbox.
+    # Unprefixed because they predate the show picks: they are, and stay, the MOVIE picks.
     "requests.hold_genres": [],
     "requests.hold_tags": {},
+    # ...unless made by one of these TMDB companies ({"id": name}) or rated at least this (None = off).
+    "requests.hold_except_companies": {},
+    "requests.hold_except_min_rating": None,
+    # The same four for shows, with TMDB's TV genre ids. Empty by default, so an upgrade holds no show.
+    "requests.hold_show_genres": [],
+    "requests.hold_show_tags": {},
+    "requests.hold_show_except_companies": {},
+    "requests.hold_show_except_min_rating": None,
     "requests.auto_min_demand": 3,  # auto-send only titles wanted by at least this many people
     "requests.auto_min_rating": 8.0,  # ...and rated at least this high on the chosen source
     "requests.tag": "shortlist",  # tag applied to every title Shortlist adds ("" = no tag)
@@ -134,6 +143,9 @@ DEFAULTS: dict[str, Any] = {
     #   'searxng' — the owner's own SearXNG instance. Self-hosted metasearch: no vendor account, key
     #               or per-search bill, though it still FORWARDS each query to real engines
     #               (Google/Brave/DDG), so it is not an air-gapped path.
+    #   'keenable' — the hosted Keenable search API. Snippets only, like SearXNG, so it needs a curator.
+    #               Works with no key at a rate-limited public endpoint; `keenable.apikey` is optional.
+    #               Keenable logs the query and IP either way (docs.keenable.ai/data-privacy).
     # Either external works with every provider and is the only kind a local Ollama model can use.
     # Only native or one external provider: a union of both ('auto') was dropped because owners could
     # not tell what it was doing. Migration 0063 pins existing installs to what they were really using.
@@ -292,6 +304,7 @@ SECRET_KEYS = {
     "trakt.client_id",
     "exa.apikey",  # Exa web-search API key for the llm_web source
     "searxng.password",  # reverse-proxy password guarding a self-hosted SearXNG
+    "keenable.apikey",  # optional Keenable web-search API key for the llm_web source
     "api.token",  # our own programmatic API token (encrypted at rest so the owner can reveal it)
     # A Discord/Slack webhook address IS a bearer token — anyone holding the URL can post to that
     # channel — so it is encrypted at rest and redacted on read like any other credential, even
@@ -418,9 +431,7 @@ class SettingsStore:
         a caller that reached a SECRET_KEY without a box is wired wrong, not merely unlucky.
         """
         if key in SECRET_KEYS and self._secrets is None:
-            raise RuntimeError(
-                f"settings key {key!r} is a secret — SettingsStore needs a SecretBox to read or write it"
-            )
+            raise RuntimeError(f"settings key {key!r} is a secret. SettingsStore needs a SecretBox to read or write it")
 
     def get(self, key: str, default: Any = None) -> Any:
         self._require_box(key)

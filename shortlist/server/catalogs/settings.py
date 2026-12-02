@@ -164,7 +164,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "plex.token",
         "Plex token",
-        "The encrypted owner credential used to authenticate to Plex; its value is never returned.",
+        "The encrypted owner credential used to authenticate to Plex.",
         SettingGroup.PLEX,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS,
@@ -215,7 +215,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "tautulli.apikey",
         "Tautulli API key",
-        "The encrypted API key used to read account names from Tautulli; its value is never returned.",
+        "The encrypted API key used to read account names from Tautulli.",
         SettingGroup.METADATA,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS,
@@ -275,7 +275,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "curator.api_key",
         "AI provider API key",
-        "The encrypted credential used with the configured hosted AI provider; its value is never returned.",
+        "The encrypted credential used with the configured hosted AI provider.",
         SettingGroup.RECOMMENDATIONS,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS + _PROVIDER_EFFECTS[1:],
@@ -335,7 +335,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "candidates.sources",
         "Title sources",
-        "The candidate sources gathered for ordinary recommendation rows; more sources widen recall.",
+        "The candidate sources gathered for ordinary recommendation rows; more sources give a wider pool.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(tuple(sorted(KNOWN_SOURCES))),
         effects=(LOCAL, FUTURE_ROW),
@@ -346,7 +346,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "The single search backend used by the AI web-search title source.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(
-            ("native", "exa", "searxng"), {"native": "AI provider's native search", "exa": "Exa", "searxng": "SearXNG"}
+            ("native", "exa", "searxng", "keenable"),
+            {"native": "AI provider's native search", "exa": "Exa", "searxng": "SearXNG", "keenable": "Keenable"},
         ),
         prerequisites=(
             _prerequisite(
@@ -370,7 +371,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "exa.apikey",
         "Exa API key",
-        "The encrypted credential used by the Exa web-search source; its value is never returned.",
+        "The encrypted credential used by the Exa web-search source.",
         SettingGroup.RECOMMENDATIONS,
         assistant_writable=False,
         prerequisites=(
@@ -385,7 +386,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "exa.search_type",
         "Exa search depth",
-        "How thoroughly Exa searches for each seed, affecting recall, latency, and per-search cost.",
+        "How thoroughly Exa searches for each watched title, affecting recall, latency, and per-search cost.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(tuple(EXA_SEARCH_TYPES)),
         prerequisites=(_prerequisite("llm_web.search_provider", ("exa",), "Used only by Exa web search."),),
@@ -423,11 +424,33 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "searxng.password",
         "SearXNG password",
-        "The encrypted reverse-proxy password sent to SearXNG; its value is never returned.",
+        "The encrypted reverse-proxy password sent to SearXNG.",
         SettingGroup.RECOMMENDATIONS,
         assistant_writable=False,
         prerequisites=(_prerequisite("llm_web.search_provider", ("searxng",), "Used only by SearXNG web search."),),
         effects=_CREDENTIAL_EFFECTS,
+        capabilities=(Capability.CONNECTIONS_MANAGE,),
+    ),
+    _setting(
+        "keenable.apikey",
+        "Keenable API key",
+        "Optional encrypted credential for Keenable web search; its value is never returned. "
+        "Without one, Keenable's rate-limited keyless endpoint is used.",
+        SettingGroup.RECOMMENDATIONS,
+        assistant_writable=False,
+        prerequisites=(_prerequisite("llm_web.search_provider", ("keenable",), "Used only by Keenable web search."),),
+        effects=(
+            *_CREDENTIAL_EFFECTS,
+            _effect(
+                Effect.PROVIDER_SPEND, EffectTiming.FUTURE_RUN, "Future keyed Keenable searches use account credits."
+            ),
+            _effect(
+                Effect.PERSONAL_DATA_DISCLOSURE,
+                EffectTiming.FUTURE_RUN,
+                "History-derived search queries are sent to Keenable, which logs the query and IP address "
+                "with or without a key.",
+            ),
+        ),
         capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
@@ -460,7 +483,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Recent-release preference",
         "Which release years ranking leans towards: positive favours newer releases (one is the full weight), "
         "negative favours older ones (minus one is the full boost, capped at +50%), zero ignores age. "
-        "A preference, not a filter.",
+        "No title is removed for its age.",
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=-1, maximum=1, unit="weight"),
         effects=(LOCAL, FUTURE_ROW),
@@ -518,7 +541,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "recommendations.older_lookback_years",
         "Older watches look-back",
-        "Only watches from this many years back are sampled as older watches; zero means any time.",
+        "Only watches from this many years back are sampled as older watches; zero means no limit.",
         SettingGroup.RECOMMENDATIONS,
         options=tuple(
             SettingOption(value=years, label=label)
@@ -528,8 +551,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "recommendations.max_seeds",
-        "Recommendation seed count",
-        "Maximum watched titles used to seed all candidate sources for a row.",
+        "Watched titles per row",
+        "Most watched titles every candidate source starts from for a row.",
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=5, maximum=100, unit="watched titles"),
         effects=(LOCAL, FUTURE_ROW),
@@ -569,8 +592,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "recommendations.blocked_shared_seeds",
-        "Blocked shared-row seeds",
-        "TMDB IDs that may not seed a shared row for the whole server.",
+        "Blocked shared-row titles",
+        "TMDB IDs of watched titles that may not start a shared row, server-wide.",
         SettingGroup.RECOMMENDATIONS,
         value_type=ValueType.INTEGER_LIST,
         effects=(LOCAL, FUTURE_ROW),
@@ -578,7 +601,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "recommendations.use_plex_ratings",
         "Use Plex ratings",
-        "Whether low Plex ratings stop a watched title from seeding personal recommendations.",
+        "Whether low Plex ratings stop a watched title from starting personal recommendations.",
         SettingGroup.RECOMMENDATIONS,
         effects=(LOCAL, FUTURE_ROW),
     ),
@@ -589,14 +612,16 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=0, maximum=6, unit="Plex rating"),
         prerequisites=(
-            _prerequisite("recommendations.use_plex_ratings", (True,), "Used only when Plex ratings affect seeds."),
+            _prerequisite(
+                "recommendations.use_plex_ratings", (True,), "Used only when Plex ratings filter watched titles."
+            ),
         ),
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
         "privacy.hide_shared_from_disabled",
         "Hide shared rows from disabled people",
-        "Whether disabling a person also installs exclusions that hide every Shortlist shared row from that account.",
+        "Whether disabling a person also adds share filter excludes hiding every shared row from that account.",
         SettingGroup.ROW_DEFAULTS,
         effects=(
             LOCAL,
@@ -755,7 +780,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "requests.hold_genres",
-        "Genres never requested automatically",
+        "Movie genres never requested automatically",
         "TMDB movie genre ids. A movie in any of them waits in the request inbox instead of being sent "
         "automatically; the owner can still send it from there.",
         SettingGroup.REQUESTS,
@@ -766,10 +791,79 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "requests.hold_tags",
-        "TMDB tags never requested automatically",
+        "TMDB tags whose movies are never requested automatically",
         'TMDB tag (keyword) ids mapped to their names, e.g. {"156205": "concert film"}. A movie carrying any '
         "of them waits in the request inbox instead of being sent automatically.",
         SettingGroup.REQUESTS,
+        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        effects=(LOCAL, FUTURE_REQUEST),
+        capabilities=(Capability.REQUESTS_SEND,),
+    ),
+    _setting(
+        "requests.hold_except_companies",
+        "Studios whose held movies still send automatically",
+        'TMDB company ids mapped to their names, e.g. {"41077": "A24"}. A movie the hold genres or tags match '
+        "is still sent automatically when one of these is among its TMDB production companies.",
+        SettingGroup.REQUESTS,
+        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        effects=(LOCAL, FUTURE_REQUEST),
+        capabilities=(Capability.REQUESTS_SEND,),
+    ),
+    _setting(
+        "requests.hold_except_min_rating",
+        "Rating that sends a held movie anyway",
+        "A movie the hold genres or tags match is still sent automatically when rated at least this on the "
+        "request rating source. Above 0 and at most 10; null turns the exception off.",
+        SettingGroup.REQUESTS,
+        value_type=ValueType.NUMBER,
+        range=NumericRange(minimum=0, maximum=10, unit="rating"),
+        nullable=True,
+        reset_behavior=ResetBehavior.LITERAL_NULL,
+        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        effects=(LOCAL, FUTURE_REQUEST),
+        capabilities=(Capability.REQUESTS_SEND,),
+    ),
+    _setting(
+        "requests.hold_show_genres",
+        "Show genres never requested automatically",
+        "TMDB TV genre ids, for example 10764 for Reality. A show in any of them waits in the request "
+        "inbox instead of being sent automatically; the owner can still send it from there.",
+        SettingGroup.REQUESTS,
+        value_type=ValueType.INTEGER_LIST,
+        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        effects=(LOCAL, FUTURE_REQUEST),
+        capabilities=(Capability.REQUESTS_SEND,),
+    ),
+    _setting(
+        "requests.hold_show_tags",
+        "TMDB tags whose shows are never requested automatically",
+        'TMDB tag (keyword) ids mapped to their names, e.g. {"210024": "anime"}. A show carrying any of them '
+        "waits in the request inbox instead of being sent automatically.",
+        SettingGroup.REQUESTS,
+        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        effects=(LOCAL, FUTURE_REQUEST),
+        capabilities=(Capability.REQUESTS_SEND,),
+    ),
+    _setting(
+        "requests.hold_show_except_companies",
+        "Studios whose held shows still send automatically",
+        "TMDB company ids mapped to their names. A show the hold genres or tags match is still sent "
+        "automatically when one of these is among its TMDB production companies.",
+        SettingGroup.REQUESTS,
+        prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
+        effects=(LOCAL, FUTURE_REQUEST),
+        capabilities=(Capability.REQUESTS_SEND,),
+    ),
+    _setting(
+        "requests.hold_show_except_min_rating",
+        "Rating that sends a held show anyway",
+        "A show the hold genres or tags match is still sent automatically when rated at least this on the "
+        "request rating source. Above 0 and at most 10; null turns the exception off.",
+        SettingGroup.REQUESTS,
+        value_type=ValueType.NUMBER,
+        range=NumericRange(minimum=0, maximum=10, unit="rating"),
+        nullable=True,
+        reset_behavior=ResetBehavior.LITERAL_NULL,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
         capabilities=(Capability.REQUESTS_SEND,),
@@ -947,7 +1041,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "notify.webhook.url",
         "Webhook address",
-        "The encrypted bearer URL that receives selected alerts; its value is never returned.",
+        "The encrypted bearer URL that receives selected alerts.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         prerequisites=(
@@ -980,7 +1074,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "notify.webhook.auth_header_value",
         "Webhook authentication value",
-        "The encrypted header value sent with webhook requests; its value is never returned.",
+        "The encrypted header value sent with webhook requests.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         prerequisites=(

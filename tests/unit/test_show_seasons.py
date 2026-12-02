@@ -70,7 +70,7 @@ class TestDescribeSeasons:
         assert describe_seasons([5]) == "season 5"
 
     def test_a_contiguous_run_is_a_range(self):
-        assert describe_seasons([1, 2, 3]) == "seasons 1\u20133"
+        assert describe_seasons([1, 2, 3]) == "seasons 1-3"
 
     def test_a_gap_is_listed(self):
         assert describe_seasons([1, 3]) == "seasons 1, 3"

@@ -68,7 +68,7 @@ export function OverTimeFields({
           {!known && share !== null && <option value={String(share)}>{`About ${Math.round(share * 100)}%`}</option>}
         </select>
         <p className="text-sm text-muted-foreground">
-          On each refresh, this much of what a person sees is swapped for new titles.
+          Share of titles replaced on each refresh.
         </p>
       </div>
 
@@ -77,7 +77,7 @@ export function OverTimeFields({
           <div className="space-y-1">
             <Label htmlFor={cooldownId}>Don’t repeat a title for a while</Label>
             <p className="text-sm text-muted-foreground">
-              Once a title has been in a person’s row, it stays out for this long. Off by default.
+              How long a title stays out once shown. Off by default.
             </p>
           </div>
           <Switch
@@ -217,8 +217,7 @@ function AvoidRows({
                 ))}
             </ul>
             <p className="text-sm text-muted-foreground">
-              A title in any of these rows for the same person is left out of this one. Rows are built one after
-              another, so a row built later keeps out what an earlier one picked.
+              Titles in these rows are left out of this one. Rows build in order, so a later row keeps out what an earlier one picked.
             </p>
           </>
         )}

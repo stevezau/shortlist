@@ -71,7 +71,7 @@ export function UserDetailHeader({ user }: { user: User }) {
           {!off && (
             <label
               className="flex items-center gap-3 text-sm"
-              title="Pausing takes this person off Home and skips them on runs. Nothing is deleted; resuming puts their rows back."
+              title="Pausing removes this person’s rows from Home and skips them on runs. Resume to restore them."
             >
               <span className="font-medium">Active</span>
               <Switch
@@ -87,7 +87,7 @@ export function UserDetailHeader({ user }: { user: User }) {
               <span className="text-muted-foreground">
                 {paused
                   ? "Paused: their rows are off Home"
-                  : "Pausing takes their rows off Home; nothing is deleted"}
+                  : "Pausing takes their rows off Home"}
               </span>
             </label>
           )}
@@ -98,7 +98,7 @@ export function UserDetailHeader({ user }: { user: User }) {
               loading={startRun.isPending}
               disabled={off}
               aria-label={`Run for ${name}`}
-              title={`Rebuilds only ${name}'s rows, just for them — no one else is touched.`}
+              title={`Rebuild ${name}’s rows only.`}
             >
               {!startRun.isPending && <RefreshCw aria-hidden="true" />}
               Run now
@@ -131,8 +131,7 @@ export function UserDetailHeader({ user }: { user: User }) {
           nothing live, so pointing there sent people somewhere the run never appears. */}
       {startRun.isSuccess && (
         <p className="text-sm text-muted-foreground">
-          Run started for {name} only &mdash;
-          follow it on{" "}
+          Run started for {name} only. Follow it on{" "}
           <Link to="/runs" className="font-medium underline">
             Runs
           </Link>
@@ -144,7 +143,7 @@ export function UserDetailHeader({ user }: { user: User }) {
       {startRun.isError && (
         <MutationAlert
           error={startRun.error}
-          fallback="Couldn’t start that run. Check the server log and try again."
+          fallback="Couldn’t start the run. Try again."
         />
       )}
 
@@ -152,7 +151,7 @@ export function UserDetailHeader({ user }: { user: User }) {
         <MutationAlert
           error={patchUser.error}
           lead={off ? "They are still off." : paused ? "They are still paused." : "They are still active."}
-          fallback="Couldn’t save that change. Try again."
+          fallback="Couldn’t save the change. Try again."
           onRetry={() => {
             const last = patchUser.variables;
             if (last) patchUser.mutate(last);

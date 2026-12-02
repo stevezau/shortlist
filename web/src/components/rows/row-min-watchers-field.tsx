@@ -35,13 +35,13 @@ function SharedRowReachWarning({
       role="status"
       className="rounded-md border border-warning/40 bg-warning/5 p-3 text-sm"
     >
-      This row can’t build yet: it needs {minWatchers} people with viewing in
+      This row can’t build yet. It needs {minWatchers} people with viewing in
       common, but{" "}
       {reach === 0
         ? "nobody in its audience is active in runs"
         : `only ${reach} of them ${reach === 1 ? "is" : "are"} active in runs`}{" "}
-      (enabled and not paused). Add more people to the audience, or make this a
-      per-person row so each of them gets their own.
+      (enabled and not paused). Add people to the audience or make this a
+      per-person row.
     </p>
   );
 }
@@ -74,8 +74,7 @@ export function MinWatchersField({
         <span className="text-sm font-medium">people</span>
       </div>
       <p className="text-sm text-muted-foreground">
-        Keeps one person’s viewing from ever showing up in a shared row. 2 is a
-        good default.
+        Stops one person’s viewing appearing in a shared row. Use 2 or more.
       </p>
       <SharedRowReachWarning
         users={users}

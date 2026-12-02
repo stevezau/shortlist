@@ -69,6 +69,12 @@ SETTING_VALUES = {
     "requests.auto_send": False,
     "requests.hold_genres": [99, 10402],
     "requests.hold_tags": {"156205": "concert film"},
+    "requests.hold_except_companies": {"41077": "A24"},
+    "requests.hold_except_min_rating": 8.8,
+    "requests.hold_show_genres": [10764, 10767],
+    "requests.hold_show_tags": {"210024": "anime"},
+    "requests.hold_show_except_companies": {"171251": "Synthetic Studios"},
+    "requests.hold_show_except_min_rating": 9.1,
     "requests.auto_min_demand": 4,
     "requests.auto_min_rating": 8.5,
     "requests.tag": "sdk-reviewed",
@@ -105,7 +111,7 @@ SETTING_VALUES = {
 def test_the_roundtrip_cases_cover_exactly_every_advertised_writable_setting():
     writable = {item.key for item in get_settings_catalog() if item.assistant_writable}
     assert set(SETTING_VALUES) == writable
-    assert len(writable) == 76
+    assert len(writable) == 82
 
 
 @pytest.mark.parametrize(
@@ -189,7 +195,7 @@ def test_sdk_browser_only_settings_and_mixed_invalid_changes_cannot_persist(tmp_
             before = {row.key: row.value for row in session.query(Setting)}
             change_count = session.query(AssistantChange).count()
         browser_only = [item for item in get_settings_catalog() if not item.assistant_writable]
-        assert len(browser_only) == 26
+        assert len(browser_only) == 27
         for item in browser_only:
             wire.expect_error("shortlist_plan_configuration", {"values": {item.key: item.default, "row.size": 20}})
             wire.expect_error("shortlist_plan_configuration", {"resets": [item.key]})

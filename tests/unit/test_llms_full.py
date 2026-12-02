@@ -98,5 +98,5 @@ def test_the_privacy_write_order_is_carried_as_prose(built: str) -> None:
     It is the load-bearing claim in these docs — get the order wrong and rows leak — so an agent
     summarising Shortlist's privacy model must be able to read it here, not just see a dropped tag.
     """
-    for step in ("Send the row in hidden", "Hide it from everyone else", "Now show it"):
+    for step in ("Create the row unpromoted", "Add the share filter to every other account", "Promote it onto Home"):
         assert step in built

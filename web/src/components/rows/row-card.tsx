@@ -5,7 +5,6 @@ import {
   Image as ImageIcon,
   ListChecks,
   Pencil,
-  Sparkles,
   TextCursorInput,
   Trash2,
 } from "lucide-react";
@@ -114,7 +113,7 @@ function RowCollage({ collection, libraries = [] }: { collection: Collection; li
   return (
     <div
       aria-hidden="true"
-      title="No poster — Plex uses its own artwork for this row"
+      title="No poster (Plex default)"
       className={cn(slot, "flex items-center justify-center border-dashed bg-muted/40")}
     >
       <ImageIcon className="size-4 text-muted-foreground/60" />
@@ -147,10 +146,10 @@ function builtLine(
 ): { text: string; tone: "ok" | "off" | "none" } {
   const last = lastBuilt ? builtAt(lastBuilt) : null;
   if (!collection.enabled) {
-    return { text: `Off, not on anyone's Plex${last ? ` · last built ${last}` : ""}`, tone: "off" };
+    return { text: `Off (not on Plex)${last ? ` · last built ${last}` : ""}`, tone: "off" };
   }
   const people =
-    reach === null ? null : collection.build === "shared" ? `one copy for ${peopleCount(reach)}` : peopleCount(reach);
+    reach === null ? null : collection.build === "shared" ? `one row for ${peopleCount(reach)}` : peopleCount(reach);
   const built = last ? `Last built ${last}` : lastBuilt === null ? "Not built yet" : null;
   const parts = [built, people].filter(Boolean);
   return { text: parts.join(" · "), tone: last ? "ok" : "none" };
@@ -205,7 +204,6 @@ export function RowCard({
             </h2>
             {collection.theme_id !== null && collection.theme_id !== undefined && (
               <Badge>
-                <Sparkles className="size-3" aria-hidden="true" />
                 AI
               </Badge>
             )}

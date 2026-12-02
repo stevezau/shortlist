@@ -2,42 +2,35 @@
 title: Install Shortlist for Plex with Docker
 description: Requirements, Docker install, first login and the setup wizard that connects your Plex server and builds each user's first personalized rows.
 heading: Getting started
-updated: 2026-10-10
+updated: 2026-12-02
 ---
 
 ## Requirements
 
-- **Somewhere to run a Docker container.** Shortlist ships as a Docker image and is installed by
-  running that container — on Windows, macOS, Linux, a NAS (Synology, QNAP, unRAID), or anything
-  else that runs Docker. It does **not** have to be the same machine as Plex; it only needs to be
-  able to reach your Plex server over the network.
-- **Plex Media Server 1.43.2.10687 or newer** — this is the version where Plex started honouring
-  the setting that hides each row. On anything older, a private row could show up for other people.
-  The wizard checks your version before you begin, so you'll know straight away.
-- **Plex Pass** on the server owner's account. The hiding feature is a Pass feature.
-- A **TMDB API key** (free: themoviedb.org → Settings → API).
+- Somewhere to run a Docker container: Linux, Windows, macOS, a NAS or anything else that runs Docker.
+  It can be a different machine from Plex if it can reach your Plex server over the network.
+- Plex Media Server 1.43.2.10687 or newer. Older versions ignore the rule that hides each row, so a
+  private row can show to other people. The wizard checks your version.
+- Plex Pass on the server owner's account.
+- A free TMDB API key (themoviedb.org → Settings → API).
 
 ### Optional extras
 
-**Shortlist works fully without any of these.**
-
-- **Tautulli** — only improves the names people are shown by. Watch history comes straight from
-  Plex either way, with no setup.
-- **An AI provider** — Claude, GPT or Gemini, or a local server you run yourself (Ollama,
-  llama.cpp, LM Studio, vLLM, LocalAI). This unlocks one extra source: a live web search for what
-  to watch next.
-- **An [Exa](https://exa.ai) key _or_ your own [SearXNG](https://docs.searxng.org)** — either makes
-  that web search work with _any_ AI provider, including local ones that have no internet access.
-  Exa needs a free-tier signup; SearXNG is free and runs on your own hardware. See
+- Tautulli improves the names people are shown by. Watch history comes from Plex either way.
+- An AI provider: Claude, GPT or Gemini, or a local server you run yourself (Ollama, llama.cpp,
+  LM Studio, vLLM, LocalAI). It adds one source: a live web search for what to watch next.
+- An [Exa](https://exa.ai) key, your own [SearXNG](https://docs.searxng.org) or
+  [Keenable](https://keenable.ai) makes that web search work with any AI provider, including local ones
+  with no internet access. Exa needs a free-tier signup, SearXNG is free and runs on your own hardware,
+  and Keenable works without a key. See
   [Which web-search backend should I use?](faq.md#which-web-search-backend-should-i-use).
 
 ## Release channels
 
-The commands below install the current release, using the `:latest` image tag. This is the default
-for a new installation.
+The commands below install the current release (the `:latest` image tag).
 
 The `:dev` tag follows the development branch and can include changes that are not released yet. To
-choose it deliberately, replace `:latest` with `:dev` in your image configuration and recreate the
+choose it, replace `:latest` with `:dev` in your image configuration and recreate the
 container. Back up `/config` before changing channels; do not downgrade a migrated database in place.
 
 ## Install (Docker)
@@ -53,21 +46,19 @@ With one `docker run` command instead of a compose file:
 
 {% include install.html variant="run" %}
 
-**From Docker Hub.** The identical image, with the same tags, is on Docker Hub as
-`stevezzau/shortlist`. The doubled **z** is deliberate: that is the project's Docker Hub account,
-even though the source lives at `github.com/stevezau/shortlist` with one. Don't "correct" it or the
-pull fails. GHCR is the default here because it has no anonymous pull limits.
+From Docker Hub: the same image and tags are on Docker Hub as `stevezzau/shortlist` (two z's).
+GHCR is the default here because it has no anonymous pull limits.
 
-**With the optional seeds.** The repository's
+With optional settings: the repository's
 [`docker-compose.example.yml`](https://github.com/stevezau/shortlist/blob/master/docker-compose.example.yml)
-is a longer version of the same file, with the optional one-time settings (Plex URL and token, Tautulli, TMDB key)
-written in as comments. Every one of them can be entered in the wizard instead.
+is a longer version of the same file, with the optional one-time settings (Plex URL and token, Tautulli,
+TMDB key) written in as comments. The wizard can take all of them instead.
 
 ## The setup wizard
 
-Open `http://your-host:5959`. A fresh install goes straight into the wizard. There is
-nothing to sign in to yet. Step 1 connects your Plex account (that's the sign-in, and it's
-what claims the instance for you); from then on Shortlist only opens for that account.
+Open `http://your-host:5959`. A fresh install goes straight into the wizard. Step 1 connects your Plex
+account, which is also the sign-in and claims the instance. From then on Shortlist only opens for
+that account.
 
 <figure class="shot">
   <img src="{{ '/images/wizard.webp' | relative_url }}" width="1440" height="755"
@@ -75,86 +66,71 @@ what claims the instance for you); from then on Shortlist only opens for that ac
   <figcaption>The wizard's Welcome step.</figcaption>
 </figure>
 
-Every screenshot on this page is of a throwaway test server, so no real account, address or
-library appears in one.
-
 > Set Shortlist up on your own network first. Until you sign in with Plex and link a server,
-> anyone who can open the page could claim it as theirs, so don't put it on the public internet
-> until you've finished the wizard. Once you've claimed it, it's yours.
+> anyone who can open the page could claim it, so don't put it on the public internet until you've
+> finished the wizard.
 
-The wizard has **7 steps**:
+The wizard has 7 steps:
 
-1. **Welcome** — a short intro screen. Read it and continue.
-2. **Connect Plex** — sign in with a PIN, then pick your server. Shortlist checks your Plex
-   version, Plex Pass, and libraries, and tells you in plain English whether each one is OK.
+1. **Welcome**: a short intro.
+2. **Connect Plex**: sign in with a PIN, then pick your server. Shortlist checks your Plex version, Plex
+   Pass and libraries, and reports whether each check passes.
 
    <img src="{{ '/images/wizard-connect.webp' | relative_url }}" width="1440" height="732"
         alt="The Connect Plex step after running checks: the discovered server with its reachable and unreachable addresses, and a checklist confirming the Plex version, Plex Pass and two libraries">
 
-   Every address Plex advertises for your server is tried from where Shortlist actually runs, and
-   the one that answered is preselected. You can always type a different one under Advanced.
+   Every address Plex advertises for your server is tried from where Shortlist runs, and the one that
+   answered is preselected. You can type a different one under Advanced.
 
-3. **Add a free TMDB key**. Three short steps walk you through getting the key, then Test key
-   unlocks Next. Watch history comes straight from Plex with no setup. Tautulli sits in a closed
-   optional section, and only improves the names people are shown by.
-4. **Choose your AI provider** — Claude / GPT / Gemini / a local server / **None** (preselected). Keys stay
-   yours: stored encrypted, and hidden again once saved. Picking None is a perfectly good choice.
-5. **Pick your users** — everyone you share with, with a reason under anyone switched off.
-6. **Make it yours** — choose the row's name, how many titles it holds and its refresh cadence.
-   Each row keeps its own schedule. A live title preview shows the name as you type, and
-   **Save & continue** saves the name and size before moving on.
+3. **Add a free TMDB key**: three short steps explain how to get it, then **Test key** unlocks **Next**.
+   Tautulli sits in a closed optional section.
+4. **Add an AI provider (optional)**: Claude, GPT, Gemini, a local server, or **None** (the default). Keys
+   are stored encrypted and hidden once saved.
+5. **Users**: everyone you share with, with a reason under anyone switched off.
+6. **Name your row**: choose the row's name, how many titles it holds and its refresh cadence. Each
+   row keeps its own schedule. A live preview shows the name as you type, and **Save & continue**
+   saves the name and size.
 
    The name can be plain text, or use a placeholder that fills itself in per person, such as
-   `{library_name}`, `{user}` or `{top_seed}`. See [Naming a row](guides/rows.md#naming-a-row)
-   for what each one becomes.
+   `{library_name}`, `{user}` or `{top_seed}`. See [Naming a row](guides/rows.md#naming-a-row) for what
+   each one becomes.
 
-7. **First run** — watch it build, person by person. Reloading resumes the same run. Results
-   distinguish built, skipped and failed users. You can finish setup while the run continues,
-   or skip building until later.
+7. **First run**: watch it build, person by person. Reloading resumes the same run. Results separate
+   built, skipped and failed users. You can finish setup while the run continues, or skip building
+   until later.
 
 ## Trying it safely
 
-Shortlist changes real Plex sharing settings, so you may well want to watch it work
-before you trust it. Two ways to do that:
+Two ways to preview it:
 
-- **Safe mode** — start the container with `-e SHORTLIST_DRY_RUN=1`. Every run then logs exactly what
-  it _would_ change and writes **nothing** to Plex. Walk the whole flow, read the run activity, and
-  only remove the flag (and recreate the container) once you're happy.
-- **One user first** — on the Users page, disable everyone except a test account, run, then sign in
-  as that account (not the owner. The owner sees every row) and confirm they see only their own row.
+- Safe mode: start the container with `-e SHORTLIST_DRY_RUN=1`. Every run logs what it would
+  change and writes nothing to Plex. Walk the whole flow and read the run activity, then remove the
+  flag and recreate the container.
+- One user first: on the Users page, disable everyone except a test account, run, then sign in as
+  that account (not the owner, who sees every row) and confirm they see only their own row.
 
-The **first real run is the slowest**: it builds every enabled user's rows and merges every account's
-share filter. Later runs are much faster. Most rows are unchanged and skipped.
+The first real run is the slowest: it builds every enabled user's rows and merges every account's share
+filter. Later runs skip rows that haven't changed.
 
-Every row is hidden from every other account before it is ever put on a home screen, so nobody finds
-a row that was built for someone else. (You are the exception: Plex cannot hide anything from the
-server owner — see below.) Your share filters are copied before the first change, so **Uninstall**
-(Settings → System → Danger zone) restores that saved copy and reports any accounts it cannot restore. The hiding relies on Plex Media Server
-1.43.2.10687 or newer — older builds ignore it, which is why the wizard surfaces your version before
-you begin.
+Share filters are saved before the first change, so **Uninstall** (Settings → System → Danger zone)
+restores that copy and reports any accounts it cannot restore.
 
-## One thing you should know
+## What the server owner sees
 
-You're in the user list too, so you can give yourself a row like anyone else. On a one-person
-server that's the whole point.
+You are in the user list too, so you can give yourself a row. Plex cannot hide collections from the
+server owner. Your Home screen shows only your own rows, but the library's **Collections** tab shows
+everyone's, and so does the Recommended shelf if you leave that on for a row. To avoid it, take the rows
+off the Recommended shelf, or watch on a Plex Home user and keep the admin account for administration.
+[The FAQ](faq.md#what-can-the-server-owner-see) has the details.
 
-What Plex cannot do is hide collections from the **server owner**. Your own Home screen is fine —
-Shortlist puts each person's row only on their side — but the library's **Collections** tab shows you
-everyone's, and so does the Recommended shelf if you leave that on for a row. If that bothers you,
-take the rows off the Recommended shelf, or watch on a Plex Home user and keep the admin account for
-administration.
+## Next steps
 
-## You're set up. What now?
+- Sign in as somebody who isn't you and confirm they see their row and only theirs. The owner account
+  sees everybody's.
+- Add another kind of row. There are eleven templates, including "Your requests" and the AI's
+  "Describe a row". See [Rows and templates](guides/rows.md).
+- Set how often rows change. Each row keeps its own schedule. See [Schedules](guides/schedules.md).
+- Let Shortlist ask Radarr or Sonarr for titles your people want but you don't have. See
+  [Requests](guides/requests.md).
 
-Everyone has a row and it will refresh on its own. Worth doing next:
-
-- **Check it landed.** Sign in as somebody who isn't you and confirm they see their row, and only
-  theirs. The owner account sees everybody's, so it can't tell you this.
-- **Add another kind of row.** There are eleven templates, including "Your requests" and the AI's "Describe a row".
-  See [Rows and templates](guides/rows.md).
-- **Decide how often rows change.** Each row keeps its own schedule.
-  See [Schedules](guides/schedules.md).
-- **Let it fill gaps in your library.** Shortlist can ask Radarr or Sonarr for titles your people
-  want but you don't have. See [Requests](guides/requests.md).
-
-If a row doesn't turn up, [Troubleshooting](guides/troubleshooting.md) lists what usually causes it.
+If a row doesn't turn up, [Troubleshooting](guides/troubleshooting.md) lists the usual causes.
