@@ -31,7 +31,8 @@ jobs:
   # of the very commit that then gets pushed, and a release tag can point at a commit dev already
   # passed. When this push's commit already has a green push or workflow_dispatch run, the test jobs
   # skip and the run only publishes. pull_request runs don't count: they test a merge commit, not
-  # this SHA. Any doubt answers "not green" (scripts/ci_already_green.sh), so everything runs.
+  # this SHA. Any doubt answers "not green" (scripts/ci_already_green.sh), so everything runs; if the
+  # check itself fails, the gates fail and nothing publishes.
   already-green:
     runs-on: ubuntu-latest
     permissions:
