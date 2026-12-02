@@ -349,12 +349,20 @@ describe("RequestHoldsField", () => {
       expect(document.getElementById(movies.getAttribute("aria-controls") ?? "")).not.toBeNull();
     });
 
+    it("are offered only once the panel holds something or already has one set", async () => {
+      renderField({ shows: { minRating: 8.5 } });
+      expect(panel("Movies").queryByRole("button", { name: /Exceptions/ })).toBeNull();
+      expect(panel("Shows").getByRole("button", { name: /Exceptions/ })).toBeInTheDocument();
+      await userEvent.click(panel("Movies").getByRole("button", { name: "Documentary" }));
+      expect(panel("Movies").getByRole("button", { name: /Exceptions/ })).toBeInTheDocument();
+    });
+
     it("show each found studio's country and TMDB logo, so the real one stands out", async () => {
       getTmdbCompanies.mockResolvedValue([
         { id: 6125, name: "Walt Disney Animation Studios", country: "US", logo_path: "/wdas.png" },
         { id: 158526, name: "Walt Disney Animation Studios", country: "", logo_path: "" },
       ]);
-      renderField();
+      renderField({ movies: { genres: [99] } });
       const movies = panel("Movies");
       await userEvent.click(movies.getByRole("button", { name: /Exceptions/ }));
       await userEvent.type(movies.getByLabelText("Search TMDB studios"), "walt");
@@ -382,7 +390,7 @@ describe("RequestHoldsField", () => {
     });
 
     it("say a show's studio is its production company, never its network", async () => {
-      renderField();
+      renderField({ shows: { genres: [10764] } });
       await userEvent.click(panel("Shows").getByRole("button", { name: /Exceptions/ }));
       expect(panel("Shows").getByText(/not the network a show airs on/i)).toBeInTheDocument();
     });

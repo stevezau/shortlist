@@ -241,7 +241,10 @@ function HoldPanel({
         {full && <p className="text-sm text-muted-foreground">That&rsquo;s the most tags you can hold ({MAX_HOLD_TAGS}).</p>}
       </section>
 
-      <HoldExceptions media={media} draft={draft} ratingLabel={ratingLabel} onChange={onChange} />
+      {/* Exceptions lift a hold, so they only mean something once there is one (or one is already set). */}
+      {(genres.length > 0 || tags.length > 0 || exceptionCount(draft) > 0) && (
+        <HoldExceptions media={media} draft={draft} ratingLabel={ratingLabel} onChange={onChange} />
+      )}
 
       <HoldPreviewPanel
         media={media}
