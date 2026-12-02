@@ -1,0 +1,705 @@
+{
+ "_why": "Smart collection rules as a real PMS lists them (GET /library/sections/{id}/collections, JSON), plus each show library's episode count (GET /library/sections/{id}/all?type=4 with X-Plex-Container-Size=0 -> totalSize). The one 'episode.unwatched=1'-only rule made every collection membership change in a 120k-episode library take 8-11s, because Plex re-evaluates every smart collection in a section after any membership change (verbose PMS log 2026-12-03: 'Collections: Refreshed attributes ... in 9340ms', 8443ms of it this query). Rewritten as show.unwatchedLeaves=1 it returned the same 320 shows in the same order; count-only 3.31s -> 0.28s idle.",
+ "recorded": "2026-12-03",
+ "pms_version": "1.43.6.11212-fa660d0cd",
+ "provenance": "Everything below is copied from live responses; the machine identifier is replaced. 'episode_unwatched_only_before_fix' is the pre-fix listing entry of the same collection, saved from the live server immediately before the owner approved changing its rule.",
+ "episode_unwatched_only_before_fix": {
+  "ratingKey": "577250",
+  "title": "New Shows for You",
+  "smart": "1",
+  "subtype": "show",
+  "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=320&sort=originallyAvailableAt%3Adesc&episode.unwatched=1",
+  "librarySectionID": 2,
+  "librarySectionTitle": "TV Shows"
+ },
+ "sections": [
+  {
+   "key": "1",
+   "title": "Movies",
+   "type": "movie",
+   "collections": [
+    {
+     "ratingKey": "506410",
+     "title": "Movies Trending (Unwatched)",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=100&sort=random&collection=1888466&and=1&unwatched=1"
+    },
+    {
+     "ratingKey": "577249",
+     "title": "Trending This Month",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=300&sort=random&collection=1598860&and=1&unwatched=1"
+    },
+    {
+     "ratingKey": "577244",
+     "title": "New to You",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=300&sort=addedAt%3Adesc&originallyAvailableAt%3E%3E=-180d&and=1&unwatched=1"
+    },
+    {
+     "ratingKey": "577248",
+     "title": "All-Time Greats You've Missed",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=200&sort=random&unwatched=1&and=1&audienceRating%3E=8.2"
+    },
+    {
+     "ratingKey": "577247",
+     "title": "Best of the Year - Still to Watch",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=150&sort=random&unwatched=1&and=1&audienceRating%3E=7.5&and=1&originallyAvailableAt%3E%3E=-365d"
+    },
+    {
+     "ratingKey": "577245",
+     "title": "Critics' Favourites",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=300&sort=random&collection=1590790&and=1&unwatched=1"
+    },
+    {
+     "ratingKey": "577246",
+     "title": "Hidden Gems",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=300&sort=random&collection=1585765&and=1&unwatched=1"
+    },
+    {
+     "ratingKey": "539742",
+     "title": "Movies Based on a True Story",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&sort=addedAt%3Adesc&label=2327946"
+    },
+    {
+     "ratingKey": "506587",
+     "title": "Kids Friendly Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&sort=addedAt%3Adesc&push=1&contentRating=G&or=1&contentRating=PG&pop=1"
+    },
+    {
+     "ratingKey": "539741",
+     "title": "Movies Based on a Book",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&sort=addedAt%3Adesc&label=2327945"
+    },
+    {
+     "ratingKey": "539743",
+     "title": "Movies Based on a Video Game",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&sort=addedAt%3Adesc&label=2327947"
+    },
+    {
+     "ratingKey": "527794",
+     "title": "Family Friendly Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&sort=addedAt%3Adesc&audienceRating%3E=6.5&and=1&push=1&contentRating=G&or=1&contentRating=PG&pop=1&and=1&push=1&genre=358&pop=1"
+    },
+    {
+     "ratingKey": "538248",
+     "title": "Best of 1920s",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=400&sort=audienceRating%3Adesc&push=1&decade=1920&pop=1"
+    },
+    {
+     "ratingKey": "343561",
+     "title": "Best of 1980s Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=400&sort=audienceRating%3Adesc&push=1&decade=1980&pop=1"
+    },
+    {
+     "ratingKey": "343560",
+     "title": "Best of 1990s Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=400&sort=audienceRating%3Adesc&push=1&decade=1990&pop=1"
+    },
+    {
+     "ratingKey": "343559",
+     "title": "Best of 2000s Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=400&sort=audienceRating%3Adesc&push=1&decade=2000&pop=1"
+    },
+    {
+     "ratingKey": "343558",
+     "title": "Best of 2010s Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=400&sort=audienceRating%3Adesc&push=1&decade=2010&pop=1"
+    },
+    {
+     "ratingKey": "343557",
+     "title": "Best of 2020s Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=400&sort=audienceRating%3Adesc&push=1&decade=2020&pop=1"
+    },
+    {
+     "ratingKey": "343563",
+     "title": "Action Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=365030&pop=1"
+    },
+    {
+     "ratingKey": "343564",
+     "title": "Adventure Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=364602&pop=1"
+    },
+    {
+     "ratingKey": "343565",
+     "title": "Animation Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=3833&pop=1"
+    },
+    {
+     "ratingKey": "360665",
+     "title": "Anime Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=28676&pop=1"
+    },
+    {
+     "ratingKey": "343566",
+     "title": "Children Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=6627&pop=1"
+    },
+    {
+     "ratingKey": "343567",
+     "title": "Comedy Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=54&pop=1"
+    },
+    {
+     "ratingKey": "343568",
+     "title": "Crime Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=205&pop=1"
+    },
+    {
+     "ratingKey": "343569",
+     "title": "Documentary Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=1311&pop=1"
+    },
+    {
+     "ratingKey": "343570",
+     "title": "Drama Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=16&pop=1"
+    },
+    {
+     "ratingKey": "527813",
+     "title": "Family Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=358&pop=1"
+    },
+    {
+     "ratingKey": "343572",
+     "title": "Fantasy Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=768&pop=1"
+    },
+    {
+     "ratingKey": "343573",
+     "title": "History Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=15&pop=1"
+    },
+    {
+     "ratingKey": "343574",
+     "title": "Horror Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=284&pop=1"
+    },
+    {
+     "ratingKey": "343575",
+     "title": "Musical Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=1312&pop=1"
+    },
+    {
+     "ratingKey": "343576",
+     "title": "Mystery Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=241&pop=1"
+    },
+    {
+     "ratingKey": "363543",
+     "title": "Reality Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=125028&pop=1"
+    },
+    {
+     "ratingKey": "343577",
+     "title": "Romance Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=55&pop=1"
+    },
+    {
+     "ratingKey": "343578",
+     "title": "Science Fiction Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=1207&pop=1"
+    },
+    {
+     "ratingKey": "343579",
+     "title": "Short Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=6909&pop=1"
+    },
+    {
+     "ratingKey": "343580",
+     "title": "Sport Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=125174&pop=1"
+    },
+    {
+     "ratingKey": "343581",
+     "title": "Suspense Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=125069&pop=1"
+    },
+    {
+     "ratingKey": "343582",
+     "title": "Thriller Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=240&pop=1"
+    },
+    {
+     "ratingKey": "343583",
+     "title": "TV Movie Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=3418&pop=1"
+    },
+    {
+     "ratingKey": "343584",
+     "title": "War Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=503&pop=1"
+    },
+    {
+     "ratingKey": "343585",
+     "title": "Western Movies",
+     "smart": "1",
+     "subtype": "movie",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&limit=1000&sort=addedAt%3Adesc&push=1&genre=1942&pop=1"
+    }
+   ]
+  },
+  {
+   "key": "12",
+   "title": "Sports",
+   "type": "show",
+   "collections": [
+    {
+     "ratingKey": "557873",
+     "title": "Sports Recently Added",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/12/all?type=2&limit=50&sort=episode.addedAt%3Adesc&episode.addedAt%3E%3E=-90d"
+    }
+   ],
+   "episode_count": 822
+  },
+  {
+   "key": "2",
+   "title": "TV Shows",
+   "type": "show",
+   "collections": [
+    {
+     "ratingKey": "506411",
+     "title": "Shows Trending (Unwatched)",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=300&sort=random&show.collection=1888468&and=1&show.unwatchedLeaves=1"
+    },
+    {
+     "ratingKey": "577261",
+     "title": "Trending This Month",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=300&sort=random&show.collection=1598864&and=1&show.unwatchedLeaves=1"
+    },
+    {
+     "ratingKey": "343590",
+     "title": "New Episodes",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=originallyAvailableAt%3Adesc&push=1&episode.originallyAvailableAt%3E%3E=-7d&pop=1"
+    },
+    {
+     "ratingKey": "577250",
+     "title": "New Shows for You",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=320&sort=originallyAvailableAt%3Adesc&show.unwatchedLeaves=1"
+    },
+    {
+     "ratingKey": "343589",
+     "title": "Newly Released Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=originallyAvailableAt%3Adesc&push=1&show.originallyAvailableAt%3E%3E=-90d&pop=1"
+    },
+    {
+     "ratingKey": "527812",
+     "title": "Kids Friendly Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=episode.addedAt%3Adesc&push=1&show.contentRating=TV-Y&or=1&show.contentRating=TV-Y7&pop=1"
+    },
+    {
+     "ratingKey": "353791",
+     "title": "Unfinished Series",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=episode.addedAt%3Adesc&episode.unwatched=1&and=1&show.viewCount%3E%3E=0"
+    },
+    {
+     "ratingKey": "527802",
+     "title": "Family Friendly Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=episode.addedAt%3Adesc&push=1&show.contentRating=TV-G&or=1&show.contentRating=TV-PG&pop=1&and=1&push=1&show.genre=358&pop=1"
+    },
+    {
+     "ratingKey": "577262",
+     "title": "Limited Series",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=episode.addedAt%3Adesc&show.collection=1888916&and=1&episode.unwatched=1"
+    },
+    {
+     "ratingKey": "506575",
+     "title": "Anime TV",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=episode.addedAt%3Adesc&show.genre=28676"
+    },
+    {
+     "ratingKey": "577255",
+     "title": "Best Shows - Still to Watch",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=150&sort=random&show.unwatchedLeaves=1&and=1&show.audienceRating%3E=7.2&and=1&show.originallyAvailableAt%3E%3E=-365d"
+    },
+    {
+     "ratingKey": "577253",
+     "title": "Critics' Favourites",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=300&sort=random&show.collection=1591029&and=1&show.unwatchedLeaves=1"
+    },
+    {
+     "ratingKey": "577257",
+     "title": "Great Shows You've Missed",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=200&sort=random&show.unwatchedLeaves=1&and=1&show.audienceRating%3E=8.2"
+    },
+    {
+     "ratingKey": "577254",
+     "title": "Hidden Gems",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=300&sort=random&show.collection=1591030&and=1&show.unwatchedLeaves=1"
+    },
+    {
+     "ratingKey": "539746",
+     "title": "Shows Based on a True Story",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=addedAt%3Adesc&show.label=2327949"
+    },
+    {
+     "ratingKey": "539745",
+     "title": "Shows Based on a Book",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=addedAt%3Adesc&show.label=2327948"
+    },
+    {
+     "ratingKey": "539748",
+     "title": "Shows Based on a Video Game",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=addedAt%3Adesc&show.label=2327950"
+    },
+    {
+     "ratingKey": "343604",
+     "title": "Best of 1990s Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=400&sort=audienceRating%3Adesc&push=1&show.year=1990&or=1&show.year=1996&or=1&show.year=1993&or=1&show.year=1992&or=1&show.year=1997&or=1&show.year=1998&or=1&show.year=1999&or=1&show.year=1994&or=1&show.year=1995&or=1&show.year=1991&pop=1"
+    },
+    {
+     "ratingKey": "343605",
+     "title": "Best of 2000s Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=400&sort=audienceRating%3Adesc&push=1&show.year=2000&or=1&show.year=2001&or=1&show.year=2009&or=1&show.year=2003&or=1&show.year=2005&or=1&show.year=2002&or=1&show.year=2004&or=1&show.year=2007&or=1&show.year=2006&or=1&show.year=2008&pop=1"
+    },
+    {
+     "ratingKey": "343603",
+     "title": "Best of 2010s Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=400&sort=audienceRating%3Adesc&push=1&show.year=2010&or=1&show.year=2011&or=1&show.year=2018&or=1&show.year=2016&or=1&show.year=2015&or=1&show.year=2017&or=1&show.year=2014&or=1&show.year=2019&or=1&show.year=2013&or=1&show.year=2012&pop=1"
+    },
+    {
+     "ratingKey": "343602",
+     "title": "Best of 2020s Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=400&sort=audienceRating%3Adesc&push=1&show.year=2020&or=1&show.year=2026&or=1&show.year=2022&or=1&show.year=2023&or=1&show.year=2025&or=1&show.year=2024&or=1&show.year=2021&pop=1"
+    },
+    {
+     "ratingKey": "343607",
+     "title": "Action Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=365030&or=1&show.genre=14&or=1&show.genre=2331974&pop=1"
+    },
+    {
+     "ratingKey": "343608",
+     "title": "Adventure Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=364602&or=1&show.genre=14&or=1&show.genre=2331974&pop=1"
+    },
+    {
+     "ratingKey": "343609",
+     "title": "Animation Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=3833&pop=1"
+    },
+    {
+     "ratingKey": "343610",
+     "title": "Anime Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=28676&pop=1"
+    },
+    {
+     "ratingKey": "343611",
+     "title": "Children Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=6627&pop=1"
+    },
+    {
+     "ratingKey": "343612",
+     "title": "Comedy Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=54&pop=1"
+    },
+    {
+     "ratingKey": "343613",
+     "title": "Crime Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=205&pop=1"
+    },
+    {
+     "ratingKey": "343614",
+     "title": "Documentary Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=1311&pop=1"
+    },
+    {
+     "ratingKey": "343615",
+     "title": "Drama Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=16&pop=1"
+    },
+    {
+     "ratingKey": "343616",
+     "title": "Family Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=358&pop=1"
+    },
+    {
+     "ratingKey": "343617",
+     "title": "Fantasy Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=768&or=1&show.genre=366453&pop=1"
+    },
+    {
+     "ratingKey": "343618",
+     "title": "Game Show Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=125578&pop=1"
+    },
+    {
+     "ratingKey": "343619",
+     "title": "History Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=15&pop=1"
+    },
+    {
+     "ratingKey": "343620",
+     "title": "Horror Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=284&pop=1"
+    },
+    {
+     "ratingKey": "710442",
+     "title": "Kids Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=2333076&pop=1"
+    },
+    {
+     "ratingKey": "536736",
+     "title": "Mini-Series Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=125029&pop=1"
+    },
+    {
+     "ratingKey": "343621",
+     "title": "Musical Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=1312&pop=1"
+    },
+    {
+     "ratingKey": "343622",
+     "title": "Mystery Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=241&pop=1"
+    },
+    {
+     "ratingKey": "343631",
+     "title": "Politics Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=389968&pop=1"
+    },
+    {
+     "ratingKey": "343623",
+     "title": "Reality Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=125028&pop=1"
+    },
+    {
+     "ratingKey": "343624",
+     "title": "Romance Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=55&pop=1"
+    },
+    {
+     "ratingKey": "343625",
+     "title": "Science Fiction Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=1207&or=1&show.genre=366453&pop=1"
+    },
+    {
+     "ratingKey": "343626",
+     "title": "Short Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=6909&pop=1"
+    },
+    {
+     "ratingKey": "343627",
+     "title": "Sport Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=125174&pop=1"
+    },
+    {
+     "ratingKey": "343628",
+     "title": "Suspense Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=125069&pop=1"
+    },
+    {
+     "ratingKey": "343629",
+     "title": "Thriller Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=240&pop=1"
+    },
+    {
+     "ratingKey": "343630",
+     "title": "War Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&limit=2000&sort=addedAt%3Adesc&push=1&show.genre=503&or=1&show.genre=389968&pop=1"
+    },
+    {
+     "ratingKey": "508198",
+     "title": "New Season Soon",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=audienceRating%3Adesc&show.label=1891594"
+    },
+    {
+     "ratingKey": "508231",
+     "title": "Returning Shows",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=audienceRating%3Adesc&show.label=1891598"
+    },
+    {
+     "ratingKey": "508229",
+     "title": "Upcoming Finale",
+     "smart": "1",
+     "subtype": "show",
+     "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/2/all?type=2&sort=audienceRating%3Adesc&show.label=1891596"
+    }
+   ],
+   "episode_count": 121278
+  }
+ ]
+}

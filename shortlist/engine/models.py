@@ -1750,6 +1750,16 @@ class UserRunReport:
     delivery_boundaries: list[dict] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class SlowSmartCollection:
+    """A Plex smart collection whose rule makes every collection change in its library slow."""
+
+    section_key: str
+    section_title: str
+    rating_key: str
+    title: str
+
+
 @dataclass
 class RunReport:
     """Aggregate outcome of one engine run."""
