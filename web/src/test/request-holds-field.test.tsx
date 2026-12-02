@@ -395,6 +395,20 @@ describe("RequestHoldsField", () => {
       await userEvent.type(box, "9");
       expect(latest.shows.minRating).toBe(9);
     });
+
+    it("refuse a bar of 0 with a message, and never offer it as the lowest value", async () => {
+      renderField({ shows: { tags: [{ id: 210024, name: "anime" }] } });
+      const shows = panel("Shows");
+      await userEvent.click(shows.getByRole("button", { name: /Exceptions/ }));
+      const box = shows.getByLabelText("Rated at least");
+      expect(Number(box.getAttribute("min"))).toBeGreaterThan(0);
+      await userEvent.type(box, "0");
+      expect(box).toHaveAttribute("aria-invalid", "true");
+      expect(shows.getByRole("alert")).toHaveTextContent("Enter a rating above 0, or clear the box.");
+      await userEvent.type(box, ".5");
+      expect(latest.shows.minRating).toBe(0.5);
+      expect(box).toHaveAttribute("aria-invalid", "false");
+    });
   });
 });
 
@@ -437,13 +451,13 @@ describe("hold storage", () => {
       genres: [10764],
       tags: [{ id: 210024, name: "anime" }],
       companies: [{ id: 3268, name: "HBO" }],
-      minRating: 0,
+      minRating: 0.5,
     };
     expect(writeHolds(draft, "show")).toEqual({
       "requests.hold_show_genres": [10764],
       "requests.hold_show_tags": { "210024": "anime" },
       "requests.hold_show_except_companies": { "3268": "HBO" },
-      "requests.hold_show_except_min_rating": 0,
+      "requests.hold_show_except_min_rating": 0.5,
     });
     expect(Object.keys(writeHolds(EMPTY_HOLDS, "movie"))).toEqual([
       "requests.hold_genres",
@@ -451,7 +465,7 @@ describe("hold storage", () => {
       "requests.hold_except_companies",
       "requests.hold_except_min_rating",
     ]);
-    // 0 is a real bar and counts as an exception; only null is off.
+    // A rating bar counts as an exception; only null is off.
     expect(exceptionCount(draft)).toBe(2);
     expect(exceptionCount(EMPTY_HOLDS)).toBe(0);
   });

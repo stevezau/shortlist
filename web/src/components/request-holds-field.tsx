@@ -274,6 +274,7 @@ function HoldExceptions({
   const bodyId = useId();
   const studiosId = useId();
   const ratingId = useId();
+  const ratingHintId = useId();
   const [query, setQuery] = useState("");
   const searchBox = useRef<HTMLInputElement>(null);
   const searched = useDebouncedValue(query, 250);
@@ -283,6 +284,7 @@ function HoldExceptions({
   const full = companies.length >= MAX_HOLD_TAGS;
   const count = exceptionCount(draft);
   const panel = PANELS[media];
+  const ratingTooLow = minRating !== null && minRating <= 0;
 
   return (
     <div className="rounded-md border">
@@ -371,11 +373,13 @@ function HoldExceptions({
               <Input
                 id={ratingId}
                 type="number"
-                min={0}
+                min={0.1}
                 max={10}
                 step={0.1}
                 placeholder="off"
                 value={minRating ?? ""}
+                aria-invalid={ratingTooLow}
+                aria-describedby={ratingHintId}
                 // "" must become null, not 0: `Number("") === 0`, and a bar of 0 would send every match.
                 onChange={(e) =>
                   onChange({ ...draft, minRating: e.target.value === "" ? null : Number(e.target.value) })
@@ -384,10 +388,16 @@ function HoldExceptions({
               />
               <span className="text-sm">on {ratingLabel}</span>
             </div>
-            <p className="text-xs text-muted-foreground">
+            <p
+              id={ratingHintId}
+              role={ratingTooLow ? "alert" : undefined}
+              className={cn("text-xs", ratingTooLow ? "text-destructive" : "text-muted-foreground")}
+            >
               {minRating === null
                 ? `Leave it blank to hold every matching ${panel.one}, however well rated.`
-                : `A matching ${panel.one} rated ${minRating} or higher goes out anyway.`}
+                : ratingTooLow
+                  ? "Enter a rating above 0, or clear the box."
+                  : `A matching ${panel.one} rated ${minRating} or higher goes out anyway.`}
             </p>
           </div>
         </div>
