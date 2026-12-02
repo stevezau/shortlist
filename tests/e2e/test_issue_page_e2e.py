@@ -101,7 +101,7 @@ class TestRunningACheck:
 
         expect(page.get_by_role("button", name=re.compile("ask plex directly", re.IGNORECASE))).to_be_visible()
         expect(
-            page.get_by_role("button", name=re.compile("does plex match shortlist.s records", re.IGNORECASE))
+            page.get_by_role("button", name=re.compile("plex against shortlist.s records", re.IGNORECASE))
         ).to_be_visible()
 
 

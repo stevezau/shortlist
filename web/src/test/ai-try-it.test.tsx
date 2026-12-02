@@ -191,7 +191,7 @@ describe("AiTryIt", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(/couldn.t try it/i);
-    expect(alert).toHaveTextContent(/nothing was written to plex/i);
+    expect(alert).toHaveTextContent(/runs page shows why/i);
     expect(alert).not.toHaveTextContent(/answer in time/i);
   });
 

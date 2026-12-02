@@ -1132,7 +1132,7 @@ class TestLivePlexTools:
 
         assert body["error"]
         assert body["missing_on_plex"] == []
-        assert "not the same as an empty one" in body["text"]
+        assert "No comparison made, because Plex could not be read" in body["text"]
 
     def test_drift_reports_a_delivered_row_that_is_not_on_the_server(self, client, monkeypatch):
         """The bug class this targets: the database records a change that never reached Plex."""

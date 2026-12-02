@@ -11,6 +11,11 @@ const PLAIN_WORDS: Record<string, string> = {
   theme_emoji: "the theme’s emoji",
 };
 
+/** What a chip says for a placeholder whose raw name is not user-facing wording ("seed" is internal). */
+const CHIP_WORDS: Record<string, string> = {
+  top_seed: "latest watch",
+};
+
 /**
  * A row's configured name, rendered honestly wherever the app names a row.
  *
@@ -56,7 +61,7 @@ export function RowName({
             key={i}
             className="mx-0.5 rounded bg-muted px-1 py-0.5 text-xs font-normal text-muted-foreground"
           >
-            {part.slice(1, -1).replace(/_/g, " ")}
+            {CHIP_WORDS[part.slice(1, -1)] ?? part.slice(1, -1).replace(/_/g, " ")}
           </span>
         ) : (
           part

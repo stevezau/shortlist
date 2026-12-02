@@ -85,7 +85,7 @@ describe("UserSeerrAccount", () => {
   it("says when Overseerr has no accounts to choose from", async () => {
     getSeerrOptions.mockResolvedValue({ default_user_id: null, users: [] });
     renderPicker();
-    expect(await screen.findByText(/no accounts to choose from/)).toBeInTheDocument();
+    expect(await screen.findByText(/Overseerr has no accounts yet/)).toBeInTheDocument();
   });
 
   it("is one quiet line for someone linked by their Plex sign-in, with Change to open the picker", async () => {
@@ -131,7 +131,7 @@ describe("UserSeerrAccount", () => {
     getSettings.mockResolvedValue({ "requests.overseerr.request_as_user_id": 12 });
     renderPicker({ ...SARAH, seerr_user_id: 12 });
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Shortlist files its own requests as this account, so none of its requests count as theirs.",
+      "Shortlist files its requests as this account, so none count as theirs.",
     );
   });
 

@@ -101,7 +101,7 @@ def _choose_no_curator(page: Page) -> None:
     expect(page.get_by_role("heading", name="Add an AI provider (optional)")).to_be_visible()
     none_card = page.get_by_role("button", name=re.compile(r"^None\b"))
     expect(none_card).to_be_visible()
-    expect(none_card).to_contain_text("Fully functional")
+    expect(none_card).to_contain_text("Free. Ranks by how often")
     none_card.click()
     expect(none_card).to_have_attribute("aria-pressed", "true")
     expect(page.get_by_text("Built-in picker ready. No AI provider needed.")).to_be_visible(timeout=LOAD)
@@ -119,8 +119,8 @@ def _pick_users(page: Page, *usernames: str) -> None:
 
     # The owner caveat is a design requirement, not decoration: the owner CANNOT be hidden
     # from, and they must learn that here rather than from their own Home screen tonight.
-    expect(page.get_by_text("Server owner")).to_be_visible()
-    expect(page.get_by_text(re.compile("cannot hide rows from the owner account.*Collections"))).to_be_visible()
+    expect(page.get_by_text("Server owner", exact=True)).to_be_visible()
+    expect(page.get_by_text(re.compile("hide rows from the server owner.*Collections"))).to_be_visible()
 
     for username in WIZARD_USERS:
         expect(page.get_by_role("cell", name=username, exact=True)).to_be_visible(timeout=LOAD)

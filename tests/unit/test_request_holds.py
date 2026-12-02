@@ -157,12 +157,12 @@ class TestRequestPass:
         report = _request_missing(cfg, _run_tmdb({1}), {(m.tmdb_id, m.media_type): m for m in movies}, dry_run=False)
         assert arr.movie_calls == [(2, False)]
         assert [m.tmdb_id for m in report.queued] == [1]
-        assert report.queued[0].detail == f"{HOLD_REASON_PREFIX} — tag “concert film”"
+        assert report.queued[0].detail == f"{HOLD_REASON_PREFIX}: tag “concert film”"
 
     def test_the_reason_classifies_as_a_queue_note_not_a_failed_send(self):
         from shortlist.server.services.run_persistence import _is_failure_detail
 
-        assert not _is_failure_detail(f"{HOLD_REASON_PREFIX} — genre Music")
+        assert not _is_failure_detail(f"{HOLD_REASON_PREFIX}: genre Music")
 
     def test_a_tmdb_outage_holds_the_movie_rather_than_sending_it(self, monkeypatch):
         arr = FakeArr()
@@ -172,7 +172,7 @@ class TestRequestPass:
         cfg = _cfg(radarr=RADARR, hold_genres=frozenset({DOCUMENTARY}))
         report = _request_missing(cfg, tmdb, {(1, MediaType.MOVIE): _movie(1)}, dry_run=False)
         assert arr.movie_calls == []
-        assert report.queued[0].detail.startswith(f"{HOLD_REASON_PREFIX} — couldn't read")
+        assert report.queued[0].detail.startswith(f"{HOLD_REASON_PREFIX}: couldn't read")
 
     def test_no_picks_changes_nothing_and_reads_no_extra_metadata(self, monkeypatch):
         arr = FakeArr()

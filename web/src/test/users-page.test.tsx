@@ -324,7 +324,7 @@ describe("UsersPage", () => {
     const { unmount } = renderPage();
     // A server with no owner row yet (pre-sync) shouldn't explain a caveat nobody has hit.
     expect(await screen.findByText("sarah")).toBeInTheDocument();
-    expect(screen.queryByText(/you.ll see everyone else.s rows/i)).toBeNull();
+    expect(screen.queryByText(/you.ll see every person.s row/i)).toBeNull();
     unmount();
 
     getUsers.mockResolvedValue([
@@ -337,7 +337,7 @@ describe("UsersPage", () => {
     // never reaches the owner's Home. The note used to claim otherwise and send them off to make a
     // Home user for nothing.
     expect(
-      await screen.findByText(/you.ll see everyone else.s rows/i),
+      await screen.findByText(/you.ll see every person.s row/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/Collections/i)).toBeInTheDocument();
     // The note must NOT claim the owner's Home shows everyone — `promotedToOwnHome` and

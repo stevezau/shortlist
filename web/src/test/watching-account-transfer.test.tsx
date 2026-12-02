@@ -530,7 +530,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
       screen.getByText(/puts that account back as it was before/i),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(/put back exactly as it was/i),
+      screen.queryByText(/put back as it was/i),
     ).not.toBeInTheDocument();
   });
 
@@ -551,7 +551,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
   });
 
   it("treats a 200 carrying errors as a refusal and SAYS WHY", async () => {
-    // Asserting only the absence of "put back exactly as it was" was satisfied by showing nothing —
+    // Asserting only the absence of "put back as it was" was satisfied by showing nothing —
     // which is exactly the bug that followed. The reason has to reach the screen: it comes back as a
     // 200, so React Query has no error object and the generic fallback ("please try again") invited
     // a retry of something that can never succeed.
@@ -572,7 +572,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
       await screen.findByText(/no longer one of your own plex home users/i),
     ).toBeInTheDocument();
     expect(
-      screen.queryByText(/put back exactly as it was/i),
+      screen.queryByText(/put back as it was/i),
     ).not.toBeInTheDocument();
   });
 
@@ -590,7 +590,7 @@ describe("TransferSteps keeps the undo reachable and correctly attributed", () =
 
     expect(await screen.findByText(/safe mode is on/i)).toBeInTheDocument();
     expect(
-      screen.queryByText(/put back exactly as it was/i),
+      screen.queryByText(/put back as it was/i),
     ).not.toBeInTheDocument();
   });
 
@@ -722,7 +722,7 @@ describe("TransferSteps does not contradict itself", () => {
     undoWatchTransfer.mockResolvedValue(result({ applied: 3 }));
     await userEvent.click(screen.getByRole("button", { name: /undo this/i }));
 
-    expect(await screen.findByText(/put back exactly as it was/i)).toBeInTheDocument();
+    expect(await screen.findByText(/put back as it was/i)).toBeInTheDocument();
     expect(screen.queryByText(/couldn.t undo it/i)).not.toBeInTheDocument();
   });
 
