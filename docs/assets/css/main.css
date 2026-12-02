@@ -72,6 +72,8 @@
   --accent-quiet: rgba(229, 160, 13, 0.12);
   --accent-line: rgba(229, 160, 13, 0.34);
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 12px 32px -12px rgba(0, 0, 0, 0.7);
+  /* Screenshots are dark, so on the dark page a soft shadow only reads as a faint halo. */
+  --shot-shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.35);
   --shadow-lg:
     0 2px 4px rgba(0, 0, 0, 0.5), 0 32px 64px -24px rgba(0, 0, 0, 0.85);
   --code-bg: #0f0f13;
@@ -83,6 +85,7 @@
 }
 
 :root[data-theme="light"] {
+  --shot-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 24px rgba(0, 0, 0, 0.08);
   --bg: #fcfcfb;
   --bg-soft: #f6f6f4;
   --surface: #ffffff;
@@ -1681,12 +1684,6 @@ hr {
   flex: none;
 }
 
-/* Sub-pages sit under their section rather than reading as siblings of it. */
-.footer__kid {
-  padding-left: 0.75rem;
-  font-size: 0.9em;
-}
-
 .footer a:hover {
   color: var(--accent-text);
 }
@@ -2344,6 +2341,7 @@ hr {
   width: 100%;
   height: auto;
   margin: 0;
+  box-shadow: var(--shot-shadow);
 }
 
 .prose .shot figcaption {
@@ -2832,7 +2830,12 @@ hr {
   max-width: 100% !important;
 }
 .preview-gallery figure { margin: 0; }
-.preview-gallery img { width: 100%; border: 1px solid var(--border); border-radius: var(--radius); }
+.preview-gallery img {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shot-shadow);
+}
 .preview-gallery figcaption { color: var(--muted); margin-top: 0.5rem; }
 
 /* Reference tables, wide screens: the Default column keeps room for a short value, and short code in

@@ -34,11 +34,13 @@
 
 ## What it does
 
-Plex shows every account the same recommendations. Shortlist reads each person's watch history, picks
-unwatched titles from your library, and puts them in rows on that person's Home screen: Picked for
-You, Because you watched, Watch it again, seasonal rows and more. Each pick shows why it was chosen.
+Shortlist adds personal recommendations to Plex, so the people on your server spend less time scrolling
+and more time watching.
 
-Rows rebuild on your schedule. Plex share filters keep each person's rows hidden from everyone else.
+It builds rows for each person from their watch history and what's in your library: Picked for You,
+Because you watched, Watch it again, seasonal rows for Halloween or Christmas, Popular on this server,
+and themed rows like "slow-burn heist films". The rows appear on each person's Plex Home screen, and
+nobody sees anyone else's.
 
 ## What it supports
 
@@ -53,51 +55,51 @@ Rows rebuild on your schedule. Plex share filters keep each person's rows hidden
 
 ## What it looks like
 
-| Add a row                                         | Rows                                    |
-| ------------------------------------------------- | --------------------------------------- |
-| ![The Add a row page](docs/images/templates.webp) | ![The rows page](docs/images/rows.webp) |
+<img src="docs/images/readme-picks.webp" alt="A person's picks, each with the reason it was chosen" width="100%">
 
-| A person's picks                                          | A run                                                                 |
-| --------------------------------------------------------- | --------------------------------------------------------------------- |
-| ![A person's picks and why](docs/images/user-detail.webp) | ![A finished run and the picks it built](docs/images/run-detail.webp) |
+<sub>Each person's picks, with the reason for each.</sub>
+
+<img src="docs/images/readme-dashboard.webp" alt="The dashboard's Impact report" width="100%">
+
+<sub>What people watched from their rows.</sub>
+
+<img src="docs/images/readme-add-row.webp" alt="The Add a row page" width="100%">
+
+<sub>Pick a kind of row and see who gets it.</sub>
+
+<img src="docs/images/readme-rows.webp" alt="The Rows page" width="100%">
+
+<sub>Every row, its audience and schedule.</sub>
 
 <sub>Screenshots are from a test library.</sub>
 
 ## Features
 
-- Every pick is a title in your library, ranked in code. No AI key needed.
-- Six row kinds and eleven templates. Each row has its own sources, size, libraries, audience and
-  schedule (nightly, weekly, monthly or never).
-- Seasonal rows for Halloween, Christmas, Valentine's Day, twenty ready-made holidays, film days and
-  spotlights, or your own dates. Hidden between seasons.
-- AI web search finds new titles that TMDB and Trakt miss.
-  [How it works](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
-- AI rows: describe a row ("slow-burn heist films"), approve the list the AI writes, and nightly runs
-  fill it per person with no further AI calls. Explore rows get a fresh theme every few days.
-- Place each row on Home, the library's Recommended shelf, or both.
-- Row posters: upload your own or generate one with your AI key.
-- Block a title from shaping someone's picks. It stays in their Plex history.
-- Requests: send picks you don't have to Radarr, Sonarr or Overseerr. Off by default. The top few
-  send each night; the rest wait in an inbox for your approval.
-- A Your requests row shows each person what they asked for once it's on Plex.
-- The dashboard shows what people watched from their rows, per person and per row.
-- Safe mode (`SHORTLIST_DRY_RUN=1`) makes every run a dry run: it shows what would change and writes
-  nothing to Plex.
-- Optional MCP access lets an AI assistant view or manage Shortlist, with sensitive changes approved
-  in the browser. Runs it starts can cost money with paid providers.
-  [Guide](https://shortlistapp.dev/guides/assistant-access/)
+- Six kinds of row, from Picked for You to seasonal and themed rows, each with its own audience and
+  schedule.
+- Works without AI. Add a key for [web search](https://shortlistapp.dev/guides/ai/) that finds new
+  releases, and for themed rows you describe in a sentence.
+- Seasonal rows for Halloween, Christmas and twenty other holidays appear on their own and hide
+  between seasons.
+- Optional requests: picks you don't have go to Radarr, Sonarr or Overseerr, automatically or after
+  your OK.
+- A dashboard shows what people watched from their rows.
+- Rows go on the Home screen, the Recommended shelf, or both, with your own poster art.
+- Safe mode shows what a run would change without writing anything to Plex.
+- An AI assistant can view or manage Shortlist over [MCP](https://shortlistapp.dev/guides/assistant-access/),
+  with sensitive changes approved by you.
 
 ## Privacy and safety
 
-- Each row carries a label, and every other account's share filter hides that label. A row is shown
-  on Home only after those filters are in place.
+- Each row carries a label, and every other account's share filter hides that label. A row reaches
+  the Home screen only after those filters are in place.
   [How it works](https://shortlistapp.dev/plex-per-user-collections/)
 - Plex can't hide rows from the server owner. The owner sees every row in each library's Collections
   tab and Recommended shelf, though not on their own Home screen.
 - Shortlist adds to each account's existing share filter and leaves the rest alone. It saves the
   original filters first, and uninstall restores them.
-- It only changes collections it created (labelled `shortlist_*`). Kometa collections and your own are
-  left alone.
+- It only changes collections it created (labelled `shortlist_*`), so Kometa collections and your own
+  stay as they are.
 
 ## Quick start
 

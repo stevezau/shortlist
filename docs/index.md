@@ -1,9 +1,9 @@
 ---
 layout: home
 permalink: /
-title: Private recommendation rows for every Plex user
+title: Personal recommendations for everyone on your Plex server
 description: >-
-  Shortlist is a free, open-source, self-hosted tool that gives each person on your Plex server
-  their own rows, built from what they watched and hidden from everyone else.
+  Shortlist is a free, open-source, self-hosted tool that adds personal recommendation rows to Plex,
+  built from each person's watch history and hidden from everyone else.
 updated: 2026-12-02
 ---
