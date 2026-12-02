@@ -15,6 +15,7 @@ export function RunSlowPlexCallout({
   found: RunStats["slow_smart_collections"];
 }) {
   if (!found || found.length === 0) return null;
+  const several = found.length > 1;
 
   return (
     <div
@@ -24,7 +25,9 @@ export function RunSlowPlexCallout({
     >
       <Turtle className="mt-0.5 h-4 w-4 text-warning" aria-hidden="true" />
       <div className="space-y-1.5 [overflow-wrap:anywhere]">
-        <p className="font-semibold">Smart collections slowing this run</p>
+        <p className="font-semibold">
+          {several ? "Smart collections slowing this run" : "A smart collection is slowing this run"}
+        </p>
         <ul className="space-y-0.5">
           {found.map((entry) => (
             <li key={entry.rating_key}>
@@ -33,7 +36,7 @@ export function RunSlowPlexCallout({
           ))}
         </ul>
         <p>
-          Change its rule “Episode Unwatched” to “Unwatched Episodes” in Plex (or
+          Change {several ? "each one’s" : "its"} rule “Episode Unwatched” to “Unwatched Episodes” in Plex (or
           “episode_unplayed” to “unplayed_episodes” in Kometa).{" "}
           <a
             href={DOCS_SLOW_RUNS_URL}

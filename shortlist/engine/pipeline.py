@@ -2072,7 +2072,8 @@ def _promote_one(
 def _slow_smart_collection_phase(ctx: EngineContext, report: RunReport) -> None:
     """Record smart collections that make every collection change in a big show library slow.
 
-    Read-only and best-effort: a failed read leaves the report unmeasured (None) and never fails the run.
+    Only libraries some row targets count: a slow rule elsewhere costs the run nothing. Read-only and
+    best-effort: a failed read leaves the report unmeasured (None) and never fails the run.
     """
     try:
         found = ctx.plex.slow_smart_collections()
@@ -2080,7 +2081,8 @@ def _slow_smart_collection_phase(ctx: EngineContext, report: RunReport) -> None:
         logger.warning("smart collection check skipped: {}", exc)
         return
     if isinstance(found, list):
-        report.slow_smart_collections = found
+        targeted = {str(section.key) for section in ctx.delivery_sections}
+        report.slow_smart_collections = [c for c in found if c.section_key in targeted]
 
 
 def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None:

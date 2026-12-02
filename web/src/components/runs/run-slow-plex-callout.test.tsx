@@ -33,6 +33,15 @@ describe("RunSlowPlexCallout", () => {
     expect(screen.getByText(/“Another” in Anime/)).toBeInTheDocument();
   });
 
+  it("speaks of one collection in the singular and several in the plural", () => {
+    const { unmount } = render(<RunSlowPlexCallout found={[ENTRY]} />);
+    expect(screen.getByText("A smart collection is slowing this run")).toBeInTheDocument();
+    unmount();
+
+    render(<RunSlowPlexCallout found={[ENTRY, { ...ENTRY, rating_key: "9" }]} />);
+    expect(screen.getByText(/Change each one’s rule “Episode Unwatched”/)).toBeInTheDocument();
+  });
+
   it("says what to change and links to the docs", () => {
     render(<RunSlowPlexCallout found={[ENTRY]} />);
     expect(

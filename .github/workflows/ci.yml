@@ -31,7 +31,7 @@ jobs:
   # of the very commit that then gets pushed, and a release tag can point at a commit dev already
   # passed. When this push's commit already has a green push or workflow_dispatch run, the test jobs
   # skip and the run only publishes. pull_request runs don't count: they test a merge commit, not
-  # this SHA. Fails open: any API error answers "not green", so everything runs.
+  # this SHA. Any doubt answers "not green" (scripts/ci_already_green.sh), so everything runs.
   already-green:
     runs-on: ubuntu-latest
     permissions:
@@ -39,24 +39,16 @@ jobs:
     outputs:
       green: ${{ steps.check.outputs.green }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
       - id: check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          green=false
-          if [[ "${{ github.event_name }}" == push ]]; then
-            # The newest 100 runs, filtered HERE. The API's own head_sha/status/branch filters read an
-            # index that lagged 20+ minutes behind (2026-12-03: a branch run green for 20 minutes was
-            # still missing), so a dev push straight after its branch run went unrecognised.
-            runs=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?per_page=100" \
-              --jq '[.workflow_runs[] | select(.head_sha == "${{ github.sha }}") | select(.conclusion == "success")
-                | select(.id != ${{ github.run_id }}) | select(.event == "push" or .event == "workflow_dispatch")
-                | .html_url]' \
-              || echo '[]')
-            echo "green runs for this commit: $runs"
-            if [[ "$runs" == *http* ]]; then green=true; fi
-          fi
-          echo "green=$green" >> "$GITHUB_OUTPUT"
+        run: >-
+          bash scripts/ci_already_green.sh "${{ github.repository }}" "${{ github.sha }}" "${{ github.run_id }}"
+          "${{ github.event_name }}" >> "$GITHUB_OUTPUT"
 
   lint:
     needs: [already-green]
