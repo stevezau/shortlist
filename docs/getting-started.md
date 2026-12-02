@@ -26,9 +26,10 @@ updated: 2026-10-10
 - **An AI provider** — Claude, GPT or Gemini, or a local server you run yourself (Ollama,
   llama.cpp, LM Studio, vLLM, LocalAI). This unlocks one extra source: a live web search for what
   to watch next.
-- **An [Exa](https://exa.ai) key _or_ your own [SearXNG](https://docs.searxng.org)** — either makes
-  that web search work with _any_ AI provider, including local ones that have no internet access.
-  Exa needs a free-tier signup; SearXNG is free and runs on your own hardware. See
+- **An [Exa](https://exa.ai) key, your own [SearXNG](https://docs.searxng.org), or
+  [Keenable](https://keenable.ai)** — any of them makes that web search work with _any_ AI provider,
+  including local ones that have no internet access. Exa needs a free-tier signup; SearXNG is free
+  and runs on your own hardware; Keenable works without a key. See
   [Which web-search backend should I use?](faq.md#which-web-search-backend-should-i-use).
 
 ## Release channels

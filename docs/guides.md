@@ -143,7 +143,7 @@ call, and Gemini decides for itself whether to use it — for "what should I wat
 never does. It answers from training data instead, so the titles are real and well-chosen but often
 years old. Nothing can force it: an explicit instruction to search, a search-shaped prompt and the
 API's own "always call a tool" setting all leave it at zero searches. If you are on Gemini and want
-genuinely current picks, point the backend at Exa or SearXNG. The logs say
+genuinely current picks, point the backend at Exa, SearXNG or Keenable. The logs say
 `Gemini answered without searching the web` whenever this happens, so you can tell at a glance.
 
 Claude and GPT both really search. GPT is much the cheaper of the two — about a cent per person per

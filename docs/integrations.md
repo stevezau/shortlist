@@ -1,6 +1,6 @@
 ---
 title: "What Shortlist works with: Plex, Radarr, Sonarr and more"
-description: Every service Shortlist can talk to — Plex, TMDB, Sonarr, Radarr, Overseerr, Jellyseerr, Trakt, MDBList, Exa, SearXNG, Tautulli and the AI providers — what each one adds, and which are actually required.
+description: Every service Shortlist can talk to — Plex, TMDB, Sonarr, Radarr, Overseerr, Jellyseerr, Trakt, MDBList, Exa, SearXNG, Keenable, Tautulli and the AI providers — what each one adds, and which are actually required.
 heading: What it works with
 updated: 2026-10-10
 ---
@@ -41,9 +41,11 @@ If you want a model to search the web before it answers:
 | **Your provider's own search** | Nothing extra — Claude, GPT and Gemini can search on their own |
 | **Exa**                        | A hosted search API and an account                          |
 | **SearXNG**                    | Search you host yourself. No account, no key.               |
+| **Keenable**                   | Hosted search. No key needed; 1,000 searches an hour        |
 
-A model you run yourself cannot search on its own, so it needs Exa or SearXNG. SearXNG is the option
-with nothing to sign up for.
+A model you run yourself cannot search on its own, so it needs Exa, SearXNG or Keenable. SearXNG is
+the option with nothing to sign up for or send to a third party; Keenable is the one with nothing to
+sign up for or run.
 
 ## Getting missing titles
 

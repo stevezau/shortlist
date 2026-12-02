@@ -58,6 +58,19 @@ def test_provider_configuration_requires_explicit_recurring_review():
             assert "does not cap" in plan.summary["quota_policy"]
 
 
+@pytest.mark.parametrize(("backend", "destinations"), [("keenable", ("https://api.keenable.ai",)), ("native", ())])
+def test_choosing_keenable_names_its_destination_for_approval(backend, destinations):
+    """Keenable needs no key or address, so choosing it is the moment a new host starts getting queries."""
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        with Session(engine) as session:
+            session.add(Setting(key="llm_web.search_provider", value={"v": "exa"}))
+            session.flush()
+            plan = SettingsAdapter(None).prepare(session, {"values": {"llm_web.search_provider": backend}})
+            assert plan.requirements.destination_ids == destinations
+            assert plan.requirements.requires_approval
+
+
 def test_assistant_service_url_cannot_smuggle_credentials():
     with disposing_engine(create_engine("sqlite://")) as engine:
         create_schema(engine)

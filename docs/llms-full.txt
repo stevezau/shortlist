@@ -131,9 +131,10 @@ Requirements, Docker install, first login and the setup wizard that connects you
 - **An AI provider** — Claude, GPT or Gemini, or a local server you run yourself (Ollama,
   llama.cpp, LM Studio, vLLM, LocalAI). This unlocks one extra source: a live web search for what
   to watch next.
-- **An [Exa](https://exa.ai) key _or_ your own [SearXNG](https://docs.searxng.org)** — either makes
-  that web search work with _any_ AI provider, including local ones that have no internet access.
-  Exa needs a free-tier signup; SearXNG is free and runs on your own hardware. See
+- **An [Exa](https://exa.ai) key, your own [SearXNG](https://docs.searxng.org), or
+  [Keenable](https://keenable.ai)** — any of them makes that web search work with _any_ AI provider,
+  including local ones that have no internet access. Exa needs a free-tier signup; SearXNG is free
+  and runs on your own hardware; Keenable works without a key. See
   [Which web-search backend should I use?](https://shortlistapp.dev/faq/#which-web-search-backend-should-i-use).
 
 ## Release channels
@@ -429,7 +430,7 @@ call, and Gemini decides for itself whether to use it — for "what should I wat
 never does. It answers from training data instead, so the titles are real and well-chosen but often
 years old. Nothing can force it: an explicit instruction to search, a search-shaped prompt and the
 API's own "always call a tool" setting all leave it at zero searches. If you are on Gemini and want
-genuinely current picks, point the backend at Exa or SearXNG. The logs say
+genuinely current picks, point the backend at Exa, SearXNG or Keenable. The logs say
 `Gemini answered without searching the web` whenever this happens, so you can tell at a glance.
 
 Claude and GPT both really search. GPT is much the cheaper of the two — about a cent per person per
@@ -1392,11 +1393,11 @@ What to expect:
 - **With Exa**, searches start from each person's recent watches and are shared between people. The
   instructions decide which of Exa's titles the AI keeps, not what Exa searches for.
 - **With Claude, GPT or Gemini searching for themselves**, the instructions steer the search too.
-- **With SearXNG**, they decide which titles the AI picks from the results.
+- **With SearXNG or Keenable**, they decide which titles the AI picks from the results.
 - **With no AI provider**, they have no effect. Exa's titles are used as found, and the other
   backends don't run AI web search at all.
-- **With a provider that can't search for itself**, such as a local model, and no Exa or SearXNG
-  chosen, they have no effect either. Choose Exa or SearXNG in **Settings → Connections**.
+- **With a provider that can't search for itself**, such as a local model, and no external backend
+  chosen, they have no effect either. Choose Exa, SearXNG or Keenable in **Settings → Connections**.
 - **Changing them rebuilds the row** on its next run. That goes for a row's own instructions and for
   the server-wide default a row uses.
 - **Cost.** Rows with different instructions can't share one AI web search, so such a row may cost
@@ -1817,8 +1818,9 @@ writes each pick's "why" in code. More sources means wider reach. Available toda
   critics' lists.
 
   It works on **every** provider. Choose its **Search backend** in Settings → Connections → Web
-  search: your provider's own web search (Claude, GPT or Gemini), an **Exa** key, or your own
-  self-hosted **SearXNG** — either external works with any provider, including a local Ollama model.
+  search: your provider's own web search (Claude, GPT or Gemini), an **Exa** key, your own
+  self-hosted **SearXNG**, or **Keenable** — any external one works with any provider, including a
+  local Ollama model.
   Exactly one backend is used, and its credentials live on that same card.
 
 Each row also chooses **which libraries** it builds in, using the row editor's Libraries picker. A
@@ -1918,7 +1920,7 @@ Settings → Defaults → Refresh & variety has five more dials, each of which a
   long-time favourites (films watched twice or more, shows finished or with 20+ episodes watched, anything
   rated 4 stars or more) and older watches from across the years, so a row isn't built only from last week's
   viewing. Recent only is the default and changes nothing. With the AI's own search the extra titles are
-  just added to what the AI is told; with Exa or SearXNG each one is one more search. **Older watches from**
+  just added to what the AI is told; with Exa, SearXNG or Keenable each one is one more search. **Older watches from**
   narrows how far back the older ones reach. On a person's page, **Show this week's mix** lists exactly which
   titles a row is using, and **Don't use** keeps one out of their picks from then on.
 
@@ -3513,7 +3515,7 @@ list. It does not erase Shortlist's activity history or audit record.
 # What Shortlist works with: Plex, Radarr, Sonarr and more
 Source: https://shortlistapp.dev/integrations/
 
-Every service Shortlist can talk to — Plex, TMDB, Sonarr, Radarr, Overseerr, Jellyseerr, Trakt, MDBList, Exa, SearXNG, Tautulli and the AI providers — what each one adds, and which are actually required.
+Every service Shortlist can talk to — Plex, TMDB, Sonarr, Radarr, Overseerr, Jellyseerr, Trakt, MDBList, Exa, SearXNG, Keenable, Tautulli and the AI providers — what each one adds, and which are actually required.
 
 **Two things are required: Plex, and a free TMDB key.** Everything below that is optional, and
 Shortlist runs with none of it — no AI account, no download apps, no paid anything.
@@ -3551,9 +3553,11 @@ If you want a model to search the web before it answers:
 | **Your provider's own search** | Nothing extra — Claude, GPT and Gemini can search on their own |
 | **Exa**                        | A hosted search API and an account                          |
 | **SearXNG**                    | Search you host yourself. No account, no key.               |
+| **Keenable**                   | Hosted search. No key needed; 1,000 searches an hour        |
 
-A model you run yourself cannot search on its own, so it needs Exa or SearXNG. SearXNG is the option
-with nothing to sign up for.
+A model you run yourself cannot search on its own, so it needs Exa, SearXNG or Keenable. SearXNG is
+the option with nothing to sign up for or send to a third party; Keenable is the one with nothing to
+sign up for or run.
 
 ## Getting missing titles
 
@@ -4683,7 +4687,7 @@ Settings -> Connections -> Webhook (`notify.webhook.url` / `notify.webhook.auth_
 ## Settings and connections
 
 ```
-GET/PUT /api/settings · POST /api/settings/test/{plex|tautulli|tmdb|llm|radarr|sonarr|overseerr|mdblist|trakt|exa|searxng|native_search|notify} (a PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}` — `changed` covers the changed keys only (secrets record `<redacted>` on both sides, long object values are summarised), and `actor` says WHO: `via` is `browser` or `api_token`, `client` is a truncated User-Agent. No client IP is recorded, deliberately: these rows are immutable and the support bundle exports them. Read it back with `/api/events/log?scope=settings.change` to see which thresholds a past run actually used, and what changed them)
+GET/PUT /api/settings · POST /api/settings/test/{plex|tautulli|tmdb|llm|radarr|sonarr|overseerr|mdblist|trakt|exa|searxng|keenable|native_search|notify} (a PUT that changes anything also writes a `settings.change` audit event carrying `{changed: {key: {from, to}}, actor: {via, account_id, client}}` — `changed` covers the changed keys only (secrets record `<redacted>` on both sides, long object values are summarised), and `actor` says WHO: `via` is `browser` or `api_token`, `client` is a truncated User-Agent. No client IP is recorded, deliberately: these rows are immutable and the support bundle exports them. Read it back with `/api/events/log?scope=settings.change` to see which thresholds a past run actually used, and what changed them)
 GET  /api/settings/defaults -> {key: default} (every setting's built-in default, with secrets and private keys left out, so the Settings page can mark a value that differs from it and offer to reset it)
 GET  /api/settings/arr/{radarr|sonarr}/options -> {quality_profiles, root_folders}
 GET  /api/settings/overseerr/options -> {users[], default_user_id} (the instance's accounts, for the "request as" dropdown, each with whether it auto-approves films/shows and whether it belongs to a real person; `default_user_id` is the account the API key itself is, so the UI can resolve "Server default". No profiles or folders — those are Overseerr's own)

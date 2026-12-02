@@ -442,6 +442,9 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=(
             *_CREDENTIAL_EFFECTS,
             _effect(
+                Effect.PROVIDER_SPEND, EffectTiming.FUTURE_RUN, "Future keyed Keenable searches use account credits."
+            ),
+            _effect(
                 Effect.PERSONAL_DATA_DISCLOSURE,
                 EffectTiming.FUTURE_RUN,
                 "History-derived search queries are sent to Keenable, which logs the query and IP address "

@@ -25,7 +25,9 @@ Three external providers ship today, all behind the same ``WebSearchProvider`` p
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Protocol
 
 import httpx
@@ -38,6 +40,13 @@ EXA_SEARCH_URL = "https://api.exa.ai/search"
 KEENABLE_DESTINATION = "https://api.keenable.ai"
 KEENABLE_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search"
 KEENABLE_PUBLIC_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search/public"
+# 429 is left out: Keenable's keyless hourly cap answers with a Retry-After of up to an hour, so a retry
+# only waits and fails again. KeenableClient reads the 429 itself.
+_KEENABLE_RETRY_STATUS = frozenset({500, 502, 503, 504})
+_KEENABLE_HOURLY_CAP = (
+    "Keenable's keyless limit of 1,000 searches an hour from this IP address is used up — "
+    "a free Keenable API key removes it."
+)
 _DEFAULT_RESULTS = 8
 _DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, small enough to stay cheap
 
@@ -546,8 +555,9 @@ class KeenableClient:
     ``http_retry.idempotent_post`` (repeating one changes nothing).
 
     * **With a key** — ``POST /v1/search`` and the key in the ``X-API-Key`` header, never the URL.
-    * **Without one** — ``POST /v1/search/public``, rate limited per IP, which Keenable requires an
-      ``X-Keenable-Title`` header on. It is a choice the owner makes by picking Keenable, not a
+    * **Without one** — ``POST /v1/search/public``, which Keenable requires an ``X-Keenable-Title``
+      header on. It allows 1,000 searches an hour per IP; once they are spent, the client skips
+      Keenable until the hour resets. It is a choice the owner makes by picking Keenable, not a
       fallback: nothing else in Shortlist reaches this host.
 
     Keenable logs the query and the IP address on both paths, keyed or not (docs.keenable.ai/data-privacy),
@@ -571,6 +581,9 @@ class KeenableClient:
         self._api_key = api_key.strip()
         self._provider_controls = provider_controls
         self._timeout = timeout
+        # time.monotonic() until which the keyless hourly cap is spent. One client serves a whole run,
+        # so every later seed skips the call instead of failing at Keenable.
+        self._capped_until = 0.0
 
     def search(self, query: str, *, num_results: int = _DEFAULT_RESULTS) -> list[SearchResult]:
         """Run one search and return up to ``num_results`` results with their snippets.
@@ -602,6 +615,8 @@ class KeenableClient:
         return results
 
     def _post(self, query: str, num_results: int) -> dict:
+        if time.monotonic() < self._capped_until:
+            raise RuntimeError(_KEENABLE_HOURLY_CAP)
         with provider_call(
             self._provider_controls,
             ProviderCall(kind="external_search", provider=self.name, destination=KEENABLE_DESTINATION),
@@ -619,6 +634,7 @@ class KeenableClient:
             KEENABLE_SEARCH_URL if self._api_key else KEENABLE_PUBLIC_SEARCH_URL,
             attempts=1 if bounded else 2,
             status_attempts=1 if bounded else 3,
+            retry_status=_KEENABLE_RETRY_STATUS,
             **({"follow_redirects": False} if bounded else {}),
             headers=headers,
             json={
@@ -633,6 +649,10 @@ class KeenableClient:
             raise RuntimeError(f"Keenable rejected the API key (HTTP {response.status_code}) — check it is current.")
         if response.status_code == 402:
             raise RuntimeError("Keenable says the account is out of credits (HTTP 402) — add credits, then retry.")
+        if not self._api_key and _keenable_hourly_cap_spent(response):
+            self._note_hourly_cap(response)
+            if response.status_code == 429:
+                raise RuntimeError(_KEENABLE_HOURLY_CAP)
         if response.status_code == 429:
             raise RuntimeError(
                 "Keenable rate limited the search (HTTP 429)"
@@ -648,11 +668,53 @@ class KeenableClient:
         except ValueError as e:
             raise RuntimeError("Keenable answered with something other than JSON.") from e
 
+    def _note_hourly_cap(self, response: httpx.Response) -> None:
+        """Skip Keenable until the hourly window resets, and say so once."""
+        already_capped = time.monotonic() < self._capped_until
+        wait_s = _seconds_until_reset(response)
+        self._capped_until = time.monotonic() + wait_s
+        if not already_capped and wait_s > 0:
+            logger.warning(
+                "Keenable: the keyless limit of 1,000 searches an hour is used up; skipping Keenable searches "
+                "for {:.0f} min. A free Keenable API key removes the hourly limit.",
+                wait_s / 60,
+            )
+
     def ping(self) -> str:
-        """A probe for the Settings 'test connection' button; raises with the fix on a bad key."""
-        found = self.search("popular movies and TV shows to watch this week", num_results=1)
-        mode = "key works" if self._api_key else "answered without a key"
-        return f"Keenable {mode} — {len(found)} result{'' if len(found) == 1 else 's'}"
+        """A probe for the Settings 'test connection' button; raises with the fix on a bad key.
+
+        Reports whether Keenable answered, not how many results: `moderation` can legitimately remove
+        every result, and "0 results" in green reads as a failure (the same lesson as ``ExaClient.ping``).
+        """
+        self.search("popular movies and TV shows to watch this week", num_results=1)
+        if self._api_key:
+            return "Keenable key works"
+        return "Keenable works without a key (1,000 searches an hour per IP address)"
+
+
+def _keenable_hourly_cap_spent(response: httpx.Response) -> bool:
+    """Whether a keyless response says the hour's searches are gone (docs.keenable.ai/errors#429).
+
+    Every keyless response carries ``X-RateLimit-Remaining``; the cap's own 429 also names
+    ``public_rate_limit_hourly``, so either is enough.
+    """
+    if response.headers.get("X-RateLimit-Remaining") == "0":
+        return True
+    if response.status_code != 429:
+        return False
+    try:
+        return response.json().get("code") == "public_rate_limit_hourly"
+    except (ValueError, AttributeError):
+        return False
+
+
+def _seconds_until_reset(response: httpx.Response) -> float:
+    """Seconds until ``X-RateLimit-Reset`` (an ISO 8601 time), within one hour; a full hour if unreadable."""
+    try:
+        seconds = (datetime.fromisoformat(response.headers["X-RateLimit-Reset"]) - datetime.now(UTC)).total_seconds()
+    except (KeyError, ValueError, TypeError):
+        return 3600.0
+    return min(3600.0, max(0.0, seconds))
 
 
 def _unresponsive(payload: dict) -> list[str]:

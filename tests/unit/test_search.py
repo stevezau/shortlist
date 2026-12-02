@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -27,6 +28,9 @@ from shortlist.engine.clients.search import (
 )
 
 _KEENABLE = json.loads((Path(__file__).parents[1] / "fixtures" / "keenable_search.json").read_text())
+_KEENABLE_HOURLY_CAP = json.loads(
+    (Path(__file__).parents[1] / "fixtures" / "keenable_rate_limit_hourly.json").read_text()
+)
 _FIXTURE = json.loads((Path(__file__).parents[1] / "fixtures" / "searxng_search.json").read_text())
 # A real Exa `deep-lite` response with `outputSchema` attached, recorded 2026-09-02. Verbatim except
 # the `grounding` array, trimmed from 93 near-identical entries to 3 (40KB of the 59KB).
@@ -504,13 +508,21 @@ class TestKeenableClient:
         assert len(route.calls) == 1  # the docs say stop on 402, don't retry
 
     @respx.mock
-    def test_a_rate_limit_is_retried_then_names_the_per_ip_limit_for_the_keyless_path(self):
+    def test_a_rate_limit_is_not_retried_and_names_the_per_ip_limit_for_the_keyless_path(self):
         route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(
             return_value=httpx.Response(429, headers={"Retry-After": "1"})
         )
         with pytest.raises(RuntimeError, match="limited per IP"):
             KeenableClient().search("q")
-        assert len(route.calls) > 1  # 429 is retried by http_retry before it surfaces
+        assert len(route.calls) == 1
+
+    @respx.mock
+    def test_a_server_error_is_still_retried(self):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(
+            side_effect=[httpx.Response(503), httpx.Response(200, json=_KEENABLE)]
+        )
+        assert KeenableClient().search("q", num_results=3)
+        assert len(route.calls) == 2
 
     @respx.mock
     def test_a_server_error_never_carries_the_url(self):
@@ -530,11 +542,86 @@ class TestKeenableClient:
     def test_ping_reports_which_path_answered(self):
         respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
         respx.post(KEENABLE_SEARCH_URL).mock(return_value=httpx.Response(200, json=_KEENABLE))
-        assert KeenableClient().ping() == "Keenable answered without a key — 1 result"
-        assert KeenableClient("k").ping() == "Keenable key works — 1 result"
+        assert KeenableClient().ping() == "Keenable works without a key (1,000 searches an hour per IP address)"
+        assert KeenableClient("k").ping() == "Keenable key works"
+
+    @respx.mock
+    def test_ping_passes_when_moderation_leaves_no_results(self):
+        respx.post(KEENABLE_SEARCH_URL).mock(return_value=httpx.Response(200, json={"results": []}))
+        assert KeenableClient("k").ping() == "Keenable key works"
 
     @respx.mock
     def test_ping_surfaces_a_bad_key(self):
         respx.post(KEENABLE_SEARCH_URL).mock(return_value=httpx.Response(403))
         with pytest.raises(RuntimeError, match="rejected the API key"):
             KeenableClient("bad").ping()
+
+
+def _hourly_cap(reset_in_s: float | None) -> httpx.Response:
+    """The documented keyless hourly-cap 429, with its reset moved relative to now."""
+    headers = dict(_KEENABLE_HOURLY_CAP["headers"])
+    del headers["X-RateLimit-Reset"]
+    if reset_in_s is not None:
+        headers["X-RateLimit-Reset"] = (datetime.now(UTC) + timedelta(seconds=reset_in_s)).isoformat()
+    return httpx.Response(429, headers=headers, json=_KEENABLE_HOURLY_CAP["body"])
+
+
+class TestKeenableHourlyCap:
+    """The keyless endpoint allows 1,000 searches an hour per IP. Once spent, every search fails until the
+    reset, so retrying (Retry-After can be up to an hour) or asking again for the next seed only wastes the run.
+    """
+
+    @respx.mock
+    def test_the_cap_is_not_retried_and_skips_every_later_search(self):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=_hourly_cap(reset_in_s=1800))
+        client = KeenableClient()
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("q")
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("next seed")
+        assert len(route.calls) == 1
+
+    @respx.mock
+    def test_a_success_that_spends_the_last_search_skips_the_next_one(self):
+        reset = (datetime.now(UTC) + timedelta(minutes=30)).isoformat()
+        headers = {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": reset}
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(
+            return_value=httpx.Response(200, headers=headers, json=_KEENABLE)
+        )
+        client = KeenableClient()
+        assert client.search("q", num_results=3)
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("next seed")
+        assert len(route.calls) == 1
+
+    @respx.mock
+    def test_the_cap_ends_at_the_reset_time(self):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=_hourly_cap(reset_in_s=-1))
+        client = KeenableClient()
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("q")
+        with pytest.raises(RuntimeError):
+            client.search("next seed")
+        assert len(route.calls) == 2
+
+    @respx.mock
+    def test_with_no_reset_time_the_cap_still_holds(self):
+        route = respx.post(KEENABLE_PUBLIC_SEARCH_URL).mock(return_value=_hourly_cap(reset_in_s=None))
+        client = KeenableClient()
+        with pytest.raises(RuntimeError):
+            client.search("q")
+        with pytest.raises(RuntimeError, match="1,000 searches an hour"):
+            client.search("next seed")
+        assert len(route.calls) == 1
+
+    @respx.mock
+    def test_a_keyed_rate_limit_never_skips_later_searches(self):
+        """Keyed calls have no hourly cap, only a per-second one, so the next seed may go ahead."""
+        route = respx.post(KEENABLE_SEARCH_URL).mock(
+            return_value=httpx.Response(429, headers={"Retry-After": "1"}, json={"code": "rate_limit_per_second"})
+        )
+        client = KeenableClient("k")
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="rate limited"):
+                client.search("q")
+        assert len(route.calls) == 2

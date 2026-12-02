@@ -119,7 +119,8 @@ but nobody pictured here watched anything.</sub>
   source: a live web search for current, well-reviewed titles that TMDB and Trakt miss.
 - 🔎 **Web search that works with _any_ model, even offline ones.** Shortlist runs the search itself,
   so your model never needs internet access. Use your provider's own web search, an
-  [Exa](https://exa.ai) key, or your own [SearXNG](https://docs.searxng.org).
+  [Exa](https://exa.ai) key, your own [SearXNG](https://docs.searxng.org), or
+  [Keenable](https://keenable.ai) (no key needed).
   [How it works](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
 - ✍️ **AI instructions.** Tell AI web search what to look for, server-wide or per row.
   [Details](https://shortlistapp.dev/guides/rows/what-goes-in/#ai-instructions)
