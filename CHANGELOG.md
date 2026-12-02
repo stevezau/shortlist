@@ -14,7 +14,7 @@ All notable changes to this project are documented here. This project follows
 
 - A "Your requests" row now updates within minutes of a request landing. Every 5 minutes Shortlist checks Overseerr for requests completed in the last 24 hours and updates that person's row, at most once an hour. A new **Update as soon as a request lands** switch on each requests row is on by default, including existing rows, so they may get one early update after you upgrade. Requests made only through Radarr/Sonarr tags still wait for the schedule. ([#191](https://github.com/stevezau/shortlist/issues/191))
 - **Don't request these automatically** now holds shows too, with separate **Movies** and **Shows** panels in **Settings → Requests**. Your existing picks stay in the Movies panel.
-- **Send anyway if…** under each panel lets a held title go out on its own when it comes from a studio you add or is rated at least a score you set.
+- **Send anyway if…** under each panel sends a held title anyway when it comes from a studio you add, or is rated at least the score you set.
 - In the hold preview, click a held title to see its studios and **Let through** adds one. The studio search now shows each studio's country and logo.
 
 ## [1.15.0] - 2026-11-08
