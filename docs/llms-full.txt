@@ -62,7 +62,7 @@ that has left the server, which uninstall lists.
 
 Every page of the Shortlist documentation, in the site's own reading order. The index version of this file is at https://shortlistapp.dev/llms.txt.
 
-# Personal recommendations for everyone on your Plex server
+# Every person on your Plex server gets their own recommendations
 Source: https://shortlistapp.dev/
 
 Shortlist is a free, open-source, self-hosted tool that adds personal recommendation rows to Plex, built from each person's watch history and hidden from everyone else.

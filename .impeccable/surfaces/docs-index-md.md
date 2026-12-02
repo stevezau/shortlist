@@ -13,9 +13,9 @@ Proof/content: the two-account capture (Sarah vs Mike), real reasons, version + 
 
 ## Direction contract
 
-THESIS: Show two people's Homes differing, legibly, before any claim. Refuses the centred-H1-with-one-gold-word + stats band + icon grids landing template.
-OWN-WORLD: Existing site palette and type. The hero is two cropped Plex Home captures side by side, each with a visible "Because you watched" reason, on a near-black stage; the rest of the page uses the site's existing light/dark neutrals. Section rhythm: proof, install, how privacy works, what it writes and undoes, maintenance strip, FAQ. No kickers above headings. One install command everywhere via an include.
-STORY: "Each person gets their own private row, hidden from everyone else. Here are two of them. Here is the one command." Then they star or install.
-FIRST VIEWPORT: H1 with "private" in it, one-sentence definition, the two Homes at readable scale, compose snippet under them as the primary action with a secondary GitHub button showing the star count. The maintenance strip (version, date, PMS requirement, MIT, "nightly on a 40-user server") directly under.
+THESIS: Say what it does and why in words first, then show it: two people's Homes differing, legibly, at a size that confirms the words. Refuses the centred-H1-with-one-gold-word + stats band + icon grids landing template.
+OWN-WORLD: Existing site palette and type. The hero is one centred column from 760px up (headline, one short paragraph naming the problem and the fix, Install with Docker + GitHub buttons), then the two cropped Plex Home captures side by side, capped at 60rem so the pair ends inside an 800px-tall laptop screen; left-aligned on phones. The rest of the page uses the site's existing light/dark neutrals. Section rhythm: hero + maintenance strip, how it picks, row kinds, how privacy works, install, what it writes and undoes, FAQ. No kickers above headings. One install command everywhere via an include.
+STORY: "Big libraries make people scroll forever. Shortlist gives each person their own rows from what they watched, hidden from everyone else. Here are two of them." Then they install or star.
+FIRST VIEWPORT: H1 (outcome for the reader), the problem-and-fix paragraph, the two buttons, the two Homes at readable scale with "Because you watched" captions. The maintenance strip (version, date, MIT, Plex Pass, "nightly on a 40-user server") directly under. Owner decision 2026-12-02, after the previous version's Homes filled the first screen.
 FORM: Refinement of the incumbent world; no concept seed.
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance.

@@ -626,18 +626,48 @@ hr {
 
 .home-hero__head {
   display: grid;
-  gap: 0.9rem 3rem;
-  align-items: end;
-  margin-bottom: clamp(1.25rem, 0.9rem + 1vw, 1.6rem);
+  gap: 1rem;
+  justify-items: start;
+  margin-bottom: clamp(1.75rem, 1.2rem + 1.6vw, 2.5rem);
 }
 
-@media (min-width: 1000px) {
+.home-hero__cta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+}
+
+/* From tablet up the hero is one centred column: the words, then the two Homes as one pair beneath
+   them, so neither side of the screen is left empty beside the other. */
+@media (min-width: 760px) {
   .home-hero__head {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+    justify-items: center;
+    text-align: center;
+  }
+
+  .home-hero__cta {
+    justify-content: center;
+  }
+
+  .home-homes {
+    margin-inline: auto;
+  }
+
+  .home-hero .home-facts {
+    justify-content: center;
+    margin-left: 0;
+    clip-path: none;
+  }
+
+  .home-hero .home-facts li:first-child::before {
+    display: none;
   }
 }
 
 .home-hero h1 {
+  max-width: 30ch;
+  text-wrap: balance;
   font-size: clamp(2.05rem, 1.15rem + 3vw, 3.5rem);
   letter-spacing: -0.028em;
   font-weight: 700;
@@ -648,7 +678,7 @@ hr {
   margin: 0;
   font-size: clamp(1.02rem, 0.96rem + 0.3vw, 1.14rem);
   color: var(--text-soft);
-  max-width: 34rem;
+  max-width: 40rem;
   text-wrap: pretty;
 }
 
@@ -663,9 +693,12 @@ hr {
   gap: clamp(1rem, 0.6rem + 0.8vw, 1.25rem);
 }
 
+/* Capped so the pair confirms the headline without filling the first screen: each Home is about
+   470px wide, 330px tall, and the pair ends inside an 800px-tall laptop screen. */
 @media (min-width: 760px) {
   .home-homes {
     grid-template-columns: 1fr 1fr;
+    max-width: 60rem;
   }
 }
 
@@ -696,29 +729,11 @@ hr {
   color: var(--text);
 }
 
-.home-stage figcaption {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  margin: 1rem 0.2rem 0;
-  padding-top: 0.85rem;
-  border-top: 1px solid var(--border);
-  color: var(--text);
-  font-size: 0.95rem;
-  font-weight: 560;
-}
-
-.home-stage figcaption svg {
-  width: 17px;
-  height: 17px;
-  flex: none;
-  color: var(--amber);
-}
 
 .home-install {
   display: grid;
   gap: 1.25rem clamp(2rem, 1rem + 3vw, 3.5rem);
-  margin-top: clamp(1.5rem, 1rem + 1.6vw, 2.25rem);
+  margin-top: 1.25rem;
   align-items: start;
 }
 

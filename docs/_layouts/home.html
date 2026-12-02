@@ -2,10 +2,11 @@
 layout: default
 ---
 {%- comment -%}
-The landing page. One idea, shown before it is claimed: two people on the same server, two different
-rows, neither visible to the other. Then the one install, then how the privacy works, what it writes
-and how to undo it, the row kinds, and the questions that disqualify a reader (an AI key, Jellyfin)
-answered in the open.
+The landing page. The first screen says what Shortlist does and why in words (headline, one short
+paragraph, two buttons), then shows it: two people on the same server, two different rows, neither
+visible to the other, at a size that confirms the words without burying them (owner, 2026-12-02).
+Then how it picks, the row kinds, how the privacy works, the install, what it writes and how to undo
+it, and the questions that disqualify a reader (an AI key, Jellyfin) answered in the open.
 
 House style: plain words, almost no em dashes, plain H2s with no kicker above them. Anything every
 self-hosted app already has (a dark UI, a healthcheck, multi-arch images) is not a selling point and
@@ -20,13 +21,16 @@ in several places and pushed the proof (the two Homes) below the fold.
   <section class="home-hero">
     <div class="home-wide">
       <div class="home-hero__head">
-        <h1>Personal recommendations for everyone on your Plex server</h1>
+        <h1>Every person on your Plex server gets their own recommendations</h1>
         <p class="home-hero__def">
-          On a big library, people scroll for ages before they pick something. Shortlist gives each
-          person their own rows on their Plex Home screen, picked from your library based on what
-          they've watched, and nobody sees anyone else's. It's free, open source, and runs in one
-          Docker container on your own server.
+          On a big library, people scroll for ages before they pick something. Shortlist reads what
+          each person watched and fills their Plex Home screen with titles from your library they
+          haven&rsquo;t seen yet. Nobody sees anyone else&rsquo;s rows.
         </p>
+        <div class="home-hero__cta">
+          <a class="btn btn--primary btn--lg" href="#install">Install with Docker</a>
+          {% include github-button.html %}
+        </div>
       </div>
 
       {%- comment -%}
@@ -56,34 +60,7 @@ in several places and pushed the proof (the two Homes) below the fold.
             <p class="home-home__cap"><strong>Mike</strong><span>Because you watched <i>Breaking Bad</i></span></p>
           </div>
         </div>
-        <figcaption>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-            <path d="M3 3l18 18"/>
-            <path d="M10.6 5.1A9.9 9.9 0 0 1 12 5c5 0 9 4.5 9 7a12 12 0 0 1-2.2 3.2"/>
-            <path d="M6.6 6.7C4.3 8.1 3 10.3 3 12c0 2.5 4 7 9 7a9.6 9.6 0 0 0 4.4-1.1"/>
-            <path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>
-          </svg>
-          Two people on one server. Neither sees the other&rsquo;s rows.
-        </figcaption>
       </figure>
-
-      <div class="home-install" id="install">
-        {% include install.html bare=true %}
-        <div>
-          <p class="home-install__lead">
-            Save it as <code class="home-ic">docker-compose.yml</code>, run
-            <code class="home-ic">docker compose up -d</code>, then open
-            <code class="home-ic">http://your-host:5959</code>. The setup wizard connects Plex and builds
-            the first rows in about ten minutes.
-          </p>
-          <p class="home-install__small">
-            Add <code class="home-ic">SHORTLIST_DRY_RUN=1</code> to see every change it would make while
-            writing nothing to Plex. Other ways to install are in the
-            <a href="{{ '/getting-started/#other-ways-to-install' | relative_url }}">install guide</a>.
-          </p>
-          {% include github-button.html %}
-        </div>
-      </div>
 
       <ul class="home-facts" role="list" aria-label="Project status">
         <li><a href="{{ site.repo }}/releases/tag/v{{ site.stable_version }}">v{{ site.stable_version }}</a></li>
@@ -220,7 +197,30 @@ in several places and pushed the proof (the two Homes) below the fold.
     </div>
   </section>
 
-  <section class="section" id="writes">
+  <section class="section" id="install">
+    <div class="home-wide">
+      <h2>Install</h2>
+      <div class="home-install">
+        {% include install.html bare=true %}
+        <div>
+          <p class="home-install__lead">
+            Save it as <code class="home-ic">docker-compose.yml</code>, run
+            <code class="home-ic">docker compose up -d</code>, then open
+            <code class="home-ic">http://your-host:5959</code>. The setup wizard connects Plex and builds
+            the first rows in about ten minutes.
+          </p>
+          <p class="home-install__small">
+            Add <code class="home-ic">SHORTLIST_DRY_RUN=1</code> to see every change it would make while
+            writing nothing to Plex. Other ways to install are in the
+            <a href="{{ '/getting-started/#other-ways-to-install' | relative_url }}">install guide</a>.
+          </p>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <section class="section section--tint" id="writes">
     <div class="home-wide reveal">
       <h2>What it writes to your server, and how to undo it</h2>
       <div class="home-ledger">
@@ -262,7 +262,7 @@ in several places and pushed the proof (the two Homes) below the fold.
   wording (_data/faq.yml). The rest keep the wording people type into a search box.
   The FAQPage structured data (faq-jsonld.html) is emitted below from the same list, and on /faq/.
   {%- endcomment -%}
-  <section class="section section--tint" id="faq">
+  <section class="section" id="faq">
     <div class="home-wide home-split">
       <div class="home-sticky">
         <h2>Common questions</h2>
