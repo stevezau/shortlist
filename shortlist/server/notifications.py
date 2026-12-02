@@ -846,6 +846,37 @@ _CONTENTION_REPEATS = 3
 _CONTENTION_WINDOW = timedelta(days=1)
 
 
+def _slow_smart_collections(session: Session) -> dict | None:
+    """Smart collections that slow every row change in a big TV library, from the newest run that measured.
+
+    The id is built from the collections' keys, not the run, so a dismissal holds night after night and a
+    different collection brings the card back.
+    """
+    run = _newest_run_with(session, "slow_smart_collections")
+    found = (run.stats or {}).get("slow_smart_collections") if run else None
+    if not run or not found:
+        return None
+    keys = sorted(str(entry["rating_key"]) for entry in found)
+    bullets = "\n".join(f"\u2022 {entry['title']} ({entry['section_title']})" for entry in found)
+    return {
+        "id": "slow-smart-collection-" + "-".join(keys),
+        "severity": "warning",
+        "title": "A smart collection is slowing your runs",
+        "body": (
+            "Each time Shortlist changes a row, Plex re-checks every smart collection in that library. "
+            "These smart collections make that check scan every episode, which adds several seconds to each "
+            "change and can stretch a run past an hour:\n\n"
+            f"{bullets}\n\n"
+            'In Plex, edit each one and change its rule "Episode unwatched" to "Unwatched". It keeps the same '
+            "shows. If Kometa made it, change `episode_unplayed: true` to `unplayed_episodes: true` in your "
+            "Kometa config instead, or Kometa will put the old rule back."
+        ),
+        "action_url": f"/runs/{run.id}",
+        "action_label": "See the run",
+        "dismissable": True,
+    }
+
+
 def _shelf_contention(session: Session) -> dict | None:
     """Something OUTSIDE Shortlist is reordering the Recommended shelf, and we keep undoing each other.
 
@@ -1121,6 +1152,7 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
         _restrictions_restored(session),
         _owner_sees_all_rows(session),
         _shelf_contention(session),
+        _slow_smart_collections(session),
         _playback_listener_down(store),
     ]
     dismissed = set(store.get(DISMISSED_KEY) or [])
