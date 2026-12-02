@@ -24,6 +24,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.theme_rotation import rotating_users, row_media
+from shortlist.server.settings_store import SettingsStore
 
 #: A request must sit this long before a run starts, so a burst of completions becomes one run.
 SETTLE_MIN = 10
@@ -232,6 +233,9 @@ def _owed_if_due(sessions, completed, sources, people, db_ids, read, runnable, n
 def _runnable(app) -> set[int]:
     """Plex account ids a run would build right now; empty under pause all."""
     with app.state.sessions() as session:
+        # Checked here first: the roster read logs "all runs are paused" on every call, a line every 5 minutes.
+        if SettingsStore(session).get("paused_all"):
+            return set()
         return {p.plex_account_id for p in app.state.run_service.enabled_profiles(session)}
 
 

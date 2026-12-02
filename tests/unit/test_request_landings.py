@@ -20,6 +20,7 @@ from shortlist.server.services.request_landings import (
     still_owed,
     tick,
 )
+from shortlist.server.settings_store import SettingsStore
 from tests.conftest import make_profile
 
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
@@ -386,11 +387,13 @@ class FakeRunService:
         self.people, self.db_ids, self.sources = people, db_ids, sources
         self.started: list[dict] = []
         self.not_run: set[int] = set()
+        self.roster_reads = 0
 
     def build_request_sources_only(self):
         return self.sources, self.people, self.db_ids
 
     def enabled_profiles(self, session):
+        self.roster_reads += 1
         return [p for p in self.people if p.plex_account_id not in self.not_run]
 
     async def start_run(self, **kwargs) -> int:
@@ -445,6 +448,17 @@ class TestTick:
         service.not_run = {101, 102}
         asyncio.run(tick(make_app(sessions, service)))
         assert service.started == []
+
+    def test_pause_all_starts_nothing_without_reading_the_roster(self, sessions, seerr):
+        """The roster read logs "all runs are paused" each time, which would be a line every 5 minutes."""
+        _, ids = seed(sessions)
+        with sessions() as s:
+            SettingsStore(s).set("paused_all", True)
+            s.commit()
+        seerr.completed = [request(1, 1)]
+        service = FakeRunService(profiles(1), {101: ids[0]})
+        asyncio.run(tick(make_app(sessions, service)))
+        assert service.started == [] and service.roster_reads == 0
 
     def test_idle_tick_writes_nothing(self, sessions, seerr):
         seed(sessions)
