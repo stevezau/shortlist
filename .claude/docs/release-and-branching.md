@@ -2,14 +2,15 @@
 
 Moved out of `.claude/CLAUDE.md`. Read before pushing to `master`, cutting a release, or touching branch protection / required CI checks.
 
-- **Branch model** (mirrors media_preview_generator): `dev` is the default/working branch — commit
-  and push here; every green `dev` push publishes `ghcr.io/stevezau/shortlist:dev`. `master` is the
-  stable branch, advanced only by promoting `dev` → `master` via PR at release time. A `master` push
-  runs NOTHING: master only advances by merging a PR that just ran the whole workflow on the same
-  content, and the release tag points at that very merge commit, so master and the tag were testing
-  one identical SHA twice (v1.7.0 ran the full suite four times over one tree before this was cut).
-  The two runs that gate a release are the PR and the tag. Releases are cut by tagging `vX.Y.Z` on
-  `master` (CI builds `:latest` + `:X.Y.Z` + `:dev`). Publishing is gated on lint+tests+e2e green.
+- **Branch model**: `dev` is the default/working branch; commit and push here, and every green `dev` push
+  publishes `ghcr.io/stevezau/shortlist:dev`. `master` advances only by a `dev` → `master` PR at release time;
+  release tags `vX.Y.Z` go on `master` (CI builds `:latest` + `:X.Y.Z` + `:dev`).
+- **One full CI run per commit.** The suite runs on the branch run that comes before a `dev` push. A push
+  (dev or tag) whose commit already has a green push or `workflow_dispatch` run skips the tests and only
+  publishes (`already-green` job in `ci.yml`); a commit that never passed runs everything. A `master` push runs
+  nothing, and `dev` → `master` PRs run nothing: `master`'s required checks are read from the PR head commit,
+  which is the `dev` tip and already carries them. If a release PR ever shows those checks as "expected"
+  instead of passed, run `gh workflow run ci.yml --ref dev` and say so to the owner.
 - **Branch protection.** Force-pushes and deletions are blocked on both branches. `master` also
   requires `lint`/`test-python`/`test-web`/`e2e` — which are GATE jobs (`test-python`/`e2e` just
   assert their `*-shard` matrix legs passed), so the shard count can change without touching branch
@@ -39,8 +40,9 @@ Only the owner decides to release. The checklist, in order:
 2. Bump `__version__` in `shortlist/__init__.py` (`pyproject.toml` reads it).
 3. Regenerate `web/openapi.snapshot.json` (command in `tests/unit/test_openapi_snapshot.py`) and the two
    generated website files, `python scripts/build_feed.py` and `python scripts/build_llms_full.py`.
-4. Open the `dev` → `master` PR, run the Architecture Review on it (a release PR always gets one), and merge
-   once CI is green.
+4. Run the Architecture Review on the release diff (`git diff origin/master...dev`; a release always gets one)
+   BEFORE the release commit's branch run, so its fixes land ahead of the one CI run. Then push `dev`, open the
+   `dev` → `master` PR, and merge once its checks show green.
 5. Tag `vX.Y.Z` on `master`, and wait for the tag build to finish before pushing anything to `dev`: a push of the
    same SHA shares the tag build's concurrency group and can displace it, so `:latest` never publishes.
 6. Fast-forward `dev` to `master`.
