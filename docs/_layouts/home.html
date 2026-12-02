@@ -95,7 +95,46 @@ in several places and pushed the proof (the two Homes) below the fold.
     </div>
   </section>
 
-  <section class="section section--tint home-section--tight" id="rows">
+  <section class="section section--tint" id="how">
+    <div class="home-wide home-split">
+      <div>
+        <h2>How it picks</h2>
+        <p class="section__lede">
+          Each night Shortlist looks at what each person watched and rebuilds their rows from your
+          library. You choose the schedule.
+        </p>
+        <a class="home-more" href="{{ '/guides/rows/what-goes-in/' | relative_url }}">
+          How a row is filled
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M5 12h13M13 6l6 6-6 6"/></svg>
+        </a>
+      </div>
+      <div>
+        <ol class="home-how">
+          <li>
+            <strong>Reads their watch history from Plex.</strong>
+            Nothing to install on their devices, and no Tautulli needed.
+          </li>
+          <li>
+            <strong>Finds titles like the ones they enjoyed.</strong>
+            Suggestions come from TMDB, a free movie and TV database, and only titles in your library
+            they haven't seen are kept.
+          </li>
+          <li>
+            <strong>Fills their rows in Plex.</strong>
+            The best matches go into that person's rows. Their page in Shortlist shows why each title
+            was picked.
+          </li>
+        </ol>
+        <p class="home-how__extra">
+          Optional: an AI model can search the web for recent releases, and titles you don't have can
+          go to Radarr, Sonarr or Overseerr as requests.
+          <a href="{{ '/guides/ai/' | relative_url }}">AI and cost</a>
+        </p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section home-section--tight" id="rows">
     <div class="home-wide reveal">
       <div class="home-kinds-head">
         <h2>Rows you can add</h2>
@@ -143,7 +182,7 @@ in several places and pushed the proof (the two Homes) below the fold.
         </li>
       </ul>
       <div class="home-kinds-more">
-        <span>Also as templates:</span>
+        <span>More ready-made rows:</span>
         <ul class="home-chips" role="list">
           <li>Watch it again</li>
           <li>Seasonal picks</li>
@@ -154,13 +193,12 @@ in several places and pushed the proof (the two Homes) below the fold.
           <li>More TV Shows to watch</li>
         </ul>
         <a href="{{ '/guides/rows/' | relative_url }}">Rows and templates</a>
-        <a href="{{ '/guides/rows/what-goes-in/' | relative_url }}">How a row is filled</a>
         <a href="{{ '/guides/ai/' | relative_url }}">AI and cost</a>
       </div>
     </div>
   </section>
 
-  <section class="section" id="privacy">
+  <section class="section section--tint" id="privacy">
     <div class="home-wide home-split">
       <div>
         <h2>How it stays private</h2>
@@ -182,7 +220,7 @@ in several places and pushed the proof (the two Homes) below the fold.
     </div>
   </section>
 
-  <section class="section section--tint" id="writes">
+  <section class="section" id="writes">
     <div class="home-wide reveal">
       <h2>What it writes to your server, and how to undo it</h2>
       <div class="home-ledger">
@@ -224,7 +262,7 @@ in several places and pushed the proof (the two Homes) below the fold.
   wording (_data/faq.yml). The rest keep the wording people type into a search box.
   The FAQPage structured data (faq-jsonld.html) is emitted below from the same list, and on /faq/.
   {%- endcomment -%}
-  <section class="section" id="faq">
+  <section class="section section--tint" id="faq">
     <div class="home-wide home-split">
       <div class="home-sticky">
         <h2>Common questions</h2>

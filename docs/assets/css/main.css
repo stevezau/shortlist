@@ -843,6 +843,52 @@ hr {
   margin: 0.35rem 0 0;
 }
 
+.home-how {
+  counter-reset: how;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1.1rem;
+}
+
+.home-how li {
+  counter-increment: how;
+  position: relative;
+  padding-left: 2.6rem;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.home-how li::before {
+  content: counter(how);
+  position: absolute;
+  left: 0;
+  top: 0.05rem;
+  width: 1.75rem;
+  height: 1.75rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent-soft, rgba(229, 160, 13, 0.14));
+  color: var(--accent-text);
+  font-size: 0.85rem;
+  font-weight: 700;
+}
+
+.home-how strong {
+  display: block;
+  color: var(--text);
+}
+
+.home-how__extra {
+  margin: 1.4rem 0 0;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+
 .home-more {
   display: inline-flex;
   align-items: center;
