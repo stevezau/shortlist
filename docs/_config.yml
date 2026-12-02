@@ -21,8 +21,8 @@ repo: https://github.com/stevezau/shortlist
 
 # Update both when a stable release is published; previews remain explicitly marked. The landing
 # page's status line renders them as "v<version> · released <date>".
-stable_version: 1.16.0
-stable_released: 2026-12-02
+stable_version: 1.16.1
+stable_released: 2026-12-03
 
 # GoatCounter site code (the part before .goatcounter.com). Empty means no analytics tag at all:
 # head.html emits the script only when this is set. The install include's Copy button also counts

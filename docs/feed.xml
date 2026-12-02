@@ -5,8 +5,17 @@
   <link href="https://shortlistapp.dev/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://shortlistapp.dev/" rel="alternate" type="text/html"/>
   <id>https://shortlistapp.dev/feed.xml</id>
-  <updated>2026-12-02T00:00:00Z</updated>
+  <updated>2026-12-03T00:00:00Z</updated>
   <author><name>Steven Adams</name></author>
+  <entry>
+    <title>Shortlist 1.16.1</title>
+    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.16.1" rel="alternate" type="text/html"/>
+    <id>https://github.com/stevezau/shortlist/releases/tag/v1.16.1</id>
+    <updated>2026-12-03T00:00:00Z</updated>
+    <content type="text">### Added
+
+- Runs now name a smart collection in Plex that slows every row change, and say how to fix it.</content>
+  </entry>
   <entry>
     <title>Shortlist 1.16.0</title>
     <link href="https://github.com/stevezau/shortlist/releases/tag/v1.16.0" rel="alternate" type="text/html"/>
@@ -441,50 +450,5 @@
 
 - A `{top_seed}` row no longer falls back to "✨ Picked for You" for people with plenty of history. It now uses the strongest pick that came from something the person watched. A brand-new account with nothing watched still gets the default name (fixed in 1.5.2). ([#84](https://github.com/stevezau/shortlist/issues/84))
 - "Remove or delete" in a row's editor looks like a button (red, outlined, with a bin). It still only takes you to the section at the bottom of the page.</content>
-  </entry>
-  <entry>
-    <title>Shortlist 1.5.0 ((withdrawn))</title>
-    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.5.0" rel="alternate" type="text/html"/>
-    <id>https://github.com/stevezau/shortlist/releases/tag/v1.5.0</id>
-    <updated>2026-08-13T00:00:00Z</updated>
-    <content type="text">Published for about half an hour, then pulled. Everything in it ships in 1.5.1.
-
-### Added
-
-- A row can be positioned after another Shortlist row. The picker lists rows, not collections, so the placement holds for every person. Pointing two rows at each other, or a row at itself, is refused when you save. Deleting a row clears the placements that pointed at it. ([#81](https://github.com/stevezau/shortlist/issues/81))
-- **Run now** is on each row's card and at the top of its editor and takes you to the run it started. A switched-off row can't be run. If you press it with unsaved changes, it says so first. The editor also has a **Runs** link to that row's history.
-- **Where is each row actually showing?** is a new check on the Have an issue? page and the only one that can see the server owner's own Home screen. It tells a real fault (another person's row on your Home) from a Plex limitation (their row on your Recommended shelf).
-- Runs are shown by row. A run opens on a **Rows** tab showing the rows it built, each with its libraries and its picks (a person picker for per-person rows). A shared row now appears there. The People tab is gone and its content sits inside each row. Rows the run didn't touch are one line at the bottom.
-- A row's on/off switch is in its editor, beside Run now, with the same confirmation. Turning a row off takes it off Plex for everyone at the next run.
-- Shared rows have a trace, so you can see why it picked a title.
-- The sidebar names the exact build. A release shows its version, and a `:dev` build shows the branch and commit (`Shortlist · dev · 2ee14f8`).
-
-### Removed
-
-- The Agregarr connection and its card under Settings &gt; Connections. If you had it connected, Agregarr reorders the Recommended shelf on its schedule and Shortlist puts its rows back on the next run. To settle that, exclude collections labelled `shortlist_*` in Agregarr (or stop its "Randomize Home Order" job), or set **Row placement** to "Wherever Plex puts them" and let Agregarr own the order. Rows are still built and kept private either way. Your stored Agregarr address and API key are deleted on upgrade. Past Agregarr events stay in your history. The "Something else is reordering your shelf" notification is unchanged and now names the maintained Agregarr fork.
-- Note for Agregarr users: the original `agregarr/agregarr` is no longer released, and reordering a shelf on it puts other people's rows on the server owner's Home between runs (Shortlist clears that on every run). The maintained fork at [bitr8/agregarr-dev](https://github.com/bitr8/agregarr-dev) (image `bitr8/agregarr`) fixes it and is a drop-in swap.
-
-### Changed
-
-- Each card on the Have an issue? page runs every check it names, answers stack up so you can gather several into one report, and eleven more checks state their finding as a sentence. A failed check offers its failure to copy. Filing a bug doesn't need the checks switched on.
-- The Jobs page shows row schedules with the time first and the number of rows, and each row links to its own editor.
-- The dashboard's "Recently watched" says how much it shows and folds the rest away. "N more people watched something" is now "Show N more".
-- The Logs page drops the paragraph about its own buttons. Everything down to DEBUG is recorded whatever level you view.
-- A "Popular on this server" row now shows what is popular on your server: the titles the most people watched, in that order, each with a count ("11 people watched it"). It used to be built from a similar-titles search that excluded the titles it started from. It now builds in seconds with no AI. Existing shared rows change contents on their next run. A shared row's editor drops the controls that only applied to a search. What remains is its libraries, how many people must have watched a title, its size and its order. **Don't seed** now keeps a title out of a shared row entirely.
-
-### Fixed
-
-- Cancel stops a run. A queued run is finished at once. A running one stops at the next row boundary. On a 46-person server a cancel that took over five minutes now takes about one. Cancelling mid-retry no longer erases the record of a collection already written.
-- The Runs page notices when a run ends instead of keeping a "Running" badge and a ticking timer.
-- A queued run no longer counts up a duration, and a run that never ran says "never ran". The Started column says "queued 5m ago".
-- The "How we picked" trace can be opened again, from the person's own panel.
-- The watches-per-week chart shows its count when you hover anywhere in a week's column, and is dated at both ends.
-- A downloading request on the Requests page updates itself and says **Checking...** while it does. It stops checking when nothing is moving.
-- A Sonarr or Radarr that can't be reached is now named on each title instead of showing no badges.
-- "Where is each row actually showing?" no longer reports all clear over a real leak. It now reports a collection of ours with no label, which nothing can hide, and refuses to call a server clean when reads failed.
-- A background job waiting for a retry no longer shows the duration of the failed attempt.
-- A shared row's result is now kept (trace, per-library breakdown, token cost and its picks). Older runs can't be recovered. Its collections are also tracked like everyone else's, so a row whose title changes every night is cleaned up.
-- Docker installs no longer report themselves as source checkouts.
-- Accounts that were switched off when they left your server now show **Left the server** and offer **Remove**. The stale rule hiding their old row becomes eligible for tidying out of everyone else's share filter on the next run.</content>
   </entry>
 </feed>
