@@ -167,6 +167,8 @@ terminal:
   migrated on first boot (infrastructure vars like `PORT`, `TZ`, `PUID/PGID`, `APP_BASE_PATH` stay live)
 - Every schema change ships an Alembic migration
 - Docs follow `.claude/rules/docs.md` — README/docs/reference updated in the same PR as the feature
+- Every word a user reads (docs, README, UI strings, notifications, row names) follows `.claude/rules/writing.md`:
+  task first, one home per fact, no history or internals, no em dashes, one name per concept (its glossary)
 
 ## Security & Plex safety (non-negotiable)
 

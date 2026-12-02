@@ -52,6 +52,9 @@ jobs:
       # bumped one ships the old version (authlib, v1.12.2 — Dependabot's pip PRs bump pyproject alone).
       - name: requirements.lock satisfies pyproject dependencies
         run: python scripts/check_requirements_lock.py
+      # Dashes and padding words in text users read (.claude/rules/writing.md).
+      - name: Prose check
+        run: python scripts/check_prose.py
 
   docs:
     name: Website
