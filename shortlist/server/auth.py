@@ -360,13 +360,12 @@ def require_setup_access(request: Request) -> dict:
 
 
 class PinOut(BaseModel):
-    """A freshly created plex.tv PIN. The `code` is what the owner types into plex.tv/link — it is
-    short-lived and useless without the same `client_id`, and it is not a Shortlist credential.
-
-    ``extra="allow"`` is on every response model in this file: a strict Pydantic response model
-    silently DROPS any key it does not declare, so a field missed here would vanish from the payload
-    rather than fail loudly. The model documents the shape; it never filters it.
+    """A newly created plex.tv PIN. `code` is what the owner types at plex.tv/link. It is short-lived, useless
+    without the same `client_id`, and is not a Shortlist credential.
     """
+
+    # extra="allow" is on every response model in this file: a strict Pydantic response model drops any key it
+    # does not declare.
 
     model_config = ConfigDict(extra="allow")
 
@@ -399,9 +398,11 @@ async def create_pin(request: Request) -> dict:
 
 
 class PinStatusOut(BaseModel):
-    """The poll result. Until the owner approves in Plex it is `linked: false` and the identity
-    fields are null; the Plex auth token is NEVER part of this payload (it is held server-side,
-    keyed to the session, so an XSS in the SPA cannot steal it)."""
+    """The poll result. Until the owner approves in Plex it is `linked: false` and the identity fields are
+    null. The Plex auth token is never part of this payload.
+    """
+
+    # The token is held server-side, keyed to the session, so an XSS in the SPA cannot steal it.
 
     model_config = ConfigDict(extra="allow")
 
@@ -509,12 +510,13 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
 
 
 class SessionOut(BaseModel):
-    """Who the caller is, and whether this instance demands a sign-in at all.
+    """Who the caller is, and whether this instance requires a sign-in.
 
-    The signed cookie's contents are spread into the response, so `account_id`/`username` are
-    present only once signed in — they are declared optional rather than left to `extra`, so the
-    SPA gets real types for the two fields it actually reads.
+    `account_id` and `username` are present only once signed in.
     """
+
+    # The signed cookie's contents are spread into the response. The two fields are declared optional, not left to
+    # extra, so the SPA gets real types for them.
 
     model_config = ConfigDict(extra="allow")
 

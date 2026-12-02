@@ -25,12 +25,10 @@ router = APIRouter(prefix="/schedule", tags=["schedule"], dependencies=[Depends(
 
 
 class ScheduleJobOut(PassthroughModel):
-    """One scheduled job.
+    """One scheduled job."""
 
-    ``extra="allow"`` is on every model in this file, nested ones included: a strict Pydantic
-    response model silently DROPS undeclared keys from the payload, so a field missed here would
-    disappear from the response instead of failing loudly. The model documents; it never filters.
-    """
+    # extra="allow" is on every model in this file: a strict Pydantic response model drops undeclared keys, so a
+    # missed field would disappear instead of failing loudly. The models document the payload and never filter it.
 
     type: str  # always "job" — the discriminator against the "rows" entries below
     kind: str
@@ -56,7 +54,7 @@ class ScheduleRowOut(PassthroughModel):
 
 
 class ScheduleRowsOut(PassthroughModel):
-    """The rows sharing one cron — ONE trigger that builds all of them, not one entry each."""
+    """The rows sharing one cron. One trigger builds all of them."""
 
     type: str  # always "rows"
     cron: str
@@ -71,11 +69,9 @@ class ScheduleOut(PassthroughModel):
 
 @router.get("", response_model=ScheduleOut)
 async def schedule(request: Request) -> dict:
-    """Everything on a timer, each with its cron, its next fire time, and how to change it.
+    """Everything on a timer, with its cron, next fire time, and how to change it.
 
-    Rows are grouped by shared cron, exactly as the scheduler groups them — three rows on `30 3 * * *`
-    are ONE trigger that builds all three, and listing them as three separate 03:30 entries would
-    misrepresent what the server does.
+    Rows are grouped by shared cron: three rows on `30 3 * * *` are one trigger that builds all three.
     """
     scheduler = getattr(request.app.state, "scheduler", None)
 

@@ -34,7 +34,7 @@ Assistant tools, grants and the plan/apply lifecycle → **[MCP assistant refere
 - <span id="api"></span>[The whole API surface](reference/api.md)
 - <span id="sign-in-and-setup"></span>[Sign-in and setup](reference/api.md#sign-in-and-setup)
 - <span id="users"></span>[Users](reference/api.md#users)
-- <span id="watching-account-the-owners-escape-from-seeing-everyones-rows"></span>[Watching account](reference/api.md#watching-account-the-owners-escape-from-seeing-everyones-rows)
+- <span id="watching-account-the-owners-escape-from-seeing-everyones-rows"></span>[Watching account](reference/api.md#watching-account)
 - <span id="privacy-status"></span>[Privacy status](reference/api.md#privacy-status)
 - <span id="rows"></span>[Rows](reference/api.md#rows)
 - <span id="system-jobs-and-libraries"></span>[System, jobs and libraries](reference/api.md#system-jobs-and-libraries)

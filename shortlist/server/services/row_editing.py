@@ -126,14 +126,15 @@ def closed_set_out(values: set[str], description: str) -> Field:
 
 
 class HubAnchorIn(BaseModel):
-    """A per-library shelf placement for one row: the very TOP (``top``), or after/before either
-    another Shortlist ROW (``row``, a row slug) or a foreign collection (``anchor``, a title).
-    ``top`` needs neither; otherwise exactly one of ``row``/``anchor`` must be set. ``enabled``
-    false is a placement in its own right — "never position this row" — and needs neither.
+    """A per-library shelf placement for one row: the very top (`top`), or after or before another Shortlist
+    row (`row`, a row slug) or a foreign collection (`anchor`, a title).
 
-    ``row`` is a slug rather than a title because a per-person row is one Plex collection PER PERSON:
-    a title names one account's copy and is meaningless for everyone else, which is what made the
-    picker offer forty identical-looking options and place none of them (issue #81)."""
+    `top` needs neither. Otherwise exactly one of `row` and `anchor` must be set. `enabled` false means
+    never position this row, and needs neither.
+    """
+
+    # row is a slug, not a title, because a per-person row is one Plex collection per person and a title names one
+    # account's copy (issue #81).
 
     anchor: str = Field(default="", max_length=255)
     row: str = Field(default="", max_length=255)
@@ -145,10 +146,13 @@ class HubAnchorIn(BaseModel):
 
 
 class PosterIn(BaseModel):
-    """A row's custom-poster config. ``mode`` "" leaves Plex artwork alone; "upload" uses the image
-    stored via the upload endpoint; "text" renders ``title``/``subtitle`` with the built-in Pillow
-    engine (no AI); "ai" renders them with the curator provider's image model. The text fields share
-    the row-name placeholders ({user}/{library_name}/{top_seed})."""
+    """A row's custom poster settings.
+
+    `mode` "" leaves Plex artwork alone. "upload" uses the image stored through the upload endpoint. "text"
+    renders `title` and `subtitle` with the built-in text renderer (no AI). "ai" renders them with the AI
+    provider's image model. The text fields accept the row-name placeholders {user}, {library_name} and
+    {top_seed}.
+    """
 
     mode: str = closed_set(POSTER_MODES, "", 'Poster source; "" leaves Plex artwork alone.')
     title: str = Field(default="", max_length=120)
@@ -157,8 +161,13 @@ class PosterIn(BaseModel):
 
 
 class AiInstructionsIn(StrictRequestModel):
-    """What AI web search should look for on this row (#138). ``default`` uses the built-in wording
-    plus the server-wide instructions; ``add`` appends ``text`` to them; ``own`` replaces them."""
+    """What AI web search should look for on this row.
+
+    `default` uses the built-in wording plus the server-wide instructions. `add` appends `text` to them.
+    `own` replaces them.
+    """
+
+    # Issue #138.
 
     mode: str = closed_set(set(INSTRUCTION_MODES), "default", "AI instructions must be default, add or own")
     text: str = Field(default="", max_length=MAX_INSTRUCTIONS_CHARS)
@@ -289,8 +298,8 @@ class CollectionIn(StrictRequestModel):
     seed_window: int = Field(default=1, ge=1, le=20)
     pick_order: str = closed_set(ORDERS, "best", "How the delivered collection is ordered.")
     library_keys: list[str] = Field(default_factory=list)  # [] -> every library of the row's media type
-    placement: str = closed_set(PLACEMENTS, "both", "Where the OWNER's own collection appears.")
-    placement_friends: str = closed_set(PLACEMENTS, "both", "Where each FRIEND's own collection appears.")
+    placement: str = closed_set(PLACEMENTS, "both", "Where the owner's own collection appears.")
+    placement_friends: str = closed_set(PLACEMENTS, "both", "Where each friend's own collection appears.")
     # WHICH DAYS the row appears, as ISO weekdays (1=Mon .. 7=Sun). [] -> every day. The pair with
     # `placement` is the whole of "When it appears" (issue #102): placement is WHERE, this is WHEN.
     show_days: list[int] = Field(

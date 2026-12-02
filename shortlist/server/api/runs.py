@@ -99,13 +99,12 @@ async def list_runs(
     collection: str | None = None,
     before_id: int | None = None,
 ) -> list[dict]:
-    """Recent runs, newest first. `collection` (a row slug) narrows to runs that actually built that
-    row — the ones whose picks carry its slug — so the Rows page can link a row to its own history.
+    """Recent runs, newest first.
 
-    `before_id` pages backwards through history: pass the id of the oldest run you already have.
-    Cursor rather than offset because runs are inserted while you read — an offset would skip or
-    repeat rows as the list shifts under you.
+    `collection` (a row slug) narrows to runs that built that row. `before_id` is a cursor: pass the id of
+    the oldest run you already have to get the next older page.
     """
+    # A cursor rather than an offset because runs are inserted while the caller reads.
     with request.app.state.sessions() as session:
         query = session.query(Run).order_by(Run.id.desc())
         if collection:
@@ -136,9 +135,9 @@ async def runs_summary(request: Request) -> dict:
 
 @router.delete("", response_model=RunsDeletedOut)
 async def clear_runs(request: Request) -> dict:
-    """Delete all run history (the Runs list and per-user detail/traces). Picks are KEPT so the
-    dashboard's lifetime metrics survive. Delivered membership is independent, so watch tracking
-    and carry-forward keep working. Changes nothing on Plex."""
+    """Delete all run history (the Runs list and per-person detail and traces). Picks are kept, so the
+    dashboard's lifetime metrics and watch tracking keep working. Nothing changes on Plex.
+    """
     with request.app.state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         if session.query(Run.id).filter(Run.status.in_(("queued", "running"))).first():
@@ -444,10 +443,12 @@ async def get_run(run_id: int, request: Request) -> dict:
 
 @router.get("/{run_id}/users/{user_id}/trace", response_model=RunUserTraceOut)
 async def get_run_user_trace(run_id: int, user_id: int, request: Request) -> dict:
-    """The full pipeline trace for one user in one run: seeds derived, each candidate source's
-    queries and returns, the web-search / RAG prompts, and the titles proposed. Fetched on demand
-    (it's a large blob) so the run-detail page stays light. Empty ``{}`` on a run predating the
-    feature or a skipped/cold user — the UI reads that as "no trace for this run", not an error."""
+    """The full pipeline trace for one person in one run: the seeds, each candidate source's queries and
+    results, the web search and RAG prompts, and the titles proposed.
+
+    Fetched on demand because it is large. The body is `{}` for a run that recorded no trace, or for a
+    skipped person.
+    """
     with request.app.state.sessions() as session:
         run_user = session.get(RunUser, (run_id, user_id))
         if run_user is None:
@@ -480,14 +481,11 @@ async def get_run_user_trace(run_id: int, user_id: int, request: Request) -> dic
 
 @router.get("/{run_id}/rows/{collection_slug}/trace", response_model=RunUserTraceOut)
 async def get_run_shared_row_trace(run_id: int, collection_slug: str, request: Request) -> dict:
-    """The full pipeline trace for one SHARED row in one run — the per-row twin of the user trace.
+    """The full pipeline trace for one shared row in one run.
 
-    Same response model, because a shared row runs the same pipeline minus the per-person history
-    stage (it is built from pooled watching, so it records `gathers` and no `history`). The row's
-    TITLE is served as `username`/`display_name` so a single trace view renders both without forking.
-
-    Empty `{}` on a run recorded before shared rows were persisted — the UI reads that as "no trace
-    for this run", not an error, exactly as it does for a user.
+    Same response model as the person trace. A shared row is built from pooled watching, so it has `gathers`
+    and no `history`. The row's title is returned as `username` and `display_name`. The body is `{}` for a
+    run recorded before shared rows were traced.
     """
     with request.app.state.sessions() as session:
         row = session.get(RunSharedRow, (run_id, collection_slug))
@@ -515,15 +513,13 @@ async def get_run_log(
     after_seq: int | None = None,
     format: str = "json",
 ) -> list[dict] | PlainTextResponse:
-    """The run's activity log: per-user stages, then the server-wide phases that follow them.
+    """The run's activity log: per-person stages, then the server-wide phases after them.
 
-    Served from the live in-memory tail while the run is in flight and from `run_log_lines`
-    afterwards, so a run whose process has since restarted still has a readable log.
-
-    `after_seq` returns only lines past that sequence number, for topping up without refetching the
-    whole feed. `format=text` renders it as plain text for the download button — that branch returns
-    a `Response` directly, which FastAPI hands back untouched, so the schema describes the JSON one.
+    Served live while the run is in flight and from stored lines afterwards. `after_seq` returns only lines
+    past that sequence number. `format=text` returns plain text for download. The schema describes the JSON
+    form.
     """
+    # The text branch returns a Response directly, which FastAPI passes through untouched.
     lines = request.app.state.run_service.run_log(run_id, after_seq=after_seq)
     if format == "text":
         return PlainTextResponse(
@@ -553,12 +549,11 @@ async def trigger_run(body: RunRequest, request: Request) -> dict:
 
 @router.post("/{run_id}/cancel", response_model=RunCancelledOut)
 async def cancel_run(run_id: int, request: Request) -> dict:
-    """Ask the in-flight run to stop. Cooperative — it finishes the person it's on, then stops, and
-    still merges the privacy filters + promotes everyone delivered so far.
+    """Ask the in-flight run to stop. It finishes the person it is on, then stops, and still merges the share
+    filters and promotes every row delivered so far.
 
-    Idempotent: asking twice succeeds, because a run that is already stopping is the state the caller
-    wanted. Only a run this process isn't executing at all gets the 409 — which is what that message
-    has always claimed and, until the second press stopped being an error, frequently was not."""
+    Asking twice succeeds. Answers 409 only when this server is not executing that run.
+    """
     if not request.app.state.run_service.cancel_run(run_id):
         raise HTTPException(status_code=409, detail="This run isn't currently running.")
     return {"cancelling": True}

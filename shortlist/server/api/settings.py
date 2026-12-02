@@ -43,10 +43,12 @@ class SettingsUpdate(BaseModel):
 
 
 class CuratorModelsRequest(BaseModel):
-    """Optional live overrides from the settings form so the model picker can list the provider being
-    edited BEFORE it's saved. Any blank field falls back to the saved setting; a redacted api key
-    ('•••••') means 'use the saved key'. The key is used only to build the client in memory — never
-    logged (only the exception class is)."""
+    """Optional live overrides from the settings form, so the model picker can list the provider being edited
+    before it is saved.
+
+    A blank field falls back to the saved setting. A redacted API key ("•••••") means use the saved key. The
+    key is used only to build the client in memory and is never logged.
+    """
 
     provider: str | None = None
     api_key: str | None = None
@@ -99,15 +101,13 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
 
 
 class SettingsOut(PassthroughModel):
-    """The whole settings store, flat: `{"row.size": 15, "plex.url": "…", …}`.
-
-    Deliberately declares NO fields. The key set is genuinely dynamic — `settings_store.DEFAULTS`
-    plus whatever rows the database holds, minus `PRIVATE_KEYS` — so enumerating it here would be a
-    second copy of `DEFAULTS` that silently goes stale, and a strict model would DROP every key it
-    had not caught up with. ``extra="allow"`` passes all of them through untouched, which is the
-    honest description of this endpoint: an open map, with secrets already redacted to "•••••" by
-    `all_public()`.
+    """The whole settings store as a flat map, for example `{"row.size": 15, "plex.url": "…"}`. Secrets are
+    redacted to "•••••".
     """
+
+    # Declares no fields on purpose: the key set is open (settings_store.DEFAULTS plus database rows, minus
+    # PRIVATE_KEYS), so listing it here would be a second copy of DEFAULTS that goes stale. extra="allow" passes
+    # every key through.
 
 
 @router.get("", response_model=SettingsOut)
@@ -185,7 +185,7 @@ _TESTABLE_SERVICES = frozenset(
 
 
 class ConnectionTestOut(PassthroughModel):
-    """`message` is plain English either way — the success line, or a redacted failure (rule 9)."""
+    """`message` is plain English either way: the success line, or a redacted failure."""
 
     ok: bool
     message: str
@@ -371,10 +371,10 @@ class SeerrOptionsOut(PassthroughModel):
 async def overseerr_options(request: Request) -> dict:
     """The instance's accounts, so the UI can offer a "request as" dropdown.
 
-    The *seerr equivalent of ``arr_options``, and deliberately much smaller: quality profiles and
-    root folders are Overseerr's business on this route, so the only choice left to Shortlist is
+    Quality profiles and root folders are managed in Overseerr, so the only choice left to Shortlist is
     whose name the request goes out under.
     """
+    # Counterpart of arr_options, much smaller.
     state = request.app.state
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
@@ -408,13 +408,15 @@ class CuratorModelsOut(PassthroughModel):
 async def curator_models(request: Request, body: CuratorModelsRequest | None = None) -> dict:
     """Model ids an AI provider offers, for the model picker.
 
-    Lists the provider being edited: the request may carry the (unsaved) provider + key/URL from the
-    settings form, so switching provider or typing a new key updates the dropdown live. Blank fields
-    fall back to the SAVED settings, and a redacted key means 'use the saved key'. The key builds the
-    client in memory only — never logged (only the exception CLASS is, since an SDK can embed the key
-    in error text). Best-effort: no key yet, an offline Ollama, or a provider without a models
-    endpoint returns an empty list, and the UI falls back to the free-text override.
+    Lists the provider being edited. The request may carry the unsaved provider and key or URL from the
+    settings form, so the dropdown updates as the form changes. A blank field falls back to the saved
+    setting, and a redacted key means use the saved key. The key builds the client in memory only and is
+    never logged.
+
+    Best effort: no key yet, an offline Ollama, or a provider without a models endpoint returns an empty
+    list, and the UI falls back to a free-text field.
     """
+    # Only the exception class is logged, since an SDK can embed the key in error text.
 
     from shortlist.server.services.context_builder import curator_kwargs
 

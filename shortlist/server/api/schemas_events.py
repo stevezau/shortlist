@@ -31,10 +31,10 @@ SyncKind = Literal["watched", "users", "credited"]
 
 
 class RunFinishedEvent(PassthroughModel):
-    """Event ``run.finished`` — a run reached a terminal state.
+    """Event `run.finished`: a run reached a final state.
 
-    `aborted` is a cancel that still completed its privacy merge and promotion, so it is an outcome
-    rather than a failure; the UI distinguishes the three.
+    `aborted` is a cancel that still completed its share-filter merge and promotion, so it is an outcome,
+    not a failure.
     """
 
     run_id: int
@@ -43,16 +43,18 @@ class RunFinishedEvent(PassthroughModel):
 
 
 class RunProgressEvent(PassthroughModel):
-    """Event ``run.progress`` — a run entered a non-terminal state. `cancelling` is published the
-    moment /cancel is accepted; the run keeps going until the person it is on finishes."""
+    """Event `run.progress`: a run entered a non-final state. `cancelling` is published when /cancel is
+    accepted, and the run continues until the person it is on finishes.
+    """
 
     run_id: int
     status: Literal["running", "cancelling"]
 
 
 class UninstallProgressEvent(PassthroughModel):
-    """Event ``uninstall.progress`` — one live step of a REAL uninstall (the dry-run preview is
-    instant and streams nothing)."""
+    """Event `uninstall.progress`: one live step of a real uninstall. The dry-run preview is instant and
+    streams nothing.
+    """
 
     label: str  # the line for the live log, e.g. "✓ sarah restored"
     #: Only the share-filter restore loop counts; the collection and row steps send the label alone.
@@ -61,11 +63,11 @@ class UninstallProgressEvent(PassthroughModel):
 
 
 class SyncProgressEvent(PassthroughModel):
-    """Event ``sync.progress`` — a Tools-page sync moved.
+    """Event `sync.progress`: a sync started from the Tools page moved.
 
-    The watched sync is one determinate `done`/`total` loop over users. The users sync has two
-    phases: an indeterminate `fetch` (one opaque plex.tv + Tautulli round-trip), then a determinate
-    `save` bar over the roster upsert.
+    The watched sync is a `done` and `total` loop over people. The users sync has two phases: an
+    indeterminate `fetch` (one round trip to plex.tv and Tautulli), then a `save` bar over the roster
+    update.
     """
 
     kind: SyncKind
@@ -75,10 +77,9 @@ class SyncProgressEvent(PassthroughModel):
 
 
 class SyncFinishedEvent(PassthroughModel):
-    """Event ``sync.finished`` — a Tools-page sync ended.
+    """Event `sync.finished`: a Tools page sync ended.
 
-    The two syncs report different things because they did different work, so most fields belong to
-    one of them: `count` to the watched sync, `added`/`updated`/`total` to the users sync.
+    `count` belongs to the watched sync. `added`, `updated` and `total` belong to the users sync.
     """
 
     kind: SyncKind

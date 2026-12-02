@@ -84,7 +84,7 @@ async def audit_log(
     scope: str | None = None,
     scope_prefix: str | None = Query(
         None,
-        description="Only scopes starting with this, e.g. `run.`. Case-insensitive on SQLite (it is a LIKE).",
+        description="Only scopes starting with this, e.g. `run.`. Case-insensitive on SQLite (a LIKE match).",
     ),
     plex_writes: bool = Query(
         False,
@@ -94,9 +94,11 @@ async def audit_log(
     limit: int = Query(200, ge=1, le=1000),
     before_id: int | None = None,
 ) -> list[dict]:
-    """The audit trail, newest first. `before_id` pages backwards — pass the id of the oldest entry
-    you already have. A cursor, not an offset: events are appended while you read. Every filter given
-    applies."""
+    """The audit trail, newest first.
+
+    `before_id` is a cursor: pass the id of the oldest entry you already have to get the next older page.
+    Every filter given applies.
+    """
     with request.app.state.sessions() as session:
         query = session.query(Event).order_by(Event.id.desc())
         if scope:
