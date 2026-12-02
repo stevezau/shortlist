@@ -12,8 +12,8 @@ describe("UserAvatar initials", () => {
   });
 
   it("uses a name that is only a first name plus notes as one word", () => {
-    render(<UserAvatar name="Katey (Sarah/Eric Friend) (P)" labelled />);
-    expect(screen.getByRole("img", { name: "Katey (Sarah/Eric Friend) (P)" })).toHaveTextContent(/^KA$/);
+    render(<UserAvatar name="Kara (Sam/Jo Friend) (P)" labelled />);
+    expect(screen.getByRole("img", { name: "Kara (Sam/Jo Friend) (P)" })).toHaveTextContent(/^KA$/);
   });
 
   it("keeps a one-word name's first two letters", () => {
