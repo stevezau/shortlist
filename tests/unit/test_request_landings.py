@@ -385,9 +385,13 @@ class FakeRunService:
     def __init__(self, people, db_ids, sources=SOURCES) -> None:
         self.people, self.db_ids, self.sources = people, db_ids, sources
         self.started: list[dict] = []
+        self.not_run: set[int] = set()
 
     def build_request_sources_only(self):
         return self.sources, self.people, self.db_ids
+
+    def enabled_profiles(self, session):
+        return [p for p in self.people if p.plex_account_id not in self.not_run]
 
     async def start_run(self, **kwargs) -> int:
         self.started.append(kwargs)
@@ -425,6 +429,22 @@ class TestTick:
             assert event.message["run_id"] == 77
             assert event.message["people"] == 40
             assert event.message["requests"] == 40
+
+    def test_a_request_from_someone_no_run_would_build_starts_nothing(self, sessions, seerr):
+        """Paused, a parental profile, or pause all: the run would name nobody, so nothing ever settles it.
+
+        Before, each poll started an empty run once an hour for a day (release review, 2026-12-02).
+        """
+        _, ids = seed(sessions, people=2)
+        seerr.completed = [request(1, 1), request(2, 2)]
+        service = FakeRunService(profiles(2), {101 + i: uid for i, uid in enumerate(ids)})
+        service.not_run = {101}
+        asyncio.run(tick(make_app(sessions, service)))
+        assert [call["user_ids"] for call in service.started] == [[ids[1]]]
+        service.started.clear()
+        service.not_run = {101, 102}
+        asyncio.run(tick(make_app(sessions, service)))
+        assert service.started == []
 
     def test_idle_tick_writes_nothing(self, sessions, seerr):
         seed(sessions)
