@@ -14,10 +14,10 @@
   <h1 align="center">Shortlist</h1>
 
   <p align="center">
-    Gives each person on your Plex server their own recommendation rows, built from their own watch
-    history and hidden from everyone else.
+    Personal recommendation rows for everyone on your Plex server, built from each person's own
+    watch history and hidden from everyone else.
     <br />
-    Runs as one Docker container. An AI key is optional.
+    One Docker container. AI optional.
     <br />
     <br />
     <a href="#quick-start">Quick start</a>
@@ -30,28 +30,26 @@
 
 ![A "Movies Picked for You" row on Plex](docs/images/plex-picked-for-you.jpg)
 
-<sub>A Picked for You row on Plex, from the maintainer's server. Four watched ticks are painted out.</sub>
+<sub>A Picked for You row on a real server. Four watched ticks are painted out.</sub>
 
 ## What it does
 
-Plex's recommendation rows are the same for every account. For each person, Shortlist reads their Plex
-watch history, picks titles from your library they haven't seen, gives a reason for each, and puts
-them in rows on that person's Home screen: Picked for You, Because you watched, Watch it again,
-seasonal picks and more. Rows rebuild on a schedule you set.
+Plex shows every account the same recommendations. Shortlist reads each person's watch history, picks
+unwatched titles from your library, and puts them in rows on that person's Home screen: Picked for
+You, Because you watched, Watch it again, seasonal rows and more. Each pick shows why it was chosen.
 
-It runs nightly on the maintainer's own 40-user server.
+Rows rebuild on your schedule. Plex share filters keep each person's rows hidden from everyone else.
 
-Each row is labelled, every other account's Plex share filter is told to hide that label, and only
-then is the row shown on Home. [How it works](https://shortlistapp.dev/plex-per-user-collections/).
+## What it supports
 
-Requirements:
-
-- Plex Media Server 1.43.2.10687 or newer, with Plex Pass on the admin account. Label hiding on Home
-  and Recommended works from PMS 1.43.1 and on Related rows from 1.43.2.
-- Plex only. The privacy model uses Plex share filters.
-- Docker only. There is no native installer.
-- The server owner can see every row in the library's Collections tab. Plex keeps them off the
-  owner's own Home screen.
+- **Plex:** Plex Media Server 1.43.2.10687 or newer, with Plex Pass on the admin account. Plex only.
+- **Runs on:** Docker (amd64 and arm64) and Unraid. No native installer.
+- **Required:** a free TMDB API key.
+- **AI (optional):** Claude, GPT, Gemini, or a local model through Ollama or LM Studio.
+- **Web search for AI (optional):** your provider's own search, Exa, SearXNG or Keenable.
+- **Requests (optional):** Radarr, Sonarr, Overseerr and Jellyseerr.
+- **More sources (optional):** Trakt and MDBList for candidates, Tautulli for display names.
+- **Works alongside:** Kometa and Agregarr.
 
 ## What it looks like
 
@@ -59,71 +57,52 @@ Requirements:
 | ------------------------------------------------- | --------------------------------------- |
 | ![The Add a row page](docs/images/templates.webp) | ![The rows page](docs/images/rows.webp) |
 
-| A person's picks                                        | A run                                                                 |
-| ------------------------------------------------------- | --------------------------------------------------------------------- |
+| A person's picks                                          | A run                                                                 |
+| --------------------------------------------------------- | --------------------------------------------------------------------- |
 | ![A person's picks and why](docs/images/user-detail.webp) | ![A finished run and the picks it built](docs/images/run-detail.webp) |
 
 <sub>Screenshots are from a test library.</sub>
 
 ## Features
 
-- Every pick is a title in your library. Ranking and reasons are computed in code, so no AI key is needed.
-- Optional AI web search finds current titles that TMDB and Trakt miss. It works with Claude, GPT,
-  Gemini or a local model, and runs inside Shortlist, so the model needs no internet access. It uses your
-  provider's own web search, an [Exa](https://exa.ai) key, your own SearXNG or
-  [Keenable](https://keenable.ai) (no key needed).
+- Every pick is a title in your library, ranked in code. No AI key needed.
+- Six row kinds and eleven templates. Each row has its own sources, size, libraries, audience and
+  schedule (nightly, weekly, monthly or never).
+- Seasonal rows for Halloween, Christmas, Valentine's Day, twenty ready-made holidays, film days and
+  spotlights, or your own dates. Hidden between seasons.
+- AI web search finds new titles that TMDB and Trakt miss.
   [How it works](https://shortlistapp.dev/guides/ai/#the-source-that-uses-ai)
-- Describe a row in words ("slow-burn heist films"). The AI writes the theme once, you approve it, and
-  nightly runs fill each person's row from it without AI.
-- Explore rows give each person a fresh AI theme every few days, written a day early so you can edit it.
-- A show counts once however many episodes were watched.
-- Six row kinds and eleven templates. Each row has its own sources, size, libraries, schedule and
-  audience.
-- Rows rebuild nightly, weekly, monthly or never.
-- Seasonal rows follow the calendar: Halloween, Christmas, Valentine's Day, twenty ready-made
-  holidays, film days and spotlights, or your own dates. They are hidden between seasons.
-- Block a title from shaping someone's picks, from a run's How we picked page. It stays in their Plex
-  history.
-- Choose where each row appears: Home, the library's Recommended tab, or both.
-- Row posters: upload artwork or generate it from text with your AI key.
-- Optional: send picks that aren't in your library to Radarr/Sonarr or Overseerr/Jellyseerr. Off by
-  default. The top few send automatically each night, and the rest wait in a Requests inbox for approval.
-  Genres and TMDB tags you choose never send automatically.
-- A Your requests row shows what a person asked for in Overseerr (or tagged with their name in
-  Radarr/Sonarr) once it is on Plex, until they watch it.
-- The dashboard compares what was delivered with what people watched, per person and per row, and
-  separates started from finished. See the [interface guide](https://shortlistapp.dev/guides/interface/).
-- Set `SHORTLIST_DRY_RUN=1` to see what Shortlist would do without writing to Plex.
-- Packaging: one container, a `/config` volume, amd64 and arm64 images on GHCR, a healthcheck and an
-  Unraid template.
-- Optional MCP access lets an AI assistant view or manage Shortlist
-  ([guide](docs/guides/assistant-access.md)). Each connection is View only or Manage Shortlist, and
-  sensitive changes need approval in the browser. Runs an assistant starts use your configured services
-  and can cost money with paid providers.
+- AI rows: describe a row ("slow-burn heist films"), approve the list the AI writes, and nightly runs
+  fill it per person with no further AI calls. Explore rows get a fresh theme every few days.
+- Place each row on Home, the library's Recommended shelf, or both.
+- Row posters: upload your own or generate one with your AI key.
+- Block a title from shaping someone's picks. It stays in their Plex history.
+- Requests: send picks you don't have to Radarr, Sonarr or Overseerr. Off by default. The top few
+  send each night; the rest wait in an inbox for your approval.
+- A Your requests row shows each person what they asked for once it's on Plex.
+- The dashboard shows what people watched from their rows, per person and per row.
+- Safe mode (`SHORTLIST_DRY_RUN=1`) makes every run a dry run: it shows what would change and writes
+  nothing to Plex.
+- Optional MCP access lets an AI assistant view or manage Shortlist, with sensitive changes approved
+  in the browser. Runs it starts can cost money with paid providers.
+  [Guide](https://shortlistapp.dev/guides/assistant-access/)
 
-## Working with other tools
+## Privacy and safety
 
-- Shortlist only changes collections with its own `shortlist_*` label. Kometa's collections and your
-  hand-made ones are skipped.
-- Every row also carries a `shortlist` label, so a tool that orders the same shelf (Agregarr's Exclude
-  from Ordering) can skip all of them. You can also turn off Shortlist's own ordering.
-- Shortlist adds its hide rules to each account's existing share filter and leaves the rest alone. The
-  originals are snapshotted before the first change, and uninstall restores them.
-- Optional integrations: Tautulli (display names), Radarr/Sonarr/Overseerr (missing titles), Trakt and
-  MDBList (candidates). Only Plex and a free TMDB key are required.
+- Each row carries a label, and every other account's share filter hides that label. A row is shown
+  on Home only after those filters are in place.
+  [How it works](https://shortlistapp.dev/plex-per-user-collections/)
+- Plex can't hide rows from the server owner. The owner sees every row in each library's Collections
+  tab and Recommended shelf, though not on their own Home screen.
+- Shortlist adds to each account's existing share filter and leaves the rest alone. It saves the
+  original filters first, and uninstall restores them.
+- It only changes collections it created (labelled `shortlist_*`). Kometa collections and your own are
+  left alone.
 
 ## Quick start
 
-You need:
-
-- Somewhere to run a Docker container. It can be a different machine from Plex, if it can reach it.
-- Plex Media Server 1.43.2.10687 or newer, with Plex Pass on the admin account.
-- A free TMDB API key.
-
-Optional: Tautulli, an AI provider key. Details in
-[Getting started](https://shortlistapp.dev/getting-started/).
-
-Save this as `docker-compose.yml`:
+You need Docker, Plex Media Server 1.43.2.10687+ with Plex Pass, and a free TMDB API key. Save this
+as `docker-compose.yml`:
 
 ```yaml
 services:
@@ -138,35 +117,31 @@ services:
     restart: unless-stopped
 ```
 
-Run `docker compose up -d`, then open http://your-host:5959 and follow the setup wizard. It connects
-your Plex account and picks your server. Setup takes about ten minutes. A single `docker run` command
-and the Docker Hub image are in
-[Other ways to install](https://shortlistapp.dev/getting-started/#other-ways-to-install).
+Run `docker compose up -d`, open `http://your-host:5959` and follow the setup wizard (about ten
+minutes). To try it without writing to Plex, add `SHORTLIST_DRY_RUN=1` under `environment:`.
 
-To try it without touching your server first, add `SHORTLIST_DRY_RUN=1` under `environment:`.
-
-`:latest` is the stable release; `:dev` (`ghcr.io/stevezau/shortlist:dev`) is the development build.
-Back up `/config` before switching, and don't downgrade a migrated database in place.
+`:latest` is the stable release and `:dev` is the development build. Back up `/config` before switching.
+Other install options (`docker run`, Docker Hub, Unraid) are in
+[Getting started](https://shortlistapp.dev/getting-started/#other-ways-to-install).
 
 ## Documentation
 
-- [Getting started](https://shortlistapp.dev/getting-started/): install, wizard, first run
-- [Guides](https://shortlistapp.dev/guides/): rows, schedules, requests, AI cost, troubleshooting
-- [Reference](https://shortlistapp.dev/reference/): settings, API, env vars
-- [FAQ](https://shortlistapp.dev/faq/): privacy model, Kometa, uninstall
-- [Per-user collections](https://shortlistapp.dev/plex-per-user-collections/): how Plex hides a row from some accounts
-- [Tools compared](https://shortlistapp.dev/plex-recommendation-tools/): Shortlist, Immaculaterr, Curatarr, Diskovarr, Kometa and others
-
-## Support the project
-
-Shortlist is MIT-licensed. Star the repo on [GitHub](https://github.com/stevezau/shortlist), or
-support it on [Ko-fi](https://ko-fi.com/stevezau) (no account needed).
+- [Getting started](https://shortlistapp.dev/getting-started/): install, setup wizard, first run
+- [Guides](https://shortlistapp.dev/guides/): rows, schedules, requests, AI and cost, troubleshooting
+- [Reference](https://shortlistapp.dev/reference/): settings, API, environment variables
+- [FAQ](https://shortlistapp.dev/faq/)
+- [Tools compared](https://shortlistapp.dev/plex-recommendation-tools/): Shortlist, Kometa,
+  Immaculaterr, Curatarr, Diskovarr and others
 
 ## Get help
 
-- Something broken: open the Have an issue? page in Shortlist. It runs read-only checks and opens a
-  pre-filled issue with a secrets-free diagnostic.
-- Questions: [GitHub Discussions Q&A](https://github.com/stevezau/shortlist/discussions/categories/q-a).
+- Something broken: open **Have an issue?** in Shortlist. It runs read-only checks and opens a
+  pre-filled GitHub issue with no secrets in it.
+- Questions: [GitHub Discussions](https://github.com/stevezau/shortlist/discussions/categories/q-a).
+
+## Support the project
+
+Star the repo, or support it on [Ko-fi](https://ko-fi.com/stevezau).
 
 ## License
 
