@@ -83,3 +83,7 @@ export function newBugReportUrl(
   const params = new URLSearchParams({ labels: "bug", body });
   return `${GITHUB_REPO}/issues/new?${params.toString()}`;
 }
+
+/** Why a smart collection can slow every run on a big TV library, and what to change. Linked from the run page. */
+export const DOCS_SLOW_RUNS_URL =
+  "https://shortlistapp.dev/guides/troubleshooting/#runs-are-slow-on-a-big-tv-library";

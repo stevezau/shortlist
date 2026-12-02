@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/page-header";
 import { RunLogPanel } from "@/components/runs/run-log-panel";
 import { RunPhaseTimeline } from "@/components/runs/run-phase-timeline";
 import { RunPrivacyCallout } from "@/components/runs/run-privacy-callout";
+import { RunSlowPlexCallout } from "@/components/runs/run-slow-plex-callout";
 import { RunStatTiles } from "@/components/runs/run-stat-tiles";
 import { RunRowsTab } from "@/components/runs/run-rows-tab";
 import { Tabs, TabPanel } from "@/components/ui/tabs";
@@ -401,6 +402,9 @@ export function RunDetailPage() {
                   it is taking the time it is. */}
               {run.finished_at && <RunStatTiles run={run} />}
               {run.finished_at && <RunPrivacyCallout run={run} />}
+              {run.finished_at && (
+                <RunSlowPlexCallout found={run.stats.slow_smart_collections} />
+              )}
 
               <Tabs id="run-detail"
                 value={tab}
