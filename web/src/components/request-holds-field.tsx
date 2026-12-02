@@ -299,7 +299,7 @@ function HoldExceptions({
         className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
         <span className="font-medium">
-          Exceptions <span className="font-normal text-muted-foreground">· advanced</span>
+          Send anyway if&hellip;
         </span>
         <span className="flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
           {count === 0 ? "none" : count === 1 ? "1 exception" : `${count} exceptions`}
@@ -312,7 +312,7 @@ function HoldExceptions({
       {open && (
         <div id={bodyId} className="space-y-4 border-t px-3 py-3">
           <p className="text-sm text-muted-foreground">
-            A match above still goes out on its own if it meets one of these.
+            A held {panel.one} goes out on its own if it meets one of these.
           </p>
 
           <section aria-labelledby={studiosId} className="space-y-2">
@@ -322,7 +322,7 @@ function HoldExceptions({
             {media === "show" && (
               // TMDB has no network search, so what can be picked is a show's production companies.
               <p className="text-xs text-muted-foreground">
-                Matched on TMDB&rsquo;s production companies, not the network a show airs on.
+                Matches the show&rsquo;s TMDB production companies.
               </p>
             )}
             {companies.length > 0 && (
@@ -397,7 +397,7 @@ function HoldExceptions({
               className={cn("text-xs", ratingTooLow ? "text-destructive" : "text-muted-foreground")}
             >
               {minRating === null
-                ? `Leave it blank to hold every matching ${panel.one}, however well rated.`
+                ? `Leave it blank to hold every matching ${panel.one}.`
                 : ratingTooLow
                   ? "Enter a rating above 0, or clear the box."
                   : `A matching ${panel.one} rated ${minRating} or higher goes out anyway.`}
@@ -482,8 +482,8 @@ function HoldPreviewPanel({
           <p className="flex items-start gap-2 rounded-md bg-warning/10 p-2 text-sm text-warning">
             <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              {stories.length === 1 ? "1 of these is a story film" : `${stories.length} of these are story films`} (not footage or a documentary).
-              A pick may be broader than you meant.
+              {stories.length === 1 ? "1 of these is a story film" : `${stories.length} of these are story films`}. A pick may be broader than you
+              meant.
             </span>
           </p>
         )}
@@ -565,7 +565,7 @@ function HoldPreviewPanel({
         )}
         {excepted.length > 0 && (
           <p className="text-xs text-muted-foreground">
-            Sent anyway (exception): {joinTitles(excepted.map((e) => e.title))}.
+            Sent anyway: {joinTitles(excepted.map((e) => e.title))}.
           </p>
         )}
         {unread > 0 && (

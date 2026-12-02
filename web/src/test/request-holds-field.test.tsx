@@ -232,7 +232,7 @@ describe("RequestHoldsField", () => {
     });
     renderField({ movies: { genres: [99], companies: [{ id: 41077, name: "A24" }] } });
     expect(
-      await screen.findByText("Sent anyway (exception): Amy, Summer of Soul and Stop Making Sense."),
+      await screen.findByText("Sent anyway: Amy, Summer of Soul and Stop Making Sense."),
     ).toBeInTheDocument();
   });
 
@@ -273,9 +273,9 @@ describe("RequestHoldsField", () => {
       // Saved exactly as the studio search would save it: the id on the title, with its name.
       expect(latest.movies.companies).toEqual([{ id: 6125, name: "Walt Disney Animation Studios" }]);
       await waitFor(() => expect(asked("movie").at(-1)).toMatchObject({ except_companies: [6125] }));
-      expect(await screen.findByText("Sent anyway (exception): Moana 2.")).toBeInTheDocument();
+      expect(await screen.findByText("Sent anyway: Moana 2.")).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /Moana 2/ })).toBeNull();
-      expect(panel("Movies").getByRole("button", { name: /Exceptions/ })).toHaveTextContent("1 exception");
+      expect(panel("Movies").getByRole("button", { name: /Send anyway if/ })).toHaveTextContent("1 exception");
     });
 
     it("merges a studio TMDB lists twice into one row that lets every id through in one save", async () => {
@@ -344,8 +344,8 @@ describe("RequestHoldsField", () => {
   describe("exceptions", () => {
     it("are folded away, and the folded row says how many are set", async () => {
       renderField({ movies: { genres: [99] }, shows: { companies: [{ id: 3268, name: "HBO" }], minRating: 8.5 } });
-      const movies = panel("Movies").getByRole("button", { name: /Exceptions/ });
-      const shows = panel("Shows").getByRole("button", { name: /Exceptions/ });
+      const movies = panel("Movies").getByRole("button", { name: /Send anyway if/ });
+      const shows = panel("Shows").getByRole("button", { name: /Send anyway if/ });
       expect(movies).toHaveAttribute("aria-expanded", "false");
       // Nothing is rendered to point at while folded.
       expect(movies).not.toHaveAttribute("aria-controls");
@@ -359,10 +359,10 @@ describe("RequestHoldsField", () => {
 
     it("are offered only once the panel holds something or already has one set", async () => {
       renderField({ shows: { minRating: 8.5 } });
-      expect(panel("Movies").queryByRole("button", { name: /Exceptions/ })).toBeNull();
-      expect(panel("Shows").getByRole("button", { name: /Exceptions/ })).toBeInTheDocument();
+      expect(panel("Movies").queryByRole("button", { name: /Send anyway if/ })).toBeNull();
+      expect(panel("Shows").getByRole("button", { name: /Send anyway if/ })).toBeInTheDocument();
       await userEvent.click(panel("Movies").getByRole("button", { name: "Documentary" }));
-      expect(panel("Movies").getByRole("button", { name: /Exceptions/ })).toBeInTheDocument();
+      expect(panel("Movies").getByRole("button", { name: /Send anyway if/ })).toBeInTheDocument();
     });
 
     it("show each found studio's country and TMDB logo, so the real one stands out", async () => {
@@ -372,7 +372,7 @@ describe("RequestHoldsField", () => {
       ]);
       renderField({ movies: { genres: [99] } });
       const movies = panel("Movies");
-      await userEvent.click(movies.getByRole("button", { name: /Exceptions/ }));
+      await userEvent.click(movies.getByRole("button", { name: /Send anyway if/ }));
       await userEvent.type(movies.getByLabelText("Search TMDB studios"), "walt");
       const found = within(await movies.findByRole("list", { name: "TMDB studios found" }));
       const [real, empty] = found.getAllByRole("listitem");
@@ -385,28 +385,28 @@ describe("RequestHoldsField", () => {
       getTmdbCompanies.mockResolvedValue([{ id: 41077, name: "A24", country: "US", logo_path: "" }]);
       renderField({ movies: { genres: [99] } });
       const movies = panel("Movies");
-      await userEvent.click(movies.getByRole("button", { name: /Exceptions/ }));
-      expect(movies.getByText(/A match above still goes out on its own/i)).toBeInTheDocument();
+      await userEvent.click(movies.getByRole("button", { name: /Send anyway if/ }));
+      expect(movies.getByText(/A held movie goes out on its own/i)).toBeInTheDocument();
       await userEvent.type(movies.getByLabelText("Search TMDB studios"), "a24");
       await userEvent.click(await movies.findByRole("button", { name: "Add studio A24" }));
       expect(latest.movies.companies).toEqual([{ id: 41077, name: "A24" }]);
       await waitFor(() => expect(asked("movie").at(-1)).toMatchObject({ except_companies: [41077] }));
-      expect(movies.getByRole("button", { name: /Exceptions/ })).toHaveTextContent("1 exception");
+      expect(movies.getByRole("button", { name: /Send anyway if/ })).toHaveTextContent("1 exception");
 
       await userEvent.click(movies.getByRole("button", { name: "Remove studio A24" }));
       expect(latest.movies.companies).toEqual([]);
     });
 
-    it("say a show's studio is its production company, never its network", async () => {
+    it("name a show's studios as its TMDB production companies", async () => {
       renderField({ shows: { genres: [10764] } });
-      await userEvent.click(panel("Shows").getByRole("button", { name: /Exceptions/ }));
-      expect(panel("Shows").getByText(/not the network a show airs on/i)).toBeInTheDocument();
+      await userEvent.click(panel("Shows").getByRole("button", { name: /Send anyway if/ }));
+      expect(panel("Shows").getByText("Matches the show\u2019s TMDB production companies.")).toBeInTheDocument();
     });
 
     it("read a cleared rating box as off, not as a bar of 0", async () => {
       renderField({ shows: { tags: [{ id: 210024, name: "anime" }], minRating: 8.5 } });
       const shows = panel("Shows");
-      await userEvent.click(shows.getByRole("button", { name: /Exceptions/ }));
+      await userEvent.click(shows.getByRole("button", { name: /Send anyway if/ }));
       const box = shows.getByLabelText("Rated at least");
       expect(box).toHaveValue(8.5);
       expect(shows.getByText("on TMDB")).toBeInTheDocument();
@@ -420,7 +420,7 @@ describe("RequestHoldsField", () => {
     it("refuse a bar of 0 with a message, and never offer it as the lowest value", async () => {
       renderField({ shows: { tags: [{ id: 210024, name: "anime" }] } });
       const shows = panel("Shows");
-      await userEvent.click(shows.getByRole("button", { name: /Exceptions/ }));
+      await userEvent.click(shows.getByRole("button", { name: /Send anyway if/ }));
       const box = shows.getByLabelText("Rated at least");
       expect(Number(box.getAttribute("min"))).toBeGreaterThan(0);
       await userEvent.type(box, "0");

@@ -233,12 +233,13 @@ A title with any genre or tag picked in its panel is never sent automatically. I
 Requests inbox, marked **Held by your request filter**, and doesn't use an automatic slot. **Send**
 still sends it.
 
-To let some matches through, open **Exceptions · advanced** at the bottom of the panel. A title your
-picks match still goes out on its own when it meets one of these:
+To let some matches through, open **Send anyway if…** at the bottom of the panel. It appears once
+you pick a genre or tag. A title your picks match still goes out on its own when it meets one of
+these:
 
 - **From a studio**: search TMDB's companies and add the ones you trust, such as A24. This matches a
-  title's production companies. TMDB often has several studios of one name, so the surest way to add
-  one is from a held title: in the preview, click the title, then **Let through** beside the studio.
+  title's production companies. To add a studio from a held title, click the title in the preview,
+  then **Let through** beside the studio.
 - **Rated at least**: a matching title rated this high or higher on your request rating source goes
   out. Leave it blank to hold every match.
 

@@ -13,23 +13,9 @@ All notable changes to this project are documented here. This project follows
 ### Added
 
 - A "Your requests" row now updates within minutes of a request landing. Every 5 minutes Shortlist checks Overseerr for requests completed in the last 24 hours and updates that person's row, at most once an hour. A new **Update as soon as a request lands** switch on each requests row is on by default, including existing rows, so they may get one early update after you upgrade. Requests made only through Radarr/Sonarr tags still wait for the schedule. ([#191](https://github.com/stevezau/shortlist/issues/191))
-- **Keep kinds of shows out of auto-send too, and let the titles you trust through.** **Don't request these
-  automatically** in **Settings → Requests** now has two panels, **Movies** and **Shows**, each with its own
-  genres and TMDB tags. The Shows panel offers TMDB's TV genres (Reality, Talk, Kids and News exist only for
-  shows) and suggests tags such as _anime_ and _adult animation_. A pick in one panel never holds the other
-  kind. Each panel also has **Exceptions · advanced**: a title your picks match still goes out on its own when
-  it comes **from a studio** you add (searched on TMDB, such as A24), or when it is **rated at least** the
-  score you set on your request rating source. For a show, the studio is its production company, not the
-  network it airs on, because TMDB can't search networks. The preview under each panel now also lists the
-  matches an exception would send anyway. Your existing picks become the Movies panel unchanged, and the
-  Shows panel starts empty, so nothing is held differently until you pick something.
-- **Let a studio through from the title it's holding.** TMDB has several studios of one name (there are two
-  Walt Disney Animation Studios), and its company search lists the one you mean far down, so a studio picked
-  from search could miss the title you wanted sent. In the preview under each panel, click a held title to
-  see its own studios on TMDB, and click **Let through** beside one: it becomes one of that panel's studio
-  exceptions, and the title moves to **Sent anyway**. The studio search is better too. It reads more of
-  TMDB's results, puts an exact name first and then names that start with what you typed, and shows each
-  studio's country and logo so the real one is easy to spot.
+- **Don't request these automatically** now holds shows too, with separate **Movies** and **Shows** panels in **Settings → Requests**. Your existing picks stay in the Movies panel.
+- **Send anyway if…** under each panel lets a held title go out on its own when it comes from a studio you add or is rated at least a score you set.
+- In the hold preview, click a held title to see its studios and **Let through** adds one. The studio search now shows each studio's country and logo.
 
 ## [1.15.0] - 2026-11-08
 

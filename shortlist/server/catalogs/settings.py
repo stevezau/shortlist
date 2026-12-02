@@ -813,7 +813,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "requests.hold_except_min_rating",
         "Rating that sends a held movie anyway",
         "A movie the hold genres or tags match is still sent automatically when rated at least this on the "
-        "request rating source; null turns the exception off.",
+        "request rating source. Above 0 and at most 10; null turns the exception off.",
         SettingGroup.REQUESTS,
         value_type=ValueType.NUMBER,
         range=NumericRange(minimum=0, maximum=10, unit="rating"),
@@ -826,7 +826,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "requests.hold_show_genres",
         "Show genres never requested automatically",
-        "TMDB TV genre ids (TMDB's TV list, not the movie one). A show in any of them waits in the request "
+        "TMDB TV genre ids, for example 10764 for Reality. A show in any of them waits in the request "
         "inbox instead of being sent automatically; the owner can still send it from there.",
         SettingGroup.REQUESTS,
         value_type=ValueType.INTEGER_LIST,
@@ -848,7 +848,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "requests.hold_show_except_companies",
         "Studios whose held shows still send automatically",
         "TMDB company ids mapped to their names. A show the hold genres or tags match is still sent "
-        "automatically when one of these is among its TMDB production companies (not its network).",
+        "automatically when one of these is among its TMDB production companies.",
         SettingGroup.REQUESTS,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
@@ -858,7 +858,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "requests.hold_show_except_min_rating",
         "Rating that sends a held show anyway",
         "A show the hold genres or tags match is still sent automatically when rated at least this on the "
-        "request rating source; null turns the exception off.",
+        "request rating source. Above 0 and at most 10; null turns the exception off.",
         SettingGroup.REQUESTS,
         value_type=ValueType.NUMBER,
         range=NumericRange(minimum=0, maximum=10, unit="rating"),

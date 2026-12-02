@@ -205,7 +205,7 @@ describe("RequestsSettings", () => {
     const shows = within(await screen.findByRole("group", { name: "Shows" }));
     // The saved movie genre is a movie pick: the Shows panel's Documentary is its own button.
     expect(shows.getByRole("button", { name: "Documentary" })).toHaveAttribute("aria-pressed", "false");
-    expect(shows.getByRole("button", { name: /Exceptions/ })).toHaveTextContent("1 exception");
+    expect(shows.getByRole("button", { name: /Send anyway if/ })).toHaveTextContent("1 exception");
 
     await userEvent.click(shows.getByRole("button", { name: "Reality" }));
     await userEvent.click(shows.getByRole("button", { name: "Add tag anime" }));
