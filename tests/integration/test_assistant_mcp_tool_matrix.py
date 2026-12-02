@@ -47,6 +47,7 @@ from shortlist.server.db.models import (
     User,
 )
 from shortlist.server.main import create_app
+from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY, WatchStream
 from shortlist.server.settings_store import SettingsStore
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
 from tests.e2e.conftest import OWNER_ACCOUNT_ID, PMS_VERSION, _make_fake_tmdb
@@ -217,6 +218,13 @@ class McpWire:
         return asyncio.run(run())
 
 
+def _idle_watch_stream(app: FastAPI) -> tuple[WatchStream, asyncio.Task]:
+    """A playback listener that never runs: its health writes would change the settings every plan hashes."""
+    watch_stream = WatchStream(app.state.sessions, app.state.run_service.build_context)
+    app.state.watch_stream = watch_stream
+    return watch_stream, asyncio.get_running_loop().create_task(asyncio.sleep(0))
+
+
 @contextmanager
 def _wire_app(
     tmp_path: Path,
@@ -252,6 +260,7 @@ def _wire_app(
     url = f"http://127.0.0.1:{port}/mcp"
     monkeypatch.setenv("SHORTLIST_MCP_URL", url)
     monkeypatch.delenv("APP_BASE_PATH", raising=False)
+    monkeypatch.setattr("shortlist.server.main._start_watch_stream", _idle_watch_stream)
     app = create_app(config_dir=tmp_path)
     app.state.matrix_provider_calls = provider_calls
     app_server = UvicornThread(app, sock=sock, log_level="error", access_log=False).start()
@@ -2058,3 +2067,17 @@ def test_mcp_sdk_library_snapshot_drift_rejects_stale_cleanup_and_reuses_verifie
         with app.state.sessions() as session:
             assert session.get(Collection, 10).media == "movie"
             assert session.get(Collection, 10).library_keys == ["1"]
+
+
+def test_the_matrix_app_runs_no_playback_listener(tmp_path, monkeypatch):
+    """The listener's health writes land in the settings table every plan fingerprints.
+
+    Whether it reaches the fake PMS's socket before setup is seeded is a race; when it does, the socket
+    drops within a second and the health write turned a plan prepared just before it `stale_plan` on
+    apply (CI, 2026-12-02). So these apps never start it: its run loop records its event loop first.
+    """
+    with _wire_app(tmp_path, monkeypatch) as (_wire, app, _state):
+        assert app.state.watch_stream._loop is None
+        with app.state.sessions() as session:
+            store = SettingsStore(session)
+            assert store.get(STREAM_DOWN_SINCE_KEY) is None and store.get(STREAM_CONNECTED_KEY) is None
