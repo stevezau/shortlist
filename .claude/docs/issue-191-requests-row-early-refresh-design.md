@@ -7,7 +7,7 @@ Status: design, 2026-11-22. Approach chosen by the owner: **poll Overseerr** (no
 **Later owner decisions (2026-11-22), which override the text below:** the switch is **on by
 default**, existing requests rows included. There is **no state table**: what each request still needs is
 derived from the runs table. There is **no Plex check in the poll**: the run's own verdict decides. The
-run itself is not modified. The plan is `.claude/docs/plans/issue-191-requests-row-early-refresh.md`.
+run itself is not modified. The implementation plan was removed once it shipped; it is in git history.
 
 ## Intent
 

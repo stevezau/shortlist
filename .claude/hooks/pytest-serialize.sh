@@ -2,7 +2,7 @@
 # PreToolUse/Bash: refuse a pytest run while another one is already in flight.
 #
 # Several agent sessions share this host. Each `pytest` fans out to PYTEST_XDIST_AUTO_NUM_WORKERS
-# processes, so four concurrent sessions is 4x that many — the shape that took the plex host down on
+# processes, so four concurrent sessions is 4x that many — the shape that swapped a shared host to a halt on
 # 2026-09-12 (189 workers, ~30 GB into swap). Scoped runs stay cheap and are still encouraged; what
 # is not safe is two of them overlapping.
 #
