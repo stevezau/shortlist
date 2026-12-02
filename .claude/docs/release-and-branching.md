@@ -1,30 +1,26 @@
 # Branching, branch protection and release flow
 
-Moved out of `.claude/CLAUDE.md`. Read before pushing to `master`, cutting a release, or touching branch protection / required CI checks.
+Read before pushing to `master`, cutting a release, or touching branch protection or required CI checks.
 
 - **Branch model**: `dev` is the default/working branch; commit and push here, and every green `dev` push
   publishes `ghcr.io/stevezau/shortlist:dev`. `master` advances only by a `dev` → `master` PR at release time;
   release tags `vX.Y.Z` go on `master` (CI builds `:latest` + `:X.Y.Z` + `:dev`).
 - **One full CI run per commit.** The suite runs on the branch run that comes before a `dev` push. A push
   (dev or tag) whose commit already has a green push or `workflow_dispatch` run skips the tests and only
-  publishes (`already-green` job in `ci.yml`); a commit that never passed runs everything. A `master` push runs
+  publishes (`already-green` job in `ci.yml`, which runs `scripts/ci_already_green.sh`); a commit that never passed
+  runs everything, and so does any doubt (an API error, a rate limit, unexpected output). A `master` push runs
   nothing, and `dev` → `master` PRs run nothing: `master`'s required checks are read from the PR head commit,
   which is the `dev` tip and already carries them. If a release PR ever shows those checks as "expected"
   instead of passed, run `gh workflow run ci.yml --ref dev` and say so to the owner.
-- **Branch protection.** Force-pushes and deletions are blocked on both branches. `master` also
-  requires `lint`/`test-python`/`test-web`/`e2e` — which are GATE jobs (`test-python`/`e2e` just
-  assert their `*-shard` matrix legs passed), so the shard count can change without touching branch
-  protection. Sharding those jobs under their old names is what blocked the v1.7.0 release PR with
-  all checks green: the required contexts had been renamed out of existence and nothing noticed,
-  because `dev` requires no checks. `dev` has no required checks on purpose — they
-  would block the direct pushes that are how you work on it. `enforce_admins` is off on both,
-  leaving an override for a genuine emergency.
+- **Branch protection.** Force-pushes and deletions are blocked on both branches. `master` requires
+  `lint`/`test-python`/`test-web`/`e2e`. `test-python` and `e2e` are gate jobs that assert their `*-shard` matrix
+  legs passed, so the shard count can change without touching branch protection. Never rename a required
+  context: sharding under the old names blocked the v1.7.0 release PR with every check green, because the
+  required contexts no longer existed and nothing noticed. `dev` requires no checks, so direct pushes work.
+  `enforce_admins` is off on both for emergencies.
 
-  Required checks alone do **not** require a pull request, and this file used to claim they did
-  ("only advances via a green PR"). They don't: `v1.0.0` was committed straight to `master` on
-  2026-08-04 under exactly that config. Commit the release on `dev` and promote it — a commit that
-  lands on `master` alone diverges the branches for real, and the next `dev` → `master` PR reverts
-  it silently, because `dev` never had it.
+  Required checks do not require a pull request. Commit the release on `dev` and promote it. A commit that
+  lands on `master` alone diverges the branches, and the next `dev` → `master` PR reverts it silently.
 
   After a release, fast-forward `dev` to `master` (`git push origin master:dev`): the merge commit then
   lives on both branches and GitHub's "ahead/behind" counter reads 0/0. Until then it reads "`master` is N

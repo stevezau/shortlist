@@ -24,7 +24,7 @@ outdated.
 - **README.md**: Features list, installation steps, config examples
 - **docs/reference/**: `api.md` for endpoint signatures and request/response examples, `settings.md` and
   `environment.md` for config options, env vars and defaults
-- **docs/guides.md**: Web interface, schedules, troubleshooting
+- **docs/guides/**: one page per task (`troubleshooting.md`, `schedules.md`, …); `docs/guides.md` is their index
 - **Code examples**: Verify snippets still work after signature changes; update imports
 
 ## After any docs/ change
@@ -35,8 +35,8 @@ Regenerate the agent-facing corpus and commit it with the same change:
 python scripts/build_llms_full.py
 ```
 
-`docs/llms-full.txt` is every page's text in one file, for AI agents that would otherwise crawl 25
-pages. GitHub Pages runs only its allow-listed plugins, so nothing builds it at deploy time — it is
+`docs/llms-full.txt` is every page's text in one file, for AI agents that would otherwise crawl
+every page. GitHub Pages runs only its allow-listed plugins, so nothing builds it at deploy time — it is
 committed, and `tests/unit/test_llms_full.py` fails if it drifts from `docs/`.
 
 ## After a release (any CHANGELOG.md change that adds a dated version heading)
