@@ -91,23 +91,22 @@ export function RowScheduleField({
             }}
           />
           <p className="text-sm text-muted-foreground">
-            Times use the clock on the machine running Shortlist, not your own device.
+            Times use the server clock.
           </p>
         </div>
       )}
 
       {mode === "off" && (
         <p className="text-sm text-muted-foreground">
-          This row won&rsquo;t run on a schedule — only when you press Run
-          now.
+          This row runs only when you press Run now.
         </p>
       )}
 
       {(mode === "nightly" || mode === "weekly") && (
         <p className="text-sm text-muted-foreground">
           {mode === "weekly"
-            ? `Runs every Sunday at ${time}, Shortlist's clock.`
-            : `Runs every night at ${time}, Shortlist's clock.`}
+            ? `Runs every Sunday at ${time} (server time).`
+            : `Runs every night at ${time} (server time).`}
         </p>
       )}
     </div>

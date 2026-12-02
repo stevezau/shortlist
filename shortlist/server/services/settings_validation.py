@@ -132,7 +132,7 @@ def _url_without_credentials(value: object) -> str | None:
         return "must be a valid URL"
     if parsed.username or parsed.password:
         return (
-            "must not contain a username or password — put those in the SearXNG username and "
+            "must not contain a username or password. Put those in the SearXNG username and "
             "password fields, where they are encrypted"
         )
     return None
@@ -148,7 +148,7 @@ def _non_blank_row_template(value: object) -> str | None:
     to prevent reachable in two ordinary requests.
     """
     if not str(value or "").strip():
-        return "cannot be empty — it is the title of your default row"
+        return "cannot be empty. It is the title of your default row"
     return refusal(str(value), "global_name")
 
 

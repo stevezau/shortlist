@@ -320,7 +320,7 @@ def _local_model_prose_hint(system: str, user: str) -> str:
     """
     tokens = (len(system) + len(user)) // 4
     return (
-        "the local model answered in prose — if it is Ollama, its context window is probably too small "
+        "the local model answered in prose. If it is Ollama, its context window is probably too small "
         f"for this prompt (~{tokens:,} tokens); set OLLAMA_CONTEXT_LENGTH=16384 on the Ollama server"
     )
 
@@ -1427,7 +1427,7 @@ def gather_candidates(
     # to this one user, and the run report names them.
     if attempted and set(failures) == attempted and not pool:
         detail = "; ".join(f"{source}: {why}" for source, why in sorted(failures.items()))
-        raise RuntimeError(f"every candidate source failed — no candidates gathered ({detail})")
+        raise RuntimeError(f"every candidate source failed, so no candidates were gathered ({detail})")
 
     # Per-source contribution, so a run's log shows WHERE candidates came from — e.g.
     # "candidates · tmdb_similar 142, trakt 63, tmdb_discover 40 → 187 unique". A title found by two

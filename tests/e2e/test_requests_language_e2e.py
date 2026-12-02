@@ -62,7 +62,7 @@ def test_the_second_bar_follows_the_owners_own_floor_and_saves_as_null(page: Pag
 
     bar = page.get_by_label(OTHER_BAR)
     expect(bar).to_have_value("8.5", timeout=LOAD)  # 7.0 + 1.5, shown without anyone typing it
-    expect(page.get_by_text(re.compile("Following your minimum rating", re.I))).to_be_visible()
+    expect(page.get_by_text(re.compile("Minimum rating plus", re.I))).to_be_visible()
 
     # The Requests tab keeps its own "Saved" readout beside the form (it has no save bar).
     expect(page.get_by_role("status").get_by_text("Saved", exact=True)).to_be_visible(timeout=LOAD)
@@ -88,7 +88,7 @@ def test_typing_a_bar_stops_it_following_and_it_can_be_put_back(page: Page, app:
     bar.fill("9.2")
     app.wait_for_setting("requests.min_rating_other", 9.2)
 
-    page.get_by_role("button", name=re.compile("Follow my minimum rating again", re.I)).click()
+    page.get_by_role("button", name=re.compile("Reset to follow minimum rating", re.I)).click()
     app.wait_for_setting("requests.min_rating_other", None)
     expect(page.get_by_label(OTHER_BAR)).to_have_value("8.5")
 

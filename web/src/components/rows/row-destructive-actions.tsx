@@ -54,8 +54,8 @@ export function RowDestructiveActions({
         <div className="min-w-0 space-y-0.5">
           <p className="text-sm font-medium">Take it off Plex for now</p>
           <p className="text-sm text-muted-foreground">
-            Deletes its collections from Plex now but keeps the row here, so the
-            next run builds it again.
+            Deletes its collections from Plex but keeps the row, which the next run
+            builds again.
           </p>
         </div>
         <Button
@@ -81,9 +81,9 @@ export function RowDestructiveActions({
           <p className="text-sm font-medium">Delete this row</p>
           <p className="text-sm text-muted-foreground">
             {reach === null
-              ? "Removes this row from Plex Home for everyone who has it."
-              : `Removes this row from ${reach} ${reach === 1 ? "person's" : "people's"} Plex Home.`}{" "}
-            Shortlist&rsquo;s hide rules for it are cleaned up on the next run.
+              ? "Removes this row from Plex for everyone who has it."
+              : `Removes this row from Plex for ${reach} ${reach === 1 ? "person" : "people"}.`}{" "}
+            Its share filter entries are cleaned up on the next run.
           </p>
         </div>
         <Button
@@ -104,9 +104,8 @@ export function RowDestructiveActions({
           <DialogHeader>
             <DialogTitle>Delete “{collection.name}”?</DialogTitle>
             <DialogDescription>
-              This removes the row and its Plex collections now, for everyone
-              who has it. The titles themselves stay in your library. This can’t
-              be undone.
+              This removes the row and its Plex collections for everyone who has
+              it. The titles stay in your library. This can’t be undone.
             </DialogDescription>
           </DialogHeader>
           {/* Inside the dialog, not beside the button that opened it. A failed delete leaves this
@@ -158,9 +157,8 @@ export function RowDestructiveActions({
             <DialogTitle>Remove “{collection.name}” from Plex?</DialogTitle>
             <DialogDescription>
               Deletes this row’s collections from Plex for everyone who has it.
-              The titles stay in your library and the row’s settings here are
-              kept — it’ll be rebuilt on the next run unless you also turn it
-              off or delete it.
+              The titles stay in your library and the row’s settings are kept,
+              so the next run rebuilds it unless you turn it off or delete it.
             </DialogDescription>
           </DialogHeader>
           {preview.isPending && (
@@ -169,7 +167,7 @@ export function RowDestructiveActions({
           {preview.isSuccess && !cleanup.isSuccess && (
             <p className="text-sm">
               {preview.data.removed.length === 0
-                ? "Nothing to remove — this row has no collections on Plex right now."
+                ? "Nothing to remove. This row has no collections on Plex."
                 : `This will remove ${preview.data.removed.length} collection${
                     preview.data.removed.length === 1 ? "" : "s"
                   } from Plex.`}

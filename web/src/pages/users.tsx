@@ -120,7 +120,7 @@ function RestrictedPill({ user }: { user: User }) {
       data-testid="restricted-pill"
       // Never broken over two lines at 390px: the name row wraps the pill as one unit instead.
       className="whitespace-nowrap font-medium text-muted-foreground"
-      title={`Plex's ${profileName(user)} restriction profile is set on this account. Plex refuses hide rules for profiled accounts, so no row is built for it. Shortlist never changes the profile; set it to None in Plex to give this person recommendations.`}
+      title={`Plex's ${profileName(user)} restriction profile is set on this account. Plex refuses share filters for profiled accounts, so no row is built for it. Shortlist never changes the profile. Set it to None in Plex to give this person a row.`}
     >
       Restricted · <span>{profileName(user)}</span>
     </Badge>
@@ -133,10 +133,10 @@ function RestrictedPill({ user }: { user: User }) {
  */
 const PRIVACY_WORDS: Record<string, { label: string; dot: string }> = {
   hiding: { label: "Hiding every row", dot: "bg-success" },
-  missing: { label: "Missing hide rules", dot: "bg-destructive" },
-  unreadable_filter: { label: "Plex can’t read its restrictions", dot: "bg-destructive" },
+  missing: { label: "Missing share filters", dot: "bg-destructive" },
+  unreadable_filter: { label: "Plex can’t read its share filter", dot: "bg-destructive" },
   left_alone: { label: "Left alone by choice", dot: "bg-muted-foreground" },
-  refused_by_plex: { label: "Won’t accept hide rules", dot: "bg-warning" },
+  refused_by_plex: { label: "Won’t accept share filters", dot: "bg-warning" },
   owner: { label: "You own the server", dot: "bg-muted-foreground" },
   unknown: { label: "Not checked", dot: "bg-muted-foreground" },
 };
@@ -164,7 +164,7 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
         {" · "}
         <Link
           to={account?.state === "refused_by_plex" ? `/users/${user.id}` : "/privacy"}
-          aria-label={`${name} ${rowsNotTheirs(exposed)} — how to fix it`}
+          aria-label={`${name} ${rowsNotTheirs(exposed)}, how to fix it`}
           className="whitespace-nowrap underline underline-offset-2"
         >
           {account?.state === "refused_by_plex" ? "Fix in Plex →" : "See Privacy →"}
@@ -492,10 +492,10 @@ export function UsersPage() {
               "A run is using Plex right now, so this will happen the moment it finishes.",
           })
         : result.added || result.updated
-          ? toast.success(`Synced — ${result.added} new, ${result.updated} updated`)
-          : toast.success("Synced — no changes", {
+          ? toast.success(`Synced: ${result.added} new, ${result.updated} updated`)
+          : toast.success("Synced: no changes", {
               description:
-                "Nobody new on plex.tv. Share your server with them in Plex first, then press Add people again.",
+                "Nobody new on plex.tv. Share the server with them in Plex, then try again.",
             }),
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.users }),
@@ -506,7 +506,7 @@ export function UsersPage() {
     <div>
       <PageHeader
         title="Users"
-        subtitle="Who gets a row, whether it’s private, and whether they watch it."
+        subtitle="Turn rows on or off for each person and see what they can see."
         actions={
           <>
             {/* Neither the trigger nor its items carry `loading` — they merely OPEN a confirmation; the
@@ -518,7 +518,7 @@ export function UsersPage() {
             <Button
               onClick={() => sync.mutate()}
               loading={sync.isPending}
-              title="Pulls in everyone your Plex server is shared with. Share it with someone in Plex first."
+              title="Add people from plex.tv"
             >
               <UserPlus aria-hidden="true" />
               Add people
@@ -567,13 +567,7 @@ export function UsersPage() {
               Remove {removing && personName(removing)}?
             </DialogTitle>
             <DialogDescription>
-              Plex no longer has this account, so their rows are already gone
-              from the server. Removing them here deletes their pick and run
-              history and takes them out of this list &mdash; which also changes
-              your dashboard totals, since those count every pick ever
-              delivered. Their original Plex share settings are kept, so
-              uninstalling Shortlist can still put this account back the way it
-              found it.
+              Deletes their pick and run history and lowers your dashboard totals. Uninstall can still restore their sharing settings.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -589,7 +583,7 @@ export function UsersPage() {
                 removeUser.mutate(target.id, {
                   onSuccess: (result) => {
                     toast.success(
-                      `${personName(target)} removed — ${result.picks_deleted} picks and ${result.runs_deleted} runs dropped`,
+                      `${personName(target)} removed. ${result.picks_deleted} picks and ${result.runs_deleted} runs deleted.`,
                     );
                     setRemoving(null);
                   },
@@ -610,11 +604,7 @@ export function UsersPage() {
                 profile is skipped (Plex refuses the privacy filter for it), and a person still
                 needs to be in some row's audience. */}
             <DialogDescription>
-              Everyone here is switched on, so each of them gets their own
-              private row the next time the rows they&rsquo;re in are built.
-              Accounts Plex won&rsquo;t show collections to &mdash; the ones
-              badged with a restriction profile &mdash; stay skipped. Turn
-              anyone back off individually whenever you like.
+              Turns on every user. Accounts with a Plex restriction profile are skipped. Rows build at the next run.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -643,13 +633,7 @@ export function UsersPage() {
                 that WRITES their share filter (users.py `remove_users_rows` → `queue_privacy_sync`),
                 which is what stops a disabled account seeing the shared rows too. */}
             <DialogDescription>
-              This turns everyone off and takes every Picked-for-You row off
-              Plex right away. Each account&rsquo;s Plex sharing settings are
-              updated to match, so nobody is left seeing a row that no longer
-              belongs to them. The record of how sharing looked before you
-              installed Shortlist is kept, so a full uninstall can still put it
-              back &mdash; and turning anyone back on rebuilds their row on its
-              next run.
+              Removes every Shortlist row from Plex now and updates share filters to match. Your original sharing settings stay saved for uninstall. Turning a person back on rebuilds their row.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -681,7 +665,7 @@ export function UsersPage() {
         empty={
           <EmptyState
             title="No users yet"
-            hint="Shortlist hasn’t found anyone on your server. Press “Add people” above to ask plex.tv again — and if that turns up nothing, check the server address and token in Settings → Connections, on the Plex card."
+            hint="Press Add people. If that finds nobody, check the Plex connection in Settings → Connections."
           />
         }
       >
@@ -720,7 +704,7 @@ export function UsersPage() {
                 ),
               }))}
             />
-              <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">Sort by<select aria-label="Sort users" value={sort} onChange={(event) => setSort(event.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm text-foreground"><option value="name">Name A–Z</option><option value="history">Most watch history</option><option value="last-run">Last run</option></select></label>
+              <label className="ml-auto flex items-center gap-2 text-sm text-muted-foreground">Sort by<select aria-label="Sort users" value={sort} onChange={(event) => setSort(event.target.value)} className="h-9 rounded-md border bg-background px-2 text-sm text-foreground"><option value="name">Name A-Z</option><option value="history">Most watch history</option><option value="last-run">Last run</option></select></label>
             </div>
             <div role="group" aria-label="User list controls" className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 text-xs text-muted-foreground">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -801,7 +785,7 @@ export function UsersPage() {
                           checked={user.enabled && !user.restriction_profile}
                           reason={
                             user.restriction_profile
-                              ? `Plex's ${profileName(user)} restriction profile is set on this account — Plex won't let Shortlist hide anything from it, so a row here couldn't be kept private. Clear the Restriction Profile in Plex (Settings → Users & Sharing) to enable.`
+                              ? `Plex's ${profileName(user)} restriction profile blocks Shortlist from hiding rows here. Clear it in Plex (Settings → Users & Sharing).`
                               : undefined
                           }
                           onCheckedChange={(enabled) =>

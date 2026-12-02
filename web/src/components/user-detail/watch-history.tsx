@@ -165,14 +165,14 @@ export function WatchHistory({
               title="Nothing matches that"
               hint={
                 debounced
-                  ? `No watched title contains “${debounced}”. Their history may not have synced yet — check the count below the list.`
+                  ? `No watched title contains “${debounced}”. Their history may not have synced yet. Check the count below the list.`
                   : emptyFilterHint(mediaType, library)
               }
             />
           ) : (
             <EmptyState
               title="No watch history"
-              hint="Shortlist sees nothing this person has watched yet — recommendations start once they do."
+              hint="Nothing watched yet. Recommendations start once they watch something."
             />
           )
         }
@@ -249,7 +249,7 @@ export function WatchHistory({
                           (alreadyBlocked.has(item.tmdb_id) ? (
                             <span
                               className="inline-flex items-center gap-1 text-muted-foreground/70"
-                              title="Already blocked — it stays in their history but no longer shapes their picks"
+                              title="Blocked: kept in their history, not used for picks"
                             >
                               <Ban className="h-3 w-3" aria-hidden />
                               blocked
@@ -260,8 +260,8 @@ export function WatchHistory({
                               size="sm"
                               className="h-6 px-1.5 text-xs text-muted-foreground hover:text-foreground"
                               disabled={block.isPending}
-                              title={`Stop "${item.title}" shaping their picks`}
-                              aria-label={`Block ${item.title} — stop it shaping their picks`}
+                              title={`Stop using "${item.title}" for their picks`}
+                              aria-label={`Block ${item.title}`}
                               onClick={() =>
                                 block.mutate({
                                   tmdbId: item.tmdb_id as number,
@@ -320,7 +320,7 @@ function SyncFooter({ page, shown }: { page: WatchedPage; shown: number }) {
           <>last full sync {timeAgo(page.last_full_sync_at)}</>
         ) : (
           <>
-            never fully synced &mdash; run{" "}
+            never fully synced. Run{" "}
             <strong className="text-foreground">Sync watch history</strong> in
             Jobs
           </>
@@ -343,9 +343,9 @@ function RatingsNote({ page }: { page: WatchedPage }) {
   if (!page.ratings_trusted) {
     return (
       <p role="status" className="text-warning">
-        Another tool is writing Plex ratings on this account (they aren’t whole
-        numbers, which is the one thing Plex’s own star control can’t do), so
-        Shortlist ignores all {page.rated_count} of them.
+        Another tool writes ratings on this account (Plex’s own stars are whole
+        numbers, these are not), so Shortlist ignores all {page.rated_count} of
+        them.
       </p>
     );
   }
@@ -355,7 +355,7 @@ function RatingsNote({ page }: { page: WatchedPage }) {
         They’ve rated {page.rated_count}{" "}
         {page.rated_count === 1 ? "title" : "titles"}. Turn on{" "}
         <strong className="text-foreground">Respect Plex ratings</strong> in
-        Settings to stop the ones they disliked shaping their picks.
+        Settings to stop using the ones they disliked for picks.
       </p>
     );
   }

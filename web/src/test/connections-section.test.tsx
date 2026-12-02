@@ -159,7 +159,7 @@ describe("ConnectionsSection", () => {
       renderSection({});
       expect(screen.getByTestId("connection-llm")).toBeInTheDocument();
       expect(screen.queryAllByTestId("connection-llm")).toHaveLength(1);
-      expect(screen.getByText("AI & Web search")).toBeInTheDocument();
+      expect(screen.getByText("AI web search")).toBeInTheDocument();
     });
 
     it("shows only the chosen backend's fields", async () => {
@@ -352,15 +352,15 @@ describe("ConnectionsSection", () => {
         "llm_web.search_provider": "exa",
         "exa.search_type": "deep-lite",
       });
-      expect(within(card).getByText(/every single test/i)).toBeInTheDocument();
-      expect(within(card).queryByText(/unreliable/i)).not.toBeInTheDocument();
+      expect(within(card).getByText(/most titles in testing/i)).toBeInTheDocument();
+      expect(within(card).queryByText(/vary run to run/i)).not.toBeInTheDocument();
 
       await userEvent.click(
         within(card).getByRole("button", { name: "Instant" }),
       );
-      expect(within(card).getByText(/unreliable/i)).toBeInTheDocument();
+      expect(within(card).getByText(/vary run to run/i)).toBeInTheDocument();
       expect(
-        within(card).queryByText(/every single test/i),
+        within(card).queryByText(/most titles in testing/i),
       ).not.toBeInTheDocument();
     });
 
@@ -370,7 +370,7 @@ describe("ConnectionsSection", () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "exa",
       });
-      expect(within(card).getByText(/every single test/i)).toBeInTheDocument();
+      expect(within(card).getByText(/most titles in testing/i)).toBeInTheDocument();
     });
 
     it("says Gemini won't refresh its picks, without blocking the choice", async () => {
@@ -474,7 +474,7 @@ describe("ConnectionsSection", () => {
         "curator.provider": "none",
       });
       expect(
-        within(searx).getByText(/something has to read them/i),
+        within(searx).getByText(/SearXNG returns raw pages/i),
       ).toBeInTheDocument();
     });
 
@@ -570,7 +570,7 @@ describe("ConnectionsSection", () => {
     // matched happily when this sentence did not exist at all.
     expect(
       await within(card).findByText(
-        /results are shared by everyone and reused for 7 days/,
+        /results cached for 7 days/,
       ),
     ).toBeInTheDocument();
   });

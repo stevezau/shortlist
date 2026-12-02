@@ -61,13 +61,13 @@ export function PeopleBrowser({ users, children, empty }: {
       {matches.length > 0 ? children(visible) : term ? (
         <div className="space-y-2 border-y py-6 text-center">
           <p className="text-sm font-medium">No people found</p>
-          <p className="text-xs text-muted-foreground">Try another name or clear your search.</p>
+          <p className="text-xs text-muted-foreground">Clear the search to see everyone.</p>
           <Button type="button" variant="outline" size="sm" onClick={clearSearch}>Clear search</Button>
         </div>
-      ) : empty ?? <p className="text-sm text-muted-foreground">No users yet — bring your Plex users in with “Sync users” on the Users page first.</p>}
+      ) : empty ?? <p className="text-sm text-muted-foreground">No users yet. Run “Sync users” on the Users page first.</p>}
       <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-muted-foreground">
         <p role="status" aria-live="polite">
-          {matches.length > 0 ? `${page * size + 1}–${Math.min((page + 1) * size, matches.length)} of ${matches.length}` : "0"}
+          {matches.length > 0 ? `${page * size + 1}-${Math.min((page + 1) * size, matches.length)} of ${matches.length}` : "0"}
           {term ? " matching people" : " people"}
         </p>
         <div className="flex max-w-full flex-wrap items-center gap-2">

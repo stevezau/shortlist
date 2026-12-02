@@ -57,7 +57,7 @@ function RecentWatchPicker({
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        Recently watched &mdash; tap one to stop it shaping their picks.
+        Recently watched. Tap one to stop using it for their picks.
       </p>
       <div className="flex flex-wrap gap-2">
         {shown.map((item) => {
@@ -133,7 +133,7 @@ function AddBlockedSeed({ userId }: { userId: number }) {
       setError(
         apiErrorMessage(
           err,
-          "Couldn’t search TMDB. Check the API key in Settings.",
+          "Couldn’t search TMDB. Check the API key in Settings, then try again.",
         ),
       ),
   });
@@ -241,10 +241,8 @@ export function BlockedSeedsList({ user }: { user: User }) {
       {blocked.length === 0 ? (
         <p className="text-sm text-muted-foreground/70">
           Nothing blocked. Pick one of their recent watches above, search for an
-          older title, or use <strong>Don&rsquo;t seed</strong> on the
-          &ldquo;How we picked&rdquo; page of any run &mdash; that page shows
-          which of their watches drove each suggestion, so it is usually where
-          an odd one gives itself away.
+          older title, or use <strong>Block title</strong> on the
+          &ldquo;How we picked&rdquo; page of any run.
         </p>
       ) : (
         <ul className="space-y-1">
@@ -259,7 +257,7 @@ export function BlockedSeedsList({ user }: { user: User }) {
                 size="sm"
                 className="shrink-0"
                 onClick={() => unblock.mutate(seed.tmdb_id)}
-                title={`Let ${seed.title || "this title"} shape their picks again`}
+                title={`Use ${seed.title || "this title"} for their picks again`}
                 aria-label={`Unblock ${seed.title || `TMDB ${seed.tmdb_id}`}`}
               >
                 <X className="h-3.5 w-3.5" aria-hidden="true" />

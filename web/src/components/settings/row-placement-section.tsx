@@ -71,11 +71,9 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
             Moves other tools’ rows on the shelf.
           </p>
           <p className="max-w-prose text-sm text-muted-foreground">
-            Their order relative to each other is kept; only their position
-            shifts so Shortlist’s rows can sit among them. Turn it{" "}
+            Their order relative to each other is kept. Turn it{" "}
             <strong className="text-foreground">off</strong> if another tool
-            (Kometa, Agregarr) orders that shelf, and Shortlist will leave it
-            alone. Rows are still built, delivered and kept private either way.
+            (Kometa, Agregarr) orders that shelf.
           </p>
           {/* One clause and a link: a fork recommendation, a GitHub URL and a Docker image name
               do not belong on a settings screen for a tool most owners do not run.
@@ -91,7 +89,7 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
           <p className="max-w-prose text-sm text-muted-foreground">
             Running one of those? An out-of-date{" "}
             <strong className="text-foreground">Agregarr</strong> can put
-            other people’s rows on <em>your</em> Home between runs.{" "}
+            other people’s rows on <em>your</em> Home screen between runs.{" "}
             <a
               href={DOCS_SHELF_CONTENTION_URL}
               target="_blank"
@@ -104,10 +102,7 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
           </p>
           {!manageOrder && (
             <p className="text-sm text-muted-foreground">
-              Shelf ordering is off — Shortlist won’t touch the Recommended
-              shelf order. Your rows are still built, delivered and kept
-              private; Plex drops new ones at the end of the shelf and they
-              stay there.
+              Shelf ordering is off. Plex adds new rows at the end of the shelf.
             </p>
           )}
         </SettingRow>

@@ -285,15 +285,14 @@ export function RowSeasonsField({
 
       {!usesSeason(name) && (
         <p className="rounded-md bg-muted/60 p-3 text-sm text-muted-foreground">
-          Put <code>{"{season_emoji} {season}"}</code> in the name and it follows the season too —
+          Put <code>{"{season_emoji} {season}"}</code> in the name and it follows the season too:
           “🎃 Halloween picks” in October, “🎄 Christmas picks” in December.
         </p>
       )}
 
       {!isNightly(schedule) && (
         <p role="status" className="rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
-          This row doesn’t run every night, so it won’t change daily, and a new season can appear a
-          few days late. Set its schedule to <strong>Nightly</strong> under “When it updates”.
+          This row doesn’t run nightly, so a new season can appear a few days late. Set its schedule to <strong>Nightly</strong> under “When it updates”.
         </p>
       )}
 

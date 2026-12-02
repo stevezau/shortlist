@@ -132,7 +132,7 @@ describe("StepCustomize seeds from what is already saved", () => {
 
     // The dynamic option renders its template with sample values ("Because you watched Fargo"),
     // so match on the hint, which is stable copy.
-    await userEvent.click(await screen.findByText(/renamed each night/i));
+    await userEvent.click(await screen.findByText(/renamed nightly/i));
     resolve(SAVED);
 
     await waitFor(() => expect(getSettings).toHaveBeenCalled());

@@ -109,9 +109,9 @@ function Prompt({
 
       <details className="space-y-1">
         <summary className="cursor-pointer text-sm font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Exactly what’s sent
+          What’s sent
         </summary>
-        <pre aria-label="Exactly what’s sent" className={PROMPT_CLASS}>
+        <pre aria-label="What’s sent" className={PROMPT_CLASS}>
           {buildPrompt(guidance, prompts.guidance, prompts.mechanics)}
         </pre>
         <p className="text-sm text-muted-foreground">

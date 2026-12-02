@@ -247,7 +247,7 @@ def update_row_in_session(
     if is_default and merged_theme_id is not None:
         raise HTTPException(
             status_code=422,
-            detail="The default row can't be an AI row — add a new row from the AI template.",
+            detail="The default row can't be an AI row. Add a new row from the AI template.",
         )
     theme = validate_theme(
         session,
@@ -269,7 +269,7 @@ def update_row_in_session(
         if body.seasons:
             raise HTTPException(
                 status_code=422,
-                detail="The default row can't follow seasons — add a new row from the Seasonal template.",
+                detail="The default row can't follow seasons. Add a new row from the Seasonal template.",
             )
         reject_season_name_without_seasons(body.name, [])
     else:

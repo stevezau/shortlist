@@ -229,7 +229,7 @@ class TestValidation:
         [
             (
                 {"rule": {"kind": "fixed", "month": 2, "day": 29}},
-                "29 February isn't every year — pick 28 February or 1 March.",
+                "29 February isn't every year. Pick 28 February or 1 March.",
             ),
             ({"name": "christmas"}, "There's already a season called “Christmas”."),
             ({"name": "CHRISTMAS"}, "There's already a season called “Christmas”."),
@@ -855,7 +855,7 @@ class TestNextDate:
         r = client.post("/api/seasons/next-date", json={"kind": "fixed", "month": 2, "day": 29})
         assert r.json() == {
             "next_date": None,
-            "rule_error": "29 February isn't every year — pick 28 February or 1 March.",
+            "rule_error": "29 February isn't every year. Pick 28 February or 1 March.",
             "next_windows": [],
         }
 

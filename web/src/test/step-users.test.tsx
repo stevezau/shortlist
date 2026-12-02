@@ -107,42 +107,14 @@ describe("StepUsers — the owner's own line", () => {
     restricted: false,
   };
 
-  it("tells a returning owner to switch THEMSELVES on when their row is off", async () => {
-    // The pre-select only fires when nobody is enabled, so an owner arriving at an already-configured
-    // install sees their own switch OFF — and must not be told they're already on.
-    getUsers.mockResolvedValue([SARAH, { ...OWNER, enabled: false }]);
-    renderStep();
-
-    expect(
-      await screen.findByText(
-        /switch yourself on below to get a row of your own/i,
-      ),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/switched on like everyone else/i)).toBeNull();
-  });
-
-  it("tells a first-time owner they're already on, since the step switched them on", async () => {
-    getUsers.mockResolvedValue([SARAH, OWNER]);
-    renderStep();
-
-    expect(
-      await screen.findByText(/switched on like everyone else/i),
-    ).toBeInTheDocument();
-  });
-
   it("always carries the caveat the owner cannot opt out of", async () => {
     getUsers.mockResolvedValue([SARAH, OWNER]);
     renderStep();
 
     expect(
-      await screen.findByText(/Heads up, server owner/i),
+      await screen.findByText("Server owner"),
     ).toBeInTheDocument();
-    // The sentence is split by <em>/<strong>, so match a fragment that lives in one text node.
-    expect(
-      screen.getByText(
-        /because the owner has no sharing restrictions/i,
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Plex can.t hide rows from the server owner/i)).toBeInTheDocument();
   });
 
   it("offers the fix here rather than pointing at a page the owner has no reason to visit", async () => {
@@ -156,7 +128,7 @@ describe("StepUsers — the owner's own line", () => {
     renderStep();
 
     expect(
-      await screen.findByText(/do you watch on this admin account\?/i),
+      await screen.findByText(/watch on a second Plex account instead/i),
     ).toBeInTheDocument();
     expect(screen.queryByText(/on the Users page/i)).not.toBeInTheDocument();
 
@@ -166,7 +138,7 @@ describe("StepUsers — the owner's own line", () => {
       screen.getByRole("button", { name: /set that up now/i }),
     );
     expect(
-      await screen.findByText(/plex home/i, {}, { timeout: 3000 }),
+      await screen.findByText(/create the account in plex/i, {}, { timeout: 3000 }),
     ).toBeInTheDocument();
   });
 });
@@ -189,14 +161,8 @@ describe("StepUsers — reasons and the quiet header", () => {
 
     expect(await screen.findByText(/This is you\. Switch on to get a row of your own/)).toBeInTheDocument();
     expect(screen.getByText(/Has a Plex restriction profile/)).toBeInTheDocument();
-    expect(screen.getByText(/Switched off, so they get no row/)).toBeInTheDocument();
+    expect(screen.getByText(/Off: no row/)).toBeInTheDocument();
     expect(screen.queryByText("History")).not.toBeInTheDocument();
     expect(screen.queryByText("unknown yet")).not.toBeInTheDocument();
-  });
-
-  it("keeps the owner warning to one line with the rest behind Why?", async () => {
-    getUsers.mockResolvedValue([SARAH]);
-    renderStep();
-    expect(await screen.findByText("Why?")).toBeInTheDocument();
   });
 });

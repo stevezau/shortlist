@@ -120,7 +120,7 @@ export function DownloadButton({
       {busy
         ? "Preparing…"
         : failed
-          ? "Couldn’t download — try again"
+          ? "Couldn’t download. Try again."
           : children}
     </Button>
   );

@@ -400,7 +400,7 @@ describe("the dashboard's Privacy", () => {
     renderDashboard();
 
     const callout = await screen.findByTestId("privacy-callout");
-    expect(callout).toHaveTextContent("kid’s Plex Restriction Profile (older_kid) blocks hide rules");
+    expect(callout).toHaveTextContent("kid’s Plex Restriction Profile (older_kid) blocks share filters");
     expect(callout).toHaveTextContent("kid can see 3 rows that aren’t theirs");
     expect(within(callout).getByRole("link", { name: /How to fix in Plex/ })).toHaveAttribute("href", "/privacy");
     // Said once: the strip's cell carries the figure but not a second link to the same place.
@@ -408,7 +408,7 @@ describe("the dashboard's Privacy", () => {
   });
 
   // Before any row exists there is nothing to hide — but an account Plex refuses hide rules for is
-  // still one Shortlist cannot hide anything from, and "Every row is hidden before it appears" would be
+  // still one Shortlist cannot hide anything from, and "Rows are hidden before they appear" would be
   // untrue of it the moment its first row lands. True with or without a run behind it.
   const FRESH_WITH_KID = privacy({
     rows_on_plex: [],
@@ -447,7 +447,7 @@ describe("the dashboard's Privacy", () => {
     renderDashboard();
 
     const cell = await within(await strip()).findByTestId("status-privacy");
-    expect(await within(cell).findByText("Every row is hidden before it appears")).toBeInTheDocument();
+    expect(await within(cell).findByText("Rows are hidden before they appear")).toBeInTheDocument();
   });
 
   it("has no callout when every account hides", async () => {

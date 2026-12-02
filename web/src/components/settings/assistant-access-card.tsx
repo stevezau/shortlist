@@ -26,7 +26,7 @@ export function AssistantAccessCard() {
                 <div className="min-w-0 space-y-2">
                   <Badge variant={status.data.enabled ? "success" : "secondary"}>{status.data.enabled ? "Enabled" : "Off"}</Badge>
                   <p className="max-w-prose text-sm font-medium">Connect ChatGPT, Claude or Codex to view or manage Shortlist.</p>
-                  <p className="max-w-prose text-sm text-muted-foreground">Choose View only or Manage Shortlist for each connection. Runs use your saved settings and may incur provider charges. Disconnect any time; the assistant never needs your owner API token.</p>
+                  <p className="max-w-prose text-sm text-muted-foreground">Choose View only or Manage Shortlist for each connection. Runs use your saved settings and may incur provider charges. Disconnecting an assistant ends its access. Assistants do not use your owner API token.</p>
                   {!status.data.enabled && <p className="text-xs text-muted-foreground">{status.data.configuration_error ?? status.data.configuration_hint}</p>}
                 </div>
               </div>

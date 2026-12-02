@@ -1539,7 +1539,7 @@ class EngineConfig:
                 beats every season reading as unknown.
         """
         if self.seasons is None:
-            raise RuntimeError("EngineConfig.seasons was not set — the server must pass the season catalogue")
+            raise RuntimeError("EngineConfig.seasons was not set. The server must pass the season catalogue")
         return self.seasons
 
     def should_build(self, spec: RowSpec) -> bool:

@@ -58,7 +58,7 @@ _LIBRARY_SEARCH_LIMIT = 10
 _PREVIEW_PAGE_WORKERS = 6
 
 _NO_TMDB = "Add a TMDB API key in Settings first."
-_NO_PLEX = "Plex isn't connected yet — finish setup first."
+_NO_PLEX = "Plex isn't connected yet. Finish setup first."
 
 
 # Request and response share these, so they pass undeclared keys through (`schema_base.PassthroughModel`); the

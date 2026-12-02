@@ -21,9 +21,9 @@ import { cn } from "@/lib/utils";
  */
 const WHY = {
   gaveUp:
-    "A film they started and have not played again for 24 hours. The clock restarts if they come back to it, so this can change back.",
+    "A film they started and have not played for 24 hours. The count resets if they come back.",
   watching:
-    "Either still playing, or stopped too recently to call — and a series is always here, because one episode says nothing about a whole show.",
+    "Still playing, stopped too recently to tell, or a series (one episode says nothing about a whole show).",
 } as const;
 
 const LABEL: Record<string, { text: string; className: string; why?: string }> =

@@ -475,7 +475,7 @@ def _probe_plex(client, error: str | None, elapsed_ms: int, address: str) -> tup
     scrubbed from every report, and the kind is what says why an address stopped answering.
     """
     if error is not None:
-        return False, f"unreachable after {elapsed_ms}ms at {address} — {error}"
+        return False, f"unreachable after {elapsed_ms}ms at {address}: {error}"
     if client is None:
         return False, "not connected"
     version = getattr(client._server, "version", "?")
@@ -678,7 +678,7 @@ async def title_lookup(request: Request, q: str = Query(min_length=1, max_length
         block.line(f"PROBLEM: delivered but not counted as watched: {', '.join(flagged)}")
     if capped:
         block.rule()
-        block.line(f"NOTE: only the first {_MATCH_CAP} matches were read — narrow the search.")
+        block.line(f"NOTE: only the first {_MATCH_CAP} matches were read. Narrow the search.")
     return {
         "query": needle,
         "rows": rows,
@@ -806,7 +806,7 @@ async def person(request: Request, slug: str) -> dict:
         # Same caution as the connection check: never-read does not prove broken. A library that is
         # not shared with someone is never read, and that is correct configuration.
         block.line(f"NEVER READ for this person: {named}")
-        block.line("Expected if those are not shared with them. If they are, reads are failing —")
+        block.line("Expected if those are not shared with them. If they are, reads are failing.")
         block.line("'What errors has it logged?' will name them in a warning.")
     payload["text"] = block.render()
     return payload
@@ -1195,15 +1195,15 @@ async def row_schedule(request: Request) -> dict:
     if live_hold:
         block.rule()
         block.line("NOTE: a row with a hold stays put while its owner has watched nothing since it")
-        block.line("was built, even on a night it is due — until the hold's day count is reached.")
+        block.line("was built, even on a night it is due, until the hold's day count is reached.")
     if dead_hold:
         block.rule()
         for r in dead_hold:
             block.line(
-                f"NOTE: {r['slug']} hold {r['idle_hold_days']}d has NO EFFECT — this row never "
+                f"NOTE: {r['slug']} hold {r['idle_hold_days']}d has NO EFFECT. This row never "
                 f"rebuilds (frozen), so there is no rebuild to hold."
                 if not r["rebuild_every_days"]
-                else f"NOTE: {r['slug']} hold {r['idle_hold_days']}d has NO EFFECT — the row already "
+                else f"NOTE: {r['slug']} hold {r['idle_hold_days']}d has NO EFFECT. The row already "
                 f"rebuilds every {r['rebuild_every_days']}d, so it never reaches that age. "
                 f"Raise the hold above {r['rebuild_every_days']}d to use it."
             )
@@ -1251,7 +1251,7 @@ async def jobs(request: Request) -> dict:
         )
     else:
         # An empty table with only a header reads as a broken tool rather than as good news.
-        block.line("No background work has run yet — nothing queued, nothing failed.")
+        block.line("No background work has run yet. Nothing queued, nothing failed.")
     for job in failed[:5]:
         block.line(f"FAILED #{job['id']} {job['kind']}: {job['error']}")
     return {"jobs": rows, "counts": by_status, "failed": len(failed), "text": block.render()}
@@ -1281,7 +1281,7 @@ async def clocks(request: Request) -> dict:
     block.kv("TZ env", os.environ.get("TZ", "(unset)"))
     block.kv("local now", now_local.isoformat(timespec="seconds"))
     block.kv("utc now", datetime.now(UTC).isoformat(timespec="seconds"))
-    block.kv("offset", f"UTC{offset_h:+g} — db stores UTC, logs print local")
+    block.kv("offset", f"UTC{offset_h:+g} (db stores UTC, logs print local)")
     block.rule()
     block.table(
         ["scheduled job", "next run"],
@@ -1382,7 +1382,7 @@ async def config(request: Request) -> dict:
         _audit(session, "config", {})
 
     block = _stamp(_Block("config source"))
-    block.line("Env vars seed the database ONCE, then are ignored. The database wins after that.")
+    block.line("Environment variables are read once to fill the database, then ignored. The database wins after that.")
     block.rule()
     block.table(
         ["env var", "setting", "in env", "stored"],
@@ -1489,7 +1489,7 @@ async def why_here(request: Request, user: str = Query(min_length=1), title: str
         block.line("Not in any of this person's rows. Try the 'why is this missing' check instead.")
     else:
         for r in rows[:6]:
-            block.line(f"{r['title']} — {r['row']} #{r['rank']} in {r['library']}")
+            block.line(f"{r['title']}: {r['row']} #{r['rank']} in {r['library']}")
             block.line(f"  seed: {r['seed_title'] or 'none (discover)'}")
             block.line(f"  source: {r['sources'] or 'unknown'} · strength {r['affinity']:.2f}")
             if r["reason"]:
@@ -1527,7 +1527,7 @@ async def why_missing(request: Request, user: str = Query(min_length=1), title: 
     block.rule()
     verdict: str
     if delivered is not None:
-        verdict = f"It IS in their row ({delivered.collection_slug} #{delivered.rank}) — nothing to explain."
+        verdict = f"It IS in their row ({delivered.collection_slug} #{delivered.rank}). Nothing to explain."
     elif run_id is None:
         verdict = "This person has never been built, so nothing was considered for them at all."
     elif not hits:
@@ -1584,7 +1584,7 @@ async def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
     if not stages:
         block.line("No candidate trace recorded for this person's last run.")
     for stage in stages:
-        block.line(f"pool {stage['pool'] or '(default)'} — {stage['pooled']} pooled")
+        block.line(f"pool {stage['pool'] or '(default)'}: {stage['pooled']} pooled")
         for fate, count in sorted(stage["disposition"].items(), key=lambda kv: -kv[1]):
             block.line(f"    {fate:<22}{count}")
     return {"user": user, "run_id": run_id, "delivered": int(delivered or 0), "stages": stages, "text": block.render()}
@@ -1621,7 +1621,7 @@ async def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dic
     for step, tokens in sorted(payload["by_step"].items(), key=lambda kv: -kv[1]):
         block.line(f"  {step:<26}{tokens}")
     if provider == "none":
-        block.line("No AI curator configured — picks are chosen by ranking alone.")
+        block.line("No AI curator configured. Picks are chosen by ranking alone.")
     if payload["error"]:
         block.line(f"ERROR: {payload['error']}")
     payload["text"] = block.render()
@@ -1881,8 +1881,8 @@ async def connection(request: Request) -> dict:
         # the log — a real failure warns, an unshared library does not — so it points there.
         block.line(f"{len(bad)} person/people have a library we have never read:")
         block.line(f"  {', '.join(r['user'] for r in bad)}")
-        block.line("That is expected if the library simply is not shared with them. If it IS shared,")
-        block.line("reads are failing — check 'What errors has it logged?' for a warning naming them.")
+        block.line("That is expected if the library is not shared with them. If it IS shared,")
+        block.line("reads are failing. Check 'What errors has it logged?' for a warning naming them.")
     return {"users": rows, "problems": [r["user"] for r in bad], "error": token_error, "text": block.render()}
 
 
@@ -1935,7 +1935,7 @@ async def read_as(
     if not token:
         raise HTTPException(
             status_code=409,
-            detail=f"No share token for {user}. Plex has not minted one — see the connection check.",
+            detail=f"No share token for {user}. Plex has not issued one. See the connection check.",
         )
     # `{key}` is only ever filled from a key the PMS itself just listed, so the path can't be steered.
     if "{key}" in path:
@@ -2077,7 +2077,7 @@ async def sharing(request: Request) -> dict:
             for row in still_held[:8]:
                 held = ", ".join(privacy_status.per_person_excludes(row)[:6])
                 block.line(f"{row['user']} (#{row['account_id']}) is set to be left alone, but our exclusions are")
-                block.line(f"  STILL on this account — the removal has not gone through: {held}")
+                block.line(f"  STILL on this account. The removal has not gone through: {held}")
             if len(still_held) > 8:
                 block.line(f"  …and {len(still_held) - 8} more account(s) in the same state")
         for row in (r for r in rows if r["missing"] and r["manage_sharing"]):
@@ -2197,7 +2197,7 @@ async def surfaces(request: Request) -> dict:
     if on_owner_home:
         block.rule()
         block.line(f"BUG: {len(on_owner_home)} row(s) that are not yours sit on YOUR Home screen.")
-        block.line("Nothing can hide these from you — no share filter applies to the owner.")
+        block.line("Nothing can hide these from you. No share filter applies to the owner.")
         for r in on_owner_home[:8]:
             block.line(f"  {r.get('title', '?')} ({r.get('library', '?')})")
     if on_owner_shelf:
@@ -2283,13 +2283,13 @@ async def drift(request: Request) -> dict:
     block.rule()
     if error:
         block.line(f"COULD NOT READ PLEX: {error}")
-        block.line("No comparison made — an unread server is not the same as an empty one.")
+        block.line("No comparison made, because Plex could not be read.")
     elif marked > len(on_plex):
         # The two counts are read the same way except for what identifies a row, so this can only
         # mean the labels went missing — not the rows. Worth saying loudly: an unlabelled row is one
         # no share filter can hide, AND one the next run's sweep deletes as an orphan.
         block.line(f"WARNING: {marked - len(on_plex)} collection(s) are ours but have lost their label.")
-        block.line("The rows are still there — Shortlist just cannot see them by label any more.")
+        block.line("The rows are still there. Shortlist can no longer see them by label.")
         block.line("Nothing can hide an unlabelled row, and the next run will delete it.")
     elif not missing and not orphans:
         block.line("Every delivered row exists on the server, and nothing extra is labelled ours.")
@@ -2428,7 +2428,7 @@ async def recent_runs(request: Request) -> dict:
         block.line("No runs yet. Nothing has been built for anyone.")
     for run in out:
         when = (run["started_at"] or "")[:16].replace("T", " ")
-        block.line(f"#{run['id']} {run['status']} ({run['trigger']}) {when} — {run['people']} people")
+        block.line(f"#{run['id']} {run['status']} ({run['trigger']}) {when}, {run['people']} people")
         stats = run["stats"]
         if stats:
             block.line(f"    {', '.join(f'{k}={v}' for k, v in list(stats.items())[:6])}")

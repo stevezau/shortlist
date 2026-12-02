@@ -56,7 +56,7 @@ function CopyForGitHubButton({
       {state === "copied"
         ? "Copied"
         : state === "error"
-          ? "Couldn’t copy — try again"
+          ? "Couldn’t copy. Try again."
           : "Copy for GitHub issue"}
     </Button>
   );
@@ -250,8 +250,8 @@ function LibraryPicks({ entry }: { entry: RunLibraryBreakdown }) {
         <p className="pt-1 text-xs text-muted-foreground">
           <span className="font-medium text-foreground/70">
             −{entry.removed.length} rotated out
-          </span>{" "}
-          — the row keeps its size, so these made room for the new picks above:{" "}
+          </span>
+          . The row keeps its size, so these made room for the new picks above:{" "}
           <span className="line-through">{entry.removed.join(", ")}</span>
         </p>
       )}
@@ -324,7 +324,7 @@ function ResultsLegend() {
         <span className="line-through">Title</span> Rotated out for variety
       </span>
       <span className="inline-flex items-center gap-1.5">
-        <span className="font-semibold tabular-nums text-foreground">#1–3</span>{" "}
+        <span className="font-semibold tabular-nums text-foreground">#1-3</span>{" "}
         Top picks
       </span>
     </div>
@@ -503,7 +503,7 @@ function UserPanelBody({
         <div>
           <p className="text-foreground">
             {result.reason ??
-              "No row was due for them in this run. Check that a per-person row is enabled and that they’re in its audience."}
+              "No row was due for them. Check that a per-person row is enabled and includes them."}
           </p>
         </div>
       </div>
@@ -522,7 +522,7 @@ function UserPanelBody({
     if (result.status === "ok" || result.status === "cold_start") {
       return (
         <p className="text-sm text-muted-foreground">
-          No changes — this person’s rows were already up to date.
+          No changes. This person’s rows were already up to date.
         </p>
       );
     }
@@ -544,8 +544,8 @@ function UserPanelBody({
           <div>
             <p className="font-medium text-foreground">Waiting their turn</p>
             <p className="mt-1 text-muted-foreground">
-              A run builds people a few at a time. Nothing on their Plex has
-              changed yet — their rows appear here as soon as they are built.
+              Runs build a few people at a time. Their rows appear here when
+              they are built.
             </p>
           </div>
         </div>

@@ -524,7 +524,7 @@ class SonarrClient(_ArrClient):
             body["seasons"] = [{**s, "monitored": s["seasonNumber"] in picked} for s in resource.get("seasons") or []]
         self._post("/api/v3/series", body)
         if not wanted:
-            return "requested", "added to Sonarr, unmonitored — nothing downloads until you monitor it", slug
+            return "requested", "added to Sonarr, unmonitored. Nothing downloads until you monitor it", slug
         return "requested", f"added to Sonarr and searching ({scope})", slug
 
 
@@ -565,7 +565,7 @@ def make_arr_client(service: str, target: ArrTarget) -> _ArrClient:
         return RadarrClient(target)
     if service == "sonarr":
         return SonarrClient(target)
-    raise ValueError(f"unknown Arr service {service!r} — expected 'radarr' or 'sonarr'")
+    raise ValueError(f"unknown Arr service {service!r}, expected 'radarr' or 'sonarr'")
 
 
 def _match_tvdb(results: object, tvdb_id: int) -> dict | None:

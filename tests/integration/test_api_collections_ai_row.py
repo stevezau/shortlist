@@ -650,7 +650,7 @@ class TestRegenerate:
         assert author.calls == []
 
     def test_an_author_failure_changes_nothing(self, client: TestClient, explore, author):
-        author.error = ThemeAuthorError("The AI's answer was not a theme I could read.")
+        author.error = ThemeAuthorError("The AI's answer was not a theme Shortlist could read.")
         row, ann = explore["row"], explore["ann"]
         history(client, row["id"], ann, "next", "Queued")
 

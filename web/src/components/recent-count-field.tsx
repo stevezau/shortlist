@@ -8,7 +8,7 @@ const RECENT_COUNT_MAX = 25;
  *  {@link MaxSeedsField} governs — `candidates.py` searches `seeds[:recent_count]` — and a name that
  *  said "watches" alone was indistinguishable from the row-wide one. Exported so every screen
  *  imports the name rather than retyping it; the row editor and Settings had already drifted apart. */
-export const RECENT_COUNT_LABEL = "Watches the AI web search looks up";
+export const RECENT_COUNT_LABEL = "Recent watches for AI web search";
 
 /**
  * Picker for how many recent watches the AI web-search source searches ({@link RECENT_COUNT_MIN}..

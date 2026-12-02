@@ -217,30 +217,31 @@ MCP_CREATION_DEFAULTS = {
 }
 
 
+_ONE_ROW_EACH = "One row for each selected person."
+_ONE_SHARED_ROW = "One row for the selected audience."
+
 _TEMPLATES: tuple[dict[str, object], ...] = (
     {
         "id": "picked-for-you",
         "kind": "picked",
         "emoji": "✨",
         "title": "Picked for You",
-        "summary": "A little of everything they love",
-        "description": "The everyday row. Blends someone's whole recent history into a general set of suggestions.",
-        "highlights": ("One row each", "15 picks", "Other settings from your defaults"),
+        "summary": "Blends their recent watches",
+        "description": "One row per person, built from their recent watch history.",
+        "highlights": ("15 picks",),
         "values": {"name": "✨ {library_name} Picks", "build": "per_person", "size": 15},
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": ("At least one permitted Plex library and audience member.",),
-        "audience_behavior": "Creates a separate recommendation row for each selected person.",
+        "prerequisites": (),
+        "audience_behavior": _ONE_ROW_EACH,
     },
     {
         "id": "because-you-watched",
         "kind": "byw",
         "emoji": "🎯",
         "title": "Because you watched…",
-        "summary": "One favourite leads to another",
-        "description": (
-            "Names one recent film and fills the row with things like it. The title tells them why it's there."
-        ),
-        "highlights": ("Films only", "All sources: 1 watch", "Follows their latest watch"),
+        "summary": "Similar to their latest watch",
+        "description": "Takes their latest film and fills the row with similar ones. The row title names that film.",
+        "highlights": ("Films only", "20 picks"),
         "values": {
             "name": "🎯 Because you watched {top_seed}",
             "build": "per_person",
@@ -252,20 +253,17 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "seed_window": 1,
         },
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": ("Each recipient needs at least one recent film in watch history.",),
-        "audience_behavior": "Creates one film row per selected person from that person's latest watch.",
+        "prerequisites": ("Each person needs a recent film in their watch history.",),
+        "audience_behavior": "One row for each selected person, following their latest watch.",
     },
     {
         "id": "seen-it-already",
         "kind": "again",
         "emoji": "☕",
         "title": "Watch it again",
-        "summary": "Favourites worth another look",
-        "description": (
-            "Films and shows they've already finished, put back in front of them — a shelf of old favourites "
-            "rather than new suggestions."
-        ),
-        "highlights": ("Rewatches come first", "Changes slowly"),
+        "summary": "Rewatches",
+        "description": "Films and shows they have already finished, shown again.",
+        "highlights": ("Changes slowly",),
         "values": {
             "name": "☕ {library_name} you've already seen",
             "build": "per_person",
@@ -275,19 +273,20 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "size": 15,
         },
         "required_services": ("Plex",),
-        "prerequisites": ("Recipients need completed titles in watch history.",),
-        "audience_behavior": "Creates a separate rewatch row from each selected person's completed titles.",
+        "prerequisites": ("Each person needs finished titles in their watch history.",),
+        "audience_behavior": _ONE_ROW_EACH,
     },
     {
         "id": "your-requests",
         "kind": "requests",
         "emoji": "📬",
         "title": "Your requests",
-        "summary": "What they asked for, ready to watch",
+        "summary": "Overseerr requests now on Plex",
         "description": (
-            "What they asked for in Overseerr, once it's on Plex. Each title leaves once they've watched it."
+            "Titles a person requested in Overseerr, shown once they are on Plex. "
+            "Each title leaves the row when they have watched it."
         ),
-        "highlights": ("Only what they asked for", "Newest first", "Overseerr or Radarr/Sonarr tags"),
+        "highlights": ("Newest first",),
         "values": {
             "name": "📬 {library_name} you asked for",
             "build": "per_person",
@@ -297,19 +296,17 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "size": 20,
         },
         "required_services": ("Plex", "Overseerr or Radarr/Sonarr request tags"),
-        "prerequisites": ("Request attribution must be available from Overseerr or request tags.",),
-        "audience_behavior": "Creates one row per person containing titles attributed to that person's requests.",
+        "prerequisites": ("Requests need to be tied to a person, through Overseerr or request tags.",),
+        "audience_behavior": _ONE_ROW_EACH,
     },
     {
         "id": "fresh-finds",
         "kind": "picked",
         "emoji": "🌱",
         "title": "Fresh finds",
-        "summary": "Something new, every evening",
-        "description": (
-            "Titles refresh every night, nothing they've seen. For people who want something new each evening."
-        ),
-        "highlights": ("Refreshes nightly", "Nothing already watched"),
+        "summary": "New titles each night",
+        "description": "Refreshed every night with titles they have not seen.",
+        "highlights": ("Nightly",),
         "values": {
             "name": "🌱 New {library_name} to try",
             "build": "per_person",
@@ -319,25 +316,23 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "size": 15,
         },
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": ("At least one permitted Plex library and audience member.",),
-        "audience_behavior": "Creates a separate nightly row for each selected person.",
+        "prerequisites": (),
+        "audience_behavior": _ONE_ROW_EACH,
     },
     {
         "id": "seasonal",
         "kind": "seasonal",
         "emoji": "🗓️",
         "title": "Seasonal",
-        "summary": "The right films at the right time",
+        "summary": "Holiday films, in season",
         "description": (
-            "One shared row of the most-watched seasonal films. Follows the holidays you choose and stays hidden "
-            "between seasons."
+            "The most-watched seasonal films on your server. The row follows the holidays you choose and is "
+            "hidden between seasons."
         ),
         "highlights": (
-            "Shared with everyone",
             "Needs 2 watchers",
             "Halloween, Christmas & Valentine's, or your own",
             "Shows a month before",
-            "Rebuilt nightly",
         ),
         "values": {
             "name": "{season_emoji} {season} picks",
@@ -352,20 +347,17 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "recency": 0,
         },
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": ("The selected film library needs titles matching the chosen seasons.",),
-        "audience_behavior": "Creates one shared row for the explicit audience; it is hidden outside active seasons.",
+        "prerequisites": ("The film library needs titles that match the chosen seasons.",),
+        "audience_behavior": _ONE_SHARED_ROW,
     },
     {
         "id": "from-the-vault",
         "kind": "picked",
         "emoji": "🕰️",
         "title": "From the vault",
-        "summary": "A shelf that takes its time",
-        "description": (
-            "Built once and never re-picked on a schedule. A shelf that stays put apart from titles they've watched, "
-            "which are replaced."
-        ),
-        "highlights": ("Never refreshes on its own", "Only moves as they watch it"),
+        "summary": "Built once, rarely changes",
+        "description": "Built once and not re-picked on a schedule. Titles they watch are replaced; the rest stays.",
+        "highlights": ("20 picks",),
         "values": {
             "name": "🕰️ {library_name} from the vault",
             "build": "per_person",
@@ -374,19 +366,17 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "size": 20,
         },
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": ("At least one permitted Plex library and audience member.",),
-        "audience_behavior": "Creates a stable row for each selected person and replaces watched titles.",
+        "prerequisites": (),
+        "audience_behavior": _ONE_ROW_EACH,
     },
     {
         "id": "popular-here",
         "kind": "popular",
         "emoji": "👥",
         "title": "Popular on this server",
-        "summary": "What everyone\N{RIGHT SINGLE QUOTATION MARK}s watching",
-        "description": (
-            "One row everybody sees, built only from titles several people have watched. Nothing personal in it."
-        ),
-        "highlights": ("Shared with everyone", "Needs 3 watchers"),
+        "summary": "Most-watched titles, shared",
+        "description": "One row for everyone, built from titles that several people have watched.",
+        "highlights": ("Needs 3 watchers",),
         "values": {
             "name": "👥 Popular {library_name} on this server",
             "build": "shared",
@@ -395,16 +385,16 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         },
         "required_services": ("Plex",),
         "prerequisites": ("At least three people must have watched a title before it qualifies.",),
-        "audience_behavior": "Creates one non-personal shared row for the explicit audience.",
+        "audience_behavior": _ONE_SHARED_ROW,
     },
     {
         "id": "movie-night",
         "kind": "picked",
         "emoji": "🍿",
         "title": "Movie night",
-        "summary": "Ten films. One good evening.",
-        "description": "Ten films picked for each person, refreshed weekly. A short list for their next movie night.",
-        "highlights": ("Movies only", "10 picks", "Weekly"),
+        "summary": "Ten films, refreshed weekly",
+        "description": "Ten films picked for each person.",
+        "highlights": ("Movies only", "Weekly"),
         "values": {
             "name": "🍿 Tonight's {library_name}",
             "build": "per_person",
@@ -414,17 +404,17 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "idle_hold_days": 0,
         },
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": ("At least one permitted film library and audience member.",),
-        "audience_behavior": "Creates a separate weekly film row for each selected person.",
+        "prerequisites": ("A film library the person can see.",),
+        "audience_behavior": _ONE_ROW_EACH,
     },
     {
         "id": "more-tv",
         "kind": "picked",
         "emoji": "📺",
         "title": "More TV to watch",
-        "summary": "Their next series starts here",
-        "description": "Series they have never opened — not one they're part-way through. A shelf of things to start.",
-        "highlights": ("TV only", "Never started"),
+        "summary": "Shows they have not started",
+        "description": "Series they have never opened. Shows they are part-way through are excluded.",
+        "highlights": ("TV only",),
         "values": {
             "name": "📺 More {library_name} to watch",
             "build": "per_person",
@@ -434,21 +424,20 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "size": 10,
         },
         "required_services": ("Plex", "TMDB"),
-        "prerequisites": ("At least one permitted TV library and audience member.",),
-        "audience_behavior": "Creates a separate unstarted-series row for each selected person.",
+        "prerequisites": ("A TV library the person can see.",),
+        "audience_behavior": _ONE_ROW_EACH,
     },
     {
         "id": "describe-a-row",
         "kind": "ai",
         "emoji": "🪄",
         "title": "Describe a row",
-        "summary": "Say what you want. The AI builds the list.",
+        "summary": "A row from your own description",
         "description": (
-            "Describe a row in your own words, like “films with a twist ending”. The AI writes the list once from "
-            "your words, and Shortlist picks from it for each person every run. Set ai_paused=true "
-            "when saved picks should not receive recurring AI top-ups."
+            "Describe a row in your own words, like “films with a twist ending”. The AI writes the list once, "
+            "and Shortlist picks from it for each person every run."
         ),
-        "highlights": ("One row each", "The AI writes the list once", "Live like any other row"),
+        "highlights": ("The AI writes the list once",),
         "values": {
             "name": "{theme_emoji} {theme}",
             "build": "per_person",
@@ -457,8 +446,8 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "recency": 0,
         },
         "required_services": ("Plex", "TMDB", "Configured AI provider"),
-        "prerequisites": ("An AI provider must be configured to author the initial theme.",),
-        "audience_behavior": "Creates a separate row for each selected person from one AI-authored title pool.",
+        "prerequisites": ("An AI provider must be configured to write the first list.",),
+        "audience_behavior": "One row for each selected person, all picking from the same AI-written list.",
         "required_capabilities": (Capability.ROWS_CREATE, Capability.AI_GENERATE),
     },
 )

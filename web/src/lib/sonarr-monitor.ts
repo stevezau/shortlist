@@ -37,11 +37,11 @@ export const SONARR_MONITOR_LABELS: Record<SonarrMonitor, string> = {
  *  count, so they are spelled out by `sonarrMonitorHint`; these are the count-free fallbacks. Whether
  *  seasons that air LATER are picked up depends on the route, so the control says that separately. */
 export const SONARR_MONITOR_HINTS: Record<SonarrMonitor, string> = {
-  all: "Grabs every season, including the whole back catalogue of a long-running show.",
-  firstSeason: "Season 1 only — a taster. Add the rest if it lands well.",
+  all: "All seasons.",
+  firstSeason: "Season 1 only.",
   lastSeason: "The newest season only.",
-  pilot: "The first episode, and nothing else.",
-  none: "Files the show in Sonarr unmonitored — nothing downloads until you say so.",
+  pilot: "First episode only.",
+  none: "Added unmonitored. Nothing downloads.",
 };
 
 /** The first/last modes are the two that take a season count; every other mode ignores it. */
@@ -73,7 +73,7 @@ export function monitorModesFor(
 /** One line on what the choice downloads, with the count spelled out for first/last. */
 export function sonarrMonitorHint(mode: SonarrMonitor, count: number): string {
   if (count > 1 && mode === "firstSeason") {
-    return `Seasons 1 to ${count}. Add the rest if it lands well.`;
+    return `Seasons 1 to ${count}.`;
   }
   if (count > 1 && mode === "lastSeason") {
     return `The newest ${count} seasons.`;

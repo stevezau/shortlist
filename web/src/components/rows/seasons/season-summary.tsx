@@ -39,7 +39,7 @@ export function SeasonSummary({
 
   return (
     <aside aria-labelledby={headingId} className="space-y-4 rounded-lg border bg-card p-4 lg:sticky lg:top-0">
-      <h3 id={headingId} className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+      <h3 id={headingId} className="text-sm font-semibold text-muted-foreground">
         This season draws from
       </h3>
       {hasSources ? (
@@ -80,7 +80,7 @@ export function SeasonCountLine({
   const titles = titleNoun(row.media, 2);
   let line: ReactNode;
   if (preview.isPending) line = `Counting ${titles}…`;
-  else if (preview.isError) line = `Couldn’t count the ${titles} — see the summary below.`;
+  else if (preview.isError) line = `Couldn’t count the ${titles}. See the summary below.`;
   else {
     const verdict = seasonVerdict(preview.data, row);
     line = (
@@ -162,7 +162,7 @@ function SummaryBody({ preview, row }: { preview: UseQueryResult<CountedPreview>
       )}
 
       <div className="space-y-1 border-t pt-3">
-        <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">A sample</h4>
+        <h4 className="text-sm font-semibold text-muted-foreground">A sample</h4>
         {data.sample.length === 0 ? (
           <p className="text-sm text-muted-foreground">{`Nothing yet. Add a tag, a collection or a ${titleNoun(row.media, 1)} to see some.`}</p>
         ) : (

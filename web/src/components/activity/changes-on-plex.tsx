@@ -159,13 +159,13 @@ function ModePill({ mode }: { mode: ChangeMode }) {
   }
   if (mode === "setting") {
     return (
-      <Badge variant="secondary" title="Only Shortlist's own setting changed; nothing was written to Plex.">
+      <Badge variant="secondary" title="Setting changed; nothing written to Plex.">
         Setting only
       </Badge>
     );
   }
   return (
-    <span className="text-muted-foreground" title="This kind of change doesn't record whether it was a dry run.">
+    <span className="text-muted-foreground" title="Dry-run status not recorded.">
       <span aria-hidden="true">—</span>
       <span className="sr-only">Dry run not recorded</span>
     </span>
@@ -269,12 +269,12 @@ export function ChangesOnPlex() {
       ) : events.length === 0 ? (
         <EmptyState
           title="Nothing has changed on Plex yet"
-          hint="Every write a run, a job or one of your edits makes to Plex or plex.tv is recorded here, real or dry run."
+          hint="Every write to Plex or plex.tv appears here, dry runs included."
         />
       ) : shown.length === 0 ? (
         <EmptyState
           title="No changes match"
-          hint="Nothing loaded here matches that filter. Older changes may still match: load them below."
+          hint="No match in the loaded changes. Load older ones below."
           action={
             <Button
               variant="outline"
@@ -385,7 +385,7 @@ export function ChangesOnPlex() {
           <DialogHeader>
             <DialogTitle>Change #{opened?.event.id}</DialogTitle>
             <DialogDescription>
-              {opened ? `${opened.event.scope} · ${longDateTime(opened.event.ts)} · exactly as it was recorded` : ""}
+              {opened ? `${opened.event.scope} · ${longDateTime(opened.event.ts)} · as recorded` : ""}
             </DialogDescription>
           </DialogHeader>
           <pre className="max-h-[60vh] overflow-auto whitespace-pre-wrap break-all rounded-md border bg-muted/30 p-3 font-mono text-xs [font-variant-ligatures:none]">

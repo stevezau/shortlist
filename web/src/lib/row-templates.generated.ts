@@ -111,12 +111,10 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "picked",
     "emoji": "✨",
     "title": "Picked for You",
-    "summary": "A little of everything they love",
-    "blurb": "The everyday row. Blends someone's whole recent history into a general set of suggestions.",
+    "summary": "Blends their recent watches",
+    "blurb": "One row per person, built from their recent watch history.",
     "highlights": [
-      "One row each",
-      "15 picks",
-      "Other settings from your defaults"
+      "15 picks"
     ],
     "values": {
       "name": "✨ {library_name} Picks",
@@ -129,12 +127,11 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "byw",
     "emoji": "🎯",
     "title": "Because you watched…",
-    "summary": "One favourite leads to another",
-    "blurb": "Names one recent film and fills the row with things like it. The title tells them why it's there.",
+    "summary": "Similar to their latest watch",
+    "blurb": "Takes their latest film and fills the row with similar ones. The row title names that film.",
     "highlights": [
       "Films only",
-      "All sources: 1 watch",
-      "Follows their latest watch"
+      "20 picks"
     ],
     "values": {
       "name": "🎯 Because you watched {top_seed}",
@@ -152,10 +149,9 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "again",
     "emoji": "☕",
     "title": "Watch it again",
-    "summary": "Favourites worth another look",
-    "blurb": "Films and shows they've already finished, put back in front of them — a shelf of old favourites rather than new suggestions.",
+    "summary": "Rewatches",
+    "blurb": "Films and shows they have already finished, shown again.",
     "highlights": [
-      "Rewatches come first",
       "Changes slowly"
     ],
     "values": {
@@ -172,12 +168,10 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "requests",
     "emoji": "📬",
     "title": "Your requests",
-    "summary": "What they asked for, ready to watch",
-    "blurb": "What they asked for in Overseerr, once it's on Plex. Each title leaves once they've watched it.",
+    "summary": "Overseerr requests now on Plex",
+    "blurb": "Titles a person requested in Overseerr, shown once they are on Plex. Each title leaves the row when they have watched it.",
     "highlights": [
-      "Only what they asked for",
-      "Newest first",
-      "Overseerr or Radarr/Sonarr tags"
+      "Newest first"
     ],
     "values": {
       "name": "📬 {library_name} you asked for",
@@ -193,11 +187,10 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "picked",
     "emoji": "🌱",
     "title": "Fresh finds",
-    "summary": "Something new, every evening",
-    "blurb": "Titles refresh every night, nothing they've seen. For people who want something new each evening.",
+    "summary": "New titles each night",
+    "blurb": "Refreshed every night with titles they have not seen.",
     "highlights": [
-      "Refreshes nightly",
-      "Nothing already watched"
+      "Nightly"
     ],
     "values": {
       "name": "🌱 New {library_name} to try",
@@ -213,14 +206,12 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "seasonal",
     "emoji": "🗓️",
     "title": "Seasonal",
-    "summary": "The right films at the right time",
-    "blurb": "One shared row of the most-watched seasonal films. Follows the holidays you choose and stays hidden between seasons.",
+    "summary": "Holiday films, in season",
+    "blurb": "The most-watched seasonal films on your server. The row follows the holidays you choose and is hidden between seasons.",
     "highlights": [
-      "Shared with everyone",
       "Needs 2 watchers",
       "Halloween, Christmas & Valentine's, or your own",
-      "Shows a month before",
-      "Rebuilt nightly"
+      "Shows a month before"
     ],
     "values": {
       "name": "{season_emoji} {season} picks",
@@ -244,11 +235,10 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "picked",
     "emoji": "🕰️",
     "title": "From the vault",
-    "summary": "A shelf that takes its time",
-    "blurb": "Built once and never re-picked on a schedule. A shelf that stays put apart from titles they've watched, which are replaced.",
+    "summary": "Built once, rarely changes",
+    "blurb": "Built once and not re-picked on a schedule. Titles they watch are replaced; the rest stays.",
     "highlights": [
-      "Never refreshes on its own",
-      "Only moves as they watch it"
+      "20 picks"
     ],
     "values": {
       "name": "🕰️ {library_name} from the vault",
@@ -263,10 +253,9 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "popular",
     "emoji": "👥",
     "title": "Popular on this server",
-    "summary": "What everyone’s watching",
-    "blurb": "One row everybody sees, built only from titles several people have watched. Nothing personal in it.",
+    "summary": "Most-watched titles, shared",
+    "blurb": "One row for everyone, built from titles that several people have watched.",
     "highlights": [
-      "Shared with everyone",
       "Needs 3 watchers"
     ],
     "values": {
@@ -281,11 +270,10 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "picked",
     "emoji": "🍿",
     "title": "Movie night",
-    "summary": "Ten films. One good evening.",
-    "blurb": "Ten films picked for each person, refreshed weekly. A short list for their next movie night.",
+    "summary": "Ten films, refreshed weekly",
+    "blurb": "Ten films picked for each person.",
     "highlights": [
       "Movies only",
-      "10 picks",
       "Weekly"
     ],
     "values": {
@@ -302,11 +290,10 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "picked",
     "emoji": "📺",
     "title": "More TV to watch",
-    "summary": "Their next series starts here",
-    "blurb": "Series they have never opened — not one they're part-way through. A shelf of things to start.",
+    "summary": "Shows they have not started",
+    "blurb": "Series they have never opened. Shows they are part-way through are excluded.",
     "highlights": [
-      "TV only",
-      "Never started"
+      "TV only"
     ],
     "values": {
       "name": "📺 More {library_name} to watch",
@@ -325,12 +312,10 @@ export const GENERATED_AI_TEMPLATES: RowTemplate[] = [
     "kind": "ai",
     "emoji": "🪄",
     "title": "Describe a row",
-    "summary": "Say what you want. The AI builds the list.",
-    "blurb": "Describe a row in your own words, like “films with a twist ending”. The AI writes the list once from your words, and Shortlist picks from it for each person every run. Set ai_paused=true when saved picks should not receive recurring AI top-ups.",
+    "summary": "A row from your own description",
+    "blurb": "Describe a row in your own words, like “films with a twist ending”. The AI writes the list once, and Shortlist picks from it for each person every run.",
     "highlights": [
-      "One row each",
-      "The AI writes the list once",
-      "Live like any other row"
+      "The AI writes the list once"
     ],
     "values": {
       "name": "{theme_emoji} {theme}",

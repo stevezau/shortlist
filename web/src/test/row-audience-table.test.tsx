@@ -22,14 +22,14 @@ describe("the actual audience table", () => {
     render(<MemoryRouter><RowAudienceTable input={{ audience: "everyone", audience_user_ids: [] }} users={users} libraries={null} accounts={[]} privacy="error" /></MemoryRouter>);
     const table = screen.getByRole("table", { name: "People" });
     expect(within(table).getAllByRole("row")).toHaveLength(11);
-    expect(screen.getByRole("status")).toHaveTextContent("1–10 of 32 people");
+    expect(screen.getByRole("status")).toHaveTextContent("1-10 of 32 people");
     expect(within(table).getByRole("columnheader", { name: "Gets a copy in" })).toBeInTheDocument();
     expect(within(table).getAllByText("Not checked")).toHaveLength(10);
     await userEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(screen.getByRole("status")).toHaveTextContent("11–20 of 32 people");
+    expect(screen.getByRole("status")).toHaveTextContent("11-20 of 32 people");
     await userEvent.type(screen.getByRole("searchbox", { name: "Search people" }), "person32");
     expect(within(table).getAllByRole("row")).toHaveLength(2);
-    expect(screen.getByRole("status")).toHaveTextContent("1–1 of 1 matching people");
+    expect(screen.getByRole("status")).toHaveTextContent("1-1 of 1 matching people");
     expect(screen.getByText(/Plex can.t restrict the owner/)).toBeVisible();
   });
 

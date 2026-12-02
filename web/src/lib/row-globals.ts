@@ -46,16 +46,16 @@ function num(settings: Settings | undefined, key: string): number | null {
   return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
 }
 
-/** 0..1 fraction → "0% — only fresh picks". */
+/** 0..1 fraction → "0%: only fresh picks". */
 export function watchedPctGlobal(
   settings: Settings | undefined,
 ): string | null {
   const fraction = num(settings, "recommendations.watched_pct");
   if (fraction === null) return null;
   const pct = Math.round(fraction * 100);
-  if (pct <= 0) return "0% — only fresh picks";
-  if (pct >= 100) return "100% — no filtering";
-  return `${pct}% — up to ${pct}% already-watched`;
+  if (pct <= 0) return "0%: only fresh picks";
+  if (pct >= 100) return "100%: no filtering";
+  return `${pct}%: up to ${pct}% already watched`;
 }
 
 /** Day count → "every 8 days". The percent this replaced needed a third copy of the
@@ -65,7 +65,7 @@ export function refreshDaysGlobal(
 ): string | null {
   const days = num(settings, "recommendations.refresh_days");
   if (days === null) return null;
-  if (days <= 0) return "never — frozen once built";
+  if (days <= 0) return "never (frozen once built)";
   if (days === 1) return "every night";
   return `every ${days} days`;
 }
@@ -74,7 +74,7 @@ export function refreshDaysGlobal(
 export function idleHoldGlobal(settings: Settings | undefined): string | null {
   const days = num(settings, "recommendations.idle_hold_days");
   if (days === null) return null;
-  if (days <= 0) return "off — titles refresh whatever they watched";
+  if (days <= 0) return "off (titles refresh regardless of what they watched)";
   return `held up to ${days} days`;
 }
 
@@ -85,11 +85,11 @@ export function recencyGlobal(settings: Settings | undefined): string | null {
   const pct = Math.round(fraction * 100);
   // "Any era" rather than a bare "0%": the number alone reads as a setting that is doing something
   // faint, when 0 means release date is not consulted at all.
-  if (pct <= -100) return "100% — strongly prefers older releases";
-  if (pct < 0) return `${-pct}% — leans towards older releases`;
-  if (pct === 0) return "Any era — release date ignored";
-  if (pct >= 100) return "100% — strongly prefers new releases";
-  return `${pct}% — leans towards recent releases`;
+  if (pct <= -100) return "100%: strongly prefers older releases";
+  if (pct < 0) return `${-pct}%: leans towards older releases`;
+  if (pct === 0) return "Any era (release date ignored)";
+  if (pct >= 100) return "100%: strongly prefers new releases";
+  return `${pct}%: leans towards recent releases`;
 }
 
 export function recentCountGlobal(
@@ -186,7 +186,7 @@ export function requestYearGlobal(
   if (!from && !to) return "any year";
   if (from && !to) return `${from} or newer`;
   if (!from && to) return `${to} or older`;
-  return `${from}–${to}`;
+  return `${from}-${to}`;
 }
 
 export function requestAutoSendGlobal(

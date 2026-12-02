@@ -106,7 +106,7 @@ function SharedRowPanel({
     return (
       <p className="p-5 text-sm text-muted-foreground">
         {running
-          ? "This row builds once everyone’s own rows are done — it is pooled from what they have all watched, so it needs their viewing first."
+          ? "This row builds after everyone’s own rows, from their combined watches."
           : "This row didn’t build in this run."}
       </p>
     );
@@ -119,8 +119,8 @@ function SharedRowPanel({
   return (
     <div className="space-y-4 p-5">
       <p className="text-sm text-muted-foreground">
-        Built once for the whole server from what several people have watched —
-        most watched first.
+        Built once for the whole server from what several people have watched, most
+        watched first.
       </p>
       {breakdown.length === 0 ? (
         shared.picks.length > 0 ? (
@@ -444,14 +444,14 @@ export function RunRowsTab({
           </p>
           <p className="text-muted-foreground">
             {!run.finished_at
-              ? "This run hasn’t picked up its rows yet. They appear here the moment it does — the Log tab has the live detail."
+              ? "Rows appear here when the run starts. Live detail is in the Log tab."
               : run.error
                 ? "The error above says why. The Log tab has anything the run recorded before it stopped."
                 : run.status === "aborted"
-                  ? "It was stopped before anyone’s turn. The Log tab has anything it recorded first."
+                  ? "Stopped before anyone’s turn. The Log tab has anything it recorded first."
                   : notInRun.length > 0
                   ? `Nothing was due to run. ${notInRun.length} row${notInRun.length === 1 ? " was" : "s were"} considered and skipped.`
-                  : "Runs from before this view existed recorded their results per person rather than per row — the Log tab still has everything that happened."}
+                  : "Older runs recorded results per person. See the Log tab."}
           </p>
         </div>
       </div>
@@ -487,7 +487,6 @@ export function RunRowsTab({
           </span>
           {showSkipped ? (
             <span>
-              —{" "}
               {notInRun
                 .map((row) =>
                   row.outOfSeason ? `${row.title} (out of season)` : row.title,

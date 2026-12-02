@@ -287,7 +287,7 @@ describe("RowRequestSettings", () => {
     renderSection({}, { target: "arr", radarrReady: true, sonarrReady: true, media: "both" });
     const order = [
       "How many this row may ask for",
-      "Send automatically, or wait for you",
+      "Approval",
       "Minimum rating",
       "How many people must want it",
       "Release years",
@@ -363,7 +363,7 @@ describe("RowRequestSettings", () => {
         req_preferred_languages: [],
       });
       expect(
-        screen.getByText(/can identify a language for counts as another language/i),
+        screen.getByText(/every title counts as another language/i),
       ).toBeInTheDocument();
       expect(
         screen.queryByText(/never ask for anything/i),
@@ -551,7 +551,7 @@ describe("RowRequestSettings", () => {
     const KIDS = { key: "2", title: "Kids Movies", type: "movie" } as PlexLibrary;
     const SHOWS = { key: "3", title: "TV Shows", type: "show" } as PlexLibrary;
     const NOTE_PARTIAL = /Titles already waiting in your inbox stay there/;
-    const NOTE_ALL = /This row won.t ask for anything/;
+    const NOTE_ALL = /With every library off, this row asks for nothing/;
 
     it("shows every library switched on by default, each with its own label", () => {
       renderSection({}, { libraries: [MOVIES, SHOWS] });

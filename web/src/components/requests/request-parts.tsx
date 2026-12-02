@@ -279,9 +279,8 @@ export function RequestsOffBanner() {
       <p className="text-sm font-medium">Requests are off</p>
       <p className="text-sm text-muted-foreground">
         These titles were found before you turned requests off. Nothing new is
-        added while it stays off, Shortlist isn&rsquo;t asking your download
-        apps for anything, and nothing here can be sent or rejected until you
-        turn it back on.
+        added, and nothing here can be sent or rejected, until you turn them
+        back on.
       </p>
       <Button asChild variant="outline" size="sm">
         <Link to={SETTINGS_LINK}>Go to Settings &rarr; Requests</Link>
@@ -308,7 +307,7 @@ const ARR_STATUS_LABELS: Record<
   awaiting_approval: {
     label: "Waiting for approval",
     variant: "warning",
-    hint: "Shortlist filed this request and Overseerr is holding it for someone to approve. Approve it there and it will go to Radarr or Sonarr — or change who requests go out as, in Settings › Requests, if you would rather they were approved automatically.",
+    hint: "Shortlist filed this request and Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings › Requests.",
   },
   // Amber, because nothing is coming and only a person can change that. It has two causes —
   // somebody unmonitored it by hand, or "How much of a show to grab" is set to None on purpose — so
@@ -316,7 +315,7 @@ const ARR_STATUS_LABELS: Record<
   unmonitored: {
     label: "Not monitored",
     variant: "warning",
-    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing will download until it's monitored there. If you set “How much of a show to grab” to None — either in Settings › Requests or on the row itself — this is that working as asked.",
+    hint: "Sonarr or Radarr has this title but isn't looking for it, so nothing downloads until it's monitored there. If “How much of a show to grab” is set to None, in Settings › Requests or on the row, this is expected.",
   },
 };
 
@@ -442,7 +441,7 @@ function RowMoreMenu({
           onClick={pick(onReject)}
           className="block w-full px-3 py-2 text-left text-sm font-medium text-destructive-text hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Reject &mdash; never suggest it again
+          Reject: never suggest it again
         </button>
         <button
           type="button"
@@ -450,7 +449,7 @@ function RowMoreMenu({
           onClick={pick(onDismiss)}
           className="block w-full px-3 py-2 text-left text-sm font-medium hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
         >
-          Dismiss &mdash; remove it for now, may come back
+          Dismiss: remove it for now, may come back
         </button>
       </div>
     </details>
@@ -558,8 +557,8 @@ export function PendingRow({
         <details className="group order-3 sm:col-span-2">
           <summary className="flex w-fit cursor-pointer items-center gap-1.5 rounded-sm text-xs font-medium text-muted-foreground hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring list-none [&::-webkit-details-marker]:hidden"><ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90 motion-reduce:transition-none" />Details & title links</summary>
           <div className="mt-3 grid gap-5 border-t pt-4 sm:grid-cols-[minmax(0,1fr)_15rem]">
-            <div className="space-y-3"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">The story</p><Synopsis text={item.overview} /><ExternalLinks item={item} /></div>
-            <div className="space-y-3 sm:border-l sm:pl-5"><p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Why it’s here</p><WhyBreakdown why={item.why} nameOf={nameOf} />{item.detail && <p className="text-xs text-muted-foreground">Last recorded reason: {item.detail}</p>}</div>
+            <div className="space-y-3"><p className="text-sm font-semibold text-muted-foreground">The story</p><Synopsis text={item.overview} /><ExternalLinks item={item} /></div>
+            <div className="space-y-3 sm:border-l sm:pl-5"><p className="text-sm font-semibold text-muted-foreground">Why it’s here</p><WhyBreakdown why={item.why} nameOf={nameOf} />{item.detail && <p className="text-xs text-muted-foreground">Last recorded reason: {item.detail}</p>}</div>
           </div>
         </details>
         {/* Deliberately does NOT promise the row disappears next run: the tidy-up matches shows by
@@ -569,7 +568,7 @@ export function PendingRow({
             is already there, and this sentence tells you not to send it. */}
         {arrView.kind === "status" ? (
           <p className="order-4 text-xs text-muted-foreground sm:col-span-2">
-            Already in {app} &mdash; it was added there after it landed here, so
+            Already in {app}. It was added there after it landed here, so
             you don&rsquo;t need to send it again.
           </p>
         ) : null}
@@ -577,8 +576,7 @@ export function PendingRow({
             add, only that `request_missing` never auto-sends an excluded title. */}
         {item.excluded ? (
           <p className="order-4 text-xs text-warning sm:col-span-2">
-            {app} was told never to fetch this again &mdash; usually left behind
-            by deleting it there ({app} calls it {viaSeerr ? "a" : "an"}{" "}
+            {app} was told never to fetch this again, usually by deleting it there ({app} calls it {viaSeerr ? "a" : "an"}{" "}
             {/* The CONCEPT is route-aware too, not just the app's name. Naming Overseerr and then
                 calling its blocklist an "import exclusion" sends the owner looking for a screen it
                 does not have — the same failure the app-name fix was made for, one word deeper. */}
@@ -590,7 +588,7 @@ export function PendingRow({
             here is the way through, so the note says so rather than reading like an error. */}
         {item.detail?.startsWith(HELD_PREFIX) ? (
           <p className="order-4 text-xs text-warning sm:col-span-2">
-            Held by your request filter ({item.detail.slice(HELD_PREFIX.length).replace(/^\s*—\s*/, "")}), so it
+            Held by your request filter ({item.detail.slice(HELD_PREFIX.length).replace(/^\s*[\u2014:]\s*/, "")}), so it
             won&rsquo;t be sent automatically. Send it yourself if you want it.
           </p>
         ) : null}
@@ -701,7 +699,7 @@ export function SentRow({
               size="sm"
               disabled={clearing}
               onClick={() => onClear(item.id)}
-              title={`Remove from the send log. ${item.title} stays in ${app} — this only clears the entry here, and it won't be re-requested.`}
+              title={`Remove from the send log. ${item.title} stays in ${app}. This only clears the entry here, and it won't be re-requested.`}
             >
               <X aria-hidden="true" />
               Clear
@@ -1160,7 +1158,7 @@ export function PeopleFilter({
             )}
             {hidden > 0 && (
               <li className="px-2 py-1.5 text-xs text-muted-foreground">
-                {hidden} more &mdash; keep typing to narrow it down.
+                {hidden} more. Keep typing to narrow it down.
               </li>
             )}
           </ul>
@@ -1178,7 +1176,7 @@ export function NoMatches({ label, total }: { label: string; total: number }) {
   return (
     <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
       No {label} title clears these filters. {total}{" "}
-      {total === 1 ? "is" : "are"} on this tab in total &mdash; use{" "}
+      {total === 1 ? "is" : "are"} on this tab in total. Use{" "}
       <strong className="font-medium text-foreground">Clear filters</strong>{" "}
       above to see {total === 1 ? "it" : "them"}.
     </p>

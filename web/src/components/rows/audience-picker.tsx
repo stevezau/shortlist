@@ -85,8 +85,8 @@ export function AudiencePicker({
           )}
         >
           {enabledCount === 0
-            ? "No users are enabled, so this reaches nobody yet — enable people on the Users page."
-            : `Reaches everyone with Shortlist enabled — ${enabledCount} of ${users.length} ${users.length === 1 ? "user is" : "users are"} enabled right now.`}
+            ? "Nobody is enabled. Enable people on the Users page."
+            : `Everyone enabled (${enabledCount} of ${users.length}).`}
           {enabledCount > 0 &&
             enabledCount < users.length &&
             " Enable more on the Users page."}
@@ -103,7 +103,7 @@ export function AudiencePicker({
               {users.length === 0
                 ? "No users yet"
                 : chosen === 0
-                  ? "Nobody chosen — pick at least one person"
+                  ? "Pick at least one person"
                   : `${chosen} of ${users.length} ${users.length === 1 ? "person" : "people"} chosen`}
             </span>
             <ChevronDown
@@ -116,7 +116,7 @@ export function AudiencePicker({
           </button>}
           {(audience === "everyone" || expanded) && (
             <div className="space-y-3 pt-2">
-              {audience === "subset" && <p className="text-xs text-muted-foreground">Choices stay selected when you search or change pages. Disabled or paused people get no copy until they are enabled and unpaused.</p>}
+              {audience === "subset" && <p className="text-xs text-muted-foreground">Disabled or paused people get no row until they are enabled and unpaused.</p>}
               {people}
             </div>
           )}

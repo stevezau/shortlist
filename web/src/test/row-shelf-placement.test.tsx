@@ -254,7 +254,7 @@ describe("RowShelfPlacement", () => {
     const select = await screen.findByLabelText<HTMLSelectElement>("Before");
     expect(select.value).toBe("row:picked");
     expect(
-      screen.getByText(/other row needs its own placement switched on/),
+      screen.getByText(/other row must be placed by Shortlist/),
     ).toBeTruthy();
     expect(screen.queryByText(/library default/)).toBeNull();
   });
@@ -269,9 +269,9 @@ describe("RowShelfPlacement", () => {
     const select = await screen.findByLabelText<HTMLSelectElement>("After");
     expect(select.value).toBe("row:picked");
     expect(
-      screen.getByText(/other row needs its own placement switched on/),
+      screen.getByText(/other row must be placed by Shortlist/),
     ).toBeTruthy();
-    expect(screen.getByText(/goes to the top of the shelf instead/)).toBeTruthy();
+    expect(screen.getByText(/goes to the top of the shelf/)).toBeTruthy();
   });
 
   it("sets a per-row 'Top' with no collection needed", async () => {

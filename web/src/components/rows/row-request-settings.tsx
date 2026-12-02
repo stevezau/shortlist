@@ -101,10 +101,8 @@ function RequestLibraries({
     <div className="space-y-3 border-t pt-4 first:border-t-0 first:pt-0">
       <p className="font-medium">Which libraries get requests</p>
       <p className="text-sm text-muted-foreground">
-        When this row recommends something that isn&rsquo;t on your server yet,
-        Shortlist can ask for it. Turn a library off and this row stops asking
-        for titles meant for it &mdash; they won&rsquo;t wait in your inbox
-        either.
+        Turn a library off and this row stops asking for its titles. Nothing new
+        for it reaches your inbox.
       </p>
       <ul className="space-y-2">
         {libraries.map((library) => {
@@ -131,8 +129,7 @@ function RequestLibraries({
       </ul>
       {off.length === libraries.length ? (
         <p className="text-sm text-muted-foreground">
-          This row won&rsquo;t ask for anything. What it recommends
-          doesn&rsquo;t change.
+          With every library off, this row asks for nothing.
         </p>
       ) : off.length > 0 ? (
         <p className="text-sm text-muted-foreground">
@@ -284,9 +281,8 @@ export function RowRequestSettings({
         labelFor="row-req-max"
         description={
           <>
-            Rows share the run&rsquo;s limit evenly, and a row that can&rsquo;t
-            fill its share passes it to the others. Set a lower number here to
-            hold this row back; it can never take more than the run allows.
+            Rows share the run&rsquo;s limit evenly. A lower number here holds
+            this row back; it can never take more than the run allows.
           </>
         }
         inheriting={input.req_max_per_row === null}
@@ -305,14 +301,14 @@ export function RowRequestSettings({
         />
         <p className="text-sm text-muted-foreground">
           {input.req_max_per_row === 0
-            ? "This row never asks for anything on its own — its picks still wait in Requests for you to approve."
+            ? "This row never asks for anything on its own. Its picks still wait in Requests for you to approve."
             : `At most ${input.req_max_per_row} per run from this row.`}
         </p>
       </RequestField>
 
       <RequestField
-        label="Send automatically, or wait for you"
-        description="Automatic means this row's strongest picks go straight to Sonarr/Radarr. Waiting puts them in Requests for you to approve."
+        label="Approval"
+        description="Automatic sends this row's strongest picks straight to Sonarr/Radarr. Otherwise they wait in Requests."
         inheriting={input.req_auto_send === null}
         globalValue={requestAutoSendGlobal(settings)}
         onToggle={(on) => set({ req_auto_send: on ? null : false })}
@@ -349,7 +345,7 @@ export function RowRequestSettings({
       <RequestField
         label="How many people must want it"
         labelFor="row-req-demand"
-        description="Counted within this row only — someone who wants a title in a different row doesn't count towards this one."
+        description="Counted within this row only."
         inheriting={input.req_min_demand === null}
         globalValue={requestDemandGlobal(settings)}
         onToggle={(on) => set({ req_min_demand: on ? null : 1 })}
@@ -410,7 +406,7 @@ export function RowRequestSettings({
       <RequestField
         label="Language for this row"
         labelFor="row-req-language-mode"
-        description="A kids row can stay in English while the rest of the server takes anything good. Turning this off puts the row back on whatever you chose in Settings."
+        description="Set a language policy for this row only, such as English for a kids row."
         inheriting={input.req_language_mode === null}
         globalValue={requestLanguageGlobal(settings)}
         onToggle={(on) =>
@@ -502,7 +498,7 @@ export function RowRequestSettings({
                   <p role="alert" className="w-full text-sm text-destructive-text">
                     {input.req_language_mode === "only"
                       ? "With no languages listed, this row will never ask for anything. Add at least one."
-                      : "With no languages listed, every title Shortlist can identify a language for counts as another language and has to clear the higher bar."}
+                      : "With no languages listed, every title counts as another language and has to clear the higher bar."}
                   </p>
                 )}
             </div>
@@ -521,8 +517,7 @@ export function RowRequestSettings({
             className="max-w-xs"
           />
           <p className="text-sm text-muted-foreground">
-            An extra Radarr/Sonarr tag on requests from this row, beside the
-            ones every Shortlist request already gets. Blank adds nothing.
+            An extra Radarr/Sonarr tag on requests from this row.
           </p>
         </div>
       )}
@@ -530,7 +525,7 @@ export function RowRequestSettings({
       {!hideTag && (
         <RequestField
           label="Tag requests with who they're for"
-          description="Adds each person's name as a Sonarr/Radarr tag, so you can tell at a glance in there who a title was added for. Someone with their own tag set on their user page keeps that instead."
+          description="Tags each request with the person's name. A tag set on their user page wins."
           inheriting={input.req_auto_user_tag === null}
           globalValue={requestAutoUserTagGlobal(settings)}
           onToggle={(on) => set({ req_auto_user_tag: on ? null : false })}
@@ -552,7 +547,7 @@ export function RowRequestSettings({
         <RequestField
           label="Where films from this row land"
           labelFor="row-req-radarr-folder"
-          description="The Radarr root folder and quality profile for films this row asks for. Everything else about the connection stays as set in Settings."
+          description="The Radarr root folder and quality profile for films this row asks for."
           inheriting={
             input.req_radarr_root_folder === null &&
             input.req_radarr_quality_profile_id === null
@@ -581,7 +576,7 @@ export function RowRequestSettings({
             aria-label="Radarr quality profile id"
             type="number"
             min={1}
-            placeholder="Quality profile id (leave blank to keep the global)"
+            placeholder="Quality profile ID (blank = global)"
             value={input.req_radarr_quality_profile_id ?? ""}
             onChange={(e) =>
               set({
@@ -628,7 +623,7 @@ export function RowRequestSettings({
               aria-label="Sonarr quality profile id"
               type="number"
               min={1}
-              placeholder="Quality profile id (leave blank to keep the global)"
+              placeholder="Quality profile ID (blank = global)"
               value={input.req_sonarr_quality_profile_id ?? ""}
               onChange={(e) =>
                 set({
@@ -644,7 +639,7 @@ export function RowRequestSettings({
       {!hideShowSeasons && (
         <RequestField
           label="How much of a show this row grabs"
-          description="A long-running show normally arrives whole. A row that's meant as a taster can take the first season and no more."
+          description="How many seasons of a show this row requests."
           inheriting={input.req_sonarr_monitor === null}
           globalValue={requestSonarrMonitorGlobal(settings)}
           onToggle={(on) =>

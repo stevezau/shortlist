@@ -92,9 +92,8 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
         raise HTTPException(
             status_code=409,
             detail=(
-                "That points at a different Plex server. Shortlist's rows, share-filter snapshots and "
-                "user list all belong to the server it is linked to, so switching is a re-link rather "
-                "than a settings change — uninstall from Settings → Danger Zone first, then set up again."
+                "That is a different Plex server. To switch servers, uninstall from Settings → Danger Zone, "
+                "then set up again."
             ),
         )
 
@@ -234,7 +233,7 @@ async def test_connection(service: str, request: Request) -> dict:
                 curator = make_curator(get("curator.provider"), **curator_kwargs(get))
                 if not getattr(curator, "supports_native_web_search", False):
                     raise RuntimeError(
-                        "This AI provider cannot search the web on its own — only Claude, GPT and "
+                        "This AI provider cannot search the web on its own. Only Claude, GPT and "
                         "Gemini can. Choose Exa, SearXNG or Keenable as the search backend, or change provider."
                     )
                 found = curator.recommend_web(_PROBE_PROFILE, [], 3)
@@ -251,7 +250,7 @@ async def test_connection(service: str, request: Request) -> dict:
                         "means the account's plan or model can't use the web-search tool. Choose Exa "
                         "or SearXNG as the search backend instead, or switch to a model that can."
                     )
-                return f"ok — the provider's own web search returned {len(found)} titles"
+                return f"ok. The provider's own web search returned {len(found)} titles"
             if service == "notify":
                 # The one test on this page that is not a ping: it really posts a message, because a
                 # test button that exercised its own private send path would prove nothing about the
@@ -279,7 +278,7 @@ async def test_connection(service: str, request: Request) -> dict:
             curator = make_curator(get("curator.provider"), **curator_kwargs(get))
             if hasattr(curator, "ping"):
                 return f"Curator replied: {curator.ping()!r}"
-            return "Built-in picker — no AI, nothing to test, always works"
+            return "Built-in picker. There is no AI to test."
 
     try:
         message = await asyncio.get_running_loop().run_in_executor(None, probe)

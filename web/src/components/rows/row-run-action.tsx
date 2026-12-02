@@ -45,8 +45,8 @@ export function RowRunAction({
         disabled={!collection.enabled}
         title={
           collection.enabled
-            ? "Rebuild just this row now, for everyone who gets it"
-            : "This row is off — turn it on first, or a run only takes it off Plex"
+            ? "Rebuild this row now"
+            : "This row is off. Turn it on to run it."
         }
         aria-label={`Run ${collection.name} now`}
         onClick={() =>

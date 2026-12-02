@@ -383,7 +383,7 @@ class TestRequestTitle:
             post = respx.post(f"{BASE}/request").mock(return_value=httpx.Response(201, json={"id": 9}))
             _, detail, _ = _client().request_title(94997, MediaType.SHOW, dry_run=False, seasons=[1, 2])
         assert json.loads(post.calls[0].request.content)["seasons"] == [1, 2]
-        assert "seasons 1\u20132" in detail
+        assert "seasons 1-2" in detail
 
     def test_the_dry_run_names_the_seasons(self):
         with respx.mock:

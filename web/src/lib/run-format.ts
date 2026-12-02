@@ -63,13 +63,13 @@ function classifyError(raw: string): ErrorClass {
 export function friendlyError(raw: string): string {
   switch (classifyError(raw)) {
     case "plex_5xx":
-      return "Plex hit a server error (500) while writing this row — it was most likely overloaded. This usually clears on the next run.";
+      return "Plex returned a 500 error while writing this row (likely overloaded). This usually clears on the next run.";
     case "timeout":
-      return "Plex timed out while writing this row — it was busy. This usually clears on the next run.";
+      return "Plex timed out while writing this row (likely busy). This usually clears on the next run.";
     case "rate_limited":
-      return "Plex was rate-limiting writes (429) — too many at once. This usually clears on the next run.";
+      return "Plex rate-limited writes (429). This usually clears on the next run.";
     default:
-      return "Something went wrong building this person’s row.";
+      return "Couldn’t build this person’s row. See the log for the error.";
   }
 }
 
@@ -302,7 +302,7 @@ export function currentPhase(
     return {
       // Deliberately the Rows tab's own wording — the two sit on the same screen and disagreeing
       // about the same number in different words is what made the header look broken.
-      label: `building rows — ${people.done} of ${people.total} people done`,
+      label: `building rows: ${people.done} of ${people.total} people done`,
       tail: false,
     };
   }

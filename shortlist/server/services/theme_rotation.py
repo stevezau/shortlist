@@ -173,7 +173,7 @@ def authoring_tools(state) -> AuthoringTools:
             # Class name only: an SDK's message can carry a fragment of the key.
             logger.warning("theme authoring: could not set up the AI provider ({})", type(e).__name__)
             return AuthoringTools(
-                unavailable="The AI provider isn't set up properly. Check it in Settings.", status=422
+                unavailable="The AI provider settings are invalid. Check them in Settings.", status=422
             )
     tmdb = state.run_service.build_tmdb_only()
     if tmdb is None:

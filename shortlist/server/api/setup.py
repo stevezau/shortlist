@@ -56,16 +56,16 @@ def _plex_token(request: Request, session: dict) -> str:
     """
     account_id = session.get("account_id")
     if account_id is None:
-        raise HTTPException(status_code=401, detail="not signed in — use Login with Plex")
+        raise HTTPException(status_code=401, detail="Not signed in. Use Login with Plex.")
     pending = request.app.state.pending_plex_tokens.get(account_id)
     if pending:
         return pending
     if request.app.state.owner_account_id() != account_id:
-        raise HTTPException(status_code=409, detail="sign in with Plex again — the setup session expired")
+        raise HTTPException(status_code=409, detail="The setup session expired. Sign in with Plex again.")
     with request.app.state.sessions() as db:
         token = SettingsStore(db, request.app.state.secrets).get("plex.token")
     if not token:
-        raise HTTPException(status_code=409, detail="sign in with Plex again — the setup session expired")
+        raise HTTPException(status_code=409, detail="The setup session expired. Sign in with Plex again.")
     return token
 
 
@@ -292,7 +292,7 @@ async def link_server(body: LinkRequest, request: Request) -> dict:
         owned = await owned_machine_ids(state.client_id, token)
     except httpx.HTTPError as e:
         raise HTTPException(
-            status_code=502, detail="could not reach plex.tv to confirm you own that server — try again"
+            status_code=502, detail="Couldn't reach plex.tv to confirm you own that server. Try again."
         ) from e
     if body.machine_id not in owned:
         logger.warning("link rejected: account {} does not own server {}", session_data["account_id"], body.machine_id)

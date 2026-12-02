@@ -173,9 +173,7 @@ def test_the_your_requests_template_cannot_be_confirmed_when_no_source_is_connec
     tile.click()
     expect(tile).to_have_attribute("aria-pressed", "true")
 
-    expect(
-        page.get_by_text("Needs a way to know who asked for what: an Overseerr or Jellyseerr connection")
-    ).to_be_visible(timeout=CHECK)
+    expect(page.get_by_text("Needs Overseerr or Jellyseerr, or Radarr")).to_be_visible(timeout=CHECK)
     expect(page.get_by_role("button", name="Add row")).to_be_disabled()
     expect(page.get_by_role("main").get_by_role("link", name="Settings")).to_have_attribute(
         "href", "/settings#connections"

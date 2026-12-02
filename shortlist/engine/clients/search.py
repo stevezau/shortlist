@@ -44,8 +44,8 @@ KEENABLE_PUBLIC_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search/public"
 # only waits and fails again. KeenableClient reads the 429 itself.
 _KEENABLE_RETRY_STATUS = frozenset({500, 502, 503, 504})
 _KEENABLE_HOURLY_CAP = (
-    "Keenable's keyless limit of 1,000 searches an hour from this IP address is used up — "
-    "a free Keenable API key removes it."
+    "Keenable's keyless limit of 1,000 searches an hour from this IP address is used up. "
+    "A free Keenable API key removes it."
 )
 _DEFAULT_RESULTS = 8
 _DEFAULT_MAX_CHARS = 800  # per-result text budget — enough to name titles, small enough to stay cheap
@@ -518,16 +518,16 @@ class SearxngClient:
         if response.status_code == 403:
             raise RuntimeError(
                 "SearXNG refused the JSON format (403). Add `json` to `search.formats` in its "
-                "settings.yml and restart it — a stock instance only serves HTML."
+                "settings.yml and restart it. A stock instance only serves HTML."
             )
         if response.is_error:
             # Deliberately NOT `raise_for_status()`: its message embeds the full request URL, which
             # this error text carries all the way to the API response and an `events` row.
-            raise RuntimeError(f"SearXNG answered HTTP {response.status_code} — check the address and that it is up.")
+            raise RuntimeError(f"SearXNG answered HTTP {response.status_code}. Check the address and that it is up.")
         try:
             return response.json()
         except ValueError as e:
-            raise RuntimeError("That address answered with something other than SearXNG JSON — check the URL.") from e
+            raise RuntimeError("That address answered with something other than SearXNG JSON. Check the URL.") from e
 
     def ping(self) -> str:
         """A probe for the Settings 'test connection' button. Raises with the fix on a misconfigured
@@ -538,13 +538,13 @@ class SearxngClient:
         results = [r for r in payload.get("results", []) if (r.get("title") or "").strip()]
         if not results:
             dead = _unresponsive(payload)
-            detail = f" — these engines failed: {', '.join(dead)}" if dead else ""
+            detail = f" ({', '.join(dead)} failed)" if dead else ""
             raise RuntimeError(
                 f"SearXNG answered, but no engine returned anything{detail}. The instance is reachable "
                 "and JSON is on; its upstream engines are blocked or rate-limited. Check its own logs."
             )
         # Unconditional count: the empty case raised above, so reaching here means results exist.
-        return f"SearXNG responded — {len(results)} results"
+        return f"SearXNG responded: {len(results)} results"
 
 
 class KeenableClient:
@@ -646,9 +646,9 @@ class KeenableClient:
             timeout=self._timeout,
         )
         if response.status_code in (401, 403) and self._api_key:
-            raise RuntimeError(f"Keenable rejected the API key (HTTP {response.status_code}) — check it is current.")
+            raise RuntimeError(f"Keenable rejected the API key (HTTP {response.status_code}). Check it is current.")
         if response.status_code == 402:
-            raise RuntimeError("Keenable says the account is out of credits (HTTP 402) — add credits, then retry.")
+            raise RuntimeError("Keenable says the account is out of credits (HTTP 402). Add credits, then retry.")
         if not self._api_key and _keenable_hourly_cap_spent(response):
             self._note_hourly_cap(response)
             if response.status_code == 429:
@@ -656,7 +656,7 @@ class KeenableClient:
         if response.status_code == 429:
             raise RuntimeError(
                 "Keenable rate limited the search (HTTP 429)"
-                + ("." if self._api_key else " — the keyless endpoint is limited per IP; a key lifts that.")
+                + ("." if self._api_key else ". The keyless endpoint is limited per IP; a key lifts that.")
             )
         if not response.is_success:
             # Deliberately NOT `raise_for_status()`, as in the other clients: nothing here is secret,

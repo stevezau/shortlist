@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft, ArrowRight, Loader2, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 
 import { ErrorState } from "@/components/query-boundary";
@@ -100,16 +100,16 @@ export function StepCustomize({ update, next, back }: StepProps) {
       {
         id: "static",
         label: renderRowName(STATIC_TPL),
-        hint: "Classic — uses each library's own name.",
+        hint: "One name per library, e.g. Movies Picked for You.",
       },
       {
         id: "dynamic",
         // Rendered, not raw. Its sibling above calls renderRowName and this did not, so the card
         // showed "Because you watched {top_seed}" — template syntax presented as finished copy.
         label: renderRowName(DYNAMIC_TPL),
-        hint: "Renamed each night after whatever they watched most recently.",
+        hint: "Renamed nightly after their latest watch.",
       },
-      { id: "custom", label: "Custom…", hint: "Your words, your emoji." },
+      { id: "custom", label: "Custom…", hint: "Write your own name." },
     ];
 
   return (
@@ -128,7 +128,7 @@ export function StepCustomize({ update, next, back }: StepProps) {
               aria-pressed={choice === option.id}
               className={cn(
                 "flex min-h-18 items-start gap-3 rounded-lg border bg-card p-3.5 text-left transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                choice === option.id && "border-primary/60 bg-gradient-to-r from-primary/15 to-primary/5",
+                choice === option.id && "border-primary/60 bg-raised shadow-selected-y",
               )}
             >
               <span aria-hidden="true" className={cn("mt-1 grid size-4 shrink-0 place-items-center rounded-full border", choice === option.id ? "border-primary" : "border-muted-foreground/50")}>
@@ -169,25 +169,18 @@ export function StepCustomize({ update, next, back }: StepProps) {
             ))}
           </div>
           <p className="text-xs text-muted-foreground">
-            Tip: <span className="font-mono">{"{library_name}"}</span> becomes
-            each library's name (Movies, TV Shows…),{" "}
-            <span className="font-mono">{"{user}"}</span> each person's name,
-            and <span className="font-mono">{"{top_seed}"}</span> their top
-            watched title, fresh every night.
+            <span className="font-mono">{"{library_name}"}</span>: the library.{" "}
+            <span className="font-mono">{"{user}"}</span>: the person.{" "}
+            <span className="font-mono">{"{top_seed}"}</span>: their latest watch.
           </p>
         </div>
       )}
 
       <RowSizeField value={rowSize} onChange={setRowSize} presets={[10, 15, 20]} />
 
-      <p className="hidden text-xs leading-relaxed text-muted-foreground md:block">
-        Starts with a nightly refresh. Change the name and size later in Settings,
-        or change the schedule and switch the row off in its editor.
-      </p>
-      <p className="text-xs text-muted-foreground md:hidden">You can change these choices later in Settings.</p>
       </div>
       <div className="min-w-0 space-y-4 md:sticky md:top-8">
-      <section aria-label="Preview on Plex" className="overflow-hidden rounded-xl border bg-gradient-to-br from-primary/5 via-card to-background">
+      <section aria-label="Preview on Plex" className="overflow-hidden rounded-xl border bg-card">
         <div className="flex items-center justify-between border-b px-5 py-4">
           <p className="text-xs uppercase tracking-widest text-muted-foreground">Live preview</p>
           <span className="text-xs text-primary/75">On Plex</span>
@@ -201,12 +194,10 @@ export function StepCustomize({ update, next, back }: StepProps) {
         <div className="flex justify-between gap-3 text-xs text-muted-foreground"><span>Showing 4 of {rowSize} titles</span><span>Illustrative picks</span></div>
         </div>
         <p className="border-t bg-background/60 px-5 py-4 text-xs leading-relaxed text-muted-foreground">
-          Each person gets their own recommendations. This example previews the name;
-          real artwork and picks come from their library after the first run.
-          <span className="md:hidden"> Starts nightly; change the schedule or switch the row off later in its editor.</span>
+          Preview only. Real picks and artwork appear after the first run.
         </p>
       </section>
-      <p className="flex items-start gap-2 text-xs leading-relaxed text-muted-foreground"><ShieldCheck aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />Row names do not change your Plex sharing settings.</p>
+      
       </div>
     </div>
     <footer className="sticky bottom-0 z-10 space-y-2 border-t bg-background/95 py-4 backdrop-blur-sm md:static md:pt-5">
@@ -217,7 +208,7 @@ export function StepCustomize({ update, next, back }: StepProps) {
           Save & continue<ArrowRight aria-hidden="true" className="ml-3" />
         </Button>
       </div>
-      {save.isError ? <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(save.error, "Saving failed. Try again.")}</p> : <p className="text-right text-xs text-muted-foreground">Saves these choices, then opens your first run.</p>}
+      {save.isError ? <p role="alert" className="text-sm text-destructive-text">{apiErrorMessage(save.error, "Couldn’t save. Try again.")}</p>  : null}
     </footer>
     </div>
   );

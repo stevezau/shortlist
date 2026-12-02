@@ -1432,7 +1432,7 @@ class TestTheSameTitleInDifferentLibraries:
         clash = client.post("/api/collections", json={"name": "Friday", **second})
 
         assert clash.status_code == 422
-        assert "single collection" in clash.json()["detail"]
+        assert "need different titles" in clash.json()["detail"]
 
     @pytest.mark.parametrize(
         "change",
@@ -1446,7 +1446,7 @@ class TestTheSameTitleInDifferentLibraries:
         moved = client.patch(f"/api/collections/{tv['id']}", json={"name": "Friday", **change})
 
         assert moved.status_code == 422, moved.text
-        assert "single collection" in moved.json()["detail"]
+        assert "need different titles" in moved.json()["detail"]
         with client.app.state.sessions() as session:
             from shortlist.server.db.models import Collection
 
@@ -1470,7 +1470,7 @@ class TestTheSameTitleInDifferentLibraries:
         flipped = client.patch(f"/api/collections/{shared['id']}", json={"name": "Friday", "build": "per_person"})
 
         assert flipped.status_code == 422, flipped.text
-        assert "single collection" in flipped.json()["detail"]
+        assert "need different titles" in flipped.json()["detail"]
 
     def test_an_existing_clash_does_not_block_a_library_edit_that_keeps_it(self, client: TestClient):
         """ "No NEW clashes": a row already sharing a library and a title with another (from before this

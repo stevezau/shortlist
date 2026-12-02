@@ -212,7 +212,7 @@ describe("IssuePage — the mode", () => {
     supportStatus.mockRejectedValue(new Error("boom"));
     renderPage();
     expect(
-      await screen.findByText(/could not reach the shortlist server/i),
+      await screen.findByText(/couldn.t reach the shortlist server/i),
     ).toBeTruthy();
   });
 });
@@ -372,7 +372,7 @@ describe("IssuePage — every check is reachable", () => {
       screen.getByRole("button", { name: /ask plex directly, as one person/i }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: /why is this NOT in their row/i }),
+      screen.getByRole("button", { name: /why a title is not in a row/i }),
     ).toBeTruthy();
   });
 
@@ -406,7 +406,7 @@ describe("IssuePage — every check is reachable", () => {
     await userEvent.type(screen.getByLabelText(/title/i), "Teacup");
     await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
 
-    expect(await screen.findByText(/this is exactly what/i)).toBeTruthy();
+    expect(await screen.findByText(/this is what/i)).toBeTruthy();
     // The server's block, rendered VERBATIM rather than rebuilt from the JSON. Matched on the
     // node's raw textContent because getByText normalises whitespace, which would hide exactly the
     // line-break differences this assertion exists to pin down.
@@ -450,7 +450,7 @@ describe("IssuePage — filing the report", () => {
     // question that already has an accepted answer.
     expect(ask.getAttribute("href")).not.toContain("discussions/new");
     // And the copy has to sort people BEFORE they click, or the second button is decoration.
-    expect(screen.getByText(/not sure whether it's broken/i)).toBeTruthy();
+    expect(screen.getByText(/ask a question if you.re not sure it.s broken/i)).toBeTruthy();
   });
 
   it("says what the report masks, what it keeps, and that masking is not a guarantee", async () => {
@@ -464,12 +464,12 @@ describe("IssuePage — filing the report", () => {
     expect(
       await screen.findByText(/passwords, tokens, api keys, ip addresses/i),
     ).toBeTruthy();
-    expect(screen.getByText(/rather than a guarantee/i)).toBeTruthy();
+    expect(screen.getByText(/masking may miss something/i)).toBeTruthy();
     expect(
-      screen.getByText(/skim before\s+posting anywhere public/i),
+      screen.getByText(/review before posting publicly/i),
     ).toBeTruthy();
     expect(
-      screen.getByText(/plex usernames of people on your server/i),
+      screen.getByText(/library names, titles and plex usernames/i),
     ).toBeTruthy();
   });
 
@@ -480,7 +480,7 @@ describe("IssuePage — filing the report", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/plex usernames of people on your server/i),
+      await screen.findByText(/library names, titles and plex usernames/i),
     ).toBeTruthy();
     // The teeth are here: no checkbox means the control is gone from the page. A companion
     // assertion on the download href used to sit below this, and could not fail — the href it read
@@ -632,11 +632,11 @@ describe("IssuePage — an opened check appears where you clicked", () => {
       await screen.findByRole("button", { name: /show all 22 checks/i }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: /what did the ai do/i }),
+      screen.getByRole("button", { name: /ai activity/i }),
     );
 
     const panel = await screen.findByRole("heading", {
-      name: /what did the ai do/i,
+      name: /ai activity/i,
       level: 2,
     });
     const grid = screen.getByRole("button", {
@@ -655,7 +655,7 @@ describe("IssuePage — an opened check appears where you clicked", () => {
     );
 
     const panel = await screen.findByRole("heading", {
-      name: /is this title counted as watched/i,
+      name: /watched status of a title/i,
       level: 2,
     });
     const disclosure = screen.getByRole("button", {
@@ -676,7 +676,7 @@ describe("IssuePage — an opened check appears where you clicked", () => {
     await userEvent.click(card);
     expect(
       await screen.findByRole("heading", {
-        name: /is this title counted as watched/i,
+        name: /watched status of a title/i,
         level: 2,
       }),
     ).toBeTruthy();
@@ -685,7 +685,7 @@ describe("IssuePage — an opened check appears where you clicked", () => {
 
     expect(
       screen.queryByRole("heading", {
-        name: /is this title counted as watched/i,
+        name: /watched status of a title/i,
         level: 2,
       }),
     ).toBeNull();
@@ -704,9 +704,9 @@ describe("IssuePage — a problem runs every check it promises", () => {
     );
 
     for (const heading of [
-      /is background work stuck/i,
-      /when do each row.s titles next refresh/i,
-      /are the clocks right/i,
+      /background jobs/i,
+      /next refresh of each row/i,
+      /clocks and schedules/i,
     ]) {
       expect(
         await screen.findByRole("heading", { name: heading, level: 2 }),
@@ -766,7 +766,7 @@ describe("IssuePage — a problem runs every check it promises", () => {
     );
 
     expect(
-      await screen.findByText(/next run will pick up anything you have changed/i),
+      await screen.findByText(/next run picks up your changes/i),
     ).toBeTruthy();
     expect(screen.queryByText(/may still be held/i)).not.toBeInTheDocument();
   });
@@ -785,13 +785,13 @@ describe("IssuePage — a problem runs every check it promises", () => {
 
     expect(
       await screen.findByRole("heading", {
-        name: /who can see whose rows/i,
+        name: /who can see which rows/i,
         level: 2,
       }),
     ).toBeTruthy();
     expect(
       await screen.findByRole("heading", {
-        name: /where is each row actually showing/i,
+        name: /where each row shows/i,
         level: 2,
       }),
     ).toBeTruthy();
@@ -806,22 +806,22 @@ describe("IssuePage — a problem runs every check it promises", () => {
     );
     await userEvent.click(
       screen.getByRole("button", {
-        name: /which libraries can shortlist see/i,
+        name: /libraries shortlist can see/i,
       }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: /which setting actually applied/i }),
+      screen.getByRole("button", { name: /settings that applied to each row/i }),
     );
 
     expect(
       screen.getByRole("heading", {
-        name: /which libraries can shortlist see/i,
+        name: /libraries shortlist can see/i,
         level: 2,
       }),
     ).toBeTruthy();
     expect(
       screen.getByRole("heading", {
-        name: /which setting actually applied/i,
+        name: /settings that applied to each row/i,
         level: 2,
       }),
     ).toBeTruthy();
@@ -867,7 +867,7 @@ describe("IssuePage — every check states a verdict", () => {
       await screen.findByRole("button", { name: /show all 22 checks/i }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: /which setting actually applied/i }),
+      screen.getByRole("button", { name: /settings that applied to each row/i }),
     );
 
     expect(await screen.findByText(/1 of 2 rows are on/i)).toBeTruthy();
@@ -885,7 +885,7 @@ describe("IssuePage — every check states a verdict", () => {
       await screen.findByRole("button", { name: /show all 22 checks/i }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: /which setting actually applied/i }),
+      screen.getByRole("button", { name: /settings that applied to each row/i }),
     );
 
     expect(
@@ -917,7 +917,7 @@ describe("IssuePage — the owner's own Home screen", () => {
     );
 
     expect(await screen.findByText(/on your own Home screen/i)).toBeTruthy();
-    expect(screen.getByText(/No setting makes that correct/i)).toBeTruthy();
+    expect(screen.getByText(/That is wrong/i)).toBeTruthy();
   });
 
   it("explains the Recommended shelf as a Plex limitation, not a fault", async () => {
@@ -955,7 +955,7 @@ describe("IssuePage — the timeline can be narrowed to one person", () => {
       await screen.findByRole("button", { name: /show all 22 checks/i }),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: /what has been happening/i }),
+      screen.getByRole("button", { name: /recent activity/i }),
     );
 
     // The button is live with the field empty — the whole-server timeline is the common case.
@@ -1009,9 +1009,9 @@ describe("IssuePage — the surfaces verdict cannot say all-clear over a real fi
     // Matched on the VERDICT's own wording, not on "carry NO label" — that phrase also appears in
     // the server's copy blob below, which was never the thing at fault here.
     expect(
-      await screen.findByText(/Nothing can hide an unlabelled row/i),
+      await screen.findByText(/Plex cannot hide (it|them) from anyone/i),
     ).toBeTruthy();
-    expect(screen.queryByText(/showing exactly where it should/i)).toBeNull();
+    expect(screen.queryByText(/shows where it should/i)).toBeNull();
   });
 
   it("treats EVERY row reading unlabelled as a failed read, not a server full of leaks", async () => {
@@ -1037,7 +1037,7 @@ describe("IssuePage — the surfaces verdict cannot say all-clear over a real fi
     );
 
     expect(
-      await screen.findByText(/more likely to be a failed read/i),
+      await screen.findByText(/almost certainly a failed read/i),
     ).toBeTruthy();
   });
 
@@ -1067,7 +1067,7 @@ describe("IssuePage — the surfaces verdict cannot say all-clear over a real fi
     expect(
       await screen.findByText(/could not be read from Plex/i),
     ).toBeTruthy();
-    expect(screen.queryByText(/showing exactly where it should/i)).toBeNull();
+    expect(screen.queryByText(/shows where it should/i)).toBeNull();
   });
 
   it("still says all-clear when the reads succeeded and nothing is wrong", async () => {
@@ -1079,7 +1079,7 @@ describe("IssuePage — the surfaces verdict cannot say all-clear over a real fi
     );
 
     expect(
-      await screen.findByText(/showing exactly where it should/i),
+      await screen.findByText(/shows where it should/i),
     ).toBeTruthy();
   });
 });

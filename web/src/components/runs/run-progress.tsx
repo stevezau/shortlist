@@ -26,15 +26,15 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
   if (run.finished_at) return null;
 
   return (
-    <section aria-label="Live run progress" className="overflow-hidden rounded-xl border border-primary/15 bg-gradient-to-br from-primary/[0.035] via-card to-card">
+    <section aria-label="Live run progress" className="overflow-hidden rounded-xl border border-primary/15 bg-card">
       <div className="space-y-3 px-4 py-4 sm:px-6">
         <div className="flex items-center justify-between gap-4">
           <div>
-            <p className="text-xs font-semibold uppercase tracking-[0.14em] text-muted-foreground">
+            <p className="text-sm font-medium text-muted-foreground">
               {run.status === "queued" ? "Waiting to start" : phase?.tail ? "Finishing up" : "In progress"}
             </p>
             <h2 className="mt-1 text-lg font-medium tracking-tight sm:text-xl">
-              {run.status === "queued" ? "Queued — waiting to start" : progress && !phase?.tail ? "Building your rows" : phase?.label ?? (run.began_at ? "Waiting for progress updates" : "Queued")}
+              {run.status === "queued" ? "Queued" : progress && !phase?.tail ? "Building your rows" : phase?.label ?? (run.began_at ? "Waiting for progress updates" : "Queued")}
             </h2>
           </div>
           {progress && (
@@ -62,7 +62,7 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
 
       {working.length > 0 && (
         <div className="border-t border-border/60 px-4 sm:px-6">
-          <p className="pb-1 pt-3 text-xs font-semibold uppercase tracking-widest text-muted-foreground">Working on now</p>
+          <p className="pb-1 pt-3 text-sm font-medium text-muted-foreground">Working on now</p>
           <ul aria-label="In progress" className="divide-y divide-border/60">
             {working.map((person) => {
               const entry = latest.get(person.slug);
@@ -91,7 +91,7 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
                       <ChevronRight aria-hidden="true" className="size-3 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
                     </summary>
                     <div className="mb-2 ml-9 space-y-1 border-l-2 border-primary/35 pl-3 text-xs sm:ml-11">
-                      <p className="text-xs leading-relaxed text-muted-foreground">{waiting ? "Titles are ready. Waiting for the current Plex write to finish." : `${library ? `${library} · ` : ""}${describeCounts(Object.fromEntries(Object.entries(counts).filter(([key]) => key !== "row" && key !== "library"))) || (STAGE_LABELS[entry?.stage ?? ""] ?? entry?.stage)}`}</p>
+                      <p className="text-xs leading-relaxed text-muted-foreground">{waiting ? "Waiting for the Plex write to finish." : `${library ? `${library} · ` : ""}${describeCounts(Object.fromEntries(Object.entries(counts).filter(([key]) => key !== "row" && key !== "library"))) || (STAGE_LABELS[entry?.stage ?? ""] ?? entry?.stage)}`}</p>
                       <Link to={destination} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
                         Open {person.name}’s row and library details <ChevronRight aria-hidden="true" className="size-3" />
                       </Link>
@@ -113,7 +113,7 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
             {processed.map((person) => (
               <li key={person.slug}>
                 <Link to={`?user=${encodeURIComponent(person.slug)}#run-rows`} className={`inline-flex rounded-md border px-2 py-1 text-xs transition-colors hover:border-primary/40 hover:text-primary ${person.error ? "border-destructive/25 text-destructive-text" : person.status === "skipped" ? "border-border text-muted-foreground" : "border-success/15 bg-success/[0.035] text-foreground/80"}`}>
-                  {person.error ? "! " : person.status === "skipped" ? "— " : "✓ "}{person.display_name || person.username || person.slug}{person.error ? " · failed" : person.status === "skipped" ? " · skipped" : ""}
+                  {person.error ? "! " : person.status === "skipped" ? "- " : "✓ "}{person.display_name || person.username || person.slug}{person.error ? " · failed" : person.status === "skipped" ? " · skipped" : ""}
                 </Link>
               </li>
             ))}
@@ -121,8 +121,8 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
         </div>
       )}
       <details className="mx-4 border-t border-border/60 py-3 text-xs text-muted-foreground sm:mx-6">
-        <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden"><Info aria-hidden="true" className="size-3.5" />Why a refresh can take a while<ChevronRight aria-hidden="true" className="ml-auto size-3" /></summary>
-        <p className="max-w-3xl pl-5 pt-2 leading-relaxed">Plex removes titles from a collection one at a time. On a large TV library, removing several titles can take a few minutes. Unchanged rows skip that work. Open a person’s row for its library and delivery details.</p>
+        <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden"><Info aria-hidden="true" className="size-3.5" />Why is this slow?<ChevronRight aria-hidden="true" className="ml-auto size-3" /></summary>
+        <p className="max-w-3xl pl-5 pt-2 leading-relaxed">Plex removes titles from a collection one at a time. On a large TV library, removing several titles can take a few minutes. Unchanged rows skip that work.</p>
       </details>
     </section>
   );

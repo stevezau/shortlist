@@ -106,7 +106,7 @@ export function RequestHoldsField({
         )}
         {suggestions.length > 0 && !full && (
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Suggested</span>
+            <span className="text-sm font-medium text-muted-foreground">Suggested</span>
             {suggestions.map((tag) => (
               <Button
                 key={tag.id}
@@ -147,7 +147,7 @@ export function RequestHoldsField({
             >
               <span className="font-medium">{tag.name}</span>{" "}
               <span className="text-muted-foreground">
-                — {tag.movies} {tag.movies === 1 ? "film" : "films"} on TMDB
+                {tag.movies} {tag.movies === 1 ? "film" : "films"} on TMDB
               </span>
             </SearchResultRow>
           )}
@@ -209,8 +209,8 @@ function HoldPreviewPanel({ genres, tags }: { genres: number[]; tags: SeasonTag[
           <p className="flex items-start gap-2 rounded-md bg-warning/10 p-2 text-sm text-warning">
             <AlertTriangle aria-hidden="true" className="mt-0.5 h-4 w-4 shrink-0" />
             <span>
-              {stories.length === 1 ? "1 of these is a story film" : `${stories.length} of these are story films`},
-              not footage or a documentary. A pick may be broader than you meant.
+              {stories.length === 1 ? "1 of these is a story film" : `${stories.length} of these are story films`} (not footage or a documentary).
+              A pick may be broader than you meant.
             </span>
           </p>
         )}

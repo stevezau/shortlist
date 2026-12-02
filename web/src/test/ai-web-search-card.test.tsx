@@ -90,7 +90,7 @@ describe("AiWebSearchCard", () => {
 
   it("says SearXNG searches are free", () => {
     renderCard({ ...OLLAMA, ...SEARX, "llm_web.search_provider": "searxng" });
-    expect(screen.getByText(/cost nothing/i)).toBeInTheDocument();
+    expect(screen.getByText(/searches are free/i)).toBeInTheDocument();
   });
 
   it("does not describe per-watch searching on the provider's own backend", () => {
@@ -132,6 +132,6 @@ describe("AiWebSearchCard", () => {
 
   it("asks Keenable owners for an AI provider, since it returns raw snippets", () => {
     renderCard({ "curator.provider": "none", "llm_web.search_provider": "keenable" });
-    expect(screen.getByText(/Keenable returns raw web snippets/)).toBeInTheDocument();
+    expect(screen.getByText(/to read Keenable’s raw results/)).toBeInTheDocument();
   });
 });

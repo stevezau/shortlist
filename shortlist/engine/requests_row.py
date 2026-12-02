@@ -250,7 +250,7 @@ def collect_requests(
                 # A Seerr with an admin has at least one user, so this shape is a broken read.
                 ledger.complete = False
                 ledger.unreadable.add("Overseerr")
-                ledger.problems.append("Overseerr answered with no users and no requests — treated as a failed read")
+                ledger.problems.append("Overseerr answered with no users and no requests, so the read counts as failed")
             ledger.seerr_requests = len(rows)
             requesters = {r.get("requestedBy", {}).get("id") for r in rows if isinstance(r.get("requestedBy"), dict)}
             ledger.seerr_requesters = len(requesters)

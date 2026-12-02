@@ -23,8 +23,8 @@ class TestWatchingAccountGuide:
 
         expect(page.get_by_role("heading", name=re.compile("You see everyone", re.I))).to_be_visible(timeout=20_000)
         expect(page.get_by_text(re.compile("Take the rows off the library shelf", re.I))).to_be_visible()
-        expect(page.get_by_text(re.compile("I don't mind seeing them", re.I))).to_be_visible()
-        expect(page.get_by_text(re.compile("Move my watching to a separate account", re.I))).to_be_visible()
+        expect(page.get_by_text(re.compile("Leave it as it is", re.I))).to_be_visible()
+        expect(page.get_by_text(re.compile("Use a watching account", re.I))).to_be_visible()
 
     def test_setting_it_up_reveals_the_transfer_step(self, page: Page, app: ShortlistApp):
         page.goto("/watching-account")

@@ -256,7 +256,7 @@ describe("WatchHistory", () => {
     );
     renderPanel();
 
-    expect(await screen.findByText(/rated 4 out of 5/)).toBeInTheDocument();
+    expect(await screen.findByText(/Rated 4 out of 5/)).toBeInTheDocument();
   });
 
   it("says a low-rated title has stopped shaping their picks", async () => {
@@ -265,7 +265,7 @@ describe("WatchHistory", () => {
     );
     renderPanel();
 
-    expect(await screen.findByText(/not seeding/)).toBeInTheDocument();
+    expect(await screen.findByText(/not used/)).toBeInTheDocument();
   });
 
   it("states the threshold once they have rated anything", async () => {
@@ -300,7 +300,7 @@ describe("WatchHistory", () => {
     renderPanel();
 
     expect(
-      await screen.findByText(/another tool is writing plex ratings/i),
+      await screen.findByText(/another tool writes ratings/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/ignores all 1455 of them/i)).toBeInTheDocument();
   });

@@ -422,9 +422,7 @@ class SettingsStore:
         a caller that reached a SECRET_KEY without a box is wired wrong, not merely unlucky.
         """
         if key in SECRET_KEYS and self._secrets is None:
-            raise RuntimeError(
-                f"settings key {key!r} is a secret — SettingsStore needs a SecretBox to read or write it"
-            )
+            raise RuntimeError(f"settings key {key!r} is a secret. SettingsStore needs a SecretBox to read or write it")
 
     def get(self, key: str, default: Any = None) -> Any:
         self._require_box(key)

@@ -62,14 +62,12 @@ function RowNameChipLegend({ rows }: { rows: Collection[] }) {
         <span className="rounded bg-muted px-1 py-0.5 font-normal">
           library name
         </span>{" "}
-        are placeholders, filled in when Shortlist builds the row. For example,
-        ✨{" "}
+        are filled in when the row is built. For example, ✨{" "}
         <span className="rounded bg-muted px-1 py-0.5 font-normal">
           library name
         </span>{" "}
-        Picked for You shows on Plex as{" "}
-        <span className="text-foreground">✨ Movies Picked for You</span>. A
-        person&rsquo;s name or a recent watch fills in the same way.
+        Picked for You becomes{" "}
+        <span className="text-foreground">✨ Movies Picked for You</span>.
       </p>
       <Button type="button" variant="ghost" size="sm" onClick={dismiss} aria-label="Dismiss this note">
         <X aria-hidden="true" />
@@ -90,7 +88,7 @@ export function RowsPage() {
     <div>
       <PageHeader
         title="Rows"
-        subtitle="The strips Shortlist builds on your users’ Plex home screens."
+        subtitle="Rows Shortlist builds on each person’s Home screen."
         actions={
           <Button
             onClick={addRow}
@@ -118,7 +116,7 @@ export function RowsPage() {
                 <EmptyState
                   icon={Rows3}
                   title="No rows yet"
-                  hint="Add a row to start building recommendations. The default “Picked for You” usually seeds itself."
+                  hint="Add one to get started."
                   action={
                     // Outline: the header's "Add a row" is already this screen's one primary.
                     <Button variant="outline" onClick={addRow}>

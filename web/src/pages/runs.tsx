@@ -97,7 +97,7 @@ export function RunDuration({ run }: { run: Run }) {
     return (
       <span
         className="tabular-nums text-muted-foreground"
-        title="Waiting to start — nothing is running yet, so there is no duration to show."
+        title="Waiting to start."
       >
         —
       </span>
@@ -170,9 +170,9 @@ function RunRow({ run }: { run: Run }) {
           {run.dry_run && (
             <Badge
               variant="outline"
-              title="A rehearsal — nothing was written to Plex."
+              title="Nothing was written to Plex."
             >
-              Test run
+              Dry run
             </Badge>
           )}
           {!run.finished_at && (
@@ -186,10 +186,10 @@ function RunRow({ run }: { run: Run }) {
                 event.stopPropagation();
                 cancel.mutate(run.id);
               }}
-              title="Stop this run. It finishes the person it's on, then stops."
+              title="Finishes the current person, then stops."
             >
               {!cancel.isPending && <X aria-hidden="true" />}
-              {cancel.isSuccess ? "Stopping…" : "Cancel"}
+              {cancel.isSuccess ? "Stopping…" : "Stop run"}
             </Button>
           )}
         </div>
@@ -337,7 +337,7 @@ export function RunsPage() {
     <div>
       <PageHeader
         title="Runs"
-        subtitle="Every time Shortlist rebuilt rows, and how it went."
+        subtitle="Rebuilds of Shortlist rows and their results."
         actions={
           <>
             <RunRowsDialog
@@ -379,9 +379,7 @@ export function RunsPage() {
           <DialogHeader>
             <DialogTitle>Clear all run history?</DialogTitle>
             <DialogDescription>
-              Permanently deletes the run list and step-by-step logs. Your
-              Plex rows, saved picks and watched-pick counts are kept, and
-              watch tracking continues.
+              Permanently deletes the run list and step-by-step logs. Your Plex rows, saved picks and watched-pick counts are kept.
             </DialogDescription>
           </DialogHeader>
           {clearRuns.isError && (
@@ -416,7 +414,7 @@ export function RunsPage() {
         <MutationAlert
           className="mb-4"
           error={startRun.error}
-          fallback="Couldn’t start that run. Check the server log and try again."
+          fallback="Couldn’t start that run. Check the server log, then try again."
         />
       )}
 
@@ -445,10 +443,10 @@ export function RunsPage() {
             title={rowSlug ? "No runs for this row yet" : "No run history"}
             hint={
               rowSlug
-                ? "This row hasn't been built in any recorded run yet. It'll show up here after its next run."
+                ? "No runs for this row yet."
                 : // There is no single global schedule any more — each row carries its own cron
                   // (Collection.schedule), and a row with a blank one never runs on a timer at all.
-                  "New runs will appear here. Start one above, or check row schedules on the Rows page."
+                  "No runs yet. Start one above."
             }
           />
         }

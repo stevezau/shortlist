@@ -30,7 +30,7 @@ function renderSection(settings: Settings, expand = true) {
   );
   if (!expand) return;
   // These tests exercise the full controls; the compact disclosure defaults are checked separately.
-  for (const title of ["Web search", "More recommendation controls"]) {
+  for (const title of ["AI web search", "More recommendation controls"]) {
     const summary = screen.getAllByText(title).map((node) => node.closest("summary")).find(Boolean);
     if (summary && !(summary.parentElement as HTMLDetailsElement).open) fireEvent.click(summary);
   }
@@ -79,7 +79,7 @@ describe("RecommendationsSection", () => {
       "candidates.sources": ["llm_web"],
       "llm_web.search_provider": "searxng",
     });
-    expect(screen.getByText(/returns raw web snippets/i)).toBeInTheDocument();
+    expect(screen.getByText(/raw results/i)).toBeInTheDocument();
   });
 
   it("web search: Exa with no curator does NOT ask for one, because it needs none", () => {
@@ -108,7 +108,7 @@ describe("RecommendationsSection", () => {
 
   it("persists an enabled source even when its dependency isn't met yet (intent, not stripped)", async () => {
     renderSection({ "candidates.sources": ["tmdb_similar"] }); // no Trakt key configured
-    fireEvent.click(screen.getByLabelText(/Trakt — related titles/i)); // needs a Trakt key
+    fireEvent.click(screen.getByLabelText(/Trakt related titles/i)); // needs a Trakt key
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     const sources = putSettings.mock.calls.at(-1)?.[0]?.[
       "candidates.sources"
@@ -138,7 +138,7 @@ describe("RecommendationsSection", () => {
       "candidates.sources": ["llm_web"],
       "llm_web.search_provider": "searxng",
     });
-    fireEvent.click(screen.getByLabelText(/TMDB — discover by taste/i));
+    fireEvent.click(screen.getByLabelText(/TMDB discover by taste/i));
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     expect(putSettings.mock.calls.at(-1)?.[0]).not.toHaveProperty(
       "llm_web.search_provider",
@@ -147,7 +147,7 @@ describe("RecommendationsSection", () => {
 
   it("persists the owner's intent — enabling a source saves it in candidates.sources", async () => {
     renderSection({ "candidates.sources": ["tmdb_similar"] });
-    fireEvent.click(screen.getByLabelText(/TMDB — discover by taste/i));
+    fireEvent.click(screen.getByLabelText(/TMDB discover by taste/i));
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     const sources = putSettings.mock.calls.at(-1)?.[0]?.[
       "candidates.sources"
@@ -210,7 +210,7 @@ describe("RecommendationsSection", () => {
     renderSection({ "recommendations.idle_hold_days": 0 });
     // Off is the shipped default, so the control has to explain the DEFAULT, not just the feature.
     expect(
-      screen.getByText(/refresh when due, whatever/i),
+      screen.getByText(/Titles refresh on schedule/i),
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /^a month$/i }));
@@ -263,7 +263,7 @@ describe("RecommendationsSection", () => {
 
   it("saves the cold-start choice, and says what it will actually do", async () => {
     renderSection({ "recommendations.cold_start": "popular" });
-    const select = screen.getByLabelText(/hasn’t watched enough/i);
+    const select = screen.getByLabelText(/fallback for new people/i);
     expect(select).toHaveValue("popular");
 
     fireEvent.change(select, { target: { value: "skip" } });
@@ -271,7 +271,7 @@ describe("RecommendationsSection", () => {
     // The consequence updates with the choice — this is the line that tells an owner the setting
     // REMOVES a row, which the option label alone never says.
     expect(
-      screen.getByText(/any row they already have is removed/i),
+      screen.getByText(/An existing row is removed/i),
     ).toBeInTheDocument();
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     expect(
@@ -304,9 +304,9 @@ describe("RecommendationsSection", () => {
       "recommendations.recent_count": 10,
     });
 
-    const budget = screen.getByLabelText(/^How many recent watches to match$/i);
+    const budget = screen.getByLabelText(/^Recent watches to match$/i);
     const slice = screen.getByLabelText(
-      /^Watches the AI web search looks up$/i,
+      /^Recent watches for AI web search$/i,
     );
     const budgetBlock = budget.closest("div.border-t");
 
@@ -351,7 +351,7 @@ describe("RecommendationsSection", () => {
 
   it("names the search setup in the history-mix line", () => {
     renderSection({ "llm_web.search_provider": "searxng" });
-    expect(screen.getByText(/one more search on your SearXNG server/)).toBeInTheDocument();
+    expect(screen.getByText(/one search on your SearXNG server/)).toBeInTheDocument();
   });
 
   it("shows Shortlist's built-in instructions until the owner writes their own, which starts from its template", async () => {
@@ -425,7 +425,7 @@ describe("RecommendationsSection", () => {
 
   it("asks for web search to be turned on, rather than loading forever, when it is off", () => {
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["tmdb_similar"] });
-    const message = screen.getByText("Turn on web search to set these.");
+    const message = screen.getByText("Turn on AI web search to set these.");
     expect(message.parentElement?.querySelector(".animate-pulse")).toBeNull();
     expect(screen.queryByRole("button", { name: "Write your own" })).toBeNull();
   });

@@ -511,17 +511,17 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
     # they might have unshared everybody, which is the opposite of the truth and stops them retrying
     # the one account that still carries our labels.
     if unreachable and not result["accounts_listed"]:
-        lead = "Preview only — nothing was changed. " if dry_run else ""
+        lead = "Preview only, nothing was changed. " if dry_run else ""
         on_file = accounts(unreachable + skipped)
         return (
             f"{lead}plex.tv listed none of the {on_file} on file. If you have already stopped sharing "
-            "this server with those people, there is nothing left to put back — otherwise this looks "
+            "this server with those people, there is nothing left to put back. Otherwise this looks "
             "like a failed read, so try again."
         )
 
     parts = []
     if failed:
-        parts.append(f"{failed} share filter{'' if failed == 1 else 's'} could not be restored — see the event log.")
+        parts.append(f"{failed} share filter{'' if failed == 1 else 's'} could not be restored. See the event log.")
     if unreachable:
         says = "is" if unreachable == 1 else "are"
         parts.append(f"plex.tv did not list {accounts(unreachable)} our records say {says} on this server.")
@@ -532,7 +532,7 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
         # The preview is the rehearsal the FAQ tells people to trust (rule 8). Swallowing "plex.tv
         # could not see N of your accounts" here hides the one signal that should make an operator
         # wait before typing UNINSTALL.
-        return " ".join(["Preview only — nothing was changed.", *parts])
+        return " ".join(["Preview only, nothing was changed.", *parts])
     if not parts:
         return "Your server is as we found it."
     if failed or unreachable:
@@ -567,7 +567,7 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
     if not body.dry_run and state.run_service.is_running():
         raise HTTPException(
             status_code=409,
-            detail="A run is in progress — wait for it to finish or cancel it, then uninstall.",
+            detail="A run is in progress. Wait for it to finish or cancel it, then uninstall.",
         )
     loop = asyncio.get_running_loop()
 
@@ -743,13 +743,13 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
         total = len(targets)
         if total:
             emit(
-                f"Restoring share filters for {total} user{'' if total == 1 else 's'} via plex.tv "
-                f"(as fast as plex.tv accepts; backs off only if rate-limited)…"
+                f"Restoring share filters for {total} {'person' if total == 1 else 'people'} via plex.tv "
+                f"(it slows down if plex.tv rate-limits)…"
             )
         if skipped:
             emit(
-                f"Skipping {len(skipped)} account{'' if len(skipped) == 1 else 's'} no longer on your server — "
-                "their settings can't be reached to restore"
+                f"Skipping {len(skipped)} account{'' if len(skipped) == 1 else 's'} no longer on your server, "
+                "so their settings can't be reached to restore"
             )
         if unreachable_out:
             # Narrated too, not only reported at the end. The live log is what the operator watches;
@@ -757,8 +757,8 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
             # on a 40-account server, with nothing saying where the other two went.
             emit(
                 f"plex.tv did not list {len(unreachable_out)} account"
-                f"{'' if len(unreachable_out) == 1 else 's'} our records say are on this server — "
-                "their filters keep Shortlist's entries until a retry"
+                f"{'' if len(unreachable_out) == 1 else 's'} our records say are on this server. "
+                "Their filters keep Shortlist's entries until a retry"
             )
         for i, (snapshot, remote) in enumerate(targets, 1):
             emit(f"[{i}/{total}] Restoring {snapshot.username}'s share filter on plex.tv…")
@@ -789,7 +789,7 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
                             "dry_run": body.dry_run,
                         }
                     )
-                emit(f"    ✗ {snapshot.username} could not be restored — {detail}")
+                emit(f"    ✗ {snapshot.username} could not be restored: {detail}")
 
         return report(), per_user_events, None
 
@@ -822,8 +822,8 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
             status_code=500,
             detail=(
                 f"Uninstall stopped after restoring {done} share filter{'' if done == 1 else 's'}: {detail}. "
-                "Your rows are switched off and what it did change is in the event log — "
-                "run it again to finish the rest."
+                "Your rows are switched off. The event log shows what changed. "
+                "Run it again to finish the rest."
             ),
         ) from fatal
     logger.warning("UNINSTALL {}: {}", "preview" if body.dry_run else "executed", result)
@@ -931,7 +931,7 @@ async def restore_backup_endpoint(body: RestoreRequest, request: Request) -> dic
         "privacy_note": (
             "This also restores who could see which rows at the time of the backup. If you have "
             "narrowed a shared row's audience since then, those people can see it again after the "
-            "next run — check Rows before restarting."
+            "next run. Check Rows before restarting."
         ),
     }
 

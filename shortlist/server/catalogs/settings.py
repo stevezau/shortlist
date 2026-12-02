@@ -164,7 +164,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "plex.token",
         "Plex token",
-        "The encrypted owner credential used to authenticate to Plex; its value is never returned.",
+        "The encrypted owner credential used to authenticate to Plex.",
         SettingGroup.PLEX,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS,
@@ -215,7 +215,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "tautulli.apikey",
         "Tautulli API key",
-        "The encrypted API key used to read account names from Tautulli; its value is never returned.",
+        "The encrypted API key used to read account names from Tautulli.",
         SettingGroup.METADATA,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS,
@@ -275,7 +275,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "curator.api_key",
         "AI provider API key",
-        "The encrypted credential used with the configured hosted AI provider; its value is never returned.",
+        "The encrypted credential used with the configured hosted AI provider.",
         SettingGroup.RECOMMENDATIONS,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS + _PROVIDER_EFFECTS[1:],
@@ -335,7 +335,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "candidates.sources",
         "Title sources",
-        "The candidate sources gathered for ordinary recommendation rows; more sources widen recall.",
+        "The candidate sources gathered for ordinary recommendation rows; more sources give a wider pool.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(tuple(sorted(KNOWN_SOURCES))),
         effects=(LOCAL, FUTURE_ROW),
@@ -371,7 +371,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "exa.apikey",
         "Exa API key",
-        "The encrypted credential used by the Exa web-search source; its value is never returned.",
+        "The encrypted credential used by the Exa web-search source.",
         SettingGroup.RECOMMENDATIONS,
         assistant_writable=False,
         prerequisites=(
@@ -386,7 +386,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "exa.search_type",
         "Exa search depth",
-        "How thoroughly Exa searches for each seed, affecting recall, latency, and per-search cost.",
+        "How thoroughly Exa searches for each watched title, affecting recall, latency, and per-search cost.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(tuple(EXA_SEARCH_TYPES)),
         prerequisites=(_prerequisite("llm_web.search_provider", ("exa",), "Used only by Exa web search."),),
@@ -424,7 +424,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "searxng.password",
         "SearXNG password",
-        "The encrypted reverse-proxy password sent to SearXNG; its value is never returned.",
+        "The encrypted reverse-proxy password sent to SearXNG.",
         SettingGroup.RECOMMENDATIONS,
         assistant_writable=False,
         prerequisites=(_prerequisite("llm_web.search_provider", ("searxng",), "Used only by SearXNG web search."),),
@@ -483,7 +483,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Recent-release preference",
         "Which release years ranking leans towards: positive favours newer releases (one is the full weight), "
         "negative favours older ones (minus one is the full boost, capped at +50%), zero ignores age. "
-        "A preference, not a filter.",
+        "No title is removed for its age.",
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=-1, maximum=1, unit="weight"),
         effects=(LOCAL, FUTURE_ROW),
@@ -541,7 +541,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "recommendations.older_lookback_years",
         "Older watches look-back",
-        "Only watches from this many years back are sampled as older watches; zero means any time.",
+        "Only watches from this many years back are sampled as older watches; zero means no limit.",
         SettingGroup.RECOMMENDATIONS,
         options=tuple(
             SettingOption(value=years, label=label)
@@ -551,8 +551,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "recommendations.max_seeds",
-        "Recommendation seed count",
-        "Maximum watched titles used to seed all candidate sources for a row.",
+        "Watched titles per row",
+        "Most watched titles every candidate source starts from for a row.",
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=5, maximum=100, unit="watched titles"),
         effects=(LOCAL, FUTURE_ROW),
@@ -592,8 +592,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "recommendations.blocked_shared_seeds",
-        "Blocked shared-row seeds",
-        "TMDB IDs that may not seed a shared row for the whole server.",
+        "Blocked shared-row titles",
+        "TMDB IDs of watched titles that may not start a shared row, server-wide.",
         SettingGroup.RECOMMENDATIONS,
         value_type=ValueType.INTEGER_LIST,
         effects=(LOCAL, FUTURE_ROW),
@@ -601,7 +601,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "recommendations.use_plex_ratings",
         "Use Plex ratings",
-        "Whether low Plex ratings stop a watched title from seeding personal recommendations.",
+        "Whether low Plex ratings stop a watched title from starting personal recommendations.",
         SettingGroup.RECOMMENDATIONS,
         effects=(LOCAL, FUTURE_ROW),
     ),
@@ -612,14 +612,16 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=0, maximum=6, unit="Plex rating"),
         prerequisites=(
-            _prerequisite("recommendations.use_plex_ratings", (True,), "Used only when Plex ratings affect seeds."),
+            _prerequisite(
+                "recommendations.use_plex_ratings", (True,), "Used only when Plex ratings filter watched titles."
+            ),
         ),
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
         "privacy.hide_shared_from_disabled",
         "Hide shared rows from disabled people",
-        "Whether disabling a person also installs exclusions that hide every Shortlist shared row from that account.",
+        "Whether disabling a person also adds share filter excludes hiding every shared row from that account.",
         SettingGroup.ROW_DEFAULTS,
         effects=(
             LOCAL,
@@ -970,7 +972,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "notify.webhook.url",
         "Webhook address",
-        "The encrypted bearer URL that receives selected alerts; its value is never returned.",
+        "The encrypted bearer URL that receives selected alerts.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         prerequisites=(
@@ -1003,7 +1005,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "notify.webhook.auth_header_value",
         "Webhook authentication value",
-        "The encrypted header value sent with webhook requests; its value is never returned.",
+        "The encrypted header value sent with webhook requests.",
         SettingGroup.NOTIFICATIONS,
         assistant_writable=False,
         prerequisites=(

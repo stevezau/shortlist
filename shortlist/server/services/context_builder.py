@@ -224,7 +224,7 @@ def _refuse_a_different_server(session, machine_id: str) -> None:
         return
     raise RuntimeError(
         f"Plex at this URL reports machine {machine_id}, but Shortlist is linked to {server.machine_id}. "
-        "Refusing to run against a different server — re-link from setup if the move is intentional."
+        "Refusing to run against a different server. Re-link from setup if the move is intentional."
     )
 
 
@@ -432,7 +432,7 @@ class ContextBuilder:
             plex_url = store.get("plex.url")
             plex_token = store.get("plex.token")
             if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet — finish setup first")
+                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
             plex_timeout = int(store.get("plex.timeout_s") or 45)
             # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
             # per-call timeout (default 45s) gives those headroom instead of timing out + retrying.
@@ -635,7 +635,7 @@ class ContextBuilder:
             plex_url = store.get("plex.url")
             plex_token = store.get("plex.token")
             if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet — finish setup first")
+                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
             plex = PlexClient(plex_url, plex_token, timeout=int(store.get("plex.timeout_s") or 45))
             _refuse_a_different_server(session, plex.machine_id)
             plextv = PlexTvClient(plex_token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))

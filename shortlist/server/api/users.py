@@ -522,7 +522,7 @@ async def search_titles(request: Request, q: str, media_type: str = "movie") -> 
     # curator, neither of which a title lookup needs.
     _config, tmdb = request.app.state.run_service.build_requests_context()
     if tmdb is None:
-        raise HTTPException(status_code=503, detail="TMDB is not configured — add an API key in Settings.")
+        raise HTTPException(status_code=503, detail="TMDB is not configured. Add an API key in Settings.")
 
     def lookup():
         return tmdb.search(query, media_type)
@@ -830,7 +830,7 @@ async def remove_departed_user(user_id: int, request: Request) -> dict:
         if user.departed_at is None:
             raise HTTPException(
                 status_code=409,
-                detail=f"{user.display_name} still shares this server — turn them off instead of removing them",
+                detail=f"{user.display_name} still shares this server. Turn them off instead of removing them.",
             )
         session.query(RowDeliverySnapshot).filter_by(user_id=user_id).delete(synchronize_session=False)
         picks = session.query(PickRow).filter_by(user_id=user_id).delete(synchronize_session=False)

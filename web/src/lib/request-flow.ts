@@ -58,7 +58,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     return {
       summary: autoSend
         ? `Titles that clear the higher bars below go to Radarr or Sonarr as soon as a run finds them. Everything else that clears your guardrails ${HERE}.`
-        : `Every title that clears your guardrails ${HERE} — nothing is sent to Radarr or Sonarr without you.`,
+        : `Every title that clears your guardrails ${HERE}. Nothing is sent to Radarr or Sonarr without you.`,
     };
   }
 
@@ -73,7 +73,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     seerrApproves === null
       ? "goes to Overseerr"
       : seerrApproves === "all"
-        ? "goes to Overseerr and is approved there automatically, so it starts downloading"
+        ? "goes to Overseerr, is approved automatically and starts downloading"
         : seerrApproves === "partial"
           ? "goes to Overseerr, where films are approved automatically and shows wait for your yes"
           : "is filed in Overseerr for you to approve there";
@@ -81,18 +81,18 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     seerrApproves === null
       ? "go to Overseerr"
       : seerrApproves === "all"
-        ? "go to Overseerr and are approved there automatically, so they start downloading"
+        ? "go to Overseerr, are approved automatically and start downloading"
         : seerrApproves === "partial"
           ? "go to Overseerr, where films are approved automatically and shows wait for your yes"
           : "are filed in Overseerr for you to approve there";
 
   if (!autoSend) {
-    const summary = `Every title that clears your guardrails ${HERE}. Nothing reaches Overseerr until you approve it — and once you do, it ${landsIn}.`;
+    const summary = `Every title that clears your guardrails ${HERE}. Nothing reaches Overseerr until you approve it. Once you do, it ${landsIn}.`;
     return seerrApproves === "none"
       ? {
           summary,
           doubleApproval:
-            "You will approve each title twice: once here, then again in Overseerr. To decide in only one place, either turn this on and match the bars below to your guardrails, or pick an account above that approves automatically.",
+            "You will approve each title twice (here and in Overseerr). Match the bars below to your guardrails, or pick an account above that approves automatically.",
         }
       : { summary };
   }
@@ -105,7 +105,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     // default cap of 5 left SEVEN waiting, each with reason "max_per_run (5) already filled", under
     // a sentence promising the inbox would be empty.
     return {
-      summary: `Your bars match your guardrails, so every qualifying title ${landsIn} — up to ${maxPerRun} a night. Anything past that waits here for the next run.`,
+      summary: `Your bars match your guardrails, so every qualifying title ${landsIn}, up to ${maxPerRun} a night. The rest wait here for the next run.`,
     };
   }
 
@@ -114,7 +114,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     ? {
         summary,
         doubleApproval:
-          "The titles that wait here will need approving again in Overseerr afterwards. To decide only once, match the bars below to your guardrails — then everything goes straight to Overseerr and you approve it all there.",
+          "Titles that wait here need approving again in Overseerr. To approve once, match the bars below to your guardrails.",
       }
     : { summary };
 }

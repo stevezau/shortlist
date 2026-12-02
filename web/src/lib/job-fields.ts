@@ -1,7 +1,7 @@
 /** Plain-English labels for the payload and result keys the server's job handlers use
  *  (`shortlist/server/services/jobs.py`). A key not listed falls back to a humanised version. */
 const LABELS: Record<string, string> = {
-  dry_run: "Preview only",
+  dry_run: "Dry run",
   confirmed: "Confirmed",
   scheduled: "Scheduled",
   reason: "Reason",

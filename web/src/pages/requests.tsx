@@ -401,10 +401,10 @@ export function RequestsPage() {
                   rows.length < MAX_LOADED
                     ? null
                     : !namesServed
-                      ? `This page loads the first ${MAX_LOADED} titles — waiting ones first, then sent, then rejected — so some sent or rejected titles may not be on it at all. Pick a name under “Wanted by” to search every title on file for that person instead.`
+                      ? `This page loads the first ${MAX_LOADED} titles: waiting first, then sent, then rejected. Some sent or rejected titles may be missing. Pick a name under “Wanted by” to see every title for that person.`
                       : listRows.length >= MAX_LOADED
                         ? `Showing the first ${MAX_LOADED} titles for ${picked} you picked.`
-                        : `Showing every title on file for ${picked} you picked — not just the ${MAX_LOADED} this page loads.`;
+                        : `Showing every title on file for ${picked} you picked, beyond the ${MAX_LOADED} this page loads.`;
 
                 return (
                   <div className="space-y-6">

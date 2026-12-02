@@ -6,9 +6,9 @@ import { MIX_MAX, MIX_PRESETS, mixName, presetFor } from "@/lib/history-mix";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import { cn } from "@/lib/utils";
 
-export const HISTORY_MIX_LABEL = "How much of their history it searches from";
+export const HISTORY_MIX_LABEL = "History for AI web search";
 export const HISTORY_MIX_HELP =
-  "Recent watches are always included. The presets add long-time favourites and older watches from across the years.";
+  "Recent watches always count. Presets add favourites and older watches.";
 
 export interface HistoryMix {
   favourites: number;

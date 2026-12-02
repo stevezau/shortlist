@@ -517,15 +517,15 @@ describe("UsersPage — the Type column", () => {
     expect(screen.getByText("Owner")).toBeInTheDocument();
   });
 
-  it("puts 'New viewer' beside the watch history it explains, not under Type", async () => {
+  it("puts 'Little history' beside the watch history it explains, not under Type", async () => {
     getUsers.mockResolvedValue([
       { ...SARAH, cold_start: true, history_depth: 0 },
     ]);
 
     renderPage();
 
-    const badge = await screen.findByText("New viewer");
-    // Its cell is the watch-history one, so it reads as "0 titles · New viewer".
+    const badge = await screen.findByText("Little history");
+    // Its cell is the watch-history one, so it reads as "0 titles · Little history".
     expect(badge.closest("td")).toHaveTextContent(/0 titles/);
     // A requests-only person with thin history is a cold start too, and their Your requests row is
     // delivered regardless — so the tooltip must not say they get "no row at all".
@@ -839,7 +839,7 @@ describe("UsersPage — Plex Home accounts", () => {
     renderPage();
 
     await screen.findByText("Younger Kid");
-    expect(await screen.findByText("Won’t accept hide rules")).toBeInTheDocument();
+    expect(await screen.findByText("Won’t accept share filters")).toBeInTheDocument();
     expect(screen.queryByText(/can see \d+ row/i)).toBeNull();
   });
 
@@ -1034,7 +1034,7 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
     const sarahRow = (await screen.findByRole("link", { name: "sarah" })).closest("tr") as HTMLElement;
     expect(await within(sarahRow).findByText("Hiding every row")).toBeInTheDocument();
     const kidRow = screen.getByRole("link", { name: "kid" }).closest("tr") as HTMLElement;
-    expect(within(kidRow).getByText("Won’t accept hide rules")).toBeInTheDocument();
+    expect(within(kidRow).getByText("Won’t accept share filters")).toBeInTheDocument();
   });
 
   it("puts how many rows a person can see under the privacy state that explains it", async () => {

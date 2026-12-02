@@ -22,28 +22,28 @@ const NATIVE_WEB_SEARCH_PROVIDERS = ["anthropic", "openai", "google"];
 export const SOURCES: readonly SourceInfo[] = [
   {
     id: "tmdb_similar",
-    label: "TMDB — similar titles",
+    label: "TMDB similar titles",
     short: "TMDB similar",
     desc: "The baseline: titles TMDB says are similar to what each person watched.",
   },
   {
     id: "tmdb_discover",
-    label: "TMDB — discover by taste",
+    label: "TMDB discover by taste",
     short: "TMDB discover",
-    desc: "Widens the net to popular, well-rated titles in the genres each person leans toward.",
+    desc: "Popular, well-rated titles in each person's favourite genres.",
   },
   {
     id: "trakt",
-    label: "Trakt — related titles",
+    label: "Trakt related titles",
     short: "Trakt",
-    desc: "Trakt is a site where people log what they watch. This pulls its “watch this next” picks, which often catch titles TMDB's similar list misses.",
+    desc: "Trakt's “watch next” picks. Often finds titles TMDB's similar list misses.",
     requires: "trakt",
   },
   {
     id: "llm_web",
-    label: "Web search — what to watch next",
+    label: "AI web search",
     short: "AI web search",
-    desc: "Searches the live web for well-reviewed titles to watch next, then keeps only the ones already in your library. Claude, GPT and Gemini do the searching themselves; any other provider searches through Exa or your own self-hosted SearXNG. Pick which in Settings → Connections → AI & Web search.",
+    desc: "Searches the web for well-reviewed titles and keeps those in your library. Claude, GPT and Gemini search themselves; other providers need Exa or SearXNG (Settings → Connections).",
     requires: "web_search",
   },
 ];
@@ -144,21 +144,21 @@ export function sourceBlockedReason(
   settings: Settings,
 ): string | null {
   if (source.requires === "trakt" && !hasTrakt(settings))
-    return "Needs a Trakt API key — add it in Connections first.";
+    return "Needs a Trakt API key (add it in Connections).";
   if (source.requires === "web_search" && !hasWebSearch(settings)) {
     // The BACKEND decides what is missing, so it is asked first. Leading with "needs an AI provider"
     // sent Exa owners off to configure one while the real gap — the Exa key — stayed; and Exa needs
     // no AI at all, because it extracts the titles itself.
     const mode = webSearchProvider(settings);
     if (mode === "exa")
-      return "Needs an Exa API key — add it in Connections, or switch the search backend there to SearXNG, Keenable or your AI provider's own.";
+      return "Needs an Exa API key (Connections), or switch the search backend.";
     if (mode === "searxng")
       return !hasSearxng(settings)
-        ? "Needs the address of your SearXNG instance — add it in Connections, or switch the search backend there to Exa, Keenable or your AI provider's own."
-        : "Needs an AI provider to read SearXNG's results — set one up in Connections, or switch the search backend there to Exa, which needs none.";
+        ? "Needs your SearXNG address (Connections), or switch the search backend."
+        : "Needs an AI provider to read SearXNG's results (Connections), or switch the search backend to Exa.";
     if (mode === "keenable")
-      return "Needs an AI provider to read Keenable's results — set one up in Connections, or switch the search backend there to Exa, which needs none.";
-    return "Needs Claude, GPT, or Gemini — Ollama can't web-search. Change your AI provider in Connections, or switch the search backend there to Exa, Keenable or your own SearXNG.";
+      return "Needs an AI provider to read Keenable's results (Connections), or switch the search backend to Exa.";
+    return "Needs Claude, GPT or Gemini, because Ollama can't search the web. Change your AI provider in Connections, or switch the search backend to Exa, Keenable or SearXNG.";
   }
   return null;
 }

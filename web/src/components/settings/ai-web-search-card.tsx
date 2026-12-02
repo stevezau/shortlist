@@ -36,12 +36,12 @@ function backendReady(backend: string, settings: Settings): boolean {
 function missing(backend: string, settings: Settings): string | null {
   if (!hasCurator(settings) && backend !== "exa")
     return backend === "searxng" || backend === "keenable"
-      ? `This also needs an AI provider: ${backend === "keenable" ? "Keenable" : "SearXNG"} returns raw web snippets, and something has to read them to find the titles.`
-      : "This also needs an AI provider — the search runs inside it.";
+      ? `This also needs an AI provider to read ${backend === "keenable" ? "Keenable" : "SearXNG"}’s raw results.`
+      : "This also needs an AI provider, because the search runs inside it.";
   if (backendReady(backend, settings)) return null;
   if (backend === "exa") return "No Exa API key is saved yet.";
   if (backend === "searxng") return "No SearXNG address is saved yet.";
-  return "Your AI provider can’t search the web on its own — only Claude, GPT and Gemini can. Switch the search backend to Exa, SearXNG or Keenable, or change provider.";
+  return "Your AI provider can’t search the web on its own. Only Claude, GPT and Gemini can. Switch the search backend to Exa, SearXNG or Keenable, or change provider.";
 }
 
 /**
@@ -76,11 +76,10 @@ export function AiWebSearchCard({
             {/* Not "AI — web search": the AI is optional here now that Exa extracts titles itself,
                 and a title claiming otherwise is what sent Exa owners looking for a key. */}
             <p className="text-sm font-medium">
-              Web search for what to watch next
+              Search the web for titles
             </p>
             <p className="text-sm text-muted-foreground">
-              Searches the live web for current, well-reviewed titles to watch
-              next, then keeps only what’s in your library.
+              Finds well-reviewed titles and keeps those in your library.
             </p>
           </div>
           <Switch
@@ -97,9 +96,9 @@ export function AiWebSearchCard({
               <strong className="text-foreground">
                 {BACKEND_LABELS[backend] ?? backend}
               </strong>{" "}
-              —{" "}
+              .{" "}
               <a href="#connections" className="font-medium underline">
-                change it in Connections
+                Change it in Connections
               </a>
               .
             </p>
@@ -133,8 +132,8 @@ export function AiWebSearchCard({
               {backend === "native" ? (
                 <p>
                   Your AI provider searches as part of one call per person, so
-                  there is no separate search to count, cap or cache — the cost
-                  shows up as AI tokens rather than as searches.
+                  there is no separate search to count, cap or cache. The cost
+                  shows up as AI tokens.
                 </p>
               ) : (
                 <p>
@@ -145,14 +144,13 @@ export function AiWebSearchCard({
                   </a>{" "}
                   allows (default 10). Results are cached for 7 days and
                   shared across everyone, so a popular title is searched once
-                  for the whole server — not once per person.
+                  for the whole server.
                 </p>
               )}
               {backend === "exa" && (
                 <p>
-                  Exa&rsquo;s free tier covers roughly 1,000 searches a month —
-                  plenty for a small server. A large server, or a high recent
-                  count, may need a paid Exa plan.
+                  Exa&rsquo;s free tier covers roughly 1,000 searches a month, enough
+                  for a small server. A large server may need a paid plan.
                 </p>
               )}
               {backend === "keenable" && (
@@ -165,8 +163,7 @@ export function AiWebSearchCard({
               )}
               {backend === "searxng" && (
                 <p>
-                  SearXNG searches cost nothing, so the only limit is whatever
-                  your own instance imposes.
+                  SearXNG searches are free; your own instance sets the limit.
                 </p>
               )}
             </div>

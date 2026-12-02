@@ -84,12 +84,12 @@ export function RowShowDaysField({
       )}
       <p className="text-sm text-muted-foreground">
         {sentence ||
-          "This row appears every day. That is how every row behaves unless you change it."}
+          "Shows every day (default)."}
       </p>
       {mode === "days" && (
         <p className="text-sm text-muted-foreground">
-          Days change at midnight on the server, and some Plex apps only notice
-          once you leave the Home screen and come back.
+          Days change at server midnight. Some Plex apps update after you leave
+          the Home screen.
         </p>
       )}
     </div>

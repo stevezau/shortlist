@@ -83,7 +83,7 @@ export function NightlyRunCard() {
         {startRun.isError && (
           <MutationAlert
             error={startRun.error}
-            fallback="Couldn’t start that run. Check the server log and try again."
+            fallback="Couldn’t start the run. Try again."
           />
         )}
       </CardContent>

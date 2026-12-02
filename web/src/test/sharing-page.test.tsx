@@ -211,7 +211,7 @@ describe("what the page refuses to claim", () => {
     renderPage();
 
     expect(
-      await screen.findByText(/nothing to check the filters against/i),
+      await screen.findByText(/can.t be checked against them/i),
     ).toBeVisible();
     // The account-state claim, not the strip's "Accounts hiding every row" label, which names a count.
     expect(screen.queryByText(/hiding every row —/i)).toBeNull();
@@ -239,8 +239,8 @@ describe("what the page refuses to claim", () => {
     // An account that sees rows has its per-row cells open without a click.
     expect(await screen.findAllByText("Sees it")).toHaveLength(2);
     expect(screen.getByText("Sees 2 rows that aren’t theirs")).toBeVisible();
-    expect(screen.getByText(/missing hide rules/i)).toBeVisible();
-    expect(screen.getByText(/next run merges them back in/i)).toBeVisible();
+    expect(screen.getByText(/missing share filter excludes/i)).toBeVisible();
+    expect(screen.getByText(/next run adds them back/i)).toBeVisible();
   });
 
   it("the owner line explains the Plex limitation instead of showing a fault", async () => {
@@ -257,7 +257,7 @@ describe("what the page refuses to claim", () => {
 
     expect(await screen.findByText("Sees every row")).toBeVisible();
     expect(screen.getByText("Plex limit", { selector: "span.rounded-full" })).toBeVisible();
-    expect(screen.queryByText(/missing hide rules/i)).toBeNull();
+    expect(screen.queryByText(/missing share filter excludes/i)).toBeNull();
   });
 
   it("a left-alone account reads as a setting, not a failure", async () => {
@@ -281,9 +281,9 @@ describe("what the page refuses to claim", () => {
 
     renderPage();
 
-    expect(await screen.findByText(/plex can.t read this account.s restrictions/i)).toBeVisible();
+    expect(await screen.findByText(/plex can.t read this account.s share filter/i)).toBeVisible();
     expect(screen.getAllByText(/rename/i).length).toBeGreaterThan(0);
-    expect(screen.queryByText(/next run merges them back in/i)).toBeNull();
+    expect(screen.queryByText(/next run adds them back/i)).toBeNull();
   });
 
   it("a parental-profile account is explained once, on its own line, in rows", async () => {
@@ -308,7 +308,7 @@ describe("what the page refuses to claim", () => {
 
     renderPage();
 
-    const note = await screen.findByText(/plex rejects hide rules for restriction profiles/i);
+    const note = await screen.findByText(/plex rejects share filters for restriction profiles/i);
     expect(note).toHaveTextContent("kid can see 3 rows that aren’t theirs");
     expect(note).toHaveTextContent(/clear it in plex/i);
     // The profile reads as its name, and "How →" leads to the page that walks through the fix.
@@ -353,10 +353,10 @@ describe("proof first", () => {
   it("the 'is Plex applying the rules' check sits above the grid, with the Home-only limit once", async () => {
     renderPage();
 
-    const check = await screen.findByRole("region", { name: /plex was applying the rules when last checked/i });
+    const check = await screen.findByRole("region", { name: /plex was applying the share filters when last checked/i });
     const grid = screen.getByRole("heading", { name: "Who sees what" });
     expect(check.compareDocumentPosition(grid) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(within(check).getByText(/collections tab and related shelves can.t be checked/i)).toBeVisible();
+    expect(within(check).getByText(/can.t check the collections tab or related shelves/i)).toBeVisible();
     expect(screen.getAllByText(/collections tab/i)).toHaveLength(1);
   });
 
@@ -365,11 +365,10 @@ describe("proof first", () => {
 
     renderPage();
 
-    const headline = await screen.findByText(/hasn.t been checked applying these rules/i);
+    const headline = await screen.findByText(/not checked recently/i);
     expect(headline.className).toMatch(/warning/);
     expect(screen.queryByText(/plex was applying the/i)).toBeNull();
-    // "may answer it", not "will": the check can end unmeasured whenever a token or hub read fails.
-    expect(screen.getByText(/every run tries.*again/is)).toBeVisible();
+    expect(screen.getByText(/the next may/i)).toBeVisible();
   });
 
   it("'Verify now' starts a run — and says so — then opens it", async () => {
@@ -377,7 +376,7 @@ describe("proof first", () => {
     renderPage();
 
     const verify = await screen.findByRole("button", { name: "Verify now" });
-    expect(screen.getByText(/starts a run of every row/i)).toBeVisible();
+    expect(screen.getByText(/verify now runs every row/i)).toBeVisible();
     await userEvent.click(verify);
 
     await waitFor(() => expect(startRun).toHaveBeenCalledWith({}));
@@ -388,7 +387,7 @@ describe("proof first", () => {
     renderPage();
 
     expect(await screen.findByText(/checked in run #418/i)).toBeVisible();
-    expect(screen.getByText(/plex was applying the hide rules on the accounts checked/i)).toBeVisible();
+    expect(screen.getByText(/plex was applying the share filters on the accounts checked/i)).toBeVisible();
   });
 
   it("reports an exposure as something to file, and leads the page in red", async () => {
@@ -402,7 +401,7 @@ describe("proof first", () => {
 
     renderPage();
 
-    const headline = await screen.findByText(/plex is ignoring the privacy filter/i);
+    const headline = await screen.findByText(/plex is ignoring the share filter/i);
     expect(headline.className).toMatch(/destructive/);
     expect(screen.getByText(/please open an issue/i)).toBeVisible();
     expect(screen.queryByText(/every account hides/i)).toBeNull();
@@ -413,7 +412,7 @@ describe("proof first", () => {
 
     renderPage();
 
-    const sentence = await screen.findByText(/doesn’t recognise the verdict/i);
+    const sentence = await screen.findByText(/unrecognised privacy status/i);
     expect(sentence).toBeVisible();
     expect(sentence.textContent).not.toContain("some_future_state");
     expect(screen.getByText("some_future_state").tagName).toBe("CODE");
@@ -436,7 +435,7 @@ describe("no green headline above an exposure", () => {
 
       const alert = await screen.findByRole("alert");
       expect(alert).toHaveTextContent(/1 account.*(can see|isn.t hiding|not hiding)/i);
-      const check = screen.getByRole("region", { name: /plex was applying the rules when last checked/i });
+      const check = screen.getByRole("region", { name: /plex was applying the share filters when last checked/i });
       expect(check.querySelector(".bg-success")).toBeNull();
     },
   );
@@ -448,7 +447,7 @@ describe("no green headline above an exposure", () => {
 
     renderPage();
 
-    expect(await screen.findByRole("region", { name: /plex was applying the rules when last checked/i })).toBeVisible();
+    expect(await screen.findByRole("region", { name: /plex was applying the share filters when last checked/i })).toBeVisible();
   });
 });
 
@@ -456,7 +455,7 @@ describe("the Privacy header", () => {
   it("says what the page reads, and 'Read again' reads it again", async () => {
     renderPage();
     expect(await screen.findByRole("heading", { name: "Privacy", level: 1 })).toBeVisible();
-    expect(screen.getByText("Who can see which row on Plex, read live from plex.tv.")).toBeVisible();
+    expect(screen.getByText("Who can see which row on Plex.")).toBeVisible();
     await screen.findByText("Who sees what");
     expect(getPrivacyStatus).toHaveBeenCalledTimes(1);
     await userEvent.click(screen.getByRole("button", { name: "Read again" }));

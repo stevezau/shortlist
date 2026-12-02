@@ -62,7 +62,7 @@ def reject_display_name_clash(session: Session, user: User, nickname: str) -> No
             raise HTTPException(
                 status_code=409,
                 detail=(
-                    f"{other.username} already shows up as “{theirs}” — pick a different name so their rows stay apart"
+                    f"{other.username} already shows up as “{theirs}”. Pick a different name so their rows stay apart"
                 ),
             )
 

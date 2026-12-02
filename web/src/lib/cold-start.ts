@@ -13,15 +13,15 @@ export const COLD_STARTS = ["popular", "skip"] as const;
 export type ColdStart = (typeof COLD_STARTS)[number];
 
 export const COLD_START_LABELS: Record<ColdStart, string> = {
-  popular: "Show the server’s highest-rated titles",
-  skip: "Don’t build their row",
+  popular: "Show top-rated titles",
+  skip: "No row",
 };
 
 /** The consequence, not a restatement of the label — what actually lands on their Plex. */
 export const COLD_START_HINTS: Record<ColdStart, string> = {
   popular:
-    "They still get a row, filled with what rates highest on this server, until they’ve watched enough for real recommendations.",
-  skip: "No row is created, and any row they already have is removed. It appears on its own once they’ve watched enough.",
+    "Filled with the highest-rated titles on this server until they have enough history.",
+  skip: "No row until they have enough history. An existing row is removed.",
 };
 
 export function asColdStart(value: unknown): ColdStart {

@@ -111,7 +111,7 @@ const kindRadio = (name: string) =>
   });
 
 const buildRadio = (name: "Per person" | "Shared") =>
-  within(screen.getByRole("radiogroup", { name: "One row each, or one for everyone?" })).getByRole("radio", { name });
+  within(screen.getByRole("radiogroup", { name: "Row scope" })).getByRole("radio", { name });
 
 /** Picks a kind on a saved row and confirms the dialog, taking whatever name it proposes. */
 async function switchTo(kind: string) {
@@ -319,7 +319,7 @@ describe("explicit Per person / Shared choice", () => {
     renderEditor(collection);
     await userEvent.click(buildRadio("Shared"));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/Saving removes everyone's own copy/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Saving removes each person's row/)).toBeInTheDocument();
     expect(updateCollection).not.toHaveBeenCalled();
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(buildRadio("Per person")).toBeChecked();
@@ -663,7 +663,7 @@ describe("Because you watched: Based on", () => {
     const basedOn = screen.getByRole("radiogroup", { name: "Based on" });
 
     expect(within(basedOn).getByRole("radio", { name: "Their latest film and their latest show" })).not.toBeChecked();
-    expect(within(basedOn).getByRole("radio", { name: "Only the very last thing they watched" })).not.toBeChecked();
+    expect(within(basedOn).getByRole("radio", { name: "Only the last thing they watched" })).not.toBeChecked();
     expect(within(basedOn).getByRole("radio", { name: /A blend of their last/ })).toBeChecked();
     expect(within(basedOn).getByLabelText("How many watches to blend")).toHaveValue(3);
   });
@@ -710,7 +710,7 @@ describe("Because you watched: Based on", () => {
 
   it("says it picks new titles every night only when it follows a watch", () => {
     renderEditor(row({ ...named(BYW_NAME), max_seeds: 2 }));
-    expect(screen.getByText(/Picks new titles every night, so it keeps up/)).toBeInTheDocument();
+    expect(screen.getByText(/Picks new titles every night/)).toBeInTheDocument();
   });
 
   it("keeps the name for someone new with the row's own settings and the cold-start choice in the server defaults", () => {
@@ -734,7 +734,7 @@ describe("wording", () => {
 
   it("says Rated by is shared with every row and with requests", () => {
     renderEditor(row({ pick_order: "rating" }));
-    expect(screen.getByText(/Shared by every row and by requests. Changes save immediately/)).toBeInTheDocument();
+    expect(screen.getByText(/Global setting; saves immediately/)).toBeInTheDocument();
   });
 
   it("groups a Watch it again row's fill-up settings under their own heading", () => {
@@ -863,7 +863,7 @@ describe("switching kind is reversible, and only the last switch counts", () => 
       .getAllByRole("listitem")
       .map((line) => line.textContent);
     expect(lines).toContain("Stops taking turns between their last 5 watches.");
-    expect(lines).not.toContain("Change nothing else about the row.");
+    expect(lines).not.toContain("No other changes.");
     await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
 
     expect(await savedBody()).toEqual(toInput(collection));
@@ -1090,7 +1090,7 @@ describe("saving a kind switch that renames the row", () => {
     expect(within(dialog).getByText("The new name appears on Plex when you turn it back on and it runs.")).toBeInTheDocument();
     expect(
       within(dialog).getByText(
-        "This row is switched off, so it isn't on Plex. These settings apply when you turn it back on.",
+        "This row is off, so it isn't on Plex. These settings apply when you turn it on.",
       ),
     ).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole("button", { name: "Change it" }));
@@ -1175,7 +1175,7 @@ describe("Picked for You's watch count with a global of 1 or 2", () => {
   it("won't follow the global, which would make it a Because you watched row, and says why", async () => {
     settingsData.current = { "recommendations.max_seeds": 2 };
     renderEditor(row({ max_seeds: 5 }));
-    const toggle = screen.getByRole("button", { name: overrideName(/how many recent watches/) });
+    const toggle = screen.getByRole("button", { name: overrideName(/recent watches to match/) });
 
     await waitFor(() => expect(toggle).toBeDisabled());
     expect(toggle).toHaveAccessibleDescription(
@@ -1188,7 +1188,7 @@ describe("Picked for You's watch count with a global of 1 or 2", () => {
     renderEditor(row({ max_seeds: null }));
     // Only once settings have loaded does the toggle name the global it follows.
     expect(await screen.findByText("3 watches")).toBeInTheDocument();
-    const toggle = screen.getByRole("button", { name: overrideName(/how many recent watches/) });
+    const toggle = screen.getByRole("button", { name: overrideName(/recent watches to match/) });
     expect(toggle).toBeEnabled();
     expect(toggle).toHaveTextContent("Override");
   });
@@ -1233,7 +1233,7 @@ describe("a Because you watched blend named after a watch", () => {
   it("explains a blend in neutral words, without telling the owner to change it", () => {
     renderEditor(row({ ...named(BYW_NAME), max_seeds: 5 }));
     const help = screen.getByText(
-      "Picks mix all of these watches, but the name only mentions the latest one, and it can't take turns while blending.",
+      "Picks mix all of these watches; the name shows the latest. Taking turns is off while blending.",
     );
     expect(help.className).not.toMatch(/warning/);
     expect(help).not.toHaveAttribute("role");
@@ -1340,7 +1340,7 @@ describe("a pending rename never changes the kind on screen", () => {
     await userEvent.type(name, "Picks {{top_seed}");
 
     expect(kindRadio("Picked for You")).toBeChecked();
-    expect(screen.getByText(/and this kind doesn't follow one/)).toHaveAttribute("role", "alert");
+    expect(screen.getByText(/only works on a row that follows a watch/)).toHaveAttribute("role", "alert");
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 
     await switchTo("Because you watched");
@@ -1354,7 +1354,7 @@ describe("a pending rename never changes the kind on screen", () => {
 });
 
 describe("the on/off switch at the top", () => {
-  const OFF_NOTE = "This row is switched off, so it isn't on Plex. These settings apply when you turn it back on.";
+  const OFF_NOTE = "This row is off, so it isn't on Plex. These settings apply when you turn it on.";
 
   it("isn't undone by saving the page after switching the row off there", async () => {
     renderEditor(row());
@@ -1363,7 +1363,7 @@ describe("the on/off switch at the top", () => {
     await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
     expect((updateCollection.mock.calls[0]?.[1] as CollectionInput).enabled).toBe(false);
 
-    await waitFor(() => expect(screen.getByText(/^Off — switching it off/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText(/^Off\. The row is removed from Plex/)).toBeInTheDocument());
     expect(screen.queryByText(/unsaved changes/i)).toBeNull();
     await userEvent.click(kindRadio("Watch it again"));
     expect(within(await screen.findByRole("dialog")).getByText(OFF_NOTE)).toBeInTheDocument();
@@ -1379,7 +1379,7 @@ describe("the on/off switch at the top", () => {
     await userEvent.click(await screen.findByRole("switch", { name: /Enable Hidden Gems/ }));
     await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
 
-    await waitFor(() => expect(screen.queryByText(/^Off — switching it off/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/^Off\. The row is removed from Plex/)).toBeNull());
     expect(screen.queryByText(/unsaved changes/i)).toBeNull();
     await userEvent.click(kindRadio("Watch it again"));
     expect(within(await screen.findByRole("dialog")).queryByText(OFF_NOTE)).toBeNull();
@@ -1407,7 +1407,7 @@ describe("a pending rename keeps what the switch confirmed", () => {
   it("says the season is the only reason a seasonal name must change on the way to Picked for You", async () => {
     renderEditor(SEASON_ROW);
     const dialog = await leaveSeasonalAs("Halloween all year");
-    expect(within(dialog).getByText(/Its name uses the season/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Only a seasonal row can fill/)).toBeInTheDocument();
     expect(within(dialog).queryByText(/Its name follows one watch/)).toBeNull();
   });
 
@@ -1425,7 +1425,7 @@ describe("a pending rename keeps what the switch confirmed", () => {
     await userEvent.clear(name);
     await userEvent.type(name, "Because you watched {{top_seed}");
     expect(kindRadio("Picked for You")).toBeChecked();
-    expect(screen.getByText(/and this kind doesn't follow one/)).toHaveAttribute("role", "alert");
+    expect(screen.getByText(/only works on a row that follows a watch/)).toHaveAttribute("role", "alert");
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
 
     await userEvent.clear(name);

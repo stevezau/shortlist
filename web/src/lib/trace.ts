@@ -207,19 +207,19 @@ export function buildLibraries(data: RunUserTraceResponse): LibraryView[] {
 export function sourceRole(source: string): string {
   switch (source) {
     case "tmdb_similar":
-      return "We asked TMDB for titles similar to each recent watch above.";
+      return "TMDB titles similar to each recent watch above.";
     case "tmdb_discover":
-      return "We asked TMDB for what's popular in the genres they watch most.";
+      return "TMDB titles popular in the genres they watch most.";
     case "trakt":
-      return "We asked Trakt for titles people who watched the same films also watched.";
+      return "Trakt titles that people who watched the same films also watched.";
     case "cold_start":
-      return "With little history to go on, we pulled the highest-rated titles on this server.";
+      return "Little watch history, so the highest-rated titles on this server were used.";
     case "season":
-      return "We took the season's titles in your libraries and weighed each by how well it fits what they watch.";
+      return "The season's titles in your libraries, each weighed by how well it fits what they watch.";
     case "theme":
-      return "We took the theme's titles in your libraries and weighed each by how well it fits what they watch.";
+      return "The theme's titles in your libraries, each weighed by how well it fits what they watch.";
     default:
-      return "We gathered candidate titles from this source.";
+      return "Candidate titles from this source.";
   }
 }
 
@@ -251,10 +251,10 @@ export function webMechanism(
     return "The AI model’s own built-in web search proposed titles directly.";
   const name = backendName(provider ?? mode);
   if (mode === "exa" || mode === "searxng" || mode === "keenable" || (hasSearches && mode !== "auto"))
-    return `We searched the web with ${name}, then the AI read the results and proposed titles.`;
+    return `Searched the web with ${name}, then the AI read the results and proposed titles.`;
   if (mode === "auto")
     return hasSearches
-      ? `The AI model’s built-in web search AND ${backendWithArticle(provider ?? mode)} web search, combined — the AI proposed titles from both.`
+      ? `The AI model’s built-in web search and ${backendWithArticle(provider ?? mode)} web search were combined, and the AI proposed titles from both.`
       : "The AI model’s own built-in web search proposed titles directly.";
   return "The AI proposed titles to watch next from a web search.";
 }
@@ -487,14 +487,14 @@ export function requestNote(
   // rejected by hand, so testing it first made one title read "requested" in one place and "not
   // requested — on an Arr exclusion list" a few lines away.
   if (outcome.status === "sent")
-    return outcome.detail ? `requested — ${outcome.detail}` : "requested";
+    return outcome.detail ? `requested: ${outcome.detail}` : "requested";
   if (outcome.status === "rejected")
-    return outcome.detail ? `not requested — ${outcome.detail}` : "not requested";
+    return outcome.detail ? `not requested: ${outcome.detail}` : "not requested";
   if (outcome.excluded)
     return outcome.detail && outcome.detail !== "on an Arr exclusion list"
-      ? `waiting — on an Arr exclusion list (${outcome.detail})`
-      : "waiting — on an Arr exclusion list";
+      ? `waiting: on an Arr exclusion list (${outcome.detail})`
+      : "waiting: on an Arr exclusion list";
   return outcome.detail
-    ? `waiting for approval — ${outcome.detail}`
+    ? `waiting for approval: ${outcome.detail}`
     : "waiting for approval";
 }

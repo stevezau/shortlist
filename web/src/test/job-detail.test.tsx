@@ -60,7 +60,7 @@ describe("JobDetail", () => {
         })}
       />,
     );
-    expect(screen.getByText("Asked: preview only")).toBeInTheDocument();
+    expect(screen.getByText("Asked: dry run")).toBeInTheDocument();
     expect(screen.getByText("Yes")).toBeInTheDocument();
     expect(screen.getByText("Rows fixed")).toBeInTheDocument();
     expect(screen.getByText("a, b")).toBeInTheDocument();

@@ -484,7 +484,7 @@ def validate_row(body: CollectionIn) -> None:
             crontab_trigger(body.schedule.strip())
         except ValueError as e:
             raise HTTPException(
-                status_code=422, detail=f"invalid schedule — needs a 5-field cron (e.g. '30 3 * * *'): {e}"
+                status_code=422, detail=f"Invalid schedule. It needs a 5-field cron (e.g. '30 3 * * *'): {e}"
             ) from e
     for lib, anchor in body.hub_anchor.items():
         if not anchor.enabled:
@@ -529,7 +529,7 @@ def validate_requests_row(
     if seasons:
         raise HTTPException(
             status_code=422,
-            detail="A requests row can't be seasonal — it shows what they asked for whenever it lands",
+            detail="A requests row can't be seasonal. It shows what they asked for whenever it lands.",
         )
     if has_theme:
         raise HTTPException(status_code=422, detail="A requests row can't also be an AI row")
@@ -563,7 +563,7 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
             if hop == editing_slug:
                 raise HTTPException(
                     status_code=422,
-                    detail=f"hub_anchor[{lib}]: that would make a loop — '{target}' already leads back here",
+                    detail=f"hub_anchor[{lib}]: that would make a loop. '{target}' already leads back here",
                 )
             if hop in seen:
                 # A loop further down the chain that this edit did not create. Refusing here would
@@ -617,8 +617,7 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
     if rewatch and unstarted_only:
         raise HTTPException(
             status_code=422,
-            detail="a rewatch row can't also exclude everything already started — "
-            "they ask for opposite things, so the row would fill with titles nobody has seen",
+            detail="A rewatch row can't also exclude everything already started. They ask for opposite things.",
         )
     # "Shows only" in the field's own docs, and structurally: `started_shows` yields only show keys, so
     # on a movies row the flag is inert. Storing an inert setting the editor won't even show is how a
@@ -626,8 +625,7 @@ def validate_pairing(*, rewatch: bool, unstarted_only: bool, media: str) -> None
     if unstarted_only and media == "movie":
         raise HTTPException(
             status_code=422,
-            detail="unstarted_only applies to shows — a movie is finished the moment it is watched, "
-            "so there is no 'started' state to exclude",
+            detail="unstarted_only applies to shows only.",
         )
 
 
@@ -919,11 +917,9 @@ def validate_theme(
     if theme is None:
         raise HTTPException(status_code=422, detail="That theme doesn't exist. Write or pick one first.")
     if build != "per_person":
-        raise HTTPException(status_code=422, detail="An AI row is always one row per person, never a shared row.")
+        raise HTTPException(status_code=422, detail="An AI row is always one row per person.")
     if seasons:
-        raise HTTPException(
-            status_code=422, detail="An AI row can't also follow seasons — a theme has no calendar of its own."
-        )
+        raise HTTPException(status_code=422, detail="An AI row can't also follow seasons.")
     if rewatch:
         raise HTTPException(status_code=422, detail="An AI row can't also be a rewatch row")
     if requests_row:
@@ -1060,9 +1056,9 @@ def reject_duplicate_name(
         where = "\u201cName for people with nothing watched yet\u201d"
     raise HTTPException(
         status_code=422,
-        detail=f"{culprit!r} is already the title of {whose}, which can build in the same library — two rows "
-        f"with the same title in one library become a single collection on Plex, so pick a different {where} "
-        "or build the two rows in different libraries",
+        detail=f"{culprit!r} is already the title of {whose}, which can build in the same library. "
+        f"Rows in one library need different titles. Pick a different {where} "
+        "or build the two rows in different libraries.",
     )
 
 
@@ -1129,8 +1125,8 @@ def reject_new_person_title_clash(
     raise HTTPException(
         status_code=422,
         detail=f"{title!r} would be the title of this row for {who}"
-        f" and of the row {other.name!r} ({other.slug}) too, in a library both build in — two rows with the same "
-        "title in one library become a single collection on Plex, so pick a different name, theme or library.",
+        f" and of the row {other.name!r} ({other.slug}) too, in a library both build in. "
+        "Rows in one library need different titles. Pick a different name, theme or library.",
     )
 
 
@@ -1243,7 +1239,7 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
         return
     known = {user_id for (user_id,) in session.query(User.id).filter(User.id.in_(wanted)).all()}
     if unknown := [user_id for user_id in wanted if user_id not in known]:
-        raise HTTPException(status_code=422, detail=f"no such user(s): {unknown} — the audience must be existing users")
+        raise HTTPException(status_code=422, detail=f"No such user(s): {unknown}. The audience must be existing users.")
 
 
 def known_seasons(slugs: list[str], *, catalogue: seasons_mod.Catalogue) -> list[str]:
@@ -1375,8 +1371,8 @@ def stranded_sections(
             logger.warning("could not read libraries to narrow row scope ({}) — nothing removed", type(e).__name__)
             if unreadable is not None:
                 unreadable.append(
-                    "Plex could not be reached, so which libraries this row would leave is unknown — "
-                    "it may remove collections this preview does not list. Check the connection and preview again."
+                    "Plex could not be reached, so which libraries this row would leave is unknown. "
+                    "It may remove collections this preview does not list. Check the connection and preview again."
                 )
             return set()
 

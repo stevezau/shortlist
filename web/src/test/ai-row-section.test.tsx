@@ -227,7 +227,7 @@ describe("AiRowSection building", () => {
     );
     renderSection({ collection: savedRow() });
 
-    expect(await screen.findByText(/topped up once on .*2026 — 12 more titles/i)).toBeInTheDocument();
+    expect(await screen.findByText(/topped up once on .*2026, 12 more titles/i)).toBeInTheDocument();
   });
 
   it("shows no top-up line for a theme that was never topped up", async () => {
@@ -245,7 +245,7 @@ describe("AiRowSection building", () => {
     await userEvent.click(screen.getByRole("button", { name: "Write the list" }));
 
     const card = within(await screen.findByRole("region", { name: /the list/i }));
-    expect(card.getByText(/films only — the AI named no TV series/i)).toBeInTheDocument();
+    expect(card.getByText(/films only\. the AI named no TV series/i)).toBeInTheDocument();
   });
 
   it("says nothing about kinds when the row covers one kind or the AI named both", async () => {
@@ -483,11 +483,11 @@ describe("AiRowSection advanced instructions", () => {
     expect(await screen.findByText("Use the default")).toBeVisible();
   });
 
-  it("keeps Exactly what's sent folded inside it until asked for", async () => {
+  it("keeps What's sent folded inside it until asked for", async () => {
     renderSection();
     await userEvent.click(await screen.findByText("Advanced: how the AI is instructed"));
 
-    const sent = (await screen.findByText("Exactly what’s sent", { selector: "summary" })).closest("details");
+    const sent = (await screen.findByText("What’s sent", { selector: "summary" })).closest("details");
     expect(sent).not.toHaveAttribute("open");
   });
 
@@ -512,7 +512,7 @@ describe("AiRowSection without an AI provider", () => {
     expect(screen.getByLabelText("Add a genre")).toBeInTheDocument();
     expect(screen.getByLabelText("Longest it can run (minutes)")).toBeInTheDocument();
     expect(screen.getByLabelText("Search your libraries")).toBeInTheDocument();
-    expect(screen.getByText(/no AI provider is set/i)).toBeInTheDocument();
+    expect(screen.getByText(/built by hand \(no AI provider\)/i)).toBeInTheDocument();
   });
 
   it("a hand edit becomes the editor's pending list, written by hand and costing nothing", async () => {
@@ -718,7 +718,7 @@ describe("AiRowSection limits", () => {
     renderSection({ collection: savedRow() });
     const limits = within(await screen.findByRole("list", { name: "Limits" }));
 
-    await userEvent.click(limits.getByRole("button", { name: "Remove limit: Released 1990–2010" }));
+    await userEvent.click(limits.getByRole("button", { name: "Remove limit: Released 1990-2010" }));
 
     const pending = changed.mock.calls.at(-1)?.[0] as PendingTheme;
     expect(pending.draft.rules).toEqual({ max_runtime: 140, min_rating: 7, min_votes: 500 });

@@ -86,11 +86,11 @@ export function AiHandEdit({
   return (
     <div className="space-y-5">
       <p className="rounded-md bg-muted/60 px-3 py-2 text-sm text-muted-foreground">
-        No AI provider is set, so this list is built by hand. Add one in{" "}
+        Built by hand (no AI provider). Add one in{" "}
         <Link to={CONNECTIONS_SETTINGS} className="underline underline-offset-2 hover:text-foreground">
           Settings › Connections
         </Link>{" "}
-        and the AI can write it from a description instead.
+        to have the AI write it.
       </p>
 
       <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_8rem]">
@@ -194,7 +194,7 @@ export function AiHandEdit({
 
       {selectsNothing(draft) && (
         <p className="text-sm text-muted-foreground">
-          Add at least one tag, genre or title, or the row would have nothing to pick from.
+          Add a tag, genre or title.
         </p>
       )}
     </div>

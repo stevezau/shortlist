@@ -12,7 +12,7 @@ import { ChosenItem, SearchResultRow, SeasonSearch } from "./season-search";
 /** #137 D5: a collection is referenced by library and title, never ratingKey, because Kometa deletes its
  *  seasonal collections out of season and makes them again, with new keys, each year. */
 export const MISSING_COLLECTION =
-  "Not in your library right now. Kometa only creates its seasonal collections in season; on nights it's missing, this season uses its other sources.";
+  "Not in your library now. Kometa creates it only in season; other sources fill the gap.";
 
 const sameCollection = (a: Pick<SeasonCollection, "section_key" | "title">, b: Pick<SeasonCollection, "section_key" | "title">) =>
   a.section_key === b.section_key && a.title === b.title;
@@ -50,8 +50,7 @@ export function SeasonCollectionPicker({
           From your library
         </h4>
         <p className="text-sm text-muted-foreground">
-          A collection you already have in Plex, Kometa’s included. Shortlist only reads it — it never
-          changes it.
+          A collection you already have in Plex, Kometa’s included. Shortlist only reads it.
         </p>
       </div>
 

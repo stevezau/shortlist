@@ -143,7 +143,7 @@ export function WatchingAccountPage() {
             You see everyone's rows
           </>
         }
-        subtitle="Why the Recommended shelf in your libraries shows every person's row to you, and the three ways to deal with it."
+        subtitle="Choose how to handle the Recommended shelf showing you every person's row."
       />
 
       <details className="group rounded-lg border bg-card p-4">
@@ -157,21 +157,15 @@ export function WatchingAccountPage() {
         <div className="pt-3">
           <Step title="What's happening">
             <p className="text-sm text-muted-foreground">
-              Shortlist gives each person their own row and keeps them apart with a
-              Plex label, hidden from everyone else through the{" "}
-              <strong className="text-foreground">share</strong> you gave them. You
-              own this server, so you have no share with yourself &mdash; and there
-              is nothing for Plex to hide behind.
+              Shortlist hides each person&rsquo;s row from everyone else with a share filter on their account. You own this server, so you have no share and Plex has nothing to filter.
             </p>
             <p className="text-sm text-muted-foreground">
-              The result: your own Home screen is fine and only ever shows your row,
-              but the <strong className="text-foreground">Recommended shelf</strong>{" "}
-              inside Movies and TV Shows shows you{" "}
-              <strong className="text-foreground">everyone&rsquo;s row</strong>
+              Your Home screen shows only your row, but the{" "}
+              <strong className="text-foreground">Recommended shelf</strong> inside Movies and TV
+              Shows shows you <strong className="text-foreground">everyone&rsquo;s row</strong>
               {others.length > 0 &&
-                ` — there are ${others.length} other ${others.length === 1 ? "person" : "people"} on this server`}
-              . Everyone else still sees only their own. This is a Plex limitation,
-              not something Shortlist can switch off.
+                ` (${others.length} other ${others.length === 1 ? "person" : "people"} on this server)`}
+              . Everyone else sees only their own. Plex has no way to hide rows from the server owner.
             </p>
           </Step>
         </div>
@@ -187,12 +181,12 @@ export function WatchingAccountPage() {
           // explaining a privacy limitation honestly, an unverified all-clear is the worst default.
           body={
             collectionsQuery.isPending
-              ? "Checking which rows are on the friends' Recommended shelf…"
+              ? "Checking which rows are on the Recommended shelf…"
               : collectionsQuery.isError
-                ? "Couldn't check which rows are on the shelf — Shortlist could not reach its own API. Reload the page to try again."
+                ? "Couldn’t check which rows are on the shelf. Reload the page to try again."
                 : affected.length
                   ? `Rows show on everyone's Home screen only. Nobody sees anyone else's, including you. You lose the row inside Movies and TV Shows. Affects ${affected.length} row${affected.length === 1 ? "" : "s"}.`
-                  : "Already done — no row is on the friends' Recommended shelf."
+                  : "Already done. No row is on the Recommended shelf."
           }
           action={
             chose === "shelf-off" ? (
@@ -226,8 +220,8 @@ export function WatchingAccountPage() {
         />
 
         <OptionCard
-          title="Leave it — I don't mind seeing them"
-          body="Nothing changes. Shortlist stops mentioning it — both the alert and the note on the Users page."
+          title="Leave it as it is"
+          body="Hides the alert and the note on Users."
           action={
             <Button
               variant="ghost"
@@ -247,8 +241,8 @@ export function WatchingAccountPage() {
 
         <OptionCard
           recommended
-          title="Move my watching to a separate account"
-          body="Keep the library shelf AND stop seeing everyone else's rows. You watch on a second Plex account and keep this one for administering the server. Shortlist can bring your watch history across."
+          title="Use a watching account"
+          body="Watch on a second Plex account and keep this one for administering. Shortlist can copy your watch history across."
           action={
             <Button onClick={() => setChose("transfer")}>
               <UserPlus className="h-4 w-4" aria-hidden="true" />
@@ -260,23 +254,17 @@ export function WatchingAccountPage() {
 
         {chose === "shelf-off" && (
           <p className="rounded-md border border-dashed bg-muted/30 p-3 text-sm">
-            Saved. Plex still shows the rows until each one is rebuilt &mdash;
-            placement is applied by a row&rsquo;s next run, not straight away.
-            Rows with a schedule clear on their next one; for any without, use{" "}
-            <strong>Run now</strong> on the Rows page.
+            Saved. Plex keeps showing the rows until each is rebuilt. Rows with a schedule clear on their next run. For any without, use <strong>Run now</strong> on the Rows page.
           </p>
         )}
 
         {shelfOff.isError && (
           <p className="text-sm text-destructive-text">
-            Couldn&rsquo;t change the rows:{" "}
-            {apiErrorMessage(
-              shelfOff.error,
-              "something went wrong talking to Shortlist.",
-            )}{" "}
+            Couldn&rsquo;t change the rows.{" "}
+            {apiErrorMessage(shelfOff.error, "")}{" "}
             {changed > 0
-              ? `Changed ${changed} of ${affected.length} before this failed — run it again to finish the rest.`
-              : "Nothing was changed — try again."}
+              ? `Changed ${changed} of ${affected.length} before it failed. Try again to finish the rest.`
+              : "Nothing was changed. Try again."}
           </p>
         )}
       </Step>
@@ -508,7 +496,7 @@ export function TransferSteps() {
     r.errors[0] ??
     (r.dry_run
       ? "Safe mode is on, so nothing was written."
-      : "please try again.");
+      : "Try again.");
 
   // Did the last real undo restore THIS transfer's snapshot? Mutation-wide `isSuccess` could not
   // answer that, and got it wrong whenever an older snapshot had been restored in the same session.
@@ -534,11 +522,11 @@ export function TransferSteps() {
       <Step title="Set up the watching account">
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">
-            Create the account in Plex &mdash;{" "}
+            Create the account in Plex (
             <strong className="text-foreground">
               Settings &rarr; Home &rarr; Add user
-            </strong>{" "}
-            &mdash; and share the same libraries you can see. Then pick it here.
+            </strong>
+            ) and share the same libraries you can see. Then pick it here.
           </p>
 
           {/* Only worth showing once there is more than one account it could come from. On a fresh
@@ -581,7 +569,7 @@ export function TransferSteps() {
             {candidates.isFetching && (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
             )}
-            I&rsquo;ve made it &mdash; look again
+            Look again
           </Button>
         </div>
 
@@ -628,9 +616,7 @@ export function TransferSteps() {
                       <span className="font-medium">{candidate.title}</span>
                       {candidate.already_a_shortlist_user && (
                         <span className="block text-xs text-muted-foreground">
-                          Already has a row of its own &mdash; copying your
-                          history onto it would blend two people&rsquo;s taste
-                          into one.
+                          Already has a row of its own. Copying your history onto it would blend two people&rsquo;s taste.
                         </span>
                       )}
                       {!known && !candidate.already_a_shortlist_user && (
@@ -644,9 +630,7 @@ export function TransferSteps() {
                       )}
                       {candidate.protected && (
                         <span className="block text-xs text-muted-foreground">
-                          PIN-protected, so Shortlist can&rsquo;t sign in as it
-                          &mdash; it can&rsquo;t copy your history onto this
-                          account.
+                          PIN-protected, so Shortlist can&rsquo;t copy your history onto this account.
                         </span>
                       )}
                     </span>
@@ -658,36 +642,27 @@ export function TransferSteps() {
         </QueryBoundary>
 
         <div className="rounded-md border border-dashed p-3 text-sm">
-          <p className="font-medium">What this does to the new account</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            {/* Second person ONLY while the owner is the source. With another account chosen every
-                one of these clauses is about that account instead, and saying "yours" would be
-                plainly false on the screen that asks you to authorise the write. */}
-            {sourceName === null ? (
-              <>
-                It ends up matching yours: the same films ticked off, the same
-                episodes of each show, and anything you&rsquo;re part-way
-                through sitting at the same point in Continue Watching. Anything
-                watched on that account that you haven&rsquo;t watched is
-                un-ticked, so the two really do match. Your own account is never
-                written to.
-              </>
-            ) : (
-              <>
-                It ends up matching {sourceName}&rsquo;s: the same films ticked
-                off, the same episodes of each show, and anything {sourceName}{" "}
-                is part-way through sitting at the same point in Continue
-                Watching. Anything watched on that account that {sourceName}{" "}
-                hasn&rsquo;t watched is un-ticked, so the two really do match.{" "}
-                {sourceName}&rsquo;s own account is never written to.
-              </>
-            )}{" "}
-            <strong className="text-foreground">
-              Plex records it all as watched today
-            </strong>{" "}
-            &mdash; nothing can store the original dates. They&rsquo;re written
-            oldest first so Continue Watching still comes out in the right
-            order, and Shortlist keeps the real dates itself, so your
+          <p className="font-medium">What changes on the new account</p>
+          {/* Second person ONLY while the owner is the source. With another account chosen every
+              one of these lines is about that account instead, and saying "yours" would be
+              plainly false on the screen that asks you to authorise the write. */}
+          <ul className="mt-1 list-disc space-y-0.5 pl-5 text-xs text-muted-foreground">
+            <li>
+              Watched titles match {sourceName === null ? "yours" : `${sourceName}’s`}.
+            </li>
+            <li>
+              Titles in progress resume at {sourceName === null ? "your" : `${sourceName}’s`} position in
+              Continue Watching.
+            </li>
+            <li>
+              Anything it watched that {sourceName === null ? "you haven’t" : `${sourceName} hasn’t`} is
+              un-ticked. {sourceName === null ? "Your own account" : `${sourceName}’s account`} is never
+              written to.
+            </li>
+          </ul>
+          <p className="mt-2 text-xs text-muted-foreground">
+            <strong className="text-foreground">Plex records it all as watched today</strong>, because
+            nothing can store the original dates. Shortlist keeps the real dates itself, so your
             recommendations are unaffected.
           </p>
         </div>
@@ -725,7 +700,7 @@ export function TransferSteps() {
                             onError: (e) =>
                               setUndoFailure({
                                 id: snapshot.id,
-                                reason: apiErrorMessage(e, "please try again."),
+                                reason: apiErrorMessage(e, "Try again."),
                               }),
                           },
                         )
@@ -736,12 +711,12 @@ export function TransferSteps() {
                     <span className="text-xs text-muted-foreground">
                       {snapshot.complete
                         ? `Would put back ${snapshot.entries} title${snapshot.entries === 1 ? "" : "s"} as they were.`
-                        : "Can't be undone — a library wasn't readable when that copy ran, so the saved state is incomplete."}
+                        : "Can't be undone: a library wasn't readable when that copy ran, so the saved state is incomplete."}
                     </span>
                   </div>
                   {undoFailure?.id === snapshot.id && (
                     <p className="text-xs text-destructive-text">
-                      Couldn&rsquo;t undo it: {undoFailure.reason}
+                      Couldn&rsquo;t undo it. {undoFailure.reason}
                     </p>
                   )}
                   {undoPreview?.id === snapshot.id && (
@@ -755,8 +730,7 @@ export function TransferSteps() {
                           {undoPreview.report.unmarks +
                             undoPreview.report.offsets_cleared}
                         </strong>{" "}
-                        thing(s) watched on it since &mdash; including anything
-                        watched there after the copy.
+                        thing(s) watched on it since, including anything watched there after the copy.
                       </p>
                       {undoPreview.report.removals_preview.length > 0 && (
                         <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-xs text-muted-foreground">
@@ -794,7 +768,7 @@ export function TransferSteps() {
                                   id: snapshot.id,
                                   reason: apiErrorMessage(
                                     e,
-                                    "please try again.",
+                                    "Try again.",
                                   ),
                                 }),
                             },
@@ -833,7 +807,7 @@ export function TransferSteps() {
           {blocked && (
             <span className="text-xs text-muted-foreground">
               {preview === null || staleTarget
-                ? "Press Preview first \u2014 it shows what would change, including anything it would un-tick."
+                ? "Press Preview first. It shows what would change, including anything it would un-tick."
                 : "Tick the box above to continue."}
             </span>
           )}
@@ -848,15 +822,12 @@ export function TransferSteps() {
                   when the picker moves. */}
               Shortlist hasn&rsquo;t read{" "}
               {reportedFrom === null ? "your" : `${reportedFrom}'s`} watch
-              history yet, so there is nothing to copy across. It reads
-              everyone&rsquo;s overnight &mdash; or you can do it now and come
-              straight back.
+              history yet. It reads everyone&rsquo;s overnight, or you can read it now.
             </p>
             {readHistory.isSuccess ? (
               <p className="text-muted-foreground">
                 Reading watch history. On a large library this takes a few
-                minutes &mdash; try the copy again once it has finished. If it
-                still comes up empty, the read didn&rsquo;t get through: check{" "}
+                minutes. Try the copy again when it finishes. If it is still empty, check{" "}
                 <strong className="text-foreground">Sync watch history</strong>{" "}
                 on the Jobs page.
               </p>
@@ -878,8 +849,8 @@ export function TransferSteps() {
             )}
             {readHistory.isError && (
               <p className="text-destructive-text">
-                Couldn&rsquo;t start the read:{" "}
-                {apiErrorMessage(readHistory.error, "please try again.")}
+                Couldn&rsquo;t start the read.{" "}
+                {apiErrorMessage(readHistory.error, "Try again.")}
               </p>
             )}
           </div>
@@ -923,26 +894,12 @@ export function TransferSteps() {
                     {removals === 1 ? "thing" : "things"}
                   </strong>{" "}
                   that account has watched and the source account hasn&rsquo;t.
-                  That is what makes the two match.
                   {/* At this size it is almost never the person's own viewing — it is an account the
                       pre-1.x transfer over-marked, which used to mark a whole series watched when
                       they were part-way through. Those owners have no way to know they are affected,
                       and a wall of removals with no explanation reads as damage rather than as the
                       repair it is. */}
-                  {removals > 20 ? (
-                    <>
-                      {" "}
-                      A count this large almost always means an older version of
-                      Shortlist over-marked this account &mdash; what comes off
-                      is that damage, not anything anyone watched.
-                    </>
-                  ) : (
-                    <>
-                      {" "}
-                      It is also what repairs an account an older version of
-                      Shortlist over-marked.
-                    </>
-                  )}
+                  {removals > 20 && <> Unusually many titles will be un-ticked. Check the preview before continuing.</>}
                 </p>
                 {preview.removals_preview.length > 0 && (
                   <ul className="max-h-40 list-disc overflow-y-auto pl-5 text-xs text-muted-foreground">
@@ -972,15 +929,14 @@ export function TransferSteps() {
                     I understand these will be un-ticked.{" "}
                     {preview.target_unreadable.length > 0 ? (
                       <strong className="text-foreground">
-                        This copy will NOT be undoable, because that account
-                        can&rsquo;t see all of your libraries &mdash; Shortlist
-                        can&rsquo;t save a complete picture of its current
-                        state.
+                        This copy can&rsquo;t be undone: that account
+                        can&rsquo;t see all of your libraries, so Shortlist
+                        can&rsquo;t save its full current state.
                       </strong>
                     ) : (
                       <>
                         Shortlist saves that account&rsquo;s current state
-                        first, so this can be undone.
+                        first, so you can undo this.
                       </>
                     )}
                   </span>
@@ -1003,7 +959,7 @@ export function TransferSteps() {
                 {transfer.data.unmarks > 0 &&
                   `, including ${transfer.data.unmarks} un-ticked`}
                 . Switch to that account in your Plex app and watch there from
-                now on &mdash; its row fills in on the next run.
+                now on. Its row fills in on the next run.
               </span>
             </p>
             {/* Re-read afterwards rather than trusting the writes: Plex accepting a write is not
@@ -1021,8 +977,7 @@ export function TransferSteps() {
             ) : transfer.data.verify_mismatched > 0 ? (
               <p className="text-xs text-destructive-text">
                 {transfer.data.verify_mismatched} didn&rsquo;t take effect when
-                Shortlist checked afterwards. Run it again &mdash; it only
-                writes what&rsquo;s still missing.
+                Shortlist checked afterwards. Run it again to write what&rsquo;s still missing.
               </p>
             ) : (
               <p className="text-xs text-muted-foreground">
@@ -1088,7 +1043,7 @@ export function TransferSteps() {
                           onError: (e) =>
                             setUndoFailure({
                               id: transfer.data.snapshot_id as number,
-                              reason: apiErrorMessage(e, "please try again."),
+                              reason: apiErrorMessage(e, "Try again."),
                             }),
                         },
                       )
@@ -1107,8 +1062,8 @@ export function TransferSteps() {
                       account has had no chance to accumulate anything of its own — but the panel
                       stays mounted, so the copy states the consequence rather than assuming. */}
                     {undoneThisOne
-                      ? "Put back exactly as it was."
-                      : "Puts that account back as it was before \u2014 un-ticking anything watched on it since."}
+                      ? "Put back as it was."
+                      : "Puts that account back as it was before, un-ticking anything watched on it since."}
                   </span>
                 </div>
               )}
@@ -1118,7 +1073,7 @@ export function TransferSteps() {
                     refusal comes back as a 200, so `undo.isError` is false for it — a partial or
                     refused restore used to show nothing while the line above still claimed the
                     account matched. */}
-                Couldn&rsquo;t undo it: {undoFailure.reason}
+                Couldn&rsquo;t undo it. {undoFailure.reason}
               </p>
             )}
           </div>
@@ -1126,11 +1081,8 @@ export function TransferSteps() {
 
         {transfer.isError && (
           <p className="text-sm text-destructive-text">
-            Couldn&rsquo;t move the history:{" "}
-            {apiErrorMessage(
-              transfer.error,
-              "something went wrong talking to Plex.",
-            )}
+            Couldn&rsquo;t copy the watch history.{" "}
+            {apiErrorMessage(transfer.error, "Try again.")}
           </p>
         )}
       </Step>

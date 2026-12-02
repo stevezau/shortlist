@@ -438,7 +438,7 @@ def test_the_pick_order_chosen_in_the_editor_reaches_the_api(page: Page, app: Sh
     # Default first, so a control that silently ignored the click couldn't pass this.
     expect(page.get_by_role("button", name="Best match")).to_have_attribute("aria-pressed", "true")
     page.get_by_role("button", name="Shuffled").click()
-    expect(page.get_by_text("different order every day")).to_be_visible()
+    expect(page.get_by_text("Shuffles daily")).to_be_visible()
 
     page.get_by_role("button", name="Add row").click()
 

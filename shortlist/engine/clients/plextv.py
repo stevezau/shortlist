@@ -332,7 +332,7 @@ class PlexTvClient:
                 # not going to clear inside a minute.
                 server_tries += 1
                 detail = redact(" ".join((r.text or "").split()))[:300]
-                last_failure = f"plex.tv returned HTTP {r.status_code}{f' — {detail}' if detail else ''}"
+                last_failure = f"plex.tv returned HTTP {r.status_code}{f': {detail}' if detail else ''}"
                 logger.warning(
                     "plex.tv HTTP {} on filter write (try {} of {}); retrying in {:.0f}s",
                     r.status_code,
@@ -349,7 +349,7 @@ class PlexTvClient:
             detail = redact(" ".join((r.text or "").split()))[:300]
             msg = (
                 f"plex.tv rejected the share-filter update for account {plex_account_id}: "
-                f"HTTP {r.status_code}{f' — {detail}' if detail else ''}"
+                f"HTTP {r.status_code}{f': {detail}' if detail else ''}"
             )
             if r.status_code == 422:
                 raise FilterWriteRefused(msg)
@@ -373,9 +373,13 @@ class PlexTvClient:
         """
         me = next((u for u in self.home_users() if int(u.get("id", 0)) == plex_account_id), None)
         if me is None:
-            raise LookupError(f"account {plex_account_id} is not a Home user — cannot borrow their server token")
+            raise LookupError(
+                f"account {plex_account_id} is not a Home user, so Shortlist cannot borrow their server token"
+            )
         if me.get("protected"):
-            raise PermissionError(f"Home user {me.get('title')} is PIN-protected — cannot switch automatically")
+            raise PermissionError(
+                f"Home user {me.get('title')} is PIN-protected, so Shortlist cannot switch to them automatically"
+            )
         r = http_retry.request(
             "POST",
             f"{PLEXTV}/api/v2/home/users/{me['uuid']}/switch",

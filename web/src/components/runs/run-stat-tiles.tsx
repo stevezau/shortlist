@@ -4,7 +4,6 @@ import {
   Layers,
   Search,
   Shuffle,
-  Sparkles,
   Users,
 } from "lucide-react";
 import { Fragment, type ReactNode } from "react";
@@ -57,7 +56,7 @@ function requestHint(s: RunDetail["stats"]): string {
   // `waiting`, not `queued`: queued also holds titles already requested or already in the library,
   // which wait nowhere (the live server queued 32 a night with an empty inbox).
   const waiting = s.requests_waiting;
-  if (waiting) return `${waiting} waiting for you to approve in Requests`;
+  if (waiting) return `${waiting} waiting for approval in Requests`;
   // ABSENT is not zero. A run recorded before this key existed cannot tell us whether titles are
   // waiting, so claiming "none were good enough" asserts something the data does not support — and
   // sends the reader at the rating floor when the auto-send bar may be what held them. Same trap as
@@ -81,8 +80,8 @@ function requestHint(s: RunDetail["stats"]): string {
   // checks, so a title two rows want is counted twice — while `requests_wanted` above is distinct.
   // Printing "of 3000 wanted" beside "1000 wanted" made the two disagree on the same card, so the
   // word does not appear here at all.
-  if (examined < pool) return `rated ${examined} of ${pool} — none good enough`;
-  return `rated all ${pool} — none cleared the rating limit`;
+  if (examined < pool) return `rated ${examined} of ${pool}, none good enough`;
+  return `rated all ${pool}, none cleared the rating limit`;
 }
 
 function percent(share: number): string {
@@ -195,7 +194,7 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
                   // person by design, and flagging that amber said "something went wrong" about the
                   // normal outcome of the thing the operator asked for.
                   sharedBuilt > 0
-                  ? `${skipped} skipped — no per-person row was due`
+                  ? `${skipped} skipped, no per-person row was due`
                   : `${skipped} skipped, built nothing`
                 : // Everyone can succeed while the RUN fails (a refused share filter belongs to no
                   // person) — "all succeeded" under a "Failed" badge is how that looked before.
@@ -246,16 +245,15 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
         />
         {webAll != null && (
           <MetaFact
-            icon={Sparkles}
+            icon={Search}
             label="AI-search titles in rows"
             value={percent(webAll)}
             hint={webPicked != null ? `Picked for You: ${percent(webPicked)}` : "of everything delivered"}
-            title="The share of the titles this run delivered that the AI web search found, which sets it beside what similar-title lookups found. A title both found counts here."
+            title="Share of delivered titles found by AI web search. Titles both methods found count here."
           />
         )}
         {showTokens && (
           <MetaFact
-            icon={Sparkles}
             label="AI tokens"
             value={tokens.toLocaleString()}
             hint={tokenHint}
@@ -263,7 +261,7 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
             // tokens as the provider reported them: Anthropic's `input_tokens` excludes cache reads and
             // writes (and Shortlist sets no cache_control, so both are 0); OpenAI's `total_tokens` and
             // Gemini's `total_token_count` count cached input inside the prompt figure.
-            title="Input and output tokens the AI provider reported for each call this run, added up — what it bills on, shown as input and output because output costs several times more. With Claude nothing is cached, so this is every token sent and received. OpenAI and Gemini count input they served from their own prompt cache in here too, and bill that part at a discount. The 7-day web-search cache saves web searches, not tokens. Turn AI sources off in Settings → Defaults → Title sources to lower it."
+            title="Input and output tokens the AI provider reported this run (output costs more). With Claude nothing is cached. OpenAI and Gemini include input served from their prompt cache and bill it at a discount. Turn AI sources off in Settings → Defaults → Title sources to lower it."
           />
         )}
         {showExa && (
@@ -279,7 +277,7 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
                 : "web lookups · one per recent watch"
             }
             // Vendor-neutral: the same counter serves every external search backend.
-            title="External web-search requests this run actually made — a count, not tokens. Exa and keyed Keenable bill per request, and SearXNG and keyless Keenable rate-limit per request, so it is tracked apart from token spend. Results are cached for 7 days and shared across everyone, so most lookups are served from cache and cost nothing."
+            title="Web-search requests this run made (separate from tokens). Exa and keyed Keenable bill per request. SearXNG and keyless Keenable rate-limit per request. Results are cached for 7 days and shared across everyone, so most lookups come from cache."
           />
         )}
       </div>
@@ -296,7 +294,7 @@ function MetaFact({
   warn = false,
   title,
 }: {
-  icon: LucideIcon;
+  icon?: LucideIcon;
   label: string;
   value: ReactNode;
   hint: ReactNode;
@@ -307,9 +305,9 @@ function MetaFact({
     <p className="min-w-0 [overflow-wrap:anywhere]" title={title}>
       {warn ? (
         <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-warning align-middle" aria-hidden="true" />
-      ) : (
+      ) : Icon ? (
         <Icon className="mr-1.5 inline h-3.5 w-3.5 align-[-2px]" aria-hidden="true" />
-      )}
+      ) : null}
       <span>{label}</span> <span className="font-semibold text-foreground tabular-nums">{value}</span>
       {" · "}
       <span>{hint}</span>
@@ -393,8 +391,8 @@ function PrivacyCell({ run }: { run: RunDetail }) {
           value="Not measured"
           sub={
             run.dry_run
-              ? "A dry run builds no rows, so there was nothing to hide"
-              : "This run didn’t check who can see whose rows"
+              ? "Dry run: nothing to hide"
+              : "Visibility was not checked"
           }
         />
       );
@@ -408,7 +406,7 @@ function PrivacyCell({ run }: { run: RunDetail }) {
             flaggedLink(verdict.flagged),
             run.privacy?.unreadable_filters === null
               ? "Plex’s share filters weren’t read on this run"
-              : "From an older version that didn’t check every account",
+              : "Not every account was checked",
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -426,14 +424,14 @@ function PrivacyCell({ run }: { run: RunDetail }) {
             flaggedLink(verdict.flagged) ??
             (verdict.enforcementChecked
               ? "Measured by this run"
-              : "Hide rules stored; Plex’s enforcement wasn’t spot-checked")
+              : "Share filters saved; Plex’s enforcement wasn’t checked")
           }
         />
       );
     case "unvouched": {
       const names = (usernames: string[]) => nameList(usernames.map(displayName));
       const gaps = [
-        ...(verdict.writeFailed.length > 0 ? [`Couldn’t save hide rules for ${names(verdict.writeFailed)}`] : []),
+        ...(verdict.writeFailed.length > 0 ? [`Couldn’t save share filters for ${names(verdict.writeFailed)}`] : []),
         ...(verdict.unchecked.length > 0 ? [`Couldn’t check what ${names(verdict.unchecked)} can see`] : []),
         ...(verdict.leftAlone.length > 0 ? [`You left sharing alone for ${names(verdict.leftAlone)}`] : []),
       ];

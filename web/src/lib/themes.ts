@@ -246,7 +246,7 @@ export function ruleChips(rules: Theme["rules"]): RuleChip[] {
   const chips: RuleChip[] = [];
   if (rules.max_runtime != null) chips.push({ label: `Up to ${rules.max_runtime} min`, keys: ["max_runtime"] });
   const { min_year: from, max_year: to } = rules;
-  if (from != null && to != null) chips.push({ label: `Released ${from}–${to}`, keys: ["min_year", "max_year"] });
+  if (from != null && to != null) chips.push({ label: `Released ${from}-${to}`, keys: ["min_year", "max_year"] });
   else if (from != null) chips.push({ label: `Released ${from} or later`, keys: ["min_year"] });
   else if (to != null) chips.push({ label: `Released ${to} or earlier`, keys: ["max_year"] });
   if (rules.min_rating != null) chips.push({ label: `Rating ${rules.min_rating}+`, keys: ["min_rating"] });

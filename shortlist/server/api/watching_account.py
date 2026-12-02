@@ -112,7 +112,7 @@ class SnapshotOut(PassthroughModel):
 def _owner_id(session) -> int:
     owner = session.query(User).filter(User.user_type == "owner").first()
     if owner is None:
-        raise HTTPException(status_code=409, detail="no owner account is registered yet — run a user sync first")
+        raise HTTPException(status_code=409, detail="No owner account is registered yet. Run a user sync first.")
     return owner.id
 
 
@@ -226,7 +226,7 @@ async def transfer(body: TransferIn, request: Request) -> dict:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "a watching account must be one of your own Plex Home users — "
+                    "A watching account must be one of your own Plex Home users. "
                     f"{target.username!r} is a {target.user_type} account"
                 ),
             )
@@ -254,7 +254,7 @@ async def undo(body: UndoIn, request: Request) -> dict:
     state = request.app.state
     with state.sessions() as session:
         if session.get(WatchStateSnapshot, body.snapshot_id) is None:
-            raise HTTPException(status_code=404, detail="no snapshot with that id — nothing to restore")
+            raise HTTPException(status_code=404, detail="No snapshot with that id. Nothing to restore.")
 
     return await _via_job(
         state,
@@ -300,6 +300,6 @@ async def _via_job(state, kind: str, payload: dict, label: str) -> dict:
             # committed and the worker will finish it; the caller simply has no report yet.
             raise HTTPException(
                 status_code=503,
-                detail="Plex is busy with another job right now — this has been queued and will finish on its own.",
+                detail="Plex is busy. The change is queued and will finish on its own.",
             )
         return {**TransferReport().as_dict(), **(job.result or {})}

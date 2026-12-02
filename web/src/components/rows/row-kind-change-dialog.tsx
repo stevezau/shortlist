@@ -79,7 +79,7 @@ export function RowKindChangeDialog({
           {change.lines.length > 0 ? (
             change.lines.map((line) => <li key={line}>{line}</li>)
           ) : (
-            <li>Change nothing else about the row.</li>
+            <li>No other changes.</li>
           )}
         </ul>
         <p className="rounded-md bg-muted/60 p-3 text-sm">{change.plexNote}</p>
@@ -175,19 +175,18 @@ function RequiredRenameReason({ because }: { because: string[] }) {
     <p className="text-sm">
       {seed && season ? (
         <>
-          Its name follows one watch with <code>{TOP_SEED}</code> and uses the
-          season, and this kind follows neither, so it needs a new one.
+          The name uses <code>{TOP_SEED}</code> and the season, and this kind
+          has neither, so it needs a new name.
         </>
       ) : season ? (
         <>
-          Its name uses the season (<code>{SEASON}</code> or{" "}
-          <code>{SEASON_EMOJI}</code>), which only a seasonal row can fill, so it
-          needs a new one.
+          Only a seasonal row can fill <code>{SEASON}</code> or{" "}
+          <code>{SEASON_EMOJI}</code>, so the name needs changing.
         </>
       ) : (
         <>
-          Its name follows one watch with <code>{TOP_SEED}</code>, which this kind
-          doesn&rsquo;t, so it needs a new one.
+          This kind has no watch to fill <code>{TOP_SEED}</code>, so the name
+          needs changing.
         </>
       )}
     </p>
@@ -200,10 +199,9 @@ function SettingsRenameNote({ rename }: { rename: KindChangeRename }) {
     <p className="border-t pt-4 text-sm">
       {rename.required ? (
         <>
-          This is the default row, and its name still follows one watch with{" "}
-          <code>{TOP_SEED}</code>, so it will keep reading as a Because you
-          watched row until you change it, for example to &ldquo;
-          {rename.proposed}&rdquo;.
+          This is the default row. Its name uses <code>{TOP_SEED}</code>, so it
+          stays a Because you watched row until you change it, for example to
+          &ldquo;{rename.proposed}&rdquo;.
         </>
       ) : (
         <>
@@ -211,12 +209,11 @@ function SettingsRenameNote({ rename }: { rename: KindChangeRename }) {
           its name to something like &ldquo;{rename.proposed}&rdquo;.
         </>
       )}{" "}
-      Its name lives in Settings:{" "}
       <Link
         to={DEFAULT_ROW_NAME_SETTINGS}
         className="underline underline-offset-2 hover:text-foreground"
       >
-        change it in Settings › Row defaults
+        Change it in Settings › Row defaults
       </Link>
       .
     </p>

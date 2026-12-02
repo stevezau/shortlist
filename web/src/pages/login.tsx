@@ -66,14 +66,13 @@ export function LoginPage() {
           <Logo size="lg" className="mb-4" />
           <h1 className="text-3xl font-semibold tracking-tight">Shortlist</h1>
           <p className="mt-2 max-w-xs text-sm text-muted-foreground">
-            Personalized rows for the people on your Plex server.
-            Built from what they watch, with optional AI discovery.
+            A Picked for You row for each person on your Plex server.
           </p>
         </div>
 
         <Card className="shadow-elevated">
           <CardHeader className="pb-4">
-            <CardTitle className="text-base">Sign in to continue</CardTitle>
+            <CardTitle className="text-base">Sign in</CardTitle>
             <CardDescription>
               Use the Plex account that owns this server.
             </CardDescription>

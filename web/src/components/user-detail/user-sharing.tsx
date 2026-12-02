@@ -29,8 +29,7 @@ export function UserSharing({ user }: { user: User }) {
       <Card className="shadow-none">
         <CardContent className="p-4">
           <p className="text-sm text-muted-foreground">
-            Plex has no sharing settings for the account that owns the server,
-            so there is nothing here for Shortlist to change either way.
+            The owner account has no Plex sharing settings to change.
           </p>
         </CardContent>
       </Card>
@@ -66,11 +65,10 @@ export function UserSharing({ user }: { user: User }) {
               their Plex sharing so they see only their own personal rows.
             </p>
             <p className="text-sm text-muted-foreground">
-              <strong className="text-destructive-text">Off:</strong> They can
-              see everyone else&rsquo;s personal rows. Shortlist removes its
-              filters from their account and preserves restrictions you set.
-              Nobody else&rsquo;s account changes: this person&rsquo;s row stays
-              hidden from others, and shared-row audience limits remain.
+              <strong className="text-destructive-text">Off:</strong> Shortlist
+              removes its share filters from their account and keeps the ones
+              you set. Other accounts still hide this person&rsquo;s row, and
+              shared-row audience limits still apply.
             </p>
           </div>
           <Switch
@@ -85,14 +83,14 @@ export function UserSharing({ user }: { user: User }) {
           <p className="text-sm text-warning">
             They can see other people&rsquo;s rows unless their own Plex
             restrictions stop them. An &ldquo;allow only&rdquo; label list hides
-            every row without an allowed label — including their own.
+            every row without an allowed label, including their own.
           </p>
         )}
         {patchUser.isError && (
           <p role="alert" className="text-sm text-destructive-text">
             {apiErrorMessage(
               patchUser.error,
-              "Couldn’t save this. Their Plex sharing is unchanged.",
+              "Couldn’t save. Their Plex sharing is unchanged.",
             )}
           </p>
         )}

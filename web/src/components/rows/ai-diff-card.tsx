@@ -9,7 +9,7 @@ export function DiffCard({
   onKeep,
   onDiscard,
   keepLabel = "Use the new list",
-  note = "Use the new list puts it in this editor. It is saved with the row when you press Save changes.",
+  note = "Applies to the editor; saved with the row.",
 }: {
   preview: ThemePreview;
   diff: ThemeDiff;

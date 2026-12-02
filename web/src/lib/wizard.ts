@@ -50,31 +50,31 @@ interface WizardStepMeta {
 export const WIZARD_STEPS: readonly WizardStepMeta[] = [
   {
     title: "Welcome",
-    why: "Personalized rows for the people on your Plex server.",
+    why: "Set up a Picked for You row for each person on your Plex server.",
   },
   {
     title: "Connect Plex",
-    why: "Shortlist reads watch history and writes rows on your server.",
+    why: "Sign in with the Plex account that owns your server. Shortlist reads watch history and writes rows to it.",
   },
   {
     title: "Add a free TMDB key",
-    why: "TMDB (The Movie Database) is where Shortlist finds titles similar to what each person watches. The key is free and takes about 2 minutes.",
+    why: "Shortlist uses TMDB (The Movie Database) to find titles similar to what each person watches. The key is free.",
   },
   {
     title: "Add an AI provider (optional)",
-    why: "Only used if you switch on AI web search for a row later: it searches the web for titles, then keeps the ones already in your library. It also unlocks AI poster art. Picks are chosen in code either way, so Shortlist works the same without one.",
+    why: "Optional. Used for AI web search rows and AI poster art. Skip it and everything else works.",
   },
   {
-    title: "Pick your users",
-    why: "Choose who gets a nightly row. You can change this any time.",
+    title: "Users",
+    why: "Choose who gets a nightly row.",
   },
   {
-    title: "Make it yours",
-    why: "Give your first row a name and choose how many titles to show. See how it will look on Plex as you go.",
+    title: "Name your row",
+    why: "Name your first row and set how many titles it shows.",
   },
   {
     title: "First run",
-    why: "Build every enabled user's row right now and watch it happen live.",
+    why: "Build each enabled person's row now.",
   },
 ];
 

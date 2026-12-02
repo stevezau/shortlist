@@ -80,8 +80,7 @@ export function UserDetailBody({ user }: { user: User }) {
         <section className="space-y-3">
           <SectionHeading>Their personal rows</SectionHeading>
           <p className="text-sm text-muted-foreground">
-            Their current picks, and why each was chosen. Shared rows are the
-            same for everyone, so they live under Rows.
+            Current picks and why each was chosen. Shared rows are under Rows.
           </p>
           <UserRowsSection user={user} />
         </section>
@@ -99,10 +98,7 @@ export function UserDetailBody({ user }: { user: User }) {
             </Button>
           </div>
           <p className="text-sm text-muted-foreground">
-            A run builds rows for everyone at once, so this is the subset that
-            covered {personName(user)} — each showing what
-            happened to <em>their</em> row, not whether the run as a whole
-            succeeded.
+            Runs that covered {personName(user)}, with the result for their row.
           </p>
           <RecentRuns userId={user.id} userSlug={user.slug} />
         </section>
@@ -131,9 +127,7 @@ export function UserDetailBody({ user }: { user: User }) {
               <Card className="shadow-none">
                 <CardContent className="space-y-4 p-4">
                   <p className="text-sm text-muted-foreground">
-                    Blocked titles stay in their watch history but stop shaping
-                    recommendations. Block a one-off watch when they don&rsquo;t
-                    want more like it.
+                    A blocked title stays in their watch history but no longer influences picks. Block a one-off watch when they don&rsquo;t want more like it.
                   </p>
                   <BlockedSeedsList user={user} />
                 </CardContent>
@@ -164,8 +158,7 @@ export function UserDetailBody({ user }: { user: User }) {
           <section className="space-y-3">
             <SectionHeading>Everything they&rsquo;ve watched</SectionHeading>
             <p className="text-sm text-muted-foreground">
-              Their whole Plex history &mdash; the same set every recommendation
-              is filtered against.
+              Their full Plex watch history. Recommendations exclude these titles.
             </p>
             <Card>
               <CardContent className="pt-6">
@@ -194,7 +187,7 @@ export function UserDetailPage() {
         empty={
           <EmptyState
             title="User not found"
-            hint="This user may have been removed from the Plex server. Head back to the Users list."
+            hint="This user may have been removed from the Plex server. Go back to the Users list."
             action={
               <Button asChild variant="outline" size="sm">
                 <Link to="/users">Back to Users</Link>

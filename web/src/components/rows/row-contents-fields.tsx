@@ -75,9 +75,8 @@ export function RowContentsFields({
           watched title, not seasonal, so nearly all it found would be filtered out. */}
       {isSeasonal && (
         <p className="text-sm text-muted-foreground">
-          AI web search isn’t used on a seasonal row — it searches from what
-          they watched, not the season, so almost everything it found would be
-          thrown away. The season’s own titles are added instead.
+          AI web search is off on a seasonal row, which follows the season
+          instead of what people watched. The season’s own titles are added.
         </p>
       )}
     </div>
@@ -87,7 +86,7 @@ export function RowContentsFields({
     <InheritableField
       setting="recent_count"
       label={RECENT_COUNT_LABEL}
-      description={`AI web search looks up one watch at a time — “what to watch if you liked X”. This is how many of their most recent watches it asks about: the front slice of the same list “${MAX_SEEDS_LABEL}” sets. More gives wider results and takes more searches. It changes nothing for the other sources.`}
+      description={`How many of their most recent watches AI web search looks up, out of the “${MAX_SEEDS_LABEL}” list. More watches means wider results and more searches.`}
       inheriting={input.recent_count === null}
       globalValue={recentCountGlobal(settings)}
       onToggle={(on) =>
@@ -156,9 +155,8 @@ export function RowContentsFields({
           Only series they haven&rsquo;t started
         </Label>
         <p className="text-sm text-muted-foreground">
-          Drops any show they&rsquo;ve watched even one episode of. This only
-          changes anything if you&rsquo;ve allowed already-watched titles above
-          — at 0% those are already left out.
+          Drops any show they&rsquo;ve watched even one episode of. Only matters
+          if already-watched titles are allowed above.
         </p>
       </div>
       <Switch
@@ -175,7 +173,7 @@ export function RowContentsFields({
       setting="watched_pct"
       label="Already-watched titles"
       labelFor="row-watched-pct"
-      description="How much of this row can be things they have already finished. At 0 it is all new suggestions."
+      description="How much of this row can be titles they have already finished. At 0, all new."
       inheriting={input.watched_pct === null}
       globalValue={watchedPctGlobal(settings)}
       onToggle={(on) =>
@@ -198,7 +196,7 @@ export function RowContentsFields({
       setting="recency"
       label="Recent releases"
       labelFor="row-recency"
-      description="How much a title’s release date counts for this row — up for “new and notable”, down for one that digs up older films. Older titles are never excluded, they just have to be a better match."
+      description="How much release date counts. Up favours new releases, down favours older films. No titles are excluded."
       inheriting={input.recency === null}
       globalValue={recencyGlobal(settings)}
       onToggle={(on) => set({ recency: on ? null : recencySeed(settings) })}
@@ -216,10 +214,9 @@ export function RowContentsFields({
     // watched first. There is no search to configure, so there is nothing else to show here.
     return (
       <p className="text-sm text-muted-foreground">
-        A shared row is simply your server’s most-watched titles, most watched
-        first — so there is nothing to choose about where its picks come from.
+        A shared row is your server’s most-watched titles, most watched first.
         Set how many people must have watched a title under &ldquo;What counts
-        as popular&rdquo;, and pick its libraries above.
+        as popular&rdquo;.
       </p>
     );
   }

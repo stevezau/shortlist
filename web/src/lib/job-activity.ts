@@ -145,19 +145,19 @@ export function queuedReason(
     return {
       text: "waiting for a free slot",
       title:
-        "Shortlist limits how many background jobs run at once. This starts as soon as one of them finishes.",
+        "Starts when a job slot is free.",
     };
   }
   if (runActive) {
     return {
       text: "waiting for the run to finish",
       title:
-        "A run is writing to Plex right now, and Shortlist never writes to Plex from two places at once — this starts the moment the run finishes.",
+        "Starts when the current run finishes writing to Plex.",
     };
   }
   return {
     text: "waiting its turn",
     title:
-      "Shortlist writes to Plex one thing at a time, so this starts as soon as the current write finishes.",
+      "Starts when the current Plex write finishes.",
   };
 }

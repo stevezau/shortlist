@@ -397,7 +397,7 @@ export function rowSummary(group: RunRowGroup): string {
   // are left.
   if (group.pending > 0) {
     const total = group.people.length;
-    return `building — ${total - group.pending} of ${total} people done`;
+    return `building: ${total - group.pending} of ${total} people done`;
   }
   const c = rowCounts(group);
   const parts = [`${c.built} of ${c.people} built`];

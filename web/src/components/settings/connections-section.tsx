@@ -47,8 +47,8 @@ function providerOptionsFor(values: Record<string, string>) {
         label: provider.label,
         disabled: true,
         reason: isNone
-          ? "“AI Search” means your AI does the searching, so it needs one. Pick Exa above instead — it searches on its own and needs no AI at all."
-          : `${provider.label} models have no web search built in — there is no tool to switch on. Pick Exa, SearXNG or Keenable above and ${provider.label} can still choose the titles.`,
+          ? "AI search needs an AI provider. Pick Exa to search without one."
+          : `${provider.label} cannot search the web. Pick Exa, SearXNG or Keenable and it can still choose the titles.`,
       };
     if (backend === "searxng" && isNone)
       return {
@@ -56,7 +56,7 @@ function providerOptionsFor(values: Record<string, string>) {
         label: provider.label,
         disabled: true,
         reason:
-          "SearXNG returns raw web pages, so something has to read them to find the titles. Pick any provider — a local one is fine — or switch to Exa above, which reads its own results.",
+          "SearXNG returns raw pages, so it needs an AI provider (a local one is fine) to read them. Exa does not.",
       };
     if (backend === "keenable" && isNone)
       return {
@@ -64,7 +64,7 @@ function providerOptionsFor(values: Record<string, string>) {
         label: provider.label,
         disabled: true,
         reason:
-          "Keenable returns web snippets, so something has to read them to find the titles. Pick any provider — a local one is fine — or switch to Exa above, which reads its own results.",
+          "Keenable returns web snippets, so something has to read them to find the titles. Pick any provider (a local one works) or switch to Exa above, which reads its own results.",
       };
     return { value: provider.id, label: provider.label };
   });
@@ -87,16 +87,16 @@ function providerHint(values: Record<string, string>): string | undefined {
   );
   if (blocked?.reason) return blocked.reason;
   if (backend === "native" && provider === "google")
-    return "Gemini answers from its own knowledge rather than searching. Its picks are current today, but unlike Claude and GPT it won’t refresh them — they age with the model.";
+    return "Gemini does not search; it answers from its training data, so picks age with the model.";
   if (backend === "exa")
     return provider === "none"
-      ? "Not needed here. Add one and it picks which of Exa’s titles suit each person — and on OpenAI or Gemini, makes row poster art."
-      : "Optional here. It picks which of Exa’s titles suit each person, and on OpenAI or Gemini it also makes row poster art.";
+      ? "Optional. Picks which of Exa’s titles suit each person; on OpenAI or Gemini it also makes poster art."
+      : "Optional. Picks which of Exa’s titles suit each person; on OpenAI or Gemini it also makes poster art.";
   if (backend === "searxng")
-    return "Required: something has to read SearXNG’s raw snippets. Any provider will do, a local one included.";
+    return "Required: reads SearXNG’s raw snippets. Any provider works, including local.";
   if (backend === "keenable")
-    return "Required: something has to read Keenable’s snippets. Any provider will do, a local one included.";
-  return "Required: with this backend, your AI is what does the searching.";
+    return "Required: reads Keenable’s snippets. Any provider works, including local.";
+  return "Required: your AI does the searching.";
 }
 
 /** How hard Exa works per search, cheapest first.
@@ -112,17 +112,17 @@ const EXA_SEARCH_TYPES = [
   {
     value: "instant",
     label: "Instant",
-    hint: "Cheapest and fastest, but unreliable: measured at 11 titles one run and none the next. Fine with an AI provider, which can fall back to reading the raw articles — risky without one.",
+    hint: "Cheapest and fastest, but results vary run to run. Fine with an AI provider; risky without one.",
   },
   {
     value: "auto",
     label: "Auto",
-    hint: "Exa chooses the strategy per search, and it is their own recommended setting. Measured the weakest here — 2 picks where Instant gave 7, at the same price.",
+    hint: "Exa picks the strategy per search. Found fewer titles in testing.",
   },
   {
     value: "deep-lite",
     label: "Deep lite",
-    hint: "Recommended, and the only mode that produced titles on every single test. Found three to four times more than the cheap modes, for about half a cent more.",
+    hint: "Recommended. Found the most titles in testing, for about half a cent more per search.",
   },
   {
     value: "deep",
@@ -144,13 +144,13 @@ const EXA_SEARCH_TYPES = [
 function backendHint(chosen: string | undefined): string | undefined {
   const backend = chosen || "native";
   if (backend === "exa")
-    return "Recommended. Finds the most titles, and reads its own results — so it works with no AI provider at all.";
+    return "Recommended. Reads its own results, so no AI provider is needed.";
   if (backend === "searxng")
     return "Free and self-hosted. Returns raw web snippets, so it needs an AI provider below to read them.";
   if (backend === "keenable")
     return "A hosted search API. It works without a key, rate limited per IP; a key lifts the limit. Keenable logs queries and IP addresses with or without a key. Returns web snippets, so it needs an AI provider below to read them.";
   // native — which provider does the searching, and its caveats, belong to the provider field below.
-  return "Your AI searches the web itself, as part of one call per person. Billed by your provider.";
+  return "Your AI searches the web itself, in one call per person. Billed by your provider.";
 }
 
 /** Whether the card should show `backend`'s fields for the pending choice. Exactly one backend runs,
@@ -240,7 +240,7 @@ function searchFootnote(
   // owner is told their picks can lag a new release by up to a week.
   // Mirrors WEB_SEARCH_CACHE_TTL_S (shortlist/engine/candidates.py); test_cache_ttl_matches_the_ui
   // fails if the two drift apart.
-  return `Last run: ${lastSearches.toLocaleString()} web search${lastSearches === 1 ? "" : "es"} · results are shared by everyone and reused for ${WEB_SEARCH_CACHE_DAYS} days`;
+  return `Last run: ${lastSearches.toLocaleString()} web search${lastSearches === 1 ? "" : "es"} · results cached for ${WEB_SEARCH_CACHE_DAYS} days`;
 }
 
 /** Searches in the latest finished run plus the scheduled runs chained with it. Two cron groups run
@@ -322,14 +322,14 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionGroup
           id="connections-essential"
           title="Essential"
-          description="Shortlist can’t build rows without these."
+          description="Required."
           count={setUpCount([summaries.plex, summaries.tmdb])}
         >
 <ConnectionCard
           service="plex"
           title="Plex"
           need="required"
-          purpose="Where Shortlist reads watch history, and where it builds each person’s row."
+          purpose="Watch history source and row destination."
           settings={settings}
           summary={summaries.plex}
           glyph={<Server aria-hidden className="text-muted-foreground" />}
@@ -354,7 +354,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           service="tmdb"
           title="TMDB"
           need="required"
-          purpose="The free catalogue Shortlist looks titles up in. A key is free."
+          purpose="Title database. The API key is free."
           settings={settings}
           summary={summaries.tmdb}
           glyph={<TmdbGlyph />}
@@ -371,15 +371,15 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionGroup
           id="connections-discovery"
           title="Discovery & watch history"
-          description="Each one widens where picks come from, or how people are named. Rows build fine without them."
+          description="Optional. Adds title sources or nicer names."
           count={setUpCount([searchBuiltInOnly ? "" : summaries.search, summaries.tautulli, summaries.trakt, summaries.mdblist])}
         >
 <ConnectionCard
           service={testableSearchService(settings)}
           testId="connection-llm"
-          title="AI & Web search"
+          title="AI web search"
           need="optional"
-          purpose="Finds what critics and “what to watch next” articles are recommending right now, and keeps only the titles you already own. Optional — without it, rows are built from your library alone."
+          purpose="Finds titles critics and “watch next” articles recommend and keeps those you own. Optional."
           settings={settings}
           summary={summaries.search}
           builtInOnly={searchBuiltInOnly}
@@ -420,7 +420,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
             },
             {
               key: "keenable.apikey",
-              label: "Keenable API key (optional — works without one)",
+              label: "Keenable API key (optional, works without one)",
               kind: "password",
               helpUrl: "https://docs.keenable.ai/authentication",
               showIf: (v) => offers(v, "keenable"),
@@ -491,7 +491,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
 <ConnectionCard
           service="tautulli"
           title="Tautulli"
-          purpose="Supplies the friendlier names your users go by, so rows say “Sarah” and not an email address."
+          purpose="Supplies display names, so rows say “Sarah” instead of an email address."
           settings={settings}
           summary={summaries.tautulli}
           glyph={<TautulliGlyph />}
@@ -512,7 +512,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           // create a key, and reported it as a Shortlist bug (issue #73). The badge says it before
           // they go looking, rather than burying it mid-paragraph where it was skimmed past.
           requires="Needs paid Trakt VIP"
-          purpose="Its “related titles” often catch suggestions TMDB misses. Switch the source on under Defaults → Title sources once the key is saved."
+          purpose="Adds Trakt’s related titles. Turn it on under Defaults → Title sources."
           settings={settings}
           summary={summaries.trakt}
           glyph={<Compass aria-hidden className="text-primary" />}
@@ -532,7 +532,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
           // Requests left the row-ordering setting looking like it needed nothing.
           // "off TMDB" read two ways — scores taken FROM TMDB, or a row switched AWAY from TMDB —
           // and it means the second. Say which score is being swapped for which instead.
-          purpose="IMDb, Rotten Tomatoes, Metacritic and Trakt scores in one lookup. Only needed if you want a “Highest rated” row ranked by one of those instead of by TMDB’s score, or requests judged by them."
+          purpose="IMDb, Rotten Tomatoes, Metacritic and Trakt scores. Needed only to rank or request by those instead of TMDB."
           settings={settings}
           summary={summaries.mdblist}
           glyph={<MdblistGlyph />}
@@ -550,13 +550,13 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionGroup
           id="connections-requests"
           title="Requests"
-          description="Where picks that aren’t in your library get sent, once requests are turned on in the Requests tab."
+          description="Receives requests for picks not in your library (turn on in Requests)."
           count={setUpCount([summaries.overseerr, summaries.radarr, summaries.sonarr])}
         >
 <ConnectionCard
           service="overseerr"
           title="Overseerr / Jellyseerr"
-          purpose="An alternative to connecting Radarr and Sonarr directly: Shortlist files a request here and it fetches the title, using its own quality settings and approval rules. Works with Overseerr, Jellyseerr and Seerr — they share one API."
+          purpose="Use instead of Radarr and Sonarr: Shortlist files a request and Overseerr applies its own quality and approval rules. Works with Jellyseerr and Seerr too."
           settings={settings}
           summary={summaries.overseerr}
           unsetLabel="Not set up"
@@ -578,7 +578,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
 <ConnectionCard
           service="radarr"
           title="Radarr"
-          purpose="Fetches films Shortlist wanted to recommend but couldn’t find on your server."
+          purpose="Downloads films missing from your server."
           settings={settings}
           summary={summaries.radarr}
           unsetLabel="Not set up"
@@ -600,7 +600,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
 <ConnectionCard
           service="sonarr"
           title="Sonarr"
-          purpose="Fetches shows Shortlist wanted to recommend but couldn’t find on your server."
+          purpose="Downloads shows missing from your server."
           settings={settings}
           summary={summaries.sonarr}
           unsetLabel="Not set up"
@@ -623,12 +623,12 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
         <ConnectionGroup
           id="notifications"
           title="Notifications"
-          description="Shortlist runs while you’re asleep. This is how it tells you what happened."
+          description="Sends run results to a webhook."
         >
 <ConnectionCard
           service="notify"
           title="Webhook"
-          purpose="Where Shortlist sends its alerts: a Discord or Slack channel, ntfy, Gotify, Home Assistant, n8n, or anything else that accepts a webhook."
+          purpose="Sends alerts to any webhook receiver (Discord, Slack, ntfy, Gotify, n8n)."
           settings={settings}
           footnote={settingString(settings, "notify.webhook.url") ? <WebhookNextStep settings={settings} /> : undefined}
           headerExtra={<WebhookAlertsSwitch alerts={alerts} />}
@@ -658,7 +658,7 @@ export function ConnectionsSection({ settings }: { settings: Settings }) {
               label: "Header value",
               kind: "password",
               placeholder: "Bearer …",
-              hint: "Sent with every message, the test included. Shown as dots once saved.",
+              hint: "Sent with every message. Hidden once saved.",
             },
           ]}
         />
@@ -682,10 +682,10 @@ function WebhookNextStep({ settings }: { settings: Settings }) {
   const events = settings["notify.webhook.events"];
   const count = Array.isArray(events) ? events.length : 0;
   const lead = !settingBool(settings, "notify.webhook.enabled")
-    ? "Not sending yet — turn it on and choose what to send in"
+    ? "Not sending yet. Turn it on and choose what to send in"
     : count === 0
-      ? "Switched on, but nothing is ticked — choose what to send in"
-      : `Sends ${count} ${count === 1 ? "kind" : "kinds"} of alert — change them in`;
+      ? "On, but nothing is ticked. Choose what to send in"
+      : `Sends ${count} ${count === 1 ? "kind" : "kinds"} of alert. Change them in`;
   return (
     <>
       {lead}{" "}

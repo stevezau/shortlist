@@ -1,8 +1,9 @@
 import { MutationAlert } from "@/components/mutation-alert";
 import { SavedIndicator } from "@/components/saved-indicator";
+import { SAVE_FAILED_MESSAGE } from "@/lib/format";
 
 /**
- * The save readout for an auto-saving section: Saving… → Saved, or — when the write failed — what
+ * The save readout for an auto-saving section: Saving… → Saved, or, when the write failed, what
  * went wrong plus a "Try again" that re-fires it.
  *
  * The retry is the point. A failed auto-save leaves the typed value sitting on screen looking
@@ -15,7 +16,7 @@ export function SaveStatus({
   error,
   saved,
   onRetry,
-  fallback = "Saving failed. Check the server log and try again.",
+  fallback = SAVE_FAILED_MESSAGE,
 }: {
   isPending: boolean;
   isError: boolean;
@@ -30,7 +31,6 @@ export function SaveStatus({
       <MutationAlert
         error={error}
         fallback={fallback}
-        lead="Not saved."
         onRetry={onRetry}
       />
     );

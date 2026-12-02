@@ -126,7 +126,7 @@ export function SectionsWithJumps({
   return (
     <ModifiedCountContext.Provider value={reportModified}>
       <div className="md:grid md:grid-cols-[11rem_minmax(0,1fr)] md:gap-8">
-        <div className="sticky top-14 z-10 -mx-4 mb-6 border-b bg-background/95 px-4 py-2 backdrop-blur-sm md:top-6 md:mx-0 md:mb-0 md:self-start md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+        <div className="sticky top-14 z-10 -mx-4 mb-6 border-b bg-background px-4 py-2 md:top-6 md:mx-0 md:mb-0 md:self-start md:border-0 md:bg-transparent md:p-0">
           <label className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm md:hidden">
             <span className="shrink-0 text-muted-foreground">Jump to:</span>
             <select

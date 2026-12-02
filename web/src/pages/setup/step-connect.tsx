@@ -131,9 +131,7 @@ export function StepConnect({ data, update }: StepProps) {
           Linked to {data.server_name ?? "your Plex server"}
         </p>
         <p className="text-sm text-muted-foreground">
-          You can change the server URL later under Settings → Connections,
-          where every service you link lives. Next up: a free key from The Movie
-          Database, which is how Shortlist finds titles to suggest.
+          You can change the server URL later in Settings → Connections.
         </p>
       </div>
     );
@@ -157,9 +155,7 @@ export function StepConnect({ data, update }: StepProps) {
     return (
       <div className="space-y-4">
         <p className="text-sm text-muted-foreground">
-          Connect the Plex account that owns your server. Shortlist asks Plex
-          which servers you have — it never sees your password, and your Plex
-          token stays on the server, never in this browser.
+          Shortlist never sees your Plex password.
         </p>
         <PlexPinButton
           onLinked={() => {
@@ -178,17 +174,15 @@ export function StepConnect({ data, update }: StepProps) {
         {servers.isPending ? (
           <p className="flex items-center gap-2 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Asking Plex which servers you have, and trying every address they
-            advertise…
+            Finding your servers…
           </p>
         ) : null}
 
         {servers.isError ? (
           <div className="space-y-3">
             <p className="text-sm text-destructive-text" role="alert">
-              {apiErrorMessage(servers.error, "Could not reach plex.tv.")} Sign
-              in with Plex again to list your servers, or type the address
-              yourself below.
+              {apiErrorMessage(servers.error, "Couldn’t reach plex.tv.")} Sign
+              in with Plex again, or type the server address below.
             </p>
             {/* A setup session can expire (or never existed for a stale login cookie); re-signing
                 in re-establishes the Plex token so the server list can load. */}
@@ -237,10 +231,7 @@ export function StepConnect({ data, update }: StepProps) {
                     to someone else's server, so offering it here would only lead to a dead end. */}
                 {!server.owned ? (
                   <p className="text-sm text-muted-foreground">
-                    You can&rsquo;t set Shortlist up on this one &mdash; it
-                    belongs to someone else, and Shortlist has to create
-                    collections and manage sharing. Ask its owner to run their
-                    own Shortlist.
+                    Only the server owner can set up Shortlist. Ask the owner to run their own.
                   </p>
                 ) : null}
                 <fieldset className="space-y-1.5" disabled={!server.owned}>
@@ -296,7 +287,7 @@ export function StepConnect({ data, update }: StepProps) {
           checked. It stays reachable, and opens by itself when discovery found nothing that works. */}
       <details className="group rounded-lg border bg-card" open={needsManualAddress || undefined}>
         <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-muted-foreground">
-          Advanced
+          Server address
         </summary>
         <div className="space-y-4 border-t px-4 py-4">
           <div className="space-y-2">
@@ -310,10 +301,9 @@ export function StepConnect({ data, update }: StepProps) {
               className="font-mono"
             />
             <p className="text-sm text-muted-foreground">
-              Filled in from Plex, and you can change it. If the secure address
-              won’t connect, use the plain{" "}
+              If the secure address won’t connect, use the plain{" "}
               <span className="font-mono">http://</span> address on your home
-              network instead.
+              network.
             </p>
           </div>
           {probe.isPending ? null : (
@@ -353,7 +343,7 @@ export function StepConnect({ data, update }: StepProps) {
           <p className="text-sm text-destructive-text" role="alert">
             {probe.error instanceof ApiError
               ? probe.error.message
-              : "That server did not answer."}
+              : "That server didn’t answer. Check the address and try again."}
           </p>
           {/* A 409 here means the setup session lapsed — re-signing in re-mints the token so the
               check (and Link) can run. Any other error is a server-reachability problem the owner
@@ -402,8 +392,7 @@ export function StepConnect({ data, update }: StepProps) {
             </p>
             {!requiredChecksPass ? (
               <p className="text-sm text-destructive-text">
-                Shortlist can&rsquo;t keep rows private on this server yet — fix
-                the failing check above, then run the checks again.
+                Fix the failing check above, then run the checks again.
               </p>
             ) : null}
           </CardContent>
@@ -412,7 +401,7 @@ export function StepConnect({ data, update }: StepProps) {
 
       {link.isError ? (
         <p className="text-sm text-destructive-text" role="alert">
-          {apiErrorMessage(link.error, "Could not link that server.")}
+          {apiErrorMessage(link.error, "Couldn’t link that server. Try again.")}
         </p>
       ) : null}
     </div>

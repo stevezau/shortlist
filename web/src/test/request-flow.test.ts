@@ -43,7 +43,7 @@ describe("describeRequestFlow", () => {
   describe("the Overseerr route", () => {
     it("says a title starts downloading when the account approves automatically", () => {
       expect(seerr({ seerrApproves: "all" }).summary).toMatch(
-        /approved there automatically, so they start downloading/,
+        /approved automatically and start downloading/,
       );
     });
 
@@ -68,7 +68,7 @@ describe("describeRequestFlow", () => {
       // the bars say. Measured against the real engine, 12 qualifying titles at the default cap of
       // 5 left seven waiting, under a sentence promising the inbox would be empty.
       expect(flow.summary).toMatch(/up to 5 a night/);
-      expect(flow.summary).toMatch(/Anything past that waits here/);
+      expect(flow.summary).toMatch(/The rest wait here/);
       expect(flow.summary).not.toMatch(/Nothing waits here/);
       expect(flow.doubleApproval).toBeUndefined();
     });
@@ -102,7 +102,7 @@ describe("describeRequestFlow", () => {
 
     it("names it for the lower tier when only the strongest are sent", () => {
       const flow = seerr({ autoSend: true, seerrApproves: "none" });
-      expect(flow.doubleApproval).toMatch(/approving again in Overseerr/);
+      expect(flow.doubleApproval).toMatch(/need approving again in Overseerr/);
     });
 
     it("stays quiet when there is genuinely only one gate", () => {
@@ -140,7 +140,7 @@ describe("describeRequestFlow", () => {
     expect(plural).not.toMatch(/below goes|and is approved|so it starts/);
 
     const singular = seerr({ autoSend: false, seerrApproves: "all" }).summary;
-    expect(singular).toMatch(/it goes to Overseerr and is approved/);
+    expect(singular).toMatch(/it goes to Overseerr, is approved/);
     expect(singular).not.toMatch(/it go to|are approved/);
   });
 

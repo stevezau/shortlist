@@ -4,7 +4,7 @@ import { maxSeedsGlobal, maxSeedsSeed } from "@/lib/row-globals";
 import type { CollectionInput, Settings } from "@/lib/types";
 
 /**
- * "How many recent watches to match" (`max_seeds`) as a number, for Picked for You and for the
+ * "Recent watches to match" (`max_seeds`) as a number, for Picked for You and for the
  * fill-up of a Watch it again row. A Because you watched row asks the same question as "Based on".
  */
 export function RowMaxSeedsSetting({

@@ -428,14 +428,14 @@ class TestSeveralSeasons:
         assert {s["seasonNumber"]: s["monitored"] for s in body["seasons"]} == {n: n in monitored for n in range(7)}
         assert body["monitored"] is True
         assert body["monitorNewItems"] == "none"
-        assert f"seasons {min(monitored)}\u2013{max(monitored)}" in detail
+        assert f"seasons {min(monitored)}-{max(monitored)}" in detail
 
     @respx.mock
     def test_the_dry_run_names_the_seasons_and_posts_nothing(self):
         (status, detail, _), post = self._add(monitor="firstSeason", season_count=2, dry_run=True)
 
         assert status == "would_request"
-        assert detail == "would add to Sonarr (seasons 1\u20132)"
+        assert detail == "would add to Sonarr (seasons 1-2)"
         assert not post.called
 
     @pytest.mark.parametrize("mode", ["firstSeason", "lastSeason"])

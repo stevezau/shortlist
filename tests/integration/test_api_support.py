@@ -627,7 +627,7 @@ class TestDegradesInsteadOfBlanking:
         plex = next(c for c in client.get("/api/support/health").json()["checks"] if c["name"] == "Plex server")
 
         assert plex["ok"] is False
-        assert " at a plex.direct (internet) address (https) — ConnectionError" in plex["detail"]
+        assert " at a plex.direct (internet) address (https): ConnectionError" in plex["detail"]
         assert "8-8-8-8" not in plex["detail"]
 
     def test_every_health_check_reports_independently(self, client):
@@ -1503,7 +1503,7 @@ class TestSharingCountsLabelsNotClauses:
 
         text = client.get("/api/support/sharing").json()["text"]
 
-        assert "the removal has not gone through" not in text
+        assert "The removal has not gone through" not in text
         assert "Left alone by choice" in text
 
     def test_a_per_person_exclude_left_behind_IS_reported(self, client, monkeypatch):
@@ -1525,7 +1525,7 @@ class TestSharingCountsLabelsNotClauses:
 
         text = client.get("/api/support/sharing").json()["text"]
 
-        assert "the removal has not gone through" in text
+        assert "The removal has not gone through" in text
         assert "shortlist_mike" in text
         assert "shortlist__shared_date_night" not in text.split("has not gone through")[1]
 

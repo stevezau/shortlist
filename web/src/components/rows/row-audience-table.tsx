@@ -23,19 +23,19 @@ function hidesAnswer(account: AccountPrivacy | undefined, privacy: "loading" | "
     case "hiding":
       return { text: "Yes", tone: "ok" };
     case "missing":
-      return { text: "No, hide rules missing", tone: "warn", link: true };
+      return { text: "No: share filter missing", tone: "warn", link: true };
     case "unreadable_filter":
-      return { text: "No, Plex can't read its restrictions", tone: "warn", link: true };
+      return { text: "No: Plex can't read its share filter", tone: "warn", link: true };
     case "refused_by_plex":
       return {
         text: account.restriction_profile
-          ? `No, ${account.restriction_profile} restriction profile`
-          : "No, Plex won't accept hide rules",
+          ? `No: ${account.restriction_profile} restriction profile`
+          : "No: Plex won't accept a share filter",
         tone: "warn",
         link: true,
       };
     case "left_alone":
-      return { text: "No, left alone by choice", tone: "muted" };
+      return { text: "No: left alone by choice", tone: "muted" };
     default:
       return { text: "Not checked", tone: "muted" };
   }
@@ -111,9 +111,9 @@ export function RowAudienceTable({
       <PeopleBrowser users={people} empty={
         <p className={cn("text-sm", reached.length === 0 ? "text-warning" : "text-muted-foreground")}>
           {users.length === 0
-            ? "No users yet — bring your Plex users in with “Sync users” on the Users page first."
+            ? "No users yet. Run “Sync users” on the Users page first."
             : reached.length === 0
-            ? "Nobody gets this row yet: no one enabled is in its audience."
+            ? "Nobody enabled is in this audience."
             : "Only you get this row: no one else enabled is in its audience."}
         </p>
       }>{(visible) => (
@@ -156,7 +156,7 @@ export function RowAudienceTable({
                     </td>
                     <td className="min-w-0 break-words align-middle text-xs sm:px-3 sm:py-2.5 sm:text-sm">
                       <span className="mb-1 block text-xs text-muted-foreground sm:hidden">Hides other rows</span>
-                      {user.user_type === "owner" ? <span className="text-muted-foreground">Owner — cannot be restricted</span> : <Hides
+                      {user.user_type === "owner" ? <span className="text-muted-foreground">Owner (cannot be restricted)</span> : <Hides
                         answer={hidesAnswer(
                           accounts.find((account) => account.user_id === user.id),
                           privacy,
@@ -171,13 +171,13 @@ export function RowAudienceTable({
         </div>
       )}</PeopleBrowser>
       <p className="text-xs text-muted-foreground">
-        A person only sees the copies in libraries their share opens.
-        {privacy === "error" && " Couldn't read each account's hide rules from plex.tv just now."}
+        A person only sees the row in libraries their share opens.
+        {privacy === "error" && " Couldn't read each account's share filter from plex.tv just now."}
       </p>
       <p className="flex items-start gap-2 text-sm text-muted-foreground">
         <Eye aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
-        You see every person&rsquo;s copy on your own Home. Plex can&rsquo;t
-        restrict the owner, so your view isn&rsquo;t what they see.
+        You see every person&rsquo;s row. Plex can&rsquo;t restrict the owner,
+        so your view isn&rsquo;t what they see.
       </p>
     </div>
   );

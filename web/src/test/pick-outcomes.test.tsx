@@ -166,7 +166,7 @@ describe("PickOutcomes", () => {
     // explanation does not exist on a phone.
     await screen.findByText("Gave up part-way");
     await userEvent.click(screen.getByRole("button", { name: /why/i }));
-    expect(screen.getByText(/24 hours/).textContent).toMatch(/clock restarts/);
+    expect(screen.getByText(/24 hours/).textContent).toMatch(/count resets/);
   });
 
   it("explains that a series is always 'still watching'", async () => {

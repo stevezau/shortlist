@@ -51,7 +51,7 @@ describe("ActivityPill", () => {
     });
 
     const text =
-      "sam — writing the row to Plex — Because you watched Dune · TV Shows · adding 3 titles · removing 2 titles";
+      "sam: writing the row to Plex: Because you watched Dune · TV Shows · adding 3 titles · removing 2 titles";
     const pill = screen.getByRole("link");
     expect(pill).toHaveTextContent(text);
     // The sidebar truncates it; the full sentence stays one hover away.

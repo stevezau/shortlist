@@ -448,7 +448,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
         theme = None
         if is_default and body.theme_id is not None:
             raise HTTPException(
-                status_code=422, detail="The default row can't be an AI row — add a new row from the AI template."
+                status_code=422, detail="The default row can't be an AI row. Add a new row from the AI template."
             )
         if sent & {"theme_id", "build", "seasons", "rewatch", "requests_row"}:
             theme = validate_theme(
@@ -479,7 +479,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
             if "seasons" in sent and body.seasons:
                 raise HTTPException(
                     status_code=422,
-                    detail="The default row can't follow seasons — add a new row from the Seasonal template.",
+                    detail="The default row can't follow seasons. Add a new row from the Seasonal template.",
                 )
             if "name" in sent:
                 reject_season_name_without_seasons(body.name, [])
@@ -1313,12 +1313,12 @@ async def upload_poster_image(collection_id: int, request: Request, file: Annota
     # refused here by a check that is only meant to catch the obviously-too-big.
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > poster_service.MAX_UPLOAD_BYTES + 4096:
-        raise HTTPException(status_code=413, detail="that image is too large — keep it under 8 MB")
+        raise HTTPException(status_code=413, detail="The image is over 8 MB. Use a smaller one.")
     raw = await file.read()
     if not raw:
         raise HTTPException(status_code=422, detail="no file was uploaded")
     if len(raw) > poster_service.MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="that image is too large — keep it under 8 MB")
+        raise HTTPException(status_code=413, detail="The image is over 8 MB. Use a smaller one.")
     try:
         image, content_type = poster_service.normalize_upload(raw)
     except ValueError as exc:

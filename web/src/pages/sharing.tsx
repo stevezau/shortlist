@@ -50,7 +50,7 @@ export function SharingPage() {
         // Promise first, mechanism second: what they came for is whether the hiding holds, and that
         // it is a live reading. The owner's own view — Plex cannot filter it — is a fact row under
         // Policy rather than a clause in this line.
-        subtitle="Who can see which row on Plex, read live from plex.tv."
+        subtitle="Who can see which row on Plex."
         actions={
           <Button variant="outline" onClick={() => void query.refetch()} loading={query.isFetching}>
             {!query.isFetching && <RefreshCw aria-hidden="true" />}
@@ -228,9 +228,7 @@ function Summary({
         }
       >
         <p>
-          Couldn't read your rows from Plex, so there's nothing to check the
-          filters against. The filters below are real — what's unknown is
-          whether they cover every row. {data.rows_error}
+          Couldn’t read your rows from Plex, so the share filters below can’t be checked against them. {data.rows_error}
         </p>
       </Banner>
     );
@@ -274,13 +272,10 @@ function Summary({
     <Banner tone="neutral">
       <div className="space-y-1">
         <p>
-          This version of Shortlist doesn&rsquo;t recognise the verdict your
-          server sent back, so it isn&rsquo;t saying whether anything is hidden.
-          The accounts below are still a live read. <ReadAt at={data.read_at} />
+          Unrecognised privacy status. The accounts below are still a live read. <ReadAt at={data.read_at} />
         </p>
         <p className="text-muted-foreground">
-          Update Shortlist; if it keeps happening, report it and quote this
-          code: <code className="font-mono">{data.summary}</code>
+          Update Shortlist. If it persists, report this code: <code className="font-mono">{data.summary}</code>
         </p>
       </div>
     </Banner>
@@ -343,19 +338,19 @@ function accountNote(account: AccountPrivacy, exposed: number): { text: string; 
   switch (account.state) {
     case "missing":
       return {
-        text: "Missing hide rules. The next run merges them back in; if they keep disappearing, something else is rewriting this share filter.",
+        text: "Missing share filter excludes. The next run adds them back. If they keep disappearing, something else is rewriting this share filter.",
         tone: "text-destructive-text",
       };
     case "unreadable_filter":
       return {
-        text: "Plex can’t read this account’s restrictions: a label has an “&” in its name. Rename it in Plex and the next run can hide their view.",
+        text: "Plex can’t read this account’s share filter: a label has an “&” in its name. Rename it in Plex and the next run can hide rows from them.",
         tone: "text-destructive-text",
       };
     case "refused_by_plex":
       return {
         text: `${
           exposed > 0 ? `${account.display_name} ${rowsNotTheirs(exposed)}. ` : ""
-        }Plex rejects hide rules for Restriction Profiles (${profileLabel(account.restriction_profile)}). Clear it in Plex to fix; Shortlist never changes that profile for you.`,
+        }Plex rejects share filters for restriction profiles (${profileLabel(account.restriction_profile)}). Clear it in Plex to fix it. Shortlist never changes that profile.`,
         tone: "text-warning",
       };
     case "left_alone":
@@ -365,7 +360,7 @@ function accountNote(account: AccountPrivacy, exposed: number): { text: string; 
       };
     case "owner":
       return {
-        text: "Plex has no share to filter for you. To see what your users see, watch on a non-owner account.",
+        text: "Plex has no share to filter for you. To see what other people see, watch on a non-owner account.",
         tone: "text-muted-foreground",
       };
     case "unknown":
@@ -632,36 +627,30 @@ function EnforcementPanel({ data }: { data: PrivacyStatus }) {
               )}
             >
               {!measured
-                ? "Plex hasn’t been checked applying these rules recently"
+                ? "Not checked recently"
                 : ignored
-                  ? "Plex is ignoring the privacy filter"
-                  : "Plex was applying the rules when last checked"}
+                  ? "Plex is ignoring the share filter"
+                  : "Plex was applying the share filters when last checked"}
             </h2>
             {!measured && (
               <p className="text-sm text-muted-foreground">
-                The last few runs didn&rsquo;t get as far as looking, so nothing here says whether Plex is
-                applying the rules. Every run tries again, so the next one may answer it.
+                The last few runs didn&rsquo;t reach the check. The next may.
               </p>
             )}
             {measured && !ignored && (
               <p className="text-sm text-muted-foreground">
                 Checked in run #{run_id}
                 {measured_at ? ` on ${formatDate(measured_at)}` : ""}: Plex was applying the
-                hide rules on the accounts checked.
+                share filters on the accounts checked.
               </p>
             )}
             {ignored && (
               <p className="text-sm text-destructive-text" role="alert">
-                {exposed.join(", ")} can see rows belonging to other people even though Plex saved the hide
-                rules (run #{run_id}). Shortlist checks one account of each kind, so this is likely every
-                shared or managed account, not only the {exposed.length === 1 ? "one" : "ones"} named.
-                Please open an issue &mdash; there is no setting here that fixes it.
+                {exposed.join(", ")} can see other people&rsquo;s rows even though Plex saved the share filters (run #{run_id}). This likely affects every shared or managed account. Please open an issue.
               </p>
             )}
             <p className="text-sm text-muted-foreground">
-              Verify now starts a run of every row. Partway through, it looks at Home as one shared and one
-              managed account. Home screen only &mdash; the Collections tab and Related shelves
-              can&rsquo;t be checked.
+              Verify now runs every row, then checks the Home screen as one shared and one managed account. It can&rsquo;t check the Collections tab or Related shelves.
             </p>
           </div>
         </div>
@@ -675,7 +664,7 @@ function EnforcementPanel({ data }: { data: PrivacyStatus }) {
       </div>
       {startRun.isError && (
         <div className="px-4 pb-4 md:px-6">
-          <MutationAlert error={startRun.error} fallback="Couldn’t start a run. Check the server log and try again." />
+          <MutationAlert error={startRun.error} fallback="Couldn’t start a run. Check the server log, then try again." />
         </div>
       )}
     </Card>

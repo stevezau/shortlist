@@ -137,12 +137,12 @@ class DateRule:
             ValueError: worded for the owner, saying what to pick instead.
         """
         if self.kind not in ("fixed", "nth", "easter", "month"):
-            raise ValueError("That's an unknown kind of date.")
+            raise ValueError("Unknown kind of date.")
         if self.kind in ("fixed", "nth", "month") and not 1 <= self.month <= 12:
             raise ValueError("Pick a month.")
         if self.kind == "fixed":
             if (self.month, self.day) == (2, 29):
-                raise ValueError("29 February isn't every year — pick 28 February or 1 March.")
+                raise ValueError("29 February isn't every year. Pick 28 February or 1 March.")
             # 2025 is not a leap year, so February counts 28: the 29th was refused above.
             days = (date(2025, self.month + 1, 1) - timedelta(days=1)).day if self.month < 12 else 31
             if not 1 <= self.day <= days:
@@ -265,7 +265,7 @@ def normalise_slugs(slugs: list[str], *, catalogue: Catalogue) -> list[str]:
     """De-duplicated, in calendar order. Raises ValueError naming anything the catalogue does not have."""
     unknown = sorted({slug for slug in slugs if slug not in catalogue})
     if unknown:
-        raise ValueError(f"unknown season(s) {unknown} — choose from {sorted(catalogue)}")
+        raise ValueError(f"unknown season(s) {unknown}. Choose from {sorted(catalogue)}")
     wanted = set(slugs)
     return sorted(
         (slug for slug in catalogue if slug in wanted),
@@ -777,9 +777,9 @@ PRESET_TAG_NAMES: dict[int, str] = {
     195439: "father's day",
 }
 
-_FEW_TAGGED = "TMDB tags only a handful of films for this day — add a collection or your own picks."
+_FEW_TAGGED = "TMDB tags only a handful of films for this day. Add a collection or your own picks."
 #: TMDB's Father's Day tag holds 3 films (2 Oct 2026), none of them in the 10,030-film library measured.
-_FEW_FATHERS_DAY = "TMDB tags very few films as Father's Day — add a collection or your own picks."
+_FEW_FATHERS_DAY = "TMDB tags very few films as Father's Day. Add a collection or your own picks."
 
 
 def _preset(

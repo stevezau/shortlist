@@ -36,8 +36,8 @@ function reachSentence(collection: Collection, people: number): string {
   if (people === 0) return "Nobody enabled has this row yet, so only its name changes.";
   const who = `${people} ${people === 1 ? "person" : "people"}`;
   return collection.build === "shared"
-    ? `Renames this row’s shared collection, seen by ${who}.`
-    : `Renames this row’s collection for ${who}.`;
+    ? `Renames this shared row, seen by ${who}.`
+    : `Renames this row for ${who}.`;
 }
 
 export function RowRenamePage() {
@@ -178,8 +178,8 @@ export function RowRenamePage() {
         }
         subtitle={
           confirmed
-            ? "Renaming every collection on Plex for every user who has this row."
-            : "This renames every collection on Plex for every user who has this row."
+            ? "Renaming this row on Plex for every person who has it."
+            : "This renames the row on Plex for every person who has it."
         }
       />
 
@@ -205,7 +205,7 @@ export function RowRenamePage() {
       {!confirmed && collections.isSuccess && !collection && (
         <div className="max-w-md space-y-2">
           <p className="text-sm text-muted-foreground">
-            That row no longer exists — it may have been deleted.
+            That row no longer exists.
           </p>
           <Button variant="outline" asChild>
             <Link to="/rows">Back to rows</Link>
@@ -223,16 +223,12 @@ export function RowRenamePage() {
               placeholder="e.g. ✨ {library_name} Picked for You"
             />
             <p className="text-xs text-muted-foreground">
-              Use {"{library_name}"} for the library, {"{user}"} for each
-              person's name, {"{top_seed}"} for a title they recently watched.
+              {"{library_name}"}: the library. {"{user}"}: the person. {"{top_seed}"}: their latest watch.
             </p>
             {newName.includes(TOP_SEED) && (
               <p className="rounded-md bg-muted/60 p-3 text-xs text-muted-foreground">
-                A {"{top_seed}"} name promises the row is about one title. By
-                default the row is built from their 30 most recent watches, so
-                the name says one thing and the contents come from thirty. Lower{" "}
-                <strong>{MAX_SEEDS_LABEL}</strong> in the row editor to make the
-                name true &mdash; it tells you the right number for this row.
+                {"{top_seed}"} names one title, but the row is built from their 30 latest watches. Lower{" "}
+                <strong>{MAX_SEEDS_LABEL}</strong> in the row editor to make the name accurate.
               </p>
             )}
           </div>
@@ -269,7 +265,7 @@ export function RowRenamePage() {
         <ProgressBar
           done={results.length}
           total={undefined}
-          label="Renaming collections"
+          label="Renaming rows"
         />
       )}
 
@@ -280,7 +276,7 @@ export function RowRenamePage() {
           {navState?.alreadySaved && (
             <p className="font-medium">
               {
-                "Your settings and the new name were saved, but the rename didn't finish on Plex. It's applied the next time the row runs."
+                "Saved. Plex hasn’t been renamed yet; it will be at the next run."
               }
             </p>
           )}
@@ -292,8 +288,7 @@ export function RowRenamePage() {
         <div className="flex items-center gap-2 rounded-lg border bg-success/10 p-4 text-sm text-success">
           <Check className="h-4 w-4" aria-hidden="true" />
           <span>
-            Done — renamed {doneEvent.total} collection
-            {doneEvent.total === 1 ? "" : "s"} on Plex.
+            Renamed {doneEvent.total} {doneEvent.total === 1 ? "row" : "rows"} on Plex.
             {nextRun.length > 0 &&
               ` ${nextRun.length} take${nextRun.length === 1 ? "s" : ""} the new name at this row's next run.`}
             {refused.length > 0 && ` ${refused.length} could not be renamed.`}
@@ -308,12 +303,12 @@ export function RowRenamePage() {
         {results.length === 0 && running && (
           <div className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-            Starting rename...
+            Starting rename…
           </div>
         )}
         {results.length === 0 && !running && !error && doneEvent && (
           <p className="p-4 text-sm text-muted-foreground">
-            Nothing to rename — every collection already has the correct title.
+            Nothing to rename. Every row already has the right title.
           </p>
         )}
         {results.length > 0 && (

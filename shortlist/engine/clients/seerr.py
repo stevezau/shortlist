@@ -99,7 +99,7 @@ _PERM_AUTO_APPROVE_TV = 512
 #: media and blocklist reads need Manage Requests, while listing the accounts to choose from — the
 #: "Request as" dropdown itself — needs Manage Users. One shared message sent the owner to grant the
 #: wrong permission on the very screen meant to diagnose it. Filing is different again: see `_post`.
-_FORBIDDEN = "{app} accepted the API key but refused this — its account needs the {permission} permission"
+_FORBIDDEN = "{app} accepted the API key but refused this. Its account needs the {permission} permission"
 _MANAGE_REQUESTS = "Manage Requests"
 _MANAGE_USERS = "Manage Users"
 _VIEW_BLOCKLIST = "View Blocklist"
@@ -191,7 +191,7 @@ class SeerrClient:
         except ValueError as e:
             # A 200 carrying HTML is a reverse proxy or SSO interstitial, not the app. Say which,
             # because "expecting value: line 1" sends people to the wrong place entirely.
-            raise SeerrError(f"{self.app_name} returned a non-JSON body — check the URL and any proxy") from e
+            raise SeerrError(f"{self.app_name} returned a non-JSON body. Check the URL and any proxy") from e
 
     def _post(self, path: str, body: dict, *, as_user: int = 0) -> dict:
         self._throttle()
@@ -483,7 +483,7 @@ class SeerrClient:
         else:
             capped = f"{path} paging hit the {self._MAX_PAGES}-page safety cap"
             if strict:
-                raise PartialRead(f"{self.app_name}: {capped} — the list is incomplete")
+                raise PartialRead(f"{self.app_name}: {capped}. The list is incomplete")
             logger.warning("{}: {} — reporting a partial list", self.app_name, capped)
         if expected is not None and len(out) < expected:
             # The server said how many there were and we did not get them. Silence here is what a

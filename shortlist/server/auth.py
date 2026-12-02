@@ -50,7 +50,7 @@ _PIN_ALL: deque[float] = deque()
 _PIN_MAX_PER_WINDOW = 10
 _PIN_MAX_GLOBAL = 60
 _PIN_WINDOW_S = 60.0
-_PIN_BUSY = "Too many sign-in attempts — wait a minute and try again."
+_PIN_BUSY = "Too many sign-in attempts. Wait a minute and try again."
 
 
 def _rate_limit_pin(request: Request) -> None:
@@ -188,7 +188,7 @@ async def _seeded_token_account_id(state) -> int | None:
     except httpx.HTTPError as e:
         logger.warning("login deferred: could not identify the seeded Plex token ({})", type(e).__name__)
         raise HTTPException(
-            status_code=503, detail="could not reach plex.tv to confirm this instance — try again in a moment"
+            status_code=503, detail="Couldn't reach plex.tv to confirm this instance. Try again in a moment."
         ) from e
 
     if response.status_code in (401, 403):
@@ -201,7 +201,7 @@ async def _seeded_token_account_id(state) -> int | None:
         # A body we can't read is not an answer. Fail closed rather than silently downgrading.
         logger.warning("login deferred: plex.tv gave an unreadable account for the seeded token")
         raise HTTPException(
-            status_code=503, detail="could not reach plex.tv to confirm this instance — try again in a moment"
+            status_code=503, detail="Couldn't reach plex.tv to confirm this instance. Try again in a moment."
         ) from e
 
 
@@ -241,7 +241,7 @@ def _plextv_unreachable(what: str, error: httpx.HTTPError) -> HTTPException:
     Only the exception type is logged: an httpx error's text can carry the request URL.
     """
     logger.warning("plex.tv could not {} ({})", what, type(error).__name__)
-    return HTTPException(status_code=502, detail="plex.tv could not be reached — try again in a moment")
+    return HTTPException(status_code=502, detail="Couldn't reach plex.tv. Try again in a moment.")
 
 
 def _plextv_json(response: httpx.Response, what: str):
@@ -257,7 +257,7 @@ def _plextv_json(response: httpx.Response, what: str):
     except ValueError as e:
         logger.warning("plex.tv returned a non-JSON {} body ({})", what, type(e).__name__)
         raise HTTPException(
-            status_code=502, detail=f"plex.tv returned an unreadable {what} response — try again"
+            status_code=502, detail=f"plex.tv returned an unreadable {what} response. Try again."
         ) from e
 
 
@@ -293,7 +293,7 @@ def _rate_limit_token_failures() -> None:
     while _TOKEN_FAILS and now - _TOKEN_FAILS[0] > _TOKEN_WINDOW_S:
         _TOKEN_FAILS.popleft()
     if len(_TOKEN_FAILS) >= _TOKEN_MAX_FAILS:
-        raise HTTPException(status_code=429, detail="Too many failed API-token attempts — wait a minute.")
+        raise HTTPException(status_code=429, detail="Too many failed API-token attempts. Wait a minute.")
 
 
 def require_owner(request: Request) -> dict:
@@ -322,7 +322,7 @@ def require_owner(request: Request) -> dict:
     check_csrf(request)
     session = read_session(request)
     if session is None:
-        raise HTTPException(status_code=401, detail="not signed in — use Login with Plex")
+        raise HTTPException(status_code=401, detail="Not signed in. Use Login with Plex.")
     if owner_id is None or session.get("account_id") != owner_id:
         raise HTTPException(status_code=403, detail="only the server owner can use Shortlist")
     return session
@@ -354,7 +354,7 @@ def require_setup_access(request: Request) -> dict:
         return session
     if request.app.state.holds_secrets():
         if session is None:
-            raise HTTPException(status_code=401, detail="not signed in — use Login with Plex")
+            raise HTTPException(status_code=401, detail="Not signed in. Use Login with Plex.")
         return session  # any Plex account: the one that links the server becomes the owner
     return session or {"unclaimed": True}
 
@@ -394,7 +394,7 @@ async def create_pin(request: Request) -> dict:
     # from plex.tv is not a promise about the body.
     data = _plextv_json(r, "pin")
     if not isinstance(data, dict) or "id" not in data or "code" not in data:
-        raise HTTPException(status_code=502, detail="plex.tv returned a PIN without an id or code — try again")
+        raise HTTPException(status_code=502, detail="plex.tv returned an incomplete PIN. Try again.")
     return {"id": data["id"], "code": data["code"], "client_id": request.app.state.client_id}
 
 
@@ -419,7 +419,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
         async with httpx.AsyncClient() as client:
             r = await client.get(f"{PLEXTV}/api/v2/pins/{pin_id}", headers=_client_headers(state.client_id), timeout=15)
             if r.status_code == 404:
-                raise HTTPException(status_code=404, detail="PIN expired — start over")
+                raise HTTPException(status_code=404, detail="The PIN expired. Start over.")
             r.raise_for_status()
             pin = _plextv_json(r, "PIN status")
             token = pin.get("authToken") if isinstance(pin, dict) else None
@@ -440,7 +440,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
         account_id = int(info["id"])
     except (TypeError, KeyError, ValueError) as e:
         raise HTTPException(
-            status_code=502, detail="plex.tv returned an account without a usable id — try signing in again"
+            status_code=502, detail="plex.tv returned an account without a usable id. Try signing in again."
         ) from e
 
     owner_id = state.owner_account_id()
@@ -478,7 +478,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
                 # Fail CLOSED. An unreachable plex.tv must never read as "sure, they own a server".
                 logger.warning("login deferred: could not confirm server ownership with plex.tv ({})", type(e).__name__)
                 raise HTTPException(
-                    status_code=503, detail="could not reach plex.tv to confirm your server — try again in a moment"
+                    status_code=503, detail="Couldn't reach plex.tv to confirm your server. Try again in a moment."
                 ) from e
             if not owned:
                 logger.warning("login rejected: Plex account {} does not own a Plex server", account_id)

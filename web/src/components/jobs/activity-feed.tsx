@@ -179,8 +179,7 @@ export function ActivityFeed({
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          Every background job this server has run, newest first. Anything that
-          fails is retried automatically.
+          Background jobs, newest first. Failed jobs retry automatically.
         </p>
         <Segmented<Filter>
           ariaLabel="Filter activity"
@@ -206,10 +205,9 @@ export function ActivityFeed({
             // An empty state has to say WHY, or a working feature reads as a broken one.
             return (
               <p className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
-                Nothing yet. Jobs appear here when Shortlist has maintenance to
-                do &mdash; after you disable someone, when a new person gets
-                access to your server, or when you run one from the Jobs tab. An
-                empty list means there has been nothing to fix.
+                No jobs yet. They appear here after you disable someone, when a
+                new person gets access to your server, or when you run one from
+                the Jobs tab.
               </p>
             );
           }
@@ -217,8 +215,6 @@ export function ActivityFeed({
             return (
               <p className="rounded-md border border-dashed bg-muted/30 p-4 text-sm text-muted-foreground">
                 No {filter === "active" ? "jobs in flight" : "failed jobs"}.
-                {filter === "failed" &&
-                  " Nothing has given up — that's the good outcome."}
               </p>
             );
           }

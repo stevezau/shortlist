@@ -28,10 +28,8 @@ export function RowDescriptionField({
       {/* The placeholders are named in running text rather than with <TemplateVarsHint />: the
           name field already lists them, and a second list reads as a second set. */}
       <p className="text-sm text-muted-foreground">
-        Shown when someone opens the row, with the same placeholders as the
-        name, from the row&rsquo;s next run. Empty leaves Plex&rsquo;s own
-        alone; clearing it later hands it back, unless it was changed in Plex
-        since.
+        Shown when the row is opened, from the next run. Same placeholders as
+        the name. Empty leaves Plex&rsquo;s own description alone.
       </p>
     </div>
   );
@@ -69,10 +67,10 @@ export function RowSortPrefixField({
         className="w-48"
       />
       <p className="text-sm text-muted-foreground">
-        Goes in front of the row&rsquo;s name to decide where it sorts in the
-        library&rsquo;s Collections tab, from the row&rsquo;s next run. It
-        doesn&rsquo;t move the row on Home &mdash; the shelf position above
-        does that. Leave it empty to leave Plex&rsquo;s sort order alone.
+        Goes in front of the name to set its sort order in the library&rsquo;s
+        Collections tab, from the next run. The shelf position above moves
+        the row on the Recommended shelf. Empty leaves Plex&rsquo;s sort order
+        alone.
       </p>
       {hasPrefix && rowName.trim() !== "" && (
         <p className="text-sm">

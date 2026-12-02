@@ -26,10 +26,10 @@ export const LANGUAGE_MODE_LABELS: Record<LanguageMode, string> = {
 
 /** What each mode actually does — a label names the setting, a hint names the consequence. */
 export const LANGUAGE_MODE_HINTS: Record<LanguageMode, string> = {
-  any: "Every language is judged on the same bars. This is how Shortlist has always worked.",
+  any: "Same bars for every language.",
   prefer:
-    "Titles in another language have to be rated higher before Shortlist asks for them on its own. Anything that misses that bar waits in your inbox instead, so you can still say yes.",
-  only: "Shortlist will never ask for a title in another language.",
+    "Other-language titles need a higher rating. Below it they wait in your inbox.",
+  only: "Never requests other-language titles.",
 };
 
 /**

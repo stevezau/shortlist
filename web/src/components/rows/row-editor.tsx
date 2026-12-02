@@ -132,15 +132,15 @@ function pickOrderHelp(
     case "newest":
       return "Most recently released first.";
     case "shuffle":
-      return "A different order every day, from the same titles. The only order that writes to Plex on days the row is otherwise unchanged.";
+      return "Shuffles daily; writes to Plex every day.";
     case "new_first":
       // Says "when the row refreshes" out loud because the commonest disappointment here is setting
       // this on a row at the default cadence and seeing nothing move for a week.
       return "Whatever is new goes to the front, the rest follow in match order. Only moves on the nights the row refreshes.";
     case "rotate":
-      return "Everything keeps its place in the list, but the front moves along by one title a day, so each pick gets a turn there. Writes to Plex on days the row is otherwise unchanged.";
+      return "Rotates the front by one title a day; writes to Plex every day.";
     default:
-      return "Strongest suggestions first — how well each title matches what they watch.";
+      return "Strongest suggestions first, by how well each title matches what they watch.";
   }
 }
 
@@ -198,7 +198,7 @@ function nextRunWords(cron: string, nextRun: string | null): string {
   if (!cron.trim()) return "It only runs when you press Run now.";
   if (nextRun && !Number.isNaN(Date.parse(nextRun))) return `It runs ${runTime(nextRun)}.`;
   const words = describeCron(cron);
-  return words ? `It runs ${words.charAt(0).toLowerCase()}${words.slice(1)}, Shortlist's clock.` : "It runs on its own schedule.";
+  return words ? `It runs ${words.charAt(0).toLowerCase()}${words.slice(1)} (server time).` : "It runs on its own schedule.";
 }
 
 /** How often the titles change, from the same cadence the engine uses (`effective_refresh_days`). */
@@ -494,9 +494,9 @@ export function RowEditor({
   const aiBlocked = !aiRow
     ? null
     : pendingTheme && selectsNothing(pendingTheme.draft)
-      ? "Add at least one tag, genre or title to the list before saving."
+      ? "Add a tag, genre or title."
       : !collection && !pendingTheme
-        ? "Write the row’s list before adding it."
+        ? "Write the list first."
         : null;
   const scheduleGroup = collection
     ? schedule.data?.rows.find((group) => group.rows.some((row) => row.id === collection.id))
@@ -675,7 +675,7 @@ export function RowEditor({
         mediaLabel(savedRow.media),
         ...(isDefault ? ["the default row"] : []),
       ].join(" · ")
-    : "Nothing reaches Plex until you add it.";
+    : "Not on Plex until you add it.";
   const subtitle = savedRow ? (
     <>
       {facts}
@@ -742,8 +742,8 @@ export function RowEditor({
             {template.emoji} {template.title}
           </strong>
           {/* Several template titles end in an ellipsis ("Because you watched…"), which the
-              sentence stop then doubled into "…." — so the separator is a dash, not a full stop. */}
-          {" — change anything you like: "}
+              sentence stop then doubled into "…." — so the separator is a full stop before the colon. */}
+          {". Change anything you like: "}
           {sentenceCaseHighlights(template.highlights).join(", ")}.
         </p>
       )}
@@ -781,7 +781,7 @@ export function RowEditor({
           <EditorSection
             id="name-and-look"
             title="Name & look"
-            description="The name, description and artwork people see on their Plex Home."
+            description="Name, description and artwork shown in Plex."
           >
             <div data-setting="name" className="space-y-2">
               {collection && !pendingRename ? (
@@ -883,8 +883,8 @@ export function RowEditor({
             title="Who gets it"
             description={
               input.build === "shared"
-                ? "One copy, shared by everyone in its audience. Every account outside it has hide rules that exclude it before it reaches their Home."
-                : "Each person gets their own copy, built from their own watching. Every other account's hide rules exclude it before it reaches anyone's Home."
+                ? "One shared row. Accounts outside the audience have a share filter that hides it."
+                : "Each person gets their own row, built from their own watching. Other accounts have a share filter that hides it."
             }
           >
             <div data-setting="audience">
@@ -925,7 +925,7 @@ export function RowEditor({
           <EditorSection
             id="what-goes-in"
             title="What goes in"
-            description="What kind of row it is, where its titles come from, how many, and in what order."
+            description="Kind, sources, size and order."
           >
             {/* First: the kind decides every setting after it (design §3). Folded to its one line,
                 because the six kinds with their descriptions are a page of their own. */}
@@ -1080,9 +1080,9 @@ export function RowEditor({
                     {saveSettings.isError && <p role="alert" className="text-xs text-destructive-text">{apiErrorMessage(saveSettings.error, "Couldn’t save the global rating source. Try again.")}</p>}
                     <p className="text-xs text-muted-foreground">
                       {ratingSource === "tmdb"
-                        ? "TMDB scores need no setup. IMDb, Trakt, Rotten Tomatoes and Metacritic all come from MDBList, a free service that fetches every site’s score in one lookup — add its key under Settings → Connections."
-                        : `Scores come from MDBList, a free service that fetches every site’s score in one lookup. Add its key under Settings → Connections, or ${ratingLabel} rows quietly fall back to TMDB.`}{" "}
-                      Shared by every row and by requests. Changes save immediately, separately from Save changes below.
+                        ? "IMDb, Trakt, Rotten Tomatoes and Metacritic scores come from MDBList (key in Settings → Connections). TMDB scores need no setup."
+                        : `Scores come from MDBList (key in Settings → Connections). Without it, ${ratingLabel} rows use TMDB scores.`}{" "}
+                      Global setting; saves immediately.
                       {" "}<Link to={DEFAULT_ROW_NAME_SETTINGS} className="underline underline-offset-2">Global row defaults</Link>
                     </p>
                   </div>
@@ -1117,7 +1117,7 @@ export function RowEditor({
             <EditorSection
               id="try-it"
               title="Try it"
-              description="Run this row for one person to see what it would pick, and why. Nothing is written to Plex."
+              description="Preview one person's picks and reasons."
             >
               <AiTryIt collection={collection} users={users} unsaved={changes.length > 0} />
             </EditorSection>
@@ -1126,7 +1126,7 @@ export function RowEditor({
           <EditorSection
             id="schedule"
             title="Schedule"
-            description="When Shortlist runs this row, and how often its titles change. Every row runs on its own schedule."
+            description="Schedule and refresh rate."
           >
             <div data-setting="schedule">
               <RowScheduleField
@@ -1178,7 +1178,7 @@ export function RowEditor({
             {shown.has("idle_hold_days") && (
               <InheritableField
                 setting="idle_hold_days"
-                label="Hold when they aren't watching"
+                label="Hold for inactive people"
                 labelFor="row-idle-hold-days"
                 description="How long this row waits when the person it belongs to hasn't watched anything since it was built."
                 inheriting={input.idle_hold_days === null}
@@ -1222,7 +1222,7 @@ export function RowEditor({
           <EditorSection
             id="placement"
             title="Placement"
-            description="Which Plex screens it shows on, where it sits, and on which days."
+            description="Screens, position and days."
           >
             <PlacementSeen
               placement={input.placement}
@@ -1294,8 +1294,7 @@ export function RowEditor({
               title="Requests"
               description={
                 <>
-                  What this row asks Sonarr and Radarr for when a pick isn't on the server yet, and where those
-                  titles land. Change the defaults for every row in{" "}
+                  Requests for picks not on the server. Change the defaults for every row in{" "}
                   <Link to="/settings#requests" className="underline underline-offset-2 hover:text-foreground">
                     Settings
                   </Link>
@@ -1322,8 +1321,8 @@ export function RowEditor({
                 // A shared row is built from titles people have already WATCHED, which are by
                 // definition on the server, so it can never surface a missing title to request.
                 <p className="text-sm text-muted-foreground">
-                  A shared row never asks for missing titles: everything in it is
-                  something people here have already watched.
+                  A shared row never asks for missing titles: everything in it has
+                  already been watched here.
                 </p>
               )}
             </EditorSection>
@@ -1385,7 +1384,7 @@ export function RowEditor({
 
       <Dialog open={discardForRename} onOpenChange={setDiscardForRename}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Discard unsaved settings and rename?</DialogTitle><DialogDescription>Rename uses the saved row settings. Your other unsaved changes will be discarded. Keep editing to save those settings first.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Discard unsaved settings and rename?</DialogTitle><DialogDescription>Rename uses the saved settings and discards unsaved changes. Keep editing to save them first.</DialogDescription></DialogHeader>
           <DialogFooter><Button variant="outline" onClick={() => setDiscardForRename(false)}>Keep editing</Button><Button onClick={() => { setDiscardForRename(false); onClose(); onRename?.(renameDraft.trim()); }}>Discard settings and rename</Button></DialogFooter>
         </DialogContent>
       </Dialog>

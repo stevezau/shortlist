@@ -283,7 +283,7 @@ class TestDryRunPreview:
         )
 
         assert r.status_code == 422
-        assert "no such user" in r.json()["detail"]
+        assert "No such user" in r.json()["detail"]
         assert client.get("/api/settings").json()["row.name_template"] == before
 
     @pytest.mark.parametrize(

@@ -108,7 +108,7 @@ export function timingLabel(lead: number, after: number): string {
 export function seasonWindowLabel(season: Pick<Season, "next_dates" | "next_windows">, leadDays: number, afterDays: number): string {
   const next = seasonWindows(season, leadDays, afterDays)[0];
   if (!next) return "";
-  return `${seasonDate(next.start)} – ${seasonDate(next.end)}`;
+  return `${seasonDate(next.start)} to ${seasonDate(next.end)}`;
 }
 
 /** ISO start and end, both shown. */

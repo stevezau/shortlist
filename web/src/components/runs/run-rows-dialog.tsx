@@ -60,14 +60,13 @@ export function RunRowsDialog({
           <DialogHeader>
             <DialogTitle>Run selected rows</DialogTitle>
             <DialogDescription>
-              Rebuild just these rows now. Every row still stays private — only
-              the chosen rows are refreshed.
+              Rebuild only the chosen rows now.
             </DialogDescription>
           </DialogHeader>
 
           {rows.length === 0 ? (
             <p className="py-4 text-sm text-muted-foreground">
-              No enabled rows to run. Enable a row on the Rows page first.
+              No enabled rows. Enable one on the Rows page.
             </p>
           ) : (
             <div className="max-h-72 space-y-1 overflow-y-auto rounded-lg border bg-elevated p-2">

@@ -122,7 +122,7 @@ describe("YourRequestsBlock", () => {
     expect(screen.getAllByText("Off")).toHaveLength(2);
     expect(
       screen.getByText(
-        "Older arrivals drop off, so a request they’ve lost interest in doesn’t sit there for good. 0 keeps every title until they’ve watched it.",
+        "Older arrivals drop off. 0 keeps every title until they’ve watched it.",
       ),
     ).toBeInTheDocument();
   });
@@ -133,7 +133,7 @@ describe("YourRequestsBlock", () => {
     expect(toggle).toBeChecked();
     expect(
       screen.getByText(
-        "Adds a request to their row soon after it lands on Plex, instead of waiting for the row’s schedule.",
+        "Adds a request to their row soon after it lands on Plex, without waiting for the schedule.",
       ),
     ).toBeInTheDocument();
     fireEvent.click(toggle);
@@ -232,7 +232,7 @@ describe("YourRequestsBlock", () => {
     expect(await screen.findAllByText("Off")).toHaveLength(3);
     expect(
       screen.getByText(
-        /Needs a way to know who asked for what: an Overseerr or Jellyseerr connection, or Radarr\/Sonarr with request tags\./,
+        /Needs Overseerr or Jellyseerr, or Radarr\/Sonarr with request tags\./,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Settings/ })).toHaveAttribute("href", "/settings#connections");

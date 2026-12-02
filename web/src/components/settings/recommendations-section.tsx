@@ -118,7 +118,7 @@ function InlineFix({
         service="trakt"
         label="Trakt API key"
         placeholder="Trakt app client id"
-        hint="Paste your Trakt app client id to switch this source on — no trip to Connections."
+        hint="Paste your Trakt app client ID to turn this source on."
         helpUrl="https://trakt.tv/oauth/applications"
         settings={settings}
       />
@@ -336,7 +336,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
         id="sources"
         modifiedCount={countModified([mSources])}
         title="Title sources"
-        description="Where each person’s candidates come from before they’re ranked. These are defaults; each row can override them in its editor."
+        description="Where candidate titles come from. Each row can override these."
       >
         {!inSaveBar && <SaveStatus isPending={save.isPending} isError={save.isError} error={save.error} saved={save.saved} onRetry={save.retry} />}
         <ModifiedDefault modified={mSources} name="Title sources" />
@@ -351,9 +351,9 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               {enabled.includes(source.id) && <InlineFix sourceId={source.id} settings={settings} />}
             </SettingRow>
           ))}
-          {enabled.length === 0 && <p role="status" className="px-4 py-3 text-sm text-warning sm:px-5">Nothing enabled — Shortlist falls back to its defaults (TMDB similar + discover). Turn on at least one source to choose your own.</p>}
-          <SettingDisclosure title="Web search" value={webSearchOn ? "On" : "Off"} description="Discovery beyond the usual sources, through AI & web search." defaultOpen={webSearchOn}>
-            <p className="text-sm text-muted-foreground">The TMDB sources find titles without AI. Set the provider to <strong>None</strong> in <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Connections</Link> and you still get full rows, ranked by score with plain reasons.</p>
+          {enabled.length === 0 && <p role="status" className="px-4 py-3 text-sm text-warning sm:px-5">Nothing enabled. Shortlist uses TMDB similar and discover. Turn on a source to choose your own.</p>}
+          <SettingDisclosure title="AI web search" value={webSearchOn ? "On" : "Off"} description="Finds titles beyond the usual sources." defaultOpen={webSearchOn}>
+            <p className="text-sm text-muted-foreground">The TMDB sources need no AI. With the provider set to <strong>None</strong> in <Link to="/settings/connections#connection-llm" className="font-medium text-primary hover:underline">Connections</Link>, rows still build, ranked by score.</p>
             <AiWebSearchCard settings={settings} enabled={webSearchOn} onToggle={() => toggle("llm_web")} />
             <AiInstructionsDefault value={aiInstructions} onChange={setAiInstructions} webSearchOn={webSearchOn} builtin={builtin} />
           </SettingDisclosure>
@@ -370,7 +370,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             title="Titles refresh every"
             htmlFor="refresh-days"
             modified={mRefresh}
-            description="Longer is stickier and cheaper, shorter is fresher. Each row keeps its own schedule; its Order setting decides the order."
+            description="How often a row swaps in new titles. Each row keeps its own schedule."
           >
             <RefreshDaysField id="refresh-days" value={refreshDays} onChange={setRefreshDays} />
           </SettingBlock>
@@ -380,19 +380,17 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
           <SettingBlock title="Recent releases" htmlFor="recency" modified={mRecency} description="Lean towards newer or older releases without filtering anything out." value={recency < 0 ? `${-recency}% older` : `${recency}% preference`}>
             <RecencySlider id="recency" value={recency} onChange={setRecency} />
           </SettingBlock>
-          <SettingDisclosure title="More recommendation controls" value="Show" description="Watch history, ratings and inactive viewers. Plex ratings are server-wide and do not change shared rows.">
+          <SettingDisclosure title="More recommendation controls" value="Show" description="Watch history, ratings and inactive people. Plex ratings are server-wide and do not change shared rows.">
             <div className="space-y-2 border-t pt-4">
               <Label htmlFor="idle-hold-days">
-                Hold rows for inactive viewers
+                Hold for inactive people
                 <ModifiedBadge modified={mIdle} />
               </Label>
               <p className="text-sm text-muted-foreground">
-                Someone who hasn&rsquo;t watched anything since their row was
-                built has nothing new to base fresh picks on, so the row can wait
-                — which also saves a write to Plex for every row held. Off by
-                default.
+                Skips refreshing the row of anyone who has watched nothing since it was
+                built. Off by default.
               </p>
-              <ModifiedDefault modified={mIdle} name="Hold rows for inactive viewers" />
+              <ModifiedDefault modified={mIdle} name="Hold for inactive people" />
               <IdleHoldField
                 id="idle-hold-days"
                 value={idleHoldDays}
@@ -407,9 +405,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <ModifiedBadge modified={mMaxSeeds} />
               </Label>
               <p className="text-sm text-muted-foreground">
-                How far back Shortlist looks when working out someone&rsquo;s
-                taste. Applies to every source. Fewer makes a row tighter and
-                more about a couple of things; more covers more of their taste.
+                How many recent watches Shortlist uses to work out someone&rsquo;s
+                taste. Applies to every source.
               </p>
               <ModifiedDefault modified={mMaxSeeds} name={MAX_SEEDS_LABEL} />
               <div className="flex items-center gap-2">
@@ -431,9 +428,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 {/* No "cached for 7 days" here any more: the AI web search card above owns the
                     cost story and already says it, in more detail. */}
                 <p className="text-sm text-muted-foreground">
-                  How many of those the AI web search runs a &ldquo;what to
-                  watch if you liked X&rdquo; search for, newest first. Higher
-                  than the number above changes nothing.
+                  How many of those AI web search looks up, newest first. A number
+                  above &ldquo;{MAX_SEEDS_LABEL}&rdquo; changes nothing.
                 </p>
                 <ModifiedDefault modified={mRecentCount} name={RECENT_COUNT_LABEL} />
                 <div className="flex items-center gap-2">
@@ -472,8 +468,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                   <ModifiedBadge modified={mLookback} />
                 </Label>
                 <p className="text-sm text-muted-foreground">
-                  Narrow it if older history doesn&rsquo;t reflect someone any
-                  more. Favourites always count from any time.
+                  Narrow it if older history no longer reflects someone. Favourites
+                  always count.
                 </p>
                 <ModifiedDefault modified={mLookback} name="Older watches from" />
                 <select
@@ -504,10 +500,9 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                       rating is a fact about a PERSON, and "respect what they disliked on the movies
                       row but ignore it on the TV row" is not a preference anyone holds. */}
                   <p className="text-sm text-muted-foreground">
-                    When someone rates a title low in Plex, stop using it to
-                    find similar things for them. Server-wide, and shared rows
-                    ignore ratings entirely &mdash; one person&rsquo;s opinion
-                    shouldn&rsquo;t reshape a row everyone sees.
+                    A title someone rates low in Plex is no longer used to find
+                    similar ones for them. Applies server-wide; shared rows
+                    ignore ratings.
                   </p>
                   <ModifiedDefault modified={mRatings} name="Respect Plex ratings" />
                 </div>
@@ -558,9 +553,9 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <ModifiedBadge modified={mMinHistory} />
               </Label>
               <p className="text-sm text-muted-foreground">
-                How many titles someone needs watched before Shortlist
+                How many titles someone needs to have watched before Shortlist
                 recommends from <strong>their</strong> taste. Below it they get
-                whatever you choose next.
+                the choice below.
               </p>
               <ModifiedDefault modified={mMinHistory} name="Enough watch history" />
               <div className="flex items-center gap-2">
@@ -580,16 +575,15 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
             </div>
             <div className="space-y-2 border-t pt-4">
               <Label htmlFor="cold-start">
-                When someone hasn&rsquo;t watched enough
+                Fallback for new people
                 <ModifiedBadge modified={mColdStart} />
               </Label>
               <p className="text-sm text-muted-foreground">
-                A row named after one title (
-                <span className="font-mono">{"{top_seed}"}</span>) is the one
-                worth skipping &mdash; it has no favourite to name itself after,
-                so it falls back to a plain title.
+                What someone new gets instead. Skip suits a row named after one title (
+                <span className="font-mono">{"{top_seed}"}</span>), which has no
+                watch to name itself after.
               </p>
-              <ModifiedDefault modified={mColdStart} name="When someone hasn’t watched enough" />
+              <ModifiedDefault modified={mColdStart} name="Fallback for new people" />
               <select
                 id="cold-start"
                 value={coldStart}
@@ -696,9 +690,9 @@ function AiInstructionsDefault({
           <div className="space-y-1 rounded-md border border-dashed p-3">
             <p className="text-sm font-medium">Shortlist always adds these</p>
             <p className="text-sm text-muted-foreground">
-              Today&apos;s year, and that the AI must search rather than answer from memory. The exact
-              title and release year for every pick, so it can be found in your library. Only titles
-              already out. The reply format.
+              Today&apos;s year and an instruction to search the web for titles. The title
+              and release year for every pick, so it can be found in your library. A rule to pick only
+              titles already out. The reply format.
             </p>
           </div>
           <p className="text-sm text-muted-foreground">
@@ -707,7 +701,7 @@ function AiInstructionsDefault({
         </>
       ) : !webSearchOn ? (
         // The built-in wording comes from the server, which is only asked while web search is on.
-        <p className="text-sm text-muted-foreground">Turn on web search to set these.</p>
+        <p className="text-sm text-muted-foreground">Turn on AI web search to set these.</p>
       ) : (
         <>
           {builtin.isError ? (

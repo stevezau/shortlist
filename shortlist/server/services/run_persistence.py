@@ -1419,9 +1419,9 @@ def audit_sweep(
         "warning",
         run_id,
         dry_run=dry_run,
-        reason="row was broken beyond repair-in-place — no share filter could hide it (wrong "
-        "type for its library, or no shortlist label at all — an orphan from an interrupted "
-        "run), or it shared a collection tag with other users' rows and held their picks. Keys "
+        reason="row was broken beyond repair in place: no share filter could hide it (wrong "
+        "type for its library, or no shortlist label at all, an orphan from an interrupted "
+        "run), or it shared a collection tag with other people's rows and held their picks. Keys "
         "starting 'freed-name helper:' are not rows: a helper a stopped run left behind while "
         "freeing a row's name",
         deleted=report.swept_rows,
@@ -1505,8 +1505,8 @@ def audit_orphan_deletes(
         "warning",
         run_id,
         dry_run=dry_run,
-        reason="its label names no one Shortlist knows — the person was removed from the server or from Shortlist "
-        "— and the roster read was complete, so the collection was deleted rather than hidden",
+        reason="its label names no one Shortlist knows (the person was removed from the server or from Shortlist) "
+        "and the roster read was complete, so the collection was deleted",
         deleted=report.orphan_deletions,
         **origin,
     )

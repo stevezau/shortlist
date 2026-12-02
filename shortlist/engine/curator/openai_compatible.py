@@ -182,7 +182,7 @@ class OpenAICompatibleCurator(OpenAICurator):
         """
         models = self.list_models()
         if not models:
-            return "connected — the server reports no models loaded"
-        result = f"connected — {len(models)} model(s) available"
+            return "connected. The server reports no models loaded"
+        result = f"connected, {len(models)} model(s) available"
         warning = ollama_context_warning(str(self._client.base_url), self._model)
         return f"{result}. {warning}" if warning else result

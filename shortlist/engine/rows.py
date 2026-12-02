@@ -68,6 +68,9 @@ from shortlist.engine.taste import HistoryMix, TastePrompt, history_mix, recent_
 from shortlist.engine.themes import theme_content_hash
 from shortlist.engine.web_guidance import BUILTIN, Guidance, resolve_guidance
 
+#: Why a shared row with a theme is skipped. Stored on the run; the assistant matches it by text.
+SHARED_AI_ROW_REASON = "An AI row has to be built per person. Make it a per-person row."
+
 
 def effective_row_sources(spec: RowSpec, default_sources: list[str]) -> tuple[str, ...]:
     """The candidate sources a row actually gathers from, sorted (so identical sets share one pool).
@@ -1884,9 +1887,9 @@ def _why_no_rows(user: UserProfile, cfg: EngineConfig) -> str:
     if not per_person:
         shared = len(cfg.shared_rows())
         return (
-            f"There are no per-person rows to build. Every enabled row ({shared}) is a SHARED row, which is "
-            "built once for the whole server from what several people have watched — not per person. "
-            "Add a per-person row (Rows → New row) to give people their own."
+            "There are no per-person rows to build. Every enabled row is a shared row, built once from "
+            "what several people have watched. Add a per-person row (Rows → New row) to give people "
+            "their own."
             if shared
             else "No rows are enabled, so there was nothing to build."
         )
@@ -1929,12 +1932,9 @@ def _why_nothing_rebuilt(selection: list[dict]) -> str | None:
     held = len(by_decision.get("held_idle", set()))
     waiting = len(by_decision.get("carried_forward", set()))
     if not waiting:
-        return (
-            "Their rows were due to rebuild tonight, but they haven't watched anything since those rows "
-            "were built — so last run's titles were redelivered unchanged."
-        )
+        return "Nothing watched since their rows were last built, so last run's titles were kept."
     if not held:
-        return "It wasn't any of their rows' night to rebuild, so last run's titles were redelivered unchanged."
+        return "None of their rows were due tonight, so last run's titles were kept."
     return (
         f"Nothing was re-picked for them tonight: {waiting} {'row was' if waiting == 1 else 'rows were'} "
         f"not due to rebuild, and {held} {'was' if held == 1 else 'were'} held because they haven't "
@@ -2001,7 +2001,7 @@ def _why_season_row_empty(
     if audience:
         return f"No {season} {one} in {libraries} {audience}, so it had nothing to show tonight."
     if seen is not None and held <= seen:
-        return f"No {season} {many} are left for them — they've seen {f'all {len(held)}' if len(held) > 1 else 'it'}."
+        return f"No {season} {many} are left for them. They've seen {f'all {len(held)}' if len(held) > 1 else 'it'}."
     return f"None of the {len(held)} {season} {many} in {libraries} could be picked for them tonight."
 
 
@@ -2027,11 +2027,10 @@ def _why_cold_skipped(user: UserProfile, cfg: EngineConfig, specs: list[RowSpec]
         was = "was" if removed == 1 else "were"
         removal = f", so {removed} {copies} of {'it' if one_row else 'them'} already on Plex {was} removed"
     return (
-        f"Not enough watch history yet — {len(user.history)} of {cfg.min_history} titles. "
+        f"Not enough watch history yet: {len(user.history)} of {cfg.min_history} titles. "
         f"The {'row' if one_row else f'{len(specs)} rows'} due in this run "
-        f"{'is' if one_row else 'are'} set to build nothing until then{removal}. "
-        f"{'It comes back on its own' if one_row else 'They come back on their own'} "
-        "once this person crosses the threshold."
+        f"{'is' if one_row else 'are'} not built until then{removal}. "
+        f"{'It is' if one_row else 'They are'} built once this person has {cfg.min_history} watched titles."
     )
 
 
@@ -4582,7 +4581,7 @@ def _shared_row(
     if spec.theme is not None:
         logger.warning("shared row '{}' has a theme, which only a per-person row can follow; skipped", spec.slug)
         user_report.status = "skipped"
-        user_report.reason = "An AI row can't be shared: it is built per person. Make it a per-person row."
+        user_report.reason = SHARED_AI_ROW_REASON
         return None
     cfg = ctx.config
     audience = [u for u in users if spec.audience is None or u.plex_account_id in spec.audience]
@@ -4650,7 +4649,7 @@ def _shared_row(
             if len(audience) >= threshold
             else f"A shared row needs at least {threshold} people with overlapping viewing, but only {who} "
             f"{'is' if len(audience) == 1 else 'are'} in this row's audience and active in runs (enabled, "
-            f"not paused) — so it can never build. Add more people to the audience, or make this a "
+            f"not paused), so it can never build. Add more people to the audience, or make this a "
             f"per-person row so each of them gets their own."
         )
         logger.info("shared row '{}': no title watched by >= {} people yet", spec.slug, threshold)
@@ -4698,7 +4697,7 @@ def _shared_row(
         "total": len(agg_history),
         "recent": [
             {
-                "title": f"{example[key].title} — {n} people watched it",
+                "title": f"{example[key].title}: {n} people watched it",
                 "media": key[1].value,
                 "library": "",
                 "year": example[key].year,

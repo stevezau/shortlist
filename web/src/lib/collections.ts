@@ -342,7 +342,7 @@ export function rowOverrides(
   // null = no limit, so only a limit that is set gets a badge.
   if (collection.max_runtime != null) parts.push(`Max length ${collection.max_runtime} min`);
   const { min_year: fromYear, max_year: toYear } = collection;
-  if (fromYear != null && toYear != null) parts.push(`Released ${fromYear}–${toYear}`);
+  if (fromYear != null && toYear != null) parts.push(`Released ${fromYear}-${toYear}`);
   else if (fromYear != null) parts.push(`From ${fromYear}`);
   else if (toYear != null) parts.push(`Up to ${toYear}`);
   if (collection.min_rating != null) parts.push(`Rating ${collection.min_rating}+`);

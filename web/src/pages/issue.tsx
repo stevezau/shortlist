@@ -73,7 +73,7 @@ interface Check {
 const CHECKS: Check[] = [
   {
     id: "title",
-    label: "Is this title counted as watched?",
+    label: "Watched status of a title",
     blurb:
       "Where one title stands for every person: watched record, episodes, cap, delivery.",
     needs: "title",
@@ -81,15 +81,15 @@ const CHECKS: Check[] = [
   },
   {
     id: "person",
-    label: "What have we read of one person's history?",
+    label: "A person's watch history",
     blurb:
-      "Library by library — separates “watches nothing” from “a library refused their token”.",
+      "Library by library. Separates “watches nothing” from “a library refused their token”.",
     needs: "person",
     run: ({ person }) => api.supportPerson(person),
   },
   {
     id: "rows",
-    label: "Which setting actually applied?",
+    label: "Settings that applied to each row",
     blurb:
       "The global default versus a per-row override, with the winner marked.",
     needs: "nothing",
@@ -97,7 +97,7 @@ const CHECKS: Check[] = [
   },
   {
     id: "row-schedule",
-    label: "When do each row's titles next refresh?",
+    label: "Next refresh of each row",
     blurb:
       "A setting change does nothing until the row's titles refresh. This says when that is.",
     needs: "nothing",
@@ -105,16 +105,16 @@ const CHECKS: Check[] = [
   },
   {
     id: "libraries",
-    label: "Which libraries can Shortlist see?",
+    label: "Libraries Shortlist can see",
     blurb: "Key, kind, and how many titles Plex matched to a TMDB id.",
     needs: "nothing",
     run: () => api.supportLibraries(),
   },
   {
     id: "connection",
-    label: "Can we read everyone's history?",
+    label: "Watch history access per person",
     blurb:
-      "Per person: do we hold a working token, and which libraries has it ever read.",
+      "Per person: whether Shortlist holds a working token, and which libraries it has read.",
     needs: "nothing",
     run: () => api.supportConnection(),
   },
@@ -122,69 +122,69 @@ const CHECKS: Check[] = [
     id: "read-as",
     label: "Ask Plex directly, as one person",
     blurb:
-      "Reads the server using their own token — the one thing you cannot do from a browser.",
+      "Reads the server with their token.",
     needs: "read-as",
     run: ({ person, endpoint, section }) =>
       api.supportReadAs(person, endpoint, section),
   },
   {
     id: "sharing",
-    label: "Who can see whose rows?",
+    label: "Who can see which rows",
     blurb:
-      "The live share filters on Plex, with our privacy exclusions separated out.",
+      "The live share filters on Plex, with Shortlist's excludes shown separately.",
     needs: "nothing",
     run: () => api.supportSharing(),
   },
   {
     id: "surfaces",
-    label: "Where is each row actually showing?",
+    label: "Where each row shows",
     blurb:
-      "The only check that sees the OWNER's own Home screen — no share filter hides anything there.",
+      "Shows the owner's Home screen, where no share filter applies.",
     needs: "nothing",
     run: () => api.supportSurfaces(),
   },
   {
     id: "drift",
-    label: "Does Plex match our records?",
+    label: "Plex against Shortlist's records",
     blurb:
-      "Rows we think we delivered, against what is actually on the server.",
+      "Rows Shortlist recorded as delivered, against what is on the server.",
     needs: "nothing",
     run: () => api.supportDrift(),
   },
   {
     id: "pick",
-    label: "Why is this in their row?",
+    label: "Why a title is in a row",
     blurb:
-      "The seed it came from, the source that suggested it, and how strongly.",
+      "The title it came from, the source that suggested it, and how strongly.",
     needs: "person+title",
     run: ({ person, title }) => api.supportPick(person, title),
   },
   {
     id: "missing",
-    label: "Why is this NOT in their row?",
+    label: "Why a title is not in a row",
     blurb:
-      "Never suggested, or suggested and then dropped — and by which stage.",
+      "Never suggested, or suggested and then dropped, and at which stage.",
     needs: "person+title",
     run: ({ person, title }) => api.supportMissing(person, title),
   },
   {
     id: "funnel",
-    label: "Why is their row short?",
+    label: "Why a row is short",
     blurb:
-      "Counts at every stage, so the stage that emptied the row names itself.",
+      "Counts at each stage.",
     needs: "person",
     run: ({ person }) => api.supportFunnel(person),
   },
   {
     id: "ai",
-    label: "What did the AI do?",
+    label: "AI activity",
     blurb: "Provider, tokens spent per step, and any error it hit.",
     needs: "person",
     run: ({ person }) => api.supportAi(person),
   },
   {
     id: "timeline",
-    label: "What has been happening?",
+    label: "Recent activity",
     blurb:
       "Runs, jobs and changes on one axis, in your local time. Name someone to narrow it to them.",
     // The server has always taken a person here; the page hardcoded "" and so could never ask for
@@ -195,49 +195,49 @@ const CHECKS: Check[] = [
   },
   {
     id: "settings-history",
-    label: "What changed recently?",
+    label: "Recent changes",
     blurb: "Settings edits, and whether the rows have refreshed since.",
     needs: "nothing",
     run: () => api.supportSettingsHistory(),
   },
   {
     id: "errors",
-    label: "What errors has it logged?",
+    label: "Logged errors",
     blurb: "Recent warnings and errors, already stripped of anything secret.",
     needs: "nothing",
     run: () => api.supportErrors(),
   },
   {
     id: "runs",
-    label: "How did the last few runs go?",
+    label: "Recent runs",
     blurb: "Per run: who it could not build for, and the error it hit.",
     needs: "nothing",
     run: () => api.supportRecentRuns(),
   },
   {
     id: "jobs",
-    label: "Is background work stuck?",
+    label: "Background jobs",
     blurb: "Queued, running and failed jobs, with the last error.",
     needs: "nothing",
     run: () => api.supportJobs(),
   },
   {
     id: "clocks",
-    label: "Are the clocks right?",
+    label: "Clocks and schedules",
     blurb: "Timezone, offset, and when each scheduled job next runs.",
     needs: "nothing",
     run: () => api.supportClocks(),
   },
   {
     id: "database",
-    label: "Is the database healthy?",
-    blurb: "Migration version, tables actually present, size.",
+    label: "Database health",
+    blurb: "Migration version, tables present, size.",
     needs: "nothing",
     run: () => api.supportDatabase(),
   },
   {
     id: "config",
-    label: "Where did my settings come from?",
+    label: "Where settings came from",
     blurb:
       "Environment variables seed the database once, then stop mattering. This says which won.",
     needs: "nothing",
@@ -258,7 +258,7 @@ const PROBLEMS: { title: string; blurb: string; checks: string[] }[] = [
   {
     title: "They keep seeing something they've watched",
     blurb:
-      "Checks whether we have a watched record for it, and which cap applied.",
+      "Checks for a watched record of it, and which cap applied.",
     checks: ["title"],
   },
   {
@@ -268,7 +268,7 @@ const PROBLEMS: { title: string; blurb: string; checks: string[] }[] = [
   },
   {
     title: "One person's recommendations look wrong",
-    blurb: "Shows what we've managed to read of their history.",
+    blurb: "Shows what Shortlist has read of their history.",
     checks: ["person"],
   },
   {
@@ -370,7 +370,7 @@ export function IssuePage() {
         title="Have an issue?"
         subtitle={
           <span className="block max-w-[65ch]">
-            Run a few read-only checks to find out what's happening — most answer the question on their own. If they don't, the last step turns what you found into a bug report. Nothing here changes your Plex server, your rows, or your settings.
+            Read-only checks to diagnose a problem, then a bug report you can paste. Nothing here changes your server, rows or settings.
           </span>
         }
       />
@@ -385,7 +385,7 @@ export function IssuePage() {
         <ErrorNote
           message={apiErrorMessage(
             status.error,
-            "Could not reach the Shortlist server.",
+            "Couldn’t reach the Shortlist server. Try again.",
           )}
           onRetry={() => void status.refetch()}
         />
@@ -396,7 +396,7 @@ export function IssuePage() {
           onToggle={(on) => toggle.mutate(on)}
           error={
             toggle.isError
-              ? apiErrorMessage(toggle.error, "Could not change that.")
+              ? apiErrorMessage(toggle.error, "Couldn’t change that. Try again.")
               : null
           }
         />
@@ -549,7 +549,7 @@ function ModeBanner({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
           <p className="text-sm font-semibold">
-            {enabled ? "Checks are switched on" : "Read-only checks"}
+            {enabled ? "Checks are switched on" : "Checks are off"}
           </p>
           <p className="text-xs text-muted-foreground">
             {enabled
@@ -770,7 +770,7 @@ function CheckPanel({ check }: { check: Check }) {
                 Plex username
                 {!requiresPerson && (
                   <span className="ml-1 font-normal text-muted-foreground">
-                    — optional, leave blank for the whole server
+                    (optional, leave blank for the whole server)
                   </span>
                 )}
               </Label>
@@ -791,7 +791,7 @@ function CheckPanel({ check }: { check: Check }) {
                 {people.map((u) => (
                   <option key={u.slug} value={u.slug}>
                     {u.display_name && u.display_name !== u.slug
-                      ? `${u.display_name} — ${u.slug}`
+                      ? `${u.display_name} (${u.slug})`
                       : u.slug}
                   </option>
                 ))}
@@ -799,7 +799,7 @@ function CheckPanel({ check }: { check: Check }) {
               {unknownPerson ? (
                 <p className="text-xs text-warning">
                   No one on this server is called “{person.trim()}”. Pick from
-                  the list — it's their Plex username, not their display name.
+                  the list. Use their Plex username.
                 </p>
               ) : null}
             </div>
@@ -900,13 +900,13 @@ function CheckPanel({ check }: { check: Check }) {
       {result.isError ? (
         <>
           <ErrorNote
-            message={apiErrorMessage(result.error, "That check could not run.")}
+            message={apiErrorMessage(result.error, "Couldn’t run that check. Try again.")}
             onRetry={() => void result.refetch()}
           />
           <div>
             <CopyButton
               label="Copy this failure"
-              text={`${check.label}\n${apiErrorMessage(result.error, "That check could not run.")}`}
+              text={`${check.label}\n${apiErrorMessage(result.error, "Couldn’t run that check. Try again.")}`}
             />
           </div>
         </>
@@ -915,7 +915,7 @@ function CheckPanel({ check }: { check: Check }) {
       {typeof data?.text === "string" ? (
         <>
           <p className="text-xs text-muted-foreground">
-            This is exactly what “Copy for support” puts on your clipboard:
+            This is what “Copy for support” puts on your clipboard:
           </p>
           <pre className="max-h-96 overflow-auto rounded-md border border-border bg-elevated p-3 font-mono text-xs leading-relaxed">
             {data.text}
@@ -948,7 +948,7 @@ function HealthStrip() {
   if (health.isError) {
     return (
       <ErrorNote
-        message={apiErrorMessage(health.error, "Could not run the checks.")}
+        message={apiErrorMessage(health.error, "Couldn’t run the checks. Try again.")}
         onRetry={() => void health.refetch()}
       />
     );
@@ -1039,11 +1039,10 @@ function ReportSection({
           The distinction is stated as behaviour ("wrong" vs "not sure"), not as a category name,
           since nobody classifies their own problem correctly on the way in. */}
       <p className="text-sm text-muted-foreground">
-        Not sure whether it's broken? Ask — questions get answered and stay
-        searchable for whoever hits the same thing next.
+        Ask a question if you're not sure it's broken.
         {diagnosticsAvailable
-          ? " If something is genuinely wrong, open an issue and attach the report below, so whoever picks it up already has the answers to the first three questions they'd ask."
-          : " If something is genuinely wrong, open an issue. To attach the diagnostics with it, switch the checks on above first — the report is built by the same read-only tools."}
+          ? " If something is wrong, open an issue and attach the report below."
+          : " If something is wrong, open an issue. To attach diagnostics, switch the checks on above first."}
       </p>
 
       <div className="flex flex-wrap gap-2">
@@ -1082,9 +1081,9 @@ function ReportSection({
               )}
               <span aria-live="polite">
                 {state === "copied"
-                  ? "Copied — paste it into the issue"
+                  ? "Copied. Paste it into the issue."
                   : state === "error"
-                    ? "Couldn't copy — use the download instead"
+                    ? "Couldn't copy. Use the download instead."
                     : "Copy the summary"}
               </span>
             </Button>
@@ -1111,25 +1110,17 @@ function ReportSection({
         <div className="flex flex-col gap-1.5 text-xs text-muted-foreground">
           <p>
             <strong className="font-medium text-foreground">
-              Give it a skim before posting anywhere public.
+              Review before posting publicly.
             </strong>{" "}
             Passwords, tokens, API keys, IP addresses and your server&rsquo;s
-            machine id are masked — in the report and in the logs, with a URL
-            reduced to{" "}
-            <code className="font-mono">http://&lt;host&gt;:32400</code> — but
-            logs are free text, so treat that as a good first pass rather than a
-            guarantee.
+            machine id are masked in the report and the logs (a URL becomes{" "}
+            <code className="font-mono">http://&lt;host&gt;:32400</code>). Logs are free text, so masking may miss something.
           </p>
           <p>
-            It <strong className="font-medium text-foreground">does</strong>{" "}
-            include your library names, the titles involved, and the Plex
-            usernames of people on your server. Replace those yourself if that
-            matters to you.
+            It includes library names, titles and Plex usernames.
           </p>
           <p>
-            On a busy server the summary runs to tens of kilobytes — more than a
-            chat message holds, so attach it as a file if a paste gets cut off.
-            The download adds the full logs and takes a few seconds to build.
+            On a busy server the summary is tens of kilobytes. Attach it as a file if a paste gets cut off. The download adds the full logs and takes a few seconds to build.
           </p>
         </div>
       )}

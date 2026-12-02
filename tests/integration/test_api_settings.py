@@ -830,7 +830,7 @@ class TestSettingsApi:
         client.put("/api/settings", json={"values": {"searxng.url": "http://searx:8080"}})
         monkeypatch.setattr(
             "shortlist.engine.clients.search.SearxngClient.ping",
-            lambda self: "SearXNG responded — 8 results",
+            lambda self: "SearXNG responded: 8 results",
         )
         ok = client.post("/api/settings/test/searxng").json()
         assert ok["ok"] is True and "SearXNG responded" in ok["message"]

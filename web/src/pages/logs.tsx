@@ -142,8 +142,7 @@ export function LogsPanel() {
     <div>
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <p className="min-w-[16rem] flex-1 text-sm text-muted-foreground">
-          Passwords, tokens and API keys are redacted. Review account names, titles and server
-          addresses before sharing.
+          Secrets are redacted. Check names, titles and addresses before sharing.
         </p>
         <div className="flex shrink-0 gap-2">
           <Button
@@ -161,7 +160,7 @@ export function LogsPanel() {
             {copyState === "copied"
               ? "Copied"
               : copyState === "error"
-                ? "Couldn’t copy — try again"
+                ? "Couldn’t copy. Try again."
                 : "Copy"}
           </Button>
           <DownloadButton
@@ -281,8 +280,7 @@ export function LogsPanel() {
                 ? `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`
                 : `${lines.length} ${lines.length === 1 ? "line" : "lines"}`}
               {page.file ? ` · ${page.file}` : ""} · everything down to DEBUG is
-              recorded whatever level you pick &mdash; the full history is in
-              the download
+              recorded whatever level you pick. The download has the full history.
             </p>
           </div>
         )}

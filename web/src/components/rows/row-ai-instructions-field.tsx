@@ -47,10 +47,10 @@ function backendNote(backend: string, inert: AiInstructionsInert): string | null
     return "Your AI provider can't search the web itself, so these instructions have no effect. Choose Exa, SearXNG or Keenable in Settings → Connections.";
   }
   if (backend === "exa") {
-    return "You search with Exa, a web-search service. Exa's searches start from each person's recent watches and are shared between people, so these instructions decide which of Exa's titles the AI keeps, not what Exa looks for.";
+    return "You search with Exa. Its searches start from each person's recent watches and are shared between people, so these instructions decide which of Exa's titles the AI keeps.";
   }
   if (backend === "searxng") {
-    return "You search with SearXNG, a self-hosted search engine. Its results start from each person's recent watches; these instructions decide which titles the AI picks from them.";
+    return "You search with SearXNG. Its results start from each person's recent watches; these instructions decide which titles the AI picks.";
   }
   if (backend === "keenable") {
     return "You search with Keenable, a hosted web-search API. Its results start from each person's recent watches; these instructions decide which titles the AI picks from them.";
@@ -102,9 +102,9 @@ export function RowAiInstructionsField({
           <div className="space-y-1 rounded-md border border-dashed p-3">
             <p className="text-sm font-medium">Shortlist always adds these</p>
             <p className="text-sm text-muted-foreground">
-              Today&apos;s year, and that the AI must search rather than answer from memory. The exact
-              title and release year for every pick, so it can be found in your library. Only titles
-              already out. The reply format.
+              Today&apos;s year and an instruction to search the web for titles. The title
+              and release year for every pick, so it can be found in your library. A rule to pick only
+              titles already out. The reply format.
             </p>
           </div>
         }
@@ -126,7 +126,7 @@ export function RowAiInstructionsField({
 
       <details onToggle={(event) => setPreviewOpen(event.currentTarget.open)}>
         <summary className="cursor-pointer text-sm font-medium text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-          Exactly what&apos;s sent
+          What&apos;s sent
         </summary>
         {previewOpen && (
           <div className="mt-3">

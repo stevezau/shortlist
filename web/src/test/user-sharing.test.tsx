@@ -69,6 +69,6 @@ describe("UserSharing", () => {
     renderCard(user({ user_type: "owner" }));
 
     expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.getByText(/no sharing settings/i)).toBeInTheDocument();
+    expect(screen.getByText(/no Plex sharing settings/i)).toBeInTheDocument();
   });
 });

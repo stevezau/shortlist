@@ -59,7 +59,7 @@ export function AcquisitionClaims() {
   return (
     <section className="mx-auto mb-5 max-w-6xl rounded-lg border border-warning/50 bg-warning/5 px-4 py-4 sm:px-5" aria-labelledby="acquisition-recovery-title">
       <h2 id="acquisition-recovery-title" className="font-semibold">Acquisition checks needing review</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Inspect the actual destination before allowing a title to be requested again. Releasing a claim does not send the title.</p>
+      <p className="mt-1 text-sm text-muted-foreground">Check the destination before allowing a title to be requested again. Releasing a claim does not send the title.</p>
       <div className="mt-3 divide-y rounded-md border bg-card">
         {claimsQuery.data.items.map((claim) => {
           const active = claim.status === "reserved" || claim.status === "external_started";
@@ -103,8 +103,8 @@ export function RequestsEmptyState({ requestsEnabled, autoSend }: { requestsEnab
         title="Nothing waiting"
         hint={
           autoSend
-            ? "When a run turns up a great pick your library doesn't have, it lands here for your approval. The strongest ones are sent for you — Settings → Requests decides where that line sits."
-            : "When a run turns up a great pick your library doesn't have, it lands here for your approval. Nothing is sent without you: automatic sending is off in Settings → Requests."
+            ? "When a run finds a pick your library doesn't have, it lands here for your approval. The strongest are sent for you. Settings → Requests sets the cutoff."
+            : "When a run finds a pick your library doesn't have, it lands here for your approval. Nothing is sent without you: automatic sending is off in Settings → Requests."
         }
         action={
           <Button asChild variant="outline" size="sm">
@@ -183,7 +183,7 @@ export function WaitingSection({
     return (
       <EmptyState
         title="Inbox clear"
-        hint="Nothing is waiting on you right now. Titles your people would have loved, but your library doesn't have, will show up here after the next run."
+        hint="Nothing is waiting on you. Titles your library lacks that people would want show up here after the next run."
       />
     );
   }
@@ -436,11 +436,9 @@ export function SentSection({
         <NoMatches label="sent" total={sent.length} />
       ) : (
         <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-          Nothing sent yet. Whenever a title goes out &mdash;
-          because you approved it in Waiting, or because
-          Shortlist sent it for you &mdash; it&rsquo;s logged
-          here: the title, when it went, what the app said,
-          and who wanted it.
+          Nothing sent yet. Each title that goes out, whether you approved it
+          in Waiting or Shortlist sent it, is logged here with when it went,
+          what the app said and who wanted it.
         </p>
       )}
     </section>
