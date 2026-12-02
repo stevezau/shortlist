@@ -4921,6 +4921,8 @@ export interface components {
             held: components["schemas"]["HeldTitleOut"][];
             /** Unread */
             unread: number;
+            /** Waiting */
+            waiting: number;
         } & {
             [key: string]: unknown;
         };

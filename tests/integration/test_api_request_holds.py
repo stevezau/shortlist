@@ -190,7 +190,7 @@ class TestHoldPreview:
     def test_no_picks_reads_nothing_from_tmdb(self, inbox: TestClient, monkeypatch):
         tmdb = _fake_tmdb()
         result = _preview(inbox, monkeypatch, tmdb=tmdb)
-        assert result == {"checked": 4, "held": [], "unread": 0, "excepted": []}
+        assert result == {"checked": 4, "waiting": 4, "held": [], "unread": 0, "excepted": []}
         tmdb.details.assert_not_called()
 
     def test_a_title_tmdb_cannot_read_is_counted_not_shown_as_held(self, inbox: TestClient, monkeypatch):
@@ -253,8 +253,13 @@ class TestHoldPreview:
     def test_exceptions_alone_preview_nothing(self, inbox: TestClient, monkeypatch):
         tmdb = _fake_tmdb()
         result = _preview(inbox, monkeypatch, tmdb=tmdb, except_companies=[A24], except_min_rating=1.0)
-        assert result == {"checked": 4, "held": [], "unread": 0, "excepted": []}
+        assert result == {"checked": 4, "waiting": 4, "held": [], "unread": 0, "excepted": []}
         tmdb.details.assert_not_called()
+
+    def test_a_long_inbox_reports_how_many_titles_it_did_not_read(self, inbox: TestClient, monkeypatch):
+        monkeypatch.setattr("shortlist.server.api.requests.HOLD_PREVIEW_LIMIT", 2)
+        result = _preview(inbox, monkeypatch, tags=[CONCERT_FILM])
+        assert (result["checked"], result["waiting"]) == (2, 4)
 
     def test_an_unknown_media_type_is_refused(self, inbox: TestClient):
         response = inbox.post("/api/requests/hold-preview", json={"media_type": "episode", "genres": [DOCUMENTARY]})
@@ -291,6 +296,14 @@ class TestCompanySearch:
         monkeypatch.setattr(client.app.state.run_service, "build_tmdb_only", lambda: tmdb)
         assert client.get("/api/requests/tmdb-companies?q=a").json() == []
         tmdb.search_companies.assert_not_called()
+
+    def test_a_query_over_100_characters_is_refused(self, client: TestClient, monkeypatch):
+        tmdb = Mock()
+        tmdb.search_companies.return_value = []
+        monkeypatch.setattr(client.app.state.run_service, "build_tmdb_only", lambda: tmdb)
+        assert client.get(f"/api/requests/tmdb-companies?q={'a' * 100}").status_code == 200
+        assert client.get(f"/api/requests/tmdb-companies?q={'a' * 101}").status_code == 422
+        assert tmdb.search_companies.call_count == 1
 
     def test_no_tmdb_key_is_a_clear_503(self, client: TestClient, monkeypatch):
         monkeypatch.setattr(client.app.state.run_service, "build_tmdb_only", lambda: None)

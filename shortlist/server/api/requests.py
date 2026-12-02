@@ -17,7 +17,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from pydantic import BaseModel, Field
-from sqlalchemy import text
+from sqlalchemy import func, text
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import HoldFilter, MediaType
@@ -444,6 +444,8 @@ HOLD_PREVIEW_LIMIT = 100
 _HOLD_PREVIEW_WORKERS = 8
 #: As the season editor's searches: one letter matches half of TMDB.
 _MIN_SEARCH = 2
+#: No company name is longer, and the text goes to TMDB as typed.
+_MAX_SEARCH = 100
 
 
 class HoldPreviewIn(BaseModel):
@@ -485,6 +487,7 @@ class ExceptedTitleOut(PassthroughModel):
 
 class HoldPreviewOut(PassthroughModel):
     checked: int  # pending titles of the asked kind read (at most HOLD_PREVIEW_LIMIT)
+    waiting: int  # all pending titles of the asked kind; more than `checked` when the inbox is longer than the limit
     held: list[HeldTitleOut]
     unread: int  # pending titles TMDB couldn't answer for; a run would hold them too
     # Titles the picks match that an exception sends anyway. Empty for a caller that sends no exceptions.
@@ -499,15 +502,17 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
     """
     media_type = MediaType(body.media_type)
     with request.app.state.sessions() as session:
+        waiting_filter = (
+            ~RequestCandidate.hidden,
+            RequestCandidate.status == "pending",
+            RequestCandidate.media_type == media_type.value,
+        )
+        waiting = session.query(func.count(RequestCandidate.id)).filter(*waiting_filter).scalar() or 0
         rows = (
             session.query(
                 RequestCandidate.tmdb_id, RequestCandidate.title, RequestCandidate.year, RequestCandidate.rating
             )
-            .filter(
-                ~RequestCandidate.hidden,
-                RequestCandidate.status == "pending",
-                RequestCandidate.media_type == media_type.value,
-            )
+            .filter(*waiting_filter)
             .order_by(RequestCandidate.demand.desc(), RequestCandidate.rating.desc(), RequestCandidate.id)
             .limit(HOLD_PREVIEW_LIMIT)
             .all()
@@ -519,7 +524,7 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
         except_min_rating=body.except_min_rating,
     )
     if not holds.picked:
-        return {"checked": len(rows), "held": [], "unread": 0, "excepted": []}
+        return {"checked": len(rows), "waiting": waiting, "held": [], "unread": 0, "excepted": []}
     tmdb = request.app.state.run_service.build_tmdb_only()
     if tmdb is None:
         raise HTTPException(status_code=503, detail="Add a TMDB API key in Settings first.")
@@ -568,7 +573,13 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
             excepted.append({**title, "exception": v[2]})
         else:
             held.append({**title, "story": v[1], "companies": v[3]})
-    return {"checked": len(rows), "held": held, "unread": sum(v is None for v in verdicts), "excepted": excepted}
+    return {
+        "checked": len(rows),
+        "waiting": waiting,
+        "held": held,
+        "unread": sum(v is None for v in verdicts),
+        "excepted": excepted,
+    }
 
 
 class CompanyOut(PassthroughModel):
@@ -579,7 +590,10 @@ class CompanyOut(PassthroughModel):
 
 
 @router.get("/tmdb-companies", response_model=list[CompanyOut])
-async def tmdb_companies(request: Request, q: str = "") -> list[dict]:
+async def tmdb_companies(
+    request: Request,
+    q: Annotated[str, Query(max_length=_MAX_SEARCH)] = "",
+) -> list[dict]:
     """TMDB production companies whose name matches ``q``, best first, for the holds' "From a studio" exception.
 
     Re-ranked from TMDB's first two pages (`TmdbClient.search_companies`): its own order buries the studios

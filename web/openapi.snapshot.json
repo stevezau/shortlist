@@ -4268,10 +4268,15 @@
           "unread": {
             "title": "Unread",
             "type": "integer"
+          },
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
           }
         },
         "required": [
           "checked",
+          "waiting",
           "held",
           "unread"
         ],
@@ -14898,6 +14903,7 @@
             "required": false,
             "schema": {
               "default": "",
+              "maxLength": 100,
               "title": "Q",
               "type": "string"
             }
