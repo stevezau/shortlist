@@ -2,7 +2,7 @@
 
 # Issue #191 — update a "Your requests" row soon after a request lands
 
-Status: design, 2026-11-22. Approach chosen by the owner: **poll Overseerr** (not a webhook).
+Status: **shipped in v1.16.0** (designed 2026-11-22). Approach chosen by the owner: **poll Overseerr** (not a webhook).
 
 **Later owner decisions (2026-11-22), which override the text below:** the switch is **on by
 default**, existing requests rows included. There is **no state table**: what each request still needs is

@@ -1,6 +1,6 @@
 # Custom seasons for Seasonal rows (issue #137)
 
-Status: **designed 2026-10-02**. It extends [discussion-124-seasonal-rows.md](discussion-124-seasonal-rows.md),
+Status: **shipped in v1.10.0** (designed 2026-10-02). It extends [discussion-124-seasonal-rows.md](discussion-124-seasonal-rows.md),
 and every decision there still holds unless this file says otherwise. The mockup the owner agreed is the
 "Custom Seasons Mockup" canvas: a row editor where you tick seasons, add a ready-made one, or create your own.
 
