@@ -287,15 +287,25 @@ write `mode=max` over a cache holding both platforms, so every publish rebuilt a
 under QEMU — measured at 1m04s → 4m51s the day the smoke job landed. Note a scope change costs one
 cold run before the saving shows up.
 
+Every run starts with `already-green` (`scripts/ci_already_green.sh`, tested in
+`tests/unit/test_ci_already_green.py`). On a push whose commit already has a passing push or `workflow_dispatch`
+run, it answers green: the test jobs and `docker-smoke` skip, the `test-python`/`e2e` gates pass as "skipped while
+green", and `docker` publishes. Any doubt (a `gh` error, a rate limit, output that is not a count) answers not green,
+because a wrong "green" publishes an untested image. It filters the newest 100 runs itself: the API's
+`head_sha`/`status` filters lagged 20+ minutes behind a finished run.
+
 What runs, by event:
 
-| Event         | Jobs                                     | Publishes                         |
-| ------------- | ---------------------------------------- | --------------------------------- |
-| push `dev`    | every test job, `docker-smoke`, `docker` | `:dev`                            |
-| pull request  | every test job, `docker-smoke`           | nothing                           |
-| push tag `v*` | all of the above, then `release`         | `:latest` + `:<version>` + `:dev` |
+| Event                            | Jobs                                                | Publishes                         |
+| -------------------------------- | --------------------------------------------------- | --------------------------------- |
+| `workflow_dispatch` on a branch  | every test job, `docker-smoke`                      | nothing                           |
+| push `dev`, commit already green | `already-green`, gates, `docker`                    | `:dev`                            |
+| push `dev`, otherwise            | every test job, `docker-smoke`, `docker`            | `:dev`                            |
+| pull request into `dev`          | every test job, `docker-smoke`                      | nothing                           |
+| push tag `v*`                    | as a `dev` push, then `release`                     | `:latest` + `:<version>` + `:dev` |
 
-A push to `master` runs nothing: `master` only advances by a PR that already ran this workflow.
+A push to `master` and a `dev` → `master` PR run nothing: the PR head is the `dev` tip, whose push run already
+carries `master`'s required checks.
 
 `docker` is gated on `github.event_name == 'push' && (ref == refs/heads/dev || ref starts with
 refs/tags/v)`. The ref half is load-bearing, not defensive: `master` is a push trigger so the stable
@@ -307,8 +317,8 @@ run in parallel. Only `docker` serialises, via its own job-level group — two o
 interleave a partial manifest push.
 
 Both branches are protected: force-pushes and deletions are blocked on each, and `master`
-additionally requires `lint`/`test-python`/`test-web`/`e2e` to pass, so it can only advance through
-a green promotion PR. `dev` deliberately has no required checks — they would block the direct
+additionally requires `lint`/`test-python`/`test-web`/`e2e` on the PR head commit, which the `dev` push run
+of that commit supplies. `dev` deliberately has no required checks — they would block the direct
 pushes that are the normal way to work on it.
 
 Releases are cut by hand: promote `dev` → `master` via PR, then tag `vX.Y.Z` on `master`.

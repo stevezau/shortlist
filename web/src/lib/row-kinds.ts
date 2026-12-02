@@ -13,7 +13,7 @@ import type { CollectionInput, RowSources } from "@/lib/types";
 
 /**
  * Row kinds: what a row IS, worked out from the fields it already has (design:
- * `.claude/docs/plans/row-editor-cleanup-design.md` §3–§5, §11).
+ * `.claude/docs/row-editor-cleanup-design.md` §3–§5, §11).
  *
  * No kind is stored. Everything that decides which settings the editor shows, what a kind switch
  * changes, and what the confirm dialog says reads this one module, so the three cannot disagree.

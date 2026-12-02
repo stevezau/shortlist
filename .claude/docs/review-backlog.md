@@ -317,7 +317,7 @@ Invalidated on run finish, the watch-sync stamp, `watch.reconcile`, `clear_delet
 ## CLOSED 2026-09-27 — pre-existing gaps found during the row-editor cleanup trace
 
 Found read-only while tracing per-person ↔ shared switching for the row-editor cleanup design
-(`.claude/docs/plans/row-editor-cleanup-design.md` §11). Both predate that work and are not touched by
+(`.claude/docs/row-editor-cleanup-design.md` §11). Both predate that work and are not touched by
 it — the design explicitly declines to fix them and sends them here instead. Neither has been
 reproduced on a live server; both are reasoned from the cited code, not measured.
 

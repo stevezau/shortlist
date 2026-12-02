@@ -1,6 +1,8 @@
 # Slow smart collection check: design
 
-Approved by the owner 2026-12-03.
+Approved by the owner 2026-12-03. Status: shipped in 1.16.1 (`PlexClient.slow_smart_collections`,
+`pipeline._slow_smart_collection_phase`, the `slow_smart_collections` run stat, a notification card and a run-page
+callout).
 
 ## Why
 
@@ -54,10 +56,19 @@ see only "runs are slow", and blame Shortlist or Plex. The check tells them whic
   - one owner notification, not repeated every night for the same collection (follow the existing
     `notifications.py` pattern of reading the newest run's stats);
   - message text (follow `.claude/rules/writing.md`): what is slow and by roughly how much, then what to do: in Plex,
-    change the rule "Episode unwatched" to "Unwatched"; if Kometa made it, change `episode_unplayed` to
-    `unplayed_episodes` there, or Kometa will put it back.
+    change the rule "Episode Unwatched" to "Unwatched Episodes" (Plex Web's own labels, read from the section's
+    filter metadata); if Kometa made it, change `episode_unplayed` to `unplayed_episodes` there, or Kometa will put
+    it back.
 - **Docs:** a "Runs are slow on a big TV library" entry in `docs/guides/troubleshooting.md` (one home for the
   explanation; the callout links to it).
+
+## Decided during the build
+
+- Only libraries some row targets are reported (`ctx.delivery_sections`): a slow rule in a library Shortlist never
+  writes to costs a run nothing (release review, 2026-12-03).
+- The check runs after collection ordering, only on runs with people (a privacy sync skips it). A failed read
+  leaves the stat unwritten, so the last finding stays up; an empty list clears the card.
+- The card id is built from the flagged ratingKeys, so a dismissal holds until a different collection is flagged.
 
 ## Left to the builder
 

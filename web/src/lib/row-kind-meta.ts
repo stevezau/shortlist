@@ -1,5 +1,5 @@
 /**
- * The row kinds and their copy (design `.claude/docs/plans/row-editor-cleanup-design.md` §3), shared by
+ * The row kinds and their copy (design `.claude/docs/row-editor-cleanup-design.md` §3), shared by
  * the editor's kind picker and the new-row gallery so the two cannot drift.
  *
  * A leaf module on purpose: `row-kinds.ts` imports `row-templates.ts` for its template names, so the
