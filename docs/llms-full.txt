@@ -2381,6 +2381,14 @@ To check an address from where Shortlist runs, ask the container (swap in your c
 address): `docker exec shortlist curl -s http://192.168.1.10:32400/identity`. A line of XML means
 Shortlist can reach it. An error means the container can't, whatever a browser on your desktop says.
 
+### Runs are slow on a big TV library
+
+A smart collection in Plex can add several seconds to every row change in a TV library with tens of thousands of episodes. Shortlist names the collection on the run page and in a notification when it finds one.
+
+To fix it, open the smart collection in Plex Web, edit it, and change its rule **Episode unwatched** to **Unwatched**. It keeps the same shows. If Kometa made the collection, change `episode_unplayed: true` to `unplayed_episodes: true` in your Kometa config instead, or Kometa puts the old rule back.
+
+Plex re-checks every smart collection in a library after each change to any collection. A rule on episodes makes that check read every episode, so on a large library each check takes seconds. The same rule on shows is much cheaper.
+
 ### A run says "skipped" and no collections were made
 
 A skip always comes from configuration, and the run page says which. The two common ones:
