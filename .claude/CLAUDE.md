@@ -14,13 +14,7 @@ Before feature work, read:
 - [docs/jobs-and-runs-design.md](docs/jobs-and-runs-design.md): runs vs. jobs, the durable queue, the delivery
   ledger. Its §12 audits every state change for whether it actually reaches Plex; read it before touching any
   handler that changes who can see what, because that is where this codebase's recurring bug lives.
-
-Other design records in `docs/` (read when working in that area): `watching-account-transfer-design.md`,
-`watch-signals-design.md`, `issue-137-custom-seasons.md`, `discussion-124-seasonal-rows.md`,
-`discussion-138-ai-custom-rows.md`, `issue-191-requests-row-early-refresh-design.md`,
-`plans/row-editor-cleanup-design.md`, `migration-ci-design.md`, `release-and-branching.md`.
-`docs/review-backlog.md` holds every unfixed review finding. `docs/history-from-user-docs/` keeps background
-that was cut from the user docs.
+- The feature's own design record in `.claude/docs/`, if it has one.
 
 Environment-specific notes live in the gitignored `CLAUDE.local.md` and `.claude/docs/local/`. Keep hostnames,
 IPs and personal paths out of everything committed.
