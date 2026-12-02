@@ -47,7 +47,7 @@ function renderRuns() {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <RecentRuns userId={7} userSlug="wjat" />
+        <RecentRuns userId={7} userSlug="casey" />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -66,7 +66,7 @@ describe("RecentRuns", () => {
 
     expect(
       await screen.findByRole("link", { name: /Run #42/ }),
-    ).toHaveAttribute("href", "/runs/42?user=wjat");
+    ).toHaveAttribute("href", "/runs/42?user=casey");
   });
 
   it("reads a skip as a deliberate outcome with its reason, not as a failure", async () => {

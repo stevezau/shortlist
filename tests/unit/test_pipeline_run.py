@@ -499,7 +499,7 @@ class TestRun:
 
         The sidebar activity pill shows the most recent stage event, so it froze on the last user's
         last stage for the whole tail. On a real server that was ~25 minutes reading
-        "kateystreet — gathering candidates" while the run was actually ordering collections: a
+        "jordan — gathering candidates" while the run was actually ordering collections: a
         healthy run indistinguishable from a wedged one.
         """
         stages: list[tuple[str, str]] = []

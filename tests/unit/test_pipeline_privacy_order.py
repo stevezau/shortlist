@@ -616,13 +616,13 @@ class TestConverge:
     def test_a_stranded_row_is_taken_off_the_owners_home(self, ctx: EngineContext):
         """The a large production server case: a shared user's row left on the owner's Home by an older build, whose
         owner is not in tonight's run so promote never revisits it."""
-        stranded = self._collection(1, "Shortlist_gemnath")
+        stranded = self._collection(1, "Shortlist_robin")
         report = self._run(ctx, [stranded], promoted=set())
 
         stranded.visibility.return_value.updateVisibility.assert_called_once_with(
             recommended=True, home=False, shared=True
         )
-        assert report.converged == ["Shortlist_gemnath"]
+        assert report.converged == ["Shortlist_robin"]
 
     def test_the_owners_own_row_is_left_alone(self, ctx: EngineContext):
         """The owner's row belongs on the owner's Home — converge must not strip it."""
@@ -671,14 +671,14 @@ class TestConverge:
         sync check would answer "corrected 0" forever, whatever the server actually holds.
         """
         ctx.config.dry_run = True
-        stranded = self._collection(1, "Shortlist_gemnath")
+        stranded = self._collection(1, "Shortlist_robin")
         settled = self._collection(2, "Shortlist_sarah", on_owner_home=False)
 
         report = self._run(ctx, [stranded, settled], promoted=set())
 
         stranded.visibility.return_value.updateVisibility.assert_not_called()
         settled.visibility.return_value.updateVisibility.assert_not_called()
-        assert report.converged == ["Shortlist_gemnath"]  # only the one actually stranded
+        assert report.converged == ["Shortlist_robin"]  # only the one actually stranded
 
     def test_a_shared_row_is_left_on_the_owners_home(self, ctx: EngineContext):
         """A SHARED row is ONE public collection labelled `shortlist__shared_<row>`, and it belongs on
@@ -777,7 +777,7 @@ class TestConverge:
     def test_a_pms_failure_never_fails_the_run(self, ctx: EngineContext):
         """Converge runs after the real work and only ever removes visibility — a wobble here must
         not sink a run that already delivered everyone's rows. Next run retries."""
-        exploding = self._collection(1, "Shortlist_gemnath")
+        exploding = self._collection(1, "Shortlist_robin")
         exploding.visibility.side_effect = RuntimeError("PMS timeout")
 
         report = self._run(ctx, [exploding], promoted=set())  # must not raise

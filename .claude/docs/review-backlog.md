@@ -48,7 +48,7 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 - #152 AI-search credit, settled 2026-10-11 (replays of 46 held-out discoveries per setup, final code):
   Exa + Claude and Exa + local model keep `scaled:0.7` (no hit loss, AI share ~2x). SearXNG + Claude keeps it
   (0/0: 5/5/5 hits, share 3% -> 6%). Native search is NOT credited (f630ae88): every scale cost 2 of 6 hits.
-  Live, fresh rows: MooHouse 0 of 120 AI titles before, 35 of 240 after. Still open, low priority:
+  Live, fresh rows: the canary account 0 of 120 AI titles before, 35 of 240 after. Still open, low priority:
   - With the opt-in history mix (6/6) credit costs about 1-2 hits on every setup (Exa+Claude 15 -> 13,
     SearXNG+Claude 5 -> 4, Exa+llama 4 -> 1). The 3x-sample local check was stopped unfinished. If it
     matters, try crediting history seeds at a lower scale than recent ones and replay.
@@ -147,7 +147,7 @@ alone would credit the wrong title. `_pick_dicts` now writes `media_type` on eve
 already in the database were written before it did.
 
 On a large production server every `run_shared_rows` row up to and including run 25 (2026-08-23) carries
-`media_type: None` for every pick. The effect is measurable: `thats_no_moon` played The Bear at
+`media_type: None` for every pick. The effect is measurable: one person played The Bear at
 2026-08-23 19:41, the play is in the scan and resolves to `(136315, "show")`, run 25's shared row
 contains The Bear — and `shared_credits` returns **0**, because the row's key pool was built from
 picks with no type.

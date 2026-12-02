@@ -439,7 +439,7 @@ class TestPlexClient:
         a large production server 2026-09-06: `PUT /library/collections/687180/items` answered 500 after exactly 10.0s
         while that same collection served eight GETs and a children read as 200 either side of it.
         It arrives as a plexapi BadRequest rather than a timeout, so the retry ladder never saw it
-        and user j.fm failed for the whole run after 9.5 minutes of work - having already had their
+        and user a.bc failed for the whole run after 9.5 minutes of work - having already had their
         other row delivered.
         """
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
