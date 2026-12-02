@@ -214,13 +214,13 @@ def _two_account_html(columns: str) -> str:
 </style></head>
 <body>
   <div class="head">
-    <h1>Same server, same night</h1>
-    <p>Each Home read with that account's own Plex token</p>
+    <h1>Two people, one server</h1>
+    <p>Each Home as that account sees it</p>
   </div>
   <div class="cols">{columns}</div>
   <p class="foot">
-    <b>Neither can see the other's row.</b>
-    Plex is told to hide it from them, so it never reaches their Home in the first place.
+    <b>Neither sees the other's rows.</b>
+    Each account's share filter hides them.
   </p>
 </body></html>"""
 
