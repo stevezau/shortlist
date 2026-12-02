@@ -19,7 +19,7 @@ import type { RunRowCost, RunUserResult } from "@/lib/types";
 /** A sticky section header inside the scrollable user list. */
 function GroupLabel({ children }: { children: ReactNode }) {
   return (
-    <p className="sticky top-0 z-10 bg-muted/90 px-3 py-1.5 text-xs font-medium uppercase tracking-wide text-muted-foreground backdrop-blur-sm">
+    <p className="sticky top-0 z-10 bg-muted px-3 py-1.5 text-sm font-medium text-muted-foreground">
       {children}
     </p>
   );
@@ -257,7 +257,7 @@ export function UserTabs({
                   {failedTotal} failed
                 </span>
               ) : okTotal === 0 && skippedTotal > 0 ? (
-                `${skippedTotal} skipped — nothing was built`
+                `${skippedTotal} skipped, nothing built`
               ) : showSummary ? (
                 `${okTotal} succeeded${skippedTotal > 0 ? `, ${skippedTotal} skipped` : ""}${pendingTotal > 0 ? `, ${pendingTotal} pending` : ""}`
               ) : null;

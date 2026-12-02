@@ -986,7 +986,7 @@ class TestShelfContention:
         assert "still reorders" in body
         # And it must not overstate the exposure: converge clears promotedToOwnHome on every run
         # (pipeline.py `converge_phase`), so this is a window between runs, not a permanent leak.
-        assert "clears that on every run" in body
+        assert "clears them on every run" in body
         # No hardcoded date about someone else's release cadence — it rots on every server running
         # the image the day they cut a release.
         assert "2026" not in body
@@ -1124,9 +1124,9 @@ class TestRowsWithNoNameForNewcomers:
         assert got is not None
         assert "nothing watched yet" in got["title"]
         assert got["dismissable"] is True
-        # Says what to DO and that nothing was destroyed — the two things an alarmed operator needs.
+        # Says what to DO, and what happens if they do nothing.
         assert "Name for people with nothing watched yet" in got["body"]
-        assert "Nothing has been deleted" in got["body"]
+        assert "Without it" in got["body"]
 
     def test_the_title_names_the_row_without_its_placeholder_braces(self, session):
         """Every row this alert can fire for has `{top_seed}` in its name by definition, so quoting
@@ -1225,8 +1225,8 @@ class TestTheEnforcementAlertCanClearItself:
 
         body = notif._filters_not_enforced(session)["body"]
 
-        assert "ONE account of each kind" in body
-        assert "every shared or managed account" in body
+        assert "one account of each kind" in body
+        assert "every shared and managed account" in body
 
 
 class TestFiltersPlexCannotRead:

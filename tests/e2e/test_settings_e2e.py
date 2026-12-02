@@ -86,7 +86,7 @@ class TestConnectionCards:
         expect(tautulli.get_by_role("button", name="Set up")).to_be_visible()
         # No Test at all until a key is on file: there is nothing to test.
         expect(tautulli.get_by_role("button", name="Test")).to_have_count(0)
-        expect(tautulli).not_to_contain_text("Connected —")
+        expect(tautulli).not_to_contain_text(re.compile(r"\bConnected\b"))
 
 
 class TestDefaults:
@@ -186,7 +186,7 @@ class TestDangerZone:
         body = page.locator("body")
         expect(body).to_contain_text("5 collections", timeout=SLOW)
         expect(body).to_contain_text("3 share filters")
-        expect(body).to_contain_text("Preview only — nothing was changed.")
+        expect(body).to_contain_text("Preview only, nothing was changed.")
         for title in before_collections.values():
             expect(body).to_contain_text(title)
 

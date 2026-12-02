@@ -93,25 +93,25 @@ function ProgressCard({
     const position = progress?.counts.position;
     detail = runFinished
       ? privacyFlagged
-        ? "no row — see the privacy note below"
-        : "not recorded for this person — check the run details"
-      : `queued${position ? ` — #${position} in line` : ""} · rows build one user at a time`;
+        ? "no row. See the privacy note below."
+        : "not recorded for this person. Check the run details."
+      : `queued${position ? ` (#${position} in line)` : ""}. Rows build one person at a time.`;
   } else if (stage === "done" || stage === "cold_start") {
     const picks = progress.counts.picks ?? 0;
     const seconds = progress.counts.seconds;
-    detail = `${stage === "cold_start" ? `popular-title picks — ${picks} found` : `row built — ${picks} picks`}${seconds ? ` in ${seconds}s` : ""}`;
+    detail = `${stage === "cold_start" ? `popular-title picks: ${picks} found` : `row built: ${picks} picks`}${seconds ? ` in ${seconds}s` : ""}`;
   } else if (stage === "skipped") {
     // The engine says WHY (no per-person row enabled, not in an audience, muted…). The old copy
     // hardcoded one of those reasons and stated it as fact for all of them (issue #3).
     detail = progress?.reason
-      ? `skipped — ${progress.reason.charAt(0).toLowerCase()}${progress.reason.slice(1)}`
-      : "skipped — no row was due for them in this run";
+      ? `skipped: ${progress.reason.charAt(0).toLowerCase()}${progress.reason.slice(1)}`
+      : "skipped: no row was due for them in this run";
   } else if (stage === "error") {
     detail =
-      "failed — the rest of the run continues; detail is on the Runs page";
+      "failed. The rest of the run continues; details are on the Runs page.";
   } else {
     const line = countsLine(progress.counts);
-    detail = `${STAGE_LABELS[stage ?? ""] ?? stage}${line ? ` — ${line}` : ""}`;
+    detail = `${STAGE_LABELS[stage ?? ""] ?? stage}${line ? `: ${line}` : ""}`;
   }
 
   return (
@@ -264,14 +264,14 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const headerTitle = failed
     ? "The run needs attention"
     : stopped
-      ? "Stopped — the rows built before you stopped it are live"
+      ? "Stopped. Rows built before you stopped are live."
       : hasBuiltRows ? "Your rows are on Plex" : "First run complete";
   const headerWhy = failed
     ? "Check the per-person results before trying again. The Runs page keeps the full result and error details."
     : stopped
-      ? "Everyone the run reached kept their row, and their privacy filters were applied. Run it again whenever you like — it picks up from where things are."
+      ? "Rows built so far are live. Run again to build the rest."
       : hasBuiltRows
-        ? `${builtLine}They will see their row on Home next time they open Plex. Skipped accounts may need a different setup before they can receive a row.`
+        ? `${builtLine}They will see it on their Home screen next time they open Plex. Skipped accounts are listed in the results.`
         : "No built rows were recorded for the people in this run. Review their results and check the full run details after finishing setup.";
   const badgeVariant = finishedStatus === "ok" ? (privacyWarned ? "warning" : "success") : stopped ? "warning" : "destructive";
   useEffect(() => {
@@ -290,15 +290,12 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
 
   return (
     <div className="space-y-6">
-      {started && <p className="text-sm text-muted-foreground">Run #{runId} · progress is saved, so you can return to this step.</p>}
+      {started && <p className="text-sm text-muted-foreground">Run #{runId}</p>}
       {started && savedRun.isError && <ErrorState error={savedRun.error} onRetry={() => void savedRun.refetch()} />}
       {!started && (
         <div className="space-y-6">
           <p className="text-sm text-muted-foreground">
-            This looks at what everyone has watched, finds titles they should
-            enjoy, and adds a row to each person&rsquo;s Plex. You can watch it
-            happen as rows are built. Shortlist applies sharing rules before promoting
-            rows; the owner and parental-profile limitations still apply.
+            This builds a row for each person who is switched on. Progress shows here.
           </p>
           {/* No time estimate: nothing recorded before a first run says how long this server takes,
               and a number guessed from the people count would be invented. */}
@@ -318,7 +315,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               )}
               {usersQuery.data !== undefined && willGetRow.length === 0 && (
                 <p className="text-sm text-muted-foreground">
-                  Go back to step 5 and switch someone on, or skip this and add people later.
+                  Go back to step 5 and switch someone on, or skip this step.
                 </p>
               )}
             </CardContent>
@@ -344,14 +341,14 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               onClick={() => void complete()}
               disabled={run.isPending}
             >
-              Skip for now — I&rsquo;ll run it later
+              Skip for now
             </button>
           </div>
           {run.isError && (
             <p role="alert" className="text-sm text-destructive-text">
               {apiErrorMessage(
                 run.error,
-                "The run could not start. Check the server log and try again.",
+                "Couldn’t start the run. Check the server log, then try again.",
               )}
             </p>
           )}
@@ -388,8 +385,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                 ))}
                 {enabled.length === 0 && (
                   <p className="text-sm text-muted-foreground">
-                    No users are enabled — go back to step 5 and switch someone
-                    on.
+                    No one is switched on. Go back to step 5 and switch someone on.
                   </p>
                 )}
                 {!finished && allUsersDone && (
@@ -401,9 +397,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                       className="h-3.5 w-3.5 animate-spin"
                       aria-hidden="true"
                     />
-                    All users processed — finishing up: hiding each person&rsquo;s
-                    row from everyone else, then putting them on the Home
-                    screen.
+                    Finishing up: hiding each row from other people, then adding it to the Home screen.
                   </p>
                 )}
                 {!finished && (
@@ -412,10 +406,10 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
                         going server-side, and the Runs page streams the same progress. */}
                     <Button variant="ghost" onClick={() => void complete()}>
                       <ArrowRight aria-hidden="true" />
-                      Continue setup — keep building in the background
+                      Continue
                     </Button>
                     <span className="text-xs text-muted-foreground">
-                      the run keeps going; follow it on the Runs page
+                      The run keeps going. Follow it on Runs.
                     </span>
                   </div>
                 )}
@@ -430,8 +424,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
           {failed && finishedError && (
             <div className="space-y-1">
               <p className="text-sm text-muted-foreground">
-                Something went wrong on this run — copy the details below when
-                reporting it:
+                Run failed. Details to copy when reporting it:
               </p>
               <p className="rounded-md bg-destructive/10 px-3 py-2 font-mono text-xs text-destructive-text">
                 {finishedError}
@@ -447,17 +440,11 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
               />
               {(writeFailed.length > 0 || unchecked.length > 0) && (
                 <p className="rounded-lg border border-warning/40 bg-warning/10 px-3.5 py-3 text-sm">
-                  {writeFailed.length > 0 && `Couldn’t save hide rules for ${nameList(writeFailed.map(nameOf))}. `}
+                  {writeFailed.length > 0 && `Couldn’t save share filters for ${nameList(writeFailed.map(nameOf))}. `}
                   {unchecked.length > 0 && `Couldn’t check what ${nameList(unchecked.map(nameOf))} can see.`}
                 </p>
               )}
             </div>
-          )}
-          {!failed && hasBuiltRows && (
-            <p className="text-sm text-muted-foreground">
-              You will see everyone&rsquo;s rows in each library&rsquo;s Collections tab: Plex never
-              filters the server owner.
-            </p>
           )}
           <div className="flex flex-wrap items-center gap-x-6 gap-y-3 border-t pt-6">
             <Button onClick={() => void complete()}>

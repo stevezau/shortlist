@@ -96,8 +96,7 @@ export function ExploreSection({
             <span>days</span>
           </div>
           <p className="text-sm text-muted-foreground">
-            Shortlist asks your AI provider for a new theme for each person, each time. It uses your AI provider once
-            per person per change.
+            Each person gets a new AI theme each cycle (one AI call per person per change).
           </p>
           <div className="space-y-2">
             <Label htmlFor={briefId}>What kinds of lists should it pick? (optional)</Label>
@@ -178,7 +177,7 @@ function PersonCard({
       {next ? (
         <p className="text-sm">
           Up next: {label(next)}
-          {target.next_due_at && ` — starts ${formatDate(target.next_due_at, { dateOnly: true })}`}
+          {target.next_due_at && ` (starts ${formatDate(target.next_due_at, { dateOnly: true })})`}
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">

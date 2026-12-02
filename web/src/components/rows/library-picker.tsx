@@ -27,10 +27,10 @@ function deriveMedia(selectedKeys: string[], libraries: PlexLibrary[]): Media {
  */
 function currentTargets(libraryKeys: string[]): string {
   if (libraryKeys.length === 0)
-    return "For now it keeps building in every library, as it does today.";
+    return "Keeps building in every library.";
   return libraryKeys.length === 1
-    ? "For now it keeps building in the one library you already picked — that doesn’t change."
-    : `For now it keeps building in the ${libraryKeys.length} libraries you already picked — that doesn’t change.`;
+    ? "Keeps building in the library you picked."
+    : `Keeps building in your ${libraryKeys.length} libraries.`;
 }
 
 /**
@@ -67,7 +67,7 @@ export function LibraryPicker({
           <p role="alert" className="text-sm text-foreground">
             {apiErrorMessage(
               query.error,
-              "Couldn’t list your Plex libraries — check the Plex connection in Settings.",
+              "Couldn’t list your Plex libraries. Check the Plex connection in Settings.",
             )}{" "}
             {currentTargets(libraryKeys)}
           </p>
@@ -83,8 +83,7 @@ export function LibraryPicker({
       ) : query.data.length === 0 ? (
         <div className="space-y-2 rounded-md border border-dashed bg-muted/30 p-3">
           <p className="text-sm text-muted-foreground">
-            This Plex server has no movie or TV libraries yet, so there is
-            nowhere to build a row. Add one in Plex, then try again.
+            This Plex server has no movie or TV libraries. Add one in Plex, then try again.
           </p>
           <Button
             variant="outline"
@@ -151,8 +150,8 @@ export function LibraryPicker({
               {/* Every library ticked is stored as []; the editor says what that means, so say it once. */}
               {libraryKeys.length > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  One collection per ticked library. Tick them all and the row
-                  covers anything you add to Plex later.
+                  One collection per ticked library. Tick them all to cover libraries
+                  you add later.
                 </p>
               )}
             </>

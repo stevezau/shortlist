@@ -54,7 +54,7 @@ export function RunPrivacyCallout({
                   : `${nameOf(onlyCanSee)} can see everyone else’s rows.`
                 : `${nameList(canSee.map(nameOf))} can see everyone else’s rows.`}
             </strong>{" "}
-            Plex rejects hide rules for accounts with a Restriction Profile, so other people’s rows show on{" "}
+            Plex rejects share filters for accounts with a Restriction Profile, so other people’s rows show on{" "}
             {onlyCanSee ? "that account’s" : "their"} Home.
             {run.status === "ok" && " Everything else in this run went through."}
           </p>
@@ -62,7 +62,7 @@ export function RunPrivacyCallout({
         {unreadable.length > 0 && (
           <p>
             <strong className="font-semibold">
-              Plex can’t read the restrictions on {nameList(unreadable.map(nameOf))}, so Shortlist can’t hide
+              Plex can’t read the share filter on {nameList(unreadable.map(nameOf))}, so Shortlist can’t hide
               rows from {unreadable.length === 1 ? "that account" : "them"}.
             </strong>{" "}
             A label there has an “&amp;” in its name. Rename it in Plex and the next run hides the rows.
@@ -71,9 +71,9 @@ export function RunPrivacyCallout({
         {notEnforced.length > 0 && (
           <p>
             <strong className="font-semibold">
-              Plex isn’t applying the hide rules on {nameList(notEnforced.map(nameOf))}.
+              Plex isn’t applying the share filter on {nameList(notEnforced.map(nameOf))}.
             </strong>{" "}
-            Shortlist wrote them and Plex stored them, but this run still saw other people’s rows on{" "}
+            Shortlist wrote it and Plex stored it, but this run still saw other people’s rows on{" "}
             {notEnforced.length === 1 ? "that account’s" : "their"} Home.
           </p>
         )}

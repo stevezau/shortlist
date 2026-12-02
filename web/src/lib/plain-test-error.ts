@@ -14,9 +14,9 @@ export function plainTestMessage(result: ConnectionTestResult, service: string, 
   const text = result.message;
   const at = address ? ` at ${address}` : "";
   if (/\b(401|403)\b|unauthori[sz]ed|forbidden|invalid api key|invalid token/i.test(text))
-    return `${service} refused the key${at} — check it, then Test`;
-  if (/timeout|timed out/i.test(text)) return `${service} did not answer in time${at} — check the address, then Test`;
+    return `${service} refused the key${at}. Check it and press Test.`;
+  if (/timeout|timed out/i.test(text)) return `${service} did not answer in time${at}. Check the address and press Test.`;
   if (/connect|connection|refused|resolve|name or service|no route|unreachable/i.test(text))
-    return `Can’t reach ${service}${at} — check the address, then Test`;
+    return `Couldn’t reach ${service}${at}. Check the address and press Test.`;
   return text;
 }

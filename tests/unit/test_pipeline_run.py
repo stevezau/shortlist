@@ -1311,8 +1311,7 @@ class TestIdleHoldInARun:
         report, _entry = self._run(ctx, mock_plextv)
 
         assert report.users[0].reason == (
-            "Their rows were due to rebuild tonight, but they haven't watched anything since those "
-            "rows were built — so last run's titles were redelivered unchanged."
+            "Nothing watched since their rows were last built, so last run's titles were kept."
         )
 
     def test_the_sentence_covers_every_cell_of_its_own_matrix(self):
@@ -1331,7 +1330,7 @@ class TestIdleHoldInARun:
         assert why([]) is None
         assert why([{"row": "picked", "decision": "refreshed"}]) is None
         assert why([{"row": "picked", "decision": "carried_forward"}]) == (
-            "It wasn't any of their rows' night to rebuild, so last run's titles were redelivered unchanged."
+            "None of their rows were due tonight, so last run's titles were kept."
         )
         # One row, two libraries, both held: one row, not two.
         assert why(
@@ -1339,10 +1338,7 @@ class TestIdleHoldInARun:
                 {"row": "picked", "library": "Movies", "decision": "held_idle"},
                 {"row": "picked", "library": "TV Shows", "decision": "held_idle"},
             ]
-        ) == (
-            "Their rows were due to rebuild tonight, but they haven't watched anything since those rows "
-            "were built — so last run's titles were redelivered unchanged."
-        )
+        ) == ("Nothing watched since their rows were last built, so last run's titles were kept.")
         assert why(
             [
                 {"row": "picked", "decision": "carried_forward"},

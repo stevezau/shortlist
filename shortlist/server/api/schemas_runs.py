@@ -18,15 +18,11 @@ from shortlist.server.schema_base import PassthroughModel
 
 
 class PassthroughModel(PassthroughModel):
-    """Base for every response model in this module: documents a payload without filtering it.
+    """Base for the response models in this module."""
 
-    A *default* Pydantic response model silently DROPS any key it does not declare — a field
-    forgotten here would simply stop arriving, only in production, and blank out part of a page with
-    no error anywhere. ``extra="allow"`` makes that impossible: undeclared keys pass through
-    untouched, so these models can only ever add documentation, never remove data.
-
-    Which means: **never** declare a response model in this module on a bare ``BaseModel``.
-    """
+    # Documents a payload without filtering it. A default Pydantic response model drops any key it does not
+    # declare, so a forgotten field would stop arriving with no error. extra="allow" passes undeclared keys
+    # through. Never declare a response model in this module on a bare BaseModel.
 
 
 # --- runs -----------------------------------------------------------------------------
@@ -54,8 +50,9 @@ class PickOut(PassthroughModel):
 
 
 class RunUserOut(PassthroughModel):
-    """One person's outcome in a run. Users who haven't finished yet appear with the same keys and
-    `status: "pending"`, so the shape does not change mid-run."""
+    """One person's outcome in a run. People who have not finished appear with the same keys and `status:
+    "pending"`, so the shape does not change mid-run.
+    """
 
     username: str
     display_name: str  # nickname → Tautulli friendly name → username
@@ -88,11 +85,8 @@ class RunUserOut(PassthroughModel):
 
 
 class RunSharedRowOut(PassthroughModel):
-    """One SHARED row's outcome in a run — the per-row twin of `RunUserOut`.
-
-    A shared row is built once for the whole server from pooled history, so it belongs to nobody and
-    never appears in `users`. Before it had a record of its own, a run whose only work was a shared
-    row rendered as a wall of skipped people with its actual output nowhere on screen.
+    """One shared row's outcome in a run. A shared row is built once for the whole server from pooled history,
+    so it belongs to no person and does not appear in `users`.
     """
 
     collection_slug: str
@@ -141,7 +135,7 @@ class RunSummaryOut(PassthroughModel):
     id: int
     #: What started it. `assistant` is the durable MCP queue trigger; `schedule` is the APScheduler
     #: tick and `manual` is POST /runs. `wizard` and `resume` remain for documented legacy rows.
-    trigger: Literal["schedule", "manual", "wizard", "resume", "assistant"]
+    trigger: Literal["schedule", "manual", "wizard", "resume", "assistant", "request_landed"]
     #: Not optional: `runs.started_at` is NOT NULL (migration 0001) and carries an ORM-side `utcnow`
     #: default, so every run row has one. It read `str | None` only because `iso_utc` is typed that
     #: way — the serializer's signature, not this column's.
@@ -164,7 +158,7 @@ class RunSummaryOut(PassthroughModel):
 
 
 class WebShareOut(PassthroughModel):
-    """The share of a run's delivered picks that the AI web search found (#152). None = no picks to share."""
+    """The share of a run's delivered picks that the AI web search found. None means there were no picks."""
 
     picked: float | None  # the default "Picked for You" row
     all: float | None  # every person's rows
@@ -201,11 +195,10 @@ class TraceRequestOut(PassthroughModel):
 
 
 class RunUserTraceOut(PassthroughModel):
-    """The full pipeline trace for one user in one run.
+    """The full pipeline trace for one person in one run.
 
-    Also serves a SHARED row's trace, which has the same stages minus `history` — a shared row is
-    built from pooled watching, so it records `gathers` and no per-person history. `username` and
-    `display_name` carry the row's title there, so one trace view renders both without a fork.
+    It also serves a shared row's trace, which has the same stages without `history`. `username` and
+    `display_name` carry the row's title there.
     """
 
     username: str
@@ -221,12 +214,10 @@ class RunUserTraceOut(PassthroughModel):
 
 
 class RunLogLineOut(PassthroughModel):
-    """One line of a run's activity log.
+    """One line of a run's activity log. Every field except `seq` is optional."""
 
-    Everything but `seq` is optional because the live in-memory tail hands back exactly what the
-    progress hook pushed, key for key — only the durable `run_log_lines` read fills every field in.
-    `seq` is the exception: the buffer's sink stamps it on the way in, so it is always there.
-    """
+    # The live in-memory tail returns lines exactly as the progress hook pushed them; only the stored
+    # run_log_lines read fills every field. seq is always present because the buffer's sink stamps it.
 
     seq: int  # monotonic per-run counter; the dedupe key (several lines share a millisecond)
     ts: str | None = None
@@ -260,7 +251,7 @@ class RunsDeletedOut(PassthroughModel):
 
 
 class LandingOut(PassthroughModel):
-    """The landing rate over a matured cohort — picks old enough to have had their chance."""
+    """The landing rate over a matured cohort: picks old enough to have had their chance to be watched."""
 
     delivered: int
     watched: int
@@ -322,8 +313,9 @@ class WatchSyncOut(PassthroughModel):
 
 
 class CoverageOut(PassthroughModel):
-    """Who is actually covered. `users_enabled`/`rows_enabled` describe the server as it is NOW and
-    are deliberately not windowed."""
+    """Who is covered. `users_enabled` and `rows_enabled` describe the server now and are not limited to the
+    report window.
+    """
 
     users_enabled: int
     users_total: int
@@ -475,9 +467,8 @@ class SyncStartedOut(PassthroughModel):
 class EngagementPickOut(PassthroughModel):
     """One pick and what became of it.
 
-    `percent` is NULL where no live session ever observed the play — which is not 0%. Plex's watched
-    flag cannot see a partial play at all, so "we never watched this happen" and "they bailed at the
-    start" are genuinely different states and are not collapsed.
+    `percent` is null when no live session observed the play. That is different from 0%, because Plex's
+    watched flag cannot see a partial play.
     """
 
     title: str

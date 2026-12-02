@@ -137,24 +137,14 @@ def _safe_media_type(content_type: str) -> str:
 
 @router.get("/{rating_key}/poster")
 async def pick_poster(rating_key: int, request: Request) -> Response:
-    """One delivered pick's artwork, streamed from the PMS.
+    """One delivered pick's artwork, streamed from the Plex server.
 
-    404 rather than a placeholder image when the item or its artwork is gone: a pick's ratingKey goes
-    stale when a title is removed and re-added, and the SPA already renders a tile of the right size
-    for that. Answering with a picture would make a missing item indistinguishable from a real one.
-    502 when the PMS itself failed, for the same reason — an outage is not "this title has no art".
-
-    Args:
-        rating_key: The pick's Plex ratingKey. `0` means the pipeline never matched the title.
-        request: The live request, for the app state and `If-None-Match`.
-
-    Returns:
-        The image bytes with the PMS's own content type, or a `304` when the browser's copy is
-        current.
-
-    Raises:
-        HTTPException: `404` when there is no artwork to serve, `502` when Plex could not be read.
+    Answers 404 when the item or its artwork is gone, and 502 when Plex itself failed. `rating_key` is the
+    pick's Plex ratingKey; 0 means no library title was matched. Supports `If-None-Match` and answers 304
+    when the browser's copy is current.
     """
+    # 404 rather than a placeholder image: a ratingKey goes stale when a title is removed and re-added, and a
+    # picture would make a missing item look real. 502 for a Plex failure, for the same reason.
     # `picker.py` stores `c.rating_key or 0`, so `0` is a real value meaning "never matched". Answered
     # without touching Plex: on a page of unmatched picks this is the difference between one round-trip
     # each and none at all.

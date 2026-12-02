@@ -88,7 +88,7 @@ def render_shell(html: str, base_path: str) -> str:
         # right place, so the app boots, and then every API call goes to the server root and 404s.
         raise RuntimeError(
             "the app shell has no <head> element, so the base path could not be published to the "
-            f"SPA — {ENV_VAR} cannot be honoured. This is a build problem, not a configuration one."
+            f"SPA, so {ENV_VAR} cannot be honoured. This is a build problem, not a configuration one."
         )
     rewritten = html.replace('="/assets/', f'="{base_path}/assets/')
     # JS quoting is not enough in a <script>: the HTML parser ends the element at a

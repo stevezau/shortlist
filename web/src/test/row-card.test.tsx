@@ -280,7 +280,7 @@ describe("RowCard", () => {
     await user.click(await screen.findByRole("switch"));
 
     expect(updateCollection).not.toHaveBeenCalled();
-    expect(screen.getByText(/takes it off Plex straight away, for everyone who has it/i)).toBeTruthy();
+    expect(screen.getByText(/removes the row from Plex now, for everyone who has it/i)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: /Turn it off/i }));
     await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(1));
@@ -348,7 +348,7 @@ describe("RowCard", () => {
 
     getCollectionEffectiveness.mockResolvedValueOnce(history);
     renderCard(collection({ enabled: false }));
-    expect(await screen.findByText(`Off, not on anyone's Plex · last built today ${time}`)).toBeInTheDocument();
+    expect(await screen.findByText(`Off (not on Plex) · last built today ${time}`)).toBeInTheDocument();
   });
 
   it("claims no build at all while the row's history can't be read", async () => {

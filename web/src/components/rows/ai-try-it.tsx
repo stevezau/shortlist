@@ -34,8 +34,7 @@ export function AiTryIt({
   if (collection === null) {
     return (
       <p className="text-sm text-muted-foreground">
-        Add the row first. Then you can run it for one person here, to see what it would pick and why, without
-        writing anything to Plex.
+        Add the row first, then preview one person&rsquo;s picks here.
       </p>
     );
   }
@@ -80,12 +79,11 @@ export function AiTryIt({
         </Button>
       </div>
       <p className="text-sm text-muted-foreground">
-        A practice run for one person. Nothing is written to Plex.
+        Preview for one person. Nothing is written to Plex.
       </p>
       {unsaved && (
         <p className="text-sm text-warning">
-          Try it runs the row as it was last saved, and you have changes that aren’t saved. Save the row first to try
-          them.
+          Try it uses the saved row. Save your changes first to include them.
         </p>
       )}
 
@@ -119,8 +117,7 @@ function Result({ run, person }: { run: RunDetail; person: User }) {
     return (
       <div role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm">
         <p>
-          It couldn’t be tried for {name}. Nothing was written to Plex. Try again in a moment; if it keeps failing,
-          the Runs page shows what happened.
+          Couldn’t try it for {name}. Try again; if it keeps failing, the Runs page shows why.
         </p>
       </div>
     );
@@ -128,9 +125,9 @@ function Result({ run, person }: { run: RunDetail; person: User }) {
   if (result.picks.length === 0) {
     return (
       <div className="space-y-1 rounded-lg border border-dashed p-4 text-sm">
-        <p className="font-medium">It picked nothing for {name}.</p>
+        <p className="font-medium">Picked nothing for {name}.</p>
         <p className="text-muted-foreground">
-          {result.reason ?? "Nothing in the list is on your server and unwatched by them."} Widen the list, or ask
+          {result.reason ?? "Nothing in the list is on your server and unwatched."} Widen the list, or ask
           the AI to change it.
         </p>
       </div>

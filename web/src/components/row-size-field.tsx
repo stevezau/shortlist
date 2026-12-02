@@ -6,7 +6,7 @@ export function RowSizeField({
   value,
   onChange,
   label = "How many titles",
-  hint = `Any number of titles from ${ROW_SIZE_MIN} to ${ROW_SIZE_MAX}.`,
+  hint = `${ROW_SIZE_MIN} to ${ROW_SIZE_MAX} titles.`,
   presets,
 }: {
   value: number;

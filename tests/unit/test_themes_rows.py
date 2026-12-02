@@ -279,7 +279,7 @@ class TestTheRow:
         report = pipeline_mod.run(ctx, _people())
 
         die_hard_2 = next(p for p in _picks(report, "sarah", "ai-twists") if p.tmdb_id == 20)
-        assert die_hard_2.reason == "Shares its genres — like Die Hard, which you watched"
+        assert die_hard_2.reason == "Shares its genres, like Die Hard, which you watched"
 
     def test_theme_pick_reason_includes_ai_line_and_hook(self, ctx):
         theme = theme_spec(picks=(ThemePick(30, MediaType.MOVIE, "ai", "A *holiday* {twist}\nat the end"),))

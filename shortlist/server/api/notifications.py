@@ -17,12 +17,10 @@ router = APIRouter(prefix="/notifications", tags=["notifications"], dependencies
 
 
 class NotificationOut(PassthroughModel):
-    """One alert as the React bell renders it — plain text throughout, no HTML.
+    """One alert as the bell in the UI shows it. Plain text, no HTML."""
 
-    ``extra="allow"`` (here and on the wrapper) is not optional: a strict Pydantic response model
-    silently DROPS any key it does not declare, so a field missed here would vanish from the payload
-    instead of failing loudly.
-    """
+    # extra="allow" (here and on the wrapper) is required: a strict Pydantic response model drops any key it does
+    # not declare, so a missed field would vanish from the payload instead of failing loudly.
 
     id: str  # encodes the state it reports (run id, version), so a NEW occurrence re-surfaces
     #: `audit.Level`, not a Literal repeated here: the audit levels and these severities are the same
@@ -65,8 +63,9 @@ class DismissedOut(PassthroughModel):
 
 @router.post("/dismiss", response_model=DismissedOut)
 async def dismiss(body: Dismiss, request: Request) -> dict:
-    """Hide a notification by id. The id encodes its state (run id / version), so the SAME condition
-    stays hidden but a new failure or a newer release surfaces again on its own."""
+    """Hide a notification by id. The id encodes its state (run id or version), so the same condition stays
+    hidden, and a new failure or a newer release shows again.
+    """
     with request.app.state.sessions() as session:
         store = SettingsStore(session)
         current = list(store.get(DISMISSED_KEY) or [])

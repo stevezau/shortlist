@@ -19,13 +19,10 @@ from shortlist.server.schema_base import PassthroughModel
 
 
 class UserPickOut(PassthroughModel):
-    """One delivered pick as the USER pages render it — the response shape of :func:`pick_dict`.
+    """One delivered pick as the person pages show it."""
 
-    Not ``PickOut``: the run detail publishes its own, narrower pick shape under that name
-    (``api/schemas_runs.py``), and two models sharing a name make FastAPI fall back to
-    fully-qualified schema names for both — which the SPA then generates as
-    ``shortlist__server__api__serializers__PickOut``.
-    """
+    # Response shape of pick_dict. Not named PickOut: the run detail publishes its own narrower PickOut
+    # (api/schemas_runs.py), and two models with one name make FastAPI use fully qualified schema names for both.
 
     rank: int
     title: str
@@ -46,7 +43,9 @@ class UserPickOut(PassthroughModel):
 
 
 class UserOut(PassthroughModel):
-    """One person — the response shape of :func:`user_dict`."""
+    """One person."""
+
+    # Response shape of user_dict.
 
     id: int
     plex_account_id: int

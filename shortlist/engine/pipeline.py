@@ -2189,7 +2189,7 @@ def _shelf_sequence(
                     "row": names.get(spec.slug, spec.slug),
                     "anchor": "",
                     "moved": [],
-                    "reason": "row not in the delivery ledger — not placed this run",
+                    "reason": "row not in the delivery ledger, so it was not placed this run",
                 }
             )
             continue
@@ -2279,7 +2279,7 @@ def _shelf_sequence(
                     "anchor": "",
                     "moved": [],
                     "repositioned": 0,
-                    "reason": "these rows are placed relative to each other in a loop — put in your row order instead",
+                    "reason": "these rows are placed relative to each other in a loop. Put them in row order instead",
                 }
             )
             order.extend(pending)
@@ -2398,7 +2398,7 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
                 "row": "",
                 "anchor": "",
                 "moved": [],
-                "reason": f"the shelf write failed part-way ({type(e).__name__}) — order left as Plex has it",
+                "reason": f"the shelf write failed part-way ({type(e).__name__}), so the order is left as Plex has it",
             }
         )
 

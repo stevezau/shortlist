@@ -95,24 +95,24 @@ export function RowBuildPicker({ value, onChange, sharedDisabledReason, seasonal
 }) {
   return (
     <div className="space-y-3">
-      <p className="text-sm font-medium">One row each, or one for everyone?</p>
+      <p className="text-sm font-medium">Row scope</p>
       <RadioCards
-        label="One row each, or one for everyone?"
+        label="Row scope"
         value={value}
         onChange={onChange}
         options={[
           {
             value: "per_person",
             title: "Per person",
-            description: "Each person gets their own row, based on their viewing or requests. Choose how it is filled below.",
+            description: "Each person gets their own row.",
             disabledReason: null,
           },
           {
             value: "shared",
             title: "Shared",
             description: seasonal
-              ? "One row for everyone in its audience, filled with the season's most-watched titles on your server."
-              : "One row for everyone in its audience, filled with the titles the most people on your server have watched.",
+              ? "One shared row of the season's most-watched titles."
+              : "One shared row of titles watched by the most people.",
             disabledReason: value === "shared" ? null : sharedDisabledReason,
           },
         ]}
@@ -164,8 +164,8 @@ export function RowFillPicker({
       <div className="space-y-2">
         <p className="text-sm font-medium">How it&rsquo;s filled</p>
         <p className="text-sm text-muted-foreground">
-          Popular on this server · Shared. The season&rsquo;s titles that the most people here have watched.
-          Choose Per person above for personal recommendations or favourites to rewatch.
+          Popular on this server, shared. The season&rsquo;s titles that the most people here have watched.
+          Choose Per person above for personal recommendations.
         </p>
       </div>
     );
@@ -176,8 +176,7 @@ export function RowFillPicker({
         How it&rsquo;s filled
       </p>
       <p className="text-sm text-muted-foreground">
-        While a season is on, the row is filled in one of these ways. Its
-        settings follow below.
+        While a season is on, the row is filled one of these ways.
       </p>
       <RadioCards
         label="How it's filled"

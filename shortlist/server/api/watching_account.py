@@ -53,10 +53,11 @@ class TransferIn(BaseModel):
 class TransferOut(PassthroughModel):
     """The result of one replication.
 
-    `unmarks` and `offsets_cleared` are the destructive half and are reported separately from
-    `applied` on purpose: "wrote 11,000 things" and "removed 412 watches from that account" are not
-    the same sentence, and only the second needs anybody's consent.
+    `unmarks` and `offsets_cleared` are the destructive half and are reported separately from `applied`.
     """
+
+    # Wrote 11,000 things and removed 412 watches are different sentences, and only the second needs anyone's
+    # consent.
 
     planned: int
     applied: int
@@ -98,7 +99,7 @@ class UndoIn(BaseModel):
 
 
 class SnapshotOut(PassthroughModel):
-    """One un-restored snapshot — an undo that is still available."""
+    """One snapshot that has not been restored: an undo that is still available."""
 
     id: int
     user_id: int
@@ -112,7 +113,7 @@ class SnapshotOut(PassthroughModel):
 def _owner_id(session) -> int:
     owner = session.query(User).filter(User.user_type == "owner").first()
     if owner is None:
-        raise HTTPException(status_code=409, detail="no owner account is registered yet — run a user sync first")
+        raise HTTPException(status_code=409, detail="No owner account is registered yet. Run a user sync first.")
     return owner.id
 
 
@@ -144,13 +145,9 @@ async def list_candidates(request: Request) -> list[dict]:
 
 @router.get("/snapshots", response_model=list[SnapshotOut])
 async def list_snapshots(request: Request) -> list[dict]:
-    """Transfers that can still be undone, newest first.
-
-    Without this the undo was reachable only from the in-flight response of the transfer that created
-    it — so the one case the durable queue exists for (a reverse proxy timing the request out at 60s,
-    a 503 while a run holds the Plex lock, or simply a page reload) was also the case where the
-    destructive run completed and its undo could not be found.
-    """
+    """Transfers that can still be undone, newest first."""
+    # Without this, the undo was reachable only from the in-flight response of the transfer that created it, which
+    # fails for a proxy timeout, a 503 while a run holds the Plex lock, or a page reload.
 
     def fetch():
         with request.app.state.sessions() as session:
@@ -196,17 +193,15 @@ async def list_snapshots(request: Request) -> list[dict]:
 async def transfer(body: TransferIn, request: Request) -> dict:
     """Replicate one account's watch state onto a watching account.
 
-    The source defaults to the owner — the case the guide walks through — but `from_user_id` names
-    any account, because someone who already moved once has their history there rather than on the
-    admin account they left. It is read with THAT account's own server token.
+    The source defaults to the owner. `from_user_id` names any other account, read with that account's own
+    server token.
 
-    Mirrors: the target ends up matching the source, which means un-marking anything the source has
-    not watched. That is what makes it a replica rather than a merge, and it is what repairs an account
-    the pre-1.x transfer spoiled by scrobbling show keys. It is also the only path here that can
-    delete watch history, so a snapshot is taken before the first write and `/undo` restores it.
+    The target ends up matching the source, which means un-marking anything the source has not watched. This
+    is the only call here that can delete watch history, so a snapshot is taken before the first write and
+    `/undo` restores it.
 
-    Plex stamps every write `now` and accepts no date, so the writes go oldest-first — the dates
-    cannot be replicated, but the ORDER can, which is what Continue Watching sorts on.
+    Plex stamps every write with the current time and accepts no date, so writes go oldest first. The dates
+    cannot be copied but the order can, and Continue Watching sorts on order.
     """
     state = request.app.state
     # Validated BEFORE anything is queued. A job that can only ever fail is worse than a 400: it
@@ -226,7 +221,7 @@ async def transfer(body: TransferIn, request: Request) -> dict:
             raise HTTPException(
                 status_code=400,
                 detail=(
-                    "a watching account must be one of your own Plex Home users — "
+                    "A watching account must be one of your own Plex Home users. "
                     f"{target.username!r} is a {target.user_type} account"
                 ),
             )
@@ -247,14 +242,14 @@ async def transfer(body: TransferIn, request: Request) -> dict:
 async def undo(body: UndoIn, request: Request) -> dict:
     """Put the watching account back exactly as the transfer found it.
 
-    Restores from the snapshot rather than replaying the writes backwards — with counts and offsets,
-    not just watched/unwatched, because re-marking a rewatched film once would leave a third state
-    that existed on neither account.
+    Restores from the snapshot, including counts and offsets, not just watched and unwatched.
     """
+    # Replaying the writes backwards would leave a third state on neither account, for example after re-marking a
+    # rewatched film once.
     state = request.app.state
     with state.sessions() as session:
         if session.get(WatchStateSnapshot, body.snapshot_id) is None:
-            raise HTTPException(status_code=404, detail="no snapshot with that id — nothing to restore")
+            raise HTTPException(status_code=404, detail="No snapshot with that id. Nothing to restore.")
 
     return await _via_job(
         state,
@@ -300,6 +295,6 @@ async def _via_job(state, kind: str, payload: dict, label: str) -> dict:
             # committed and the worker will finish it; the caller simply has no report yet.
             raise HTTPException(
                 status_code=503,
-                detail="Plex is busy with another job right now — this has been queued and will finish on its own.",
+                detail="Plex is busy. The change is queued and will finish on its own.",
             )
         return {**TransferReport().as_dict(), **(job.result or {})}

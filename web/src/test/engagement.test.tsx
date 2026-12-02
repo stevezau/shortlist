@@ -289,7 +289,7 @@ describe("NeedsALook — saying why", () => {
     // Behind an (i) now, not printed under every line — the findings are scanned, the reasoning is
     // consulted. It must still be REACHABLE, and by click rather than hover, because a hover-only
     // explanation does not exist on a phone.
-    expect(screen.queryByText(/Only films, and only after/)).toBeNull(); // collapsed by default
+    expect(screen.queryByText(/Films only, counted after/)).toBeNull(); // collapsed by default
 
     // Scoped to the GIVE-UP line — several findings each carry their own control, and the first
     // belongs to the idle-people item.
@@ -297,10 +297,10 @@ describe("NeedsALook — saying why", () => {
     const why = within(line).getByRole("button", { name: /why/i });
     await userEvent.click(why);
 
-    const hint = within(line).getByText(/Only films, and only after/);
+    const hint = within(line).getByText(/Films only, counted after/);
     expect(hint.textContent).toMatch(/24h with no further play/);
-    expect(hint.textContent).toMatch(/clock restarts/);
-    expect(hint.textContent).toMatch(/series is never counted/);
+    expect(hint.textContent).toMatch(/count resets/);
+    expect(hint.textContent).toMatch(/Series are not counted/);
     expect(why.getAttribute("aria-expanded")).toBe("true");
   });
 });

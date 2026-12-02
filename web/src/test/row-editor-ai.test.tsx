@@ -184,7 +184,7 @@ describe("a new AI row", () => {
   it("can't be added until its list is built", async () => {
     renderEditor({ collection: null, template });
 
-    expect(await screen.findByText("Write the row’s list before adding it.")).toBeInTheDocument();
+    expect(await screen.findByText("Write the list first.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Add row" })).toBeDisabled();
   });
 

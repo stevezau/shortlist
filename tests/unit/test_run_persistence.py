@@ -164,8 +164,8 @@ class TestARunAuditsEveryShareFilterWrite:
 
 
 SWEEP_REASON = (
-    "row was broken beyond repair-in-place — no share filter could hide it (wrong type for its library, or no "
-    "shortlist label at all — an orphan from an interrupted run), or it shared a collection tag with other users' "
+    "row was broken beyond repair in place: no share filter could hide it (wrong type for its library, or no "
+    "shortlist label at all, an orphan from an interrupted run), or it shared a collection tag with other people's "
     "rows and held their picks. Keys starting 'freed-name helper:' are not rows: a helper a stopped run left "
     "behind while freeing a row's name"
 )
@@ -279,8 +279,8 @@ class TestARunAuditsItsConvergeDemotions:
 
 
 ORPHAN_REASON = (
-    "its label names no one Shortlist knows — the person was removed from the server or from Shortlist — and the "
-    "roster read was complete, so the collection was deleted rather than hidden"
+    "its label names no one Shortlist knows (the person was removed from the server or from Shortlist) and the "
+    "roster read was complete, so the collection was deleted"
 )
 
 
@@ -644,3 +644,20 @@ class TestReconcileCommitsPerPerson:
             reconcile_watched(factory, profiles, {})
 
             assert len(commits) >= 3
+
+
+class TestFinalizeKeepsTheRunScope:
+    def test_scope_survives_finalize_but_expected_rosters_do_not(self):
+        from shortlist.engine.models import RunReport
+        from shortlist.server.db.models import Run
+        from shortlist.server.services.run_persistence import _finalize_run
+
+        scope = {"user_slugs": ["u0"], "row_slugs": ["reqs"]}
+        run = Run(
+            trigger="manual",
+            status="running",
+            stats={"scope": scope, "expected_users": [{"slug": "u0"}], "expected_rows": [{"slug": "reqs"}]},
+        )
+        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", None, ok=1, errors=0)
+        assert run.stats["scope"] == scope
+        assert "expected_users" not in run.stats and "expected_rows" not in run.stats

@@ -132,7 +132,7 @@ def _url_without_credentials(value: object) -> str | None:
         return "must be a valid URL"
     if parsed.username or parsed.password:
         return (
-            "must not contain a username or password — put those in the SearXNG username and "
+            "must not contain a username or password. Put those in the SearXNG username and "
             "password fields, where they are encrypted"
         )
     return None
@@ -148,7 +148,7 @@ def _non_blank_row_template(value: object) -> str | None:
     to prevent reachable in two ordinary requests.
     """
     if not str(value or "").strip():
-        return "cannot be empty — it is the title of your default row"
+        return "cannot be empty. It is the title of your default row"
     return refusal(str(value), "global_name")
 
 
@@ -369,7 +369,7 @@ VALIDATORS = {
     "requests.hold_show_except_companies": _tmdb_companies,
     "requests.hold_show_except_min_rating": _optional_bounded_float(0.0, 10.0),
     "candidates.sources": _known_sources,
-    "llm_web.search_provider": _one_of("native", "exa", "searxng"),
+    "llm_web.search_provider": _one_of("native", "exa", "searxng", "keenable"),
     "llm_web.instructions": _text_at_most(MAX_INSTRUCTIONS_CHARS),
     # Validated here as well as clamped in the client: a typo saved through the API would otherwise
     # be a 400 from Exa on every seed of every run, and the owner would see an empty row, not a bad

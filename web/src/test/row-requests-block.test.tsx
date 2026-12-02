@@ -122,9 +122,22 @@ describe("YourRequestsBlock", () => {
     expect(screen.getAllByText("Off")).toHaveLength(2);
     expect(
       screen.getByText(
-        "Older arrivals drop off, so a request they’ve lost interest in doesn’t sit there for good. 0 keeps every title until they’ve watched it.",
+        "Older arrivals drop off. 0 keeps every title until they’ve watched it.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("offers an early-refresh switch that writes requests_early_refresh", () => {
+    const set = renderBlock(requestsRow({ requests_early_refresh: true }));
+    const toggle = screen.getByRole("switch", { name: "Update as soon as a request lands" });
+    expect(toggle).toBeChecked();
+    expect(
+      screen.getByText(
+        "Adds a request to their row soon after it lands on Plex, without waiting for the schedule.",
+      ),
+    ).toBeInTheDocument();
+    fireEvent.click(toggle);
+    expect(set).toHaveBeenLastCalledWith({ requests_early_refresh: false });
   });
 
   it("writes the window back as a whole number of days, never below 0", () => {
@@ -219,7 +232,7 @@ describe("YourRequestsBlock", () => {
     expect(await screen.findAllByText("Off")).toHaveLength(3);
     expect(
       screen.getByText(
-        /Needs a way to know who asked for what: an Overseerr or Jellyseerr connection, or Radarr\/Sonarr with request tags\./,
+        /Needs Overseerr or Jellyseerr, or Radarr\/Sonarr with request tags\./,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Settings/ })).toHaveAttribute("href", "/settings#connections");

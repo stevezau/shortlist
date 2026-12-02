@@ -45,7 +45,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://console.anthropic.com/settings/keys",
-    cost: "Great quality. Costs more than OpenAI/Google — bring your own API key.",
+    cost: "Costs more than OpenAI or Gemini. Needs your API key.",
   },
   {
     id: "openai",
@@ -53,12 +53,13 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     glyph: "openai",
     // Must match DEFAULT_MODEL in shortlist/engine/curator/openai.py — the wizard WRITES this into
     // `curator.model`, so a disagreement means two different defaults depending on how you set up.
-    // Measured 8x cheaper and 17x faster than gpt-5-mini for the same result; see that file.
-    defaultModel: "gpt-4o-mini",
+    // gpt-4o-mini and gpt-4.1-mini shut down on 14 Jan 2027; gpt-6-luna is OpenAI's replacement.
+    // The engine sends it with reasoning effort "none" to keep it fast; see that file.
+    defaultModel: "gpt-6-luna",
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://platform.openai.com/api-keys",
-    cost: "Among the cheaper hosted options. Bring your own API key.",
+    cost: "Among the cheaper hosted options. Needs your API key.",
   },
   {
     id: "google",
@@ -70,7 +71,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://aistudio.google.com/apikey",
-    cost: "Among the cheaper hosted options. Bring your own API key.",
+    cost: "Among the cheaper hosted options. Needs your API key.",
   },
   {
     // ONE entry for every self-hosted runtime: Ollama, llama.cpp, LM Studio, vLLM, LocalAI — and
@@ -88,7 +89,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     urlKey: "curator.openai_base_url",
     urlLabel: "Server URL",
     urlPlaceholder: "http://localhost:11434",
-    cost: "Free and fully local — Ollama, llama.cpp, LM Studio, vLLM or LocalAI. Just the URL of your server. (Also works with any OpenAI-compatible gateway, e.g. OpenRouter.)",
+    cost: "Any OpenAI-compatible server (Ollama, LM Studio, vLLM, OpenRouter). Needs its URL.",
   },
   {
     id: "none",
@@ -97,7 +98,7 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     defaultModel: "",
     needsKey: false,
     needsUrl: false,
-    cost: "Free. Built-in picker: frequency × rating × recency, with template reasons. Fully functional.",
+    cost: "Free. Ranks by how often, how well rated and how recently each title was watched.",
   },
 ];
 

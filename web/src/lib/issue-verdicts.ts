@@ -25,7 +25,7 @@ function verdictTitle(data: CheckData): Verdict | null {
       }
     : {
         bad: false,
-        text: `Nothing unexpected — everyone who was given a matching title is allowed to see it.${capped}`,
+        text: `Nothing unexpected. Everyone given a matching title is allowed to see it.${capped}`,
       };
 }
 
@@ -35,17 +35,17 @@ function verdictPerson(data: CheckData): Verdict | null {
   return never.length
     ? {
         bad: true,
-        text: `We have never been able to read ${never.length === 1 ? "one library" : `${never.length} libraries`} for this person, so anything they watched there is invisible to Shortlist.`,
+        text: `Shortlist has never been able to read ${never.length === 1 ? "one library" : `${never.length} libraries`} for this person, so their watches there are not counted.`,
       }
-    : { bad: false, text: "We can read every library for this person." };
+    : { bad: false, text: "Every library is readable for this person." };
 }
 
 function verdictConnection(data: CheckData): Verdict | null {
   const { list } = readers(data);
   const problems = list("problems");
   return problems.length
-    ? { bad: true, text: `We cannot fully read: ${problems.join(", ")}.` }
-    : { bad: false, text: "Everyone's history can be read." };
+    ? { bad: true, text: `Not fully readable: ${problems.join(", ")}.` }
+    : { bad: false, text: "Everyone's history is readable." };
 }
 
 function verdictDrift(data: CheckData): Verdict | null {
@@ -60,7 +60,7 @@ function verdictDrift(data: CheckData): Verdict | null {
       }
     : {
         bad: false,
-        text: "Everything we recorded exists on the server, and nothing extra.",
+        text: "Rows on Plex match what Shortlist recorded.",
       };
 }
 
@@ -68,11 +68,11 @@ function verdictSettingsHistory(data: CheckData): Verdict | null {
   return data.change_after_last_build
     ? {
         bad: true,
-        text: "A setting changed after the last build, so it has not taken effect yet.",
+        text: "A setting changed after the last build and has not taken effect yet.",
       }
     : {
         bad: false,
-        text: "Every setting change has been applied by a build since.",
+        text: "No setting changes are waiting for a build.",
       };
 }
 
@@ -92,7 +92,7 @@ function verdictDatabase(data: CheckData): Verdict | null {
     ? { bad: true, text: `The database is missing: ${missing.join(", ")}.` }
     : {
         bad: false,
-        text: `Schema is at ${String(data.head)} and complete.`,
+        text: `Database schema is up to date (${String(data.head)}).`,
       };
 }
 
@@ -108,11 +108,11 @@ function verdictSharing(data: CheckData): Verdict | null {
   return leaking.length
     ? {
         bad: true,
-        text: `${leaking.join(", ")} can see at least one row that isn't theirs. Run Shortlist again — every run re-merges the exclusions — then check here again.`,
+        text: `${leaking.join(", ")} can see at least one row that isn't theirs. Run Shortlist again to re-apply the share filters, then check here again.`,
       }
     : {
         bad: false,
-        text: "Every row is hidden from everyone it doesn't belong to.",
+        text: "Every row is hidden from everyone it does not belong to.",
       };
 }
 
@@ -134,11 +134,11 @@ function verdictSurfaces(data: CheckData): Verdict | null {
     return unlabelled === ours && ours > 1
       ? {
           bad: true,
-          text: `Not one of your ${ours} rows reads as having a label, which is far more likely to be a failed read from Plex than ${ours} unlabelled rows. Check the connection and run this again before acting on it.`,
+          text: `None of your ${ours} rows reads as labelled. That is almost certainly a failed read from Plex. Check the connection and run this again.`,
         }
       : {
           bad: true,
-          text: `${unlabelled} of our collections carry NO label. Nothing can hide an unlabelled row — every person on your server can see ${unlabelled === 1 ? "it" : "them"}. The copy text below names ${unlabelled === 1 ? "it" : "them"}; a run relabels and re-hides them.`,
+          text: `${unlabelled} of your collections ${unlabelled === 1 ? "has" : "have"} no label, so Plex cannot hide ${unlabelled === 1 ? "it" : "them"} from anyone. A run relabels and re-hides ${unlabelled === 1 ? "it" : "them"}. The copy text below lists ${unlabelled === 1 ? "it" : "them"}.`,
         };
   }
   // An empty answer is not proof (plex-safety rule 4). `owned_row_surfaces` attaches an `error`
@@ -153,13 +153,13 @@ function verdictSurfaces(data: CheckData): Verdict | null {
   if (unread) {
     return {
       bad: true,
-      text: `${unread} of ${rows.length} rows could not be read from Plex, so this cannot say where they are showing. Fix the connection and check again — an empty answer here is not the same as a clean one.`,
+      text: `${unread} of ${rows.length} rows could not be read from Plex, so this cannot say where they are showing. Fix the connection and check again.`,
     };
   }
   if (home) {
     return {
       bad: true,
-      text: `${home} row${home === 1 ? "" : "s"} belonging to someone else ${home === 1 ? "is" : "are"} on your own Home screen. No setting makes that correct — the copy text below names them.`,
+      text: `${home} row${home === 1 ? "" : "s"} belonging to someone else ${home === 1 ? "is" : "are"} on your own Home screen. That is wrong. The copy text below lists them.`,
     };
   }
   // A CONSEQUENCE, not a fault: the Recommended shelf is one flag per collection and the owner
@@ -168,12 +168,12 @@ function verdictSurfaces(data: CheckData): Verdict | null {
   if (shelf) {
     return {
       bad: false,
-      text: `Nothing is on your Home screen that shouldn't be. ${shelf} row${shelf === 1 ? "" : "s"} of other people's do appear on your Recommended shelf — that is a Plex limitation of showing rows on friends' library shelves, not a fault, and turning that placement off is what removes them.`,
+      text: `Nothing on your Home screen that should not be there. ${shelf} row${shelf === 1 ? "" : "s"} of other people's ${shelf === 1 ? "shows" : "show"} on your Recommended shelf. That is a Plex limitation. Turn off shelf placement to remove ${shelf === 1 ? "it" : "them"}.`,
     };
   }
   return {
     bad: false,
-    text: "Every row is showing exactly where it should, including on your own Home screen.",
+    text: "Every row shows where it should, including on your own Home screen.",
   };
 }
 
@@ -188,7 +188,7 @@ function verdictLibraries(data: CheckData): Verdict | null {
       }
     : {
         bad: true,
-        text: "Shortlist can see no libraries at all, so it has nothing to recommend from.",
+        text: "Shortlist can see no libraries, so it has nothing to recommend from.",
       };
 }
 
@@ -209,7 +209,7 @@ function verdictRows(data: CheckData): Verdict | null {
         }
       : {
           bad: false,
-          text: `${on} of ${rows.length} rows are on. The value each setting actually uses is below — "global" means it is inherited, "row" means this row overrides it.`,
+          text: `${on} of ${rows.length} rows are on. Each setting shows the value in use. "global" is inherited, "row" is an override.`,
         };
 }
 
@@ -232,7 +232,7 @@ function verdictRowSchedule(data: CheckData): Verdict | null {
   if (never.length) {
     return {
       bad: true,
-      text: `${never.join(", ")} ${never.length === 1 ? "has" : "have"} never been built, so nothing you set on ${never.length === 1 ? "it" : "them"} has reached Plex yet. Run it from Rows.`,
+      text: `${never.join(", ")} ${never.length === 1 ? "has" : "have"} never been built, so nothing set on ${never.length === 1 ? "it" : "them"} has reached Plex. Run it from Rows.`,
     };
   }
   // "Due" stops meaning "will rebuild" once a hold is set: a due row belonging to someone who
@@ -246,16 +246,16 @@ function verdictRowSchedule(data: CheckData): Verdict | null {
       (row.idle_hold_days ?? 0) > (row.rebuild_every_days ?? 0) &&
       (row.rebuild_every_days ?? 0) > 0,
   )
-    ? " A row whose owner has watched nothing since it was built may still be held — the hold column says which."
+    ? " A row whose person has watched nothing since it was built may still be held. The hold column says which."
     : "";
   return waiting.length
     ? {
         bad: false,
-        text: `${waiting.length} ${waiting.length === 1 ? "row is" : "rows are"} not due to refresh yet — a setting you changed does not reach a row until it does. The table below says when.${held}`,
+        text: `${waiting.length} ${waiting.length === 1 ? "row is" : "rows are"} not due to refresh yet, and a changed setting does not reach a row until it is. The table below says when.${held}`,
       }
     : {
         bad: false,
-        text: `Every row is due to refresh, so the next run will pick up anything you have changed.${held}`,
+        text: `Every row is due to refresh, so the next run picks up your changes.${held}`,
       };
 }
 
@@ -274,7 +274,7 @@ function verdictFunnel(data: CheckData): Verdict | null {
   if (stages.length === 0) {
     return {
       bad: true,
-      text: `Their last run recorded no candidates at all — nothing was even considered, so the row could only ever be empty. ${delivered} titles were delivered.`,
+      text: `Their last run recorded no candidates, so the row could only be empty. ${delivered} titles were delivered.`,
     };
   }
   const pooled = stages.reduce((n, s) => n + Number(s.pooled ?? 0), 0);
@@ -282,8 +282,8 @@ function verdictFunnel(data: CheckData): Verdict | null {
     bad: delivered === 0,
     text:
       delivered === 0
-        ? `${pooled} candidates were gathered and NONE survived to the row. The stage that ate them names itself in the counts below.`
-        : `${pooled} candidates gathered, ${delivered} delivered. Every title that didn't make it is accounted for below.`,
+        ? `${pooled} candidates gathered, none reached the row. The counts below show where they dropped out.`
+        : `${pooled} candidates gathered, ${delivered} delivered.`,
   };
 }
 
@@ -293,20 +293,20 @@ function verdictAi(data: CheckData): Verdict | null {
   if (provider === "none") {
     return {
       bad: false,
-      text: "No AI curator is configured — picks are chosen by ranking alone, which is a valid setup rather than a fault.",
+      text: "No AI curator is set. Picks come from ranking alone.",
     };
   }
   if (!data.run_id) {
     return {
       bad: true,
-      text: `${provider} is configured, but nothing has been built for this person yet, so it has never been asked anything.`,
+      text: `${provider} is set, but nothing has been built for this person yet, so it has not been asked anything.`,
     };
   }
   const tokens = Number(data.llm_tokens ?? 0);
   return tokens === 0
     ? {
         bad: true,
-        text: `${provider} is configured but spent no tokens on this person's last run — it was never actually called.`,
+        text: `${provider} is set but spent no tokens on this person's last run, so it was never called.`,
       }
     : {
         bad: false,
@@ -320,11 +320,11 @@ function verdictPick(data: CheckData): Verdict | null {
   return picks
     ? {
         bad: false,
-        text: `Found in ${picks} ${picks === 1 ? "row" : "rows"} for this person — the seed and the source behind each are below.`,
+        text: `Found in ${picks} ${picks === 1 ? "row" : "rows"} for this person. The title it came from and the source are below.`,
       }
     : {
         bad: true,
-        text: "This person was never given that title, so there is nothing to explain. Try “Why is this NOT in their row?” instead.",
+        text: "This person was never given that title. Use “Why is this not in their row?” instead.",
       };
 }
 
@@ -341,7 +341,7 @@ function verdictErrors(data: CheckData): Verdict | null {
   if (total === 0) {
     return {
       bad: false,
-      text: "Nothing has been logged at WARNING or above — no errors, no warnings.",
+      text: "No warnings or errors in the recent log.",
     };
   }
   return errors
@@ -351,7 +351,7 @@ function verdictErrors(data: CheckData): Verdict | null {
       }
     : {
         bad: false,
-        text: `${total} warning${total === 1 ? "" : "s"} and no errors. Warnings are normal; the lines are below if you want to read them.`,
+        text: `${total} warning${total === 1 ? "" : "s"} and no errors.`,
       };
 }
 
@@ -364,7 +364,7 @@ function verdictRuns(data: CheckData): Verdict | null {
   if (runs.length === 0) {
     return {
       bad: true,
-      text: "Nothing has ever been built. Run all rows once from Runs, then come back.",
+      text: "Nothing has been built yet. Run all rows from Runs, then come back.",
     };
   }
   const broken = runs.filter((r) => r.status === "error");
@@ -378,11 +378,11 @@ function verdictRuns(data: CheckData): Verdict | null {
   return people
     ? {
         bad: true,
-        text: `Every recent run finished, but ${people} ${people === 1 ? "person was" : "people were"} skipped with an error inside them — named below.`,
+        text: `Every recent run finished, but ${people} ${people === 1 ? "person was" : "people were"} skipped with an error. They are named below.`,
       }
     : {
         bad: false,
-        text: `The last ${runs.length} ${runs.length === 1 ? "run" : "runs"} finished with nobody failing.`,
+        text: `The last ${runs.length} ${runs.length === 1 ? "run" : "runs"} finished with no failures.`,
       };
 }
 
@@ -403,7 +403,7 @@ function verdictClocks(data: CheckData): Verdict | null {
       }
     : {
         bad: true,
-        text: `This server runs on ${where}, but NOTHING is scheduled to fire — so nothing will run on its own.`,
+        text: `This server runs on ${where}, but nothing is scheduled, so nothing will run on its own.`,
       };
 }
 
@@ -421,11 +421,11 @@ function verdictConfig(data: CheckData): Verdict | null {
   return ignored.length
     ? {
         bad: false,
-        text: `${ignored.length} setting${ignored.length === 1 ? " is" : "s are"} set BOTH by an environment variable and in the database — the database wins, and the variable now changes nothing: ${ignored.slice(0, 6).join(", ")}${ignored.length > 6 ? "…" : ""}.`,
+        text: `${ignored.length} setting${ignored.length === 1 ? " is" : "s are"} set by both an environment variable and the database. The database wins and the variable changes nothing: ${ignored.slice(0, 6).join(", ")}${ignored.length > 6 ? "…" : ""}.`,
       }
     : {
         bad: false,
-        text: "Every setting comes from the database. No environment variable is competing with one.",
+        text: "Every setting comes from the database. No environment variable overrides one.",
       };
 }
 
@@ -439,7 +439,7 @@ function verdictTimeline(data: CheckData): Verdict | null {
       }
     : {
         bad: true,
-        text: "Nothing is recorded at all — no runs, no jobs, no changes. On a working server that is itself the finding.",
+        text: "Nothing is recorded: no runs, no jobs, no changes.",
       };
 }
 
@@ -449,11 +449,11 @@ function verdictReadAs(data: CheckData): Verdict | null {
   return code >= 400
     ? {
         bad: true,
-        text: `Plex answered HTTP ${code} to this person's own token — so this is what Shortlist gets when it reads for them, and it is why their history may be missing.`,
+        text: `Plex answered HTTP ${code} to this person's own token. This is why their history may be missing.`,
       }
     : {
         bad: false,
-        text: `Plex answered HTTP ${code} to this person's own token. Their raw reply is below — this is exactly what Shortlist sees.`,
+        text: `Plex answered HTTP ${code} to this person's own token. Their raw reply is below.`,
       };
 }
 

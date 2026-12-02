@@ -136,13 +136,13 @@ describe("RowEditor — acting on the row you're editing", () => {
     renderEditor(row());
 
     await screen.findByRole("button", { name: /Run Hidden Gems now/i });
-    expect(screen.queryByText(/unsaved changes/i)).toBeNull();
+    expect(screen.queryByText(/Run now uses the saved row/i)).toBeNull();
 
     // The "watch it again" switch this used to flip is now a kind; switching to it is the same edit.
     await userEvent.click(screen.getByRole("radio", { name: "Watch it again" }));
     await userEvent.click(screen.getByRole("button", { name: "Change it" }));
 
-    expect(await screen.findByText(/unsaved changes/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Run now uses the saved row/i)).toBeInTheDocument();
   });
 });
 
@@ -155,7 +155,7 @@ describe("RowEditor — Live on Plex and the save bar", () => {
   it("puts the on/off switch in Live on Plex, and it still writes straight away", async () => {
     renderEditor(row());
     const live = screen.getByRole("region", { name: "Live on Plex" });
-    expect(within(live).getByText("Changes here apply to Plex immediately.")).toBeInTheDocument();
+    expect(within(live).getByText("Applies immediately")).toBeInTheDocument();
 
     await userEvent.click(within(live).getByRole("switch", { name: /Enable Hidden Gems/ }));
     await userEvent.click(await screen.findByRole("button", { name: "Turn it off" }));
@@ -285,7 +285,7 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     try {
       renderEditor(row({ build: "shared", placement: "both" }));
       const live = screen.getByRole("region", { name: "Live on Plex" });
-      expect(await within(live).findByText(/40 movies · 40 shows — one shared copy for everyone/)).toBeInTheDocument();
+      expect(await within(live).findByText(/40 movies · 40 shows, one shared row/)).toBeInTheDocument();
     } finally {
       effectivenessData.current = null;
     }
@@ -307,7 +307,7 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     try {
       renderEditor(row({ build: "shared", placement: "both" }));
       const live = screen.getByRole("region", { name: "Live on Plex" });
-      expect(await within(live).findByText(/40 titles — one shared copy for everyone/)).toBeInTheDocument();
+      expect(await within(live).findByText(/40 titles, one shared row/)).toBeInTheDocument();
     } finally {
       effectivenessData.current = null;
     }
@@ -328,7 +328,7 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     try {
       renderEditor(row({ build: "shared", placement: "both" }));
       const live = screen.getByRole("region", { name: "Live on Plex" });
-      expect(await within(live).findByText(/One shared copy for everyone/)).toBeInTheDocument();
+      expect(await within(live).findByText(/One shared row/)).toBeInTheDocument();
       expect(live).not.toHaveTextContent("0 titles delivered");
     } finally {
       effectivenessData.current = null;
@@ -359,7 +359,7 @@ describe("RowEditor — Live on Plex and the save bar", () => {
 
     expect(
       await within(schedule).findByText(/Its titles change on a cycle of 8 days \(the global default\)\./),
-    ).toHaveTextContent("Next: It runs every day at 3:30 AM, Shortlist's clock.");
+    ).toHaveTextContent("Next: It runs every day at 3:30 AM (server time).");
   });
 
   it("says every night for a row that follows a watch, whatever cadence is stored", () => {
@@ -399,7 +399,7 @@ describe("RowEditor — Live on Plex and the save bar", () => {
         expect.stringContaining("mike"),
       ]);
       expect(await within(rows[0]!).findByText("Yes")).toBeInTheDocument();
-      expect(within(rows[1]!).getByRole("link", { name: /No, hide rules missing/ })).toHaveAttribute("href", "/privacy");
+      expect(within(rows[1]!).getByRole("link", { name: /No: share filter missing/ })).toHaveAttribute("href", "/privacy");
       expect(within(who).getByText(/Plex can.t restrict the owner/)).toBeInTheDocument();
     } finally {
       privacyData.current = null;
@@ -424,7 +424,7 @@ describe("RowEditor — a name that needs a watch", () => {
     renderEditor(row({ name: "Car vous avez regardé {top_seed}" }));
 
     expect(
-      await screen.findByLabelText(/Name for someone who.s new/i),
+      await screen.findByLabelText(/Name for new people/i),
     ).toBeInTheDocument();
   });
 
@@ -433,8 +433,8 @@ describe("RowEditor — a name that needs a watch", () => {
     // people on a real server get this row at all. It has to read as a choice, not a blank field.
     renderEditor(row({ name: "Because you watched {top_seed}" }));
 
-    await screen.findByLabelText(/Name for someone who.s new/i);
-    expect(screen.getByText(/won.t get\s+this row/i)).toBeInTheDocument();
+    await screen.findByLabelText(/Name for new people/i);
+    expect(screen.getByText(/they don.t get this row/i)).toBeInTheDocument();
   });
 
   it("stays out of the way for a row whose name never needs one", async () => {
@@ -445,7 +445,7 @@ describe("RowEditor — a name that needs a watch", () => {
     await waitFor(() => expect(document.querySelector('[data-setting="cold_start"]')).not.toBeNull());
     expect(document.querySelector('[data-setting="fallback_name"]')).toBeNull();
     expect(
-      screen.queryByLabelText(/Name for someone who.s new/i),
+      screen.queryByLabelText(/Name for new people/i),
     ).not.toBeInTheDocument();
   });
 });
@@ -474,7 +474,7 @@ describe("RowEditor — inherited globals", () => {
 
     // The whole point: "use the global default" now says WHAT the global is.
     expect(
-      await screen.findByText(/40% — up to 40% already-watched/),
+      await screen.findByText(/40%: up to 40% already watched/),
     ).toBeInTheDocument();
     expect(screen.getByText(/every 8 days/)).toBeInTheDocument();
     expect(screen.getByText("8 recent watches")).toBeInTheDocument();
@@ -500,7 +500,7 @@ describe("RowEditor — inherited globals", () => {
     renderEditor(row({ watched_pct: 0.25 }));
 
     await waitFor(() =>
-      expect(screen.queryByText(/40% — up to 40% already-watched/)).toBeNull(),
+      expect(screen.queryByText(/40%: up to 40% already watched/)).toBeNull(),
     );
   });
 });
@@ -574,7 +574,7 @@ describe("RowEditor — the default row's name", () => {
 
     // The warning is the whole point of letting the box be editable: a name typed here has changed
     // nothing on Plex yet, and Save on this page will not apply it either.
-    expect(await screen.findByText(/Not applied yet — press/)).toHaveTextContent(
+    expect(await screen.findByText(/Not applied yet. Press/)).toHaveTextContent(
       /Not applied yet/i,
     );
     expect(screen.getByRole("button", { name: /Rename/ })).toBeEnabled();
@@ -593,11 +593,11 @@ describe("RowEditor — the default row's name", () => {
       );
     expect(hint()).toHaveTextContent("{user}");
     expect(hint()).toHaveTextContent("{top_seed}");
-    expect(screen.getByText(/Renaming rewrites this row on Plex/)).toBeInTheDocument();
+    expect(screen.getByText(/Renaming rewrites the row on Plex/)).toBeInTheDocument();
 
     await userEvent.type(screen.getByDisplayValue("✨ {library_name} Picked for You"), "!");
 
-    expect(await screen.findByText(/Not applied yet — press/)).toHaveTextContent(/Not applied yet/i);
+    expect(await screen.findByText(/Not applied yet. Press/)).toHaveTextContent(/Not applied yet/i);
     expect(hint()).toHaveTextContent("{library_name}");
   });
 
@@ -800,7 +800,7 @@ describe("RowEditor — placement", () => {
   it("warns only while friends' rows sit on the Recommended shelf", async () => {
     renderEditor(row({ placement: "both", placement_friends: "both" }));
     expect(
-      screen.getByText(/no share of your own for it to hide anything behind/i),
+      screen.getByText(/the owner has none/i),
     ).toBeInTheDocument();
 
     await userEvent.click(
@@ -808,7 +808,7 @@ describe("RowEditor — placement", () => {
     );
     expect(
       screen.queryByText(
-        /no share of your own for it to hide anything behind/i,
+        /the owner has none/i,
       ),
     ).toBeNull();
   });
@@ -825,18 +825,18 @@ describe("RowEditor — placement", () => {
     // too?" The shelf note below it only appears while Everyone else → Recommended shelf is on, so
     // an owner who found the rows in Plex's Collections tab had nothing on this page explaining it.
     renderEditor(row({ placement: "off", placement_friends: "off" }));
-    expect(screen.getByText(/one row there per person/i)).toBeInTheDocument();
+    expect(screen.getByText(/one row per person/i)).toBeInTheDocument();
 
     // Still there with every switch on — it is not a consequence of any of them.
     cleanup();
     renderEditor(row({ placement: "both", placement_friends: "both" }));
-    expect(screen.getByText(/one row there per person/i)).toBeInTheDocument();
+    expect(screen.getByText(/one row per person/i)).toBeInTheDocument();
   });
 
   it("does not claim a per-person Collections tab for a shared row", () => {
     // A shared row is ONE collection everybody gets, so "one row per person" would be a lie.
     renderEditor(row({ build: "shared", placement: "both" }));
-    expect(screen.queryByText(/one row there per person/i)).toBeNull();
+    expect(screen.queryByText(/one row per person/i)).toBeNull();
   });
 
   it("names the owner account behind 'Just me', and counts everyone else", () => {
@@ -864,7 +864,7 @@ describe("RowEditor — placement", () => {
     expect(screen.getByText(/How does this work/i)).toBeInTheDocument();
     // The bit people actually come here for: why they still see everyone's rows.
     expect(
-      screen.getByText(/you don.t have a share with yourself/i),
+      screen.getByText(/who see only their own row/i),
     ).toBeInTheDocument();
   });
 
@@ -957,7 +957,7 @@ describe("RowEditor — placement on a shared row", () => {
     // The owner-shelf warning is about OTHER people's rows — a shared row has none.
     expect(
       screen.queryByText(
-        /no share of your own for it to hide anything behind/i,
+        /the owner has none/i,
       ),
     ).toBeNull();
   });
@@ -1008,11 +1008,11 @@ describe("RowEditor — idle hold", () => {
     renderEditor(row({ idle_hold_days: 21 }));
     expect(
       screen.getByRole("spinbutton", {
-        name: /hold a row for an inactive viewer/i,
+        name: /hold a row for an inactive person/i,
       }),
     ).toHaveValue(21);
     expect(
-      screen.getByRole("button", { name: overrideName(/hold when/) }),
+      screen.getByRole("button", { name: overrideName(/hold for inactive people/) }),
     ).toHaveTextContent("Reset");
   });
 
@@ -1024,7 +1024,7 @@ describe("RowEditor — idle hold", () => {
     // (issue #57). It is also the row the wizard creates, so hiding it guts the feature.
     renderEditor(row({ name_template: "Because you watched {top_seed}" }));
     expect(
-      screen.getByRole("button", { name: overrideName(/hold when/) }),
+      screen.getByRole("button", { name: overrideName(/hold for inactive people/) }),
     ).toBeInTheDocument();
     // ...while the CADENCE control stays hidden for it, which is a different question.
     expect(
@@ -1058,7 +1058,7 @@ describe("RowEditor — idle hold", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("spinbutton", {
-        name: /hold a row for an inactive viewer/i,
+        name: /hold a row for an inactive person/i,
       }),
     ).toHaveValue(8);
     expect(screen.queryByText(/no effect/i)).not.toBeInTheDocument();
@@ -1077,7 +1077,7 @@ describe("RowEditor — idle hold", () => {
     // overrides must not be on screen.
     renderEditor(row({ seed_window: 3 }));
     expect(
-      screen.queryByRole("button", { name: overrideName(/hold when/) }),
+      screen.queryByRole("button", { name: overrideName(/hold for inactive people/) }),
     ).not.toBeInTheDocument();
   });
 
@@ -1087,7 +1087,7 @@ describe("RowEditor — idle hold", () => {
     settingsData.current = { "recommendations.idle_hold_days": 30 };
     renderEditor(row({ idle_hold_days: null }));
 
-    await userEvent.click(screen.getByRole("button", { name: overrideName(/hold when/) }));
+    await userEvent.click(screen.getByRole("button", { name: overrideName(/hold for inactive people/) }));
     await userEvent.click(
       screen.getByRole("button", { name: /Save changes/i }),
     );
@@ -1108,20 +1108,20 @@ describe("RowEditor — recent watches to search", () => {
     settingsData.current = { "candidates.sources": ["llm_web"] };
     renderEditor(row({ recent_count: 5 }));
     expect(
-      await screen.findByLabelText(/^Watches the AI web search looks up$/i),
+      await screen.findByLabelText(/^Recent watches for AI web search$/i),
     ).toHaveValue(5);
     expect(
-      screen.getByRole("button", { name: overrideName(/watches the ai web search/) }),
+      screen.getByRole("button", { name: overrideName(/recent watches for ai web search/) }),
     ).toHaveTextContent("Reset");
   });
 
   it("round-trips a per-row recent_count into the PATCH body", async () => {
     settingsData.current = { "candidates.sources": ["llm_web"] };
     renderEditor(row({ recent_count: null }));
-    await screen.findByRole("button", { name: overrideName(/watches the ai web search/) });
+    await screen.findByRole("button", { name: overrideName(/recent watches for ai web search/) });
 
     await userEvent.click(
-      screen.getByRole("button", { name: overrideName(/watches the ai web search/) }),
+      screen.getByRole("button", { name: overrideName(/recent watches for ai web search/) }),
     );
     await userEvent.click(
       screen.getByRole("button", { name: /Save changes/i }),
@@ -1134,7 +1134,7 @@ describe("RowEditor — recent watches to search", () => {
   });
 });
 
-describe("RowEditor — how many recent watches to match", () => {
+describe("RowEditor — recent watches to match", () => {
   beforeEach(() => {
     updateCollection.mockClear();
     settingsData.current = {};
@@ -1143,10 +1143,10 @@ describe("RowEditor — how many recent watches to match", () => {
   it("shows the number field only when the row overrides the default", () => {
     renderEditor(row({ max_seeds: 3 }));
     expect(
-      screen.getByLabelText(/^How many recent watches to match$/i),
+      screen.getByLabelText(/^Recent watches to match$/i),
     ).toHaveValue(3);
     expect(
-      screen.getByRole("button", { name: overrideName(/how many recent watches/) }),
+      screen.getByRole("button", { name: overrideName(/recent watches to match/) }),
     ).toHaveTextContent("Reset");
   });
 
@@ -1180,7 +1180,7 @@ describe("RowEditor — how many recent watches to match", () => {
     renderEditor(row({ max_seeds: null, media: "movie" }));
 
     await userEvent.click(
-      await screen.findByRole("button", { name: overrideName(/how many recent watches/) }),
+      await screen.findByRole("button", { name: overrideName(/recent watches to match/) }),
     );
     await userEvent.click(
       screen.getByRole("button", { name: /Save changes/i }),
@@ -1196,7 +1196,7 @@ describe("RowEditor — how many recent watches to match", () => {
     renderEditor(row({ cold_start: null }));
 
     await userEvent.click(
-      screen.getByRole("button", { name: overrideName(/when someone hasn’t watched enough/) }),
+      screen.getByRole("button", { name: overrideName(/fallback for new people/) }),
     );
     await userEvent.click(
       screen.getByRole("button", { name: /Save changes/i }),
@@ -1251,7 +1251,7 @@ describe("RowEditor — how many recent watches to match", () => {
       row({ name_template: "Because you watched {top_seed}", media: "movie" }),
     );
     expect(
-      screen.getByText(/but the name only mentions the latest one/i),
+      screen.getByText(/the name shows the latest/i),
     ).toBeInTheDocument();
     // A movies-only row has no other half to strand, so it must not get the both-media caveat.
     expect(
@@ -1288,7 +1288,7 @@ describe("RowEditor — how many recent watches to match", () => {
       screen.queryByText(/one of your two libraries would get nothing/i),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText(/but the name only mentions the latest one/i),
+      screen.getByText(/the name shows the latest/i),
     ).toBeInTheDocument();
   });
 
@@ -1552,7 +1552,7 @@ describe("RowEditor — order", () => {
 
     // The one order that rewrites the collection on Plex when nothing else changed — the owner
     // should not have to discover that from their run history.
-    expect(screen.getByText(/different order every day/i)).toBeInTheDocument();
+    expect(screen.getByText(/Shuffles daily/i)).toBeInTheDocument();
     expect(screen.getByText(/writes to Plex/i)).toBeInTheDocument();
   });
 
@@ -1591,7 +1591,7 @@ describe("RowEditor — order", () => {
     // write on a night the row itself did not change, and the owner should not have to find that
     // out from their run history.
     expect(
-      screen.getByText(/front moves along by one title/i),
+      screen.getByText(/Rotates the front by one title/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/writes to Plex/i)).toBeInTheDocument();
   });
@@ -1829,10 +1829,10 @@ describe("RowEditor — settings that would do nothing are not offered", () => {
     renderEditor(row({ recent_count: 5 }));
 
     expect(
-      await screen.findByText("How many recent watches to match"),
+      await screen.findByText("Recent watches to match"),
     ).toBeInTheDocument();
     expect(
-      screen.queryByLabelText(/Watches the AI web search looks up/i),
+      screen.queryByLabelText(/Recent watches for AI web search/i),
     ).not.toBeInTheDocument();
   });
 
@@ -1841,7 +1841,7 @@ describe("RowEditor — settings that would do nothing are not offered", () => {
     renderEditor(row({ recent_count: 5, candidate_sources: ["llm_web"] }));
 
     expect(
-      await screen.findByLabelText(/^Watches the AI web search looks up$/i),
+      await screen.findByLabelText(/^Recent watches for AI web search$/i),
     ).toBeInTheDocument();
   });
 });
@@ -1854,8 +1854,8 @@ describe("RowEditor — history mix", () => {
   it("is hidden on a row without AI web search", async () => {
     settingsData.current = { "candidates.sources": ["tmdb_similar"] };
     renderEditor(row());
-    await screen.findByText("How many recent watches to match");
-    expect(screen.queryByText("How much of their history it searches from")).not.toBeInTheDocument();
+    await screen.findByText("Recent watches to match");
+    expect(screen.queryByText("History for AI web search")).not.toBeInTheDocument();
   });
 
   it("names the server's preset while the row follows it", async () => {
@@ -1865,7 +1865,7 @@ describe("RowEditor — history mix", () => {
       "recommendations.older_count": 6,
     };
     renderEditor(row({ favourite_count: null, older_count: null }));
-    expect(await screen.findByText("How much of their history it searches from")).toBeInTheDocument();
+    expect(await screen.findByText("History for AI web search")).toBeInTheDocument();
     expect(screen.getByText("Balanced")).toBeInTheDocument();
   });
 
@@ -1877,7 +1877,7 @@ describe("RowEditor — history mix", () => {
     };
     renderEditor(row({ favourite_count: null, older_count: null }));
     await userEvent.click(
-      await screen.findByRole("button", { name: overrideName(/history the ai web search draws on|how much of their history/i) }),
+      await screen.findByRole("button", { name: overrideName(/history for ai web search/i) }),
     );
     await userEvent.click(screen.getByRole("radio", { name: "Deep" }));
     await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
@@ -1975,7 +1975,7 @@ describe("RowEditor — only series they haven't started", () => {
 
     expect(
       screen.getByText(
-        /only changes anything if you.*allowed already-watched titles/i,
+        /Only matters if already-watched titles are allowed/i,
       ),
     ).toBeInTheDocument();
   });
@@ -2071,7 +2071,7 @@ describe("RowEditor — a shared row hides the dials that do not apply to it", (
     ["button", overrideName(/already-watched/)],
     ["button", overrideName(/refresh every/)],
     ["switch", /not started/i],
-    ["button", overrideName(/when someone hasn’t watched enough/)],
+    ["button", overrideName(/fallback for new people/)],
   ] as const;
 
   it("offers them on a per-person row", () => {
@@ -2161,7 +2161,7 @@ describe("RowEditor — which days a row appears", () => {
       screen.getByRole("button", { name: "Every day" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(
-      screen.getByText(/This row appears every day/i),
+      screen.getByText(/Shows every day/i),
     ).toBeInTheDocument();
   });
 
@@ -2231,13 +2231,13 @@ describe("RowEditor — seasons", () => {
     // promise searches the row never makes.
     renderEditor(row({ seasons: ["christmas"] }));
 
-    expect(screen.getByText(/AI web search isn.t used on a seasonal row/i)).toBeInTheDocument();
+    expect(screen.getByText(/AI web search is off on a seasonal row/i)).toBeInTheDocument();
   });
 
   it("says nothing about seasons on an ordinary row's sources", () => {
     renderEditor(row());
 
-    expect(screen.queryByText(/AI web search isn.t used on a seasonal row/i)).toBeNull();
+    expect(screen.queryByText(/AI web search is off on a seasonal row/i)).toBeNull();
   });
 
   it("does not offer seasons on the default row", () => {

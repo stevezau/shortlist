@@ -1458,8 +1458,8 @@ def _create_labelled_collection(
         # different situation that must keep whatever behaviour it had.
         raise RuntimeError(
             f"{profile.username}: all {len(picks)} pick(s) for '{display}' in "
-            f"'{getattr(section, 'title', '?')}' vanished from Plex before the row could be created — "
-            "not built tonight, and the next run rebuilds it"
+            f"'{getattr(section, 'title', '?')}' vanished from Plex before the row could be created. "
+            "It is not built tonight and the next run rebuilds it"
         )
     if on_write is not None:
         on_write({"row": display, "library": section.title, "creating": len(items)})

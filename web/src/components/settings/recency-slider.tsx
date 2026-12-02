@@ -10,7 +10,7 @@ interface RecencySliderProps {
 
 /**
  * How much a title's RELEASE DATE counts when ranking it (-100% = lean older, 0% = ignore age, 100% = strongly
- * prefer new). A weight, not a filter — old titles still reach rows, they just have to be a better match.
+ * prefer new). A weight that reorders titles. Old titles still reach rows when they match better.
  *
  * The era strip is the control's whole point. "50%" tells nobody anything, so the bars say what the
  * setting DOES to titles of each age: how strongly a title of each vintage ranks, recomputed live from

@@ -10,6 +10,7 @@ import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
 
+from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODEL
 from shortlist.engine.provider_calls import ProviderCall
 from shortlist.server.assistant.changes import ChangeError, ChangeService
 from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter, ConfiguredRunIntent
@@ -109,7 +110,7 @@ def test_manage_configured_run_uses_saved_effects_without_spending_legacy_quota(
         }
         assert session.get(AssistantBudget, "configured-grant") is None
     call = ProviderCall(
-        kind="native_search", provider="openai", destination="https://api.openai.com/v1", model="gpt-4o-mini"
+        kind="native_search", provider="openai", destination="https://api.openai.com/v1", model=OPENAI_DEFAULT_MODEL
     )
     with guard(call):
         pass

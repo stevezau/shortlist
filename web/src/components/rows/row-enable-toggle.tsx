@@ -114,9 +114,8 @@ export function RowEnableToggle({
           <DialogHeader>
             <DialogTitle>Turn off &ldquo;{collection.name}&rdquo;?</DialogTitle>
             <DialogDescription>
-              Switching it off takes it off Plex straight away, for everyone
-              who has it. Its settings stay here, and nothing is built until you
-              turn it back on. The titles themselves stay in your library.
+              Switching it off removes the row from Plex now, for everyone who
+              has it. Settings are kept and the titles stay in your library.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

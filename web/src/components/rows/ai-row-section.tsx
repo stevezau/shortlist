@@ -300,8 +300,7 @@ function AiHalf({
         <LoadingList />
       ) : shown === null && !builder.isPending && !saved.isError ? (
         <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
-          No list yet. Say what the row should be, then press Write the list. The AI names titles; Shortlist checks each
-          one against TMDB and your libraries.
+          No list yet. Say what the row should be, then press Write the list.
         </p>
       ) : (
         shown && (
@@ -379,8 +378,7 @@ function AdjustList({
       </Button>
       {reason && <p className="text-sm text-warning">{reason}</p>}
       <p className="text-sm text-muted-foreground">
-        Tell the AI what to change. What you wrote above stays as it is, and you see what would be added and removed
-        before anything is kept.
+        Tell the AI what to change. You see what would be added and removed before anything is kept.
       </p>
     </div>
   );
@@ -435,15 +433,15 @@ function ListCard({
       {only && (
         <p className="text-sm text-muted-foreground">
           {only === "movie"
-            ? "Films only — the AI named no TV series, so this row stays out of your TV libraries."
-            : "TV series only — the AI named no films, so this row stays out of your movie libraries."}
+            ? "Films only. The AI named no TV series, so this row stays out of your TV libraries."
+            : "TV series only. The AI named no films, so this row stays out of your movie libraries."}
         </p>
       )}
       {theme.topped_up_at && (
         <p className="text-sm text-muted-foreground">
           {`Topped up once on ${formatDate(theme.topped_up_at, { dateOnly: true })}`}
           {theme.stats.topped_up != null &&
-            ` — ${theme.stats.topped_up} more ${theme.stats.topped_up === 1 ? "title" : "titles"}`}
+            `, ${theme.stats.topped_up} more ${theme.stats.topped_up === 1 ? "title" : "titles"}`}
         </p>
       )}
       {counts && (
@@ -475,8 +473,7 @@ function ListCard({
       )}
       {counts?.ai_kept !== undefined && counts.ai_kept < counts.named && (
         <p className="text-sm text-muted-foreground">
-          Titles the AI named that aren’t on your server, or that your limits rule out, are left out. An AI row only
-          picks from what you already have.
+          Titles that aren’t on your server, or that your limits rule out, are left out.
         </p>
       )}
       {rules.length > 0 && (
@@ -515,7 +512,7 @@ function ListCard({
                   {pick.title}
                   {pick.year ? ` (${pick.year})` : ""}
                 </span>
-                {pick.reason && <span className="text-muted-foreground"> — {pick.reason}</span>}
+                {pick.reason && <span className="text-muted-foreground">: {pick.reason}</span>}
               </span>
             </li>
           ))}
@@ -542,7 +539,7 @@ function UsageAndPause({ collection, tokensSpent }: { collection: Collection | n
   if (collection === null) {
     return tokensSpent > 0 ? (
       <p className="text-sm text-muted-foreground">
-        Used {tokensSpent.toLocaleString()} tokens so far in this editor, not saved yet.
+        {tokensSpent.toLocaleString()} tokens used in this edit (not saved).
       </p>
     ) : null;
   }
@@ -561,8 +558,8 @@ function UsageAndPause({ collection, tokensSpent }: { collection: Collection | n
           <div className="space-y-1">
             <Label htmlFor={pauseId}>Pause AI for this row</Label>
             <p className="text-sm text-muted-foreground">
-              A paused row keeps its list and keeps picking from it for each person. It just won’t spend tokens
-              writing or adjusting one. This takes effect at once, apart from Save changes.
+              A paused row keeps picking from its list but won’t spend tokens writing or adjusting one.
+              Takes effect immediately, apart from Save changes.
             </p>
           </div>
           <Switch

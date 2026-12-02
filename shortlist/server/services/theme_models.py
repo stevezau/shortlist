@@ -25,7 +25,9 @@ class TagIO(PassthroughModel):
 
 
 class CollectionIO(PassthroughModel):
-    """A Plex collection, by library and title — never ratingKey: Kometa recreates its seasonal ones each year."""
+    """A Plex collection, identified by library and title. The ratingKey is not used because Kometa recreates
+    its seasonal collections each year.
+    """
 
     section_key: str
     section_title: str
@@ -43,7 +45,7 @@ class RulesIO(PassthroughModel):
 
 
 class ThemePickIO(PassthroughModel):
-    """A title a theme names by TMDB id; ``origin`` says whether the AI or the owner chose it."""
+    """A title a theme names by TMDB id; `origin` says whether the AI or the owner chose it."""
 
     tmdb_id: int
     media: Literal["movie", "show"]

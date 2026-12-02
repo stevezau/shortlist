@@ -115,7 +115,7 @@ export function RowLimitsFields({
           max={600}
         />
         <p className="text-sm text-muted-foreground">
-          Leaves out films longer than this, and shows whose episodes run longer. Blank means no limit.
+          Leaves out films longer than this, and shows whose episodes run longer.
         </p>
       </div>
       <div className="space-y-1.5" role="group" aria-labelledby={yearsId}>
@@ -143,7 +143,7 @@ export function RowLimitsFields({
           </p>
         ) : (
           <p className="text-sm text-muted-foreground">
-            Fill in one end or both. Blank means no limit.
+            Fill in one end or both.
           </p>
         )}
       </div>
@@ -160,7 +160,7 @@ export function RowLimitsFields({
           whole={false}
         />
         <p className="text-sm text-muted-foreground">
-          Leaves out titles rated below this. Blank means no limit.
+          Leaves out titles rated below this.
         </p>
       </div>
     </div>

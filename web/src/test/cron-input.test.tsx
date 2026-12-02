@@ -53,7 +53,7 @@ describe("CronInput", () => {
 
     await user.type(screen.getByRole("textbox"), "whenever");
     expect(
-      screen.getByText(/Not a schedule we recognise/i),
+      screen.getByText(/Unrecognised schedule/i),
     ).toBeInTheDocument();
 
     await user.tab();

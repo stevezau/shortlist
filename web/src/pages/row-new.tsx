@@ -262,7 +262,7 @@ export function RowNewPage() {
             Add a row
           </>
         }
-        subtitle="Pick a kind, name it, choose who gets it. Nothing reaches Plex until you add it."
+        subtitle="Nothing reaches Plex until you add the row."
         className="mb-2"
       />
 
@@ -372,7 +372,7 @@ export function RowNewPage() {
             <p className="max-w-md text-sm text-muted-foreground">
               {isAi
                 ? "Next you write the row’s list, then add it."
-                : `Builds at the next run. You can fine-tune size, sources and placement after adding it.`}{" "}
+                : "Builds at the next run."}{" "}
               <Link to={`/rows/new/full?template=${template.id}`} className="underline underline-offset-2 hover:text-foreground">
                 Set every option yourself
               </Link>

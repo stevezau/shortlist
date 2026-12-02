@@ -41,8 +41,7 @@ export function RowRenameDialog({
         <DialogHeader>
           <DialogTitle>Rename on Plex</DialogTitle>
           <DialogDescription>
-            Renaming rewrites this row on Plex for everyone who has it, so it
-            gets its own screen. Nothing else here is touched.
+            Renaming rewrites the row on Plex for everyone who has it.
           </DialogDescription>
         </DialogHeader>
         <div className="min-w-0 space-y-2">
@@ -53,8 +52,8 @@ export function RowRenameDialog({
           <TemplateVarsHint seasonal={seasonal} />
           {changed && (
             <p role="status" className="text-sm text-warning">
-              Not applied yet &mdash; press <strong>Rename on Plex</strong> to
-              change it on Plex. Saving this page won&rsquo;t.
+              Not applied yet. Press <strong>Rename on Plex</strong> to change it on
+              Plex. Saving this page won&rsquo;t.
             </p>
           )}
         </div>

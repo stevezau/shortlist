@@ -111,7 +111,7 @@ describe("WatchingAccountPage", () => {
     );
 
     expect(
-      await screen.findByText(/placement is applied by a row.s next run/i),
+      await screen.findByText(/plex keeps showing the rows until each is rebuilt/i),
     ).toBeInTheDocument();
   });
 

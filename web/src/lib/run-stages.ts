@@ -15,7 +15,7 @@ export function isTerminalStage(stage: string | undefined): boolean {
 
 export const STAGE_LABELS: Record<string, string> = {
   queued: "queued",
-  preparing: "getting ready — reading your libraries",
+  preparing: "getting ready: reading your libraries",
   indexing: "reading library…",
   indexed: "library read",
   cataloguing: "reading library for AI picks…",
@@ -27,7 +27,7 @@ export const STAGE_LABELS: Record<string, string> = {
   // the activity pill froze on the last user's last stage for the duration — minutes of a
   // healthy run looking wedged.
   reading_history: "reading watch history",
-  users_done: "all users done",
+  users_done: "all people done",
   filters: "merging share filters",
   promoting: "putting rows on Home",
   converging: "checking for stranded rows",
@@ -206,9 +206,9 @@ export function describeStage(
 ): string {
   const label = STAGE_LABELS[stage] ?? stage;
   if (stage === "delivering" && counts.library) {
-    return `${label} — ${describeCounts(counts)}`;
+    return `${label}: ${describeCounts(counts)}`;
   }
   const row = rowName(counts.row);
   const lead = stage === "delivering" ? "waiting for Plex" : label;
-  return row ? `${lead} — ${row}` : lead;
+  return row ? `${lead}: ${row}` : lead;
 }

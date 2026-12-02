@@ -296,7 +296,7 @@ export function AppShell() {
       />
       <WhatsNewDialog />
       {/* Mobile top bar: wordmark + hamburger. Hidden once the sidebar appears at md. */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-card/80 px-4 py-3 backdrop-blur md:hidden">
+      <header className="sticky top-0 z-30 flex items-center justify-between border-b bg-card px-4 py-3 md:hidden">
         <HomeWordmark />
         <div className="flex items-center gap-1">
           <ActivityIndicator align="right" />
@@ -309,7 +309,7 @@ export function AppShell() {
           `backdrop-blur` opens its own stacking context, and the notification panel (w-80) overflows
           the w-60 rail into <main>. Without a z-index here, <main> — a later sibling — paints its text
           OVER that overflow (the "text shows behind the panel" bug). Elevating the whole rail fixes it. */}
-      <aside className="sticky top-0 z-30 hidden h-screen w-60 shrink-0 flex-col border-r bg-card/40 backdrop-blur md:flex">
+      <aside className="sticky top-0 z-30 hidden h-screen w-60 shrink-0 flex-col border-r bg-card md:flex">
         <div className="flex items-center justify-between px-5 py-5">
           <HomeWordmark />
           <ActivityIndicator align="left" />
@@ -325,7 +325,7 @@ export function AppShell() {
         {/* Fill the width next to the left nav — dense pages (Runs, Requests, Users) were wasting half
             the screen at max-w-6xl. A high cap keeps line lengths sane on an ultrawide without floating
             a narrow block in the middle. Individual pages that want to stay narrow cap their own content. */}
-        <div className="mx-auto max-w-[1800px] motion-safe:animate-fade-in">
+        <div className="mx-auto max-w-[1800px]">
           {/* Pages load on first visit (App.tsx), and this boundary keeps the rail on screen while one
               does — the app-level fallback would blank the whole shell. */}
           <Suspense fallback={<Skeleton className="h-96 w-full" />}>

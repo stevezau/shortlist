@@ -187,7 +187,7 @@ describe("rowOverrides", () => {
         collection({ max_runtime: 120, min_year: 1990, max_year: 2010, min_rating: 7 }),
         LIBRARIES,
       ),
-    ).toEqual(["Max length 120 min", "Released 1990–2010", "Rating 7+"]);
+    ).toEqual(["Max length 120 min", "Released 1990-2010", "Rating 7+"]);
     expect(rowOverrides(collection({ min_year: 1990 }), LIBRARIES)).toEqual(["From 1990"]);
     expect(rowOverrides(collection({ max_year: 2010 }), LIBRARIES)).toEqual(["Up to 2010"]);
     expect(

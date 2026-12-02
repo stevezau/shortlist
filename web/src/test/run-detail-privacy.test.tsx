@@ -238,7 +238,7 @@ describe("the run summary's Privacy cell, for accounts the run could not vouch f
 
     const summary = await strip();
     expect(within(summary).getByText("3 of 4 accounts hide every row")).toBeInTheDocument();
-    expect(within(summary).getByText("Couldn’t save hide rules for mike")).toBeInTheDocument();
+    expect(within(summary).getByText("Couldn’t save share filters for mike")).toBeInTheDocument();
     expect(privacyDot(summary)).toContain("bg-warning");
   });
 
@@ -270,7 +270,7 @@ describe("the run summary's Privacy cell, for accounts the run could not vouch f
 
     const summary = await strip();
     expect(within(summary).getByText("Not fully measured")).toBeInTheDocument();
-    expect(within(summary).getByText("From an older version that didn’t check every account")).toBeInTheDocument();
+    expect(within(summary).getByText("Not every account was checked")).toBeInTheDocument();
     expect(within(summary).queryByText(/hide every row/)).toBeNull();
   });
 });

@@ -72,7 +72,7 @@ describe("OwnerNote", () => {
     // shows only your own row" — true, but it buried the one thing an owner needs to know.
     renderIn(<OwnerNote />);
 
-    const heading = await screen.findByText(/you.ll see everyone else.s rows/i);
+    const heading = await screen.findByText(/you.ll see every person.s row/i);
     const reassurance = screen.getByText(/Not your Home screen/i);
     expect(
       heading.compareDocumentPosition(reassurance) &
@@ -97,9 +97,9 @@ describe("OwnerNote", () => {
     // cannot keep.
     renderIn(<OwnerNote />);
 
-    expect(await screen.findByText(/What we suggest:/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Watch on a second Plex Home account/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/You add the account in Plex/i),
+      screen.getByText(/Add it in Plex/i),
     ).toBeInTheDocument();
   });
 
@@ -138,7 +138,7 @@ describe("OwnerNote", () => {
     renderIn(<OwnerNote />);
 
     expect(
-      await screen.findByText(/you.ll see everyone else.s rows/i),
+      await screen.findByText(/you.ll see every person.s row/i),
     ).toBeInTheDocument();
   });
 
@@ -151,7 +151,7 @@ describe("OwnerNote", () => {
 
     await waitFor(() =>
       expect(
-        screen.queryByText(/you.ll see everyone else.s rows/i),
+        screen.queryByText(/you.ll see every person.s row/i),
       ).not.toBeInTheDocument(),
     );
   });
@@ -168,7 +168,7 @@ describe("OwnerNote", () => {
 
     expect(await screen.findByText(/Couldn.t save that/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/you.ll see everyone else.s rows/i),
+      screen.getByText(/you.ll see every person.s row/i),
     ).toBeInTheDocument();
   });
 });

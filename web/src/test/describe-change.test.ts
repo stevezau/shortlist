@@ -487,7 +487,7 @@ describe("describeChange — the variants inside a scope", () => {
     expect(describeChange(e)).toEqual({
       who: "movie-night",
       what: "Poster setting",
-      change: "Poster setting saved as an uploaded image. This change wrote nothing to Plex",
+      change: "Poster setting saved as an uploaded image",
     });
     expect(changeMode(e)).toBe("setting");
   });
@@ -564,7 +564,7 @@ describe("describeChange — the variants inside a scope", () => {
       "warning",
     );
 
-    expect(describeChange(e).change).toBe("Asked Plex to place 2 rows, but the shelf didn't read back in that order");
+    expect(describeChange(e).change).toBe("Asked Plex to place 2 rows, but Plex did not apply that order");
     expect(changeFailed(e)).toBe(true);
   });
 

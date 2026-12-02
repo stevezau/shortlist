@@ -34,6 +34,11 @@ def test_settings_catalog_covers_every_public_writable_setting() -> None:
             assert definition.has_default is False
 
 
+@pytest.mark.parametrize("key", ["exa.apikey", "keenable.apikey"])
+def test_a_search_key_that_bills_per_search_declares_spend(key: str) -> None:
+    assert Effect.PROVIDER_SPEND in {effect.kind for effect in get_setting_definition(key).effects}
+
+
 def test_catalog_distinguishes_null_value_from_reset() -> None:
     assert get_setting_definition("requests.min_rating_other").reset_behavior is ResetBehavior.LITERAL_NULL
     assert get_setting_definition("sync.watch_cron").reset_behavior is ResetBehavior.RESTORE_DEFAULT

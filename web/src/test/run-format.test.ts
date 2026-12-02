@@ -17,18 +17,18 @@ import type { RunDetail, RunLogEntry } from "@/lib/types";
 describe("friendlyError", () => {
   it("recognises a Plex 500, a timeout and a 429 with their own sentence", () => {
     expect(friendlyError("HTTP 500 internal_server_error")).toMatch(
-      /server error \(500\)/,
+      /500 error/,
     );
     expect(friendlyError("request timed out after 30s")).toMatch(/timed out/);
-    expect(friendlyError("429 too many requests")).toMatch(/rate-limiting/);
+    expect(friendlyError("429 too many requests")).toMatch(/rate-limited/);
   });
 
   it("falls back to one generic sentence for anything unrecognised", () => {
     expect(friendlyError("KeyError: 'ratingKey'")).toBe(
-      "Something went wrong building this person’s row.",
+      "Couldn’t build this person’s row. See the log for the error.",
     );
     expect(friendlyError("connection refused to 10.0.0.5:32400")).toBe(
-      "Something went wrong building this person’s row.",
+      "Couldn’t build this person’s row. See the log for the error.",
     );
   });
 });
@@ -214,7 +214,7 @@ describe("currentPhase", () => {
       entry({ user: "TV Shows", stage: "indexed", counts: { items: 900 } }),
     ]);
     expect(phase).toEqual({
-      label: "getting ready — reading your libraries",
+      label: "getting ready: reading your libraries",
       tail: false,
     });
   });
@@ -229,7 +229,7 @@ describe("currentPhase", () => {
       entry({ user: "shared_popular", stage: "delivering" }),
     ]);
     expect(phase).toEqual({
-      label: "getting ready — reading your libraries",
+      label: "getting ready: reading your libraries",
       tail: false,
     });
   });
@@ -262,12 +262,12 @@ describe("currentPhase", () => {
       entry({ user: "Shortlist", stage: "preparing" }),
       entry({ user: "mike", stage: "done" }),
     ]);
-    expect(phase?.label).toBe("building rows — 2 of 2 people done");
+    expect(phase?.label).toBe("building rows: 2 of 2 people done");
   });
 
   it("counts people once anyone has started, rather than repeating a stale preparing", () => {
     // Run #10: `preparing` is the newest SERVER line for the entire per-user stretch, so reading
-    // back to it reported "getting ready — reading your libraries" 9 people into 46, under a
+    // back to it reported "getting ready: reading your libraries" 9 people into 46, under a
     // "Finishing up" lead-in. Neither half was true.
     const phase = currentPhase(runWith(["sarah", "mike", "ana"], ["sarah"]), [
       entry({ user: "sarah", stage: "queued" }),
@@ -279,7 +279,7 @@ describe("currentPhase", () => {
       entry({ user: "mike", stage: "curating" }),
     ]);
     expect(phase).toEqual({
-      label: "building rows — 1 of 3 people done",
+      label: "building rows: 1 of 3 people done",
       tail: false,
     });
   });
@@ -301,7 +301,7 @@ describe("currentPhase", () => {
       entry({ user: "Shortlist", stage: "preparing" }),
       entry({ user: "ana", stage: "delivering" }),
     ]);
-    expect(phase?.label).toBe("building rows — 2 of 3 people done");
+    expect(phase?.label).toBe("building rows: 2 of 3 people done");
   });
 
   it("hands back to the tail the moment users_done lands", () => {
@@ -338,7 +338,7 @@ describe("currentPhase", () => {
       entry({ user: "Shortlist", stage: "preparing" }),
       entry({ user: "mike", stage: "curating" }),
     ]);
-    expect(phase?.label).toBe("getting ready — reading your libraries");
+    expect(phase?.label).toBe("getting ready: reading your libraries");
   });
 });
 /** Run #10 on the owner's server, 2026-08-17 — 46 people, 94m26s, replayed from the shape its real
@@ -395,13 +395,13 @@ describe("currentPhase — replaying run #10", () => {
     expect(
       currentPhase(runAt(0), [...history, ...queued, ...preparing]),
     ).toEqual({
-      label: "getting ready — reading your libraries",
+      label: "getting ready: reading your libraries",
       tail: false,
     });
   });
 
   it("reproduces the reported screenshot — 9 people in, NOT 'finishing up'", () => {
-    // What the owner saw: "Finishing up · getting ready — reading your libraries", beside a Rows
+    // What the owner saw: "Finishing up · getting ready: reading your libraries", beside a Rows
     // tab correctly reading "9 of 46 people done". This is that exact moment.
     const phase = currentPhase(runAt(9), [
       ...history,
@@ -410,7 +410,7 @@ describe("currentPhase — replaying run #10", () => {
       ...through(9),
     ]);
     expect(phase).toEqual({
-      label: "building rows — 9 of 46 people done",
+      label: "building rows: 9 of 46 people done",
       tail: false,
     });
   });
@@ -538,10 +538,10 @@ describe("inFlight — who the run is on right now, and what it is doing for eac
       entry({ user: "mike", stage: "curating", counts: { row: "Picked" } }),
       entry({ user: "ann", stage: "delivering", counts: { row: "Picked", library: "Movies", creating: 2 } }),
     ]);
-    // zoe is still queued — not started, so not "in progress"; ann has finished.
+    // zoe is still queued: not started, so not "in progress"; ann has finished.
     expect(people).toEqual([
-      { slug: "mike", name: "mike", text: "curating with AI — Picked" },
-      { slug: "sam", name: "Samantha", text: "writing the row to Plex — Picked · TV Shows · adding 1 title" },
+      { slug: "mike", name: "mike", text: "curating with AI: Picked" },
+      { slug: "sam", name: "Samantha", text: "writing the row to Plex: Picked · TV Shows · adding 1 title" },
     ]);
   });
 

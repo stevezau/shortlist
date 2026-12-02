@@ -37,7 +37,7 @@ describe("brand marks", () => {
       </MemoryRouter>,
     );
     const link = screen.getByRole("link", {
-      name: "Shortlist — go to dashboard",
+      name: "Shortlist, go to dashboard",
     });
     expect(link).toHaveAttribute("href", "/");
   });

@@ -21,7 +21,7 @@ import {
   SecretInput,
 } from "@/components/ui/secret-input";
 import { api, apiErrorMessage } from "@/lib/api";
-import { settingString } from "@/lib/format";
+import { SAVE_FAILED_MESSAGE, settingString } from "@/lib/format";
 import { useCuratorModels, useSaveSettings } from "@/lib/queries";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { Settings, TestableService } from "@/lib/types";
@@ -491,7 +491,7 @@ export function ConnectionCard({
               <p role="alert" className="text-sm text-destructive-text">
                 {apiErrorMessage(
                   save.error,
-                  "Saving failed. Check the server log and try again.",
+                  SAVE_FAILED_MESSAGE,
                 )}
               </p>
             )}

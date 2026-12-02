@@ -133,7 +133,7 @@ describe("NotificationsSection", () => {
 
     it("says routine jobs only speak up when there is news", () => {
       renderSection(on);
-      expect(screen.getByText(/privacy sync and playback credits/i)).toBeTruthy();
+      expect(screen.getByText(/alert only on a change or failure/i)).toBeTruthy();
     });
   });
 });

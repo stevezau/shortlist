@@ -87,7 +87,7 @@ class TestTheOwnerIsAUserToo:
         # id, so asking by plex.tv id returns nothing and this row would be the cold-start one.
         page.goto(f"/users/{owner['id']}")
         expect(page.get_by_role("heading", name=state.owner_username)).to_be_visible(timeout=LOAD)
-        expect(page.get_by_text("New viewer")).to_have_count(0)
+        expect(page.get_by_text("Little history")).to_have_count(0)
 
     def test_the_owners_row_is_excluded_on_every_share_plex_will_accept_one_for(
         self, app: ShortlistApp, reset_fake_plex
@@ -362,5 +362,5 @@ class TestRuns:
 
         page.goto(f"/users/{jess_id}")
         expect(page.get_by_role("heading", name="jess")).to_be_visible(timeout=LOAD)
-        expect(page.get_by_text("New viewer").first).to_be_visible()
+        expect(page.get_by_text("Little history").first).to_be_visible()
         expect(page.get_by_text("Popular on this server").first).to_be_visible()

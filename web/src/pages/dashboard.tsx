@@ -55,7 +55,7 @@ export function DashboardPage() {
       <PageHeader
         className="mb-0"
         title="Dashboard"
-        subtitle="Last night’s run, whether every row is still private, and what got watched."
+        subtitle="Latest run, row privacy, and picks watched."
         actions={
           // The first-run panel carries these itself; one filled-amber button per screen.
           report.data !== undefined &&
@@ -78,7 +78,7 @@ export function DashboardPage() {
       {startRun.isError && (
         <MutationAlert
           error={startRun.error}
-          fallback="Couldn’t start that run. Check the server log and try again."
+          fallback="Couldn’t start that run. Check the server log, then try again."
         />
       )}
 

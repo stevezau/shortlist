@@ -6,7 +6,7 @@ import type { Settings } from "@/lib/types";
  *  save and "Saved" readout, which stays beside the form rather than in the tab's save bar. */
 export function RequestsSection({ settings }: { settings: Settings }) {
   return (
-    <SettingsSection id="requests" title="Requests" description="Ask for great picks that aren’t in your library yet.">
+    <SettingsSection id="requests" title="Requests" description="Request picks that are not in your library.">
       <RequestsSettings settings={settings} />
     </SettingsSection>
   );

@@ -124,8 +124,7 @@ export function ApiAccessCard() {
             </code>
             .
             <br />
-            The token has the same full access you do, so keep it secret — treat
-            it like a password.
+            The token has your full access. Keep it secret.
           </p>
 
           {status.isLoading ? (
@@ -181,8 +180,7 @@ export function ApiAccessCard() {
               </div>
               <p className="text-sm text-muted-foreground">
                 Regenerating replaces the current token; revoking turns it off.
-                Either way, any script still using the old token stops working
-                right away.
+                Scripts using the old token stop working.
               </p>
             </div>
           ) : (
@@ -196,7 +194,7 @@ export function ApiAccessCard() {
             <p role="alert" className="text-sm text-destructive-text">
               {apiErrorMessage(
                 create.error ?? revoke.error,
-                "Something went wrong. Try again.",
+                "Couldn’t update the token. Try again.",
               )}
             </p>
           )}

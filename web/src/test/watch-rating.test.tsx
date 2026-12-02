@@ -69,19 +69,19 @@ describe("WatchRating", () => {
     expect(container).toBeEmptyDOMElement();
   });
 
-  it("says a low-rated title is not seeding, and why", () => {
+  it("says a low-rated title is not used, and why", () => {
     render(<WatchRating rating={2} page={ON} />);
 
-    expect(screen.getByText(/not seeding/)).toBeInTheDocument();
+    expect(screen.getByText(/not used/)).toBeInTheDocument();
     expect(
-      screen.getByTitle(/isn’t used to find similar titles for them/),
+      screen.getByTitle(/not used to find similar titles/),
     ).toBeInTheDocument();
   });
 
   it("shows a high rating without claiming it changed anything", () => {
     render(<WatchRating rating={10} page={ON} />);
 
-    expect(screen.queryByText(/not seeding/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/not used/)).not.toBeInTheDocument();
     expect(
       screen.getByTitle("They rated this 5 out of 5 in Plex"),
     ).toBeInTheDocument();
@@ -91,7 +91,7 @@ describe("WatchRating", () => {
     render(<WatchRating rating={7.9} page={ON} />);
 
     expect(
-      screen.getByTitle(/Plex only writes whole numbers/),
+      screen.getByTitle(/Not set by the person/),
     ).toBeInTheDocument();
   });
 });

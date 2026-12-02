@@ -99,7 +99,7 @@ export function StepCurator({ data, update }: StepProps) {
       if (provider.id === "none")
         return {
           ok: true,
-          message: "Built-in picker ready — no AI provider needed.",
+          message: "Built-in picker ready. No AI provider needed.",
         };
       return api.testConnection("llm");
     },
@@ -147,9 +147,6 @@ export function StepCurator({ data, update }: StepProps) {
 
   return (
     <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">
-        Skip this and Shortlist works the same.
-      </p>
       <div className="grid gap-3 sm:grid-cols-2">
         {[...CURATOR_PROVIDERS].sort((a, b) => Number(b.id === "none") - Number(a.id === "none")).map((provider) => (
           <button
@@ -215,10 +212,10 @@ export function StepCurator({ data, update }: StepProps) {
                 />
                 {selected.keyHint && (
                   <p className="text-sm text-muted-foreground">
-                    {selected.keyHint} Stored encrypted, never logged, redacted
-                    after save.
+                    {selected.keyHint}
                   </p>
                 )}
+                <p className="text-sm text-muted-foreground">Keys are stored encrypted.</p>
                 {selected.keyUrl && (
                   <p className="text-sm text-muted-foreground">
                     Get a key at{" "}
@@ -230,7 +227,7 @@ export function StepCurator({ data, update }: StepProps) {
                     >
                       {new URL(selected.keyUrl).host}
                     </a>
-                    . Stored encrypted, never logged, redacted after save.
+                    .
                   </p>
                 )}
               </div>
@@ -269,7 +266,7 @@ export function StepCurator({ data, update }: StepProps) {
       {saveAndTest.isError && (
         <TestResult
           error={saveAndTest.error}
-          errorFallback="The test call failed. Check the key and try again."
+          errorFallback="Couldn’t test the provider. Check the key, then try again."
         />
       )}
     </div>

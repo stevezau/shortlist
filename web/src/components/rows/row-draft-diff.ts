@@ -23,7 +23,7 @@ const LABELS: Partial<Record<Key, string>> = {
   pick_order: "Order",
   schedule: "Runs on…",
   refresh_days: "Titles refresh every…",
-  idle_hold_days: "Hold when they aren't watching",
+  idle_hold_days: "Hold for inactive people",
   placement: "Where it shows",
   placement_friends: "Where it shows",
   hub_anchor: "Shelf position",
@@ -36,7 +36,7 @@ const LABELS: Partial<Record<Key, string>> = {
   seasons: "Seasons",
   season_lead_days: "Seasons",
   season_after_days: "Seasons",
-  fallback_name: "Name for someone who's new",
+  fallback_name: "Name for new people",
   ai_instructions: "AI instructions",
   req_skip_library_keys: "Which libraries get requests",
 };

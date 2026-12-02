@@ -78,7 +78,7 @@ const EFFECT_TAGS: Record<
   "sync.check": {
     text: "Can delete",
     title:
-      "Writes corrections to Plex, and after you have read the preview and pressed Fix it can delete a collection for good. Nothing is deleted before you press Fix.",
+      "Writes corrections to Plex. Fix can delete a row for good.",
     // The reassurance was in the `title` above and nowhere else, so the only visible thing on the
     // row was a red "Can delete" — hover-only on a desktop, unreachable on a phone, next to a
     // button people then did not dare press. The scary half must never outlive the calming half.
@@ -92,7 +92,7 @@ const EFFECT_TAGS: Record<
   "privacy.sync": {
     text: "Changes Plex",
     title:
-      "Rewrites every account's share filter. It only ever hides things, so it can only make your server more private.",
+      "Adds excludes to every account's share filter. It only hides more.",
   },
 };
 
@@ -212,8 +212,7 @@ function SchedulePanel({ entry }: { entry: JobCatalogEntry }) {
           onRestoreDefault={() => save(null)}
         />
         <p className="text-xs text-muted-foreground">
-          Off means it never runs on its own &mdash; the button on this row
-          still works whenever you press it.
+          Off means it never runs on its own. The button on this row still works.
         </p>
       </div>
     );
@@ -260,7 +259,7 @@ export function JobHistoryPanel() {
       {catalog.isError && (
         <MutationAlert
           error={catalog.error}
-          fallback="Couldn't load the job names, so jobs show by their internal kind."
+          fallback="Couldn't load job names. Try again."
           onRetry={() => catalog.refetch()}
         />
       )}
@@ -488,7 +487,7 @@ export function JobsPanel() {
       {catalog.isError && (
         <MutationAlert
           error={catalog.error}
-          fallback="Couldn't load the job list."
+          fallback="Couldn't load the job list. Try again."
           onRetry={() => catalog.refetch()}
         />
       )}
@@ -504,7 +503,7 @@ export function JobsPanel() {
                 their own meaning (a job with no tag changes nothing on Plex). */}
             <GroupHeading
               title="Upkeep"
-              hint="each on its own timer — open one to change when it runs"
+              hint="each on its own timer. Open one to change when it runs."
             />
             <div className="overflow-hidden rounded-md border">
               <JobRow
@@ -666,7 +665,7 @@ export function JobsPanel() {
                 hint="queued for you when something changes"
                 note={
                   automaticSeen.length === 0
-                    ? "Nothing has needed one of these yet. They queue themselves when you change something — there is nothing to do here."
+                    ? "None have run yet."
                     : undefined
                 }
               />

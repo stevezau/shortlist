@@ -18,31 +18,31 @@ import { CHRISTMAS, FEBRUARY_SPOTLIGHT, HALLOWEEN, THANKSGIVING, VALENTINES } fr
 describe("seasonWindowLabel", () => {
   it("runs from its lead through its next day", () => {
     expect(seasonWindowLabel(HALLOWEEN, 30, 0)).toBe(
-      `${seasonDate("2026-10-01")} – ${seasonDate("2026-10-31")}`,
+      `${seasonDate("2026-10-01")} to ${seasonDate("2026-10-31")}`,
     );
   });
 
   it("stays up for the days after", () => {
     expect(seasonWindowLabel(CHRISTMAS, 0, 1)).toBe(
-      `${seasonDate("2026-12-25")} – ${seasonDate("2026-12-26")}`,
+      `${seasonDate("2026-12-25")} to ${seasonDate("2026-12-26")}`,
     );
   });
 
   it("starts in December when a long lead crosses New Year", () => {
     expect(seasonWindowLabel(VALENTINES, 60, 0)).toBe(
-      `${seasonDate("2026-12-16")} – ${seasonDate("2027-02-14")}`,
+      `${seasonDate("2026-12-16")} to ${seasonDate("2027-02-14")}`,
     );
   });
 
   it("follows the server's next date, so a moving holiday is never worked out here", () => {
     expect(seasonWindowLabel(THANKSGIVING, 14, 0)).toBe(
-      `${seasonDate("2026-11-12")} – ${seasonDate("2026-11-26")}`,
+      `${seasonDate("2026-11-12")} to ${seasonDate("2026-11-26")}`,
     );
   });
 
   it("uses the server's full-month span without adding the row's built-in timing", () => {
     expect(seasonWindowLabel(FEBRUARY_SPOTLIGHT, 30, 2)).toBe(
-      `${seasonDate("2027-02-01")} – ${seasonDate("2027-02-28")}`,
+      `${seasonDate("2027-02-01")} to ${seasonDate("2027-02-28")}`,
     );
     expect(seasonWindows(FEBRUARY_SPOTLIGHT, 30, 2)).toEqual([
       { start: "2027-02-01", end: "2027-02-28" },

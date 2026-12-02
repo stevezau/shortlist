@@ -130,7 +130,7 @@ describe("StepTmdb TMDB walkthrough", () => {
     renderStep();
     const link = await screen.findByRole("link", { name: /themoviedb\.org\/signup/ });
     expect(link).toHaveAttribute("href", "https://www.themoviedb.org/signup");
-    expect(screen.getByText(/not the long Read Access Token/)).toBeInTheDocument();
+    expect(screen.getByText(/Read Access Token will not work/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Skip/ })).not.toBeInTheDocument();
   });
 });

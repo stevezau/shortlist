@@ -271,7 +271,7 @@ class TestRotate:
     def test_failed_write_keeps_current_theme(self, sessions):
         row_id, (uid,) = seed(sessions, theme_days=7)
         add_history(sessions, row_id, uid, "current", started=NAIVE_NOW - timedelta(days=8), name="Cosy")
-        author = FakeAuthor(error=ThemeAuthorError("The AI's answer was not a theme I could read."))
+        author = FakeAuthor(error=ThemeAuthorError("The AI's answer was not a theme Shortlist could read."))
 
         outcomes = rotate(sessions, author)
 

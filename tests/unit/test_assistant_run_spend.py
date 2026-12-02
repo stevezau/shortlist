@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy import select
 
+from shortlist.engine.curator.openai import DEFAULT_MODEL as OPENAI_DEFAULT_MODEL
 from shortlist.engine.provider_calls import ProviderCall
 from shortlist.server.assistant.changes import ChangeError, ChangeService
 from shortlist.server.assistant.run_adapter import RunAdapter
@@ -98,7 +99,7 @@ def _call(**kwargs):
         kind="native_search",
         provider="openai",
         destination="https://api.openai.com/v1",
-        model="gpt-4o-mini",
+        model=OPENAI_DEFAULT_MODEL,
         output_tokens=512,
         native_tool_uses=1,
     )

@@ -75,6 +75,27 @@ def _shot(page: Page, name: str) -> None:
     Image.open(io.BytesIO(page.screenshot())).convert("RGB").save(out, "WEBP", quality=88, method=6)
 
 
+def _crop(page: Page, path: str, name: str, size: tuple[int, int], *, width: int, wait: str) -> None:
+    """Write a fixed-size crop of the top of `<main>`, for docs pages that set the image's width and height.
+
+    `width` is the viewport width in CSS pixels. Below 640 the nav rail is a top bar, so a narrow crop
+    takes the top of the whole page instead.
+    """
+    page.set_viewport_size({"width": width, "height": 950})
+    page.goto(path)
+    with contextlib.suppress(Exception):
+        expect(page.locator("main").get_by_text(re.compile(wait, re.I)).first).to_be_visible(timeout=LOAD)
+    page.wait_for_timeout(1200)
+    png = page.screenshot() if width < 640 else page.locator("main").screenshot()
+    image = Image.open(io.BytesIO(png)).convert("RGB")
+    target_w, target_h = size
+    keep_h = min(image.height, round(image.width * target_h / target_w))
+    image = image.crop((0, 0, image.width, keep_h)).resize(size, Image.LANCZOS)
+    out = Path(SHOTS_DIR) / name
+    out.parent.mkdir(parents=True, exist_ok=True)
+    image.save(out, "WEBP", quality=88, method=6)
+
+
 def _users_by_name(app: ShortlistApp) -> dict:
     return {u["username"].lower(): u for u in app.api("GET", "/api/users").json()}
 
@@ -315,6 +336,9 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
         created = app.api("POST", "/api/collections", json=payload)
         assert created.status_code == 201, created.text
     _capture(shot_page, "/rows", "rows.webp", "preview-rows.webp", wait="Picked for You")
+    _crop(shot_page, "/rows", "rows-crop.webp", (1560, 918), width=1280, wait="Picked for You")
+    _crop(shot_page, "/rows", "rows-crop-sm.webp", (792, 836), width=396, wait="Picked for You")
+    _crop(shot_page, f"/users/{sarah}", "user-detail-crop.webp", (1453, 1025), width=1280, wait="Because you watched")
     # The template gallery became the Add a row page, so templates.webp shows that page.
     _capture(shot_page, "/rows/new", "templates.webp", wait="What this row will look like")
 

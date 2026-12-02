@@ -173,7 +173,7 @@ export function RunUserTracePage() {
           empty={
             <EmptyState
               title={rowSlug ? "Nothing was recorded for this row" : "Nothing was recorded for this person"}
-              hint="This run happened before traces were added, or they were skipped before we gathered anything."
+              hint="The run stopped before anything was gathered, or no trace was kept."
             />
           }
         >
@@ -258,12 +258,12 @@ export function TraceView({
                 <span className="font-normal text-faint-foreground">{" / "}</span>
               </>
             )}
-            How we picked for {sharedRow ? rowDisplayName(name) || name : name}
+            How Shortlist picked for {sharedRow ? rowDisplayName(name) || name : name}
           </h1>
           <p className="max-w-2xl text-sm text-muted-foreground">
             {sharedRow
-              ? "The whole run for this shared row, one library at a time — from what the server has been watching all the way to what we put in the row."
-              : "The whole run for this person, one library at a time — from what they watched all the way to what we put in their row."}
+              ? "One library at a time: what the server watched through to what went in the row."
+              : "One library at a time: what they watched through to what went in their row."}
           </p>
         </header>
 
@@ -286,7 +286,7 @@ export function TraceView({
         {libraries.length === 0 && !data.reason ? (
           <EmptyState
             title="No per-library detail for this run"
-            hint="We recorded an outcome but not the per-library flow — this run predates library-level tracing."
+            hint="This run recorded an outcome but not the per-library flow."
           />
         ) : libraries.length === 0 ? null : (
           <>
@@ -363,9 +363,7 @@ function ShortlistTitles({ lib }: { lib: LibraryView }): ReactNode {
       </p>
       {partial && (
         <p className="text-xs text-muted-foreground">
-          A run records only a sample of what each source returned, so a title
-          missing here was not necessarily rejected — it may simply not have
-          been recorded.
+          Only a sample of each source&rsquo;s results is recorded, so a missing title may not have been rejected.
         </p>
       )}
       <div className="divide-y border-t">
@@ -382,7 +380,7 @@ function ShortlistTitles({ lib }: { lib: LibraryView }): ReactNode {
                   {kept ? "Made the cut" : fateLabel(group.fate)}
                 </span>{" "}
                 <span className="text-muted-foreground">
-                  — {group.titles.length}
+                  ({group.titles.length})
                 </span>
               </summary>
               <ul className="mt-2 space-y-0.5 pl-5">
@@ -466,7 +464,7 @@ function shortlistBody(
             {rowLabel(entry, rowNames)}
             {entry.candidates != null && (
               <>
-                {" — "}
+                {": "}
                 {plural(entry.candidates, "title")} made the shortlist here
                 {entry.cut_cap
                   ? `: what survived filtering, cut to at most ${entry.cut_cap} per media type, strongest first. Anything below that line could not reach the row.`
@@ -476,10 +474,10 @@ function shortlistBody(
           </p>
           <p className="text-muted-foreground">
             {entry.recency && entry.recency < 0
-              ? `Release date leaned older by ${Math.round(-entry.recency * 100)}% here, so older titles scored higher than equally good newer ones — and it applied to the cut itself, not just the order, so an older title below the line could still get in.`
+              ? `Older titles were favoured by ${Math.round(-entry.recency * 100)}%, in the cut as well as the order.`
               : entry.recency
-              ? `Release date counted for ${Math.round(entry.recency * 100)}% here, so newer titles ranked above equally good older ones — and it applied to the cut itself, not just the order, so a newer title below the line could still get in.`
-              : "Release date was ignored — a 1996 title and a 2024 one were judged the same."}
+              ? `Newer titles were favoured by ${Math.round(entry.recency * 100)}%, in the cut as well as the order.`
+              : "Release date was ignored, so a 1996 title and a 2024 one were judged the same."}
           </p>
         </li>
       ))}
@@ -537,29 +535,29 @@ function cadenceLine(entry: TraceSelection): string {
   const every = entry.rebuild_every_days;
   switch (entry.decision) {
     case "carried_forward":
-      return `— not re-picked tonight; last run's titles were redelivered unchanged${
+      return `Not re-picked tonight: last run's titles were redelivered unchanged${
         every ? `. This row's titles refresh every ${every} days` : ""
       }. Lower “Titles refresh every”, or change a setting that decides its titles, to refresh it sooner.`;
     case "held_idle":
-      return `— it was this row's night to refresh, but they haven't watched anything since it was built, so it was left alone${
+      return `It was this row's night to refresh, but they haven't watched anything since it was built, so it was left alone${
         entry.idle_hold_days
           ? `. It refreshes anyway once it is ${entry.idle_hold_days} days old`
           : ""
-      }. Turn down “Hold rows for inactive viewers” to refresh it regardless.`;
+      }. Turn down “Hold for inactive people” to refresh it regardless.`;
     case "settings_changed":
-      return "— rebuilt now because a setting that decides its titles changed.";
+      return "Rebuilt now because a setting that decides its titles changed.";
     case "seed_moved":
-      return "— rebuilt from scratch because the watch it was named after changed.";
+      return "Rebuilt from scratch because the watch it was named after changed.";
     case "refreshed":
-      return "— refresh night: the strongest picks stayed, the weakest were swapped for new ones.";
+      return "Refresh night: the strongest picks stayed, the weakest were swapped for new ones.";
     case "cold_start":
       return entry.rewatch
-        ? "— too little watch history to search from, so the server's top-rated titles stand in for new suggestions."
-        : "— too little watch history, so it was filled from the server's top-rated titles.";
+        ? "Too little watch history to search from, so the server's top-rated titles stand in for new suggestions."
+        : "Too little watch history, so it was filled from the server's top-rated titles.";
     case "requests":
-      return "— their own requests that have landed, newest first; nothing is searched for or ranked. “What they asked for” above lists every one.";
+      return "Their own requests that have landed, newest first. Nothing is searched for or ranked. “What they asked for” above lists every one.";
     default:
-      return "— built fresh.";
+      return "Built fresh.";
   }
 }
 
@@ -575,7 +573,7 @@ function ErrorBanner({ error }: { error: string }) {
           This run failed for this person
         </p>
         <p className="text-sm text-muted-foreground">
-          The stages below show how far we got before it stopped.
+          The stages below show how far the run got before it stopped.
         </p>
         <pre className="mt-1 whitespace-pre-wrap break-words font-mono text-xs text-muted-foreground">
           {error}
@@ -588,7 +586,7 @@ function ErrorBanner({ error }: { error: string }) {
 function SkipBanner({ reason }: { reason: string }) {
   return (
     <div className="rounded-lg border bg-muted/40 p-4 text-sm">
-      <span className="font-medium">Skipped this person — </span>
+      <span className="font-medium">Skipped this person: </span>
       <span className="text-muted-foreground">{reason}</span>
     </div>
   );
@@ -736,7 +734,7 @@ function LibraryFlow({
   // name: the unit says which this is.
   const watchedCount: StepCount =
     lib.seeds.length > 0
-      ? { count: lib.seeds.length, unit: ["seed", "seeds"] }
+      ? { count: lib.seeds.length, unit: ["title searched", "titles searched"] }
       : totalWatched > 0
         ? { count: totalWatched, unit: ["title watched", "titles watched"] }
         : { count: lib.watched.length, unit: ["recent watch", "recent watches"] };
@@ -777,10 +775,10 @@ function LibraryFlow({
       ) : (
         <Muted>
           {isCold
-            ? "Too little watch history here to search from — so we fell back to what's popular on the server (below)."
+            ? "Too little watch history here to search from, so Shortlist used what's popular on the server (below)."
             : sharedRow
-              ? "Pooled across everyone in this row's audience — no single person's history is read for a shared row."
-              : "No recent watches recorded here — seeds may come from a shared media type."}
+              ? "Pooled across everyone in this row's audience. No single person's history is read for a shared row."
+              : "No recent watches recorded here. Searches may use another media type."}
         </Muted>
       )}
       {/* A watch that is silently ABSENT from the seed list above is the hardest thing to explain
@@ -794,7 +792,7 @@ function LibraryFlow({
     rail: "Delivered",
     count: deliveredCount,
     unit: TITLES,
-    title: `What we put in ${lib.label}, and why`,
+    title: `What went in ${lib.label}, and why`,
     body:
       lib.delivered.length > 0 ? (
         <>
@@ -817,12 +815,12 @@ function LibraryFlow({
         ? `What the server watched in ${lib.label}`
         : `What they watched recently in ${lib.label}`,
       subtitle: sharedRow
-        ? "A shared row is built from what SEVERAL people watched, pooled — so it records no single person's history. The seeds below are the titles that cleared the row's minimum number of watchers."
+        ? "A shared row is built from what several people watched, pooled, so it records no single person's history. The titles below cleared the row's minimum number of watchers."
         : isCold
-          ? `${watchedSummary(lib) || "Not enough watched here yet"} — too little to recommend from, so this is a cold start.`
+          ? `${watchedSummary(lib) || "Not enough watched here yet"}. Too little to recommend from, so this is a cold start.`
           : totalWatched > 0
-            ? `${watchedSummary(lib)}. Their most recent are below — what someone reached for lately is the best signal of what to recommend tonight, so each becomes a search seed for the step below.`
-            : "Their most recent watches, newest first — each becomes a search seed for the step below.",
+            ? `${watchedSummary(lib)}. Their latest watches are below, newest first. Each is searched for similar titles in the next step.`
+            : "Their latest watches, newest first. Each is searched for similar titles in the next step.",
       body: recentBody,
     },
     {
@@ -831,15 +829,15 @@ function LibraryFlow({
       rail: isCold ? "Popular titles" : "Searched",
       ...searchedCount,
       title: isCold
-        ? `What we pulled for ${lib.label}`
-        : "Where we searched, and every title in and out",
+        ? `What Shortlist pulled for ${lib.label}`
+        : "Where Shortlist searched, and every title in and out",
       subtitle: isCold
-        ? "With too little history to search from, we pulled the highest-rated titles on this server."
+        ? "With too little history to search from, Shortlist pulled the highest-rated titles on this server."
         : lib.sharedSearch
-          ? `Each title above fans out to every place we look for ${searchNoun}s. We search by taste, not by library, so these results are shared across your ${searchNoun} libraries — each title shows whether it made this library's shortlist or why it fell out.`
-          : `Each title above fans out to every place we look. Below is each source, the exact queries we sent, and what came back — with whether each title made the cut or the reason it didn't.${
+          ? `Each title is searched in every source for ${searchNoun}s. Results are shared across your ${searchNoun} libraries. Each title shows whether it made this library's shortlist or why it fell out.`
+          : `Each title is searched in every source. Below: the queries sent and what came back, with whether each title made the cut or why it didn't.${
               searchesSampled(lib)
-                ? " The per-search detail below is a sample; the count above is every search that ran."
+                ? " The per-search detail below is a sample. The count above is every search that ran."
                 : ""
             }`,
       body: (
@@ -864,7 +862,7 @@ function LibraryFlow({
             unit: TITLES,
             title: "What survived, and what release date did to it",
             subtitle:
-              "Everything found above is filtered (already watched, wrong library, excluded genres) and then cut to the strongest few per media type. Release date is part of that cut, not applied after it.",
+              "Everything found above is filtered (already watched, wrong library, excluded genres) and then cut to the strongest few per media type. Release date is part of that cut.",
             body: (
               <>
                 {shortlistBody(pickEntries, rowNames)}
@@ -885,9 +883,9 @@ function LibraryFlow({
             // Ordering scores the whole shortlist and drops nothing; the row then takes the top few.
             count: shortlisted,
             unit: TITLES,
-            title: "How we ordered the shortlist",
+            title: "How the shortlist was ordered",
             subtitle:
-              "Everything that made the shortlist above is scored and ordered in plain code — no AI decides the order. Here's exactly how.",
+              "Scored and ordered by code.",
             body: <RankingExplainer lib={lib} />,
           },
         ]),
@@ -1143,13 +1141,13 @@ function BlockSeedButton({
         size="sm"
         className="h-6 px-1.5 text-xs text-muted-foreground"
         disabled={block.isPending || block.isSuccess}
-        title={`Stop "${seed.title}" shaping this person's picks. It stays in their history — it just stops being a seed.`}
+        title={`Stop "${seed.title}" influencing this person's picks. It stays in their history.`}
         onClick={submit}
       >
         {block.isSuccess ? <Check className="h-3 w-3" aria-hidden /> : <Ban className="h-3 w-3" aria-hidden />}
-        {block.isSuccess ? "Seed blocked" : block.isPending ? "Blocking…" : "Don’t seed"}
+        {block.isSuccess ? "Blocked" : block.isPending ? "Blocking…" : "Block title"}
       </Button>
-      {block.isError && <MutationAlert error={block.error} fallback="Couldn’t block this seed." onRetry={submit} retryDisabled={block.isPending} />}
+      {block.isError && <MutationAlert error={block.error} fallback="Couldn’t block this title. Try again." onRetry={submit} retryDisabled={block.isPending} />}
     </div>
   );
 }
@@ -1168,7 +1166,7 @@ function seedGroups(seeds: TraceSeed[]): { label: string; seeds: TraceSeed[] }[]
 }
 
 function SeedList({ seeds, userId }: { seeds: TraceSeed[]; userId?: number }) {
-  // One toggle reveals the per-seed block buttons: eight identical "Don’t seed" buttons made the
+  // One toggle reveals the per-seed block buttons: eight identical "Block title" buttons made the
   // list read as a wall of actions when most visits only read it.
   const [editing, setEditing] = useState(false);
   return (
@@ -1181,7 +1179,7 @@ function SeedList({ seeds, userId }: { seeds: TraceSeed[]; userId?: number }) {
           aria-pressed={editing}
           onClick={() => setEditing((on) => !on)}
         >
-          {editing ? "Done" : "Edit seeds"}
+          {editing ? "Done" : "Edit titles"}
         </Button>
       )}
       {seedGroups(seeds).map((group, i) => (
@@ -1230,9 +1228,9 @@ function ratingsSummary(ratings: TraceRatings): string {
     return "Plex ratings weren’t used: another tool is writing ratings on this account, so none of them count as opinions.";
   const line = stars(ratings.threshold ?? 0);
   if (ratings.rated === 0)
-    return "Plex ratings are on, but they haven’t rated anything — nothing was dropped.";
+    return "Plex ratings are on, but they haven’t rated anything. Nothing was dropped.";
   if (ratings.rated_human === 0)
-    return `Plex ratings are on, but none of their ${ratings.rated} ratings were typed in Plex — they carry decimals, so a tool wrote them and none were counted.`;
+    return `Plex ratings are on, but none of their ${ratings.rated} ratings were typed in Plex. They carry decimals, so a tool wrote them and none were counted.`;
   // A partly tool-written account stays "trusted" (the account-level check tolerates a fifth of them),
   // so the skipped values have to be owned up to rather than folded into a clean-sounding total.
   const uncounted = ratings.rated - ratings.rated_human;
@@ -1251,7 +1249,7 @@ function ratingsSummary(ratings: TraceRatings): string {
   // Seeds come from the most recent watches, so a title rated low years ago is excluded from a set it
   // would never have reached — claiming it was removed would overstate what the run did.
   const titles = ratings.blocked === 1 ? "title" : "titles";
-  return `Plex ratings are on. Across everything they’ve watched, ${ratings.blocked} ${titles} they rated ${line} or lower can’t be used as seeds.${skipped}`;
+  return `Plex ratings are on. Across everything they’ve watched, ${ratings.blocked} ${titles} they rated ${line} or lower aren’t used to find picks.${skipped}`;
 }
 
 /** The rating policy this run used, plus the watches it actually kept out of the seed list.
@@ -1282,7 +1280,7 @@ function RatedOutList({
           <p className="text-xs text-muted-foreground">
             {ratings
               ? "Dropped, among the watches shown here:"
-              : "Not used as seeds — they rated these low in Plex:"}
+              : "Not used, because they rated these low in Plex:"}
           </p>
           <ul className="flex flex-wrap gap-1.5">
             {ratedOut.map((w, i) => (
@@ -1360,7 +1358,7 @@ function SourcesFlow({
     <div>
       <div className="mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground">
         <span className="flex h-6 items-center rounded-full bg-muted px-2.5 tabular-nums">
-          Your seeds
+          Titles watched
         </span>
         <span aria-hidden="true">fanned out to</span>
         <span className="tabular-nums">
@@ -1416,7 +1414,7 @@ function discoverGenreSentence(genres: Record<string, string[]>): string {
     ([media, gs]) =>
       `${inProse[media] ?? mediaGroupLabel(media)}: ${gs.join(", ")}`,
   );
-  return `The genres they watch most — ${parts.join("; ")}.`;
+  return `The genres they watch most: ${parts.join("; ")}.`;
 }
 
 function SourceCard({
@@ -1441,7 +1439,7 @@ function SourceCard({
           <p className="text-sm font-medium">{sourceLabel(src.source)}</p>
           {failed ? (
             <p className="text-xs text-destructive-text">
-              Couldn’t reach it{src.detail ? ` — ${src.detail}` : ""}
+              Couldn’t reach it{src.detail ? `: ${src.detail}` : ""}
             </p>
           ) : (
             <>
@@ -1704,7 +1702,7 @@ function RequestOutcomeTag({ request }: { request: TraceRequestOutcome }) {
       <span className="inline-flex shrink-0 items-center gap-1 text-muted-foreground">
         <Clock className="h-3 w-3" aria-hidden="true" />
         {request.excluded
-          ? "queued — but on the arr’s exclusion list"
+          ? "queued, but on the arr’s exclusion list"
           : "queued for your approval"}
       </span>
     );
@@ -1781,7 +1779,7 @@ function WebSourceCard({
 
       {failed && source?.detail && (
         <p className="mt-2 text-xs text-destructive-text">
-          Couldn’t reach it — {source.detail}
+          Couldn’t reach it: {source.detail}
         </p>
       )}
 
@@ -1792,13 +1790,13 @@ function WebSourceCard({
               <span className="mr-1.5 rounded bg-muted px-1.5 py-0.5 font-semibold tabular-nums">
                 Step 1
               </span>
-              Exa web searches — one per seed
+              Exa web searches, one per title watched
             </p>
             <p className="text-xs text-muted-foreground">
               {freshCount > 0 && cachedCount > 0
-                ? `${searches.length} searches — ${freshCount} new, ${cachedCount} reused from an earlier run’s cache (so only ${freshCount} were billed).`
+                ? `${searches.length} searches: ${freshCount} new, ${cachedCount} reused from an earlier run’s cache (so only ${freshCount} were billed).`
                 : cachedCount > 0
-                  ? `${searches.length} searches, all reused from an earlier run’s cache — nothing billed.`
+                  ? `${searches.length} searches, all reused from an earlier run’s cache. Nothing billed.`
                   : `${searches.length} searches, all new this run.`}
             </p>
             {web?.shares && (
@@ -1867,8 +1865,8 @@ function WebSourceCard({
               )}
               Titles the AI then suggested
               <span className="ml-1 font-normal text-muted-foreground">
-                — a check made this library&rsquo;s shortlist; the rest show why
-                they didn&rsquo;t
+                (a check made this library&rsquo;s shortlist; the rest show why
+                they didn&rsquo;t)
               </span>
             </p>
             <ul className="flex flex-wrap gap-1.5">
@@ -1922,8 +1920,8 @@ function WebSourceCard({
                 className="h-3.5 w-3.5 shrink-0 transition-transform group-open:rotate-90"
               />
               {searches.length > 0
-                ? "See the exact prompt the AI got in step 2"
-                : "See the exact prompt the AI was given"}
+                ? "See the prompt the AI got in step 2"
+                : "See the prompt the AI was given"}
             </summary>
             {web.rag_system && (
               <pre className="mt-3 whitespace-pre-wrap rounded bg-background/70 p-3 font-mono text-xs leading-relaxed">
@@ -1970,8 +1968,7 @@ function RankingExplainer({ lib }: { lib: LibraryView }) {
               <span className="font-medium text-foreground">
                 How closely it matches.
               </span>{" "}
-              How near the top of the suggesting source&rsquo;s list it sat — a
-              close match beats a loose one.
+              How near the top of the suggesting source&rsquo;s list it sat.
             </span>
           </li>
           <li className="flex gap-2">
@@ -1993,16 +1990,15 @@ function RankingExplainer({ lib }: { lib: LibraryView }) {
           <span className="font-medium text-foreground">source</span> gets a
           fair turn, then each{" "}
           <span className="font-medium text-foreground">title you watched</span>{" "}
-          does — so a single heavily-watched favourite can&rsquo;t swallow the
-          whole row, and the sources you paid for (like AI web search) always
-          reach it.
+          does. A single heavily-watched favourite can&rsquo;t take over the
+          row, and sources you paid for (like AI web search) always reach it.
         </p>
       </div>
       {lib.delivered.map((b) => (
         <OrderingEvidence key={`${b.row_slug}:${b.library_key}`} entry={b} />
       ))}
       <p className="text-xs text-muted-foreground/80">
-        No AI decides this order — it&rsquo;s all plain, inspectable code.
+        Code decides this order. AI plays no part.
       </p>
     </div>
   );
@@ -2036,7 +2032,7 @@ function OrderingEvidence({ entry }: { entry: RunLibraryBreakdown }) {
           aria-hidden="true"
           className="h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-90"
         />
-        The order it produced for {entry.row_title} — {rows.length} picks
+        The order it produced for {entry.row_title} ({rows.length} picks)
       </summary>
       <p className="mt-2 pl-5 text-xs text-muted-foreground">
         These {rows.length} picks came from{" "}
@@ -2047,8 +2043,8 @@ function OrderingEvidence({ entry }: { entry: RunLibraryBreakdown }) {
         <span className="font-medium text-foreground">
           {seedTitles.size} different title{seedTitles.size === 1 ? "" : "s"}{" "}
           you watched
-        </span>{" "}
-        — spread across your tastes, not stacked on one.
+        </span>
+        .
       </p>
       <ol className="mt-2 space-y-0.5 pl-5">
         {rows.map(({ pick, newSource, newSeed }) => (

@@ -56,16 +56,16 @@ def _plex_token(request: Request, session: dict) -> str:
     """
     account_id = session.get("account_id")
     if account_id is None:
-        raise HTTPException(status_code=401, detail="not signed in — use Login with Plex")
+        raise HTTPException(status_code=401, detail="Not signed in. Use Login with Plex.")
     pending = request.app.state.pending_plex_tokens.get(account_id)
     if pending:
         return pending
     if request.app.state.owner_account_id() != account_id:
-        raise HTTPException(status_code=409, detail="sign in with Plex again — the setup session expired")
+        raise HTTPException(status_code=409, detail="The setup session expired. Sign in with Plex again.")
     with request.app.state.sessions() as db:
         token = SettingsStore(db, request.app.state.secrets).get("plex.token")
     if not token:
-        raise HTTPException(status_code=409, detail="sign in with Plex again — the setup session expired")
+        raise HTTPException(status_code=409, detail="The setup session expired. Sign in with Plex again.")
     return token
 
 
@@ -94,9 +94,8 @@ class PlexServerOut(PassthroughModel):
 async def list_servers(request: Request) -> list[dict]:
     """Every Plex server this account can reach, with each advertised address tested.
 
-    This is what makes the URL field a picker instead of a guess: Plex advertises several
-    addresses per server (LAN, hostname, relay), and only the owner's network knows which one
-    actually works from where Shortlist runs — so we try them all and report what answered.
+    Plex advertises several addresses per server (LAN, hostname, relay). Each is tried from where Shortlist
+    runs, and the result is reported.
     """
     session = require_setup_access(request)
     token = _plex_token(request, session)
@@ -171,15 +170,13 @@ class ProbeRequest(BaseModel):
 
 
 class ProbeCheckOut(PassthroughModel):
-    """One line of the wizard's step-1 checklist: did it pass, and what to say about it.
-
-    This is the one shape here with an OPTIONAL field, which is why its route sets
-    ``response_model_exclude_unset``. `extra="allow"` stops a model dropping a key, but nothing stops
-    it INVENTING one: without that flag every check the probe sends without a `value` — and the whole
-    `tautulli` entry on a server that has none — would arrive as an explicit `null` the handler never
-    wrote. The flag makes the payload byte-identical to the dict, which is the entire contract these
-    models are meant to keep.
+    """One line of the wizard's step 1 checklist: whether it passed, and what to say about it. `value` is
+    optional and omitted when the probe has none.
     """
+
+    # The one shape here with an optional field, which is why its route sets response_model_exclude_unset. Without
+    # that flag, every check sent without a value, and the tautulli entry on a server that has none, would arrive
+    # as an explicit null the handler never wrote.
 
     ok: bool
     message: str
@@ -202,12 +199,10 @@ class LibrarySectionOut(PassthroughModel):
 
 
 class ProbeChecksOut(PassthroughModel):
-    """The checklist itself.
+    """The checklist. `tautulli` runs only when the form supplied a Tautulli URL, so it can be absent."""
 
-    `tautulli` runs only when the form supplied a Tautulli URL, so it is the one check that can be
-    absent — and it therefore needs the default. Without one it would be REQUIRED, and every probe of
-    a server with no Tautulli would fail response validation with a 500 instead of rendering.
-    """
+    # It needs a default; without one it would be required and every probe of a server with no Tautulli would fail
+    # response validation with a 500.
 
     pms_version: ProbeCheckOut
     plex_pass: ProbeCheckOut
@@ -292,7 +287,7 @@ async def link_server(body: LinkRequest, request: Request) -> dict:
         owned = await owned_machine_ids(state.client_id, token)
     except httpx.HTTPError as e:
         raise HTTPException(
-            status_code=502, detail="could not reach plex.tv to confirm you own that server — try again"
+            status_code=502, detail="Couldn't reach plex.tv to confirm you own that server. Try again."
         ) from e
     if body.machine_id not in owned:
         logger.warning("link rejected: account {} does not own server {}", session_data["account_id"], body.machine_id)
@@ -342,7 +337,7 @@ class WizardStateOut(PassthroughModel):
 
 
 class WizardStateSavedOut(PassthroughModel):
-    """The receipt for `PUT /state` — an echo, not a re-read: `state` is deliberately not returned."""
+    """The receipt for `PUT /state`. It does not echo `state` back."""
 
     step: int
     completed: bool

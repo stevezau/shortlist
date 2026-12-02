@@ -8,6 +8,9 @@ paths:
 
 # Documentation Updates
 
+How to write it: `.claude/rules/writing.md`. A doc update adds the new fact on the page that owns it; it does not
+re-explain the feature on every page that mentions it.
+
 When modifying code, check if documentation needs updating.
 
 ## Trigger Conditions

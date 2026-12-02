@@ -1214,7 +1214,7 @@ class TestWhyASeasonalRowBuiltNothing:
 
         sarah = next(u for u in report.users if u.username == "sarah")
         assert _picks(report, "sarah", "seasonal") == []
-        assert sarah.reason == "No 🎄 Christmas films are left for them — they've seen all 3."
+        assert sarah.reason == "No 🎄 Christmas films are left for them. They've seen all 3."
 
     def test_a_shared_row_no_season_film_was_watched_by_enough_of_says_so(self, ctx):
         elf = make_watched("Elf", days_ago=2, rating_key=1030, tmdb_id=30)

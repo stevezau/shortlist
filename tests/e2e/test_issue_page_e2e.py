@@ -80,7 +80,7 @@ class TestRunningACheck:
         # Stamped and terminated: without both, a paste cannot be told apart from a truncated one.
         expect(block).to_contain_text("=== Shortlist support")
         expect(block).to_contain_text("=== end ===")
-        expect(page.get_by_text(re.compile("exactly what", re.IGNORECASE))).to_be_visible()
+        expect(page.get_by_text(re.compile("puts on your clipboard", re.IGNORECASE))).to_be_visible()
 
     def test_a_check_that_needs_a_name_will_not_run_without_one(self, page: Page, app: ShortlistApp):
         """Running with an empty name would return every person's data under a heading naming one."""
@@ -101,7 +101,7 @@ class TestRunningACheck:
 
         expect(page.get_by_role("button", name=re.compile("ask plex directly", re.IGNORECASE))).to_be_visible()
         expect(
-            page.get_by_role("button", name=re.compile("does plex match our records", re.IGNORECASE))
+            page.get_by_role("button", name=re.compile("plex against shortlist.s records", re.IGNORECASE))
         ).to_be_visible()
 
 
@@ -119,8 +119,8 @@ class TestFilingTheReport:
         # framing is wrong outright: three separate leaks reached a real report while one was on
         # screen. Names are kept and the copy says so; there is no toggle claiming otherwise.
         expect(page.get_by_text(re.compile("passwords, tokens, api keys, ip addresses", re.IGNORECASE))).to_be_visible()
-        expect(page.get_by_text(re.compile("rather than a guarantee", re.IGNORECASE))).to_be_visible()
-        expect(page.get_by_text(re.compile("plex usernames of people on your server", re.IGNORECASE))).to_be_visible()
+        expect(page.get_by_text(re.compile("masking may miss something", re.IGNORECASE))).to_be_visible()
+        expect(page.get_by_text(re.compile("library names, titles and plex usernames", re.IGNORECASE))).to_be_visible()
         expect(page.get_by_role("checkbox")).to_have_count(0)
 
     def test_the_downloadable_report_is_real_text_and_carries_no_secrets(self, page: Page, app: ShortlistApp):

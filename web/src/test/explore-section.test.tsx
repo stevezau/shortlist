@@ -135,7 +135,7 @@ describe("ExploreSection", () => {
       "placeholder",
       "Leave blank and each person gets a theme chosen from what they watch.",
     );
-    expect(screen.getByText(/It uses your AI provider once per person per change\./)).toBeInTheDocument();
+    expect(screen.getByText(/one AI call per person per change/)).toBeInTheDocument();
   });
 
   it("writes the days and the brief into the form", async () => {
@@ -180,7 +180,7 @@ describe("ExploreSection", () => {
     const card = await screen.findByRole("region", { name: "Sarah" });
     expect(within(card).getByText("No theme yet")).toBeInTheDocument();
     expect(within(card).getByText("Up next: Slow-burn mysteries")).toBeInTheDocument();
-    expect(card.textContent).not.toContain("starts —");
+    expect(card.textContent).not.toContain("(starts");
   });
 
   it("shows a skeleton while the rotation loads", () => {
@@ -215,7 +215,7 @@ describe("ExploreSection", () => {
     renderSection(savedRow(), { ...blankInput(), theme_mode: "explore" });
 
     const card = await screen.findByRole("region", { name: "Sarah" });
-    expect(within(card).getByText(/Up next: Slow-burn mysteries — starts /)).toBeInTheDocument();
+    expect(within(card).getByText(/Up next: Slow-burn mysteries \(starts /)).toBeInTheDocument();
     expect(within(card).getByText("Recent themes")).toBeInTheDocument();
     expect(within(card).getByText(/Space operas/)).toBeInTheDocument();
     expect(within(card).getByText(/Courtroom drama/)).toBeInTheDocument();

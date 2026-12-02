@@ -12,7 +12,7 @@ function UserTypeBadge({ user }: { user: User }) {
     return (
       <Badge
         variant="outline"
-        title="You own this Plex server. Plex can't hide anyone's row from this account, so it sees every row Shortlist creates."
+        title="Server owner. Plex cannot hide rows from this account, so it sees every row."
       >
         Owner
       </Badge>
@@ -22,7 +22,7 @@ function UserTypeBadge({ user }: { user: User }) {
     return (
       <Badge
         variant="secondary"
-        title="A Plex Home profile managed from your account (a child or restricted profile), rather than someone with their own Plex login."
+        title="A Plex Home profile managed from your account (for example a child profile). It has no Plex login of its own."
       >
         Managed
       </Badge>
@@ -51,7 +51,7 @@ function RestrictedBadge({ user }: { user: User }) {
     <Badge
       variant="outline"
       className="text-muted-foreground"
-      title={`Plex's ${profileName(user)} restriction profile is set on this account. Plex usually hides collections from it, so no row is built — and Plex refuses privacy filters for profiled accounts. Set the Restriction Profile to None in Plex to give this person recommendations.`}
+      title={`Plex Restriction Profile: ${profileName(user)}. Plex refuses share filters for profiled accounts, so no row is built. Set the Restriction Profile to None in Plex to enable recommendations.`}
     >
       Restriction: {profileName(user)}
     </Badge>
@@ -70,7 +70,7 @@ export function SharingUntouchedBadge({ user }: { user: User }) {
   return (
     <Badge
       variant="outline"
-      title="You've asked Shortlist not to change this account's Plex sharing settings, so it adds no label exclusions for them. They can see other people's rows unless their own Plex restrictions stop them."
+      title="Sharing is left alone: no share filter is added, so they can see other people's rows unless their own Plex restrictions stop them."
     >
       Sharing untouched
     </Badge>
@@ -89,9 +89,9 @@ export function ColdStartBadge({ user }: { user: User }) {
       variant="warning"
       // A two-word pill broken over two lines reads as two pills; the line around it wraps instead.
       className="whitespace-nowrap"
-      title="Not enough watch history for recommendations yet. What their recommendation rows show until then — popular titles, or nothing — is the cold-start setting in Settings → Defaults → Refresh & variety. A Your requests row is unaffected."
+      title="Not enough watch history yet. Settings → Defaults → Refresh & variety decides what their rows show until then. A Your requests row is unaffected."
     >
-      New viewer
+      Little history
     </Badge>
   );
 }
@@ -124,7 +124,7 @@ export function DepartedBadge({ user }: { user: User }) {
   return (
     <Badge
       variant="outline"
-      title="Plex no longer lists this account, so Shortlist switched them off and removed their rows. Remove them here to drop their pick history and clear them out of the list."
+      title="Removed from Plex, so their rows are gone. Remove them here to delete their pick history."
     >
       Left the server
     </Badge>

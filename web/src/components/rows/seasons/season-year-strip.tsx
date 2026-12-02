@@ -35,7 +35,7 @@ function stretches({ start, end }: DateSpan): { left: number; width: number }[] 
 }
 
 function spanLabel({ start, end }: DateSpan): string {
-  return start === end ? seasonDate(start) : `${seasonDate(start)} – ${seasonDate(end)}`;
+  return start === end ? seasonDate(start) : `${seasonDate(start)} to ${seasonDate(end)}`;
 }
 
 /** The first of each month after January, in `year`, as a position across it. */

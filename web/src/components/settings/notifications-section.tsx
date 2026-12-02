@@ -35,8 +35,7 @@ export function NotificationsSection({ settings, alerts }: { settings: Settings;
           <div className="space-y-0.5">
             <p className="text-sm font-medium">Send alerts to a webhook</p>
             <p className="text-sm text-muted-foreground">
-              Posts a message for each thing you tick below. No message ever
-              names anybody.
+              Posts one message per event ticked below. Messages never include names.
             </p>
           </div>
           <Switch
@@ -59,7 +58,6 @@ export function NotificationsSection({ settings, alerts }: { settings: Settings;
 
       {!hasAddress && (
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
-          Nothing is sent until it has somewhere to go.
           <a
             href="#connection-notify"
             className="inline-flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
@@ -77,7 +75,7 @@ export function NotificationsSection({ settings, alerts }: { settings: Settings;
           <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2 lg:grid-cols-3">
             {EVENT_GROUPS.map((group) => (
               <div key={group.title} className="space-y-2">
-                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                <p className="text-sm font-medium text-muted-foreground">
                   {group.title}
                 </p>
                 <div className="space-y-1">
@@ -106,8 +104,7 @@ export function NotificationsSection({ settings, alerts }: { settings: Settings;
         </fieldset>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Until this is on, a failed run shows up in the bell at the top of
-          the page — the next time you look.
+          Off: failures appear in the bell only.
         </p>
       )}
     </div>

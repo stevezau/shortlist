@@ -28,9 +28,10 @@ export function mixModeLine(settings: Settings | undefined): string | null {
   const provider = webSearchProvider(settings);
   if (provider === "exa") {
     return hasCurator(settings)
-      ? "Each one is one more Exa search, cached a week, and the AI is asked to give each group its fair share of picks."
-      : "Each one is one more Exa search, cached a week.";
+      ? "Each adds one Exa search (cached a week), and the AI gives each group its share of picks."
+      : "Each adds one Exa search (cached a week).";
   }
-  if (provider === "searxng") return "Each one is one more search on your SearXNG server.";
-  return "Favourites and older watches are added to what the AI is told; Shortlist runs no extra searches.";
+  if (provider === "searxng") return "Each adds one search on your SearXNG server.";
+  if (provider === "keenable") return "Each adds one Keenable search, cached for a week.";
+  return "Added to the AI's context. No extra searches.";
 }

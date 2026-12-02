@@ -1,5 +1,8 @@
 import { fillPlaceholders, LIBRARY_NAME } from "@/lib/placeholders";
 
+/** Shared failure message for a save that did not go through. */
+export const SAVE_FAILED_MESSAGE = "Couldn’t save. Check the server log, then try again.";
+
 /** "6h ago" style relative time for ISO timestamps; plain English on edge cases. `now` lets a caller
  *  that already ticks a clock (a live run's row) share it, so its labels can't disagree. */
 export function timeAgo(iso: string | null, now: number = Date.now()): string {
@@ -139,6 +142,8 @@ const TRIGGER_LABELS: Record<string, string> = {
   wizard: "Setup",
   // A scheduled run a restart cut short, finished for the people it never reached.
   resume: "Resumed after a restart",
+  // A requests row refreshed soon after a request landed on Plex (#191), not on the nightly schedule.
+  request_landed: "A request landed",
 };
 
 /** A run/user status as a person reads it — never the raw enum ("cold_start" → "Cold start"). */

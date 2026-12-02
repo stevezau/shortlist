@@ -400,7 +400,7 @@ class TestSchedulerLateness:
         assert job.payload["item"]["event"] == "job.skipped"
         assert "Sync watch history" in job.payload["item"]["title"]
 
-    @pytest.mark.parametrize("job_id", ["jobs.drain", "jobs.sweep"])
+    @pytest.mark.parametrize("job_id", ["jobs.drain", "jobs.sweep", "request-landings"])
     def test_a_drain_tick_missed_or_skipped_writes_nothing(self, app: SimpleNamespace, job_id: str) -> None:
         """The worker ticks every minute; `jobs.drain` hit max_instances 27 times in 8 days on a live server."""
         from apscheduler.events import (
@@ -1088,3 +1088,58 @@ class TestRepeatedHourOnTheAutumnClockChange:
         start_run = self._fire_at(app, monkeypatch, nights)
 
         assert start_run.await_count == 3
+
+
+class TestRequestLandingsJob:
+    """The poll behind "update my requests row soon after a request lands" (#191)."""
+
+    def test_it_is_registered_every_five_minutes(self, app: SimpleNamespace) -> None:
+        from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID, build_scheduler, crontab_trigger
+
+        job = build_scheduler(app).get_job(REQUEST_LANDINGS_JOB_ID)
+
+        assert job is not None
+        assert str(job.trigger) == str(crontab_trigger("*/5 * * * *"))
+        assert job.max_instances == 1
+        start = datetime(2026, 1, 1, 0, 1, tzinfo=UTC)
+        fires = []
+        when = None
+        for _ in range(3):
+            when = job.trigger.get_next_fire_time(when, when or start)
+            fires.append(when.minute)
+            when = when + timedelta(seconds=1)
+        assert fires == [5, 10, 15]
+
+    def test_a_fire_runs_the_tick(self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+        from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID, build_scheduler
+        from shortlist.server.services import request_landings
+
+        tick = AsyncMock()
+        monkeypatch.setattr(request_landings, "tick", tick)
+
+        job = build_scheduler(app).get_job(REQUEST_LANDINGS_JOB_ID)
+        asyncio.run(job.func())
+
+        tick.assert_awaited_once_with(app)
+
+    def test_a_failing_tick_is_logged_and_not_raised_or_retried(
+        self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID, build_scheduler
+        from shortlist.server.services import request_landings
+
+        tick = AsyncMock(side_effect=RuntimeError("overseerr down"))
+        monkeypatch.setattr(request_landings, "tick", tick)
+
+        from loguru import logger
+
+        messages: list[str] = []
+        sink = logger.add(lambda m: messages.append(m.record["message"]), level="ERROR")
+        job = build_scheduler(app).get_job(REQUEST_LANDINGS_JOB_ID)
+        try:
+            asyncio.run(job.func())
+        finally:
+            logger.remove(sink)
+
+        assert tick.await_count == 1
+        assert any("request-landings poll failed" in m for m in messages)

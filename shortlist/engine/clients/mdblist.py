@@ -197,7 +197,7 @@ class MdbListClient:
         if r.status_code != 200:
             raise MdbListError(f"MDBList returned HTTP {r.status_code}")
         usage = self._parse_usage(r)
-        return f"Connected — {usage[0]} of {usage[1]} requests used today" if usage else "Connected to MDBList"
+        return f"Connected: {usage[0]} of {usage[1]} requests used today" if usage else "Connected to MDBList"
 
     @staticmethod
     def _parse_usage(response: httpx.Response) -> tuple[int, int] | None:

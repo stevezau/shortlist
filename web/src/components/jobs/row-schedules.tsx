@@ -61,7 +61,7 @@ export function RowSchedules() {
   return (
     <section className="space-y-2">
       <div className="flex flex-wrap items-baseline gap-x-2 px-1">
-        <h2 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Rows</h2>
+        <h2 className="text-sm font-semibold text-muted-foreground">Rows</h2>
         <p className="text-xs text-muted-foreground">
           · built on their own schedule
         </p>

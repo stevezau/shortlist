@@ -62,7 +62,7 @@ describe("CleanupAuditCard", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /Check Plex/i }));
 
-    expect(await screen.findByText(/user or shared row is gone/i)).toBeInTheDocument();
+    expect(await screen.findByText(/person or shared row is gone/i)).toBeInTheDocument();
     expect(screen.getByText("Old Row")).toBeInTheDocument();
     expect(screen.getByText(/no longer in the app/i)).toBeInTheDocument(); // the orphan badge
     expect(getOwnedCollections).toHaveBeenCalledTimes(1);

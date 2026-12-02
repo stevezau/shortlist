@@ -128,15 +128,14 @@ CATALOG: tuple[JobKind, ...] = (
         kind="sync.users",
         label="Sync people from Plex",
         description=(
-            "Asks plex.tv who currently has access to your server, and brings Shortlist's list of "
-            "people into line with it. Someone new is added, and the filter that hides other people's "
-            "rows from them is written immediately, so they never get a look at anyone else's row. "
-            "Someone who no longer has access is switched off and their rows are taken off Plex. "
-            "Display names are refreshed from Tautulli if you have it connected, and a row still "
-            "sitting on Plex under somebody's old name is renamed to match."
-            "\n\nRuns at 04:47 by default. If it ever looks like half the people you share with "
-            "vanished at once — almost always a bad reply from plex.tv rather than a real change — "
-            "nobody is switched off and the refusal is recorded for you to look at instead."
+            "Asks plex.tv who has access to your server and updates Shortlist's list of people to "
+            "match. Someone new is added, and the share filter that hides other people's rows from them "
+            "is written immediately. Someone who no longer has access is switched off and their rows "
+            "are taken off Plex. Display names are refreshed from Tautulli if you have it connected, "
+            "and a row on Plex under somebody's old name is renamed to match."
+            "\n\nRuns at 04:47 by default. If half the people you share with seem to vanish at once, "
+            "nobody is switched off and the sync records why it stopped. That is almost always a bad "
+            "reply from plex.tv."
         ),
         manual=True,
         # A WRITER, despite the name. The handler calls `rename_after_nickname` inline, which renames
@@ -152,20 +151,15 @@ CATALOG: tuple[JobKind, ...] = (
         kind="sync.history",
         label="Sync watch history",
         description=(
-            "Re-reads what each person has watched, straight from your Plex server. This is what "
-            "every recommendation is built from, and it is also how Shortlist notices that a title it "
-            "put in front of someone was actually watched — the numbers on your dashboard come from "
-            "it. Reads only: nothing on Plex changes and nobody's rows move."
-            "\n\nRuns at 04:17 by default, and reads every watched title each time rather than only "
-            "what changed. Measured on a 47-user server, reading everything took the same time as "
-            "reading the recent slice — Plex sends a whole page either way — and reading only the "
-            "recent slice missed a series you marked as watched by hand, because Plex leaves those "
-            "without a date. A library the read cannot see in full is topped up rather than replaced, "
-            "and un-watching is handled separately, on a slower schedule — so one thin answer from Plex "
-            "cannot be mistaken for a pile of things being un-watched."
+            "Reads what each person has watched from your Plex server. Recommendations and the "
+            "dashboard's numbers are built from it. Nothing on Plex changes and nobody's rows move."
+            "\n\nRuns at 04:17 by default and reads every watched title each time, because reading "
+            "only recent changes misses series you marked as watched by hand. If Plex returns only "
+            "part of a library, Shortlist adds what it found and removes nothing. Un-watched titles "
+            "are cleared on a slower schedule."
         ),
         manual=True,
-        writes_plex=False,  # "Reads only — nothing on Plex changes", as the description says
+        writes_plex=False,  # "Nothing on Plex changes", as the description says
         schedule_job_id="watch-sync",
         schedule_setting="sync.watch_cron",
     ),
@@ -173,25 +167,19 @@ CATALOG: tuple[JobKind, ...] = (
         kind="sync.check",
         label="Check and fix rows on Plex",
         description=(
-            "Looks at every collection Shortlist has put on your Plex server and puts back the ones "
-            "that ended up in the wrong place — somebody else's row left sitting on YOUR Home screen, "
-            "a paused person's row that never came down, or rows that drifted to the bottom of a "
-            "library's Recommended shelf instead of sitting where you asked for them. Press Check now "
-            "and it tells you what it would change without touching anything; the Fix button then "
-            "makes those changes."
-            "\n\nIt can also DELETE a collection, which is the one thing here you cannot undo. A "
-            "collection labelled for somebody Shortlist no longer knows about can't be hidden from "
-            "anyone, so the only way to clear it out of your Collections tab is to remove it. Only "
-            "the Fix button ever does that: the nightly pass takes such a collection off the shelves, "
-            "reports it, and leaves the deleting to you."
+            "Checks every collection Shortlist has put on your Plex server and fixes the ones in the "
+            "wrong place: someone else's row on your own Home screen, a paused person's row that never "
+            "came down, or rows that drifted to the bottom of a library's Recommended shelf. Check now "
+            "shows what it would change without touching anything. Fix makes those changes."
+            "\n\nFix can also delete a collection, which you cannot undo. A collection labelled for "
+            "somebody Shortlist no longer knows about can't be hidden from anyone, so removing it is "
+            "the only way to clear it from your Collections tab. The nightly pass takes such a "
+            "collection off the shelves and reports it. Only Fix deletes it."
             "\n\nRows fall out of step when a run doesn't finish, when the container restarts "
-            "mid-write, or when someone was paused or disabled while their row was already live — a "
-            "run only updates the people in that run, so everyone else keeps whatever they last had."
-            "\n\nRuns nightly at 05:45 by default — after the rows build and after the privacy pass, "
-            "so it checks the state those actually left behind. Because it writes corrections to "
-            "Plex unattended, it is the one schedule you can switch off completely: open this job and "
-            "choose Off under Frequency. It then stays off rather than falling back to 05:45, and "
-            "Check now still works whenever you press it."
+            "mid-write, or when someone is paused or disabled while their row is live."
+            "\n\nRuns nightly at 05:45 by default, after the rows build and the privacy sync. Because "
+            "it writes corrections to Plex unattended, you can switch it off completely: open this "
+            "job and choose Off under Frequency. Check now still works."
         ),
         manual=True,
         schedule_job_id="sync-check",
@@ -202,18 +190,14 @@ CATALOG: tuple[JobKind, ...] = (
         kind="privacy.sync",
         label="Privacy sync",
         description=(
-            "Goes through every Plex account you share with and updates the filter that keeps other "
-            "people's rows out of sight. That filter is the whole privacy system: each account is "
-            "told to ignore the label Shortlist puts on everybody else's collections."
-            "\n\nIt builds no rows, delivers nothing, puts nothing on anyone's Home screen and deletes "
-            "nothing, so the worst it can do to who-sees-what is make your server more private — which "
-            "is why it is safe to press at any time."
-            "\n\nIt does NOT move your rows around the Recommended shelf — the nightly run does that, "
-            "and so does Check and fix rows on Plex. This pass only ever changes who can see a row, "
-            "never where it sits."
+            "Updates the share filter on every Plex account you share with. The filter keeps other "
+            "people's rows out of sight: each account is told to ignore the label Shortlist puts on "
+            "everybody else's collections."
+            "\n\nIt builds no rows, deletes nothing and does not move rows on the Recommended shelf. "
+            "It can only make your server more private."
             "\n\nRuns every 30 minutes by default. It reads the list of accounts from Plex each time, "
-            "so someone you have just shared your server with stops seeing other people's rows within "
-            "half an hour. A pass that changes nothing is not listed under Recent."
+            "so someone you have just shared with stops seeing other people's rows within half an hour. "
+            "A pass that changes nothing is not listed under Recent."
         ),
         manual=True,
         schedule_job_id="privacy-sync",
@@ -222,19 +206,18 @@ CATALOG: tuple[JobKind, ...] = (
         # short plex.tv outage would otherwise leave a failure card nothing can clear.
         later_success_clears_failure=True,
         trigger=(
-            "Also runs on its own whenever something changes who should see what: someone switched "
-            "on or off, a row's audience changed, or a new account turning up on your server."
+            "Also runs when who should see what changes: someone is switched on or off, a row's "
+            "audience changes, or a new account appears on your server."
         ),
     ),
     JobKind(
         kind="backup.take",
         label="Back up the database",
         description=(
-            "Takes a copy of Shortlist's own database — your rows, settings, people and history — and "
-            "saves it under /config/backups, where you can restore it from below. The oldest copies "
-            "are deleted once there are more than the number you keep (10 by default). Nothing on "
-            "Plex is touched."
-            "\n\nRuns at 03:00 by default, before anything else in the night."
+            "Copies Shortlist's database (your rows, settings, people and history) to /config/backups, "
+            "where you can restore it from below. The oldest copies are deleted once there are more "
+            "than the number you keep (10 by default). Nothing on Plex is touched."
+            "\n\nRuns at 03:00 by default."
         ),
         manual=True,
         writes_plex=False,  # local filesystem only
@@ -245,42 +228,32 @@ CATALOG: tuple[JobKind, ...] = (
         kind="watch.reconcile",
         label="Credit a finished playback",
         description=(
-            "Works out what someone just watched from their row, the moment they stop playing. It "
-            "reads nothing from Plex and changes nothing there — everything it needs was already "
-            "recorded while the video was playing."
-            "\n\nThis is what puts a partial watch on your dashboard straight away. Plex only "
-            "records that a title was finished, so someone who starts a pick and gives up halfway "
-            "leaves no trace in its history at all; the only moment that fact exists is while it is "
-            "playing, and this is what saves it."
-            "\n\nQueued automatically when a playback session ends. There is nothing to schedule "
-            "and nothing to run by hand — the nightly watch-history sync covers the same ground and "
-            "more."
+            "Works out what someone just watched from their row when they stop playing. It reads "
+            "nothing from Plex and changes nothing there."
+            "\n\nPlex only records finished titles, so a pick someone starts and gives up on leaves no "
+            "trace in its history. This job saves that partial watch so it shows on your dashboard "
+            "straight away."
+            "\n\nQueued when a playback session ends. There is nothing to schedule or run by hand."
         ),
         manual=False,
         writes_plex=False,  # local database only
         routine=True,  # one per playback stop; see JobKind.routine
         trigger=(
-            "Runs when a playback session ends — nothing schedules it, and there is nothing to run by "
-            "hand. If it never runs (Shortlist restarted mid-playback, say), nothing is lost: the "
-            "nightly watch-history sync reaches the same conclusion from the same records."
+            "Runs when a playback session ends. If it never runs (Shortlist restarted mid-playback, "
+            "say), nothing is lost: the nightly watch-history sync reaches the same result."
         ),
     ),
     JobKind(
         kind="maintenance.prune",
         label="Clear out old records",
         description=(
-            "Deletes Shortlist's own old records so the database doesn't grow for ever: run history "
-            "older than the “Runs kept” limit in Settings → Advanced (three months by "
-            "default), and saved lookups from TMDB and your libraries that have since expired. "
-            "Nothing on Plex changes and nobody's rows move — this only touches Shortlist's own "
-            "database."
-            "\n\nWhat it never deletes: the figures on your dashboard, and the record of which "
-            "collection belongs to whom, so clearing history can't strand a row on somebody's server. "
-            "It also trims the log of what Shortlist has changed, to the “Change log kept” limit in "
-            "the same place — which is set to Forever by default, so nothing there is deleted until "
-            "you choose a limit."
-            "\n\nRuns nightly at 06:15 by default, last of the night, once everything else has "
-            "finished writing."
+            "Deletes Shortlist's old records so the database doesn't grow without limit: run history "
+            "older than the “Runs kept” limit in Settings → Advanced (three months by default), and "
+            "expired saved lookups from TMDB and your libraries. Nothing on Plex changes."
+            "\n\nIt never deletes the figures on your dashboard or the record of which collection "
+            "belongs to whom. It also trims the change log to the “Change log kept” limit in the same "
+            "place. That limit is Forever by default, so nothing there is deleted until you choose one."
+            "\n\nRuns nightly at 06:15 by default, after everything else has finished writing."
         ),
         manual=True,
         writes_plex=False,  # local database only
@@ -290,9 +263,8 @@ CATALOG: tuple[JobKind, ...] = (
         schedule_job_id="maintenance-prune",
         schedule_setting="maintenance.prune_cron",
         trigger=(
-            "Also runs after every row build. The timer still matters: a server whose rows have no "
-            "schedule — or one paused from the Danger Zone — has no builds to trigger it, and would "
-            "never tidy up at all."
+            "Also runs after every row build. The timer covers servers whose rows have no schedule "
+            "or are paused from the Danger Zone, which have no builds to trigger it."
         ),
     ),
     JobKind(
@@ -338,8 +310,8 @@ CATALOG: tuple[JobKind, ...] = (
         label="Hide a paused person's rows",
         description=(
             "Takes a paused person's rows off every Plex shelf without deleting anything. The "
-            "collection stays where it is, so un-pausing puts the same row straight back instead of "
-            "waiting for it to be built again."
+            "collection stays where it is, so un-pausing puts the same row straight back without a "
+            "rebuild."
         ),
         manual=False,
         trigger="Queued when you pause somebody.",
@@ -348,12 +320,11 @@ CATALOG: tuple[JobKind, ...] = (
         kind="rows.visibility",
         label="Show and hide rows for today",
         description=(
-            "Puts each row on the Plex shelves its own day schedule and seasons ask for. A row on its day "
-            "off is hidden, not deleted — it keeps its titles, so it comes straight back without being "
-            "built again. A row between its seasons is hidden the same way, but its next season is built "
-            "fresh the night before it opens, because last season's titles are out of season now. "
-            "Everybody's privacy filters are re-merged before anything is shown, and if that fails "
-            "nothing appears."
+            "Puts each row on the Plex shelves its day schedule and seasons ask for. A row on its day "
+            "off is hidden and keeps its titles, so it comes back without a rebuild. A "
+            "row between seasons is hidden the same way, and its next season is built fresh the night "
+            "before it opens. Everybody's share filters are updated before anything is shown. If that "
+            "fails, nothing appears."
         ),
         manual=True,
         schedule_job_id="rows-visibility",
@@ -365,8 +336,8 @@ CATALOG: tuple[JobKind, ...] = (
         label="Put an un-paused person's rows back",
         description=(
             "Puts an un-paused person's rows back on the shelves that pausing took them off. "
-            "Everybody else's privacy filters are re-merged first, and if that fails nothing is put "
-            "back — a row must never reappear before the filters that hide it from other people do."
+            "Everybody else's share filters are updated first. If that fails, nothing is put back, so "
+            "a row never reappears before the filters that hide it from other people."
         ),
         manual=False,
         trigger="Queued when you un-pause somebody.",
@@ -375,13 +346,13 @@ CATALOG: tuple[JobKind, ...] = (
         kind="watching_account.transfer",
         label="Copy your watch history to your watching account",
         description=(
-            "Makes your watching account's watch history match yours: the same films ticked off, the "
-            "same episodes of each show, and anything you are part-way through sitting at the same "
-            "point in Continue Watching. Anything watched on that account that you have not watched "
-            "is un-ticked, which is what makes the two match. Your own account is never written to."
-            "\n\nOn a heavy library this is several thousand writes to Plex, which is why it runs "
-            "here rather than while you wait. The account's state is saved before the first write, so "
-            "it can be put back exactly."
+            "Makes your watching account's watch history match yours: the same films and episodes "
+            "ticked off, and anything you are part-way through at the same point in Continue Watching. "
+            "Anything watched on that account that you have not watched is un-ticked. Your own account "
+            "is never written to."
+            "\n\nOn a large library this is several thousand writes to Plex, so it runs in the "
+            "background. The account's state is saved before the first write, so it can be put back "
+            "exactly."
         ),
         manual=False,
         # A writer, and the only one here that can REMOVE watch history. It takes the exclusive Plex
@@ -394,10 +365,8 @@ CATALOG: tuple[JobKind, ...] = (
         kind="watching_account.undo",
         label="Undo a watch-history copy",
         description=(
-            "Puts a watching account back exactly as it was before the copy — rewatch counts and "
-            "part-watched positions included, not just watched or unwatched. Restores from the "
-            "snapshot the copy took rather than replaying its writes backwards, because re-ticking "
-            "what was un-ticked would leave a state that existed on neither account."
+            "Puts a watching account back exactly as it was before the copy, including rewatch counts "
+            "and part-watched positions. It restores from the snapshot the copy took."
         ),
         manual=False,
         writes_plex=True,
@@ -407,10 +376,9 @@ CATALOG: tuple[JobKind, ...] = (
         kind="row.reconcile",
         label="Remove a row's collections from Plex",
         description=(
-            "Takes a row's collections off Plex once they should no longer be there — the row was "
-            "deleted or switched off, somebody was dropped from who gets it, or it stopped covering a "
-            "library it had already built in. It only ever removes; building and renaming are done "
-            "elsewhere."
+            "Takes a row's collections off Plex once they should no longer be there: the row was "
+            "deleted or switched off, somebody was dropped from its audience, or it stopped covering a "
+            "library it had built in. It only removes collections."
         ),
         manual=False,
         trigger=(
@@ -421,51 +389,49 @@ CATALOG: tuple[JobKind, ...] = (
     JobKind(
         kind="assistant.generate_theme",
         label="Generate an approved assistant theme",
-        description="Uses one reserved provider call for an approved theme; uncertain outcomes are not replayed.",
+        description="Writes one approved theme with a single AI call. A call with an unknown outcome is not retried.",
         manual=False,
         writes_plex=False,
-        trigger="Queued with explicit generation permission and a reserved provider call.",
+        trigger="Queued when the assistant is approved to write a theme.",
     ),
     JobKind(
         kind="assistant.run",
         label="Dispatch an approved assistant run",
-        description="Hands one authorized, bounded run to the run service without replaying uncertain work.",
+        description="Starts one approved assistant run. A run with an unknown outcome is not retried.",
         manual=False,
         writes_plex=False,
-        trigger="Queued atomically with an approved assistant run.",
+        trigger="Queued when an assistant run is approved.",
     ),
     JobKind(
         kind="assistant.request_send",
         label="Send approved acquisition requests",
         description=(
-            "Sends explicitly approved titles to the configured request destination once. "
-            "Each title crosses a durable external-started boundary and uncertain outcomes are never replayed."
+            "Sends approved titles to the configured request destination once. "
+            "A request with an unknown outcome is never sent again."
         ),
         manual=False,
         writes_plex=False,
-        trigger="Queued atomically with an approved assistant request-send operation.",
+        trigger="Queued when an assistant request send is approved.",
     ),
     JobKind(
         kind="assistant.converge",
         label="Finish an approved assistant change",
         description=(
-            "Applies the fixed, ordered follow-up steps owed by an approved assistant change. "
-            "Each completed step is checkpointed, so a retry resumes with the first unfinished step."
+            "Applies the follow-up steps of an approved assistant change in order. "
+            "A retry resumes at the first unfinished step."
         ),
         manual=False,
         writes_plex=True,
-        trigger="Queued atomically with an approved assistant change that has follow-up work.",
+        trigger="Queued when an approved assistant change has follow-up steps.",
     ),
     JobKind(
         kind="notify.send",
         label="Send an alert to your webhook",
         description=(
-            "Posts one of Shortlist's own alerts to the webhook address you saved in Settings, so a "
-            "run that fails at 3am reaches you without you having to open the app and look. It sends "
-            "the events you ticked there, and it never names anybody."
-            "\n\nIt keeps trying for about four and a half hours, because a chat service or an "
-            "automation box can be down far longer than Plex ever is. If it still cannot get through, "
-            "it gives up and the bell tells you a job failed — the one place that always works."
+            "Posts one of Shortlist's alerts to the webhook address you saved in Settings. It sends "
+            "the events you ticked there and never names anybody."
+            "\n\nIt keeps trying for about four and a half hours. If it still cannot get through, it "
+            "gives up and the bell shows a failed job."
         ),
         # Not manual: the payload IS the message, so a generic "run it" button would send an empty one.
         manual=False,
@@ -1356,7 +1322,7 @@ def _privacy_sync(state, payload: dict) -> dict:
         detail += f"; switched the Plex restriction you set back on for {names}"
     if report.unreadable_filters:
         names = ", ".join(sorted(report.unreadable_filters))
-        detail += f"; could NOT hide rows from {names} — Plex can't read their share filter (a label with '&')"
+        detail += f"; could NOT hide rows from {names}. Plex can't read their share filter (a label with '&')"
     # Kept, though this job no longer orders: `report.hub_orderings` is empty when
     # `manage_shelf_order` is off, so this adds nothing to the detail line — and it is the one place
     # that would say so if that ever changed back. The audit event is written either way
@@ -1448,11 +1414,11 @@ async def _sync_users(state, payload: dict) -> dict:
         # treats the same condition this way (`run_service.py:199`); these two must not disagree.
         if e.status_code == 409:
             logger.info("user-sync skipped: {}", e.detail)
-            return {"skipped": True, "detail": f"Skipped — {e.detail}"}
+            return {"skipped": True, "detail": f"Skipped. {e.detail}"}
         raise
     return {
         **result,
-        "detail": f"Synced {result['total']} account(s) — {result['added']} new, {result['updated']} updated",
+        "detail": f"Synced {result['total']} account(s): {result['added']} new, {result['updated']} updated",
     }
 
 
@@ -1474,7 +1440,7 @@ async def _sync_history(state, payload: dict) -> dict:
     to lose: the scheduler's next tick picks this up.
     """
     if _plex_busy(state):
-        return {"detail": "Skipped — a run is already reading watch history"}
+        return {"detail": "Skipped. A run is already reading watch history."}
     await state.run_service.sync_watched()
     return {"detail": "Watch history re-read for every enabled user, plus the owner"}
 
@@ -1719,7 +1685,7 @@ def _user_restore(state, payload: dict) -> dict:
         if user is None or not user.enabled or (user.prefs or {}).get("paused"):
             # Re-queued after a crash but the world moved on (deleted, disabled, paused again). Doing
             # nothing is right: this handler only ever makes rows visible.
-            return {"restored": [], "detail": f"{slug} is no longer an un-paused user — nothing restored"}
+            return {"restored": [], "detail": f"{slug} is no longer an un-paused user. Nothing restored."}
         profile = UserProfile(
             username=user.username,
             plex_account_id=user.plex_account_id,
@@ -1882,7 +1848,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
     with state.sessions() as session:
         owner = session.query(User).filter(User.user_type == "owner").first()
         if owner is None:
-            raise LookupError("no owner account is registered yet — run a user sync first")
+            raise LookupError("No owner account is registered yet. Run a user sync first.")
         source_id = int(payload.get("from_user_id") or owner.id)
         source = session.get(User, source_id)
         target = session.get(User, to_user_id)
@@ -1907,7 +1873,7 @@ def _watching_account_transfer(state, payload: dict, job_id: int | None = None) 
         source_profile
     )
     if not source_token:
-        raise LookupError(f"no server token could be obtained for {source.username!r} — cannot read its watching")
+        raise LookupError(f"no server token could be obtained for {source.username!r}, so its watching cannot be read")
 
     token = ctx.plextv.home_user_server_token(account_id)
     with state.sessions() as session:
@@ -1959,7 +1925,7 @@ def _watching_account_undo(state, payload: dict, job_id: int | None = None) -> d
     with state.sessions() as session:
         snapshot = session.get(WatchStateSnapshot, snapshot_id)
         if snapshot is None:
-            raise LookupError("no snapshot with that id — nothing to restore")
+            raise LookupError("No snapshot with that id. Nothing to restore.")
         user_id = snapshot.user_id
         from shortlist.server.db.models import User
 
@@ -2096,7 +2062,7 @@ def _rows_visibility(state, payload: dict) -> dict:
         return {
             "changed": [],
             "dry_run": requested,
-            "detail": f"{len(scheduled)} row(s) are waiting for today's schedule — everything is paused",
+            "detail": f"{len(scheduled)} row(s) are waiting for today's schedule. Everything is paused.",
         }
 
     # A pass the row editor queued for ONE row applies that row only. Saving one row's seasons must not

@@ -31,9 +31,9 @@ const PRESETS: { label: string; days: number }[] = [
  *  unmissable: a hold that never ended would be the opposite of what this is for. */
 function description(days: number): string {
   if (days <= 0) {
-    return "Off — titles refresh when due, whatever the person has been watching.";
+    return "Off. Titles refresh on schedule.";
   }
-  return `A row due to refresh is left alone while the person it belongs to hasn't watched anything since it was built — and refreshes anyway after ${days} days, so a row never goes stale.`;
+  return `Skips a refresh if the person has watched nothing since the row was built. The row refreshes anyway after ${days} days.`;
 }
 
 /**
@@ -52,24 +52,21 @@ function inertBecause(
   if (days <= 0 || cadence === undefined) return null;
   // The `{top_seed}` caveat belongs only on the server-wide control: it speaks for every row, and
   // some of them are forced nightly and unaffected by whatever the cadence here says.
-  const caveat =
-    scope === "global"
-      ? " (a row named after a watch refreshes nightly, so the hold still works there)"
-      : "";
+  const caveat = scope === "global" ? " (a row named after a watch refreshes nightly, so the hold still works there)" : "";
   // Cadence 0 is "Never" — a one-click preset on both controls. Such a row never comes due, so there
   // is no rebuild for the hold to postpone. Distinct from the cadence-beats-it case below, and not
   // the same advice: raising the hold cannot help here.
   if (cadence <= 0) {
     return scope === "row"
-      ? "No effect: this row's titles never refresh, so there is nothing to hold."
-      : `No effect: rows on this cadence never refresh, so there is nothing to hold${caveat}.`;
+      ? "No effect: this row never refreshes."
+      : `No effect: rows on this cadence never refresh${caveat}.`;
   }
   if (days > cadence) return null;
   const subject =
     scope === "row"
       ? "this row already refreshes"
       : "rows on this cadence already refresh";
-  return `No effect: ${subject} every ${cadence} days, so ${scope === "row" ? "it" : "they"} never reach ${days} days old${caveat}. Set the hold above ${cadence} days to use it.`;
+  return `No effect: ${subject} every ${cadence} days, before a ${days}-day hold can apply${caveat}. Set the hold above ${cadence} days.`;
 }
 
 /**
@@ -117,7 +114,7 @@ export function IdleHoldField({
             if (changedWithoutFocus(e.currentTarget)) commit(e.target.value);
           }}
           onBlur={(e) => commit(e.target.value)}
-          aria-label="How long to hold a row for an inactive viewer, in days"
+          aria-label="How long to hold a row for an inactive person, in days"
           className="h-9 w-24 rounded-md border border-input bg-background px-3 text-sm tabular-nums focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         />
         <span className="text-sm text-muted-foreground">

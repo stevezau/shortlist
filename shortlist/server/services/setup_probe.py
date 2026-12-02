@@ -56,9 +56,9 @@ def run_capability_probe(
         "message": (
             f"Plex Media Server {version} supports private rows"
             if version_ok
-            else f"PMS {version} predates the privacy fix — upgrade to "
+            else f"Plex Media Server {version} is too old for private rows. Upgrade to "
             + ".".join(map(str, MIN_PMS_VERSION))
-            + " or newer"
+            + " or newer."
         ),
     }
     result["machine_id"] = plex.machine_id

@@ -53,7 +53,7 @@ describe("the Settings save bar", () => {
     const retryA = vi.fn();
     const retryB = vi.fn();
     renderBar({ ...idle, saved: true, retry: retryA }, { ...idle, isError: true, error: new Error("nope"), retry: retryB });
-    expect(screen.getByText(/Not saved/)).toBeVisible();
+    expect(screen.getByText(/Couldn.t save/)).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(retryB).toHaveBeenCalledTimes(1);
     expect(retryA).not.toHaveBeenCalled();

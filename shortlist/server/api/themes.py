@@ -176,7 +176,7 @@ async def preview_theme(body: PreviewIn, request: Request) -> dict:
             # Class name only: an SDK's message can carry a fragment of the key.
             logger.warning("theme preview: could not set up the AI provider ({})", type(e).__name__)
             raise HTTPException(
-                status_code=422, detail="The AI provider isn't set up properly. Check it in Settings."
+                status_code=422, detail="The AI provider settings are invalid. Check them in Settings."
             ) from None
         current, old_titles, known_tags, brief = None, {}, {}, body.brief
         if body.current_theme_id is not None or body.current_draft is not None:

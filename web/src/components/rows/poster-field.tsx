@@ -101,8 +101,7 @@ export function PosterField({
     <div className="space-y-3 border-t pt-4">
       <Label>Poster</Label>
       <p className="text-sm text-muted-foreground">
-        The artwork for this row's collection on Plex. Leave it on Plex's own
-        artwork, upload your own, or generate one with your AI provider.
+        Collection artwork: Plex's own, an upload, or AI-generated.
       </p>
       <Segmented
         value={value.mode || "none"}
@@ -169,8 +168,8 @@ export function PosterField({
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
             {isTextMode
-              ? "A clean poster with your text over a gradient — built in, no AI needed."
-              : "An AI-generated image from your text and style, using your AI provider."}
+              ? "Your text over a gradient. Built in, no AI needed."
+              : "Generated from your text and style (needs an AI provider)."}
           </p>
           {isAiMode && provider.data && !provider.data.capable && (
             // No `text-warning-foreground` here: that token is the near-black ink meant for a SOLID
@@ -178,8 +177,7 @@ export function PosterField({
             // black-on-black. The border and tint already mark it as a warning — the text keeps the
             // card's own foreground, like the other warning panels in this editor.
             <p className="rounded-md border border-warning/40 bg-warning/5 px-3 py-2 text-sm">
-              {provider.data.reason} You can use a <strong>Text</strong> poster
-              instead — it needs no AI provider.
+              {provider.data.reason} A <strong>Text</strong> poster needs no AI provider.
             </p>
           )}
           <div className="space-y-2">
@@ -230,9 +228,8 @@ export function PosterField({
             )}
           </div>
           <p className="text-sm text-muted-foreground">
-            The image is made once and then kept &mdash; every rebuild of the
-            row reuses it. It&rsquo;s only redrawn when you change the text or
-            the style.
+            The image is made once and reused until you change the text or
+            style.
           </p>
           {previewError && (
             <p role="alert" className="text-sm text-destructive-text">

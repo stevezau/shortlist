@@ -58,8 +58,8 @@ def test_a_credited_title_scores_like_a_seeded_one():
 
 
 def test_the_reason_names_the_watch_that_found_a_credited_title():
-    assert reason_for(_web(1, credited=True)) == "Because you watched Watched 101 — more drama"
-    assert reason_for(_web(1, credited=False)) == "Recommended on the web right now"
+    assert reason_for(_web(1, credited=True)) == "Because you watched Watched 101: more drama"
+    assert reason_for(_web(1, credited=False)) == "Found by web search"
 
 
 def test_the_pick_keeps_its_ai_source_and_credits_the_seed_in_its_reason_but_not_its_name():

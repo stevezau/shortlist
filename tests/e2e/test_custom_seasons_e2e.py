@@ -86,7 +86,7 @@ def test_a_ready_made_season_with_a_film_picked_by_hand_is_saved_and_ticked_in_a
     # The tag search reads TMDB's tags and each one's film count; the tag already chosen can't be added twice.
     dialog.get_by_label("Search TMDB tags").fill("thanks")
     tags_found = dialog.get_by_role("list", name="TMDB tags found")
-    chosen_tag = tags_found.get_by_role("listitem").filter(has_text=re.compile(r"^thanksgiving —"))
+    chosen_tag = tags_found.get_by_role("listitem").filter(has_text=re.compile(r"^thanksgiving \("))
     expect(chosen_tag).to_contain_text(f"{len(thanksgiving.movies_in_library) + thanksgiving.movies_elsewhere} films")
     expect(chosen_tag.get_by_role("button", name="Added")).to_be_disabled()
     dinner = FAKE_TMDB_TAGS[THANKSGIVING_DINNER_TAG]

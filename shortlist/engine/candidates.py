@@ -89,9 +89,9 @@ _WEB_SEARCH_CACHE_PREFIX = "websearch2"
 # is simply ignored by ``gather_candidates``, but the API validates against this set for good errors.
 KNOWN_SOURCES = ("tmdb_similar", "tmdb_discover", "trakt", "llm_web")
 # `web_search_mode` values that mean "search through the external backend the context carries". The
-# engine deliberately does NOT distinguish Exa from SearXNG: which client to build is the server's
+# engine deliberately does NOT distinguish Exa, SearXNG and Keenable: which client to build is the server's
 # decision (context_builder), and every provider looks the same through `WebSearchProvider`.
-EXTERNAL_SEARCH_MODES = ("exa", "searxng")
+EXTERNAL_SEARCH_MODES = ("exa", "searxng", "keenable")
 DEFAULT_SOURCES = ("tmdb_similar",)
 _DISCOVER_TOP_GENRES = 3  # how many of a person's dominant genres to widen into
 # How many titles the web-search LLM proposes (each resolved to TMDB, then verified). Derived from
@@ -205,7 +205,7 @@ def web_recommendations(
     ``mode`` names the ONE backend to search with:
 
     * ``native`` — the provider's own web-search tool (Claude/GPT/Gemini only).
-    * ``exa`` / ``searxng`` — the external backend the server built for us. Identical branches here;
+    * ``exa`` / ``searxng`` / ``keenable`` — the external backend the server built for us. Identical branches here;
       which client it is was decided in ``context_builder.make_search_client``. Either is the only
       path for a local Ollama model, which has no web search of its own.
 
@@ -320,7 +320,7 @@ def _local_model_prose_hint(system: str, user: str) -> str:
     """
     tokens = (len(system) + len(user)) // 4
     return (
-        "the local model answered in prose — if it is Ollama, its context window is probably too small "
+        "the local model answered in prose. If it is Ollama, its context window is probably too small "
         f"for this prompt (~{tokens:,} tokens); set OLLAMA_CONTEXT_LENGTH=16384 on the Ollama server"
     )
 
@@ -1427,7 +1427,7 @@ def gather_candidates(
     # to this one user, and the run report names them.
     if attempted and set(failures) == attempted and not pool:
         detail = "; ".join(f"{source}: {why}" for source, why in sorted(failures.items()))
-        raise RuntimeError(f"every candidate source failed — no candidates gathered ({detail})")
+        raise RuntimeError(f"every candidate source failed, so no candidates were gathered ({detail})")
 
     # Per-source contribution, so a run's log shows WHERE candidates came from — e.g.
     # "candidates · tmdb_similar 142, trakt 63, tmdb_discover 40 → 187 unique". A title found by two

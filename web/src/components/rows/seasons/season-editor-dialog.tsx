@@ -175,7 +175,7 @@ export function SeasonEditorDialog({
     : monthWindow
       ? `Shows from ${longDate(monthWindow.start)}, hidden again from ${longDate(addDays(monthWindow.end, 1))}`
     : nextDate
-      ? `Next: ${longDate(nextDate)} — shows from ${weekdayDate(addDays(nextDate, -draft.lead_days))}, hidden again from ${weekdayDate(addDays(nextDate, draft.after_days + 1))}`
+      ? `Next: ${longDate(nextDate)}, shows from ${weekdayDate(addDays(nextDate, -draft.lead_days))}, hidden again from ${weekdayDate(addDays(nextDate, draft.after_days + 1))}`
       : ruleSettled && dates.isError
         ? "Couldn’t work out the next date. Check Shortlist is running."
         : "Working out the next date…";
@@ -220,8 +220,7 @@ export function SeasonEditorDialog({
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>
-            {target.kind === "preset" && "The dates and films are already set. Change anything you like. "}
-            Saved for the whole server — any Seasonal row can tick it.
+            Saved for the whole server. Any Seasonal row can tick it.
           </DialogDescription>
         </DialogHeader>
 
@@ -292,7 +291,7 @@ export function SeasonEditorDialog({
                   {SOURCES_HEADING[row.media]}
                 </h3>
                 <p className="text-sm text-muted-foreground">
-                  {`A ${titleNoun(row.media, 1)} belongs to this season if any source below finds it. Only ${titleNoun(row.media, 2)} in your libraries are used. Mix sources freely.`}
+                  {`A ${titleNoun(row.media, 1)} belongs to this season if any source below finds it. Only ${titleNoun(row.media, 2)} in your libraries are used.`}
                 </p>
                 {target.kind === "preset" && target.preset.note && (
                   <p className="mt-2 rounded-md bg-muted/60 p-3 text-sm">{target.preset.note}</p>

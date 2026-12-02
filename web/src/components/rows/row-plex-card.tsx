@@ -29,16 +29,16 @@ function nameCaption(input: CollectionInput, template: string): string | null {
   const perPerson = template.includes(TOP_SEED) || template.includes(USER);
   const perLibrary = template.includes(LIBRARY_NAME);
   if (usesSeason(template)) {
-    return "Example only — the name follows the season the row is in.";
+    return "Example. The name follows the season.";
   }
   if (usesTheme(template)) {
-    return "Example only — the name follows the row’s theme.";
+    return "Example. The name follows the row’s theme.";
   }
   if (input.build !== "shared" && perPerson) {
-    return "Example only — each person gets their own name here, from their own viewing.";
+    return "Example. Each person gets their own name.";
   }
   return perLibrary
-    ? "Example only — the real library name fills in, so each library gets its own."
+    ? "Example. Each library gets its own name."
     : null;
 }
 
@@ -97,7 +97,7 @@ export function RowPlexCard({
 
   return (
     <div className="flow-root space-y-2">
-      <p className="text-xs uppercase tracking-wide text-muted-foreground">
+      <p className="text-sm text-muted-foreground">
         On Plex
       </p>
       {compact && mode === "" ? (

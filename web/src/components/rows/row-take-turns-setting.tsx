@@ -51,17 +51,17 @@ export function TakeTurnsSetting({
       )}
       {editable && input.seed_window > 1 && (
         <p className="rounded-md bg-muted/60 p-3 text-sm text-muted-foreground">
-          Cycling rebuilds this row whenever the watch changes, so it writes to
-          Plex most nights. Set it back to 1 if you&rsquo;d rather the row only
-          changed when they actually watch something new.
+          Taking turns rebuilds this row whenever the watch changes, so it writes
+          to Plex most nights. Set it back to 1 to change only when they watch
+          something new.
         </p>
       )}
       {stale && (
         <div className="flex flex-wrap items-start gap-3 rounded-md border border-warning/40 bg-warning/5 p-3 text-sm">
           <p className="min-w-0 flex-1">
             {usable
-              ? `This row is still set to take turns between their last ${watches}, and it still does, even as a blend. That rebuilds it every night.`
-              : `${hiddenWhy}, but this one is still set to take turns between their last ${watches}, and it still does. That rebuilds it every night.`}{" "}
+              ? `Still set to take turns between their last ${watches}, even as a blend, which rebuilds it every night.`
+              : `${hiddenWhy}, but this one is still set to take turns between their last ${watches}, which rebuilds it every night.`}{" "}
             Reset puts it back to 1.
           </p>
           <Button

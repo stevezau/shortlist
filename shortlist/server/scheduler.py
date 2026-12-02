@@ -28,6 +28,7 @@ WATCH_SYNC_JOB_ID = "watch-sync"
 USER_SYNC_JOB_ID = "user-sync"
 BACKUP_JOB_ID = "db-backup"
 PRIVACY_SYNC_JOB_ID = "privacy-sync"
+REQUEST_LANDINGS_JOB_ID = "request-landings"
 ROW_VISIBILITY_JOB_ID = "rows-visibility"
 SYNC_CHECK_JOB_ID = "sync-check"
 MAINTENANCE_PRUNE_JOB_ID = "maintenance-prune"
@@ -37,9 +38,9 @@ JOBS_SWEEP_JOB_ID = "jobs.sweep"
 
 #: One event per scheduled job APScheduler skipped for starting later than its grace. Read by the bell.
 SCHEDULE_MISSED_SCOPE = "schedule.missed"
-# The queue worker's own ticks. A late one is caught by the next tick a minute later, so recording it would
-# only bury the misses that matter.
-_UNRECORDED_MISSES = frozenset({JOBS_DRAIN_JOB_ID, JOBS_SWEEP_JOB_ID})
+# The queue worker's own ticks and the early requests-row poll. A late one is caught by the next tick, so
+# recording it would only bury the misses that matter.
+_UNRECORDED_MISSES = frozenset({JOBS_DRAIN_JOB_ID, JOBS_SWEEP_JOB_ID, REQUEST_LANDINGS_JOB_ID})
 
 
 #: The built-in cron for each schedulable settings key, and the ONLY place each of these expressions
@@ -396,6 +397,29 @@ def _register_row_visibility(scheduler: AsyncIOScheduler, app) -> None:
     scheduler.add_job(fire, crontab_trigger(cron), id=ROW_VISIBILITY_JOB_ID, replace_existing=True)
 
 
+def _register_request_landings(scheduler: AsyncIOScheduler, app) -> None:
+    """Poll Overseerr for requests that just landed and start a requests-row run for them (#191).
+
+    Every 5 minutes, fixed: it follows no setting (the per-row switch is the only control), so it is registered
+    once in `build_scheduler` and a rebuild leaves it alone. The poll only reads; `tick` decides whether a run
+    is owed. A failed tick is logged and not retried, because the next tick is the retry. `max_instances=1`
+    keeps a slow tick from overlapping the next.
+    """
+
+    async def fire() -> None:
+        # Imported here: `request_landings` imports this module for `crontab_trigger`.
+        from shortlist.server.services import request_landings
+
+        try:
+            await request_landings.tick(app)
+        except Exception:
+            logger.exception("request-landings poll failed; the next tick will try again")
+
+    scheduler.add_job(
+        fire, crontab_trigger("*/5 * * * *"), id=REQUEST_LANDINGS_JOB_ID, replace_existing=True, max_instances=1
+    )
+
+
 def _register_sync_check(scheduler: AsyncIOScheduler, app) -> None:
     """The drift check — nightly at 05:45 by default; clearing the cron turns it off entirely.
 
@@ -561,6 +585,7 @@ def build_scheduler(app) -> AsyncIOScheduler:
     _register(scheduler, app, groups)
     _register_settings_driven_jobs(scheduler, app)
     _register_jobs_worker(scheduler, app)
+    _register_request_landings(scheduler, app)
     logger.info(
         "scheduled {} row cron group(s) + watch-sync + user-sync + backup + privacy-sync + row-visibility "
         "+ prune{} + job worker",

@@ -138,8 +138,8 @@ def sample_item() -> dict:
         "severity": "info",
         "title": "Shortlist test message",
         "body": (
-            "This is the test from Shortlist's notification settings. A real alert — a run that failed "
-            "overnight — arrives here exactly the same way."
+            "This is a test from Shortlist's notification settings. Real alerts, such as a run that failed "
+            "overnight, arrive here the same way."
         ),
         "action_url": "/settings#notifications",
         "event": "test",
@@ -200,7 +200,7 @@ def deliver(store: SettingsStore, item: dict) -> str:
         raise NotifyNotConfigured("Notifications are switched off. Turn them on to send anything.")
     url = str(store.get("notify.webhook.url") or "").strip()
     if not url:
-        raise NotifyNotConfigured("No webhook address is saved yet — paste the one your chat app gave you.")
+        raise NotifyNotConfigured("No webhook address is saved yet. Paste the one your chat app gave you.")
     auth_value = str(store.get("notify.webhook.auth_header_value") or "")
     # Both or nothing: a blank name is how the owner stops sending a saved value (Settings → Connections).
     auth_name = str(store.get("notify.webhook.auth_header_name") or "").strip()
@@ -219,7 +219,7 @@ def deliver(store: SettingsStore, item: dict) -> str:
         # `from None`, not `from e`: a chained cause is rendered in full by `logger.exception`, which
         # would put the unscrubbed URL back into the log this scrub exists to keep it out of.
         raise NotifyFailed(scrub(f"{type(e).__name__}: {e}", auth_value)) from None
-    return f"Sent — your webhook answered {response.status_code}."
+    return f"Sent. Your webhook answered {response.status_code}."
 
 
 def _wanted(session: Session, event: str) -> bool:

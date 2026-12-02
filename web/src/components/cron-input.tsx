@@ -53,13 +53,13 @@ export function CronInput({
             {cron !== trimmed && (
               <>
                 {" "}
-                — saved as <span className="font-mono">{cron}</span>
+                (saved as <span className="font-mono">{cron}</span>)
               </>
             )}
           </p>
         ) : (
           <p className="text-xs text-destructive-text">
-            Not a schedule we recognise — this won’t be saved.
+            Unrecognised schedule. It won’t be saved.
           </p>
         ))}
       {/* Always visible, never state-dependent: the box normally opens with a cron already in it,

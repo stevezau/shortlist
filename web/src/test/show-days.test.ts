@@ -27,7 +27,7 @@ describe("showDaysSentence", () => {
 
   it("names the days it is hidden, because that is what people are checking", () => {
     expect(showDaysSentence([1, 3, 5])).toBe(
-      "Shows on Monday, Wednesday and Friday. Hidden on Tuesday, Thursday, Saturday and Sunday — it keeps its titles, so it comes straight back.",
+      "Shows on Monday, Wednesday and Friday. Hidden on Tuesday, Thursday, Saturday and Sunday. It keeps its titles and comes straight back.",
     );
   });
 

@@ -24,14 +24,14 @@ export function OffBanner({ user }: { user: User }) {
   return (
     <Card data-testid="off-banner" className="overflow-hidden p-0">
       <div className="flex items-center gap-3 px-6 py-4">
-        <p className="font-medium">Off &mdash; No new rows are built for {name}.</p>
+        <p className="font-medium">Off. No new rows are built for {name}.</p>
       </div>
       {live && exposed > 0 && (
         <div className="border-t bg-warning/10 px-6 py-3 text-sm text-warning">
           <span className="font-medium">
             {name} {rowsNotTheirs(exposed)}.
           </span>
-          {profile && " Plex rejects hide rules for accounts with a Restriction Profile."}{" "}
+          {profile && " Plex rejects share filters for accounts with a Restriction Profile."}{" "}
           Turning {name} off in Shortlist does not fix this.
         </div>
       )}

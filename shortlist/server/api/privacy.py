@@ -40,7 +40,7 @@ _ENFORCEMENT_RUN_LOOKBACK = 50
 
 
 class AccountPrivacyOut(PassthroughModel):
-    """One Plex account's share filter, as plex.tv reports it RIGHT NOW."""
+    """One Plex account's share filter as plex.tv reports it right now."""
 
     user: str
     display_name: str
@@ -71,10 +71,10 @@ class AccountPrivacyOut(PassthroughModel):
 
 
 class EnforcementOut(PassthroughModel):
-    """The last time a run looked through a real account's eyes at their Home screen.
+    """The last time a run viewed a real account's Home screen as that account.
 
-    `measured` is the whole point. An empty `not_enforced` on an unmeasured run is not "all clear" —
-    it is "nobody looked", and rendering the two the same is how a live alert gets cleared.
+    `measured` says whether any run did. An empty `not_enforced` with `measured` false means nobody looked,
+    not that everything is hidden.
     """
 
     measured: bool

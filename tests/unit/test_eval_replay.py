@@ -259,4 +259,4 @@ class TestSummarise:
         assert "nothing measurable" in summarise(Comparison("a", "b", a, b)).lower()
 
     def test_no_cases_does_not_divide_by_zero(self):
-        assert "nothing to summarise" in summarise(Comparison("a", "b", [], [])).lower()
+        assert "cases to summarise" in summarise(Comparison("a", "b", [], [])).lower()

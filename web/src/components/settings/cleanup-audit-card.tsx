@@ -41,12 +41,9 @@ export function CleanupAuditCard() {
       <CardContent className="space-y-4 pt-6">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <p className="font-medium">What Shortlist has on your Plex</p>
+            <p className="font-medium">Plex audit</p>
             <p className="text-sm text-muted-foreground">
-              Every row Shortlist has created, read live from Plex by its label.
-              <br />
-              It catches anything left over or out of step with the app — and
-              it&rsquo;s exactly what a full uninstall would remove.
+              Rows on Plex that Shortlist created, read by label. Flags leftovers. A full uninstall removes these.
             </p>
           </div>
           <Button
@@ -82,8 +79,8 @@ export function CleanupAuditCard() {
                       className="h-4 w-4 text-amber-500"
                       aria-hidden="true"
                     />
-                    {audit.data.total} rows on Plex — {audit.data.orphans} whose
-                    user or shared row is gone from the app (safe to remove).
+                    {audit.data.total} rows on Plex, {audit.data.orphans} whose
+                    person or shared row is gone from the app (safe to remove).
                   </span>
                 ) : (
                   <span className="flex items-center gap-1.5 font-medium text-foreground">
@@ -91,7 +88,7 @@ export function CleanupAuditCard() {
                       className="h-4 w-4 text-success"
                       aria-hidden="true"
                     />
-                    {audit.data.total} rows on Plex — all in sync with the app.
+                    {audit.data.total} rows on Plex, all in sync with the app.
                   </span>
                 )}
               </div>

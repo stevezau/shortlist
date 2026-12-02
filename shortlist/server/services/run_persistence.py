@@ -1419,9 +1419,9 @@ def audit_sweep(
         "warning",
         run_id,
         dry_run=dry_run,
-        reason="row was broken beyond repair-in-place — no share filter could hide it (wrong "
-        "type for its library, or no shortlist label at all — an orphan from an interrupted "
-        "run), or it shared a collection tag with other users' rows and held their picks. Keys "
+        reason="row was broken beyond repair in place: no share filter could hide it (wrong "
+        "type for its library, or no shortlist label at all, an orphan from an interrupted "
+        "run), or it shared a collection tag with other people's rows and held their picks. Keys "
         "starting 'freed-name helper:' are not rows: a helper a stopped run left behind while "
         "freeing a row's name",
         deleted=report.swept_rows,
@@ -1505,8 +1505,8 @@ def audit_orphan_deletes(
         "warning",
         run_id,
         dry_run=dry_run,
-        reason="its label names no one Shortlist knows — the person was removed from the server or from Shortlist "
-        "— and the roster read was complete, so the collection was deleted rather than hidden",
+        reason="its label names no one Shortlist knows (the person was removed from the server or from Shortlist) "
+        "and the roster read was complete, so the collection was deleted",
         deleted=report.orphan_deletions,
         **origin,
     )
@@ -1741,6 +1741,16 @@ def persist_request_queue(session: Session, run_id: int, report) -> int:
     return len(waiting)
 
 
+def kept_stats(stats: dict | None) -> dict:
+    """The queue-time stats keys a run keeps when it finishes, by either road (finalised or errored).
+
+    `assistant_*` is the assistant handoff; `scope` lets the early requests-row poll tell what the run covered
+    (#191). One helper for both writers so they cannot drift. `expected_*` stay dropped: the Runs page falls
+    back to `run.users` once a run is done.
+    """
+    return {key: value for key, value in (stats or {}).items() if key.startswith("assistant_") or key == "scope"}
+
+
 def _finalize_run(
     run: Run,
     report,
@@ -1857,4 +1867,6 @@ def _finalize_run(
         stats["left_alone_failures"] = {str(account): why for account, why in report.left_alone_failures.items()}
     # Assigned whole rather than mutated in place: `stats` is a JSON column, and an in-place edit
     # after assignment would not reliably mark it dirty.
-    run.stats = {**{key: value for key, value in (run.stats or {}).items() if key.startswith("assistant_")}, **stats}
+    # `scope` rides along so the early requests-row poll can tell what a finished run covered (#191);
+    # `expected_*` stay dropped, because the Runs page falls back to `run.users` once a run is done.
+    run.stats = {**stats, **kept_stats(run.stats)}

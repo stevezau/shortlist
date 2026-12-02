@@ -277,7 +277,7 @@ describe("SeasonEditorDialog", () => {
   });
 
   it("shows what is wrong with the date under the date pickers", async () => {
-    const problem = "29 February isn't every year — pick 28 February or 1 March.";
+    const problem = "29 February isn't every year. Pick 28 February or 1 March.";
     mocks.getSeasonNextDate.mockResolvedValue({ next_date: null, rule_error: problem });
     renderEditor({ kind: "create" });
 

@@ -3,18 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 
 import { StepWelcome } from "@/pages/setup/step-welcome";
 
-function renderStep() {
-  render(<StepWelcome data={{}} update={vi.fn()} next={vi.fn()} complete={vi.fn()} />);
-}
-
 describe("StepWelcome", () => {
-  it("states the owner limitation in its own note before Get started", () => {
-    renderStep();
+  it("says what the wizard needs and offers Get started", () => {
+    render(<StepWelcome data={{}} update={vi.fn()} next={vi.fn()} complete={vi.fn()} />);
 
-    const note = screen.getByRole("note");
-    expect(note).toHaveTextContent("Plex cannot hide other people’s rows from the server owner");
-    const getStarted = screen.getByRole("button", { name: "Get started" });
-    // DOCUMENT_POSITION_FOLLOWING: the button comes after the note in reading order.
-    expect(note.compareDocumentPosition(getStarted) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/You need a Plex server and a free TMDB key/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Get started" })).toBeInTheDocument();
   });
 });

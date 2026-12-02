@@ -190,8 +190,8 @@ describe("AiTryIt", () => {
     await userEvent.click(screen.getByRole("button", { name: /^Try it/ }));
 
     const alert = await screen.findByRole("alert");
-    expect(alert).toHaveTextContent(/couldn.t be tried/i);
-    expect(alert).toHaveTextContent(/nothing was written to plex/i);
+    expect(alert).toHaveTextContent(/couldn.t try it/i);
+    expect(alert).toHaveTextContent(/runs page shows why/i);
     expect(alert).not.toHaveTextContent(/answer in time/i);
   });
 
@@ -199,6 +199,6 @@ describe("AiTryIt", () => {
     renderIt({ unsaved: true });
 
     expect(screen.getByRole("button", { name: /^Try it/ })).toBeDisabled();
-    expect(screen.getByText(/save the row first/i)).toBeInTheDocument();
+    expect(screen.getByText(/save your changes first/i)).toBeInTheDocument();
   });
 });

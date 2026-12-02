@@ -10,16 +10,15 @@ web
 
 The Plex **server owner** (a homelab admin) is the only person who uses the Shortlist web UI. They sit at a
 desk, mostly on a desktop browser: once during setup, then occasionally to check what last night's run did,
-fix a connection, add or edit a row, or press "Run now". Phone use is occasional, not the primary scene
-(confirmed 2026-10-03).
+fix a connection, add or edit a row, or press "Run now". Phone use is occasional.
 
-The owner's **shared users** and **managed users** never see this UI. They experience Shortlist only as a
-"Picked for You" row on their own Plex Home. Everything the admin does here is on their behalf, and the
+The owner's shared and managed people never see this UI. They see Shortlist only as a "Picked for You"
+row on their own Home screen. Everything the admin does here is on their behalf, and the
 admin cannot see what those people see without switching to a non-owner account.
 
 ## Product Purpose
 
-Shortlist gives every person on a Plex server a private, personal recommendation row on Plex Home, built from
+Shortlist gives every person on a Plex server a private recommendation row on their Home screen, built from
 their own watch history and refreshed nightly. One Docker container: FastAPI backend, React SPA, SQLite,
 and a pure-Python engine.
 
@@ -28,26 +27,25 @@ else's row, and when something went wrong the UI says exactly what, for whom, an
 
 ## Positioning
 
-The only maintained open-source tool with genuinely private per-user rows. Comparable tools (Curatarr,
-Immaculaterr) are dormant or closed, or build one global row. Shortlist's privacy is structural, not a
-setting: rows are hidden from everyone else via Plex share-filter excludes BEFORE they are promoted to
-Home, so a row is never briefly visible to the wrong person. This became possible only after Plex fixed
+The only maintained open-source tool with private per-person rows. Comparable tools (Curatarr,
+Immaculaterr) are dormant or closed, or build one global row. Privacy is built into the write order: rows are hidden from everyone else via share-filter excludes before they are promoted to
+the Home screen, so a row is never briefly visible to the wrong person. This became possible only after Plex fixed
 label-restriction behaviour in PMS 1.43.2 (May 2026).
 
 ## Operating Context
 
 - Runs as one container on the admin's server; the engine runs on its own nightly schedule (APScheduler).
-- Admin signs in once with Plex (PIN flow, no passwords), completes a 7-step setup wizard, picks which users
+- Admin signs in once with Plex (PIN flow, no passwords), completes a 7-step setup wizard, picks which people
   get rows, and leaves it.
 - Each run: read each person's watch history from the PMS, fetch candidates (TMDB similar/recommendations,
-  Trakt, optional web search), optionally ask an AI to suggest titles through web search, write a per-user Plex collection,
-  merge privacy excludes, then promote. Optional: auto-request great picks not in the library via
-  Radarr/Sonarr/Seerr.
+  Trakt, optional web search), optionally ask an AI to suggest titles through web search, write a per-person Plex collection,
+  merge share-filter excludes, then promote. Optional: auto-request great picks not in the library via
+  Radarr/Sonarr/Overseerr.
 - Coexists with Kometa, Agregarr and other tools that manage collections on the same server; it must touch
   only collections it created.
 - Admin checks results in the UI: Dashboard, Runs (per-user timeline, diffs, warnings), Activity (live log and jobs),
-  Privacy (share filters, snapshots and enforcement check), Requests queue.
-- Writes to Plex are the risky part; everything supports dry-run and uninstall restores snapshots.
+  Privacy (share filters and snapshots), Requests queue.
+- Writes to Plex are the risky part; every write path supports a dry run, and uninstall restores snapshots.
 
 ## Capabilities and Constraints
 
@@ -56,8 +54,8 @@ label-restriction behaviour in PMS 1.43.2 (May 2026).
   AI key.
 - Seasonal rows: built-in holidays plus custom dates, hidden between seasons.
 - Cold start: people with little watch history get a "Popular on <server>" row.
-- Plex limits that shape the UI and copy: the owner can see every user's row in the library's Collections tab (the owner cannot
-  be restricted), though none lands on the owner's own Home; no per-user row position control; rows update in place; a TV library write can take ~16s per
+- Plex limits that shape the UI and copy: the owner can see every person's row in the library's Collections tab (the owner cannot
+  be restricted), though none lands on the owner's own Home screen; no per-person row position control; rows update in place; a TV library write can take ~16s per
   collection, so a run is long by design.
 - Every state change is audited (structured events) and must be answerable from the UI.
 - Settings live in the DB; the UI is the configuration surface.
@@ -66,11 +64,11 @@ label-restriction behaviour in PMS 1.43.2 (May 2026).
 
 ### Terminology
 
-**row** (a collection on Home) · **pick** (a title in a row) · **run** (one nightly engine execution) ·
-**job** (a scheduled or manual run request) · **share** (an invited user with their own token) ·
+**row** (what Shortlist builds) · **pick** (a title in a row) · **run** (one nightly engine execution) ·
+**job** (a scheduled or manual run request) · **share** (an invited person with their own token) ·
 **managed user** (a Plex Home profile without its own token) · **owner** (the server admin; never
-restricted) · **share filter / restriction** (Plex's hide-by-label mechanism) · **snapshot** (a person's
-pre-Shortlist filter state, restored on uninstall) · **dry run** (a run that logs would-be writes).
+restricted) · **share filter** (the per-account Plex filter that hides other people's rows) · **snapshot** (a person's
+pre-Shortlist filter state, restored on uninstall) · **dry run** (a run that writes nothing to Plex).
 
 ### Decided
 
@@ -84,9 +82,9 @@ pre-Shortlist filter state, restored on uninstall) · **dry run** (a run that lo
 - **The mark is decided (owner, 2026-10-03):** the Plex-gold rounded square with two drawn sparkles, flat
   (no gradient, no glow). The same drawing is the app's rail mark, the browser-tab icon and the website logo.
 
-- Voice (from `.claude/docs/shortlist-design.md`): plain English; controls say exactly what happens; errors
-  say what went wrong and how to fix it, never raw codes; constraints are stated up front; every pick carries
-  a "Because you watched X" reason.
+- Voice (rules in `.claude/rules/writing.md`): plain English; controls say what happens; errors say what
+  failed and what to do next, never raw codes; constraints come first; every pick carries a "Because you
+  watched X" reason.
 
 ## Evidence on Hand
 
@@ -99,15 +97,15 @@ pre-Shortlist filter state, restored on uninstall) · **dry run** (a run that lo
 
 ## Product Principles
 
-1. **Privacy is the product.** Any screen that touches who can see what must make the consequence legible
+1. **Privacy comes first.** Any screen that touches who can see what must make the consequence legible
    before the write happens.
 2. **The admin acts on behalf of people they cannot see as.** Surface what each person will experience,
    and say plainly when the owner's own view is not representative.
 3. **A run is the unit of trust.** Last night's result, per person, with what changed and why, is the
    question the UI exists to answer.
-4. **Say the constraint, not the apology.** Plex limits are facts; state them where the admin meets them.
-5. **Operate, not persuade.** This is a tool used a few minutes at a time; scanability and consistency
-   outrank expression. Brand lives in details.
+4. **State constraints plainly.** Plex limits are facts; state them where the admin meets them, without apology.
+5. **Built for operating.** This is a tool used a few minutes at a time, so scanability and consistency
+   outrank expression. Brand shows up in small details.
 
 ## Accessibility & Inclusion
 

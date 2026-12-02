@@ -99,7 +99,7 @@ describe("queuedReason", () => {
   it("blames the run when a Plex-writing job is queued while one is active", () => {
     const reason = queuedReason(true, true);
     expect(reason.text).toMatch(/waiting for the run to finish/i);
-    expect(reason.title).toMatch(/run is writing to plex/i);
+    expect(reason.title).toMatch(/current run finishes writing to plex/i);
   });
 
   it("does not blame a run when a Plex-writing job is queued and none is active", () => {

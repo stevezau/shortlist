@@ -18,19 +18,23 @@ describe("history mix presets", () => {
 });
 
 describe("mixModeLine", () => {
+  it("says Keenable searches are cached a week", () => {
+    expect(mixModeLine({ "llm_web.search_provider": "keenable" })).toMatch(/one Keenable search, cached for a week/);
+  });
+
   it("says nothing while settings load", () => {
     expect(mixModeLine(undefined)).toBeNull();
   });
 
   it("names the native setup", () => {
-    expect(mixModeLine({ "curator.provider": "claude" })).toMatch(/runs no extra searches/);
+    expect(mixModeLine({ "curator.provider": "claude" })).toMatch(/No extra searches/);
   });
 
   it("tells Exa with and without an AI apart", () => {
     const exa = { "llm_web.search_provider": "exa" };
-    expect(mixModeLine({ ...exa, "curator.provider": "claude" })).toMatch(/fair share/);
+    expect(mixModeLine({ ...exa, "curator.provider": "claude" })).toMatch(/each group its share/);
     const bare = mixModeLine({ ...exa, "curator.provider": "none" });
-    expect(bare).toMatch(/Exa search, cached a week\.$/);
+    expect(bare).toMatch(/Exa search \(cached a week\)\.$/);
   });
 
   it("names SearXNG", () => {

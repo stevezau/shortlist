@@ -55,7 +55,7 @@ function LogLine({ entry }: { entry: RunLogEntry }) {
       >
         {label}
         {detail ? ` · ${detail}` : ""}
-        {entry.reason ? ` — ${entry.reason}` : ""}
+        {entry.reason ? `: ${entry.reason}` : ""}
       </span>
     </div>
   );
@@ -195,8 +195,7 @@ export function RunLogPanel({
                     fault of its own, and "no activity" on a run that plainly did work reads as a
                     broken feature rather than as missing history. */}
                 <span className="block text-muted-foreground/70">
-                  Runs from before this was added have no stored log — the next
-                  run will.
+                  Older runs have no stored log.
                 </span>
               </>
             )}

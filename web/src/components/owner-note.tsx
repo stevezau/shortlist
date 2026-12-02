@@ -54,35 +54,22 @@ export function OwnerNote({ className }: { className?: string }) {
       />
       <div className="min-w-0 flex-1 space-y-2">
         <p className="font-medium">
-          Watching on this admin account? You&rsquo;ll see everyone else&rsquo;s
-          rows, not just yours.
+          Watching on this admin account? You&rsquo;ll see every
+          person&rsquo;s row.
         </p>
 
         <p className="text-muted-foreground">
-          <strong className="text-foreground">Where:</strong> each
-          library&rsquo;s <strong>Collections</strong> tab, and its{" "}
-          <strong>Recommended</strong> shelf for any row you&rsquo;ve left{" "}
-          <em>Everyone else &rarr; Recommended shelf</em> switched on for.{" "}
-          <span className="text-foreground">Not your Home screen</span> &mdash;
-          Plex keeps the owner&rsquo;s Home separate, so nobody else&rsquo;s row
-          ever lands there.
+          Plex cannot hide rows from the owner account, so you see them in each
+          library&rsquo;s <strong>Collections</strong> tab and on its{" "}
+          <strong>Recommended</strong> shelf.{" "}
+          <span className="text-foreground">Not your Home screen</span>: Plex
+          keeps the owner&rsquo;s Home separate.
         </p>
 
         <p className="text-muted-foreground">
-          <strong className="text-foreground">Why:</strong> Shortlist hides each
-          person&rsquo;s row from everyone else through the share they have with
-          your server. You own it, so you have no share with yourself &mdash;
-          there is nothing for Plex to hide them behind, and no Plex setting
-          changes that.
-        </p>
-
-        <p className="text-muted-foreground">
-          <strong className="text-foreground">What we suggest:</strong> do your
-          watching on a separate Plex Home account and keep this one for
-          administering the server. You add the account in Plex; Shortlist
-          copies your watch history across so its picks are right from the first
-          run. Prefer not to? You can take the rows off the library shelf
-          instead, or simply live with it.
+          Watch on a second Plex Home account and keep this one for running
+          the server. Add it in Plex, and Shortlist copies your watch history
+          to it. Or turn off the Recommended shelf placement for these rows.
         </p>
 
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1">
@@ -124,14 +111,14 @@ export function OwnerNote({ className }: { className?: string }) {
             }}
           >
             <X className="h-3 w-3" aria-hidden="true" />
-            Got it &mdash; don&rsquo;t show this again
+            Got it, don&rsquo;t show this again
           </Button>
         </div>
 
         {dismiss.isError && (
           <p className="text-xs text-destructive-text">
-            Couldn&rsquo;t save that &mdash; the note will be back on the next
-            reload. Try again.
+            Couldn&rsquo;t save that. The note will be back on the next reload.
+            Try again.
           </p>
         )}
       </div>

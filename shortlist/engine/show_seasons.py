@@ -100,9 +100,9 @@ def _has_aired(air_date: str | None, today: date) -> bool:
 
 
 def describe_seasons(numbers: list[int]) -> str:
-    """A short human label: ``season 5``, ``seasons 1 to 3`` (en dash) or, for a gap, ``seasons 1, 3``."""
+    """A short human label: ``season 5``, ``seasons 1 to 3`` or, for a gap, ``seasons 1, 3``."""
     if len(numbers) == 1:
         return f"season {numbers[0]}"
     if numbers == list(range(numbers[0], numbers[-1] + 1)):
-        return f"seasons {numbers[0]}\u2013{numbers[-1]}"
+        return f"seasons {numbers[0]}-{numbers[-1]}"
     return "seasons " + ", ".join(str(n) for n in numbers)

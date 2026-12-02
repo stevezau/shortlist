@@ -1,7 +1,6 @@
 # Contributing to Shortlist
 
-Thanks for considering it. Shortlist is a small, safety-critical codebase — it modifies other
-people's Plex views — so the bar for write-path changes is deliberately high.
+Shortlist changes other people's Plex views, so write-path changes get a strict review.
 
 ## Dev setup
 
@@ -22,38 +21,30 @@ pnpm -C web test && pnpm -C web build
 bash scripts/devrun.sh
 ```
 
-Run the whole suite once, when the work has settled, rather than after every edit. If you change
+Run the whole suite once when you are done. While editing, run only the file you changed. If you change
 `pyproject.toml` dependencies, regenerate `requirements.lock` (the command is in `.claude/CLAUDE.md`).
 
-## The rules that matter
+## Rules
 
-1. **`shortlist/engine/` never imports from `shortlist/server/`.** The engine is a pure library.
-2. **Read `.claude/rules/plex-safety.md` before touching any code path that writes to Plex
-   or plex.tv.** Highlights: snapshot before restriction writes; share filters are
+1. `shortlist/engine/` never imports from `shortlist/server/`. The engine is a pure library.
+2. Read `.claude/rules/plex-safety.md` before touching any code path that writes to Plex
+   or plex.tv. Summary: snapshot before restriction writes; share filters are
    read-modify-write merges, never rebuilt; only `shortlist_*`-labeled collections may be
    touched; every write path takes `dry_run`; tokens never in logs or exceptions.
-3. **Tests are required.** No test may touch the network — use the conftest fixtures,
+3. Tests are required. No test may touch the network. Use the conftest fixtures,
    recorded fixtures in `tests/fixtures/`, or `tests/fakes/fake_plex.py`. Privacy/merge code
    changes need property tests.
-4. **Conventional Commits** (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
-5. **Docs ship with the feature** — README/docs updated in the same PR.
+4. Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
+5. Docs ship with the feature: update the README and docs in the same PR.
 
-## Branches & releases
+## Branches
 
-- **`dev`** is the default branch. All work lands here, so open PRs against `dev`. Every push to
-  `dev` runs the full CI suite and, once it's green, publishes the **`ghcr.io/stevezau/shortlist:dev`**
-  image. That's the bleeding-edge build.
-- **`master`** is the stable branch. It moves only by promoting `dev` → `master` via PR when cutting
-  a release. Pushing to `master` builds nothing on its own.
-- **Releases** are cut by pushing a semver tag (`vX.Y.Z`, or `vX.Y.Z-beta.N` for pre-releases). CI
-  builds **`:latest`** + **`:X.Y.Z`** from the tag. The release commit bumps `shortlist/__init__.py` (and the OpenAPI snapshot) first.
-- **Publish gate:** the image is only pushed after lint, tests (Python 3.12), the web build, and the
-  Playwright e2e suite all pass in the same run — a red suite never ships an image.
-
-Image tags: `:dev` (latest dev build) · `:latest` (latest stable release) · `:X.Y.Z` (pinned).
+Open PRs against `dev`. Every push to `dev` runs the full CI suite (lint, tests on Python 3.12, the web
+build and the Playwright e2e suite). Once it is green, CI publishes `ghcr.io/stevezau/shortlist:dev`.
+`master` is the stable branch and moves only by a `dev` to `master` PR at release time.
 
 ## Reporting bugs
 
 Use the issue templates, or the **Have an issue?** page in the app, which opens a pre-filled bug
 report with a secrets-free diagnostic. For anything privacy-related (a user saw a row that wasn't
-theirs), please mark it clearly — those get fixed first, always.
+theirs), please mark it clearly. Privacy bugs are handled first.

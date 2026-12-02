@@ -35,7 +35,7 @@ function inWeekOrder(days: ShowDays): typeof DAY_CHIPS {
   return DAY_CHIPS.filter((chip) => days.includes(chip.iso));
 }
 
-/** "Mon, Wed, Fri" — or "Every day" when the schedule does not narrow anything. */
+/** "Mon, Wed, Fri", or "Every day" when the schedule does not narrow anything. */
 export function showDaysSummary(days: ShowDays): string {
   const chosen = inWeekOrder(days);
   if (chosen.length === 0 || chosen.length === 7) return "Every day";
@@ -55,7 +55,7 @@ export function showDaysSentence(days: ShowDays): string {
   const hidden = DAY_CHIPS.filter((chip) => !days.includes(chip.iso));
   return (
     `Shows on ${joinList(shown.map((c) => c.long))}. ` +
-    `Hidden on ${joinList(hidden.map((c) => c.long))} — ` +
-    `it keeps its titles, so it comes straight back.`
+    `Hidden on ${joinList(hidden.map((c) => c.long))}. ` +
+    `It keeps its titles and comes straight back.`
   );
 }

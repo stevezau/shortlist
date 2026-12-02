@@ -17,7 +17,7 @@ export const DOCS_ASSISTANT_URL = "https://shortlistapp.dev/guides/assistant-acc
  *  your Home — and only this section says which build you are on and which one fixes it. The
  *  general section covers label exclusion and shuffling, and never mentions it. */
 export const DOCS_SHELF_CONTENTION_URL =
-  "https://shortlistapp.dev/guides/rows/#check-which-agregarr-you-are-running";
+  "https://shortlistapp.dev/guides/rows/placement/#if-you-also-run-agregarr";
 
 /** Where "Star on GitHub" goes. There is no URL that stars a repo — Orca can offer one click only
  *  because it drives the `gh` CLI on a developer's machine — so this opens the repo, where the Star
@@ -73,7 +73,7 @@ export function newBugReportUrl(
     "1. ",
     "2. ",
     "",
-    "**Diagnostics** (Have an issue? → Copy the full report — it's secrets-free)",
+    "**Diagnostics** (Copy the full report from Have an issue? It contains no secrets.)",
     "",
     "",
     "---",

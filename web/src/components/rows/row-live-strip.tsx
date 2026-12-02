@@ -62,8 +62,8 @@ function HistoryLine({
     shared ? (
       <>
         {sharedTitlesLabel(data.shared_titles)
-          ? `${sharedTitlesLabel(data.shared_titles)} — one shared copy for everyone`
-          : "One shared copy for everyone"}
+          ? `${sharedTitlesLabel(data.shared_titles)}, one shared row`
+          : "One shared row"}
       </>
     ) : (
       <>
@@ -145,7 +145,6 @@ export function RowLiveStrip({
             </h2>
             <Badge variant="success">Applies immediately</Badge>
           </div>
-          <p className="text-sm text-muted-foreground">Changes here apply to Plex immediately.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <div data-setting="enabled" className="contents">
@@ -169,7 +168,7 @@ export function RowLiveStrip({
           // Saving `enabled: false` removes its collections there and then (`row_changes.py`, RECONCILE
           // collection.disable), and runs skip a row that is off.
           <p>
-            Off — switching it off takes it off Plex straight away, and nothing is built until you turn it back on.
+            Off. The row is removed from Plex and nothing builds until you turn it on.
           </p>
         )}
         <p>
@@ -191,8 +190,7 @@ export function RowLiveStrip({
             nothing about the button says the changes on screen won't be in it. */}
         {unsaved && (
           <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-foreground">
-            You have unsaved changes. Run now builds this row as it was last saved — press{" "}
-            <strong>Save changes</strong> first if you want them in it.
+            Run now uses the saved row. Press <strong>Save changes</strong> first to include your edits.
           </p>
         )}
       </div>

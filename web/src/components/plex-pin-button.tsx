@@ -64,9 +64,7 @@ export function PlexPinButton({
       {waiting && !pin.popupBlocked && (
         <div className="space-y-2 text-center">
           <p className="text-sm text-muted-foreground">
-            A Plex window opened — approve the login there and this continues on
-            its own. No need to wait on this screen; it updates the moment Plex
-            confirms.
+            Approve the login in the Plex window. This page continues on its own.
           </p>
           <Button
             type="button"

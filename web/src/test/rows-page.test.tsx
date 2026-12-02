@@ -114,9 +114,8 @@ describe("RowsPage", () => {
 
     const legend = (await screen.findByText(/Movies Picked for You/)).closest("p");
     expect(legend?.textContent).toBe(
-      "Grey chips like library name are placeholders, filled in when Shortlist builds the row. " +
-        "For example, ✨ library name Picked for You shows on Plex as ✨ Movies Picked for You. " +
-        "A person’s name or a recent watch fills in the same way.",
+      "Grey chips like library name are filled in when the row is built. " +
+        "For example, ✨ library name Picked for You becomes ✨ Movies Picked for You.",
     );
   });
 
@@ -244,12 +243,12 @@ describe("RowsPage — the chip note and the card's meta line", () => {
     listCollections.mockResolvedValue([{ ...SUBSET_ROW, name: "✨ {library_name} Picked for You" }]);
     const first = renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "Dismiss this note" }));
-    expect(screen.queryByText(/are placeholders/)).toBeNull();
+    expect(screen.queryByText(/are filled in when the row is built/)).toBeNull();
     first.unmount();
 
     renderPage();
     await screen.findByRole("heading", { name: /Picked for You/ });
-    expect(screen.queryByText(/are placeholders/)).toBeNull();
+    expect(screen.queryByText(/are filled in when the row is built/)).toBeNull();
   });
 
   it("still shows the note when storage is blocked", async () => {
@@ -258,7 +257,7 @@ describe("RowsPage — the chip note and the card's meta line", () => {
     });
     listCollections.mockResolvedValue([{ ...SUBSET_ROW, name: "✨ {library_name} Picked for You" }]);
     renderPage();
-    expect(await screen.findByText(/are placeholders/)).toBeInTheDocument();
+    expect(await screen.findByText(/are filled in when the row is built/)).toBeInTheDocument();
     blocked.mockRestore();
   });
 

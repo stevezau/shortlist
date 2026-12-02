@@ -284,7 +284,7 @@ def _change_role(page: Page, app: ShortlistApp, original: dict, role: str) -> di
     ) as update:
         form.get_by_role("button", name="Save access", exact=True).click()
     assert update.value.post_data_json == {"expected_revision": original["revision"], "access_role": role}
-    expect(page.get_by_role("status")).to_contain_text("Connection updated")
+    expect(page.get_by_role("status")).to_contain_text("Saved. Connected assistants must reconnect")
     return _saved(app, original["id"])
 
 

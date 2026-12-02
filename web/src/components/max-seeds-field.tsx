@@ -8,7 +8,7 @@ const MAX_SEEDS_MAX = 100;
  *  slices the front of this same list for a single source and the two are told apart
  *  only by wording. Exported so Settings, the row editor and the rename page import the name rather
  *  than retype it, so a rename reaches every screen. */
-export const MAX_SEEDS_LABEL = "How many recent watches to match";
+export const MAX_SEEDS_LABEL = "Recent watches to match";
 
 /**
  * Picker for how many watched titles a row is built from ({@link MAX_SEEDS_MIN}..{@link MAX_SEEDS_MAX}).

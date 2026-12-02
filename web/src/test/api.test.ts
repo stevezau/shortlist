@@ -162,7 +162,7 @@ describe("api", () => {
     expect(error).toBeInstanceOf(ApiError);
     expect((error as ApiError).status).toBe(0);
     expect((error as ApiError).message).toBe(
-      "Could not reach the Shortlist server. Is it running?",
+      "Couldn't reach the Shortlist server. Check that it is running.",
     );
   });
 

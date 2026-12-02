@@ -31,9 +31,9 @@ import { personName } from "@/lib/user-names";
 function offReason(user: User): string {
   if (user.user_type === "owner") return "This is you. Switch on to get a row of your own.";
   if (user.restricted) {
-    return "Has a Plex restriction profile, which can limit how rows are hidden from them. Switch on to give them a row.";
+    return "Has a Plex restriction profile, so Shortlist can't hide other rows from them.";
   }
-  return "Switched off, so they get no row. Switch on to give them one.";
+  return "Off: no row.";
 }
 
 /**
@@ -90,63 +90,32 @@ export function StepUsers() {
   return (
     <div className="space-y-6">
       <div className="rounded-lg border border-primary/40 bg-primary/10 p-4 text-sm">
-        <p className="font-medium text-primary">Heads up, server owner</p>
+        <p className="font-medium text-primary">Server owner</p>
         <p className="mt-1 text-muted-foreground">
-          Plex cannot hide other people’s rows from you in a library’s <strong>Collections</strong> tab.
+          Plex can&rsquo;t hide rows from the server owner, so you will see everyone&rsquo;s rows in each
+          library&rsquo;s <strong>Collections</strong> tab and on the <strong>Recommended</strong> shelf.
+          If you watch on this account, watch on a second Plex account instead. Shortlist can copy your
+          watch history to it.
         </p>
-        <details className="group mt-2">
-          <summary className="cursor-pointer font-medium text-foreground">Why?</summary>
-          <div className="mt-2 space-y-2 text-muted-foreground">
-            <p>
-              {/* Read from the switch's ACTUAL state: the pre-select only fires when nobody is
-                  enabled yet, so a returning owner arrives switched OFF and must not be told
-                  otherwise. */}
-              {users?.find((user) => user.user_type === "owner")?.enabled ? (
-                <>
-                  You&rsquo;re in this list too, switched on like everyone else —
-                  turn yourself off below if you&rsquo;d rather not have a row.
-                </>
-              ) : (
-                <>
-                  You&rsquo;re in this list too — switch yourself on below to get a
-                  row of your own.
-                </>
-              )}{" "}
-              Your Home screen shows your own rows. The same goes for the <strong>Recommended</strong>{" "}
-              shelf: Plex cannot hide other rows from you, because the owner has no sharing
-              restrictions. Managed accounts with parental profiles also have limits on hiding rows.
-            </p>
-            {/* The remedy happens HERE, while the owner is deciding whether to watch on this
-                account (issue #85: told twice, found 22 rows on their shelf days later). Inline
-                rather than a link: until setup completes every route redirects back to /setup.
-                `TransferSteps` is the Watching account page's own flow, imported so it cannot drift. */}
-            <p>
-              <strong className="text-foreground">Do you watch on this admin account?</strong> If so,
-              the usual fix is to watch on a separate Plex Home account and keep this one for running
-              the server. Shortlist copies your watch history across, so its picks are right from the
-              first run.
-            </p>
-            {!showTransfer ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-                <Button size="sm" variant="outline" onClick={() => setShowTransfer(true)}>
-                  <UserPlus className="h-4 w-4" aria-hidden="true" />
-                  Set that up now
-                </Button>
-                <span className="text-xs">
-                  Or skip it &mdash; you can do this any time from <strong>Users</strong>, and
-                  Shortlist will remind you once.
-                </span>
-              </div>
-            ) : (
-              <div>
-                <TransferSteps />
-                <Button variant="ghost" size="sm" className="mt-2" onClick={() => setShowTransfer(false)}>
-                  Not now
-                </Button>
-              </div>
-            )}
+        {/* The remedy happens HERE, while the owner is deciding whether to watch on this
+            account (issue #85: told twice, found 22 rows on their shelf days later). Inline
+            rather than a link: until setup completes every route redirects back to /setup.
+            `TransferSteps` is the Watching account page's own flow, imported so it cannot drift. */}
+        {!showTransfer ? (
+          <div className="mt-3">
+            <Button size="sm" variant="outline" onClick={() => setShowTransfer(true)}>
+              <UserPlus className="h-4 w-4" aria-hidden="true" />
+              Set that up now
+            </Button>
           </div>
-        </details>
+        ) : (
+          <div className="mt-3">
+            <TransferSteps />
+            <Button variant="ghost" size="sm" className="mt-2" onClick={() => setShowTransfer(false)}>
+              Not now
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Both writes here decide who gets a row at all, and the Switch mirrors the server — so a
@@ -175,8 +144,8 @@ export function StepUsers() {
             }
             hint={
               sync.isPending
-                ? "One moment — fetching your shared and managed users."
-                : "Your server has no shared or managed users yet. Invite someone on plex.tv, then sync again."
+                ? "Fetching your users from plex.tv."
+                : "Your server has no shared or managed users yet. Share it with someone on plex.tv, then sync again."
             }
             action={
               <Button
@@ -252,15 +221,15 @@ export function StepUsers() {
                         )}
                         {user.user_type === "owner" && (
                           <Badge variant="outline">
-                            owner — never restricted
+                            owner
                           </Badge>
                         )}
                         {user.cold_start && (
                           <Badge
                             variant="warning"
-                            title="Not enough watch history yet — starting from popular titles"
+                            title="Not enough watch history yet. Starting from popular titles."
                           >
-                            New viewer
+                            Little history
                           </Badge>
                         )}
                       </div>

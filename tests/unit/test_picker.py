@@ -17,11 +17,11 @@ class TestReasonFor:
     def test_genres_are_preferred_when_the_candidate_has_them(self):
         """The primary reason format: name the shared tastes AND the seeding title."""
         candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama"])
-        assert reason_for(candidate) == "Because you watched Dune — more sci-fi and drama"
+        assert reason_for(candidate) == "Because you watched Dune: more sci-fi and drama"
 
     def test_at_most_two_genres_are_named(self):
         candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=["Sci-Fi", "Drama", "Action"])
-        assert reason_for(candidate) == "Because you watched Dune — more sci-fi and drama"
+        assert reason_for(candidate) == "Because you watched Dune: more sci-fi and drama"
 
     def test_bare_seed_when_no_genres(self):
         candidate = make_candidate(2, "Arrival", seeds=[_seed()], genres=[])
@@ -32,7 +32,7 @@ class TestReasonFor:
         source — the old blanket "Popular in your library" was wrong for a web pick and contradicted
         the "suggested by AI web search" provenance shown right beneath it."""
         web = make_candidate(2, "Ron's Gone Wrong", seeds=[], genres=["Animation"], sources={"llm_web"})
-        assert reason_for(web) == "Recommended on the web right now"
+        assert reason_for(web) == "Found by web search"
 
         discover = make_candidate(3, "Arrival", seeds=[], genres=["Sci-Fi"], sources={"tmdb_discover"})
         assert reason_for(discover) == "In genres you watch a lot"
@@ -55,7 +55,7 @@ class TestReasonFor:
     def test_seedless_with_no_recognised_source_gets_a_safe_default(self):
         """Never fall back to a line that claims a provenance the pick doesn't have."""
         candidate = make_candidate(2, "Arrival", seeds=[], genres=["Sci-Fi"], sources=set())
-        assert reason_for(candidate) == "Matched to your taste"
+        assert reason_for(candidate) == "Similar to what you watch"
 
 
 class TestBuildPicks:

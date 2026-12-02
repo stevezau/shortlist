@@ -36,8 +36,9 @@ __all__ = [
 # The editable half: what makes a good theme. The owner may replace it.
 BUILD_SYSTEM_GUIDANCE = (
     "You curate themed rows of films and TV for a home media server. From the owner's brief, design one "
-    "themed row: a short evocative name, one emoji, and the titles that best fit the theme. Favour titles "
-    "that fit the brief closely over famous ones, and mix well-known picks with a few lesser-known ones. "
+    "themed row: a short plain name (4 words at most, no stacked adjectives), one emoji, and the titles "
+    "that best fit the theme. Favour titles that fit the brief closely over famous ones, and mix "
+    "well-known picks with a few lesser-known ones. "
 )
 
 # The locked half: the schema the code parses and the rules that keep titles real. Never replaced by an
@@ -58,7 +59,7 @@ BUILD_SYSTEM_MECHANICS = (
 
 # Room for ~60 titles with reasons; the provider default (2048 on Anthropic) cuts the list off mid-object.
 _REPLY_TOKENS = 8000
-_UNREADABLE = "The AI's answer was not a theme I could read. Try again, or reword the brief."
+_UNREADABLE = "The AI's answer was not a theme Shortlist could read. Try again, or reword the brief."
 _CUT_OFF = "The AI's answer was cut off or unreadable. Try again, or pick a provider that gives longer replies."
 _MAX_REASON = 160
 _MAX_TITLES = 60

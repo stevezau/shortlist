@@ -15,14 +15,14 @@ export const EVENT_GROUPS: {
     events: [
       { id: "run.started", label: "A run started" },
       { id: "run.finished", label: "A run finished" },
-      { id: "run.partial", label: "A run finished, but some people failed" },
+      { id: "run.partial", label: "A run finished with failures" },
       { id: "run.failed", label: "A run failed" },
       { id: "run.stopped", label: "A run stopped before it finished" },
     ],
   },
   {
     title: "Jobs",
-    hint: "The privacy sync and playback credits run every few minutes, so they only speak up when something changed or went wrong.",
+    hint: "These jobs run every few minutes and alert only on a change or failure.",
     events: [
       { id: "job.started", label: "A job started" },
       { id: "job.finished", label: "A job finished" },

@@ -29,7 +29,7 @@ describe("Live run progress", () => {
   it("labels a queued run as waiting rather than in progress", () => {
     const run = fixture(); run.status = "queued"; run.began_at = null; run.users = []; show(run);
     expect(screen.getByText("Waiting to start")).toBeVisible();
-    expect(screen.getByRole("heading", { name: "Queued — waiting to start" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Queued" })).toBeVisible();
     expect(screen.queryByText("In progress")).not.toBeInTheDocument();
   });
   it("does not invent a denominator for older runs without a roster", () => {

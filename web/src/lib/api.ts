@@ -156,9 +156,9 @@ export function apiUrl(path: string): string {
 /** What a reverse proxy's status actually means, in the terms the person can act on. */
 function proxyErrorMessage(status: number): string {
   if (status === 502 || status === 503 || status === 504) {
-    return "Shortlist didn't answer — it may have been restarting, or the request took too long. Wait a moment and try again.";
+    return "Shortlist didn't answer (it may be restarting, or the request timed out). Try again in a moment.";
   }
-  return `Something between your browser and Shortlist returned ${status}. Try again, and check your reverse proxy if it keeps happening.`;
+  return `A proxy between your browser and Shortlist returned ${status}. Try again, and check your reverse proxy if it keeps happening.`;
 }
 
 async function errorMessageFrom(response: Response): Promise<string> {
@@ -207,7 +207,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   } catch {
     throw new ApiError(
       0,
-      "Could not reach the Shortlist server. Is it running?",
+      "Couldn't reach the Shortlist server. Check that it is running.",
     );
   }
 

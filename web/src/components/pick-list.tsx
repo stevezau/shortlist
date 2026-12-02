@@ -81,8 +81,7 @@ export function PickList({
             <span className="min-w-0">
               <span className="font-medium">{pick.title}</span>
               <span className="text-muted-foreground">
-                {" "}
-                — {pick.reason}
+                : {pick.reason}
                 {seedNote(pick)}
               </span>
               {/* Where it came from, on its own line: "why is this here?" is otherwise

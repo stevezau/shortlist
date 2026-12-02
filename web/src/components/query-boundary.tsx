@@ -15,7 +15,7 @@ export function ErrorState({
   const message =
     error instanceof ApiError
       ? error.message
-      : "Something went wrong while loading this. The details are in the server log.";
+      : "Couldn’t load this. Try again, and check the server log if it keeps failing.";
   return (
     <div
       role="alert"

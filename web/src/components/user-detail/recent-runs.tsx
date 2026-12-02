@@ -49,9 +49,9 @@ function RunLine({ run, userSlug }: { run: UserRun; userSlug: string }) {
           {run.dry_run && (
             <Badge
               variant="outline"
-              title="A rehearsal — nothing was written to Plex."
+              title="Dry run: nothing was written to Plex."
             >
-              Test run
+              Dry run
             </Badge>
           )}
         </div>
@@ -65,8 +65,8 @@ function RunLine({ run, userSlug }: { run: UserRun; userSlug: string }) {
       {run.error ? (
         <div className="mt-1 space-y-1">
           <p className="text-xs text-muted-foreground">
-            Something went wrong building this person&rsquo;s row — copy the
-            details below when reporting it:
+            Couldn&rsquo;t build this person&rsquo;s row. Include this error
+            when reporting it:
           </p>
           <p className="font-mono text-xs text-destructive-text">{run.error}</p>
         </div>
