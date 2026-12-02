@@ -335,13 +335,18 @@ describe("RequestHoldsField", () => {
 
   describe("exceptions", () => {
     it("are folded away, and the folded row says how many are set", async () => {
-      renderField({ shows: { companies: [{ id: 3268, name: "HBO" }], minRating: 8.5 } });
+      renderField({ movies: { genres: [99] }, shows: { companies: [{ id: 3268, name: "HBO" }], minRating: 8.5 } });
       const movies = panel("Movies").getByRole("button", { name: /Exceptions/ });
       const shows = panel("Shows").getByRole("button", { name: /Exceptions/ });
       expect(movies).toHaveAttribute("aria-expanded", "false");
+      // Nothing is rendered to point at while folded.
+      expect(movies).not.toHaveAttribute("aria-controls");
       expect(movies).toHaveTextContent("none");
       expect(shows).toHaveTextContent("2 exceptions");
       expect(panel("Shows").queryByLabelText("Rated at least")).toBeNull();
+      await userEvent.click(movies);
+      expect(movies).toHaveAttribute("aria-controls", expect.any(String));
+      expect(document.getElementById(movies.getAttribute("aria-controls") ?? "")).not.toBeNull();
     });
 
     it("show each found studio's country and TMDB logo, so the real one stands out", async () => {

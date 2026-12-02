@@ -291,7 +291,7 @@ function HoldExceptions({
       <button
         type="button"
         aria-expanded={open}
-        aria-controls={bodyId}
+        aria-controls={open ? bodyId : undefined}
         onClick={() => setOpen((value) => !value)}
         className="flex w-full items-center justify-between gap-3 rounded-md px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       >
@@ -499,7 +499,7 @@ function HoldPreviewPanel({
                   <button
                     type="button"
                     aria-expanded={expanded}
-                    aria-controls={studiosId}
+                    aria-controls={expanded ? studiosId : undefined}
                     onClick={() => setOpen(expanded ? null : h.tmdb_id)}
                     className="flex w-full flex-wrap items-baseline justify-between gap-x-3 px-3 py-1.5 text-left hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
                   >
