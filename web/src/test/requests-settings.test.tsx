@@ -60,7 +60,7 @@ vi.mock("@/lib/api", () => {
       getArrOptions: () =>
         Promise.resolve({ quality_profiles: [], root_folders: [] }),
       getSeerrOptions: () => getSeerrOptions(),
-      previewHolds: () => Promise.resolve({ checked: 0, held: [], unread: 0 }),
+      previewHolds: () => Promise.resolve({ checked: 0, waiting: 0, held: [], unread: 0 }),
       getTmdbTags: () => Promise.resolve([]),
       getTmdbCompanies: () => Promise.resolve([]),
     },

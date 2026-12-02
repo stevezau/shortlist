@@ -74,6 +74,7 @@ const asked = (media: "movie" | "show") =>
 
 const PREVIEW: HoldPreview = {
   checked: 14,
+  waiting: 14,
   held: [
     {
       tmdb_id: 1,
@@ -154,7 +155,7 @@ describe("RequestHoldsField", () => {
   });
 
   it("offers TMDB's TV genres in the Shows panel and keeps its picks apart", async () => {
-    previewHolds.mockResolvedValue({ checked: 6, held: [], unread: 0, excepted: [] });
+    previewHolds.mockResolvedValue({ checked: 6, waiting: 6, held: [], unread: 0, excepted: [] });
     renderField();
     // Reality is a TV genre only; Music is a movie genre only.
     expect(panel("Shows").queryByRole("button", { name: "Music" })).toBeNull();
@@ -204,7 +205,7 @@ describe("RequestHoldsField", () => {
   });
 
   it("says plainly when the picks hold nothing waiting", async () => {
-    previewHolds.mockResolvedValue({ checked: 14, held: [], unread: 0, excepted: [] });
+    previewHolds.mockResolvedValue({ checked: 14, waiting: 14, held: [], unread: 0, excepted: [] });
     renderField({ movies: { genres: [37] } });
     expect(await screen.findByText(/Holds none of the 14 movies waiting in your inbox/i)).toBeInTheDocument();
   });
@@ -213,7 +214,7 @@ describe("RequestHoldsField", () => {
     previewHolds.mockRejectedValue(new Error("boom"));
     renderField({ movies: { genres: [37] } });
     expect(await screen.findByText(/Couldn.t check your inbox just now/i)).toBeInTheDocument();
-    previewHolds.mockResolvedValue({ checked: 3, held: [], unread: 0, excepted: [] });
+    previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [], unread: 0, excepted: [] });
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(await screen.findByText(/Holds none of the 3 movies/i)).toBeInTheDocument();
   });
@@ -257,11 +258,12 @@ describe("RequestHoldsField", () => {
           body.except_companies?.includes(6125)
             ? {
                 checked: 3,
+                waiting: 3,
                 held: [],
                 unread: 0,
                 excepted: [{ ...MOANA_2, exception: "studio Walt Disney Animation Studios" }],
               }
-            : { checked: 3, held: [MOANA_2], unread: 0, excepted: [] },
+            : { checked: 3, waiting: 3, held: [MOANA_2], unread: 0, excepted: [] },
         ),
       );
       renderField({ movies: { genres: [16] } });
@@ -285,7 +287,7 @@ describe("RequestHoldsField", () => {
           { id: 158526, name: " walt disney animation studios" },
         ],
       };
-      previewHolds.mockResolvedValue({ checked: 3, held: [moana], unread: 0, excepted: [] });
+      previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [moana], unread: 0, excepted: [] });
       renderField({ movies: { genres: [16], companies: [{ id: 41077, name: "A24" }] } });
       await userEvent.click(await screen.findByRole("button", { name: /Moana 2/ }));
       const studios = within(screen.getByRole("list", { name: "Studios of Moana 2" }));
@@ -316,7 +318,7 @@ describe("RequestHoldsField", () => {
           { id: 158526, name: "Walt Disney Animation Studios" },
         ],
       };
-      previewHolds.mockResolvedValue({ checked: 3, held: [moana], unread: 0, excepted: [] });
+      previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [moana], unread: 0, excepted: [] });
       renderField({ movies: { genres: [16], companies: [{ id: 6125, name: "Walt Disney Animation Studios" }] } });
       await userEvent.click(await screen.findByRole("button", { name: /Moana 2/ }));
       await userEvent.click(screen.getByRole("button", { name: "Let Walt Disney Animation Studios through" }));
@@ -324,13 +326,19 @@ describe("RequestHoldsField", () => {
     });
 
     it("says when a studio on the title is already let through", async () => {
-      previewHolds.mockResolvedValue({ checked: 3, held: [MOANA_2], unread: 0, excepted: [] });
+      previewHolds.mockResolvedValue({ checked: 3, waiting: 3, held: [MOANA_2], unread: 0, excepted: [] });
       renderField({ movies: { genres: [16], companies: [{ id: 2, name: "Walt Disney Pictures" }] } });
       await userEvent.click(await screen.findByRole("button", { name: /Moana 2/ }));
       expect(screen.queryByRole("button", { name: "Let Walt Disney Pictures through" })).toBeNull();
       expect(screen.getByText("Already let through")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Let Walt Disney Animation Studios through" })).toBeInTheDocument();
     });
+  });
+
+  it("says so when it read only the first of a longer inbox", async () => {
+    previewHolds.mockResolvedValue({ ...PREVIEW, checked: 100, waiting: 240 });
+    renderField({ movies: { tags: [{ id: 1, name: "concert" }] } });
+    expect(await screen.findByText(/Would hold 2 of the first 100 movies waiting in your inbox/i)).toBeInTheDocument();
   });
 
   describe("exceptions", () => {

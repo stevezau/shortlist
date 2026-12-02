@@ -464,7 +464,9 @@ function HoldPreviewPanel({
       </div>
     );
   } else {
-    const { checked, held, unread } = preview.data;
+    const { checked, waiting, held, unread } = preview.data;
+    // The server reads a capped number of titles, so say so when the inbox holds more than it read.
+    const ofThe = waiting > checked ? "of the first" : "of the";
     const excepted = preview.data.excepted ?? [];
     const stories = held.filter((h) => h.story);
     content = (
@@ -473,8 +475,8 @@ function HoldPreviewPanel({
           {checked === 0
             ? `No ${panel.many} are waiting in your inbox to check against.`
             : held.length === 0
-              ? `Holds none of the ${checked} ${panel.many} waiting in your inbox.`
-              : `Would hold ${held.length} of the ${checked} ${panel.many} waiting in your inbox:`}
+              ? `Holds none ${ofThe} ${checked} ${panel.many} waiting in your inbox.`
+              : `Would hold ${held.length} ${ofThe} ${checked} ${panel.many} waiting in your inbox:`}
         </p>
         {stories.length > 0 && (
           <p className="flex items-start gap-2 rounded-md bg-warning/10 p-2 text-sm text-warning">
