@@ -6,6 +6,10 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Changed
+
+- OpenAI's default model is now `gpt-6-luna`, because OpenAI shuts down `gpt-4o-mini` and `gpt-4.1-mini` on 14 January 2027. Installs set to `gpt-4o-mini`, `gpt-4.1-mini` or `gpt-5-mini` (shut down 11 December 2026) move to `gpt-6-luna`, which costs less than all three. To use another model, change it in **Settings → Connections**. Any other model you chose stays. ([#198](https://github.com/stevezau/shortlist/issues/198))
+
 ### Added
 
 - A "Your requests" row now updates within minutes of a request landing. Every 5 minutes Shortlist checks Overseerr for requests completed in the last 24 hours and updates that person's row, at most once an hour. A new **Update as soon as a request lands** switch on each requests row is on by default, including existing rows, so they may get one early update after you upgrade. Requests made only through Radarr/Sonarr tags still wait for the schedule. ([#191](https://github.com/stevezau/shortlist/issues/191))

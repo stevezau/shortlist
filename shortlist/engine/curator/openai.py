@@ -15,25 +15,22 @@ from shortlist.engine.taste import TastePrompt
 from shortlist.engine.web_guidance import Guidance
 
 # Must match `defaultModel` for "openai" in web/src/lib/providers.ts, which the wizard writes into
-# `curator.model` — this constant only applies when that setting is blank. The two disagreed
-# (gpt-4o-mini here, gpt-5-mini there), so an owner who cleared the field silently switched model.
-# Pinned by tests/unit/test_curator_defaults.py, which fails if this and the SPA disagree — they did
-# (gpt-4o-mini here, gpt-5-mini there), so clearing the Model field silently changed which ran.
+# `curator.model` — this constant only applies when that setting is blank. Pinned by
+# tests/unit/test_curator_defaults.py, which fails if this and the SPA disagree (they once did, so
+# clearing the Model field silently changed which model ran).
 #
-# `gpt-4o-mini`, on measurement rather than recency. Same seeds, same day, both under the
-# year-anchored prompt:
+# `gpt-6-luna`, because OpenAI shuts gpt-4o-mini and gpt-4.1-mini down on 14 Jan 2027 and names it
+# their replacement (a little cheaper: $0.10/$0.50 per 1M tokens against $0.15/$0.60). It is sent with
+# reasoning effort "none" (see `_wants_no_reasoning`). The native path runs one call per person per
+# row, roughly 92 a night on a 46-user server, so a model that reasons by default would multiply cost
+# and wall clock every night. The previous default was chosen on exactly that: gpt-4o-mini answered in
+# 5.9s on 8k tokens where gpt-5-mini took 100s on 67k, for a slightly better answer.
 #
-#   gpt-4o-mini   12 titles, 12 from 2024+,   8,384 tokens,   5.9s
-#   gpt-5-mini    12 titles,  9 from 2024+,  67,612 tokens, 100.0s
+# Not measured: it replaced gpt-4o-mini because OpenAI retired that model (#198). If AI rows come back
+# thin or dated on OpenAI, measure it against the numbers above before changing the effort.
 #
-# 8x the tokens and 17x the wall clock for a slightly worse answer, and the native path runs one call
-# per person per row — roughly 92 a night on a 46-user server. The case for gpt-5-mini is that it is
-# newer and lives longer; the case against is that this cost is paid every night and is invisible,
-# whereas a retired model 404s loudly and gets fixed in a minute.
-#
-# Undated on purpose (see the note on the Anthropic default). Also measured: gpt-4o returned 4 usable
-# titles where gpt-4o-mini returned 12, so a thin row on OpenAI is a reason to check the model.
-DEFAULT_MODEL = "gpt-4o-mini"
+# Undated on purpose (see the note on the Anthropic default).
+DEFAULT_MODEL = "gpt-6-luna"
 
 # Structured Outputs for the title list. `strict` requires every property to be listed in `required`
 # and `additionalProperties: false` at each level, so `year` is nullable rather than optional.
@@ -76,6 +73,9 @@ class OpenAICurator:
     supports_native_web_search = True  # Responses API web_search tool (see recommend_web)
     last_tokens = ThreadLocalTokens()  # per-thread, so parallel per-user web search doesn't race
     last_output_tokens = ThreadLocalTokens()
+    # Reasoning effort "none" on the gpt-6 family: sent until a 400 names the parameter, then dropped
+    # for the life of this curator (same idea as `_schema_supported`).
+    _reasoning_supported = True
 
     def __init__(
         self,
@@ -114,21 +114,65 @@ class OpenAICurator:
         # for the life of this curator so the failed attempt is paid once, not once per user per night.
         self._schema_supported = True
 
+    def _wants_no_reasoning(self) -> bool:
+        """Whether to send reasoning effort "none" with this request.
+
+        Only the gpt-6 family on OpenAI itself. Its default effort is `medium`, which is slow and
+        pricey for a title list, and Chat Completions allows function calling only at "none". Every
+        other model, and any OpenAI-compatible server, gets exactly the request it always did.
+        """
+        return self.name == "openai" and self._reasoning_supported and self._model.startswith("gpt-6")
+
+    def _reasoning_rejected(self, error: Exception) -> bool:
+        """True (and remembered) when a 400 rejects the reasoning parameter, so the caller retries without it.
+
+        A 400 that merely mentions "reasoning" (a content-policy message, say) does not count: the
+        text must name the parameter AND call it unsupported or invalid.
+        """
+        import openai
+
+        if not isinstance(error, openai.BadRequestError):
+            return False
+        text = str(error).lower()
+        names_parameter = any(name in text for name in ("reasoning.effort", "reasoning_effort", "'reasoning'"))
+        says_rejected = any(word in text for word in ("unsupported", "not supported", "invalid value"))
+        if not (names_parameter and says_rejected):
+            return False
+        logger.warning(
+            "OpenAI rejected reasoning effort 'none' for {}; using the model's default effort, which costs more.",
+            self._model,
+        )
+        self._reasoning_supported = False
+        return True
+
     def ping(self) -> str:
         """A cheap "does this key work" probe. The Settings card fires it automatically.
 
         `max_completion_tokens`, NOT `max_tokens`: Chat Completions rejects the latter outright on
         the gpt-5 and o-series families ("Unsupported parameter: 'max_tokens' is not supported with
-        this model"), which turned a perfectly good key into "Connection failed" the moment the
-        default model moved to `gpt-5-mini`. The budget is generous because a reasoning model spends
+        this model"), which turned a perfectly good key into "Connection failed" on those
+        models. The budget is generous because a reasoning model spends
         it on reasoning first and would otherwise return an empty string, which reads as a failure
         too. Both spellings are accepted by the 4-series, so this is safe for every model.
         """
-        r = self._client.chat.completions.create(
-            model=self._model,
-            max_completion_tokens=256,
-            messages=[{"role": "user", "content": "Reply with the single word: ready"}],
-        )
+        kwargs: dict = {}
+        if self._wants_no_reasoning():
+            kwargs["reasoning_effort"] = "none"
+        try:
+            r = self._client.chat.completions.create(
+                model=self._model,
+                max_completion_tokens=256,
+                messages=[{"role": "user", "content": "Reply with the single word: ready"}],
+                **kwargs,
+            )
+        except Exception as e:
+            if not kwargs or not self._reasoning_rejected(e):
+                raise
+            r = self._client.chat.completions.create(
+                model=self._model,
+                max_completion_tokens=256,
+                messages=[{"role": "user", "content": "Reply with the single word: ready"}],
+            )
         return r.choices[0].message.content or ""
 
     def list_models(self) -> list[str]:
@@ -194,14 +238,15 @@ class OpenAICurator:
         "free, so take it" rather than a proven win.
 
         `filters` is deliberately never sent: it 400s on gpt-4o-mini and gpt-4.1-mini ("Parameter
-        'filters' not supported with model 'X'") and works only on the gpt-5 family. The DEFAULT is
-        now in that family, but the owner picks the model — so sending it would break every setup
-        that chose a 4-series one.
+        'filters' not supported with model 'X'") and works only on the gpt-5 family. The owner
+        picks the model, so sending it would break every setup that chose a 4-series one.
 
         Dropping the schema — never the search — is the fallback, because losing the schema costs
         tidy parsing (which `parse_web_titles` already handles) while losing the search costs the
         whole source.
         """
+        import openai
+
         kwargs: dict = {
             "model": self._model,
             "instructions": system,
@@ -213,6 +258,8 @@ class OpenAICurator:
             # gpt-4.1-mini, 12 of 12 resolvable both times, and it cut output tokens from ~300 to 212
             # because the model stops narrating around the JSON.
             kwargs["text"] = _TITLES_FORMAT
+        if self._wants_no_reasoning():
+            kwargs["reasoning"] = {"effort": "none"}
         controls = self._provider_controls
         if controls is not None:
             if controls.max_output_tokens is not None:
@@ -230,7 +277,13 @@ class OpenAICurator:
                 native_tool_uses=kwargs.get("max_tool_calls"),
             ),
         ):
-            return self._client.responses.create(**kwargs)
+            try:
+                return self._client.responses.create(**kwargs)
+            except openai.OpenAIError as e:
+                if "reasoning" not in kwargs or controls is not None or not self._reasoning_rejected(e):
+                    raise
+                del kwargs["reasoning"]
+                return self._client.responses.create(**kwargs)
 
     def _send_model(self) -> str:
         """The model name to send on a request. Overridden by the compatible provider, which resolves
@@ -248,6 +301,8 @@ class OpenAICurator:
         if max_tokens is not None:
             # `max_completion_tokens`, not `max_tokens`: the gpt-5 and o-series reject the latter (see ping).
             kwargs["max_completion_tokens"] = max_tokens
+        if self._wants_no_reasoning():
+            kwargs["reasoning_effort"] = "none"
         try:
             model = self._send_model()
             with provider_call(
@@ -260,11 +315,14 @@ class OpenAICurator:
                     output_tokens=max_tokens,
                 ),
             ):
-                r = self._client.chat.completions.create(
-                    model=model,
-                    messages=[{"role": "system", "content": system}, {"role": "user", "content": user}],
-                    **kwargs,
-                )
+                messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+                try:
+                    r = self._client.chat.completions.create(model=model, messages=messages, **kwargs)
+                except openai.OpenAIError as e:
+                    if "reasoning_effort" not in kwargs or controls is not None or not self._reasoning_rejected(e):
+                        raise
+                    del kwargs["reasoning_effort"]
+                    r = self._client.chat.completions.create(model=model, messages=messages, **kwargs)
         except openai.OpenAIError as e:
             logger.warning("complete (openai): {}", e)
             return ""

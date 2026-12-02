@@ -53,8 +53,9 @@ export const CURATOR_PROVIDERS: readonly CuratorProviderInfo[] = [
     glyph: "openai",
     // Must match DEFAULT_MODEL in shortlist/engine/curator/openai.py — the wizard WRITES this into
     // `curator.model`, so a disagreement means two different defaults depending on how you set up.
-    // Measured 8x cheaper and 17x faster than gpt-5-mini for the same result; see that file.
-    defaultModel: "gpt-4o-mini",
+    // gpt-4o-mini and gpt-4.1-mini shut down on 14 Jan 2027; gpt-6-luna is OpenAI's replacement.
+    // The engine sends it with reasoning effort "none" to keep it fast; see that file.
+    defaultModel: "gpt-6-luna",
     needsKey: true,
     needsUrl: false,
     keyUrl: "https://platform.openai.com/api-keys",
