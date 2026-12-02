@@ -104,7 +104,7 @@ class TestHoldSettings:
             "requests.hold_show_except_companies": {"171251": "Netflix Studios"},
             "requests.hold_show_except_min_rating": 8.5,
             "requests.hold_except_companies": {"41077": "A24"},
-            "requests.hold_except_min_rating": 0,
+            "requests.hold_except_min_rating": 0.5,
         }
         assert client.put("/api/settings", json={"values": values}).status_code == 200
         settings = client.get("/api/settings").json()
@@ -124,6 +124,9 @@ class TestHoldSettings:
             ("requests.hold_show_except_companies", {"41077": ""}),
             ("requests.hold_except_min_rating", 11),
             ("requests.hold_show_except_min_rating", -1),
+            # A bar of 0 would send every match: it is refused, and empty (null) is the way to turn it off.
+            ("requests.hold_except_min_rating", 0),
+            ("requests.hold_show_except_min_rating", 0.0),
         ],
     )
     def test_a_malformed_show_pick_or_exception_is_refused(self, client: TestClient, key, value):

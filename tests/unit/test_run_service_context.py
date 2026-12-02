@@ -2837,7 +2837,7 @@ class TestBuildRequestHolds:
         values = {
             "requests.enabled": True,
             "requests.hold_except_companies": {"41077": "A24"},
-            "requests.hold_except_min_rating": 0.0,
+            "requests.hold_except_min_rating": 0.5,
             "requests.hold_show_genres": [10764, 10767],
             "requests.hold_show_tags": {"210024": "anime"},
             "requests.hold_show_except_companies": {"3268": "HBO"},
@@ -2845,8 +2845,7 @@ class TestBuildRequestHolds:
         }
         with TestBuildRequests()._store(sessions, tmp_path, values) as store:
             cfg = ContextBuilder.build_requests(store)
-        # 0.0 is a real bar (send every match), not "off": only None turns the exception off.
-        assert cfg.hold_movies == HoldFilter(except_companies=frozenset({41077}), except_min_rating=0.0)
+        assert cfg.hold_movies == HoldFilter(except_companies=frozenset({41077}), except_min_rating=0.5)
         assert cfg.hold_shows == HoldFilter(
             genres=frozenset({10764, 10767}),
             tags=frozenset({210024}),

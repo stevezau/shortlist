@@ -240,6 +240,19 @@ def _optional_bounded_float(low: float, high: float):
     return check
 
 
+def _hold_exception_rating(value: object) -> str | None:
+    """The rating a hold exception needs: None is off, else above 0 and at most 10.
+
+    A bar of 0 would send every match, which is the same as having no hold, so it is refused.
+    """
+    if value is None:
+        return None
+    problem = _bounded_float(0.0, 10.0)(value)
+    if problem is None and value == 0:
+        return "must be above 0 and at most 10, or empty to turn the exception off"
+    return problem
+
+
 _MAX_HOLD_TAGS = 50
 _MAX_TAG_NAME = 200
 
@@ -363,11 +376,11 @@ VALIDATORS = {
     "requests.hold_genres": _movie_genre_ids,
     "requests.hold_tags": _tmdb_tags,
     "requests.hold_except_companies": _tmdb_companies,
-    "requests.hold_except_min_rating": _optional_bounded_float(0.0, 10.0),
+    "requests.hold_except_min_rating": _hold_exception_rating,
     "requests.hold_show_genres": _show_genre_ids,
     "requests.hold_show_tags": _tmdb_tags,
     "requests.hold_show_except_companies": _tmdb_companies,
-    "requests.hold_show_except_min_rating": _optional_bounded_float(0.0, 10.0),
+    "requests.hold_show_except_min_rating": _hold_exception_rating,
     "candidates.sources": _known_sources,
     "llm_web.search_provider": _one_of("native", "exa", "searxng", "keenable"),
     "llm_web.instructions": _text_at_most(MAX_INSTRUCTIONS_CHARS),

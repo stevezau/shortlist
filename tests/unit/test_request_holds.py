@@ -163,6 +163,10 @@ class TestExceptions:
         reason = hold_reason(_tmdb(*AN_ANIME), _show(rating=rating), _holds(tags={ANIME}, min_rating=8.5))
         assert reason == ("tag “anime”" if held else "")
 
+    def test_an_unset_bar_is_no_exception(self):
+        """None is off: even a perfect rating does not let a match go without a bar to meet."""
+        assert hold_reason(_tmdb(*AN_ANIME), _show(rating=10.0), _holds(tags={ANIME})) == "tag “anime”"
+
     def test_the_rating_exception_reads_nothing_from_tmdb(self):
         """A tag-only filter never fetched details, and a rating exception must not start to."""
         tmdb = _tmdb(*BTS)
@@ -433,7 +437,7 @@ class TestRequestPass:
         shows = [_show(1, rating=9.5, demand=5), _show(2, rating=8.5, demand=3)]
         report = _request_missing(cfg, _run_tmdb({1}), {(m.tmdb_id, m.media_type): m for m in shows}, dry_run=False)
         assert sonarr.series_calls == [(1002, False)]
-        assert report.queued[0].detail == f"{HOLD_REASON_PREFIX} — tag “anime”"
+        assert report.queued[0].detail == f"{HOLD_REASON_PREFIX}: tag “anime”"
 
     def test_movie_picks_never_hold_a_show_and_show_picks_never_hold_a_movie(self, monkeypatch):
         """Each side's picks name exactly what the OTHER kind's title carries, so only the kind of the
