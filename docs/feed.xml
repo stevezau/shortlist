@@ -5,8 +5,26 @@
   <link href="https://shortlistapp.dev/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://shortlistapp.dev/" rel="alternate" type="text/html"/>
   <id>https://shortlistapp.dev/feed.xml</id>
-  <updated>2026-11-08T00:00:00Z</updated>
+  <updated>2026-12-02T00:00:00Z</updated>
   <author><name>Steven Adams</name></author>
+  <entry>
+    <title>Shortlist 1.16.0</title>
+    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.16.0" rel="alternate" type="text/html"/>
+    <id>https://github.com/stevezau/shortlist/releases/tag/v1.16.0</id>
+    <updated>2026-12-02T00:00:00Z</updated>
+    <content type="text">### Added
+
+- A "Your requests" row now updates within minutes of a request landing. Every 5 minutes Shortlist checks Overseerr for requests completed in the last 24 hours and updates that person's row, at most once an hour. A new **Update as soon as a request lands** switch on each requests row is on by default, including existing rows, so they may get one early update after you upgrade. Requests made only through Radarr/Sonarr tags still wait for the schedule. ([#191](https://github.com/stevezau/shortlist/issues/191))
+- **Don't request these automatically** now holds shows too, with separate **Movies** and **Shows** panels in **Settings → Requests**. Your existing picks stay in the Movies panel. ([#188](https://github.com/stevezau/shortlist/pull/188))
+- **Send anyway if…** under each panel sends a held title anyway when it comes from a studio you add, or is rated at least the score you set.
+- In the hold preview, click a held title to see its studios and **Let through** adds one. The studio search now shows each studio's country and logo.
+- Keenable is a third choice for AI web search, beside Exa and SearXNG. It needs no account and allows 1,000 searches an hour per IP address. Keenable logs each search, and searches are built from titles in your watch history. Choose it in **Settings → Connections → AI &amp; Web search**. ([#197](https://github.com/stevezau/shortlist/pull/197))
+
+### Changed
+
+- OpenAI's default model is now `gpt-6-luna`, because OpenAI shuts down `gpt-4o-mini` and `gpt-4.1-mini` on 14 January 2027. Installs set to `gpt-4o-mini`, `gpt-4.1-mini` or `gpt-5-mini` (shut down 11 December 2026) move to `gpt-6-luna`, which costs less than all three. To use another model, change it in **Settings → Connections**. Any other model you chose stays. ([#198](https://github.com/stevezau/shortlist/issues/198))
+- Text across the app, notifications and error messages is shorter and plainer.</content>
+  </entry>
   <entry>
     <title>Shortlist 1.15.0</title>
     <link href="https://github.com/stevezau/shortlist/releases/tag/v1.15.0" rel="alternate" type="text/html"/>
@@ -468,25 +486,5 @@
 - A shared row's result is now kept (trace, per-library breakdown, token cost and its picks). Older runs can't be recovered. Its collections are also tracked like everyone else's, so a row whose title changes every night is cleaned up.
 - Docker installs no longer report themselves as source checkouts.
 - Accounts that were switched off when they left your server now show **Left the server** and offer **Remove**. The stale rule hiding their old row becomes eligible for tidying out of everyone else's share filter on the next run.</content>
-  </entry>
-  <entry>
-    <title>Shortlist 1.4.0</title>
-    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.4.0" rel="alternate" type="text/html"/>
-    <id>https://github.com/stevezau/shortlist/releases/tag/v1.4.0</id>
-    <updated>2026-08-12T00:00:00Z</updated>
-    <content type="text">### Added
-
-- Shortlist tells you when it can't make a row private. Plex refuses a label share filter for a managed account with a parental Restriction Profile, so those accounts were skipped, and some of them (an "Older Kid" profile, for example) can still see other people's rows. Every run now checks each profiled account with its own token. You get a dashboard alert that can't be dismissed while it's true, a **Sees N rows of others'** badge in the Users list, and an explanation on the person's page. The fix is to clear the Restriction Profile. Disabling the account doesn't help, since that removes their own row, not their view of everyone else's. (#76)
-- People who leave your Plex server are badged **Left the server** in the Users list and offer **Remove**, which drops their pick and run history. Remove keeps their original Plex share settings so uninstalling can still restore them. A departure is re-checked every sync, so re-inviting someone brings them back.
-- An alert tells you when another tool (Kometa, agregarr, Plex-Meta-Manager) is fighting Shortlist over the Recommended shelf. It fires when the same row has been put back three or more times in a day. It gives two ways out: exclude `shortlist_*` collections in that tool, or turn off **Let Shortlist order the Recommended shelf**.
-- You can connect Agregarr under Settings &gt; Connections (its address and API key). At the end of each run Shortlist tells Agregarr where the rows ended up, so Agregarr's next sync keeps the shelf instead of undoing it. Other Agregarr rows keep their order and move down to make room. It is optional, and an unreachable Agregarr gives a warning, not a failed run. (Removed in 1.5.0.)
-
-### Fixed
-
-- A failed run no longer clears the "can see other people's rows" alert. Runs now record whether they got as far as checking, and only one that did can clear a finding. An account whose token couldn't be obtained now counts as unchecked rather than as seeing nothing.
-- Rows belonging to a paused or disabled person are no longer moved around the shelf, which caused pointless Plex writes and made a settled shelf look contested.
-- Rows no longer get stranded at the bottom of the Recommended shelf. Ordering now runs on every privacy sync and on **Check and fix rows on Plex**, moves only what is out of place, and re-reads the shelf to confirm. It records the result as unverified instead of claiming a shelf it didn't get.
-- Dead `label!=shortlist_&lt;person&gt;` excludes are removed from everyone's share filter, once a complete collections read shows no row carries the label and Shortlist's own record says the person left.
-- The nightly sweep for departed people ignores an empty roster from plex.tv and refuses to act when more than half the server appears to leave at once.</content>
   </entry>
 </feed>
