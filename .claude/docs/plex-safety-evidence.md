@@ -1,0 +1,137 @@
+# Plex safety: evidence behind the rules
+
+The rules are in `.claude/rules/plex-safety.md`, with the same numbers. This file holds the measurements,
+fixtures, issue numbers and owner decisions behind them. Read a rule's section here before changing the code it
+governs. Fixtures are in `tests/fixtures/`.
+
+Owner decision: the automatic Privacy Check and write gate that verified hiding before each write was removed.
+Rows are still made private by the share-filter excludes, but nothing verifies it afterwards, so the write
+ordering in rule 1 is the only guarantee. Get it wrong and a row can be visible to the wrong person with nothing
+to catch it.
+
+## 1. Leak-safe write ordering
+
+Every run: (a) sweep rows Plex cannot hide (wrong type for their library), (b) deliver every row unpromoted,
+(c) merge `label!=shortlist_<userslug>` excludes into every account's share filter, (d) promote onto shared Home.
+
+Unpromoted is not invisible. Collection mode "hide" keeps a row out of library browse, but a shared account still
+sees it in the library's Collections tab until its exclude is on that account's filter
+(`pms_collections_tab_filter_visibility.json`). Rows of people who already have one were excluded by an earlier
+merge. A person's first row was not, so `pipeline.py:_exclude_first_rows` merges their exclude into every other
+account as soon as that row's first library is written (created, labelled, browse-hide and poster set), additively
+and inside the same hold of the write lock so no other collection is written in between. A shared row new to the
+server gets the same early merge into every account outside its audience (and, with `hide_shared_from_disabled`,
+every disabled account). Shared rows are delivered after every person's, so each person's early merge ran before
+the shared row existed. Step (c) still runs at the end, reads every filter fresh, and gates promotion.
+
+A run with no users (`engine_run(ctx, [])`) still sweeps and merges. It only makes the server more private.
+
+A "Your requests" row is removed (`delivery.py:remove_row`, under the write lock) only when every request source
+was read in full (`RequestLedger.complete`). A source outage reads as "nothing requested" for everyone and must
+not take everyone's row down.
+
+## 2. Snapshot first
+
+A `restriction_snapshots` row is persisted before the first restriction mutation. Uninstall restores from it.
+
+## 3. Merge, never rebuild
+
+**Placement of excludes (#116, owner decision).** A real PMS reads `|` between conditions as OR and `&` as AND
+(`pms_share_filter_boolean_semantics.json`). `contentRating!=R|label!=shortlist_x` hides nothing of ours and
+switches off the owner's own rating exclude, and plex.tv stores it without complaint, so every read-back passes.
+Our labels may only sit in a `label!=` clause with no `|` joining it or anything after it. Fold into such a clause
+if one exists, otherwise append a new one with `&`. The merge moves any of our labels found in a bad position
+(that only hides more).
+
+A filter with a literal `&` inside one of the owner's labels is refused, because Plex fails that account's Home
+with HTTP 500. The account is reported in `unreadable_filters` and is not a promotion blocker: one label name must
+not take every other person's rows off Home (#14's shape).
+
+Every "is this row hidden" check asks `privacy.py:unenforced_excludes`, never "is the label in the string".
+
+**Allow lists (#115).** The original premise was that an account with an "allow only" list cannot see its own
+rows, so `privacy.admit_own_rows` adds the account's own row label as one more alternative in each allow group
+(`label=Kids` becomes `label=Kids,shortlist_me`; `contentRating=G` becomes `contentRating=G|label=shortlist_me`).
+That premise did not hold, and the write does not fill the row. Measured on a managed account, PMS 1.43.3.10793,
+with `label=recommended` matching 11 of 9,991 movies: a share filter matches items by label, and a row's member
+titles carry no `shortlist_*` label, only the collection does. Admitting the label admits the collection and none
+of its 30 members, so the account saw an empty row. The collection also stayed visible with no label admitted at
+all. That measurement planted the allow list on a row built before it and never re-ran, so its "0 of 30" came from
+a stale row (review-backlog, 2026-09-28).
+
+What fills the row is picking: `RowPolicy.visible` limits every row to titles the account can see, read with that
+account's own token (`PlexClient.visible_to`). The allow-label write stays because it is additive and harmless.
+
+Details of that write:
+
+- A PMS groups a filter as `&`-separated groups of `|`-separated alternatives
+  (`pms_share_filter_allow_lists.json`). A label added to only one of two ANDed groups leaves the row hidden, so
+  it goes into every group that would hide the row.
+- It touches that one label only. Every other allow value (a shared row's label, a sibling's row) is the owner's
+  and stays byte-identical.
+- Our label is never left alone in a clause. Plex Web re-saves what its form shows, so an owner who removes
+  "Kids" but not our label would hide the whole library.
+- `privacy.plan_share_filter` admits before merging and repeats until nothing changes, so the merge's `&` is never
+  followed by a `|` of ours, and a filter damaged by the pre-#116 merge settles in one write.
+- The label comes out only when the row is gone, and only on a complete collections enumeration.
+- A renamed person's old label stays in their allow list. It shows them nothing, because the excludes still hide
+  every row that is not theirs, and uninstall restores the snapshot.
+- `clear_our_excludes` leaves allow values alone, our own label included: the owner may have typed it, and it
+  hides nothing from anyone.
+
+**Leave sharing alone (`users.manage_sharing=0`, discussion #92).** `privacy.clear_our_excludes` removes exactly
+our `shortlist_*` exclude values from that one account and byte-preserves everything else, including the owner's
+own `label=` allow list and `label!=` entries. It is the only write that widens what an account sees. It is
+per-account, owner-chosen, and never touches another account's filter, so every other account still excludes that
+person's row. It takes no snapshot: the account already carries our labels, was snapshotted before the first
+merge, and a new snapshot would record our own labels as the user's original setting (rule 2).
+
+## 4. Touch only what we own
+
+**Shelf position exception (owner decision).** `PlexClient.place_rows` rewrites the position of every promoted
+hub on a library's Recommended shelf, foreign hubs included. Plex offers no other way: the only inserts that do
+not halve a float gap are "to the very top" and "after the hub currently last", and about 50 halvings exhaust
+double precision. After that Plex answers 200 to every move and applies none, for every client including Plex
+Web. Measured on a real server: one top-rebuild collapsed 72 of 94 hubs onto the single value `1000`. Arranging
+the shelf from the bottom avoids that and necessarily moves the backbone. The exception covers position only.
+Foreign hubs keep their order relative to each other. A row of ours whose anchor is unusable is treated as
+foreign: left in place, not dropped. Anything beyond position needs its own decision; do not extend it by
+analogy.
+
+**Constant `shortlist` label.** Every row carries it beside `shortlist_<userslug>`, so a co-managing tool can
+exclude all of ours with one entry. Owner resolution must match `shortlist_` with the underscore. Matching
+`shortlist` alone gives an empty slug that is in no roster, so every row classifies as an orphan, and orphan
+handling is the one path here that deletes. Pinned by
+`test_pipeline_privacy_order.py::TestOrphanDeletion::test_the_constant_label_does_not_turn_a_live_row_into_an_orphan`.
+
+**An empty label read never authorises a delete.** A real PMS returns no `<Label>` children in the collections
+listing (`pms_collections_listing.json`). Labels arrive because plexapi re-reads each collection behind
+`collection.labels`. A failed re-read raises. The dangerous case is a re-read that succeeds with no `<Label>`,
+which looks exactly like an unlabelled row. Every row carries the invisible title marker and
+`delete_owned_collection` accepts the marker alone as ownership, so one empty read would delete every row on the
+server while the run reported success.
+
+Two guards, because one is not enough:
+
+- Per collection: confirm with a fresh read (`PlexClient.confirm_unlabelled`) before deleting. A failed read means
+  leave it alone.
+- In aggregate: if rows of ours exist and not one reads as labelled, treat it as a failed read. A systemic empty
+  answer would pass the per-collection check by agreeing with itself.
+
+## 5. Owner and managed users
+
+Plex cannot restrict the server owner, so skip rather than error. Managed users' restriction profiles (parental
+controls) are never modified.
+
+## 6. Throttle plex.tv adaptively
+
+Owner decision: the old fixed 1 write/s floor was needlessly slow on a healthy server. The floor is
+`plextv.throttle_s` (default 0, as fast as plex.tv accepts). On a 429 the pace jumps to at least 1s, doubles up to
+30s, and eases back toward the floor on each clean write. Do not reinstate a hard 1/s floor. Runs must be
+resume-safe: a crash mid-run never leaves a half-applied user.
+
+## 7 to 11
+
+No separate evidence. Scaffolding cleanup in `finally`, dry run on every write path, encrypted secrets, an
+`events` row per write, and recorded fixtures for new PMS or plex.tv response shapes are stated in full in the
+rules file.

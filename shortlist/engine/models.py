@@ -1750,6 +1750,16 @@ class UserRunReport:
     delivery_boundaries: list[dict] = field(default_factory=list)
 
 
+@dataclass(frozen=True)
+class SlowSmartCollection:
+    """A Plex smart collection whose rule makes every collection change in its library slow."""
+
+    section_key: str
+    section_title: str
+    rating_key: str
+    title: str
+
+
 @dataclass
 class RunReport:
     """Aggregate outcome of one engine run."""
@@ -1829,6 +1839,9 @@ class RunReport:
     # take every other person's rows off Home. Read beside `unhideable_measured`, which says the privacy
     # loop ran — an empty dict clears the alert only on a run that looked.
     unreadable_filters: dict[str, str] = field(default_factory=dict)
+    # Smart collections in a big show library that make every Plex collection change slow. None = not
+    # measured (privacy sync, or the check failed); [] = measured and clean, which clears the notification.
+    slow_smart_collections: list[SlowSmartCollection] | None = None
     # {username: [ratingKey, ...]} — accounts whose share filter Shortlist DID write, that can still
     # see other people's rows. The read-back proves plex.tv STORED our exclusions; this asks whether
     # Plex ACTS on them.

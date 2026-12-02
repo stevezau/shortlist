@@ -209,6 +209,10 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
     _emit(ctx, "Shortlist", "ordering", {"collections": len(order_work)})
     _collection_order_phase(ctx, order_work)
 
+    # Read-only look at the owner's own smart collections. A privacy sync (no users) does not run it.
+    if users:
+        _slow_smart_collection_phase(ctx, report)
+
     # Position the just-promoted rows in each library's Recommended shelf (must run after promotion —
     # a hub has to be promoted to be movable). Best-effort and privacy-neutral.
     if filters_ok:
@@ -2063,6 +2067,22 @@ def _promote_one(
         shared = False
         recommended = spec.show_owner_library
     ctx.plex.promote(collection, shared=shared, home=home, recommended=recommended)
+
+
+def _slow_smart_collection_phase(ctx: EngineContext, report: RunReport) -> None:
+    """Record smart collections that make every collection change in a big show library slow.
+
+    Only libraries some row targets count: a slow rule elsewhere costs the run nothing. Read-only and
+    best-effort: a failed read leaves the report unmeasured (None) and never fails the run.
+    """
+    try:
+        found = ctx.plex.slow_smart_collections()
+    except Exception as exc:
+        logger.warning("smart collection check skipped: {}", exc)
+        return
+    if isinstance(found, list):
+        targeted = {str(section.key) for section in ctx.delivery_sections}
+        report.slow_smart_collections = [c for c in found if c.section_key in targeted]
 
 
 def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None:

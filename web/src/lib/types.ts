@@ -713,6 +713,14 @@ export interface RunStats {
   exa_searches?: number;
   /** Searches served from the shared 14-day cache instead of billed — "1 searched · N from cache". */
   exa_cache_hits?: number;
+  /** Smart collections in a big TV library whose rule makes every row change slow. Absent when the run did
+   *  not look; empty when it looked and found none. */
+  slow_smart_collections?: {
+    section_key: string;
+    section_title: string;
+    rating_key: string;
+    title: string;
+  }[];
   /** Set the moment a cancel is accepted, so ANY client — including a freshly loaded page, which has
    *  no mutation state — can show "Stopping…" instead of a live-looking Cancel that can only fail. */
   cancel_requested?: boolean;

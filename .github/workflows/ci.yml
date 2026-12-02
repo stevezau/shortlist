@@ -2,17 +2,16 @@ name: CI
 
 on:
   push:
-    # NOT master. It used to be here "so the stable branch gets its own CI signal after a
-    # promotion", which sounds right and buys nothing: master only ever advances by merging a PR
-    # that just ran this whole workflow on the same content, and a master push publishes nothing
-    # (see the docker job's `if:`). Worse, the release tag points AT the merge commit, so master
-    # and the tag were running the identical SHA twice — v1.7.0 ran the full suite four times over
-    # one tree. The two runs that matter are kept: the PR (what protection gates the merge on) and
-    # the tag (the last gate before an image reaches other people's servers).
+    # NOT master: master only advances by merging a dev -> master PR, whose head commit already
+    # passed here as a dev push, and a master push publishes nothing. The release tag is the run
+    # that publishes :latest.
     branches: [dev]
     tags: ["v*"]
+  # dev only. A dev -> master PR's head is the dev tip, which already carries this workflow's
+  # lint/test-python/test-web/e2e results from its dev push, and master's required checks are
+  # matched on that commit, so a PR run would repeat the same suite on the same code.
   pull_request:
-    branches: [master, dev]
+    branches: [dev]
   workflow_dispatch:
 
 # PRs supersede their own older runs. Pushes deliberately DON'T share a group: they used
@@ -28,7 +27,33 @@ permissions:
   contents: read
 
 jobs:
+  # A change normally reaches dev after a green branch run (`gh workflow run ci.yml --ref <branch>`)
+  # of the very commit that then gets pushed, and a release tag can point at a commit dev already
+  # passed. When this push's commit already has a green push or workflow_dispatch run, the test jobs
+  # skip and the run only publishes. pull_request runs don't count: they test a merge commit, not
+  # this SHA. Any doubt answers "not green" (scripts/ci_already_green.sh), so everything runs; if the
+  # check itself fails, the gates fail and nothing publishes.
+  already-green:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      green: ${{ steps.check.outputs.green }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          bash scripts/ci_already_green.sh "${{ github.repository }}" "${{ github.sha }}" "${{ github.run_id }}"
+          "${{ github.event_name }}" >> "$GITHUB_OUTPUT"
+
   lint:
+    needs: [already-green]
+    if: needs.already-green.outputs.green != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -58,6 +83,8 @@ jobs:
 
   docs:
     name: Website
+    needs: [already-green]
+    if: needs.already-green.outputs.green != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -80,6 +107,8 @@ jobs:
         run: python scripts/check_docs_site.py /tmp/shortlist-docs --browser
 
   test-python-shard:
+    needs: [already-green]
+    if: needs.already-green.outputs.green != 'true'
     # SHARDED, reversing the note that used to sit here. That note was right when it was written
     # and its premise has since expired: it measured this job at 2m52 and off the critical path
     # ("the critical path is e2e + docker"). The suite has since gone from 15k to 52k lines, this
@@ -178,6 +207,8 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 
   test-web:
+    needs: [already-green]
+    if: needs.already-green.outputs.green != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -205,6 +236,8 @@ jobs:
   # takes that wait off the critical path. The cost is one extra `vite build` (and its install) —
   # more CI minutes, less wall-clock, which is the trade asked for.
   e2e-shard:
+    needs: [already-green]
+    if: needs.already-green.outputs.green != 'true'
     # Two shards, not three. Setup here is 58s of fixed cost per job (pnpm + vite build + the
     # chromium apt deps), so shards stop paying quickly: measured 110s of pytest splits to 56s at
     # two and 38s at three, i.e. 114s vs 96s per job. Two already puts e2e under test-web, which
@@ -273,26 +306,36 @@ jobs:
   # `always()` so a failed shard produces a FAILING gate rather than a skipped one: GitHub can treat
   # a skipped required check as satisfied, which would turn this from protection into decoration.
   test-python:
-    needs: [test-python-shard]
+    needs: [already-green, test-python-shard]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Every python shard passed
         run: |
-          echo "shards: ${{ needs.test-python-shard.result }}"
-          [[ "${{ needs.test-python-shard.result }}" == "success" ]] || exit 1
+          result="${{ needs.test-python-shard.result }}"
+          echo "shards: $result"
+          [[ "$result" == success ]] && exit 0
+          [[ "$result" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
+            && { echo "skipped: this commit already passed CI"; exit 0; }
+          exit 1
 
   e2e:
-    needs: [e2e-shard]
+    needs: [already-green, e2e-shard]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - name: Every e2e shard passed
         run: |
-          echo "shards: ${{ needs.e2e-shard.result }}"
-          [[ "${{ needs.e2e-shard.result }}" == "success" ]] || exit 1
+          result="${{ needs.e2e-shard.result }}"
+          echo "shards: $result"
+          [[ "$result" == success ]] && exit 0
+          [[ "$result" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
+            && { echo "skipped: this commit already passed CI"; exit 0; }
+          exit 1
 
   docker-smoke:
+    needs: [already-green]
+    if: needs.already-green.outputs.green != 'true'
     # The ONLY thing that runs the actual image. Every other job tests the source: e2e boots
     # uvicorn in-process, so nothing else would notice the PUID/PGID drop failing, web/dist
     # landing somewhere the app doesn't look, or a missing runtime package — all of which are
@@ -378,10 +421,18 @@ jobs:
     # `type=raw`/`type=semver` rule below is gated on dev-or-tag, so any other ref would reach
     # build-push-action with `push: true` and an EMPTY tag list.
     # dev push -> :dev; tag push -> :latest + :<version> + :dev.
-    needs: [lint, test-python, coverage, test-web, e2e, docker-smoke]
+    #
+    # A skipped need blocks publishing unless already-green says this commit passed before; any
+    # failed or cancelled need always blocks it. `!cancelled()` replaces the implicit success() so
+    # the skipped test jobs of an already-green run don't skip this job too.
+    needs: [already-green, lint, test-python, coverage, test-web, e2e, docker-smoke]
     if: >-
-      github.event_name == 'push'
+      !cancelled()
+      && github.event_name == 'push'
       && (github.ref == 'refs/heads/dev' || startsWith(github.ref, 'refs/tags/v'))
+      && !contains(needs.*.result, 'failure')
+      && !contains(needs.*.result, 'cancelled')
+      && (needs.already-green.outputs.green == 'true' || !contains(needs.*.result, 'skipped'))
     runs-on: ubuntu-latest
     # Publishes must not overlap: two in-flight builds pushing the same tag can
     # interleave a partial manifest. This is the ONLY thing that needs serialising,

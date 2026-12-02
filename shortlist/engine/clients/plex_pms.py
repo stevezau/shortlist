@@ -22,7 +22,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
-from urllib.parse import quote
+from urllib.parse import parse_qsl, quote, urlsplit
 
 import httpx
 import requests
@@ -35,7 +35,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from shortlist.engine.clients import http_retry
-from shortlist.engine.models import MediaType, OwnedRow, WatchedItem
+from shortlist.engine.models import MediaType, OwnedRow, SlowSmartCollection, WatchedItem
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState, WriteOp
 
 # Label restrictions only apply on Home/Recommended/Related from this PMS build (PM-5174).
@@ -112,6 +112,29 @@ class LibraryCollection:
     count: int
     smart: bool
     media_type: MediaType
+
+
+# Plex re-evaluates every smart collection in a library after any collection change. A rule whose only condition
+# is "episode unwatched" scans every episode each time (measured on a real PMS: 8-11s per change at ~120k episodes).
+MIN_EPISODES_FOR_SLOW_RULE = 20_000
+_NON_CONDITION_KEYS = frozenset({"type", "sort", "limit"})
+
+
+def is_unnarrowed_episode_unwatched(content: str) -> bool:
+    """Whether a smart collection's ``content`` URI is a show rule whose only condition is ``episode.unwatched=1``.
+
+    ``type``, ``sort`` and ``limit`` are not conditions. Any other condition alongside it narrows the scan
+    (recorded: tests/fixtures/pms_smart_collection_rules.json), so it is not flagged.
+
+    Args:
+        content: The collection's ``content`` URI, e.g. ``server://ID/.../all?type=2&episode.unwatched=1``.
+
+    Returns:
+        True only for the one rule shape measured to be slow.
+    """
+    pairs = parse_qsl(urlsplit(content).query, keep_blank_values=True)
+    conditions = [(k, v) for k, v in pairs if k not in _NON_CONDITION_KEYS]
+    return ("type", "2") in pairs and conditions == [("episode.unwatched", "1")]
 
 
 class SectionNotShared(RuntimeError):
@@ -958,6 +981,33 @@ class PlexClient:
                         media_type=_section_media_type(section),
                     )
                 )
+        return found
+
+    def slow_smart_collections(self) -> list[SlowSmartCollection]:
+        """Smart collections that make every collection change slow in a big show library. Read-only.
+
+        Shortlist never edits these (plex-safety rule 4); the result only tells the owner what to change. A
+        section whose episode count cannot be read is skipped with a warning.
+        """
+        found = []
+        for section in self.sections(("show",)):
+            try:
+                episodes = int(section.totalViewSize(libtype="episode", includeCollections=False))
+            except Exception as exc:
+                logger.warning("smart collection check skipped for library {}: {}", section.title, exc)
+                continue
+            if episodes <= MIN_EPISODES_FOR_SLOW_RULE:
+                continue
+            for collection in self._section_collections(section):
+                if collection.smart and collection.content and is_unnarrowed_episode_unwatched(collection.content):
+                    found.append(
+                        SlowSmartCollection(
+                            section_key=str(section.key),
+                            section_title=section.title,
+                            rating_key=str(collection.ratingKey),
+                            title=collection.title,
+                        )
+                    )
         return found
 
     def collection_members(self, section_key: str, title: str) -> list[LibraryTitle] | None:

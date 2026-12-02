@@ -326,7 +326,7 @@ describe("JobsPage — sync check", () => {
       status: "done",
       detail: "",
       error: null,
-      fixed: ["Shortlist_gemnath", "Shortlist_j_fm"],
+      fixed: ["Shortlist_robin", "Shortlist_a_bc"],
     });
     renderPage();
 
@@ -337,7 +337,7 @@ describe("JobsPage — sync check", () => {
     );
 
     expect(runJob).toHaveBeenCalledWith("sync.check", { dry_run: true });
-    expect(await screen.findByText(/Shortlist_gemnath/)).toBeInTheDocument();
+    expect(await screen.findByText(/Shortlist_robin/)).toBeInTheDocument();
     // Only now is the destructive action offered, and it names the count.
     expect(
       await screen.findByRole("button", { name: /fix 2 rows/i }),
@@ -469,7 +469,7 @@ describe("JobsPage — sync check", () => {
       status: "done",
       detail: "",
       error: null,
-      fixed: ["Shortlist_gemnath"],
+      fixed: ["Shortlist_robin"],
       orphans: [],
     });
     renderPage();
@@ -519,7 +519,7 @@ describe("JobsPage — sync check", () => {
         status: "done",
         detail: "",
         error: null,
-        fixed: ["Shortlist_gemnath"],
+        fixed: ["Shortlist_robin"],
       })
       .mockResolvedValueOnce({
         id: 2,
@@ -527,7 +527,7 @@ describe("JobsPage — sync check", () => {
         status: "done",
         detail: "Checked every row; corrected 1",
         error: null,
-        fixed: ["Shortlist_gemnath"],
+        fixed: ["Shortlist_robin"],
       });
     renderPage();
 

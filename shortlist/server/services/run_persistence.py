@@ -61,8 +61,9 @@ from shortlist.server.services.watch_events import (
     tmdb_by_rating_key,
 )
 
-#: Watch history never outlives this, whatever `runs.retention` says. It is the one table here that
-#: grows with the whole server's viewing rather than with Shortlist's own activity.
+#: Watch history is kept this long, or for `runs.retention` when that is longer; "keep runs forever" (0) still
+#: prunes it here. It is the one table here that grows with the whole server's viewing rather than with
+#: Shortlist's own activity.
 WATCH_RETENTION_MONTHS = 6
 
 # Bounds the effectiveness report's MATURED cohort (a pick delivered more recently than this has not
@@ -1861,6 +1862,17 @@ def _finalize_run(
     # through every clean run that followed one bad night.
     if report.filters_enforcement_measured:
         stats["filters_not_enforced"] = {name: list(keys) for name, keys in report.filters_not_enforced.items()}
+    # Written only on a run that measured, empty included: the notification reads the newest run carrying the key.
+    if report.slow_smart_collections is not None:
+        stats["slow_smart_collections"] = [
+            {
+                "section_key": c.section_key,
+                "section_title": c.section_title,
+                "rating_key": c.rating_key,
+                "title": c.title,
+            }
+            for c in report.slow_smart_collections
+        ]
     # Accounts the owner left alone whose excludes could not be taken back off. Written only when
     # non-empty: an empty key would read as a measurement on every run that never got this far.
     if report.left_alone_failures:

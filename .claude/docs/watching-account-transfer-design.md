@@ -1,142 +1,107 @@
-# Watching-account transfer — replicating a watch history exactly
+# Watching-account transfer: replicating a watch history exactly
 
-The plan of record for making "move my watching to a second account" produce an account whose watch
-state **matches the original**, rather than one that claims everything is finished.
+Status: shipped. Covers "move my watching to a second account" so the target matches the source's watch
+state. Code: `shortlist/engine/watch_replica.py` (the plan), `PlexClient.read_watch_state` /
+`apply_watch_op` (the PMS half, `engine/clients/plex_pms.py`), `shortlist/server/services/watching_account.py`
+(snapshot, apply, verify, undo), migration `0082_watch_state_snapshots.py`, and the `/transfer` + `/undo`
+endpoints in `server/api/watching_account.py`. Companion: [watch-signals-design.md](watch-signals-design.md)
+(what each Plex read returns). This doc is about the write direction.
 
-Companion to [watch-signals-design.md](watch-signals-design.md) (what each Plex read returns) and
-the watch-tracking code under `shortlist/server/` (how plays are captured). This document is about
-the **write** direction, which neither of those covers.
-
-Status: **built, tested, and proven on a live account.** `shortlist/engine/watch_replica.py` (the plan), `PlexClient.read_watch_state`/`apply_watch_op` (the PMS half), `services/watching_account.py` (snapshot, apply, verify, undo), migration 0082, and the `/transfer` + `/undo` endpoints. Everything below is implemented, including the durable job in §3.5. See §9 for what is and is not covered, and §10/§11 for what live running and review actually caught.
-
-Every number and every API claim below was probed against a large production server
-(PMS 1.43.3.10896) on 2026-08-25 — read probes with the admin token, write probes on a purpose-made
-Home user (`Tester`, account 1000001) with every write undone afterwards.
+Every number and API claim below was probed against a large production server (PMS 1.43.3.10896) on
+2026-08-25: read probes with the admin token, write probes on a purpose-made Home user with every write
+undone afterwards.
 
 ---
 
-## 1. What is wrong today
+## 1. The bug the design fixes
 
-`transfer_watch_history` copies `watched_titles` rows and, when asked, calls
-`plex.scrobble_as(row.rating_key, ...)` for each one (`watching_account.py:181`).
+The old transfer copied `watched_titles` rows and called `plex.scrobble_as(row.rating_key, ...)` for each.
+For a show, `row.rating_key` is the show's key, and `/:/scrobble` on a show key marks every episode watched.
 
-For a show, `row.rating_key` is the **show's** key. `/:/scrobble` on a show key marks every episode
-watched. That is the whole bug, and it is not an edge case.
+Measured on the owner's own account (the account this feature exists to move):
 
-Measured on the owner's own account, which is the account this feature exists to move:
+|                                                |       |
+| ---------------------------------------------- | ----- |
+| watched shows                                  | 535   |
+| fully watched                                  | 193   |
+| partially watched                              | 342   |
+| partial shows with zero completed episodes     | 63    |
+| watched episodes                               | 9,582 |
+| episodes in progress (`viewOffset > 0`)        | 267   |
+| watched movies                                 | 1,073 |
+| movies started and never finished              | 72    |
+| movies with `viewCount > 1`                    | 169   |
 
-|                                                |         |
-| ---------------------------------------------- | ------- |
-| watched shows                                  | 535     |
-| of those, **fully** watched                    | 193     |
-| of those, **partially** watched                | **342** |
-| partial shows with **zero** completed episodes | 63      |
-| watched episodes                               | 9,582   |
-| episodes in progress (`viewOffset > 0`)        | 267     |
-| watched movies                                 | 1,073   |
-| movies started and never finished              | 72      |
-| movies with `viewCount > 1`                    | 169     |
+So the old transfer marked 342 shows complete when they were not (63 with no finished episode) and dropped
+267 part-watched episodes, 72 part-watched films and 169 rewatch counts. It also corrupted Shortlist's own
+copy: the next watch sync read the target back as `1100/1100` and overwrote the correct counts.
 
-So today's transfer would tell Plex that 342 shows are complete when they are not — including 63 the
-person has not finished a single episode of — and would silently drop 267 part-watched episodes, 72
-part-watched films and 169 rewatch counts. The reported One Piece complaint is the **majority case**,
-not a corner.
+**The source account is never written to.** The copy reads the source and only scrobbles with the target's
+server token. This stays true. The UI says so, because fear of losing a history is why people decline.
 
-It then corrupts Shortlist's own copy. The next watch sync reads the target back as `1100/1100` and
-overwrites the correct counts the transfer wrote, so the engine also stops offering to continue the
-show.
-
-**The source account is never written to.** The copy reads the source and only ever scrobbles with
-the _target's_ server token. That is true today and stays true here. It is worth saying in the UI,
-because fear of losing an existing history is the reason people decline the feature.
-
-### Why the cache cannot be fixed in place
-
-`watched_titles` is built from `?unwatched=0`, which is completions-only and show-level. It stores
-`viewed_leaf_count` / `leaf_count` — **how many** episodes, never **which**. No change to the write
-side can recover information the read never had. The source of truth has to change.
+**Why the cache cannot be fixed in place.** `watched_titles` is built from `?unwatched=0`, which is
+completions-only and show-level. It stores `viewed_leaf_count` / `leaf_count` (how many episodes, never
+which). The source of truth had to change.
 
 ---
 
 ## 2. What the server actually does
 
-Probed 2026-08-25 against a large production server 1.43.3.10896. Each of these gets a recorded fixture (rule 11).
+Each of these has a recorded fixture (plex-safety rule 11).
 
 ### Writes
 
-| Call                                                   | Result                                                                                                                   |
-| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------ |
-| `/:/scrobble?key=<episode>`                            | show goes to **1/35**, not 35/35. Per-episode replication works.                                                         |
-| `/:/scrobble` twice on one movie                       | `viewCount` **1 → 2**. Rewatch counts are replicable.                                                                    |
-| `/:/progress?key=&identifier=&time=<ms>&state=stopped` | sets `viewOffset` **exactly**, with the target's own server token, leaving `viewCount` unset. Partial replication works. |
-| `/:/unscrobble?key=`                                   | clears it. Undo works.                                                                                                   |
-| any of the above                                       | `lastViewedAt` is stamped **now**. No API accepts a date.                                                                |
+| Call                                                   | Result                                                                                                       |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------ |
+| `/:/scrobble?key=<episode>`                            | show goes to 1/35, not 35/35. Per-episode replication works.                                                 |
+| `/:/scrobble` twice on one movie                       | `viewCount` 1 → 2. Rewatch counts are replicable. Three back-to-back scrobbles in 28 ms gave 3: no pacing.   |
+| `/:/progress?key=&identifier=&time=<ms>&state=stopped` | sets `viewOffset` exactly with the target's own server token, leaving `viewCount` unset.                     |
+| `/:/unscrobble?key=`                                   | clears it. Undo works.                                                                                       |
+| any of the above                                       | `lastViewedAt` is stamped now. No API accepts a date.                                                        |
+| a ratingKey the account cannot see                     | HTTP 404, which `scrobble_as` treats as skip, not raise.                                                     |
 
-Every cell of the write plan in §3.2 was exercised against `Tester` with `Tester`'s own server token,
-minted through the same plex.tv switch-then-exchange path `home_user_server_token` uses
-(`plextv.py:330`). Specifically: show key → **35/35** (which is the One Piece bug, reproduced
-deliberately); episode key → **1/35**; `/:/progress` on a movie key and on an episode key → exact
-`viewOffset`; three back-to-back scrobbles in 28 ms → **`viewCount` 3**, so the rewatch loop needs no
-pacing; a ratingKey the account cannot see → **HTTP 404**, which `scrobble_as` already treats as skip
-rather than raise. Undo was exercised for all of them and `Tester` verified clean afterwards.
+Writes used the target's own server token, minted through the same plex.tv switch-then-exchange path as
+`PlexTvClient.home_user_server_token`.
 
-**Unscrobbling an episode does not clear its show.** Found while cleaning up after the write probe:
-with the one scrobbled episode of `【OSHI NO KO】` unscrobbled, the show still appeared in
-`?type=2&unwatched=0` reading **0/35**. The show row keeps its own `viewCount`/`lastViewedAt` until
-the show key is unscrobbled too.
+**`/:/progress?time=0` does not clear a view offset.** Only `/:/unscrobble` does, and it also zeroes the view
+count. Clearing an offset is therefore a full reset; any count still wanted is rebuilt from zero afterwards.
 
-Two consequences, both load-bearing:
+**Unscrobbling an episode does not clear its show.** The show row keeps its own `viewCount`/`lastViewedAt`
+until the show key is unscrobbled too, so it still appears in `?type=2&unwatched=0` reading 0/35. Two
+consequences:
 
-- **Undo must clear the show key as well as the episodes**, or a rolled-back transfer leaves every
-  touched show flagged watched-with-nothing-watched.
-- **A show reading `unwatched=0` does not mean any episode was completed.** This is exactly the shape
-  of the 63 shows on the owner's account reading `0/leafCount`, Bob's Burgers among them at 0/313.
-  Today's transfer scrobbles the show key for those and marks all 313 episodes watched for a show the
-  person has finished none of. The write plan must treat `viewedLeafCount == 0` as **write nothing at
-  show level**, falling through to the per-episode and in-progress passes.
+- Undo must clear the show key as well as the episodes, or a rolled-back transfer leaves every touched show
+  flagged watched-with-nothing-watched.
+- A show reading `unwatched=0` does not mean any episode was completed. 63 shows on the owner's account read
+  `0/leafCount` (Bob's Burgers at 0/313). The write plan treats `viewedLeafCount == 0` as "write nothing at
+  show level" and falls through to the per-episode and in-progress passes.
 
-**Scrobbles write nothing to the play-history log.** Tester's `/status/sessions/history/all` held 0
-rows before and 0 rows after 31 scrobbles, and **still 0 when re-read several minutes later** — so
-this is not a flush that had yet to happen. This was the single largest risk in the design — that a
-transfer would inject thousands of fake plays into `watch_events` and inflate every report — and it
-is **not real**. No suppression window, no history deletion, no cursor games are needed.
+**Scrobbles write nothing to the play-history log.** `/status/sessions/history/all` held 0 rows before and
+after 31 scrobbles, and still 0 minutes later. So no suppression window or history deletion is needed. This
+is a PMS behaviour nothing else in the code would notice changing. It has a recorded
+fixture (`tests/fixtures/pms_history_after_scrobble_empty.xml.txt`) and `scripts/recheck_pms_assumptions.py` re-measures the PMS behaviours against a throwaway Home
+account and exits non-zero if any changed. Re-run it on any Plex version bump; the owner's Plex auto-updates,
+so the version can move with no deploy.
 
-It is also the assumption most likely to break under a PMS upgrade, and nothing else in the system
-would notice if it did. It gets a recorded fixture and an explicit re-check on any Plex version bump:
-
-    PLEX_PREFS=... PMS_URL=... TEST_ACCOUNT_ID=... python scripts/recheck_pms_assumptions.py
-
-That script re-measures all six behaviours below against a throwaway Home account and exits non-zero
-if any has changed, so the re-check is a command rather than a paragraph. Plex on the maintainer's
-host auto-updates (`linuxserver/plex` with `VERSION=latest`, recreated by watchtower every ~4h), so
-the version can move with no deploy at all — it went 1.43.3.10793 → .10896 between two readings of
-this document.
-
-(The log does contain human bulk-marks: 392 distinct titles in one minute for one account in 2023.
-Those come from Plex's own UI, not from this endpoint. Unrelated to us, but it is why the risk looked
-live before it was probed.)
-
-Throughput: **~2 ms per scrobble** on-host. The whole ~11,000-write transfer is a couple of minutes of
-PMS time at most. Volume is not the constraint it looked like.
+Throughput: about 2 ms per scrobble on-host. The whole ~11,000-write transfer is a couple of minutes of PMS
+time at most.
 
 ### Reads
 
-| Call                                            | Result                                                                                                    |
-| ----------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `/library/sections/{k}/all?type=4&unwatched=0`  | every watched **episode** in one paged read — 9,582 rows, and **all 9,582 carry `grandparentRatingKey`**. |
-| `/library/sections/{k}/all?type=4&viewOffset>0` | in-progress episodes. The `viewOffset>` filter **is** honoured (unlike `lastViewedAt>=`).                 |
-| `/library/sections/{k}/all?type=1&viewOffset>0` | in-progress movies.                                                                                       |
-| `/status/sessions/history/all?accountID=`       | exact per-account totals (11,587 / 10,902 on two real accounts).                                          |
+| Call                                            | Result                                                                                         |
+| ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `/library/sections/{k}/all?type=4&unwatched=0`  | every watched episode in one paged read; all 9,582 carry `grandparentRatingKey`.               |
+| `/library/sections/{k}/all?type=4&viewOffset>0` | in-progress episodes. The `viewOffset>` filter is honoured (unlike `lastViewedAt>=`).          |
+| `/library/sections/{k}/all?type=1&viewOffset>0` | in-progress movies.                                                                            |
+| `/status/sessions/history/all?accountID=`       | exact per-account totals.                                                                      |
 
-`grandparentRatingKey` being present matters: the history log has only `grandparentKey` as a path and
-has to be parsed (`plex_pms.py:1394`). The section read does not.
+`grandparentRatingKey` matters: the history log has only `grandparentKey` as a path, which has to be parsed.
 
-### What is still impossible
+### Impossible
 
-Backdating. There is no date parameter on `/:/scrobble`, `/:/progress` or `/:/timeline`. The only
-mechanism is writing Plex's own SQLite directly, which Shortlist cannot reach (separate container, we
-do not mount Plex's database) and which is unsafe against a running server. **Out of scope, and the
-UI must say so rather than imply otherwise.**
+Backdating. No date parameter exists on `/:/scrobble`, `/:/progress` or `/:/timeline`. The only mechanism is
+writing Plex's own SQLite, which Shortlist cannot reach and which is unsafe against a running server. The UI
+says so rather than implying otherwise.
 
 ---
 
@@ -144,376 +109,268 @@ UI must say so rather than imply otherwise.**
 
 ### 3.1 Two reads, two consumers
 
-**Read A — the source's current state.** Four paged reads with the source's token (the admin token,
-since the source is always the owner):
+**Read A: the source's current state.** Four paged reads with the source's token (the admin token, since the
+source is the owner unless the picker says otherwise):
 
-- movies, `type=1&unwatched=0` → `ratingKey`, `viewCount`, `lastViewedAt`
-- movies, `type=1&viewOffset>0` → `ratingKey`, `viewOffset`, `duration`
-- episodes, `type=4&unwatched=0` → `ratingKey`, `grandparentRatingKey`, `viewCount`, `lastViewedAt`
-- episodes, `type=4&viewOffset>0` → `ratingKey`, `viewOffset`, `duration`
+- movies, `type=1&unwatched=0`: `ratingKey`, `viewCount`, `lastViewedAt`
+- movies, `type=1&viewOffset>0`: `ratingKey`, `viewOffset`, `duration`
+- episodes, `type=4&unwatched=0`: `ratingKey`, `grandparentRatingKey`, `viewCount`, `lastViewedAt`
+- episodes, `type=4&viewOffset>0`: `ratingKey`, `viewOffset`, `duration`
 
-This is what gets written to Plex. It is authoritative for _what_ is watched, and it is the only
-source that knows about partials.
+This is what gets written to Plex. It is authoritative for what is watched and the only source that knows
+about partials.
 
-**Read B — the source's play log**, `accountID=<source>`, no `since`, paged. This is what gets copied
-into Shortlist as the target's `watch_events`. It is the only source of **true dates** and of
-per-episode play history, and since scrobbles write no history rows, it is the only dated history the
-new account will ever have.
+**Read B: the source's play log**, `accountID=<source>`, no `since`, paged. It is copied into Shortlist as the
+target's `watch_events`. It is the only source of true dates and per-episode play history, and since
+scrobbles write no history rows, the only dated history the new account will ever have.
 
 ### 3.2 What gets written to Plex
 
-**Never a show key or a season key. Only leaves — episodes and movies.**
+**Never a show key or a season key. Only leaves: episodes and movies.**
 
-| Source state                      | Write                                                   |
-| --------------------------------- | ------------------------------------------------------- |
-| episode watched                   | one `/:/scrobble` per its own `viewCount`               |
-| episode in progress               | `/:/progress` with its `viewOffset`                     |
-| movie watched                     | one `/:/scrobble` per its own `viewCount`               |
-| movie in progress, never finished | `/:/progress` with its `viewOffset`                     |
-| movie watched **and** in progress | scrobble to `viewCount`, **then** `/:/progress`         |
-| show, at any level                | nothing — the show row is a consequence of its episodes |
+| Source state                      | Write                                           |
+| --------------------------------- | ----------------------------------------------- |
+| episode watched                   | one `/:/scrobble` per its own `viewCount`       |
+| episode in progress               | `/:/progress` with its `viewOffset`             |
+| movie watched                     | one `/:/scrobble` per its own `viewCount`       |
+| movie in progress, never finished | `/:/progress` with its `viewOffset`             |
+| movie watched and in progress     | scrobble to `viewCount`, then `/:/progress`     |
+| show, at any level                | nothing: the show row follows from its episodes |
 
-The last two rows are measured, not assumed. `10 Cloverfield Lane` (`viewCount 1`, `viewOffset
-490509`) replicated to `{'viewCount': 1, 'viewOffset': 490509}` exactly: neither write clobbers the
-other, in that order.
+The last two rows are measured: `viewCount 1` + `viewOffset 490509` replicated exactly, in that order.
 
-#### Why no show key — the shortcut is silently lossy
+#### Why no show key
 
-Scrobbling a show key does mark every episode: show 592000 (`12 Monkeys`, 47 episodes) went to
-**47/47** for Tester within a second. But it leaves the **show's own `viewCount` unset**, and
-`?type=2&unwatched=0` filters on exactly that. So the show was 47/47 and **absent from the section
-read** — the read Shortlist's own watch cache is built from (`plex_pms.watched_titles`). A transfer
-using the shortcut would produce shows Plex thinks are complete and Shortlist cannot see.
+Scrobbling a show key marks every episode (47/47 for a 47-episode show) but leaves the show's own `viewCount`
+unset, and `?type=2&unwatched=0` filters on exactly that. The show is 47/47 and absent from the section read
+Shortlist's own watch cache is built from (`plex_pms.watched_titles`). Scrobbling the 47 episodes instead
+reproduces the source: `viewedLeafCount` 47/47, show `viewCount` set, present in the section read. Cost: 47
+writes in 0.46 s. Across the owner's account the shortcut would have saved 4,167 writes (about eight
+seconds) for a class of silent mismatch.
 
-Scrobbling all 47 episodes instead reproduces the source: `viewedLeafCount` 47/47, show `viewCount`
-set, present in the section read. Cost: 47 writes in **0.46 s**. Across the owner's whole account the
-shortcut would have saved 4,167 writes — about eight seconds — in exchange for a class of silent
-mismatch. Not worth it.
+Season-key collapsing was modelled and came out worse (820 writes vs 625 on a 40-show sample), because
+partial shows are scattered viewing (18 of 802 Simpsons episodes).
 
-Season-key collapsing is out for a separate reason: modelled against the real account it came out
-_worse_ (820 writes vs 625 on a 40-show sample), because partial shows are scattered viewing — 18 of
-802 Simpsons episodes — so complete seasons are rare.
+**Per-episode `viewCount` matters.** A source show row reading `viewCount 56` against `viewedLeafCount 47`
+means nine rewatched episodes. One scrobble per episode gives 47; replicating each episode's own
+`viewCount` gives 56.
 
-**Per-episode `viewCount` matters too.** The source show row reads `viewCount 56` against
-`viewedLeafCount 47` — the owner rewatched nine episodes. A single scrobble per episode gives 47.
-Replicating each episode's own `viewCount` reproduces 56. The episode read already returns it.
+Estimated total for the owner's account: about 11,000 writes (9,582 watched episodes plus rewatches, 267
+episode offsets, 1,073 movies plus ~200 rewatches, 72 movie offsets).
 
-Estimated total for the owner's account: **about 11,000 writes** — 9,582 watched episodes plus their
-rewatches, 267 episode offsets, 1,073 movies plus ~200 rewatches, 72 movie offsets. At the measured
-~10 ms per write that is roughly two minutes. Today's code writes 1,608 and gets most of them wrong.
+#### Existing damage
 
-#### What this says about the existing product
+A show marked watched at show level is invisible to `watched_titles`. Any account the old transfer scrobbled
+has shows Plex reports complete and Shortlist cannot see, so its picks still offer titles it has
+"finished". Mirroring (§3.2a) repairs them on the next run.
 
-A show marked watched at show level is invisible to `watched_titles`. That is not only a transfer
-concern: **any account the current transfer has already scrobbled has shows Plex reports as complete
-and Shortlist cannot see**, so their picks still offer titles they have "finished". No transfer has
-ever run on the maintainer's server, but `:dev` and release users have had this feature since it
-shipped. Worth a separate look; out of scope here.
+### 3.2a Mirror, not merge, and the snapshot that makes it safe
 
-### 3.2a Mirror, not merge — and the snapshot that makes it safe
+The transfer mirrors: the target ends up matching the source, which means clearing state the source does not
+have, not only adding state it does (owner decision).
 
-The transfer **mirrors**: the target ends up matching the source, which means clearing state the
-source does not have, not only adding state it does.
+Add-only cannot meet the goal. The old transfer marks all 1,100 episodes of One Piece; a new add-only run
+scrobbles the 400 really watched, those are already marked, and the other 700 stay marked for ever.
 
-Add-only cannot meet the goal. An account carrying prior state — most importantly one the CURRENT
-transfer has already scrobbled — keeps everything wrongly marked. One Piece is the worked example:
-the old transfer marks all 1,100 episodes, the new one scrobbles the 400 that were really watched,
-those 400 are already marked, and **the other 700 stay marked for ever**. Re-running never repairs
-it, and the result is not a replica.
+So the write plan has a fourth category: anything watched or in-progress on the target that is not on the
+source is `/:/unscrobble`d, and any offset the source does not have is cleared.
 
-So the write plan gains a fourth category: anything watched or in-progress on the TARGET that is not
-watched or in-progress on the SOURCE is `/:/unscrobble`d, and any offset the source does not have is
-cleared. Owner decision, 2026-08-25.
+**This is the only destructive path in the feature, so it takes a snapshot first**, per plex-safety rule 2's
+reasoning. Before the first write, the target's complete state (every watched movie and episode with its
+`viewCount`, every `viewOffset`) is persisted. Undo restores from it exactly.
 
-**This is the only destructive path in the feature, so it takes a snapshot first** — the same rule 2
-that governs restriction writes, for the same reason. Before the first write, the target's complete
-state (every watched movie and episode with its `viewCount`, every `viewOffset`) is persisted. Undo
-restores from it exactly.
+Guards:
 
-That makes this version strictly safer than the one shipping today, which writes thousands of
-changes to someone's account with no snapshot and no undo at all.
-
-Two guards on top:
-
-- **Dry run lists what would be un-marked, by title**, not just a count. "This will remove 412 watches
-  from that account" is the sentence someone needs before they agree, and a bare number is not it.
-- The confirmation names the account and the number of removals. It is the one screen in this feature
-  where the copy has to say plainly that something gets deleted.
+- **Dry run lists what would be un-marked, by title**, not a count. "This will remove 412 watches from that
+  account" is the sentence someone needs before they agree.
+- The confirmation names the account and the number of removals. It is the one screen in this feature whose
+  copy must say plainly that something gets deleted.
+- A removal count over 20 is almost never someone's own viewing, so the preview says the count is old damage
+  instead of leaving a wall of removals to read as destruction.
 
 ### 3.3 Order
 
-Writes are sorted **ascending by the source's original timestamp** — oldest play first.
-
-Plex stamps everything `now`, so absolute dates are lost either way. But Continue Watching and
-"recently watched" sort by `lastViewedAt`, so writing in the source's chronological order makes the
-target's **relative** order match the source's exactly. It costs a sort and it fixes the shelf the
-person actually looks at.
+Writes are sorted ascending by the source's original timestamp, oldest play first. Plex stamps everything
+now, so absolute dates are lost either way, but Continue Watching and "recently watched" sort by
+`lastViewedAt`, so the target's relative order matches the source's.
 
 ### 3.4 What gets written to Shortlist
 
-- `watched_titles` for the target, as today, with correct per-show counts — plus `source_viewed_at`
-  from the source's `lastViewedAt`, unchanged.
-- `watch_events` for the target: the source's play-log rows, remapped to the target's
-  `plex_account_id`, with `history_key = f"transfer:{target_account}:{original_key}"` (the column is
-  unique and nullable; a namespaced key keeps the copy idempotent on re-run) and `source='transfer'`.
+- `watched_titles` for the target, with correct per-show counts, plus `source_viewed_at` from the source's
+  `lastViewedAt`.
+- `watch_events` for the target: the source's play-log rows remapped to the target's `plex_account_id`, with
+  `history_key = f"transfer:{target_account}:{original_key}"` (the column is unique and nullable; the
+  namespaced key makes re-runs idempotent) and `source='transfer'`.
+- When the play log has no row for a title (it does not reach back far, and a bulk "mark as watched" writes
+  none), the date comes from the leaf read's own `lastViewedAt`: a weaker fact (the latest view, not each
+  play), recorded as one row per title. Without it `source_viewed_at` stays NULL and every replicated title
+  reads as watched today, which is what that column exists to prevent (`TestDatesWhenThereIsNoPlayLog`).
+- `_copy_play_events` chunks its `IN (…)` lookups. One unbounded list exceeds SQLite's 32,766 variable limit
+  on a large account.
+- `source='transfer'` rows are exempt from the 90-day `watch_events` retention prune
+  (`run_persistence.py`), since they describe watches far older than the window and are the only carrier of
+  the true dates.
 
-**Copied events are excluded from pick attribution.** They are real watches for recommendation
-purposes and must feed recency and seeds, but they are not this person pressing play on a Shortlist
-row, and back-dated credits are a bug shape this codebase has already shipped twice. `event_credits()`
-and `shared_credits()` filter `source != 'transfer'`.
+**Copied events are excluded from pick attribution.** They are real watches for recommendation purposes
+(recency, seeds, the already-watched filter) but not this person pressing play on a Shortlist row. Counting
+them mints credits for rows that did nothing, inflates `row_effectiveness`, and through
+`_CreditInputs.observed` makes those credits impossible to withdraw. The filter is `source != 'transfer'` in
+`watch_events.py`, and the test asserts the outcome, not only that rows carry the marker.
 
-### 3.5 It becomes a job
+### 3.5 A durable job
 
-The transfer moves onto the durable queue (`jobs.py` catalog) instead of running inside the HTTP
-request (`api/watching_account.py:150`).
+The transfer runs on the durable queue (`jobs.py` catalog: `watching_account.transfer`,
+`watching_account.undo`), not inside the HTTP request, because progress reporting, resumability (plex-safety
+rule 6), the audit record and the undo payload belong there, and the read side is the slow half.
 
-Not primarily for time — at 2 ms a write it finishes in under a minute, and the earlier claim that it
-could not finish in a request was wrong. It becomes a job because that is where progress reporting,
-resumability (rule 6), the audit record and the undo payload all belong, and because the read side is
-the slow half.
-
-Resumability: the job records the keys it has written. A replay skips them. Idempotent by
-construction, except `viewCount` — repeated scrobbles increment, so the rewatch loop records its
-per-title progress rather than re-deriving it.
+Resumability: the job records the keys it has written and a replay skips them. Idempotent by construction
+except `viewCount` (repeated scrobbles increment), so the rewatch loop records its per-title progress rather
+than re-deriving it.
 
 ### 3.6 Verify, and undo
 
-**Verify** runs at the end: re-read the target's state with the same four reads and diff against the
-source. Report matched / missing / unreachable, with reasons ("in a library this account is not
-shared"). Today the transfer reports counts it never checked.
+**Verify** runs at the end (`_verify`): re-read the target with the same four reads and diff against the
+source. Report matched / missing / unreachable, with reasons ("in a library this account is not shared").
+It compares leaves, never show rows (a show row is derived state and can read 47/47 while missing from the
+show-level query). Show totals are aggregated from the episode read by `grandparentRatingKey`. This keeps
+verify independent of the write path.
 
-**Verify compares leaves, never show rows.** A show row is derived state — §3.2 showed it can read
-47/47 and still be missing from the show-level query. The diff is over episodes and movies, with show
-totals aggregated from the episode read by `grandparentRatingKey` (present on 9,850 of 9,850 episodes
-across both show libraries, so the aggregation is total). This is also what makes the verify pass
-independent of the write path rather than agreeing with it by construction.
+A target in a library it cannot see resolves to `unreachable` in verify (the key returns a clean 404), not to
+a failure.
 
-A miniature end-to-end of exactly this — 22 writes replicating one complete show, two partial shows,
-a zero-completed show, seven movies including a rewatched one and one both watched and in progress,
-and three in-progress episodes — matched the source on every item once the show key was dropped.
-
-**Undo** is a second job kind, and with mirroring it restores from the §3.2a snapshot rather than
-walking back a list of writes. That is the difference between "un-do what I added" and "put the
-account back how it was", and only the second is correct once the transfer can also remove things —
-a rollback that re-ticked what we un-ticked but forgot the `viewCount` and offsets behind them would
-leave a third state that never existed.
-
-Undo must also unscrobble the **show** key for every show it touched. Unscrobbling an episode leaves
-its show flagged (§2), so an episodes-only rollback leaves each show reading watched-with-nothing-
-watched — the same 0/N shape as the 63 shows on the owner's account.
+**Undo** is the second job kind. It restores from the §3.2a snapshot rather than walking back a list of
+writes: "put the account back how it was", not "un-do what I added", which would leave a third state that
+never existed once the transfer can also remove things. Undo also unscrobbles the show key for every show it
+touched (§2). The snapshot id is reachable from the snapshots listing (`GET /snapshots`), so a timed-out
+request still leaves a way back.
 
 ### 3.7 Dry run and audit
 
-`dry_run` logs the full would-be diff per title (rule 8). The audit event records intent and outcome
-including the per-category write counts (rule 10), so "what did the transfer do to this account" is
-answerable afterwards, which it currently is not.
+`dry_run` logs the full would-be diff per title (rule 8). The audit event records intent and outcome,
+including per-category write counts (rule 10).
 
 ---
 
 ## 4. Deliberately not doing
 
-- **Backdating Plex.** Impossible without writing Plex's database. Section 2.
-- **Season-key collapsing.** Measured, worse. Section 3.2.
-- **Keeping the two accounts in step afterwards** — re-copying plays the source makes later, for
-  people who keep forgetting to switch. A real idea, out of scope here, worth its own change once
-  this one is proven. (Not to be confused with "mirror" in §3.2a, which is about one run making the
-  target match the source, not about an ongoing sync.)
-- **Transferring ratings.** `userRating` is per-token and readable, but nobody asked, and it is a
-  separate promise.
+- **Backdating Plex.** Impossible without writing Plex's database.
+- **Season-key collapsing.** Measured, worse (§3.2).
+- **Keeping the two accounts in step afterwards** (re-copying later plays). Out of scope; "mirror" in §3.2a
+  means one run making the target match the source, not ongoing sync.
+- **Transferring ratings.** `userRating` is per-token and readable, but it is a separate promise.
 - **Any write to the source account.** Ever.
+- **Proactively detecting accounts damaged by the old transfer** and offering the repair unprompted. It would
+  mean reading every watching account's show rows for the 0/N shape on a schedule. Undecided.
 
 ---
 
 ## 5. Testing
 
-- Unit: the write-plan builder is pure — source state **and target state** in, ordered write list
-  out. Every cell of the matrix in 3.2 gets a case, including the three that bit us (show with zero
-  completed episodes; movie both watched and in progress; a target already scrobbled by the OLD
-  transfer, whose 700 spurious episodes must appear as removals).
-- Property: plan → apply → re-read → plan again must be a fixed point, and the second plan empty.
-- Undo: snapshot → mirror → undo → re-read must equal the snapshot exactly, including `viewCount`
-  and offsets, not merely watched/unwatched.
-- A target with watches of its OWN that the source lacks: they appear as removals, they are in the
-  dry-run listing by title, and undo brings every one of them back.
-- Fixtures (rule 11): recorded responses for each probed shape in section 2, including the
-  **empty** history log after a scrobble, which is the assumption most likely to change under a PMS
-  upgrade and the one nothing would otherwise catch.
-- `fake_plex` gains per-episode watch state and `viewOffset`, so e2e exercises the real shapes. Per
-  the testing rules, the fake must be no easier than the real server.
-- e2e: transfer against the fake, then assert a partially-watched show is still partial afterwards.
+- Unit: the write-plan builder is pure (source state and target state in, ordered write list out). Every cell
+  of the §3.2 matrix has a case, including show with zero completed episodes, movie both watched and in
+  progress, and a target already scrobbled by the old transfer, whose spurious episodes must appear as
+  removals.
+- Property: plan → apply → re-read → plan again is a fixed point, and the second plan is empty.
+- Undo: snapshot → mirror → undo → re-read equals the snapshot exactly, including `viewCount` and offsets.
+- A target with its own watches the source lacks: they appear as removals, in the dry-run listing by title,
+  and undo brings every one back.
+- Fixtures (rule 11): recorded responses for each §2 shape, including the empty history log after a
+  scrobble.
+- `fake_plex` has per-episode watch state and `viewOffset`, and ignores `time=0` the way the server does
+  (`TestClearingAnOffsetIsAFullReset` in `tests/unit/test_watch_replica.py`). A fake easier than the real
+  server hid the offset bug below; a fake may never be easier.
+- e2e: transfer against the fake, then assert a partially-watched show is still partial.
 
 ---
 
 ## 6. Rollout
 
-1. Land the read + plan + write path behind the existing `scrobble` flag, dry-run first.
-2. Run it against `Tester` on the live server, verify pass green, then undo and confirm Tester is
-   clean.
-3. Only then offer it in the wizard.
+Shipped with no feature flag: no `scrobble` flag exists in `shortlist/` (the word appears only as the Plex
+endpoint and `scrobble_as`). The UI's preview gate comes before an apply (§9). The recorded rollout was a dry run,
+then a live run against a test Home user (verify green, undo, confirm clean), then the wizard.
 
 ---
 
-## 7. Open questions
+## 7. Open
 
-- Managed users are restricted (`Tester` reads `restricted=1`). Library visibility is per-account, so
-  a title in a library the target cannot see must resolve to `unreachable` in the verify pass, not to
-  a failure. Confirmed reachable for all three sections on this server; not confirmed for a target
-  with narrower sharing — though an unreachable key returns a clean 404 (§2), which is exactly what
-  `scrobble_as` already treats as "skip, don't raise".
-- Whether the 90-day `watch_events` retention should be relaxed for `source='transfer'` rows, which
-  describe watches far older than the window.
-- Accounts already scrobbled by the PRE-1.x transfer carry shows Plex reports complete and
-  `watched_titles` cannot see (§3.2). Mirroring (§3.2a) repairs them on the next run, so no separate
-  migration is needed. Nothing PROMPTS those users, but the preview now names the situation when it
-  sees it: a removal count over 20 is almost never someone's own viewing, so the confirmation says
-  the count is old damage rather than leaving a wall of removals to read as destruction. Actively
-  detecting affected accounts and offering the repair unprompted is still undecided — it would mean
-  reading every watching account's show rows looking for the 0/N shape, on a schedule.
+- Not observed: a target with narrower library sharing than the source end to end (the failure mode, a clean
+  404, is understood).
+- Scale beyond the one live run (~11,000 writes) has been seen once, not repeatedly.
+- Accounts damaged by the old transfer are not detected proactively (§4).
 
-## 8. What was verified, and what was not
+## 8. What was verified
 
-Everything in §2 and §3.2 was exercised against `Tester` (1000001) on a large production server with `Tester`'s own
-server token, on 2026-08-25, and undone afterwards with the account re-read to confirm it was clean.
-The read-shape claims in §1 and §3.1 come from the live server with the admin token.
-
-Not verified, and knowingly so:
-
-- **Scale.** The largest run was 47 writes. The real transfer is ~11,000. Expected to be slower, not
-  different, but it has not been observed.
-- **A target with narrower library sharing than the source.** All three sections are shared with
-  `Tester`. An unreachable key returns a clean 404, so the failure mode is understood; the end-to-end
-  is not.
-- **The implementation.** None of it exists. The API layer is proven; the plan builder, the ordering,
-  the verify diff and the job wiring are not.
-
----
+Everything in §2 and §3.2 was exercised against the test Home user with its own server token and undone
+afterwards with the account re-read to confirm it was clean. The read shapes in §1 and §3.1 come from the
+live server with the admin token. Not verified: see §7.
 
 ## 9. Built vs. not built
 
-Implemented and covered by tests: the write plan and its ordering (`watch_replica.py`), the four
-reads and the three write verbs, mirroring with removals, the snapshot and undo, the verify pass, the
-copied play events and their date fallback, `source_viewed_at` stamping, the two durable job kinds,
-the pending-undo listing, `fake_plex`'s per-episode state, and the UI's preview gate.
+Built and tested: the write plan and its ordering, the four reads and three write verbs, mirroring with
+removals, snapshot and undo, verify, copied play events with their date fallback, `source_viewed_at`
+stamping, the two durable job kinds, the pending-undo listing, `fake_plex` per-episode state, and the UI's
+preview gate. Not built: keeping the two accounts in step afterwards (§4).
 
-**Source picker — built.** The page offers "Copy the history from" whenever there is more than one
-candidate, defaulting to the owner and sending no `from_user_id` at all in that case (the server owns
-who the owner is; the UI should not be a second place that knows). The TARGET stays restricted to
-Home users at both layers. This exists because the owner of the reference server watches on a SHARED
-account, so copying from the admin account would have replicated an empty history over a real one.
+**Source picker.**
 
-The picker had to drag the page's copy along with it. That copy was written when the owner was the
-only possible source, so it was second person throughout — "it ends up matching yours", "your own
-account is never written to", "Shortlist hasn't read your watch history yet", and, printed after a
-real Plex write as a checked fact, "that account now matches yours". All of them are false with
-another source chosen; the last attributes the verify pass to an account it never read (`_verify`
-compares the target against the SOURCE), and the watch-history one sends the owner to go and check
-their own history when it is someone else's that is missing. The four tests added with the picker all
-asserted on the REQUEST and passed throughout.
+The page offers "Copy the history from" whenever there is more than one candidate, defaulting to the owner
+and sending no `from_user_id` in that case (the server owns who the owner is). The target stays restricted to
+Home users at both layers. It exists because an owner may watch on a shared account, so copying from the
+admin account would replicate an empty history over a real one.
 
-Each sentence is now named after the account the run actually read from, second person only when that
-is the owner — and WHICH name depends on when the sentence is written. Before the write, the live
-selection: the preview panel is cleared whenever either end of the pair changes, so it always
-describes the current one. After it, a captured `reportedFrom`, because everything below the button
-reports a response that already came back and changing the picker does not unmount it. Derived live,
-the verified sentence followed the selection — copy from the owner, pick another account, and the
-page claimed "now matches <that account>" about an account the verify pass never read. The captured
-value is the LABEL rather than the id, so an account that leaves the list after the write cannot
-resolve back to "yours" and re-tell the original lie. The button that offers to read the history now
-names nobody at all, which is simply true: `sync.history` reads every enabled user and the owner.
+Copy rules for the page:
 
-The selection is DERIVED from the options each render, never reconciled in an effect: `users`
-refetches, so an account that is disabled or leaves the share mid-session drops out of the list while
-the stored id survives — leaving a blank `<select>` and a request that still carries
-`from_user_id`, which reads as "copying from your own account" while doing the opposite. Preview
-staleness keys on the PAIR for the same reason; on the target alone, a preview measured against one
-source could authorise a real run that reads another.
+- Every sentence names the account the run actually read from, second person only when that is the owner.
+- Before the write, the name comes from the live selection (the preview panel is cleared whenever either end
+  changes). After it, from a captured `reportedFrom` label, because the result describes a response that
+  already came back. The label, not the id, so an account that leaves the list cannot resolve back to
+  "yours". Deriving it live made the "now matches <account>" sentence follow the selection, claiming a match
+  for an account verify never read (`_verify` compares the target against the source).
+- The selection is derived from the current options each render, never reconciled in an effect: `users`
+  refetches, and a stored id for an account that dropped out would leave a blank `<select>` while the request
+  still carried `from_user_id`.
+- Preview staleness keys on the (source, target) pair, not the target alone, so a preview measured against
+  one source cannot authorise a real run that reads another.
 
-**Not built — keeping the two accounts in step afterwards.** Out of scope, see §4.
+---
 
-## 10. The live run — what it proved, and the two bugs it caught
+## 10. The live run
 
-Run against a large production server on 2026-08-25, owner (account 1000000, 10,948 watched leaves) → `Tester`
-(1000001), through the real HTTP API with the owner's API token. Verified by reading Plex
-DIRECTLY afterwards, never by trusting the report the feature produced.
+Owner (10,948 watched leaves) → a test Home user through the real HTTP API, verified by reading Plex
+directly afterwards. Result: 10,713 planned and applied, 0 unreachable, 0 verify mismatches, 10,948 dates
+carried, 0 leaves on one side only, 0 differing view counts or positions, the owner's account unchanged, and
+undo restored the target exactly.
 
-Final result, second run:
+The first run failed two ways nothing else had caught (3,288 tests passing):
 
-| | |
-| --- | --- |
-| planned / applied | 10,713 / 10,713 |
-| unreachable | 0 |
-| `verify_mismatched` | 0 |
-| dates carried (`events_copied`) | 10,948 |
-| owner leaves vs Tester leaves | 10,948 / 10,948 |
-| on owner only / on Tester only | 0 / 0 |
-| differing view counts / positions | 0 / 0 |
-| owner's own account changed | no |
-| undo restored Tester exactly | yes |
-
-The FIRST run is the more useful record, because it failed in two ways nothing else had caught.
-
-**1. `/:/progress?time=0` does not clear a view offset.** The undo planned `CLEAR_OFFSET` for 349
-items and reported 11,004 applied — and left **293 of them still part-watched**. Probed directly
-afterwards: an offset of 1,139,347 was still 1,139,347 after `time=0`, and only `/:/unscrobble`
-cleared it. Worse, the FAKE had modelled `time=0` as working, so the whole suite agreed with the
-wrong answer — a fake easier than the server, which is the one thing a fake may never be.
-
-The fix makes clearing an offset a **full reset**: `/:/unscrobble` zeroes the view count with the
-offset, so any count still wanted is rebuilt from zero afterwards. Pinned by
-`TestClearingAnOffsetIsAFullReset`, and the fake now ignores `time=0` exactly as the server does.
-
-**2. Copying the play log carried no dates at all.** `events_copied` was **0**. The owner's account
-has 10,948 watched leaves and effectively no play-log rows — the log does not reach back far enough,
-and a bulk "mark as watched" writes none at all. So `source_viewed_at` stayed NULL and every
-replicated title read as watched today, which is precisely the failure that column exists to prevent.
-
-The fix dates anything the log cannot from the leaf read's own `lastViewedAt` — a weaker fact (the
-latest view, not each play) recorded as one row per title rather than one per play. On the second run
-that carried all 10,948. Pinned by `TestDatesWhenThereIsNoPlayLog`.
-
-Both were invisible to 3,288 passing tests. They needed a real server.
+1. `/:/progress?time=0` does not clear an offset (§2). The undo reported 11,004 applied and left 293 items
+   part-watched. Pinned by `TestClearingAnOffsetIsAFullReset`.
+2. The play log carried no dates (`events_copied` was 0), so replicated titles read as watched today. Fixed by
+   the `lastViewedAt` fallback in §3.4. Pinned by `TestDatesWhenThereIsNoPlayLog`.
 
 ---
 
 ## 11. What the review found that the live run did not
 
-An Architecture Review pass over the finished diff found **three HIGH** issues, none of which the
-live run had surfaced, plus several MED. Recorded because each is a shape worth recognising again.
+An Architecture Review of the finished diff then found three HIGH issues the live run missed. Each is a shape
+to recognise again:
 
-**HIGH — the snapshot was never durable.** `_snapshot` only FLUSHED; the caller's transaction commits
-after all ~11,000 Plex writes. Anything raising in between — the verify read hitting a 500, the
-play-log copy, a stray `OperationalError` — rolled the snapshot back while the writes stayed on Plex.
-The retry then re-read a half-mirrored target, found the plan already converged, and took **no
-snapshot at all**: the un-marked watches were gone with no record anywhere. The comment above it
-claimed the opposite of what the code did.
+- **The snapshot was not durable.** `_snapshot` only flushed, and the caller's transaction committed after all
+  ~11,000 Plex writes. Anything raising in between rolled the snapshot back while the writes stayed on Plex;
+  the retry then found the plan converged and took no snapshot, so the un-marked watches were gone with no
+  record. Now `take_snapshot` commits in its own transaction before the first write and reuses an existing
+  un-restored snapshot for the same job, so a retry points at the true "before".
+- **Undo dropped view offsets.** `SET_OFFSET` was decided against the offset as read, before the plan ran, but
+  the reset above it (`/:/unscrobble`) zeroes the offset. An item being reset whose offsets already agreed got
+  no reposition. The comparison now uses the offset the target will have after any reset. Every earlier test
+  had a source offset of 0, which is why none caught it.
+- **Copied events were never excluded from attribution** (§3.4). The design said the filter existed before it
+  did.
 
-Fixed: `take_snapshot` commits in its own transaction before the first write, and reuses an existing
-un-restored snapshot for the same job so a retry keeps pointing at the true "before".
+Also fixed: a real mirror could run with no preview (the block keyed on `removals > 0`), and an
+acknowledgement survived a change of target; the service-level fake modelled un-scrobble as clearing one
+field; a show whose episodes were all removed kept its own `viewCount` and went invisible to
+`watched_titles`.
 
-**HIGH — the undo silently dropped view offsets.** `SET_OFFSET` was decided against the offset as
-READ, before the plan ran — but the reset above it is `/:/unscrobble`, which zeroes the offset too. An
-item being reset whose offsets already agreed got no reposition, and its position was lost; the undo
-then stamped `restored_at`, so a second press refused. Every existing case in
-`TestClearingAnOffsetIsAFullReset` had a source offset of 0, which is exactly why none caught it.
-
-Fixed: the comparison uses the offset the target will have AFTER any reset.
-
-**HIGH — copied events were never excluded from attribution.** §3.4 stated that `event_credits()` and
-`shared_credits()` filter `source != 'transfer'`. Nothing did. Every copied play was creditable to
-whatever row happened to contain that title at the copied timestamp, inflating `row_effectiveness` —
-and through `_CreditInputs.observed`, those credits could never be withdrawn. The covering test
-asserted only that the rows carried the marker, never that anything acted on it.
-
-Fixed in `_scan_plays`, and the test now asserts the outcome.
-
-**MED, all fixed:** a real mirror could run with no preview at all (the block keyed on
-`removals > 0`, so no preview read as "nothing to remove"), and an acknowledgement survived a change
-of target account; `_copy_play_events` built one unbounded `IN (…)` that would exceed SQLite's 32,766
-variable limit on a large account, **after** every Plex write had landed; the service-level fake
-modelled un-scrobble as clearing one field, which is what hid the offset bug; a show whose episodes
-were all removed kept its own `viewCount` and went invisible to `watched_titles`; and the snapshot id
-was reachable only from the in-flight response, so a timed-out request left a completed destructive
-run with no way back.
-
-The lesson worth keeping: the live run proved the feature WORKS, and the review found the ways it
-fails. Neither substitutes for the other.
+Lesson: the live run proved the feature works and the review found the ways it fails. Neither substitutes for
+the other.

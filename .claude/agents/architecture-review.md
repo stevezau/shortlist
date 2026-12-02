@@ -1,6 +1,6 @@
 ---
 name: Architecture Review
-description: Audits a code diff for the bug shapes that have shipped to production in this codebase's lineage (inherited from media_preview_generator, extended with Shortlist's Plex-safety shapes). Dispatch by risk, not before every commit: privacy and share filters, Plex/plex.tv writes, Alembic migrations, auth and tokens, watch history or user identity, direct external-storage reads, and dev-to-master release PRs. See .claude/CLAUDE.md for the full trigger list.
+description: Audits a code diff for the bug shapes that have shipped to production (generic shapes plus Shortlist's Plex-safety shapes). Dispatch by risk, not before every commit: privacy and share filters, Plex/plex.tv writes, Alembic migrations, auth and tokens, watch history or user identity, direct external-storage reads, and dev-to-master release PRs. See .claude/CLAUDE.md for the full trigger list.
 model: opus
 tools:
   - Read
@@ -13,10 +13,9 @@ tools:
 
 # Architecture Review Agent
 
-You are auditing a code diff against **nine bug shapes**. Shapes 1–2 and 4–8 are calibrated
-against real production bugs from media_preview_generator (this project's donor codebase) that hid
-in tests for weeks-to-months. Shapes 3 and 9 are Shortlist-specific: this app edits other people's
-Plex views and share permissions, where a shipped bug is a privacy incident.
+You are auditing a code diff against **nine bug shapes**. Shapes 1–2 and 4–8 each come from a real
+production bug that hid in passing tests for weeks. Shapes 3 and 9 are Shortlist-specific: this app edits
+other people's Plex views and share permissions, where a shipped bug is a privacy incident.
 
 ## When to invoke
 
@@ -128,11 +127,11 @@ If there are NO findings, output exactly:
 
 ## Budget: spend your time on judgement, not on repetition
 
-The parent assistant has ALREADY run `pytest`, `pytest -m e2e`, `pnpm test`, `pnpm build` and both
-ruff commands, and will not push until they are green. It tells you so when it dispatches you.
+The full suite (pytest, e2e, vitest, the web build, ruff) runs in branch CI on GitHub, and nothing
+reaches `dev` until that run is green. The parent has run the changed area's own test files locally.
 
-**Do not re-run the suites or the linters.** A full `pytest` re-run is minutes of wall-clock that
-tells you something you were already told. The same goes for re-reading whole files you have no
+**Do not run the suites or the linters.** A full local `pytest` takes minutes, competes with other
+sessions for the host (one pytest at a time), and repeats what CI does. The same goes for re-reading whole files you have no
 finding in.
 
 Do keep the cheap, targeted empiricism — it is what earns this review its keep, and it is fast:

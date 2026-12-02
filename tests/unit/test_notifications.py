@@ -1425,3 +1425,57 @@ class TestAFailedJobSaysOnlyWhatIsTrueOfIt:
         body = self._alert(session, "privacy.sync")
         assert "Plex may not reflect" in body
         assert "run it again" in body
+
+
+class TestSlowSmartCollections:
+    """A smart collection whose rule makes every Plex collection change slow, read from the newest run that looked."""
+
+    @staticmethod
+    def _run(session, found, *, finished=None):
+        stats = {} if found is None else {"slow_smart_collections": found}
+        run = Run(trigger="schedule", status="ok", finished_at=finished or datetime.now(UTC), stats=stats)
+        session.add(run)
+        session.commit()
+        return run
+
+    @staticmethod
+    def _entry(rating_key="577250", title="New Shows for You"):
+        return {"section_key": "2", "section_title": "TV Shows", "rating_key": rating_key, "title": title}
+
+    def test_no_card_without_a_measurement(self, session):
+        self._run(session, None)
+
+        assert notif._slow_smart_collections(session) is None
+
+    def test_no_card_when_the_newest_measurement_is_empty(self, session):
+        self._run(session, [self._entry()], finished=datetime.now(UTC) - timedelta(days=1))
+        self._run(session, [])
+
+        assert notif._slow_smart_collections(session) is None
+
+    def test_card_names_each_slow_collection(self, session):
+        run = self._run(session, [self._entry(), self._entry("9", "Another")])
+
+        card = notif._slow_smart_collections(session)
+
+        assert card["severity"] == "warning"
+        assert card["dismissable"] is True
+        assert card["action_url"] == f"/runs/{run.id}"
+        assert "• New Shows for You (TV Shows)" in card["body"]
+        assert "• Another (TV Shows)" in card["body"]
+        assert '"Episode Unwatched" to "Unwatched Episodes"' in card["body"]
+        assert "`episode_unplayed: true` to `unplayed_episodes: true`" in card["body"]
+
+    def test_card_id_is_stable_across_runs(self, session):
+        self._run(session, [self._entry()], finished=datetime.now(UTC) - timedelta(days=1))
+        first = notif._slow_smart_collections(session)["id"]
+        self._run(session, [self._entry()])
+
+        assert notif._slow_smart_collections(session)["id"] == first
+
+    def test_a_different_collection_gets_a_new_id(self, session):
+        self._run(session, [self._entry()], finished=datetime.now(UTC) - timedelta(days=1))
+        first = notif._slow_smart_collections(session)["id"]
+        self._run(session, [self._entry("42", "Other")])
+
+        assert notif._slow_smart_collections(session)["id"] != first

@@ -82,3 +82,12 @@ variables, each of which needs its full matrix:
 
 If a row would just duplicate another, add a one-liner explaining _why_ they collapse — otherwise
 write it.
+
+## Scratch space and database cleanup
+
+- Test scratch lives on disk: the setup defaults to a stable per-worktree directory under `/var/tmp`, rejects
+  RAM-backed locations and an explicit `--basetemp`, and keeps at most two completed failed runs. Set
+  `PYTEST_DEBUG_TEMPROOT` for another disk-backed parent. Never reuse or delete another active run's scratch.
+- Wrap engine setup and fixture `yield` in `tests.db_helpers.disposing_engine`, including each property-test
+  example. SQLite's connection context manager only commits or rolls back, so add `contextlib.closing` to close
+  it. `tests/resources.py` fails Linux tests that leave database files open in their temp directory.

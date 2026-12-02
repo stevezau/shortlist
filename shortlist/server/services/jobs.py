@@ -603,9 +603,8 @@ async def queue_privacy_sync(state, reason: str) -> None:
     The one entry point for "something changed and somebody's `label!=` excludes are now wrong".
     `privacy.sync` is `engine_run(ctx, [])`: it merges every account's filter and creates, promotes
     and delivers nothing, so it can only ever make the server MORE private (plex-safety rule 1) —
-    which is what makes it safe to fire straight from a mutation handler. It does also reposition our
-    hubs on the Recommended shelf, which is a Plex WRITE but a position-only one: it cannot promote,
-    unhide, or change who sees anything.
+    which is what makes it safe to fire straight from a mutation handler. It leaves shelf order alone
+    (`manage_shelf_order = False` in the job); the nightly run owns that.
 
     ONE EXCEPTION, and it is bounded: for an account the owner set `manage_sharing=0` ("leave their Plex sharing
     alone"), the pass REMOVES our per-person excludes from that one account instead of merging into it

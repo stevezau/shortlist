@@ -6,6 +6,12 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.16.1] - 2026-12-03
+
+### Added
+
+- Runs now name a smart collection in Plex that slows every row change, and say how to fix it.
+
 ## [1.16.0] - 2026-12-02
 
 ### Added

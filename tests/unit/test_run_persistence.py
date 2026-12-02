@@ -661,3 +661,31 @@ class TestFinalizeKeepsTheRunScope:
         _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", None, ok=1, errors=0)
         assert run.stats["scope"] == scope
         assert "expected_users" not in run.stats and "expected_rows" not in run.stats
+
+
+class TestSlowSmartCollectionsAreStored:
+    def _stats(self, found) -> dict:
+        from shortlist.engine.models import RunReport
+        from shortlist.server.db.models import Run
+        from shortlist.server.services.run_persistence import _finalize_run
+
+        report = RunReport(started_at=datetime.now(UTC))
+        report.slow_smart_collections = found
+        run = Run(trigger="schedule", status="running")
+        _finalize_run(run, report, None, None, ok=1, errors=0)
+        return run.stats
+
+    def test_slow_smart_collections_are_stored_when_measured(self):
+        from shortlist.engine.models import SlowSmartCollection
+
+        stats = self._stats([SlowSmartCollection("2", "TV Shows", "577250", "New Shows")])
+
+        assert stats["slow_smart_collections"] == [
+            {"section_key": "2", "section_title": "TV Shows", "rating_key": "577250", "title": "New Shows"}
+        ]
+
+    def test_the_key_is_absent_when_not_measured(self):
+        assert "slow_smart_collections" not in self._stats(None)
+
+    def test_an_empty_measurement_is_stored_as_an_empty_list(self):
+        assert self._stats([])["slow_smart_collections"] == []
