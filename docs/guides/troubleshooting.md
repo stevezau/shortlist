@@ -68,7 +68,7 @@ Shortlist can reach it. An error means the container can't, whatever a browser o
 
 A smart collection in Plex can add several seconds to every row change in a TV library with tens of thousands of episodes. Shortlist names the collection on the run page and in a notification when it finds one.
 
-To fix it, open the smart collection in Plex Web, edit it, and change its rule **Episode unwatched** to **Unwatched**. It keeps the same shows. If Kometa made the collection, change `episode_unplayed: true` to `unplayed_episodes: true` in your Kometa config instead, or Kometa puts the old rule back.
+To fix it, open the smart collection in Plex Web, edit it, and change its rule **Episode Unwatched** to **Unwatched Episodes**. It keeps the same shows. If Kometa made the collection, change `episode_unplayed: true` to `unplayed_episodes: true` in your Kometa config instead, or Kometa puts the old rule back.
 
 Plex re-checks every smart collection in a library after each change to any collection. A rule on episodes makes that check read every episode, so on a large library each check takes seconds. The same rule on shows is much cheaper.
 

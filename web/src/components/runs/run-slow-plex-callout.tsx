@@ -33,7 +33,7 @@ export function RunSlowPlexCallout({
           ))}
         </ul>
         <p>
-          Change its rule “Episode unwatched” to “Unwatched” in Plex (or
+          Change its rule “Episode Unwatched” to “Unwatched Episodes” in Plex (or
           “episode_unplayed” to “unplayed_episodes” in Kometa).{" "}
           <a
             href={DOCS_SLOW_RUNS_URL}

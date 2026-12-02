@@ -1463,7 +1463,7 @@ class TestSlowSmartCollections:
         assert card["action_url"] == f"/runs/{run.id}"
         assert "• New Shows for You (TV Shows)" in card["body"]
         assert "• Another (TV Shows)" in card["body"]
-        assert '"Episode unwatched" to "Unwatched"' in card["body"]
+        assert '"Episode Unwatched" to "Unwatched Episodes"' in card["body"]
         assert "`episode_unplayed: true` to `unplayed_episodes: true`" in card["body"]
 
     def test_card_id_is_stable_across_runs(self, session):

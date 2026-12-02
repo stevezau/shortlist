@@ -2075,9 +2075,12 @@ def _slow_smart_collection_phase(ctx: EngineContext, report: RunReport) -> None:
     Read-only and best-effort: a failed read leaves the report unmeasured (None) and never fails the run.
     """
     try:
-        report.slow_smart_collections = ctx.plex.slow_smart_collections()
+        found = ctx.plex.slow_smart_collections()
     except Exception as exc:
         logger.warning("smart collection check skipped: {}", exc)
+        return
+    if isinstance(found, list):
+        report.slow_smart_collections = found
 
 
 def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None:

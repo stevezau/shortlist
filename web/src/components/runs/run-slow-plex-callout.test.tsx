@@ -36,7 +36,7 @@ describe("RunSlowPlexCallout", () => {
   it("says what to change and links to the docs", () => {
     render(<RunSlowPlexCallout found={[ENTRY]} />);
     expect(
-      screen.getByText(/Change its rule “Episode unwatched” to “Unwatched” in Plex/),
+      screen.getByText(/Change its rule “Episode Unwatched” to “Unwatched Episodes” in Plex/),
     ).toBeInTheDocument();
     expect(screen.getByText(/“episode_unplayed” to “unplayed_episodes” in Kometa/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Why this slows runs" })).toHaveAttribute(

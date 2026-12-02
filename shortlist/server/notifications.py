@@ -867,7 +867,7 @@ def _slow_smart_collections(session: Session) -> dict | None:
             "These smart collections make that check scan every episode, which adds several seconds to each "
             "change and can stretch a run past an hour:\n\n"
             f"{bullets}\n\n"
-            'In Plex, edit each one and change its rule "Episode unwatched" to "Unwatched". It keeps the same '
+            'In Plex, edit each one and change its rule "Episode Unwatched" to "Unwatched Episodes". It keeps the same '
             "shows. If Kometa made it, change `episode_unplayed: true` to `unplayed_episodes: true` in your "
             "Kometa config instead, or Kometa will put the old rule back."
         ),
