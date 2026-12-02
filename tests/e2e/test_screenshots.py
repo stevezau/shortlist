@@ -407,7 +407,6 @@ EXTRA_ROWS = (
 )
 
 
-@skip_unless_capturing
 def _healthy_watch_sync(route: Route) -> None:
     """Show the watch sync as live: the test app's listener has no Plex socket and reports itself down."""
     response = route.fetch()
@@ -419,6 +418,7 @@ def _healthy_watch_sync(route: Route) -> None:
     route.fulfill(response=response, json=report)
 
 
+@skip_unless_capturing
 def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     build_real_rows(app)  # a real run against the fake server, so the pages have rows/picks/history
 
