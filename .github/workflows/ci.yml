@@ -37,6 +37,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       actions: read
+      contents: read # the commit lookup that gives this commit's tree
     outputs:
       green: ${{ steps.check.outputs.green }}
     steps:

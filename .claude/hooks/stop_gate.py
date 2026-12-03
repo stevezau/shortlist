@@ -3,10 +3,12 @@
 
 Checks only files the transcript shows Claude editing, so a chat-only session costs nothing. A failing
 stop is blocked (exit 2, output on stderr) at most MAX_BLOCKS times in a row, then the gate gives up for that turn
-so a check Claude cannot fix never traps it. Only one pytest may run on the host at a time, so a stop
-while another run is in flight is blocked with "wait and stop again" and does not count as a failure.
+so a check Claude cannot fix never traps it. Only one pytest may run on the host at a time, so while another
+run is in flight the gate waits for it (up to BUSY_WAIT_S); if it is still running, the stop is blocked and
+counts toward the same limit, so a run that never ends can't trap the session either.
 
-Opt out with SHORTLIST_STOP_GATE=0. SHORTLIST_STOP_GATE_PYTEST_ARGS adds pytest arguments (tests use it).
+Opt out with SHORTLIST_STOP_GATE=0. SHORTLIST_STOP_GATE_PYTEST_ARGS adds pytest arguments and
+SHORTLIST_STOP_GATE_BUSY_WAIT_S overrides the wait (tests use both).
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 from _hooklib import find_ruff, read_payload, relative_to_repo, repo_root, trim
@@ -25,6 +28,7 @@ from _hooklib import find_ruff, read_payload, relative_to_repo, repo_root, trim
 MAX_BLOCKS = 3
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
 PYTEST_TIMEOUT_S = 540
+BUSY_WAIT_S = 240  # the test run gets what is left of PYTEST_TIMEOUT_S, so both fit the 600s hook timeout
 
 
 def edited_python_files(transcript_path: str, repo: Path) -> list[Path]:
@@ -107,6 +111,14 @@ def other_pytest_running(repo: Path) -> int | None:
     return None
 
 
+def wait_for_other_pytest(repo: Path, seconds: float) -> int | None:
+    """Wait up to `seconds` for another pytest in the repo to finish; the pid still running, else None."""
+    deadline = time.monotonic() + seconds
+    while (busy := other_pytest_running(repo)) is not None and time.monotonic() < deadline:
+        time.sleep(2)
+    return busy
+
+
 def run(command: list[str], repo: Path, timeout: int = 120) -> tuple[int, str]:
     try:
         done = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=timeout)
@@ -171,16 +183,18 @@ def main() -> int:
     failures = ruff_failures(files, repo)
     tests = tests_for(files, repo)
     if tests:
-        busy = other_pytest_running(repo)
-        if busy is not None and not failures:
-            print(
-                f"Another pytest is running in this repo (pid {busy}); only one may run at a time. "
-                "Wait for it to finish, then stop again so the edited files' tests can run.",
-                file=sys.stderr,
+        wait_s = float(os.environ.get("SHORTLIST_STOP_GATE_BUSY_WAIT_S", BUSY_WAIT_S))
+        started = time.monotonic()
+        busy = wait_for_other_pytest(repo, wait_s)
+        if busy is not None:
+            failures.append(
+                f"Another pytest is running in this repo (pid {busy}); only one may run at a time, so the "
+                "edited files' tests did not run. Stop again once it has finished."
             )
-            return 2
-        if busy is None:
-            code, output = run(pytest_command(repo, tests), repo, PYTEST_TIMEOUT_S)
+        else:
+            # The hook has 600s in all; whatever the wait used comes off the test run.
+            budget = max(60, int(PYTEST_TIMEOUT_S - (time.monotonic() - started)))
+            code, output = run(pytest_command(repo, tests), repo, budget)
             if code not in (0, 5):  # 5: every test deselected, nothing failed
                 failures.append(f"pytest failed:\n{trim(output)}")
 

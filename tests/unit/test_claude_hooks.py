@@ -199,7 +199,11 @@ class TestMigrationFreezeGuard:
 MODULE = "VALUE = 1\n"
 PASSING_TEST = "from shortlist import mod\n\n\ndef test_value():\n    assert mod.VALUE == 1\n"
 FAILING_TEST = "from shortlist import mod\n\n\ndef test_value():\n    assert mod.VALUE == 2\n"
-GATE_ENV = {"SHORTLIST_STOP_GATE_PYTEST_ARGS": "-p no:xdist", "PYTEST_XDIST_AUTO_NUM_WORKERS": "0"}
+GATE_ENV = {
+    "SHORTLIST_STOP_GATE_PYTEST_ARGS": "-p no:xdist",
+    "PYTEST_XDIST_AUTO_NUM_WORKERS": "0",
+    "SHORTLIST_STOP_GATE_BUSY_WAIT_S": "0",
+}
 
 
 class TestStopGate:
@@ -339,6 +343,35 @@ class TestStopGate:
         assert result.returncode == 2
         assert "Another pytest is running" in result.stderr
         assert "pytest failed" not in result.stderr
+
+    @pytest.mark.skipif(shutil.which("pgrep") is None, reason="pgrep is not installed")
+    def test_a_pytest_that_never_finishes_cannot_trap_the_session(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        edited = repo / "shortlist" / "mod.py"
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "pytest"], cwd=repo)
+        try:
+            codes = [self.stop(repo, tmp_path, edited).returncode for _ in range(3)]
+            fourth = self.stop(repo, tmp_path, edited)
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+
+        assert codes == [2, 2, 2]
+        assert fourth.returncode == 0
+        assert "gave up" in fourth.stderr
+
+    @pytest.mark.skipif(shutil.which("pgrep") is None, reason="pgrep is not installed")
+    def test_the_gate_waits_for_another_pytest_then_runs_the_tests(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)", "pytest"], cwd=repo)
+        try:
+            result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py", SHORTLIST_STOP_GATE_BUSY_WAIT_S="30")
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+
+        assert result.returncode == 2
+        assert "pytest failed" in result.stderr
 
     @needs_ruff
     def test_a_ruff_failure_blocks_the_stop(self, repo, tmp_path):

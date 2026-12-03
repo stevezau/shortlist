@@ -34,5 +34,6 @@ editing it later changes fresh installs only. The design is in `.claude/docs/mig
 The answer is almost always a new migration that repairs forward. A hook denies edits that change a frozen
 migration's executable content; docstrings and comments are fine.
 
-Edit a frozen one only when you can answer, in writing, why every database already stamped at that revision is
-fine without the change. Then: `python scripts/check_migration_freeze.py --amend <NNNN> --reason "<that answer>"`.
+You can't edit a frozen one. If it truly must change, stop and give the owner the reason in writing: why every
+database already stamped at that revision is fine without the change. The owner makes the edit, then runs
+`python scripts/check_migration_freeze.py --amend <NNNN> --reason "<that answer>"`.

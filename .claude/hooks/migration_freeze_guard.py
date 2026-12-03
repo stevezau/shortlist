@@ -62,7 +62,8 @@ def deny(revision: str, name: str) -> None:
         f"{name}: migration {revision} is frozen and this edit changes its executable content. "
         f"It has already run on real databases, which never replay it, so the edit would change fresh "
         f"installs only. Write a new migration that brings existing databases forward instead. If the "
-        f"change is truly needed, run: python scripts/check_migration_freeze.py --amend {revision} "
+        f"change is truly needed, stop and tell the owner why: they make the edit themselves and then run "
+        f"python scripts/check_migration_freeze.py --amend {revision} "
         f'--reason "why every database already stamped {revision} is fine without this"'
     )
     print(
