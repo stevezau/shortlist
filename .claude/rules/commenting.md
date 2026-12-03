@@ -1,3 +1,11 @@
+---
+paths:
+  - "**/*.py"
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.sh"
+---
+
 # Commenting Guidelines
 
 Write code that speaks for itself. Before adding a comment, ask:

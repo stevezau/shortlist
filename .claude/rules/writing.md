@@ -1,3 +1,14 @@
+---
+paths:
+  - "README.md"
+  - "CHANGELOG.md"
+  - "docs/**"
+  - "web/src/**"
+  - "shortlist/**"
+  - ".github/dockerhub-overview.md"
+  - "unraid-templates/**"
+---
+
 # Writing for users
 
 Applies to every word a user reads: README, `docs/`, `.github/dockerhub-overview.md`, the Unraid template, UI

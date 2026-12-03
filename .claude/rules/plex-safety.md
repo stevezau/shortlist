@@ -1,3 +1,9 @@
+---
+paths:
+  - "shortlist/**"
+  - "tests/**"
+---
+
 # Plex safety rules
 
 Shortlist changes other people's Plex views and share permissions. These rules govern every code path that

@@ -23,9 +23,6 @@
       "Read(./config/**)"
     ]
   },
-  "enabledPlugins": {
-    "superpowers@claude-plugins-official": true
-  },
   "hooks": {
     "PreToolUse": [
       {
