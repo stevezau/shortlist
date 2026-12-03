@@ -65,8 +65,10 @@ jobs:
           # Anyone may open an issue, and the run must see theirs. Safe only because the model has no tools
           # and its output passes through the label allow-list in the next job.
           allowed_non_write_users: "*"
+          # `--tools=`, not `--tools ""`: the action's argument parser drops an empty value, which leaves every
+          # built-in tool on and loses the structured answer. `--tools=` reaches the CLI as no tools at all.
           claude_args: >-
-            --model haiku --max-turns 3 --tools "" --disallowedTools "mcp__*"
+            --model haiku --max-turns 3 --tools= --disallowedTools "mcp__*"
             --json-schema '{"type":"object","properties":{"labels":{"type":"array","maxItems":2,"items":{"type":"string","enum":["bug","enhancement","question","documentation"]}},"reply":{"type":"string","maxLength":1200}},"required":["labels","reply"],"additionalProperties":false}'
           prompt: |
             You triage issues for Shortlist, a self-hosted app that builds a private "Picked for you" row per person
