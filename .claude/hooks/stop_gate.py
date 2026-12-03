@@ -1,0 +1,199 @@
+#!/usr/bin/env python3
+"""Stop: Claude may not finish while the Python it edited this session fails ruff or its tests.
+
+Checks only files the transcript shows Claude editing, so a chat-only session costs nothing. A failing
+stop is blocked (exit 2, output on stderr) at most MAX_BLOCKS times in a row, then the gate gives up for that turn
+so a check Claude cannot fix never traps it. Only one pytest may run on the host at a time, so a stop
+while another run is in flight is blocked with "wait and stop again" and does not count as a failure.
+
+Opt out with SHORTLIST_STOP_GATE=0. SHORTLIST_STOP_GATE_PYTEST_ARGS adds pytest arguments (tests use it).
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+from _hooklib import find_ruff, read_payload, relative_to_repo, repo_root, trim
+
+MAX_BLOCKS = 3
+EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
+PYTEST_TIMEOUT_S = 540
+
+
+def edited_python_files(transcript_path: str, repo: Path) -> list[Path]:
+    """Existing .py files inside the repo that the session's Edit/Write/MultiEdit calls touched."""
+    found: dict[Path, None] = {}
+    try:
+        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return []
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        message = entry.get("message") if isinstance(entry, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") != "tool_use" or block.get("name") not in EDIT_TOOLS:
+                continue
+            file_path = (block.get("input") or {}).get("file_path")
+            if not isinstance(file_path, str) or not file_path.endswith(".py"):
+                continue
+            if relative_to_repo(file_path, repo) is not None and Path(file_path).is_file():
+                found[Path(file_path).resolve()] = None
+    return list(found)
+
+
+def is_test_file(relative: Path) -> bool:
+    return relative.parts[:1] == ("tests",) and (
+        relative.name.startswith("test_") or relative.name.endswith("_test.py")
+    )
+
+
+def tests_for(files: list[Path], repo: Path) -> list[Path]:
+    """Edited test files, plus the unit tests named after each edited shortlist module."""
+    tests: dict[Path, None] = {}
+    for file in files:
+        relative = file.relative_to(repo)
+        if is_test_file(relative):
+            tests[file] = None
+        elif relative.parts[:1] == ("shortlist",):
+            unit = repo / "tests" / "unit"
+            for candidate in [unit / f"test_{file.stem}.py", *sorted(unit.glob(f"test_{file.stem}_*.py"))]:
+                if candidate.is_file():
+                    tests[candidate.resolve()] = None
+    return list(tests)
+
+
+def ancestors(pid: int) -> set[int]:
+    chain = set()
+    while pid > 1:
+        chain.add(pid)
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+            pid = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return chain
+
+
+def other_pytest_running(repo: Path) -> int | None:
+    """The pid of a pytest controller running inside the repo, else None (same idea as pytest-serialize.sh)."""
+    try:
+        listing = subprocess.run(["pgrep", "-af", "[p]ytest"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    mine = ancestors(os.getpid())
+    for row in listing.splitlines():
+        pid_text, _, args = row.partition(" ")
+        if not pid_text.isdigit() or int(pid_text) in mine or "execnet" in args:
+            continue
+        try:
+            cwd = Path(f"/proc/{pid_text}/cwd").resolve()
+        except OSError:
+            continue
+        if cwd == repo or repo in cwd.parents:
+            return int(pid_text)
+    return None
+
+
+def run(command: list[str], repo: Path, timeout: int = 120) -> tuple[int, str]:
+    try:
+        done = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return 1, f"timed out after {timeout}s"
+    except OSError as error:
+        return 1, str(error)
+    return done.returncode, done.stdout + done.stderr
+
+
+def ruff_failures(files: list[Path], repo: Path) -> list[str]:
+    ruff = find_ruff(repo)
+    if ruff is None:
+        return []
+    names = [str(f) for f in files]
+    failures = []
+    for label, command in (
+        ("ruff check", [ruff, "check", *names]),
+        ("ruff format --check", [ruff, "format", "--check", *names]),
+    ):
+        code, output = run(command, repo)
+        if code != 0:
+            failures.append(f"{label} failed:\n{trim(output)}")
+    return failures
+
+
+def pytest_command(repo: Path, tests: list[Path]) -> list[str]:
+    venv_python = repo / ".venv" / "bin" / "python"
+    python = str(venv_python) if venv_python.exists() else sys.executable
+    extra = shlex.split(os.environ.get("SHORTLIST_STOP_GATE_PYTEST_ARGS", ""))
+    return [python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-m", "not e2e", *extra, *map(str, tests)]
+
+
+def counter_path(session_id: str) -> Path:
+    safe = re.sub(r"[^A-Za-z0-9_.-]", "_", session_id or "unknown")
+    return Path(tempfile.gettempdir()) / f"shortlist-stop-gate-{safe}.count"
+
+
+def read_count(path: Path) -> int:
+    try:
+        return int(path.read_text().strip())
+    except (OSError, ValueError):
+        return 0
+
+
+def main() -> int:
+    if os.environ.get("SHORTLIST_STOP_GATE") == "0":
+        return 0
+    payload = read_payload()
+    repo = repo_root()
+    files = edited_python_files(payload.get("transcript_path") or "", repo)
+    if not files:
+        return 0
+
+    counter = counter_path(str(payload.get("session_id") or ""))
+    failures = ruff_failures(files, repo)
+    tests = tests_for(files, repo)
+    if tests:
+        busy = other_pytest_running(repo)
+        if busy is not None and not failures:
+            print(
+                f"Another pytest is running in this repo (pid {busy}); only one may run at a time. "
+                "Wait for it to finish, then stop again so the edited files' tests can run.",
+                file=sys.stderr,
+            )
+            return 2
+        if busy is None:
+            code, output = run(pytest_command(repo, tests), repo, PYTEST_TIMEOUT_S)
+            if code not in (0, 5):  # 5: every test deselected, nothing failed
+                failures.append(f"pytest failed:\n{trim(output)}")
+
+    if not failures:
+        counter.unlink(missing_ok=True)
+        return 0
+
+    blocks = read_count(counter) + 1
+    counter.write_text(str(blocks))
+    if blocks > MAX_BLOCKS:
+        counter.unlink(missing_ok=True)  # the next turn starts with a fresh allowance
+        print(
+            f"Stop gate gave up after {MAX_BLOCKS} blocks; checks still failing:\n" + "\n\n".join(failures),
+            file=sys.stderr,
+        )
+        return 0
+    print("\n\n".join(failures), file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
