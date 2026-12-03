@@ -164,14 +164,15 @@ jobs:
       # shard failing on its own partial ~35%.
       # least_duration bin-packs by recorded cost; the default contiguous-chunk algorithm put
       # 52% of the work in one shard (measured), which is no better than not sharding by much.
-      # .test_durations only affects BALANCE — a stale entry makes a shard uneven, never skips a
-      # test. Refresh it with: pytest --store-durations
+      # tests/.test_durations only affects BALANCE — a stale entry makes a shard uneven, never skips a
+      # test. Refresh it with: pytest --store-durations --durations-path tests/.test_durations
       # --durations=25 costs nothing and makes every run self-diagnosing: when this job creeps up
       # again, the log already says which tests did it. A laptop cannot measure this — local
       # wall-clock here varied 106s-218s for the SAME code — so CI is the only honest instrument.
       - run: >-
           pytest --splits 3 --group ${{ matrix.shard }}
-          --splitting-algorithm least_duration --cov-fail-under=0 --durations=25
+          --splitting-algorithm least_duration --durations-path tests/.test_durations
+          --cov-fail-under=0 --durations=25
         env:
           # PEP 669 sys.monitoring instead of sys.settrace for coverage — 3.12+ and coverage>=7.4,
           # both of which this job pins. Verified locally to report the SAME 94.38%; it changes how
@@ -315,12 +316,12 @@ jobs:
       # the browser download itself is skipped when the cache above hits.
       - run: playwright install-deps chromium
       - run: playwright install chromium
-      # Its own durations file: .test_durations covers the unit suite, which is collected under
+      # Its own durations file: tests/.test_durations covers the unit suite, which is collected under
       # `-m 'not e2e'` and so has no entry for any of these.
       - run: >-
           pytest -m e2e --no-cov --reruns 2 --reruns-delay 5
           --splits 2 --group ${{ matrix.shard }}
-          --splitting-algorithm least_duration --durations-path .test_durations_e2e
+          --splitting-algorithm least_duration --durations-path tests/.test_durations_e2e
           --durations=15
 
   # A status context whose NAME does not change when the shard count does. `master` requires
