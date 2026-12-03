@@ -56,6 +56,18 @@ jobs:
           cache-dependency-glob: requirements.lock
       # The Stop gate runs ruff and the edited files' tests before Claude may finish, so they must be installed.
       - run: uv pip install --system -r requirements.lock && uv pip install --system -e ".[dev]"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7 # zizmor: ignore[cache-poisoning] owner-only trigger; this job publishes nothing
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm -C web install --frozen-lockfile
+      # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB runs Bash in a bubblewrap sandbox that needs socat. The action installs
+      # both only for workflows that set allowed_non_write_users; without them every Bash call fails.
+      - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap socat
       - uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -63,5 +75,6 @@ jobs:
           branch_prefix: agent/
           claude_args: >-
             --model sonnet
+            --allowedTools "Bash(pnpm -C web *),Bash(pytest *),Bash(python -m pytest *),Bash(python scripts/*),Bash(ruff *),Bash(gh issue view *),Bash(gh pr view *),Bash(gh run view *),Bash(git diff *),Bash(git log *),Bash(git status*)"
             --append-system-prompt "You are running in GitHub Actions for the repository owner. To build or fix
             an issue, use the deliver-issue skill and its On GitHub section."
