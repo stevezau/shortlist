@@ -75,6 +75,18 @@
           }
         ]
       }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/stop_gate.py\"",
+            "timeout": 600,
+            "statusMessage": "Checking ruff and tests on the subagent's edits"
+          }
+        ]
+      }
     ]
   }
 }

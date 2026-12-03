@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop: Claude may not finish while the Python it edited this session fails ruff or its tests.
+"""Stop and SubagentStop: Claude, or a subagent, may not finish while the Python it edited fails ruff or its tests.
 
 Checks only files the transcript shows Claude editing, so a chat-only session costs nothing. A failing
 stop is blocked (exit 2, output on stderr) at most MAX_BLOCKS times in a row, then the gate gives up for that turn
@@ -157,11 +157,17 @@ def main() -> int:
         return 0
     payload = read_payload()
     repo = repo_root()
-    files = edited_python_files(payload.get("transcript_path") or "", repo)
+    # A subagent (the implementer, say) keeps its own transcript; its stop is gated on its own edits.
+    is_subagent = payload.get("hook_event_name") == "SubagentStop"
+    transcript = payload.get("agent_transcript_path" if is_subagent else "transcript_path") or ""
+    files = edited_python_files(transcript, repo)
     if not files:
         return 0
 
-    counter = counter_path(str(payload.get("session_id") or ""))
+    key = str(payload.get("session_id") or "")
+    if is_subagent:
+        key += "-" + str(payload.get("agent_id") or "agent")
+    counter = counter_path(key)
     failures = ruff_failures(files, repo)
     tests = tests_for(files, repo)
     if tests:

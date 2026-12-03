@@ -2,6 +2,9 @@
 
 Shortlist changes other people's Plex views, so write-path changes get a strict review.
 
+Using an AI coding tool? Read [AI_POLICY.md](AI_POLICY.md) first; the agent setup it describes is already in the repo.
+Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
+
 ## Dev setup
 
 ```bash

@@ -97,6 +97,18 @@ filters, collections or restrictions.
 - Docs follow `.claude/rules/docs.md`: README, docs and reference change in the same PR as the feature.
 - Every word a user reads (docs, README, UI strings, notifications, row names) follows `.claude/rules/writing.md`.
 
+## Rules by area
+
+Read the rules file for the files you touch before editing them. Claude Code loads these on its own; other
+tools should open them.
+
+- Anything that writes to Plex or plex.tv: `.claude/rules/plex-safety.md`.
+- Python (`**/*.py`): `.claude/rules/python.md`; tests (`tests/**`): `.claude/rules/testing.md`.
+- Web app (`web/**`): `.claude/rules/frontend.md`.
+- Shell scripts: `.claude/rules/shell.md`; Dockerfile and compose files: `.claude/rules/docker.md`.
+- Behaviour users see (`shortlist/**`, `web/src/**`): `.claude/rules/docs.md`, docs change in the same PR.
+- Every word a user reads: `.claude/rules/writing.md`. Code comments: `.claude/rules/commenting.md`.
+
 ## Team
 
 Work is split across agents in `.claude/agents/`. Each file states the agent's goal, input, output and when it

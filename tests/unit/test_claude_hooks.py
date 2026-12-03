@@ -231,6 +231,32 @@ class TestStopGate:
         }
         return run_hook("stop_gate", payload, repo, tmp_path, **{**GATE_ENV, **env})
 
+    def subagent_stop(self, repo: Path, tmp_path: Path, *edited: Path):
+        agent_transcript = self.transcript(tmp_path, *edited).rename(tmp_path / "agent.jsonl")
+        payload = {
+            "session_id": "s1",
+            "agent_id": "a1",
+            "agent_type": "implementer",
+            "transcript_path": str(self.transcript(tmp_path)),
+            "agent_transcript_path": str(agent_transcript),
+            "hook_event_name": "SubagentStop",
+            "stop_hook_active": False,
+        }
+        return run_hook("stop_gate", payload, repo, tmp_path, **GATE_ENV)
+
+    def test_a_subagent_is_gated_on_its_own_edits(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+
+        result = self.subagent_stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+
+        assert result.returncode == 2
+        assert "pytest failed" in result.stderr
+
+    def test_a_subagent_without_python_edits_stops_at_once(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+
+        assert self.subagent_stop(repo, tmp_path).returncode == 0
+
     def test_a_session_without_python_edits_exits_zero_at_once(self, repo, tmp_path):
         result = self.stop(repo, tmp_path)
 
