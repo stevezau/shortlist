@@ -66,8 +66,7 @@ Python 3.12 is the only interpreter the image ships and CI tests.
 
 ## Testing
 
-- Write the test first, then run only that file or `-k <name>`. Running
-  the whole suite mid-edit is what made testing slow; one file takes seconds.
+- Write the test first, then run only that file or `-k <name>`; one file takes seconds.
 - The full suite runs on GitHub, never locally: push a branch, then `gh workflow run ci.yml --ref <branch>`.
   A branch run publishes nothing. A green branch run is the bar before pushing `dev`, and the `dev` push of that
   same commit then skips the tests and only publishes.
@@ -90,8 +89,8 @@ Python 3.12 is the only interpreter the image ships and CI tests.
 
 ## Rules by area
 
-Read the rules file for the files you touch before editing them. Claude Code loads these on its own; other
-tools should open them.
+Read the rules file for the files you touch before editing them. Claude Code loads a rule when it reads a file
+the rule covers, not when it creates one, so open the rule yourself before writing a new file.
 
 - Anything that writes to Plex or plex.tv, or touches privacy, share filters, collections or restrictions:
   `.claude/rules/plex-safety.md`. Its write ordering is what keeps rows private, and nothing checks it after the
@@ -115,12 +114,25 @@ is done. In tools that don't read that folder, follow the same split by hand.
 - `planner`: turns an issue and the scout's facts into a plan. The owner approves it before any code.
 - `implementer`: writes tests first, then code, from an approved plan. One at a time.
 - `verifier`: runs tests, linters and builds; returns pass or fail and the failures only.
-- Reviewers, run in parallel: `privacy-lens`, `test-lens`, `docs-lens`, and `Architecture Review` only on the
-  triggers listed in `.claude/CLAUDE.md`.
+- Reviewers, run in parallel: `privacy-lens`, `test-lens`, `docs-lens`, and `Architecture Review` on the
+  triggers below.
 - `simplifier`: removes what a passing diff doesn't need.
 
-Each agent file pins the cheapest model that can do its job. Never paste raw command output or whole files into the main
-session. Agents never merge, never push `dev` or `master`, and never touch a real Plex server.
+Each agent file pins the cheapest model that does its job well; the planner is the one Opus step. Never paste
+raw command output or whole files into the main session. Agents never merge, never push `dev` or `master`, and
+never touch a real Plex server.
+
+`Architecture Review` is expensive, so spend it where bugs are expensive. Run it before a change reaches `dev`,
+and fix its HIGH findings first, when the diff:
+
+- touches privacy, share filters, restrictions, or anything that writes to Plex or plex.tv;
+- adds or changes an Alembic migration;
+- touches auth, secrets or tokens;
+- reads or writes watch history or user identity (mapping one person's data onto another);
+- reads an external system's storage directly (e.g. the PMS database);
+- is a release (`dev` → `master`), whatever it contains.
+
+Skip it for UI-only, docs, logging, comment, test-only and dependency-bump changes; CI covers those.
 
 ## Where a new rule goes
 

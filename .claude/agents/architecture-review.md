@@ -1,6 +1,6 @@
 ---
 name: Architecture Review
-description: Audits a diff for the bug shapes that have reached production, Plex-safety above all. Expensive; dispatch only on the triggers in .claude/CLAUDE.md, before the change reaches dev.
+description: Audits a diff for the bug shapes that have reached production, Plex-safety above all. Expensive; dispatch only on the triggers in AGENTS.md, before the change reaches dev.
 model: opus
 tools:
   - Read

@@ -300,6 +300,9 @@ Your own triggers, on GitHub Actions (subscription; built 2026-12-04, replacing 
   would need its own tool deny rules, an Orca GitHub app, and a bot created from inside Orca.
 - The ruleset "Only the owner updates release branches" rejects any push to `dev` or `master` that isn't the
   owner's (proved with a probe workflow: GH013 for the Actions token, the owner's push accepted).
+- Injection-hardened, since `@claude deliver` on a stranger's issue still reads their text: no `actions`
+  permission, secrets scrubbed from subprocesses, pushes only to the action's own `agent/` branch, `v*` tags
+  owner-only too, and the skill takes a plan approval only from the owner's comments.
 
 Learn: event trust levels, why the runner is the sandbox, token scopes, safe outputs, egress control,
 per-run tool policy.

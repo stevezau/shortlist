@@ -1,12 +1,15 @@
 name: Claude
 
 # The owner's agent on GitHub: comment "@claude <request>" on an issue or pull request. "@claude deliver" on an
-# issue runs the deliver-issue skill up to its plan, and "@claude go" after the plan continues it to a draft PR.
+# issue runs the deliver-issue skill up to its plan; "@claude go" after the plan builds it and replies with a
+# link to open the PR, and opening it starts CI.
 #
-# Only the repository owner can start it (author_association == OWNER), so text from anyone else never reaches a
-# session that can write. It runs on the owner's Claude subscription (CLAUDE_CODE_OAUTH_TOKEN). It can push its
-# own branches, but the "Only the owner updates release branches" ruleset rejects any push to dev or master from
-# this token, and a dev push is a production deploy.
+# Only the repository owner can start it (author_association == OWNER), though the issue it reads may hold anyone's
+# text. So the job gets no `actions` permission (it can't start a workflow), subprocesses get no secrets
+# (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB), and the action's git wrapper pushes only the branch it created. The rulesets
+# "Only the owner updates release branches" and "Only the owner creates release tags" reject a push to dev,
+# master or a v* tag from this token; a dev push is a production deploy. It runs on the owner's Claude
+# subscription (CLAUDE_CODE_OAUTH_TOKEN).
 
 on:
   issue_comment: # zizmor: ignore[dangerous-triggers] the job runs only when author_association is OWNER
@@ -17,10 +20,6 @@ on:
     types: [submitted]
 
 permissions: {}
-
-concurrency:
-  group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
-  cancel-in-progress: false
 
 jobs:
   claude:
@@ -33,11 +32,16 @@ jobs:
         && github.event.review.author_association == 'OWNER')
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    # Job level, so the skipped runs for everyone else's comments never queue against (and cancel) the owner's.
+    concurrency:
+      group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
     permissions:
       contents: write
       pull-requests: write
       issues: write
-      actions: write # dispatch the branch CI run (pushes by this token start no workflows)
+    env:
+      CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -56,6 +60,7 @@ jobs:
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github_token: ${{ github.token }}
+          branch_prefix: agent/
           claude_args: >-
             --model sonnet
             --append-system-prompt "You are running in GitHub Actions for the repository owner. To build or fix
