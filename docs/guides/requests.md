@@ -376,7 +376,7 @@ linked to a person automatically when it signed in with the same Plex account. W
 open the person's page, go to **Settings**, and pick their account under **Overseerr account**. You
 need this when they use a local Overseerr account, when they are a managed profile (which can't sign
 in to Overseerr), or when you request as one account and watch on another. An account belongs to one
-person. Shortlist never guesses a match from a name or an email: a wrong guess would put one person's
+person. If that person has left the server, you can choose the account for someone else. Shortlist never guesses a match from a name or an email: a wrong guess would put one person's
 requests in another person's private row. A tag that fits nobody, or that two people could both claim,
 is ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
 or **Not linked** (click it to choose their account), plus the tag they've been given by hand.

@@ -8,7 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- A person's Overseerr account picker no longer says an account is linked to someone who has left. ([#203](https://github.com/stevezau/shortlist/issues/203))
+- On a person's page, an Overseerr account held by someone who has left the server now shows as free to choose. ([#203](https://github.com/stevezau/shortlist/issues/203))
 
 ## [1.16.1] - 2026-12-03
 
