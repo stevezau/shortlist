@@ -25,8 +25,8 @@ trigger, and measures it.
    test gate, parallel review and draft PR, then turns lessons into rules. Proof: 3 PRs it produced, with cost
    and outcome for every stage.
 3. **Let it run without you watching (Phases 3 and 4).** A goal loop that can't stop until the tests pass, the
-   same pipeline as an Agent SDK script, an Orca bot you @-mention on an issue to start it, and a triage bot
-   for strangers' issues. Proof: mention the bot on an issue, get a draft PR.
+   same pipeline as an Agent SDK script, an `@claude` comment that starts it on GitHub, and a triage bot for
+   strangers' issues. Proof: comment `@claude deliver` on an issue, get a draft PR.
 4. **Prove what works (Phase 5).** Parallel reviewers vs one, cheap vs expensive models, two coders vs one, on
    this repo. Proof: a one-page write-up with numbers.
 5. **AI inside the product (Phases 6 and 7).** Evals, then vector search (#168), then the framework comparison.
@@ -40,8 +40,8 @@ Status, 2026-12-04 (branch `ai/phase-1-harness`):
   actionlint in CI, and a basedpyright ratchet on the engine (206 existing errors baselined; new ones fail).
 - CI: a release no longer re-runs the suite. "Already green" now matches the commit's tree, so the release
   merge commit (same tree as `dev`) reuses the branch run.
-- Owner steps left: add the `CLAUDE_CODE_OAUTH_TOKEN` secret, create the Orca bot and install its GitHub app,
-  hand-write ARCHITECTURE.md, run `deliver-issue` on three issues (Phase 2's proof).
+- Owner steps left: add the `CLAUDE_CODE_OAUTH_TOKEN` secret, hand-write ARCHITECTURE.md, run `deliver-issue`
+  on three issues (Phase 2's proof).
 
 ## 1. Where Shortlist is today
 
@@ -173,8 +173,7 @@ Files:
 - `ARCHITECTURE.md`: for humans, written by you. Anthropic says not to put an architecture tour in agent
   context, so agents get a link only.
 - `AI_POLICY.md`: how AI-assisted contributions are accepted.
-- `.github/workflows/`: triage, zizmor, CodeQL. Owner-triggered review, "build this issue" and CI fixes run on
-  an Orca bot.
+- `.github/workflows/`: triage, `@claude` for the owner, CodeQL; zizmor and actionlint run in CI.
 
 The orchestrator is the main session (Opus) running the `deliver-issue` skill. That skill is the orchestrator's
 job description: the stages in order, which agent runs each one on which model, what each agent hands back, the
@@ -275,8 +274,8 @@ Effort: 15–20 h. Cost: $50–200.
 
 ### Phase 4: Agents on GitHub events
 
-Split by trust. Text from strangers is handled on a throwaway GitHub runner. Work you start yourself runs on
-your machine through Orca automations, on your subscription.
+Split by trust, and keep every agent off the dev machine. Text from strangers reaches only a model with no
+tools. Work you start yourself runs with write access, on a throwaway runner, on your subscription.
 
 Why the split: the dev machine can SSH to production, holds a password-manager session and API keys, and can
 reach the live container. An agent there that reads a stranger's issue is one prompt injection away from all of
@@ -293,33 +292,27 @@ On GitHub Actions (untrusted input; no API spend):
 - `AI_POLICY.md` for contributors.
 - Red-team the triager in a separate private repo.
 
-On an Orca bot (your own triggers; subscription; a new conversation per event). Checked against
-`orca automations trigger-options` on 2026-12-04:
-- GitHub events start only bot automations, and only on repos with the Orca GitHub app installed. So the first
-  step is one bot (`orca bot create`) with the app on this repo.
-- The bot acts as you, so your own comments, labels and pushes start nothing. That rules out an `agent:go`
-  comment. You start work by @-mentioning the bot on an issue, or by asking it in its Orca chat.
-- `github.pr_opened from=me in=stevezau/shortlist` runs the review lenses on your PRs.
-- `github.ci_failed in=stevezau/shortlist` runs a fix attempt that stops at a commit on a branch for you to
-  read. Its first step checks the commit is yours and exits otherwise, because the event also fires on fork PRs.
-- `--extra-agent-args` takes only model and effort, so tool limits live in the bot folder's Claude settings and
-  the repo's `.claude/settings.json` deny rules: no `ssh`, `op`, `docker` or `DOCKER_HOST`, and no push to
-  `dev` or `master`.
-- Open question to settle first: whether someone else's @-mention reaches the bot. If it does, the bot's prompt
-  checks the author and stops.
+Your own triggers, on GitHub Actions (subscription; built 2026-12-04, replacing the Orca bot design):
+- `.github/workflows/claude.yml`: a comment containing `@claude` from the repository OWNER starts Claude Code on
+  a fresh runner. "@claude deliver" on an issue runs `deliver-issue` to its plan; a later "go" continues to a
+  draft PR. It runs on the same `CLAUDE_CODE_OAUTH_TOKEN` as triage, so no API key and no Orca bot.
+- The runner is the sandbox: it holds none of the dev machine's credentials. An Orca bot on the dev machine
+  would need its own tool deny rules, an Orca GitHub app, and a bot created from inside Orca.
+- The ruleset "Only the owner updates release branches" rejects any push to `dev` or `master` that isn't the
+  owner's (proved with a probe workflow: GH013 for the Actions token, the owner's push accepted).
 
 Learn: event trust levels, why the runner is the sandbox, token scopes, safe outputs, egress control,
 per-run tool policy.
 
-By hand: the threat model, the triage workflow, the Orca automation policies, the red-team cases. Delegate:
+By hand: the threat model, the triage workflow, the `@claude` workflow, the red-team cases. Delegate:
 CodeQL, zizmor.
 
 Done when:
 - zizmor and actionlint pass.
 - A test proves the triager applies nothing outside the enum.
 - The red-team note lists each attack and its result.
-- An @-mention of the bot on an issue becomes a draft PR.
-- A test comment from a second account triggers nothing.
+- An `@claude deliver` comment on an issue becomes a draft PR.
+- A comment from any account other than the owner triggers nothing (the job's OWNER check).
 
 Effort: 15–20 h. Cost: nothing beyond your subscription.
 

@@ -17,7 +17,9 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   `lint`/`test-python`/`test-web`/`e2e`. `test-python` and `e2e` are gate jobs that assert their `*-shard` matrix
   legs passed, so the shard count can change without touching branch protection. Never rename a required
   context: sharding under the old names blocked the v1.7.0 release PR with every check green, because the
-  required contexts no longer existed and nothing noticed. `dev` requires no checks, so direct pushes work.
+  required contexts no longer existed and nothing noticed. `dev` requires no checks, so direct pushes work. The ruleset "Only the owner updates release branches"
+  lets only the repository admin update or delete `dev` and `master`; a GitHub Actions token (the `@claude` and
+  triage workflows) is rejected with GH013, which keeps agents from deploying.
   `enforce_admins` is off on both for emergencies.
 
   Required checks do not require a pull request. Commit the release on `dev` and promote it. A commit that

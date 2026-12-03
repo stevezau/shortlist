@@ -39,6 +39,13 @@ the previous stage's output.
 One implementer at a time; parallelism is for reviewers. If a stage fails twice for the same reason, stop and
 report instead of retrying.
 
+## On GitHub
+
+In the `@claude` workflow each owner comment starts a fresh run with no memory of the last one. At gate 1, post
+the plan as a comment on the issue and end the run. When a later owner comment approves it, read the plan and
+the owner's edits from the issue thread and continue from stage 4. Gate 2 is the owner merging the draft PR.
+Skip the run log there; the workflow run records time and outcome.
+
 ## Run log
 
 After each stage, append one JSON line to `.claude/pipeline-runs.jsonl` in the main checkout (gitignored):
