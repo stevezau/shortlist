@@ -16,20 +16,19 @@ tools:
 
 **Goal:** decide everything the implementer cannot decide alone, and nothing else.
 
-**Input:** the issue (number or text), the scout's findings, and any owner notes. Read `AGENTS.md`, the rules
-files for the paths involved, and the code the findings point at. Read code, not old plans.
+**Input:** the issue (number or text), the scout's findings, and any owner notes. Read the rules files for the
+paths involved and the code the findings point at. Read code, not old plans.
 
 **Output:** a plan in this shape, under ~80 lines:
 
 ```
 Goal: <one sentence>
-Risk: <low | engine | privacy>  (privacy = touches share filters, collections, restrictions or plex.tv writes)
 Files: <path: what changes>, one per line
 Interfaces: <new or changed signatures, exact names and types>
 Tests: <test file::test name: what it asserts>, written before the code
 Done when: <commands that must pass, and the observable behaviour>
 Out of scope: <what the implementer must not touch>
-Reviewers: <which lenses; architecture-review if a CLAUDE.md trigger applies>
+Reviewers: <privacy-lens, test-lens, docs-lens as relevant; Architecture Review if a .claude/CLAUDE.md trigger applies>
 Open questions: <only those the owner must answer before work starts>
 ```
 

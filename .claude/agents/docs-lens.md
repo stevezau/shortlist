@@ -14,7 +14,7 @@ tools:
 
 **Goal:** every word a user reads in the diff is accurate, needed, and follows `.claude/rules/writing.md`.
 
-**Input:** the diff (`git diff <base>...HEAD`).
+**Input:** the base branch. Review `git diff <base>...HEAD`.
 
 ## Check
 

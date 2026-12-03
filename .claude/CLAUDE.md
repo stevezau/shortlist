@@ -2,10 +2,9 @@
 
 # Claude Code only
 
-Hooks in `.claude/settings.json` run around every session: ruff after each Python edit, a refusal for edits that
-change a frozen migration, and a Stop gate that keeps a session, or a subagent such as the implementer, from
-finishing while the Python it edited fails ruff or its tests (`SHORTLIST_STOP_GATE=0` turns the gate off). Skills in `.agents/skills/` are linked as
-`.claude/skills/`.
+Hooks in `.claude/settings.json` may block you: a refused edit to a frozen migration (write a new migration
+instead), or a refused stop while edited Python fails ruff or its tests (fix them; the gate lets go after three
+tries, and `SHORTLIST_STOP_GATE=0` turns it off).
 
 ## Architecture Review
 

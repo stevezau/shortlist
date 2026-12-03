@@ -46,6 +46,9 @@ web/.vite/
 # second competing lockfile drifts from the real one and misleads anyone who reads it.
 package-lock.json
 
+# The deliver-issue skill's per-stage cost log (local measurement, summarised by hand)
+.claude/pipeline-runs.jsonl
+
 # Scratch worktrees created by background agents — full repo copies, never committed.
 .claude/worktrees/
 

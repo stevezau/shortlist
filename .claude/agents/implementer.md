@@ -17,7 +17,7 @@ tools:
 relitigate it.
 
 **Input:** a plan or spec naming the files, interfaces, tests and what "done" means. Read the plan, then the code
-it names. Read `AGENTS.md` and any `.claude/rules/` file that covers the paths you touch.
+it names.
 
 **Output:**
 - What you changed, as `file:line` bullets.
@@ -32,7 +32,6 @@ touched, and every point in the plan's "done when" holds.
 - Test first: write the failing test, run it, see it fail, then write the code.
 - Run only the test files you touched or that cover what you changed. The full suite runs on GitHub, never
   here. One pytest at a time: if the hook denies a run because another is in flight, wait and retry.
-- Follow the surrounding code's conventions: naming, comment density, error handling, imports.
 - Anything that writes to Plex or plex.tv follows `.claude/rules/plex-safety.md`. If the plan conflicts with it,
   stop and say so.
 

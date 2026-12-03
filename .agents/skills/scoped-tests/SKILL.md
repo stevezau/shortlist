@@ -5,8 +5,8 @@ description: Use when you need to know which tests to run for a change, before r
 
 # Run the tests that cover a change
 
-The full suite (about 7,000 tests) runs on GitHub, never locally. Locally you run only what covers your change,
-which takes seconds.
+The full suite runs on GitHub, never locally. Locally you run only what covers your change, which takes
+seconds.
 
 ## Pick the files
 
@@ -30,5 +30,4 @@ which takes seconds.
 ## When it's enough
 
 A green scoped run is the bar for a branch. Before anything reaches `dev`, push the branch and run the full
-suite there: `gh workflow run ci.yml --ref <branch>`. A Stop hook runs ruff and the name-matched tests for every
-Python file you edited, and won't let the session finish while they fail.
+suite there: `gh workflow run ci.yml --ref <branch>`.

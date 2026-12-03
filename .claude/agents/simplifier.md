@@ -14,7 +14,7 @@ tools:
 
 **Goal:** the smallest diff that still does what the plan asked.
 
-**Input:** the branch's diff against its base (`git diff <base>...HEAD`) and the plan.
+**Input:** the base branch and the plan. Review `git diff <base>...HEAD`.
 
 **Output:** what you removed or merged, as `file:line` bullets, and the test result in one line. "Nothing to
 simplify" is a fine answer.
@@ -31,5 +31,4 @@ simplify" is a fine answer.
 ## Rules
 
 - Behaviour stays identical. Never touch tests' assertions, and never touch Plex write ordering.
-- Never widen the diff into code the branch didn't change.
 - Never commit or push.

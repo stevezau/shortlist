@@ -64,15 +64,9 @@ tests/fakes/        fake_plex.py: stub PMS + plex.tv, so e2e runs the full wizar
 
 Python 3.12 is the only interpreter the image ships and CI tests.
 
-## Plex safety
-
-`.claude/rules/plex-safety.md` governs every code path that writes to Plex or plex.tv. Its write ordering is
-what keeps rows private, and nothing checks it after the fact, so read it before touching privacy, share
-filters, collections or restrictions.
-
 ## Testing
 
-- Write the test first (`superpowers:test-driven-development`), then run only that file or `-k <name>`. Running
+- Write the test first, then run only that file or `-k <name>`. Running
   the whole suite mid-edit is what made testing slow; one file takes seconds.
 - The full suite runs on GitHub, never locally: push a branch, then `gh workflow run ci.yml --ref <branch>`.
   A branch run publishes nothing. A green branch run is the bar before pushing `dev`, and the `dev` push of that
@@ -83,7 +77,6 @@ filters, collections or restrictions.
 - Locally, before pushing: the scoped test files plus `ruff check . && ruff format --check .`.
 - Prove a test has teeth by breaking the code only when the logic is risky or subtle. Undo the break from a
   backup copy or by hand: `git checkout <file>` also wipes uncommitted work.
-- Test conventions, scratch directories and database cleanup: `.claude/rules/testing.md`.
 
 ## Conventions
 
@@ -93,17 +86,18 @@ filters, collections or restrictions.
 - Conventional Commits (`feat:`, `fix:`, `docs:`, `test:`, `chore:`).
 - Settings live in the DB (`settings` table via `settings_store`). Env vars are one-time seeds migrated on first
   boot; infrastructure vars (`PORT`, `TZ`, `PUID`/`PGID`, `APP_BASE_PATH`) stay live.
-- Every schema change ships an Alembic migration.
-- Docs follow `.claude/rules/docs.md`: README, docs and reference change in the same PR as the feature.
-- Every word a user reads (docs, README, UI strings, notifications, row names) follows `.claude/rules/writing.md`.
+- Every schema change ships an Alembic migration (`.agents/skills/write-migration/`).
 
 ## Rules by area
 
 Read the rules file for the files you touch before editing them. Claude Code loads these on its own; other
 tools should open them.
 
-- Anything that writes to Plex or plex.tv: `.claude/rules/plex-safety.md`.
-- Python (`**/*.py`): `.claude/rules/python.md`; tests (`tests/**`): `.claude/rules/testing.md`.
+- Anything that writes to Plex or plex.tv, or touches privacy, share filters, collections or restrictions:
+  `.claude/rules/plex-safety.md`. Its write ordering is what keeps rows private, and nothing checks it after the
+  fact.
+- Python (`**/*.py`): `.claude/rules/python.md`; tests (`tests/**`, including scratch dirs and DB cleanup):
+  `.claude/rules/testing.md`.
 - Web app (`web/**`): `.claude/rules/frontend.md`.
 - Shell scripts: `.claude/rules/shell.md`; Dockerfile and compose files: `.claude/rules/docker.md`.
 - Behaviour users see (`shortlist/**`, `web/src/**`): `.claude/rules/docs.md`, docs change in the same PR.
@@ -116,20 +110,20 @@ is done. In tools that don't read that folder, follow the same split by hand.
 
 - The main session is the orchestrator. It decides, dispatches and reviews; it doesn't do bulk reading, test
   runs or typing itself. For a whole issue, it follows `.agents/skills/deliver-issue/SKILL.md`.
-- `scout` (haiku): facts from the code with `file:line`, no opinions. Use it when an answer needs more than about
-  five files.
-- `planner` (opus): turns an issue and the scout's facts into a plan. The owner approves it before any code.
-- `implementer` (sonnet): writes tests first, then code, from an approved plan. One at a time.
-- `verifier` (haiku): runs tests, linters and builds; returns pass or fail and the failures only.
-- Reviewers, run in parallel: `privacy-lens` (sonnet), `test-lens` (haiku), `docs-lens` (haiku), and
-  `Architecture Review` (opus) only on the triggers listed in `.claude/CLAUDE.md`.
-- `simplifier` (sonnet): removes what a passing diff doesn't need.
+- `scout`: facts from the code with `file:line`, no opinions. Use it when an answer needs more than about five
+  files.
+- `planner`: turns an issue and the scout's facts into a plan. The owner approves it before any code.
+- `implementer`: writes tests first, then code, from an approved plan. One at a time.
+- `verifier`: runs tests, linters and builds; returns pass or fail and the failures only.
+- Reviewers, run in parallel: `privacy-lens`, `test-lens`, `docs-lens`, and `Architecture Review` only on the
+  triggers listed in `.claude/CLAUDE.md`.
+- `simplifier`: removes what a passing diff doesn't need.
 
-Pick the cheapest model that can do the job, and never paste raw command output or whole files into the main
+Each agent file pins the cheapest model that can do its job. Never paste raw command output or whole files into the main
 session. Agents never merge, never push `dev` or `master`, and never touch a real Plex server.
 
 ## Where a new rule goes
 
 When a review finds a mistake worth preventing, encode it at the highest rung that can hold it: a lint rule or
 CI check, then a test, then a hook in `.claude/settings.json`, then a skill in `.agents/skills/`, and only last
-a line in this file. Prose is a request; the rest are guarantees.
+a line in this file. Prose is a request; the rest are enforced.

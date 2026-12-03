@@ -17,13 +17,8 @@ for any change: you understand it, it's tested, and it keeps other people's Plex
 
 ## The agent setup in this repo
 
-The repo carries the configuration its maintainer's agents use, so yours can use it too:
-
-- `AGENTS.md` and `.claude/CLAUDE.md`: what every agent reads first.
-- `.claude/agents/`: the roles (scout, implementer, verifier, reviewers).
-- `.agents/skills/`: step-by-step procedures, such as writing a migration.
-- `.claude/settings.json`: hooks that format edits, refuse edits to migrations that have already shipped, and
-  stop a session from finishing while its tests fail.
+The repo carries the configuration its maintainer's agents use, so yours can use it too. Start with
+`AGENTS.md`.
 
 ## Bots on this repository
 

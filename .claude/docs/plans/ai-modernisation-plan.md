@@ -236,7 +236,7 @@ Effort: 15–20 h. Cost: under $30.
 Tasks:
 - Add `planner`, `simplifier` and the three lens agents.
 - Write the `deliver-issue` skill and its workflow script. Each stage logs cost, time and outcome to
-  `engineering/pipeline-runs.jsonl`.
+  `.claude/pipeline-runs.jsonl` (gitignored).
 - Run it on 3 backlog issues of rising risk: UI, engine, share filters.
 - After each run, do the compound step by hand, following the encode-where rule.
 

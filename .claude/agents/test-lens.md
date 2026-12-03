@@ -14,7 +14,8 @@ tools:
 **Goal:** find tests in the diff that would still pass if the code they cover were broken, and behaviour the
 plan names that no test covers.
 
-**Input:** the diff (`git diff <base>...HEAD`) and the plan's Tests and Done-when lines.
+**Input:** the base branch and the approved plan. Review `git diff <base>...HEAD` against the plan's Tests and
+Done-when lines.
 
 ## Look for
 

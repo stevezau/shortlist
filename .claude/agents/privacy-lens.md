@@ -15,7 +15,7 @@ tools:
 **Goal:** find any path in the diff by which one person's row, picks, watch history or identity becomes visible
 to, or mapped onto, another person.
 
-**Input:** the diff (`git diff <base>...HEAD`) and the plan.
+**Input:** the base branch and the approved plan. Review `git diff <base>...HEAD`.
 
 Check against `.claude/rules/plex-safety.md`: write ordering (no promotion before excludes merge), merge-never-
 rebuild on share filters, touching only `shortlist_*` collections, deletes only on a confirmed label read, dry
