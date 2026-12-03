@@ -5,9 +5,10 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
 - **Branch model**: `dev` is the default/working branch; commit and push here, and every green `dev` push
   publishes `ghcr.io/stevezau/shortlist:dev`. `master` advances only by a `dev` → `master` PR at release time;
   release tags `vX.Y.Z` go on `master` (CI builds `:latest` + `:X.Y.Z` + `:dev`).
-- **One full CI run per commit.** The suite runs on the branch run that comes before a `dev` push. A push
-  (dev or tag) whose commit already has a green push or `workflow_dispatch` run skips the tests and only
-  publishes (`already-green` job in `ci.yml`, which runs `scripts/ci_already_green.sh`); a commit that never passed
+- **One full CI run per tree.** The suite runs on the branch run that comes before a `dev` push. A release's
+  merge commit has dev's tree, so the tag build is the same code that already passed. A push (dev or tag) whose
+  tree already has a green push or `workflow_dispatch` run (matched on `head_commit.tree_id`) skips the tests and only
+  publishes (`already-green` job in `ci.yml`, which runs `scripts/ci_already_green.sh`); a tree that never passed
   runs everything, and so does any doubt (an API error, a rate limit, unexpected output). A `master` push runs
   nothing, and `dev` → `master` PRs run nothing: `master`'s required checks are read from the PR head commit,
   which is the `dev` tip and already carries them. If a release PR ever shows those checks as "expected"

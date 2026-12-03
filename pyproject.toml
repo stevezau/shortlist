@@ -78,6 +78,8 @@ dev = [
     "pre-commit>=3.7",
     # scripts/build_llms_full.py and build_feed.py read the docs' YAML data files.
     "pyyaml>=6.0",
+    # Type-check ratchet on shortlist/engine (see [tool.basedpyright] and ci.yml's lint job).
+    "basedpyright>=1.40",
 ]
 
 [project.urls]
@@ -102,6 +104,13 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["shortlist"]
+
+# Ratchet: .basedpyright/baseline.json holds the errors that existed when this was added; only a new error
+# fails. Regenerate with `basedpyright --writebaseline` after FIXING errors, never to hide a new one.
+[tool.basedpyright]
+include = ["shortlist/engine"]
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

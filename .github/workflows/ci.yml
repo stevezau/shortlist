@@ -28,10 +28,10 @@ permissions:
 
 jobs:
   # A change normally reaches dev after a green branch run (`gh workflow run ci.yml --ref <branch>`)
-  # of the very commit that then gets pushed, and a release tag can point at a commit dev already
-  # passed. When this push's commit already has a green push or workflow_dispatch run, the test jobs
-  # skip and the run only publishes. pull_request runs don't count: they test a merge commit, not
-  # this SHA. Any doubt answers "not green" (scripts/ci_already_green.sh), so everything runs; if the
+  # of the very commit that then gets pushed, and a release tag points at a merge commit whose tree is
+  # dev's tip, which already passed. When a green push or workflow_dispatch run exists for this commit's
+  # tree, the test jobs skip and the run only publishes. pull_request runs don't count: they test a merge
+  # commit, not this tree. Any doubt answers "not green" (scripts/ci_already_green.sh), so everything runs; if the
   # check itself fails, the gates fail and nothing publishes.
   already-green:
     runs-on: ubuntu-latest
@@ -57,6 +57,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
@@ -80,6 +82,21 @@ jobs:
       # Dashes and padding words in text users read (.claude/rules/writing.md).
       - name: Prose check
         run: python scripts/check_prose.py
+      # Workflow security and syntax lint, as steps here and not new jobs, for the same reason as the
+      # migration check above. --offline: the online audits need a token and only cross-check action refs.
+      - name: Workflow security lint
+        run: pip install zizmor==1.33.1 && zizmor --offline --min-severity medium .github/workflows
+      - name: Workflow syntax lint
+        run: pip install actionlint-py==1.7.12.25 && actionlint
+      # A ratchet: .basedpyright/baseline.json holds the errors that existed when this was added, so only a
+      # new error in shortlist/engine fails. It resolves imports from the lock, the versions the image ships.
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0 # zizmor: ignore[cache-poisoning] lint job, publishes nothing
+        with:
+          enable-cache: true
+          cache-dependency-glob: requirements.lock
+      - run: uv pip install --system -r requirements.lock
+      - name: Type-check the engine against the baseline
+        run: pip install basedpyright==1.40.2 && basedpyright
 
   docs:
     name: Website
@@ -88,7 +105,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@f9c4492e86def3e644ab32a0ef185eda5b0c20d0 # v1 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           ruby-version: "3.3"
           bundler-cache: true
@@ -123,13 +142,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # 3.12 only, deliberately: the shipped artifact is a single Docker image built
       # FROM python:3.12-slim, so 3.12 is the only interpreter this runs on in
       # production. Bump this in the same change as the Dockerfile base image.
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -175,6 +196,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
@@ -212,6 +235,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # No `version:` — the action reads `packageManager` from web/package.json, the same field
       # corepack honours in the Dockerfile. Keeping one source of truth is deliberate: CI used to
       # pin pnpm 10 while the image build floated to latest, so pnpm 11's minimumReleaseAge default
@@ -220,7 +245,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           node-version: 22
           cache: pnpm
@@ -249,13 +274,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
       # uv, matching test-python. This job used pip with setup-python's cache and spent 16s on the
       # two installs where test-python spends 3s for the same dependencies — a straight 13s off the
       # longest job on the board, for no behaviour change.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -264,7 +291,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           node-version: 22
           cache: pnpm
@@ -280,7 +307,7 @@ jobs:
       - id: pw
         run: |
           echo "version=$(python -c 'import importlib.metadata as m; print(m.version("playwright"))')" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
@@ -345,6 +372,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
         with:
           # This job doesn't log in to Docker Hub, so base images come through Google's Docker Hub mirror:
@@ -445,6 +474,8 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -515,6 +546,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       - name: Extract this version's changelog section
         id: notes
         run: |

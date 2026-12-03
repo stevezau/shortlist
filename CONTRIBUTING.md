@@ -22,7 +22,7 @@ bash scripts/devrun.sh
 ```
 
 Run the whole suite once when you are done. While editing, run only the file you changed. If you change
-`pyproject.toml` dependencies, regenerate `requirements.lock` (the command is in `.claude/CLAUDE.md`).
+`pyproject.toml` dependencies, regenerate `requirements.lock` (the command is in `AGENTS.md`).
 
 ## Rules
 

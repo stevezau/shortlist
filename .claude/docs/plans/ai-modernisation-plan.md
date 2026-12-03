@@ -33,6 +33,16 @@ trigger, and measures it.
 
 Phases 1 to 5 are the evidence for an interview. Each ends with a one-page note in `engineering/`.
 
+Status, 2026-12-04 (branch `ai/phase-1-harness`):
+- Built: all agents (scout, planner, implementer, verifier, simplifier, three lenses), the `deliver-issue`,
+  `write-migration` and `scoped-tests` skills, three hooks with 24 tests, AGENTS.md with the Team section (a
+  draft to rewrite in your own words), `AI_POLICY.md`, the triage workflow, weekly CodeQL, zizmor and
+  actionlint in CI, and a basedpyright ratchet on the engine (206 existing errors baselined; new ones fail).
+- CI: a release no longer re-runs the suite. "Already green" now matches the commit's tree, so the release
+  merge commit (same tree as `dev`) reuses the branch run.
+- Owner steps left: add the `CLAUDE_CODE_OAUTH_TOKEN` secret, create the Orca bot and install its GitHub app,
+  hand-write ARCHITECTURE.md, run `deliver-issue` on three issues (Phase 2's proof).
+
 ## 1. Where Shortlist is today
 
 - **Your role pipeline lives in `~/.claude`, where only you can use it.** It has `scout` (haiku), `implementer`
@@ -270,7 +280,8 @@ your machine through Orca automations, on your subscription.
 
 Why the split: the dev machine can SSH to production, holds a password-manager session and API keys, and can
 reach the live container. An agent there that reads a stranger's issue is one prompt injection away from all of
-that. A GitHub runner holds nothing but a spend-capped key and a token scoped to one job.
+that. A GitHub runner holds nothing but a subscription token the model can't reach (it has no tools) and a
+GITHUB_TOKEN scoped to one job.
 
 On GitHub Actions (untrusted input; no API spend):
 - Triage on `issues: opened` with claude-code-action authenticated by `claude_code_oauth_token` (from

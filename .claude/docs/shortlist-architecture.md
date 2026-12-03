@@ -30,7 +30,7 @@ A map, not a contract. Read the tree when it matters.
 
 ```
 shortlist/
-├── .claude/                      # CLAUDE.md, rules/, agents/architecture-review.md, docs/
+├── .claude/                      # CLAUDE.md, rules/, agents/, hooks/, docs/ (AGENTS.md at the root)
 ├── .github/                      # workflows/ci.yml + dockerhub.yml, dependabot, issue/PR templates
 ├── shortlist/                    # Python package
 │   ├── engine/                   # pure library: no FastAPI or DB imports; talks to clients only
