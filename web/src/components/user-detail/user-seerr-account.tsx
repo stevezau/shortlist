@@ -83,9 +83,11 @@ export function UserSeerrAccount({ user }: { user: User }) {
     0,
   );
   const others = (users.data ?? []).filter((u) => u.id !== user.id);
+  // Departed people hold nothing: a run skips them and the server frees their account on a new claim.
+  const holders = others.filter((u) => !u.departed);
   // Whoever ELSE the owner handed an account to: their claim beats the account's own Plex link.
   const chosenFor = (accountId: number): User | undefined =>
-    others.find((u) => u.seerr_user_id === accountId);
+    holders.find((u) => u.seerr_user_id === accountId);
   const handedTo = automatic ? chosenFor(automatic.id) : undefined;
   const optionName = (account: (typeof accounts)[number]): string => {
     const holder = chosenFor(account.id);

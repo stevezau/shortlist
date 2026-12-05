@@ -156,6 +156,17 @@ describe("UserSeerrAccount", () => {
     expect(screen.getByRole("combobox")).toHaveValue("0");
   });
 
+  it("ignores a departed person who still holds the account", async () => {
+    const gone = makeUser({ id: 6, username: "gone", display_name: "Gone", plex_account_id: 888, seerr_user_id: 30, departed: true });
+    getUsers.mockResolvedValue([SARAH, MIKE, gone]);
+    renderPicker(MIKE);
+    expect(await screen.findByText("Linked automatically as mike-signin")).toBeInTheDocument();
+    expect(screen.queryByText(/instead/)).toBeNull();
+    expect(screen.queryByText(/Gone/)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Change" }));
+    expect(screen.getByRole("option", { name: "mike-signin" })).toBeInTheDocument();
+  });
+
   it("marks an account chosen for another person, so picking it isn't a surprise refusal", async () => {
     const profile = makeUser({ id: 6, username: "profile", display_name: "Profile", plex_account_id: 888, seerr_user_id: 12 });
     getUsers.mockResolvedValue([SARAH, MIKE, profile]);

@@ -6,6 +6,10 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Fixed
+
+- On a person's page, an Overseerr account held by someone who has left the server now shows as free to choose. ([#203](https://github.com/stevezau/shortlist/issues/203))
+
 ## [1.16.1] - 2026-12-03
 
 ### Added
