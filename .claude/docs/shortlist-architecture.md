@@ -249,6 +249,9 @@ run in parallel — `e2e` deliberately does NOT wait on `test-web`'s `web-dist`
 artifact; it builds its own copy of the SPA so it can start at t=0 instead of queuing behind
 `test-web`, trading one extra `vite build` for keeping that wait off the critical path.
 
+`.github/workflows/dependabot-lock.yml` runs on Dependabot's pip branches, which bump `pyproject.toml` and leave
+`requirements.lock` alone. It regenerates the lock, commits it to the branch and starts `ci.yml` on that commit.
+
 `docker-smoke` is the only job that runs the actual IMAGE. Everything else tests the source — `e2e`
 boots uvicorn in-process — so nothing else would notice the PUID/PGID drop failing, `web/dist`
 landing where the app doesn't look, or a runtime package missing from the image. It builds

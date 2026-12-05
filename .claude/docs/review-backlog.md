@@ -10,6 +10,17 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 
 ## OPEN
 
+**Dependabot lock workflow (Architecture Review 2026-12-06):**
+
+- LOW: a `ci.yml` run on a Dependabot branch that Dependabot did not start (the `workflow_dispatch` from
+  `dependabot-lock.yml`, or the owner pushing to the branch) is assumed to get the normal Actions secrets, so
+  the `coverage` job holds `CODECOV_TOKEN` while the bumped dependency's code runs in the test shards. The
+  shards reach it only through the coverage artifact, so the worst case is a fake coverage upload. Fix: skip
+  the Codecov upload when the ref is not `dev`.
+- LOW: re-running an old `dependabot-lock.yml` run after the branch has moved resolves the lock from that run's
+  original commit and writes it onto the current head. It fails loudly, at CI's lock check on the run it then
+  starts. Fix: read the head first and stop unless it is `$GITHUB_SHA` or a commit whose only parent is.
+
 **Chosen Overseerr accounts (#181, Architecture Review 2026-11-08):**
 
 - MED: `users.seerr_user_id` stores a bare Overseerr id, so if Overseerr is reinstalled or reset and gives

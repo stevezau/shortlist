@@ -1,0 +1,86 @@
+name: Dependabot lock
+
+# Dependabot's pip pull requests bump pyproject.toml and leave requirements.lock alone, so CI's lock check failed on
+# every one of them until someone regenerated the lock by hand (#165, #184, #194, #209). This regenerates it on
+# Dependabot's branch, then starts CI on the new commit: a commit made with the workflow's own token starts no run
+# by itself.
+#
+# "[dependabot skip]" lets Dependabot rebase over the commit. A rebase pushes the branch again, which reruns this.
+
+on:
+  push:
+    branches: ["dependabot/pip/**"]
+
+permissions: {}
+
+# A rebase can push the branch again mid-run. Only the newest push's lock should land.
+concurrency:
+  group: dependabot-lock-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Resolving can build a package from source, which runs that package's code. So this job holds no write token
+  # and hands over one file (tests/unit/test_workflow_policy.py).
+  compile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+      # The command in AGENTS.md, which the lock's header records. The existing lock keeps every other pin.
+      - run: >-
+          uv pip compile pyproject.toml
+          --extra anthropic --extra openai --extra google --extra posters
+          --python-version 3.12 --python-platform linux
+          --output-file requirements.lock
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: requirements-lock
+          path: requirements.lock
+          if-no-files-found: error
+          retention-days: 1
+
+  # Checks nothing out and runs nothing from the branch: it writes the one file through the API.
+  commit:
+    needs: [compile]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # the commit on Dependabot's branch
+      actions: write # starting CI on that commit
+    steps:
+      # Unpacked outside the working directory. Git obeys a `.git` it finds where it runs, and this artifact comes
+      # from the job that may have run a package's code.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: requirements-lock
+          path: ${{ runner.temp }}/lock
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          lock="$RUNNER_TEMP/lock/requirements.lock"
+          # A link would make base64 below read whatever it points at, with the token in this job's environment.
+          if [[ ! -f "$lock" || -L "$lock" ]]; then
+            echo "::error::the artifact is not a plain requirements.lock file"
+            exit 1
+          fi
+          api="repos/$GITHUB_REPOSITORY"
+          current=$(gh api "$api/contents/requirements.lock?ref=$BRANCH" --jq .sha)
+          if [ "$current" != "$(git hash-object --no-filters "$lock")" ]; then
+            gh api -X PUT "$api/contents/requirements.lock" \
+              -f branch="$BRANCH" -f sha="$current" \
+              -f message="chore(deps): regenerate requirements.lock [dependabot skip]" \
+              -f content="$(base64 -w0 "$lock")"
+          fi
+          # The pushed commit already has its own CI run. Any other head is the commit above, which has none.
+          # Read after the write, so a rerun whose first attempt committed and then failed still starts CI.
+          if [ "$(gh api "$api/git/ref/heads/$BRANCH" --jq .object.sha)" != "$GITHUB_SHA" ]; then
+            gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+          fi

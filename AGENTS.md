@@ -31,9 +31,10 @@ pytest tests/unit/test_foo.py   # one file while editing (see Testing)
 pytest -m e2e                   # Playwright vs an in-process app + fake_plex; rebuild web/dist first
 ruff check . --fix && ruff format .
 
-# Regenerate requirements.lock whenever pyproject's dependencies change (Dependabot's pip PRs bump pyproject
-# only). Resolves for the image's interpreter/OS, so it is safe to run anywhere. CI's lint job fails on a lock
-# that misses a dependency or holds a version pyproject doesn't allow.
+# Regenerate requirements.lock whenever pyproject's dependencies change. Dependabot's pip PRs bump pyproject
+# only, and .github/workflows/dependabot-lock.yml runs this command on their branch. Resolves for the image's
+# interpreter/OS, so it is safe to run anywhere. CI's lint job fails on a lock that misses a dependency or holds
+# a version pyproject doesn't allow.
 uv pip compile pyproject.toml \
   --extra anthropic --extra openai --extra google --extra posters \
   --python-version 3.12 --python-platform linux \

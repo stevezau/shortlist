@@ -4,6 +4,11 @@
   every built-in tool and no structured answer (2026-12-04). Write `--tools=`.
 - A Claude run that a stranger's text can reach must either be started only by the owner or have no tools.
 - `dev` takes pull requests, so a write token could merge one. Only the owner's push may publish an image.
+- Resolving dependencies can build a package from source, which runs that package's code. The job that resolves
+  the lock for Dependabot holds no write token, and the job that commits it checks nothing out and unpacks that
+  job's file where git will not read a planted `.git` (Architecture Review, 2026-12-06).
+- The lock's header records the command that made it. A workflow that ran another command would rewrite the lock
+  a different way each time it and a person took turns.
 """
 
 from pathlib import Path
@@ -11,7 +16,8 @@ from pathlib import Path
 import pytest
 import yaml
 
-WORKFLOWS = sorted((Path(__file__).parents[2] / ".github" / "workflows").glob("*.yml"))
+ROOT = Path(__file__).parents[2]
+WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
 # Events whose payload or target can carry text from someone without write access.
 UNTRUSTED_EVENTS = {"issues", "issue_comment", "pull_request_review_comment", "pull_request_review", "discussion"}
 
@@ -52,7 +58,29 @@ def test_claude_on_untrusted_events_is_owner_only_or_has_no_tools(path):
 
 
 def test_only_the_owners_push_publishes_an_image():
-    ci = _load(Path(__file__).parents[2] / ".github" / "workflows" / "ci.yml")
+    ci = _load(ROOT / ".github" / "workflows" / "ci.yml")
 
     assert "github.actor == github.repository_owner" in ci["jobs"]["docker"]["if"]
     assert "github.actor != github.repository_owner" in ci["jobs"]["owner-pushes-only"]["if"]
+
+
+def test_the_dependabot_lock_is_resolved_without_a_write_token_and_committed_without_a_checkout():
+    jobs = _load(ROOT / ".github" / "workflows" / "dependabot-lock.yml")["jobs"]
+
+    assert jobs["compile"]["permissions"] == {"contents": "read"}
+    download, write = jobs["commit"]["steps"]
+    assert download["uses"].startswith("actions/download-artifact@")
+    # Git obeys a `.git` in the directory it runs in, and the artifact could carry one with a filter command.
+    assert download["with"]["path"].startswith("${{ runner.temp }}/")
+    assert "git hash-object --no-filters" in write["run"]
+    assert "git clone" not in write["run"] and "git checkout" not in write["run"]
+
+
+def test_the_dependabot_lock_workflow_runs_the_command_the_lock_records():
+    jobs = _load(ROOT / ".github" / "workflows" / "dependabot-lock.yml")["jobs"]
+    recorded = (ROOT / "requirements.lock").read_text().splitlines()[1].removeprefix("#").strip()
+
+    commands = [" ".join(str(step.get("run", "")).split()) for step in jobs["compile"]["steps"]]
+
+    assert recorded.startswith("uv pip compile")
+    assert recorded in commands
