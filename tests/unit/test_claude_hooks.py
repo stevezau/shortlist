@@ -212,6 +212,9 @@ MODULE = "VALUE = 1\n"
 PASSING_TEST = "from shortlist import mod\n\n\ndef test_value():\n    assert mod.VALUE == 1\n"
 FAILING_TEST = "from shortlist import mod\n\n\ndef test_value():\n    assert mod.VALUE == 2\n"
 GATE_ENV = {
+    # The passing and failing test files are the same size, so a rewrite within the same second left a .pyc
+    # that still looked current and the old test ran (1 in 3 runs flaked).
+    "PYTHONDONTWRITEBYTECODE": "1",
     "SHORTLIST_STOP_GATE_PYTEST_ARGS": "-p no:xdist",
     "PYTEST_XDIST_AUTO_NUM_WORKERS": "0",
     "SHORTLIST_STOP_GATE_BUSY_WAIT_S": "0",
@@ -405,6 +408,76 @@ class TestStopGate:
 
         assert result.returncode == 2
         assert "ruff format --check failed" in result.stderr
+
+
+REVIEW_ENV = {**GATE_ENV, "SHORTLIST_REQUIRE_REVIEWERS": "1", "SHORTLIST_STOP_GATE_BASE": "dev"}
+
+
+class TestStopGateReviewers:
+    """On GitHub (SHORTLIST_REQUIRE_REVIEWERS=1) a run may not finish a code change its reviewers never saw."""
+
+    @pytest.fixture
+    def repo(self, project: Path) -> Path:
+        def git(*args: str) -> None:
+            subprocess.run(["git", *args], cwd=project, check=True, capture_output=True)
+
+        git("init", "-q", "-b", "dev")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        (project / "README.md").write_text("base\n")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        git("switch", "-qc", "agent/issue-1")
+        return project
+
+    def commit(self, repo: Path, relative: str, text: str) -> None:
+        path = repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        subprocess.run(["git", "add", relative], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "change"], cwd=repo, check=True)
+
+    def stop(self, repo: Path, tmp_path: Path, *agents: str, env: dict[str, str] | None = None):
+        lines = [{"type": "user", "message": {"role": "user", "content": "go"}}]
+        for agent in agents:
+            block = {"type": "tool_use", "name": "Agent", "input": {"description": "review", "subagent_type": agent}}
+            lines.append({"type": "assistant", "message": {"role": "assistant", "content": [block]}})
+        transcript = tmp_path / "transcript.jsonl"
+        transcript.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+        payload = {"session_id": "r1", "transcript_path": str(transcript), "hook_event_name": "Stop"}
+        return run_hook("stop_gate", payload, repo, tmp_path, **(env or REVIEW_ENV))
+
+    def test_an_engine_change_without_reviewers_blocks(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+
+        result = self.stop(repo, tmp_path)
+
+        assert result.returncode == 2
+        assert "test-lens" in result.stderr
+        assert "privacy-lens" in result.stderr
+
+    def test_an_engine_change_with_its_reviewers_stops(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+
+        assert self.stop(repo, tmp_path, "test-lens", "privacy-lens").returncode == 0
+
+    def test_a_docs_change_needs_only_docs_lens(self, repo, tmp_path):
+        self.commit(repo, "docs/guide.md", "words\n")
+
+        blocked = self.stop(repo, tmp_path)
+
+        assert blocked.returncode == 2
+        assert "docs-lens" in blocked.stderr
+        assert "test-lens" not in blocked.stderr
+        assert self.stop(repo, tmp_path, "docs-lens").returncode == 0
+
+    def test_a_run_with_no_changes_stops(self, repo, tmp_path):
+        assert self.stop(repo, tmp_path).returncode == 0
+
+    def test_without_the_switch_nothing_is_required(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+
+        assert self.stop(repo, tmp_path, env=GATE_ENV).returncode == 0
 
 
 class TestPytestSerialize:

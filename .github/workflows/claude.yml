@@ -44,6 +44,8 @@ jobs:
       id-token: write # the action trades it for the Claude app's token
     env:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+      # The stop gate refuses to finish a code change until its reviewers have run (.claude/hooks/stop_gate.py).
+      SHORTLIST_REQUIRE_REVIEWERS: "1"
     steps:
       # Only these hosts, from an audit run on 2026-12-06: apt, PyPI, npm, uv, GitHub, and Anthropic (API, CLI
       # download, OIDC token exchange, telemetry). A new dependency source needs adding here.

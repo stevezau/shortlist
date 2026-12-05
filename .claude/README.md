@@ -51,6 +51,8 @@ GitHub agents, and what stops each, are in [engineering/red-team-github-agents.m
 - An edit to a migration that has already shipped is refused.
 - Only one test run at a time on a machine.
 - A session can't finish while the Python it changed fails ruff or its tests.
+- On GitHub, `@claude` can't finish a change until its reviewers have run: test-lens for code, privacy-lens
+  for the engine or server, docs-lens for docs and user text.
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
 

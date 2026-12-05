@@ -64,6 +64,12 @@ def test_only_the_owners_push_publishes_an_image():
     assert "github.actor != github.repository_owner" in ci["jobs"]["owner-pushes-only"]["if"]
 
 
+def test_claude_on_github_cannot_finish_without_its_reviewers():
+    job = _load(ROOT / ".github" / "workflows" / "claude.yml")["jobs"]["claude"]
+
+    assert job["env"]["SHORTLIST_REQUIRE_REVIEWERS"] == "1"
+
+
 def test_the_dependabot_lock_is_resolved_without_a_write_token_and_committed_without_a_checkout():
     jobs = _load(ROOT / ".github" / "workflows" / "dependabot-lock.yml")["jobs"]
 
