@@ -362,6 +362,27 @@ class TestOpenAISearchCap:
         assert "reasoning" not in kwargs
         assert kwargs["max_tool_calls"] == 3
 
+    @pytest.mark.parametrize("budget", [2, 5])
+    def test_a_run_that_brings_its_own_search_budget_keeps_it(self, budget: int):
+        curator = OpenAICurator(
+            api_key="sk-test",
+            model="gpt-6-luna",
+            provider_controls=ProviderCallControls(
+                guard=lambda _call: contextlib.nullcontext(),
+                max_output_tokens=123,
+                max_native_tool_uses=budget,
+                allow_provider_managed_search=False,
+            ),
+        )
+        curator._client = MagicMock()
+        curator._client.responses.create.return_value = OpenAIResponse.model_validate(
+            _load("curator_openai_responses_web_search.json")
+        )
+
+        curator.recommend_web(make_profile(), [], k=5)
+
+        assert curator._client.responses.create.call_args.kwargs["max_tool_calls"] == budget
+
     @pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-5-mini", "gpt-4.1-mini"])
     def test_other_models_send_no_search_cap(self, model: str):
         curator = self._curator(model)

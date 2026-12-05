@@ -161,7 +161,7 @@ class OpenAICurator:
         if not (names_parameter and says_rejected):
             return False
         logger.warning(
-            "OpenAI rejected the reasoning effort set for {}; using the model's default effort, which costs more.",
+            "OpenAI rejected the reasoning effort for model {}; using the model's default effort, which costs more.",
             self._model,
         )
         self._reasoning_supported = False
