@@ -34,20 +34,21 @@ trigger, and measures it.
 Phases 1 to 5 are the evidence for an interview. Each ends with a one-page note in `engineering/`.
 
 Status, 2026-12-06 (on `dev`):
-- Built: nine agents, three skills (`deliver-issue`, `write-migration`, `scoped-tests`), four hooks with tests,
-  AGENTS.md (a draft to rewrite in your own words), `.claude/README.md` (the map), `AI_POLICY.md`, CodeQL,
+- Built: nine agents, five skills (`deliver-issue`, `privacy-change`, `release`, `write-migration`,
+  `scoped-tests`), four hooks with tests,
+  AGENTS.md, `.claude/README.md` (the map), `AI_POLICY.md`, CodeQL,
   zizmor, actionlint and a basedpyright ratchet on the engine. A release reuses the branch's green run.
 - On GitHub: `@claude` for the owner (as the Claude app), the issue bot (labels, duplicates, a filtered first
   reply, `needs reply` / `waiting response`, stale close), rulesets keeping agents off `master`, `v*` tags and
   direct `dev` pushes.
 - Proven: #203 went from `@claude deliver` to PR #207 (merged) with the full review stages.
-- Done 2026-12-06: harden-runner (block on the issue bot, audit on `@claude`), the red-team note
+- Done 2026-12-06: harden-runner in block mode on the issue bot and `@claude`, the red-team note
   (`engineering/red-team-github-agents.md`), nested AGENTS.md for the engine and web, the `privacy-change` and
   `release` skills, and compound changes as tests (`tests/unit/test_workflow_policy.py`: no `--tools ""`, no
   tool-holding Claude on untrusted events, only the owner's push publishes).
-- Left: switch `@claude`'s harden-runner to block with the endpoints its audit logs; two more pipeline PRs (an
-  engine issue, a share-filter issue) with run logs, which need the owner's plan approvals. Owner:
-  ARCHITECTURE.md, and AGENTS.md in your own words.
+- ARCHITECTURE.md written 2026-12-06 (drafted by an agent; read and edit it so you can defend it).
+- Left: two more pipeline PRs (an engine issue, a share-filter issue) with run logs, which need the owner's plan
+  approvals.
 - Not started: Phases 3, 5, 6 and 7.
 
 ## 1. Where Shortlist is today

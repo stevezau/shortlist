@@ -2,6 +2,8 @@
 
 Shortlist changes other people's Plex views, so write-path changes get a strict review.
 
+New here? [ARCHITECTURE.md](ARCHITECTURE.md) is a ten-minute tour of how it fits together.
+
 Using an AI coding tool? Read [AI_POLICY.md](AI_POLICY.md) first; the agent setup it describes is already in the repo.
 Security problems go through [SECURITY.md](SECURITY.md), never a public issue.
 

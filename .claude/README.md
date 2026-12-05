@@ -2,6 +2,7 @@
 
 Shortlist is built with a small team of Claude Code agents. Everything they use lives in the repo, so anyone who
 clones it gets the same team. The rules every agent follows are in [AGENTS.md](../AGENTS.md); this page is the map.
+For how the app itself works, see [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## From issue to pull request
 
