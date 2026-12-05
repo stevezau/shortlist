@@ -25,7 +25,8 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   rejected with GH013. `dev` used to carry the same "restrict updates" rule as `master`, but that showed
   "Merging is blocked: Cannot update this protected ref" on every pull request into `dev`, with a bypass tick
   per merge. The cost of the swap: a token with write access (the Claude app's) could merge a pull request into
-  `dev` through the API, and GitHub no longer rejects that. A release PR into `master` still needs the bypass tick. CI's `gh release create` publishes to a tag that already exists, so the tag
+  `dev` through the API, and GitHub no longer rejects that. So CI's `docker` job publishes only when the push's
+  actor is the owner, and `owner-pushes-only` fails the run for anyone else's push to `dev` or a tag. A release PR into `master` still needs the bypass tick. CI's `gh release create` publishes to a tag that already exists, so the tag
   ruleset doesn't block it.
   `enforce_admins` is off on both for emergencies.
 

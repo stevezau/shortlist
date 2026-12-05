@@ -1,0 +1,58 @@
+"""Rules for the GitHub workflows that run Claude or publish images, each learned from a real failure.
+
+- An empty `--tools ""` is dropped by claude-code-action's argument parser, which left the triage model with
+  every built-in tool and no structured answer (2026-12-04). Write `--tools=`.
+- A Claude run that a stranger's text can reach must either be started only by the owner or have no tools.
+- `dev` takes pull requests, so a write token could merge one. Only the owner's push may publish an image.
+"""
+
+from pathlib import Path
+
+import pytest
+import yaml
+
+WORKFLOWS = sorted((Path(__file__).parents[2] / ".github" / "workflows").glob("*.yml"))
+# Events whose payload or target can carry text from someone without write access.
+UNTRUSTED_EVENTS = {"issues", "issue_comment", "pull_request_review_comment", "pull_request_review", "discussion"}
+
+
+def _load(path: Path) -> dict:
+    data = yaml.safe_load(path.read_text())
+    # YAML 1.1 reads the bare key `on` as True.
+    data["on"] = data.pop(True, data.get("on"))
+    return data
+
+
+def _runs_claude(job: dict) -> list[str]:
+    """The text of every step in the job that runs Claude: the action's args or a `claude -p` command."""
+    found = []
+    for step in job.get("steps", []):
+        if "anthropics/claude-code-action" in str(step.get("uses", "")):
+            found.append(str(step.get("with", {}).get("claude_args", "")))
+        elif 'claude" -p' in str(step.get("run", "")) or "claude -p" in str(step.get("run", "")):
+            found.append(str(step["run"]))
+    return found
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
+def test_no_workflow_passes_an_empty_tools_value(path):
+    assert '--tools ""' not in path.read_text(), "write --tools= : the action drops an empty value"
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
+def test_claude_on_untrusted_events_is_owner_only_or_has_no_tools(path):
+    workflow = _load(path)
+    triggers = set(workflow["on"]) if isinstance(workflow["on"], dict) else {workflow["on"]}
+    if not triggers & UNTRUSTED_EVENTS:
+        return
+    for name, job in workflow["jobs"].items():
+        for invocation in _runs_claude(job):
+            owner_only = "author_association == 'OWNER'" in str(job.get("if", ""))
+            assert owner_only or "--tools=" in invocation.split(), f"{path.name}:{name} runs Claude with tools"
+
+
+def test_only_the_owners_push_publishes_an_image():
+    ci = _load(Path(__file__).parents[2] / ".github" / "workflows" / "ci.yml")
+
+    assert "github.actor == github.repository_owner" in ci["jobs"]["docker"]["if"]
+    assert "github.actor != github.repository_owner" in ci["jobs"]["owner-pushes-only"]["if"]
