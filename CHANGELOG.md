@@ -8,6 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
+- A "Requested by tag" that names an Overseerr account you chose for someone else no longer credits titles to either person. The requests panel lists it under No one, with the note "Fits more than one person". ([#214](https://github.com/stevezau/shortlist/issues/214))
 - On a person's page, an Overseerr account held by someone who has left the server now shows as free to choose. ([#203](https://github.com/stevezau/shortlist/issues/203))
 - AI web search through OpenAI returns titles again on `gpt-6` models, the default since 1.16.0. Each search used to time out, so rows got no picks from AI web search. ([#198](https://github.com/stevezau/shortlist/issues/198))
 - An AI web search through OpenAI or Gemini that times out or is rate limited is no longer run a second time. ([#198](https://github.com/stevezau/shortlist/issues/198))

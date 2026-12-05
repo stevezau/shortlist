@@ -622,6 +622,72 @@ class TestChosenOverseerrAccount:
         )
         assert self._landed(ledger) == {(777, sarah.plex_account_id)}
 
+    def test_a_tag_naming_an_account_chosen_for_someone_else_reaches_neither_row(self):
+        sarah = _person(1, seerr_user_id=12)
+        ben = _person(2, requested_by_tag="12-x")
+        ledger = collect_requests(
+            RequestSources(overseerr=SEERR, radarr=ARR),
+            [sarah, ben],
+            seerr=_seerr(requests=[self._request(12, None)], users={12: None}),
+            radarr=self._tagged_movie(["12-x"]),
+        )
+        assert self._landed(ledger) == {(self.MOVIE["media"]["tmdbId"], sarah.plex_account_id)}
+        assert ledger.tag_matches == [
+            TagMatch(label="12-x", source="override", plex_account_id=None, titles=1, ambiguous=True)
+        ]
+
+    def test_a_persons_own_tag_on_their_own_chosen_account_still_credits_them(self):
+        sarah = _person(1, seerr_user_id=12, requested_by_tag="12-x")
+        ledger = collect_requests(
+            RequestSources(overseerr=SEERR, radarr=ARR),
+            [sarah],
+            seerr=_seerr(requests=[], users={12: None}),
+            radarr=self._tagged_movie(["12-x"]),
+        )
+        assert self._landed(ledger) == {(777, sarah.plex_account_id)}
+        assert [m.ambiguous for m in ledger.tag_matches] == [False]
+
+    def test_an_account_chosen_for_two_people_credits_neither_through_a_tag(self):
+        for tagged in (_person(3, requested_by_tag="12-x"), _person(2, seerr_user_id=12, requested_by_tag="12-x")):
+            people = [_person(1, seerr_user_id=12), _person(4, seerr_user_id=12), tagged]
+            ledger = collect_requests(
+                RequestSources(overseerr=SEERR, radarr=ARR),
+                people,
+                seerr=_seerr(requests=[], users={12: None}),
+                radarr=self._tagged_movie(["12-x"]),
+            )
+            assert ledger.titles == []
+            assert [m.ambiguous for m in ledger.tag_matches] == [True]
+
+    def test_the_collision_is_ambiguous_with_overseerr_off_and_logs_no_problem(self):
+        ledger = collect_requests(
+            RequestSources(radarr=ARR),
+            [_person(1, seerr_user_id=12), _person(2, requested_by_tag="12-x")],
+            radarr=self._tagged_movie(["12-x"]),
+        )
+        assert ledger.titles == []
+        assert [m.ambiguous for m in ledger.tag_matches] == [True]
+        assert ledger.problems == []
+
+    def test_a_zero_tag_number_is_not_an_account_chosen_for_people_left_on_automatic(self):
+        ben = _person(2, requested_by_tag="0-x")
+        ledger = collect_requests(
+            RequestSources(radarr=ARR),
+            [_person(1), ben],
+            radarr=self._tagged_movie(["0-x"]),
+        )
+        assert self._landed(ledger) == {(777, ben.plex_account_id)}
+
+    def test_a_tag_number_chosen_for_nobody_else_still_credits_its_person(self):
+        ben = _person(2, requested_by_tag="12-x")
+        ledger = collect_requests(
+            RequestSources(overseerr=SEERR, radarr=ARR),
+            [_person(1, seerr_user_id=13), ben],
+            seerr=_seerr(requests=[], users={13: None}),
+            radarr=self._tagged_movie(["12-x"]),
+        )
+        assert self._landed(ledger) == {(777, ben.plex_account_id)}
+
     def test_a_show_whose_requested_season_has_not_landed_is_not_ready(self):
         tv = next(r for r in REQS["results"] if r["type"] == "tv")
         waiting = {
