@@ -3,7 +3,8 @@
 
 Unused imports and variables (F401, F841) are neither removed nor reported here: an agent often adds an
 import one edit before the code that uses it. The Stop gate's full ruff check catches what is still unused at
-the end. Other remaining lint errors go to stderr with exit 2, which Claude sees.
+the end. RUF100 is skipped too: with F401 ignored, it would call every `# noqa: F401` unused and delete it.
+Other remaining lint errors go to stderr with exit 2, which Claude sees.
 Without ruff, or for anything that is not a .py file in the repo, the hook does nothing.
 """
 
@@ -30,7 +31,7 @@ def main() -> int:
     try:
         subprocess.run([ruff, "format", file_path], cwd=repo, capture_output=True, text=True, timeout=60)
         check = subprocess.run(
-            [ruff, "check", "--fix", "--extend-ignore", "F401,F841", file_path],
+            [ruff, "check", "--fix", "--extend-ignore", "F401,F841,RUF100", file_path],
             cwd=repo,
             capture_output=True,
             text=True,

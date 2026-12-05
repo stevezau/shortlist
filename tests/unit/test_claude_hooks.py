@@ -85,6 +85,18 @@ class TestRuffAfterEdit:
         assert done.returncode == 0
 
     @needs_ruff
+    def test_a_noqa_for_an_ignored_rule_survives_the_fix(self, project, tmp_path):
+        # The hook ignores F401, so RUF100 would call this noqa unused and delete it on every edit.
+        (project / "pyproject.toml").write_text('[tool.ruff.lint]\nextend-select = ["RUF100"]\n')
+        file = project / "mod.py"
+        file.write_text("import os  # noqa: F401\n\nx = 1\n")
+
+        done = run_hook("ruff_after_edit", self.edit_payload(file), project, tmp_path)
+
+        assert "# noqa: F401" in file.read_text()
+        assert done.returncode == 0
+
+    @needs_ruff
     def test_a_python_file_outside_the_repo_is_left_alone(self, project, tmp_path):
         file = tmp_path / "elsewhere.py"
         file.write_text("x   =  1\n")
