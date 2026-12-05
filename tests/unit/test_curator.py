@@ -27,6 +27,7 @@ import anthropic
 import httpx
 import openai
 import pytest
+from google.genai import errors as gerrors
 from google.genai import types as gtypes
 from loguru import logger
 from openai.types.responses import Response as OpenAIResponse
@@ -429,6 +430,49 @@ class TestOpenAICurator:
         assert curator.recommend_web(make_profile(), [], k=5) == []
         assert curator.last_tokens == 4242
 
+    @staticmethod
+    def _no_answer(kind: str) -> Exception:
+        request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+        if kind == "timeout":
+            return openai.APITimeoutError(request=request)
+        if kind == "connection":
+            return openai.APIConnectionError(request=request)
+        status = {"rate limit": 429, "server error": 503}[kind]
+        error = openai.RateLimitError if status == 429 else openai.InternalServerError
+        return error(kind, response=httpx.Response(status, request=request), body=None)
+
+    @pytest.mark.parametrize("kind", ["timeout", "connection", "rate limit", "server error"])
+    def test_a_request_that_got_no_answer_is_not_read_as_a_rejected_schema(self, kind: str):
+        """It was: each one was retried without the schema, which doubled a timeout's requests (and
+        the searches they pay for) and left the schema off for the rest of the run (#198)."""
+        curator = make_curator("openai", api_key="sk-test", model="gpt-4o-mini")
+        curator._client = MagicMock()
+        curator._client.responses.create.side_effect = self._no_answer(kind)
+
+        assert curator.recommend_web(make_profile(), [], k=5) == []
+
+        assert curator._client.responses.create.call_count == 1
+        assert curator._schema_supported is True
+
+    def test_a_rejected_request_is_still_retried_without_the_schema(self):
+        curator = make_curator("openai", api_key="sk-test", model="gpt-4o-mini")
+        curator._client = MagicMock()
+        request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+        curator._client.responses.create.side_effect = [
+            openai.BadRequestError(
+                "Invalid parameter: 'text.format' is not supported with this model",
+                response=httpx.Response(400, request=request),
+                body=None,
+            ),
+            OpenAIResponse.model_validate(_load("curator_openai_responses_web_search.json")),
+        ]
+
+        assert curator.recommend_web(make_profile(), [], k=5)
+
+        sent = [call.kwargs for call in curator._client.responses.create.call_args_list]
+        assert ["text" in kwargs for kwargs in sent] == [True, False]
+        assert curator._schema_supported is False
+
     def test_complete_returns_message_content_and_records_tokens(self):
         curator = make_curator("openai", api_key="sk-test")
         curator._client = MagicMock()
@@ -573,6 +617,42 @@ class TestGoogleCurator:
 
         system = curator._client.models.generate_content.call_args.kwargs["config"].system_instruction
         assert "The server owner adds, for this row: Nothing aimed at kids." in system
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            httpx.ReadTimeout("timed out"),
+            httpx.ConnectError("connection refused"),
+            gerrors.ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}}),
+            gerrors.ServerError(503, {"error": {"status": "UNAVAILABLE"}}),
+        ],
+        ids=["timeout", "connection", "rate limit", "server error"],
+    )
+    def test_a_request_that_got_no_answer_is_not_read_as_a_rejected_schema(self, error: Exception):
+        """The same misreading as OpenAI's (#198): a second full call, and the schema off for the run."""
+        curator = make_curator("google", api_key="AIzaTest")
+        curator._client = MagicMock()
+        curator._client.models.generate_content.side_effect = error
+
+        assert curator.recommend_web(make_profile(), [], k=5) == []
+
+        assert curator._client.models.generate_content.call_count == 1
+        assert curator._schema_supported is True
+
+    @pytest.mark.parametrize("code", [400, 403])  # 429 is the only 4xx that is not about the request
+    def test_a_rejected_request_is_still_retried_without_the_schema(self, code: int):
+        curator = make_curator("google", api_key="AIzaTest")
+        curator._client = MagicMock()
+        curator._client.models.generate_content.side_effect = [
+            gerrors.ClientError(code, {"error": {"status": "INVALID_ARGUMENT"}}),
+            MagicMock(text='[{"title": "Silo", "year": 2023, "media": "show"}]', usage_metadata=None),
+        ]
+
+        assert curator.recommend_web(make_profile(), [], k=5)[0]["title"] == "Silo"
+
+        configs = [call.kwargs["config"] for call in curator._client.models.generate_content.call_args_list]
+        assert [config.response_schema is not None for config in configs] == [True, False]
+        assert curator._schema_supported is False
 
     def test_recommend_web_logs_only_the_exception_type_never_the_message(self):
         """google.py's comment: the google-genai error text can carry the API key (`?key=AIza...`),

@@ -10,14 +10,6 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 
 ## OPEN
 
-**OpenAI web search retries (#198, found 2026-12-06):**
-
-- MED: `OpenAICurator.recommend_web` treats every `OpenAIError` as the model rejecting the response schema,
-  so a timeout, a 429 or a 5xx is retried without the schema and `_schema_supported` stays off for the rest
-  of the run. With the client's own 2 retries that is 6 requests for one failure (360s at the 60s timeout,
-  each one paying for its searches), measured with a transport that always times out. Fix: fall back to
-  schema-less only on a 400 (`openai.BadRequestError`); anything else returns `[]` after the client's retries.
-
 **Chosen Overseerr accounts (#181, Architecture Review 2026-11-08):**
 
 - MED: `users.seerr_user_id` stores a bare Overseerr id, so if Overseerr is reinstalled or reset and gives

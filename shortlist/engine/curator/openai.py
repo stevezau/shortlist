@@ -233,7 +233,8 @@ class OpenAICurator:
             if self._provider_controls is not None:
                 logger.warning("llm_web (openai) failed ({})", type(e).__name__)
                 return []
-            if not self._schema_supported:  # already schema-less, so the fault is not the format
+            # Already schema-less, or the request got no answer about itself: the fault is not the format.
+            if not self._schema_supported or self._got_no_answer(e):
                 logger.warning("llm_web (openai): {}", e)
                 return []
             # A model that rejects the schema rejects it every time. Remembering means one wasted
@@ -251,6 +252,18 @@ class OpenAICurator:
             # Responses API: `output_tokens` already includes any reasoning tokens.
             self.last_output_tokens = getattr(usage, "output_tokens", 0) or 0
         return parse_web_titles(getattr(r, "output_text", "") or "", k)
+
+    @staticmethod
+    def _got_no_answer(error: Exception) -> bool:
+        """True for a failure that says nothing about the request: a timeout, a dropped connection, a 429 or a 5xx.
+
+        The SDK has retried each of these already. Reading one as a rejected schema repeated the whole
+        request without it, searches and all, and left the schema off for the rest of the run: a
+        timeout cost six requests and 360s (#198).
+        """
+        import openai
+
+        return isinstance(error, (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError))
 
     def _web_search_call(self, system: str, user: str, *, with_schema: bool):
         """One Responses API call with the web-search tool, optionally under a response schema.
