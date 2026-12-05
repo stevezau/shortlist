@@ -281,6 +281,18 @@ class TestStopGate:
 
         assert result.returncode == 0, result.stderr
 
+    def test_a_passing_scoped_run_is_not_failed_by_the_coverage_floor(self, repo, tmp_path):
+        """The real pyproject measures coverage on every run and fails one under 80%, which a scoped run
+        never reaches: every stop after a Python edit was blocked with all of its tests passing."""
+        (repo / "pyproject.toml").write_text(
+            '[tool.pytest.ini_options]\naddopts = "--cov=shortlist"\n\n[tool.coverage.report]\nfail_under = 80\n'
+        )
+        (repo / "shortlist" / "untested.py").write_text("".join(f"V{n} = {n}\n" for n in range(40)))
+
+        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+
+        assert result.returncode == 0, result.stderr
+
     def test_an_edited_test_file_is_run_directly(self, repo, tmp_path):
         test_file = repo / "tests" / "unit" / "test_mod.py"
         test_file.write_text(FAILING_TEST)

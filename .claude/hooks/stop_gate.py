@@ -149,7 +149,10 @@ def pytest_command(repo: Path, tests: list[Path]) -> list[str]:
     venv_python = repo / ".venv" / "bin" / "python"
     python = str(venv_python) if venv_python.exists() else sys.executable
     extra = shlex.split(os.environ.get("SHORTLIST_STOP_GATE_PYTEST_ARGS", ""))
-    return [python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "-m", "not e2e", *extra, *map(str, tests)]
+    # --no-cov: pyproject measures coverage on every run and fails one under 80%, which a scoped run never
+    # reaches, so every stop was blocked with all of its tests passing.
+    command = [python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--no-cov", "-m", "not e2e"]
+    return [*command, *extra, *map(str, tests)]
 
 
 def counter_path(session_id: str) -> Path:
