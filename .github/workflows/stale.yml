@@ -1,0 +1,33 @@
+name: Stale
+
+# Closes issues where the bot asked the author for details and nobody answered: a nudge after 14 days, closed 7
+# days later. Only `waiting response` issues are touched; the author's reply removes that label
+# (scripts/issue_bot.py). No model runs here.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  stale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
+        with:
+          only-labels: waiting response
+          days-before-issue-stale: 14
+          days-before-issue-close: 7
+          days-before-pr-stale: -1
+          days-before-pr-close: -1
+          stale-issue-label: stale
+          stale-issue-message: >-
+            No reply for two weeks. This issue closes in a week unless someone comments.
+          close-issue-message: >-
+            Closing, since the details didn't arrive. Comment with them and it can be reopened.
+          close-issue-reason: not_planned

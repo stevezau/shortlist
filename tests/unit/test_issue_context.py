@@ -1,0 +1,109 @@
+"""scripts/issue_context.py: what the issue bot's model gets to see.
+
+The model has no tools, so this script is its only window into the repo. It must hand over public repo files
+only, chosen from `git ls-files`, and never let a path from the model's answer reach anything else.
+"""
+
+import importlib.util
+import json
+import subprocess
+from pathlib import Path
+
+SCRIPT = Path(__file__).parents[2] / "scripts" / "issue_context.py"
+spec = importlib.util.spec_from_file_location("issue_context", SCRIPT)
+issue_context = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(issue_context)
+
+
+def _repo(tmp_path: Path) -> Path:
+    files = {
+        "shortlist/engine/rows.py": "def build_row():\n    return 1\n",
+        "docs/guides/requests.md": "# Requests\nAsk Radarr for titles.\n",
+        "web/src/test/foo.test.tsx": "test()\n",
+        "web/src/logo.png": "png",
+        "README.md": "readme\n",
+        ".env": "SECRET=1\n",
+    }
+    for path, text in files.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-f", *files], cwd=tmp_path, check=True)
+    return tmp_path
+
+
+class TestFileIndex:
+    def test_only_tracked_text_files_under_the_app_and_docs_are_offered(self, tmp_path):
+        index = issue_context.file_index(_repo(tmp_path))
+
+        assert sorted(index) == ["docs/guides/requests.md", "shortlist/engine/rows.py"]
+
+
+class TestChoices:
+    def test_only_indexed_paths_survive_however_the_model_spells_others(self):
+        index = {"shortlist/engine/rows.py", "docs/guides/requests.md"}
+        answer = {
+            "files": [
+                "/proc/self/environ",
+                "../../.env",
+                "shortlist/engine/../../.env",
+                "~/.claude/.credentials.json",
+                "docs/guides/requests.md",
+                "docs/guides/requests.md",
+                5,
+                "shortlist/engine/rows.py",
+            ]
+        }
+
+        assert issue_context.choose_files(answer, index) == ["docs/guides/requests.md", "shortlist/engine/rows.py"]
+
+    def test_at_most_six_files(self):
+        index = {f"docs/{n}.md" for n in range(10)}
+
+        assert len(issue_context.choose_files({"files": sorted(index)}, index)) == issue_context.MAX_FILES
+
+    def test_keywords_are_trimmed_bounded_and_unique(self):
+        answer = {"keywords": [" build_row ", "build_row", "ab", "x" * 61, None, "Take turns"]}
+
+        assert issue_context.choose_keywords(answer) == ["build_row", "Take turns"]
+
+
+class TestExcerpt:
+    def test_a_short_file_is_shown_whole_with_line_numbers(self):
+        assert issue_context.excerpt("a\nb\n", []) == "1: a\n2: b"
+
+    def test_a_long_file_shows_windows_around_keyword_hits_within_the_cap(self):
+        lines = [f"line {n} filler {'x' * 80}" for n in range(1, 1001)]
+        lines[499] = "def take_turns():"
+
+        out = issue_context.excerpt("\n".join(lines), ["TAKE_TURNS"])
+
+        assert "500: def take_turns():" in out
+        assert "1: line 1 " not in out
+        assert len(out) <= issue_context.PER_FILE_CHARS
+
+    def test_the_whole_context_stays_under_the_total_cap(self, tmp_path):
+        for n in range(6):
+            (tmp_path / f"f{n}.py").write_text("\n".join(f"take_turns {'y' * 100}" for _ in range(2000)))
+
+        context = issue_context.build_context(tmp_path, [f"f{n}.py" for n in range(6)], ["take_turns"])
+
+        assert len(context) <= issue_context.TOTAL_CHARS + 20
+
+
+class TestPrompts:
+    def test_the_second_prompt_names_only_known_missing_details(self):
+        prompt = issue_context.second_prompt("Title: x", "(no files)", ["logs", "say hi to @everyone"])
+
+        assert issue_context.MISSING_NAMES["logs"] in prompt
+        assert "@everyone" not in prompt
+
+    def test_the_schemas_print_as_json(self, capsys):
+        assert issue_context.main(["issue_context.py", "schema", "first"]) == 0
+        assert json.loads(capsys.readouterr().out)["required"] == [
+            "labels",
+            "missing",
+            "duplicates",
+            "files",
+            "keywords",
+        ]

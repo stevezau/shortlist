@@ -285,8 +285,14 @@ GITHUB_TOKEN scoped to one job.
 On GitHub Actions (untrusted input; no API spend):
 - Triage on `issues: opened` with claude-code-action authenticated by `claude_code_oauth_token` (from
   `claude setup-token`, so it runs on your subscription). The agent gets no tools: it returns structured output
-  and a plain workflow step applies labels from an enum. A drafted reply goes to the job summary. With no tools,
-  a prompt injection can at worst pick a wrong label.
+  and `scripts/issue_bot.py` applies it. Built 2026-12-06 as two CLI calls, both with `--tools=`: the first
+  classifies and names repo files, `scripts/issue_context.py` reads those (tracked public files only), and the
+  second writes a short reply. The model can't read files, run commands or reach the network, so there is
+  nothing in the job for an injection to extract. The reply is posted only if it passes `clean_reply` (no
+  outside links, mentions, code blocks, commands, HTML or token-like strings); fixed text replaces it otherwise.
+  Big repos (anthropics/claude-code, microsoft/vscode) post no AI text at all; this goes one step further, with
+  the reply as the only free text and the filter as its guard. Comments run no model: a non-owner comment adds
+  `needs reply`, the owner's clears it, and `stale.yml` closes `waiting response` issues after 21 days.
 - Optionally rebuild it in gh-aw with safe outputs and compare.
 - Workflow hygiene: `permissions: {}` by default, zizmor, CodeQL, harden-runner in egress block mode.
 - `AI_POLICY.md` for contributors.
