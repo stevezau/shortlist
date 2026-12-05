@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import timedelta
 from itertools import pairwise
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -18,7 +20,7 @@ from shortlist.engine.history import (
     ratings_are_trustworthy,
 )
 from shortlist.engine.models import MediaType, UserType
-from tests.conftest import make_profile, make_watched
+from tests.conftest import NOW, make_profile, make_watched
 
 
 def _section(key: str, section_type: str) -> SimpleNamespace:
@@ -475,6 +477,48 @@ class TestDeriveSeeds:
         # All 3 movies survive the cap despite ranking below every show by weight — without the
         # per-media reserve the top 10 would be all shows and the movie row would get no candidates.
         assert sum(1 for s in seeds if s.media_type is MediaType.MOVIE) == 3
+
+    def test_a_future_dated_watch_does_not_decide_the_newest_watch(self):
+        history = [
+            make_watched("Yesterday", days_ago=1),
+            make_watched("Mis-stamped", days_ago=-3650),
+        ]
+        ids = {"Yesterday": 1, "Mis-stamped": 2}
+        seeds = derive_seeds(history, lambda w: ids[w.title], now=NOW)
+        assert [s.title for s in seeds] == ["Yesterday", "Mis-stamped"]
+        assert seeds[0].recency_days == 0
+        assert seeds[0].weight == 1.0
+        assert seeds[1].weight < seeds[0].weight
+
+    def test_a_watch_twelve_hours_ahead_is_still_trusted(self):
+        history = [
+            make_watched("Yesterday", days_ago=1),
+            replace(make_watched("Slightly ahead"), watched_at=NOW + timedelta(hours=12)),
+        ]
+        ids = {"Yesterday": 1, "Slightly ahead": 2}
+        seeds = derive_seeds(history, lambda w: ids[w.title], now=NOW)
+        assert seeds[0].title == "Slightly ahead"
+
+    def test_a_future_copy_of_a_title_does_not_hide_its_real_watch(self):
+        history = [
+            make_watched("Fargo", days_ago=5),
+            make_watched("Fargo", days_ago=-3650),
+            make_watched("Other", days_ago=2),
+        ]
+        ids = {"Fargo": 1, "Other": 2}
+        seeds = derive_seeds(history, lambda w: ids[w.title], now=NOW)
+        fargo = next(s for s in seeds if s.title == "Fargo")
+        assert fargo.recency_days == 3
+        assert seeds[0].title == "Other"
+
+    def test_without_now_every_date_is_trusted(self):
+        history = [
+            make_watched("Yesterday", days_ago=1),
+            make_watched("Mis-stamped", days_ago=-3650),
+        ]
+        ids = {"Yesterday": 1, "Mis-stamped": 2}
+        seeds = derive_seeds(history, lambda w: ids[w.title])
+        assert seeds[0].title == "Mis-stamped"
 
 
 class TestRatingsAreTrustworthy:

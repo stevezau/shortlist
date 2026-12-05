@@ -2651,6 +2651,7 @@ class RowPolicy:
                 # Per-person rows only. The shared-row call below deliberately passes nothing.
                 # Decided once over the whole history, NOT from this row's slice — see `disliked`.
                 disliked=self.disliked,
+                now=_utc(self.ctx.run_at) or datetime.now(UTC),
             )
         return self.seed_cache[key]
 

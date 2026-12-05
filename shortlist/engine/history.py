@@ -12,13 +12,13 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Protocol
 
 from loguru import logger
 from plexapi.library import LibrarySection
 
-from shortlist.engine.clients.plex_pms import PlexClient, SectionNotShared, WatchedRead
+from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, PlexClient, SectionNotShared, WatchedRead
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem, is_human_rating
 
@@ -435,6 +435,23 @@ def ratings_policy(history: list[WatchedItem], threshold: float | None) -> Ratin
     )
 
 
+_UNDATED = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:
+    """The item, redated to the epoch when it is stamped later than a day after `now`.
+
+    Dropping it from the `newest` max alone would leave a negative `recency_days` and a weight above 1,
+    so it would sort first; undated gives it the lowest weight instead.
+    """
+    watched_at = item.watched_at
+    if watched_at.tzinfo is None:
+        watched_at = watched_at.replace(tzinfo=UTC)
+    if watched_at > now + FUTURE_WATCH_TOLERANCE:
+        return replace(item, watched_at=_UNDATED)
+    return item
+
+
 def derive_seeds(
     history: list[WatchedItem],
     resolve_tmdb_id: Callable[[WatchedItem], int | None],
@@ -444,6 +461,7 @@ def derive_seeds(
     window: int = 1,
     cycle_offset: int = 0,
     disliked: set[tuple[int, MediaType]] | None = None,
+    now: datetime | None = None,
 ) -> list[Seed]:
     """Collapse history into weighted seeds: distinct titles, weighted purely by RECENCY.
 
@@ -472,9 +490,14 @@ def derive_seeds(
             row's slice separately, and a slice too small to judge abstains and acts on ratings the
             full-history verdict rejects. Callers building a SHARED row pass nothing: one person's
             rating must not reshape a row everyone sees (see `EngineConfig.dislike_threshold`).
+        now: The caller's clock (the engine reads none). A watch dated more than `FUTURE_WATCH_TOLERANCE`
+            after it is read as undated, as `_watch_stamp` reads one, so a stored or mis-stamped future
+            date cannot decide the newest watch. Its title stays in the history. None trusts every date.
     """
     if not history:
         return []
+    if now is not None:
+        history = [_without_future_date(item, now) for item in history]
     newest = max(item.watched_at for item in history)
     by_title: dict[tuple[str, MediaType], list[WatchedItem]] = {}
     for item in history:

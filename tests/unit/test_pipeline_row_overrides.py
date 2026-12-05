@@ -21,7 +21,7 @@ from shortlist.engine.models import (
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.pipeline_support import (
     _ranked,
-    ctx,  # noqa: F401
+    ctx,  # noqa: F401, RUF100
     spy_build_picks,
 )
 
@@ -106,6 +106,26 @@ class TestPerRowOverrides:
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         assert seen == [2]
+
+    def test_seeds_are_derived_against_the_runs_own_clock(self, ctx: EngineContext, mock_plextv, monkeypatch):
+        # `now` is what lets derive_seeds ignore a future-dated watch (#213); the engine reads no clock of
+        # its own, so a caller that stops passing it silently reopens the bug.
+        seen: list[object] = []
+        real_derive = pipeline_mod.rows.derive_seeds
+
+        def spy_derive(*args, **kwargs):
+            seen.append(kwargs.get("now"))
+            return real_derive(*args, **kwargs)
+
+        monkeypatch.setattr(pipeline_mod.rows, "derive_seeds", spy_derive)
+        ctx.run_at = NOW
+        ctx.config.rows = [RowSpec(slug="picked", name_template="", size=5)]
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        assert seen
+        assert set(seen) == {NOW}
 
     def test_two_rows_differing_only_in_max_seeds_do_not_share_seeds(
         self, ctx: EngineContext, mock_plextv, monkeypatch
