@@ -58,11 +58,6 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
     matters, try crediting history seeds at a lower scale than recent ones and replay.
   - `replay.py` gathers with "full", so its headline `in_row` is "full"; read `by_mode["scaled:0.7"]`.
 
-**Future watch dates (#162 leftovers, 2026-10-25):**
-
-- The cutoff is this host's clock, not the PMS's. A Shortlist host more than a day behind its PMS would read
-  every fresh watch as undated, silently. A once-per-read warning with the rejected count would make it visible.
-
 **Test and structure leftovers:**
 
 - A full run reports two unclosed loopback sockets from `test_assistant_mcp_tool_matrix.py`; they do not

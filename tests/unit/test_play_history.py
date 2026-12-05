@@ -212,3 +212,27 @@ class TestAFuturePlayIsNotAPlay:
         el = ET.fromstring(f'<Video accountID="1" ratingKey="2" type="movie" viewedAt="{ahead}"/>')
 
         assert PlexClient._play_event(el) is None
+
+    def test_future_plays_are_dropped_and_warned_once(self, client):
+        from shortlist.engine.clients import plex_pms
+
+        now = int(datetime.now(UTC).timestamp())
+        ahead = now + 3750 * 86400
+        rows = (
+            f'<Video accountID="1" ratingKey="2" type="movie" viewedAt="{ahead}"/>'
+            f'<Video accountID="1" ratingKey="3" type="movie" viewedAt="{ahead + 5}"/>'
+            f'<Video accountID="1" ratingKey="4" type="movie" viewedAt="{now - 60}"/>'
+        )
+        body = f'<MediaContainer size="3">{rows}</MediaContainer>'
+        lines: list[str] = []
+        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
+        try:
+            with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(body)):
+                events = client.play_history()
+                client.play_history()
+        finally:
+            plex_pms.logger.remove(sink)
+
+        assert [e.rating_key for e in events] == [4]
+        assert len(lines) == 1
+        assert "2 watch date(s)" in lines[0]

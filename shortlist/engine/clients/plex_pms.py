@@ -173,10 +173,51 @@ _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 FUTURE_WATCH_TOLERANCE = timedelta(days=1)
 
 
-def _watch_stamp(raw: str | None) -> int:
-    """A `lastViewedAt` as epoch seconds, or 0 when it is missing or in the future (see above)."""
+class _FutureStamps:
+    """The future-dated watch stamps one read refused, so the read can say so once instead of per row.
+
+    An explicit collector rather than a contextvar: the reads can run on worker threads.
+    """
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.newest = 0
+
+    def note(self, stamp: int) -> None:
+        self.count += 1
+        self.newest = max(self.newest, stamp)
+
+    def warn(self, warned: set[str], key: str, read: str) -> None:
+        """Log one warning for this read unless nothing was refused or `key` already warned.
+
+        Names no title, rating key, token or person: the count and the newest stamp are enough to
+        tell a skewed clock from a stray bad row.
+        """
+        if not self.count or key in warned:
+            return
+        warned.add(key)
+        try:
+            newest = datetime.fromtimestamp(self.newest, tz=UTC).isoformat()
+        except (OverflowError, OSError, ValueError):
+            newest = f"epoch second {self.newest}"
+        logger.warning(
+            "watched read: {} gave {} watch date(s) more than a day ahead of this host's clock (newest {}), "
+            "so they are ignored or read as undated. Check this host's clock against the Plex server's.",
+            read,
+            self.count,
+            newest,
+        )
+
+
+def _watch_stamp(raw: str | None, rejected: _FutureStamps | None = None) -> int:
+    """A `lastViewedAt` as epoch seconds, or 0 when it is missing or in the future (see above).
+
+    A future stamp is also noted on `rejected`, when the caller passes one.
+    """
     stamp = int(raw or 0)
     if stamp > (datetime.now(UTC) + FUTURE_WATCH_TOLERANCE).timestamp():
+        if rejected is not None:
+            rejected.note(stamp)
         return 0
     return stamp
 
@@ -2189,13 +2230,14 @@ class PlexClient:
         """
         items: dict[int, ItemState] = {}
         unreadable: list[str] = []
+        rejected = _FutureStamps()
         for section_key, media_type in sections:
             plex_type = 1 if media_type is MediaType.MOVIE else 4
             kind = "movie" if media_type is MediaType.MOVIE else "episode"
             try:
                 for params in ({"unwatched": 0}, {"viewOffset>": 0}):
                     for el in self._leaf_rows(section_key, plex_type, token, params):
-                        parsed = self._leaf_state(el, kind)
+                        parsed = self._leaf_state(el, kind, rejected)
                         if parsed is None:
                             continue
                         # The two reads overlap on a title that is both watched and in progress. Merge
@@ -2209,6 +2251,8 @@ class PlexClient:
                 # missing library holds on the other account. See `WatchState.unreadable`.
                 logger.warning("watch state: section {} is not shared with this token — read is PARTIAL", section_key)
                 unreadable.append(str(section_key))
+        # Keyed by the read: it spans several libraries, so there is no single section to key by.
+        rejected.warn(self.__dict__.setdefault("_warned_future_stamps", set()), "watch state", "watch state")
         return WatchState(items=items, unreadable=tuple(unreadable))
 
     def _leaf_rows(self, section_key: str | int, plex_type: int, token: str, extra: dict) -> list[ET.Element]:
@@ -2240,7 +2284,7 @@ class PlexClient:
             start += self._WATCHED_PAGE
 
     @staticmethod
-    def _leaf_state(el: ET.Element, kind: str) -> ItemState | None:
+    def _leaf_state(el: ET.Element, kind: str, rejected: _FutureStamps | None = None) -> ItemState | None:
         """One `<Video>` row as an `ItemState`, or None if it carries no usable rating key."""
         try:
             rating_key = int(el.get("ratingKey") or 0)
@@ -2259,7 +2303,7 @@ class PlexClient:
             media_type=kind,
             view_count=int(el.get("viewCount") or 0),
             view_offset_ms=int(el.get("viewOffset") or 0),
-            last_viewed_at=_watch_stamp(el.get("lastViewedAt")),
+            last_viewed_at=_watch_stamp(el.get("lastViewedAt"), rejected),
             show_rating_key=show_key,
             title=el.get("title") or "",
         )
@@ -2357,19 +2401,21 @@ class PlexClient:
             Newest first, so a caller that hits `limit` keeps the RECENT end rather than 2020's.
         """
         out: list[PlayEvent] = []
+        rejected = _FutureStamps()
         start = 0
         while start < limit:
             params: dict[str, object] = {"sort": "viewedAt:desc"}
             if since is not None:
                 params["viewedAt>"] = int(since.timestamp())
             root = self._history_page(params, start)
-            page = [event for el in root if (event := self._play_event(el)) is not None]
+            page = [event for el in root if (event := self._play_event(el, rejected)) is not None]
             out.extend(page)
             # `size` is what this page returned; a short page is the end. `totalSize` is the whole
             # filtered set and is only present when the container headers are sent.
             if len(list(root)) < self._HISTORY_PAGE:
                 break
             start += self._HISTORY_PAGE
+        rejected.warn(self.__dict__.setdefault("_warned_future_stamps", set()), "play history", "play history")
         return out[:limit]
 
     def _history_page(self, params: dict[str, object], start: int) -> ET.Element:
@@ -2393,7 +2439,7 @@ class PlexClient:
         return ET.fromstring(r.text)
 
     @staticmethod
-    def _play_event(el: ET.Element) -> PlayEvent | None:
+    def _play_event(el: ET.Element, rejected: _FutureStamps | None = None) -> PlayEvent | None:
         """One `<Video>` history row, or None if it carries nothing we can attribute.
 
         A history row is thin — `accountID`, `ratingKey`, `viewedAt`, `type`, and for an episode the
@@ -2403,7 +2449,7 @@ class PlexClient:
         try:
             account_id = int(el.get("accountID") or 0)
             rating_key = int(el.get("ratingKey") or 0)
-            viewed_at = _watch_stamp(el.get("viewedAt"))
+            viewed_at = _watch_stamp(el.get("viewedAt"), rejected)
         except ValueError:
             return None
         if not account_id or not rating_key or not viewed_at:
@@ -2488,6 +2534,7 @@ class PlexClient:
         # end `since is None` no longer distinguishes "asked for everything" from "asked for a window
         # and gave up on the sort". Only the first earns the complete-read coverage rule.
         full_read = since is None
+        rejected = _FutureStamps()
         items: list[WatchedItem] = []
         # Rows Plex DID return that we then threw away for want of a `tmdb://` guid. Counted because
         # the drop is otherwise invisible: a title the person really has watched simply never reaches
@@ -2541,7 +2588,7 @@ class PlexClient:
                 if media_type is MediaType.SHOW and not _show_was_watched(el):
                     filtered_out += 1
                     continue
-                item = self._watched_item(el, media_type)
+                item = self._watched_item(el, media_type, rejected)
                 if item is None:
                     # Only on a complete read. An incremental walk stops at a cutoff, so a row it
                     # skipped may simply be outside the window — counting it would report a match
@@ -2677,12 +2724,24 @@ class PlexClient:
             "" if covers_window else " (INCOMPLETE — coverage unproven)",
         )
         if media_type is MediaType.SHOW and full_read:
-            items = self._dates_from_episodes(section_key, token, items)
+            items = self._dates_from_episodes(section_key, token, items, rejected)
+        # Once per library per client, like the no-guid warning above: a host whose clock runs ahead
+        # refuses stamps for every person in every library, so unguarded this is one line per person
+        # per library every night. The count and newest are those of the read that logged it.
+        rejected.warn(
+            self.__dict__.setdefault("_warned_future_stamps", set()), str(section_key), f"section {section_key}"
+        )
         return WatchedRead(
             items=items, covers_window=covers_window, dropped_no_guid=dropped, dropped_keys=frozenset(dropped_keys)
         )
 
-    def _dates_from_episodes(self, section_key: str | int, token: str, shows: list[WatchedItem]) -> list[WatchedItem]:
+    def _dates_from_episodes(
+        self,
+        section_key: str | int,
+        token: str,
+        shows: list[WatchedItem],
+        rejected: _FutureStamps | None = None,
+    ) -> list[WatchedItem]:
         """Give a show with no watch date of its own the date of its newest watched EPISODE.
 
         Marking a series or a season watched sets the episodes and leaves the show row with no
@@ -2700,7 +2759,7 @@ class PlexClient:
         if not undated:
             return shows
         try:
-            newest = self._newest_episode_stamps(section_key, token)
+            newest = self._newest_episode_stamps(section_key, token, rejected)
         except Exception as e:
             # Dates only — never worth losing a good read over. Degrades to the epoch, which is what
             # these rows carried before this existed.
@@ -2759,15 +2818,18 @@ class PlexClient:
         """
         if not show_keys:
             return {}
+        rejected = _FutureStamps()
+        warned = self.__dict__.setdefault("_warned_future_stamps", set())
         if len(show_keys) > self._PER_SHOW_DATE_LIMIT:
-            stamps = self._newest_episode_stamps(section_key, token)
+            stamps = self._newest_episode_stamps(section_key, token, rejected)
+            rejected.warn(warned, str(section_key), f"section {section_key}")
             if stamps is None:
                 return {}
             return {k: datetime.fromtimestamp(v, tz=UTC) for k, v in stamps.items() if k in show_keys and v > 0}
         out: dict[int, datetime] = {}
         for key in sorted(show_keys):
             try:
-                stamp = self._newest_leaf_stamp(key, token)
+                stamp = self._newest_leaf_stamp(key, token, rejected)
             except Exception as e:
                 # Dates only — one show that will not read must not cost the other libraries their
                 # sync. It keeps the date it had, which is the pre-repair behaviour.
@@ -2775,9 +2837,10 @@ class PlexClient:
                 continue
             if stamp:
                 out[key] = datetime.fromtimestamp(stamp, tz=UTC)
+        rejected.warn(warned, str(section_key), f"section {section_key}")
         return out
 
-    def _newest_leaf_stamp(self, show_rating_key: int, token: str) -> int:
+    def _newest_leaf_stamp(self, show_rating_key: int, token: str, rejected: _FutureStamps | None = None) -> int:
         """Newest `lastViewedAt` across one show's WATCHED episodes, or 0 if none are.
 
         Two things this endpoint does that the section read does not, both live-probed 2026-09-05 and
@@ -2801,7 +2864,7 @@ class PlexClient:
             for el in page:
                 try:
                     views = int(el.get("viewCount") or 0)
-                    stamp = _watch_stamp(el.get("lastViewedAt"))
+                    stamp = _watch_stamp(el.get("lastViewedAt"), rejected)
                 except ValueError:
                     continue
                 if views > 0:
@@ -2846,7 +2909,9 @@ class PlexClient:
                 return True
         return False
 
-    def _newest_episode_stamps(self, section_key: str | int, token: str) -> dict[int, int] | None:
+    def _newest_episode_stamps(
+        self, section_key: str | int, token: str, rejected: _FutureStamps | None = None
+    ) -> dict[int, int] | None:
         """`{show ratingKey: newest watched episode lastViewedAt}` for one show library, read as `token`.
 
         Folded per page rather than accumulating elements. The library this exists for holds 9,563
@@ -2867,7 +2932,7 @@ class PlexClient:
                 if raw is None:
                     continue  # a season or show row — only leaves carry the key we fold on
                 try:
-                    key, stamp = int(raw), _watch_stamp(el.get("lastViewedAt"))
+                    key, stamp = int(raw), _watch_stamp(el.get("lastViewedAt"), rejected)
                     views = int(el.get("viewCount") or 0)
                 except ValueError:
                     continue
@@ -2972,7 +3037,9 @@ class PlexClient:
         return ET.fromstring(r.text)
 
     @staticmethod
-    def _watched_item(el: ET.Element, media_type: MediaType) -> WatchedItem | None:
+    def _watched_item(
+        el: ET.Element, media_type: MediaType, rejected: _FutureStamps | None = None
+    ) -> WatchedItem | None:
         """Build a WatchedItem from one ``<Video>``/``<Directory>`` element, or None if it has no TMDB id."""
         tmdb_id: int | None = None
         for guid in el.iter("Guid"):
@@ -2987,7 +3054,7 @@ class PlexClient:
                 break
         if tmdb_id is None:
             return None
-        last_viewed = _watch_stamp(el.get("lastViewedAt"))
+        last_viewed = _watch_stamp(el.get("lastViewedAt"), rejected)
         watched_at = datetime.fromtimestamp(last_viewed, tz=UTC) if last_viewed else _EPOCH
         year = el.get("year")
         # `userRating` belongs to the TOKEN this page was read with, not to the server — live-probed

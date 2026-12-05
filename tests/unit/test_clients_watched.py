@@ -1762,3 +1762,143 @@ class TestAFutureWatchDateIsNotBelieved:
         )
 
         assert mock_plex._newest_episode_stamps("2", "TOK") == {7: self._REAL}
+
+
+class TestAFutureWatchDateIsReported:
+    """A skewed host clock is otherwise invisible: every refused stamp reads as undated and nothing says why.
+
+    One warning per library per client carries the count and the newest stamp, never a title or a key.
+    """
+
+    _AHEAD = int(datetime.now(UTC).timestamp()) + 3750 * 86400
+    _REAL = int(datetime.now(UTC).timestamp()) - 3 * 86400
+
+    @staticmethod
+    def _movie(key: int, seen: int) -> str:
+        return (
+            f'<Video ratingKey="{key}" title="Secret Title {key}" year="2000" viewCount="1" lastViewedAt="{seen}">'
+            f'<Guid id="tmdb://{key}"/></Video>'
+        )
+
+    @staticmethod
+    def _serve(url: str, *rows: str) -> None:
+        body = f'<MediaContainer size="{len(rows)}" totalSize="{len(rows)}">{"".join(rows)}</MediaContainer>'
+        respx.get(url).mock(return_value=httpx.Response(200, text=body))
+
+    @staticmethod
+    def _capture():
+        from shortlist.engine.clients import plex_pms
+
+        lines: list[str] = []
+        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
+        return lines, lambda: plex_pms.logger.remove(sink)
+
+    @respx.mock
+    def test_future_stamps_give_one_warning_with_the_count_and_the_newest(self, mock_plex: PlexClient):
+        url = "http://pms:32400/library/sections/1/all"
+        mock_plex._server.url.return_value = url
+        newest = self._AHEAD + 86400
+        self._serve(url, self._movie(1, self._AHEAD), self._movie(2, newest), self._movie(3, self._REAL))
+        lines, stop = self._capture()
+        try:
+            items = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK").items
+        finally:
+            stop()
+
+        assert len(lines) == 1
+        assert "2 watch date(s)" in lines[0]
+        assert datetime.fromtimestamp(newest, tz=UTC).isoformat() in lines[0]
+        assert "Secret Title" not in lines[0] and "TOK" not in lines[0]
+        assert [i.watched_at == datetime(1970, 1, 1, tzinfo=UTC) for i in items] == [True, True, False]
+
+    @respx.mock
+    def test_no_future_stamp_means_no_warning(self, mock_plex: PlexClient):
+        url = "http://pms:32400/library/sections/1/all"
+        mock_plex._server.url.return_value = url
+        self._serve(url, self._movie(1, self._REAL))
+        lines, stop = self._capture()
+        try:
+            mock_plex.watched_titles("1", MediaType.MOVIE, "TOK")
+        finally:
+            stop()
+
+        assert lines == []
+
+    @respx.mock
+    def test_a_show_read_counts_its_episode_repair_in_the_same_warning(self, mock_plex: PlexClient):
+        mock_plex._server.url.side_effect = lambda path, **k: f"http://pms:32400{path}"
+        show = (
+            f'<Directory ratingKey="7" title="S" viewedLeafCount="1" leafCount="2" lastViewedAt="{self._AHEAD}">'
+            '<Guid id="tmdb://7"/></Directory>'
+        )
+        episode = f'<Video ratingKey="70" grandparentRatingKey="7" viewCount="1" lastViewedAt="{self._AHEAD}"/>'
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            rows = episode if request.url.params.get("type") == "4" else show
+            if request.headers.get("X-Plex-Container-Start") != "0":
+                rows = ""
+            n = 1 if rows else 0
+            return httpx.Response(200, text=f'<MediaContainer size="{n}" totalSize="1">{rows}</MediaContainer>')
+
+        respx.get("http://pms:32400/library/sections/2/all").mock(side_effect=answer)
+        lines, stop = self._capture()
+        try:
+            mock_plex.watched_titles("2", MediaType.SHOW, "TOK")
+        finally:
+            stop()
+
+        assert len(lines) == 1
+        assert "2 watch date(s)" in lines[0]
+
+    @respx.mock
+    def test_per_show_episode_dates_warn_once_for_the_whole_call(self, mock_plex: PlexClient):
+        mock_plex._server.url.side_effect = lambda path, **k: f"http://pms:32400{path}"
+        for key in (7, 8):
+            self._serve(
+                f"http://pms:32400/library/metadata/{key}/allLeaves",
+                f'<Video ratingKey="{key}0" viewCount="1" lastViewedAt="{self._AHEAD}"/>',
+            )
+        lines, stop = self._capture()
+        try:
+            mock_plex.newest_episode_dates("2", "TOK", {7, 8})
+        finally:
+            stop()
+
+        assert len(lines) == 1
+        assert "2 watch date(s)" in lines[0]
+
+    @respx.mock
+    def test_the_library_wide_episode_read_warns_once_for_a_future_stamp(self, mock_plex: PlexClient):
+        url = "http://pms:32400/library/sections/2/all"
+        mock_plex._server.url.return_value = url
+        wanted = set(range(700, 700 + mock_plex._PER_SHOW_DATE_LIMIT + 1))
+        rows = [
+            f'<Video ratingKey="{9000 + n}" type="episode" viewCount="1" grandparentRatingKey="{key}" '
+            f'lastViewedAt="{self._AHEAD if n == 0 else self._REAL}"/>'
+            for n, key in enumerate(sorted(wanted))
+        ]
+        self._serve(url, *rows)
+        lines, stop = self._capture()
+        try:
+            mock_plex.newest_episode_dates("2", "TOK", wanted)
+        finally:
+            stop()
+
+        assert len(lines) == 1
+        assert "1 watch date(s)" in lines[0]
+
+    @respx.mock
+    def test_a_library_warns_once_per_client_and_another_library_warns_again(self, mock_plex: PlexClient):
+        mock_plex._server.url.side_effect = lambda path, **k: f"http://pms:32400{path}"
+        for section in ("1", "3"):
+            self._serve(f"http://pms:32400/library/sections/{section}/all", self._movie(1, self._AHEAD))
+        lines, stop = self._capture()
+        try:
+            mock_plex.watched_titles("1", MediaType.MOVIE, "TOK")
+            mock_plex.watched_titles("1", MediaType.MOVIE, "OTHER-TOK")
+            assert len(lines) == 1
+            mock_plex.watched_titles("3", MediaType.MOVIE, "TOK")
+        finally:
+            stop()
+
+        assert len(lines) == 2
