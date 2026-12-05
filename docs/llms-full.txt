@@ -2259,8 +2259,8 @@ open the person's page, go to **Settings**, and pick their account under **Overs
 need this when they use a local Overseerr account, when they are a managed profile (which can't sign
 in to Overseerr), or when you request as one account and watch on another. An account belongs to one
 person. If that person has left the server, you can choose the account for someone else. Shortlist never guesses a match from a name or an email: a wrong guess would put one person's
-requests in another person's private row. A tag that fits nobody, or that two people could both claim,
-is ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
+requests in another person's private row. A tag that fits nobody, that two people could both claim,
+or whose leading number is the Overseerr user ID of an account you chose for someone else, is ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
 or **Not linked** (click it to choose their account), plus the tag they've been given by hand.
 
 ### Use my own tags
@@ -3510,7 +3510,7 @@ POST   /api/users/set-enabled {enabled}
 ```
 
 - `seerr_user_id` (integer 0 or more, default 0 = automatic, by the Overseerr account's Plex sign-in) is the Overseerr user a "Your requests" row reads this person's requests from. An account can belong to one person (409 naming the holder, unless that person has left the server or been removed). `GET /api/settings/overseerr/options` lists each account with its `plex_id`.
-- `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither.
+- `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. The users row and their saved share-filter snapshot stay, because uninstall restores from the snapshot.
 - `sync` pulls shared and Home users from plex.tv, plus the server owner, whom that list never returns.
