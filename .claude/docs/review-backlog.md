@@ -60,10 +60,6 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 
 **Future watch dates (#162 leftovers, 2026-10-25):**
 
-- Every PMS reader now treats a stamp more than a day ahead as unknown (`_watch_stamp`), but `build_seeds`
-  (`history.py`, `newest = max(...)`) still trusts whatever it is given. A future `source_viewed_at` or
-  `watch_events.viewed_at` stored BEFORE the fix is never rewritten, and a new reader that skips `_watch_stamp`
-  reopens #162. A guard there needs a `now` passed in (the engine reads no clock).
 - The cutoff is this host's clock, not the PMS's. A Shortlist host more than a day behind its PMS would read
   every fresh watch as undated, silently. A once-per-read warning with the rejected count would make it visible.
 

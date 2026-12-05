@@ -108,6 +108,7 @@ def row_history_mix(
         window=window,
         cycle_offset=seed_cycle_offset(row.slug, user.slug, moment.toordinal()) if window > 1 else 0,
         disliked=ratings.blocked,
+        now=moment,
     )[:recent_count]
     mix = HistoryMix(None, [], [])
     if wide:
