@@ -1868,6 +1868,26 @@ class TestAFutureWatchDateIsReported:
         assert "2 watch date(s)" in lines[0]
 
     @respx.mock
+    def test_the_library_wide_episode_read_warns_once_for_a_future_stamp(self, mock_plex: PlexClient):
+        url = "http://pms:32400/library/sections/2/all"
+        mock_plex._server.url.return_value = url
+        wanted = set(range(700, 700 + mock_plex._PER_SHOW_DATE_LIMIT + 1))
+        rows = [
+            f'<Video ratingKey="{9000 + n}" type="episode" viewCount="1" grandparentRatingKey="{key}" '
+            f'lastViewedAt="{self._AHEAD if n == 0 else self._REAL}"/>'
+            for n, key in enumerate(sorted(wanted))
+        ]
+        self._serve(url, *rows)
+        lines, stop = self._capture()
+        try:
+            mock_plex.newest_episode_dates("2", "TOK", wanted)
+        finally:
+            stop()
+
+        assert len(lines) == 1
+        assert "1 watch date(s)" in lines[0]
+
+    @respx.mock
     def test_a_library_warns_once_per_client_and_another_library_warns_again(self, mock_plex: PlexClient):
         mock_plex._server.url.side_effect = lambda path, **k: f"http://pms:32400{path}"
         for section in ("1", "3"):

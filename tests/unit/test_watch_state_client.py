@@ -445,6 +445,7 @@ class TestAFutureStampInAWatchStateRead:
         sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
         try:
             state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
+            mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
         finally:
             plex_pms.logger.remove(sink)
 

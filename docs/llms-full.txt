@@ -2482,9 +2482,10 @@ to keep it out. See
 ### The log says watch dates are ahead of this host's clock
 
 Shortlist ignores a watch date more than a day ahead of the clock on the machine it runs on, and logs
-"more than a day ahead of this host's clock" once per library. Those titles still count as watched but read as
-undated. Check that this machine's clock matches the Plex server's, then run **Activity → Jobs → Sync watch
-history**.
+"more than a day ahead of this host's clock". It logs once per library, and once each for watch state and play
+history, until Shortlist restarts. A title with such a date still counts as watched but has no watch date, and a
+play-history entry with one is skipped. Check that this machine's clock matches the Plex server's, then run
+**Activity → Jobs → Sync watch history**.
 
 ### Everything broke, get me out
 

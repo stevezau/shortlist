@@ -202,7 +202,7 @@ class _FutureStamps:
             newest = f"epoch second {self.newest}"
         logger.warning(
             "watched read: {} gave {} watch date(s) more than a day ahead of this host's clock (newest {}), "
-            "so they read as undated. Check this host's clock against the Plex server's.",
+            "so they are ignored or read as undated. Check this host's clock against the Plex server's.",
             read,
             self.count,
             newest,

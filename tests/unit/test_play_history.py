@@ -229,6 +229,7 @@ class TestAFuturePlayIsNotAPlay:
         try:
             with patch("shortlist.engine.clients.plex_pms.http_retry.get", return_value=_response(body)):
                 events = client.play_history()
+                client.play_history()
         finally:
             plex_pms.logger.remove(sink)
 
