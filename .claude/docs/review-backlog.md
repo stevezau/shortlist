@@ -33,12 +33,10 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 - LOW: `PATCH /api/users/{id}` writes no `events` row for any field, and this was already true before #181.
   The new release of a departed person's account is only logged. Rule 10 wants "who took which account
   from whom" answerable from Activity.
-- LOW: one account's requests can split across two private rows with no warning (`requests_row.py:421-427`).
-  Example: Sarah is handed account 12 and Ben's `requested_by_tag` is `12-x`: live Overseerr requests go to
-  Sarah, tag-only ones to Ben. Both settings are the owner's, so not a silent guess. Fix: in `_add_tagged`,
-  treat a `requested_by_tag` whose number is a chosen account as ambiguous and report it.
-- LOW: the comment at `requests_row.py:422-423` says an owner-typed `12-sarah` always means that person; the
-  Request-as account check now runs first. Add "except the Request-as account (above)".
+- LOW (#214 privacy-lens, 2026-12-06): a `requested_by_tag` whose number is an Overseerr account matched
+  automatically to another person (by plexId, not chosen on the Users page) still credits the tag holder, so
+  that account's live requests and tag-only titles still split across two rows. #214 covered chosen accounts
+  only. Fix: in `_add_tagged`, check the tag number against `seerr_plex` too.
 
 **Dependency advisories (build-time only, never in the image):**
 
