@@ -110,7 +110,8 @@ Work is split across agents in `.claude/agents/`. Each file states the agent's g
 is done. In tools that don't read that folder, follow the same split by hand.
 
 - The main session is the orchestrator. It decides, dispatches and reviews; it doesn't do bulk reading, test
-  runs or typing itself. For a whole issue, it follows `.agents/skills/deliver-issue/SKILL.md`.
+  runs or typing itself. For a whole issue, it follows `.agents/skills/deliver-issue/SKILL.md`; to review a
+  pull request, `.agents/skills/review-pr/SKILL.md`, which never runs the pull request's code.
 - `scout`: facts from the code with `file:line`, no opinions. Use it when an answer needs more than about five
   files.
 - `planner`: turns an issue and the scout's facts into a plan. The owner approves it before any code.

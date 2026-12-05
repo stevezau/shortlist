@@ -12,13 +12,14 @@ name: Triage
 # - A comment: no model. Someone other than the owner adds `needs reply`; the owner's comment clears it. The
 #   issue author's comment also clears `waiting response`.
 #   `.github/workflows/stale.yml` closes issues left in `waiting response`.
+# - A closed issue: no model. `needs reply` comes off, since the comment job skips closed issues.
 #
 # Runs on the maintainer's Claude subscription (secret CLAUDE_CODE_OAUTH_TOKEN, made with `claude setup-token`).
 # Without the secret, new issues only get `needs reply`.
 
 on:
   issues:
-    types: [opened]
+    types: [opened, closed]
   issue_comment: # zizmor: ignore[dangerous-triggers] no model on comments; runs only the default branch script, writes labels from a fixed list
     types: [created]
   workflow_dispatch:
@@ -40,7 +41,7 @@ concurrency:
 
 jobs:
   classify:
-    if: github.event_name != 'issue_comment'
+    if: github.event_name == 'workflow_dispatch' || github.event.action == 'opened'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -151,7 +152,9 @@ jobs:
   apply:
     needs: classify
     # Also after a model failure: the issue still gets `needs reply`, just no labels.
-    if: always() && github.event_name != 'issue_comment' && contains(fromJSON('["success","failure"]'), needs.classify.result)
+    if: >-
+      always() && (github.event_name == 'workflow_dispatch' || github.event.action == 'opened') &&
+      contains(fromJSON('["success","failure"]'), needs.classify.result)
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
@@ -222,3 +225,33 @@ jobs:
           ISSUE_AUTHOR: ${{ github.event.issue.user.login }}
           COMMENT_AUTHOR: ${{ github.event.comment.user.login }}
         run: python3 scripts/issue_bot.py comment
+
+  closed:
+    if: github.event_name == 'issues' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+      - id: bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liGtQRaD8nQ6uMRn # stevezau-bot, the owner's GitHub App, Issues access only
+          private-key: ${{ secrets.TRIAGE_APP_PRIVATE_KEY }}
+          permission-issues: write
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/issue_bot.py
+          sparse-checkout-cone-mode: false
+      - env:
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+        run: python3 scripts/issue_bot.py closed

@@ -7,7 +7,8 @@ code that is a single path or name. A reply that fails is dropped whole, and the
 is posted instead when there is one.
 
 Labels:
-    needs reply       someone other than the owner is waiting on the owner. The owner's next comment clears it.
+    needs reply       someone other than the owner is waiting on the owner. The owner's next comment, or closing
+                      the issue, clears it.
     waiting response  the bot asked the issue's author for details. The author's next comment swaps it for
                       needs reply; `.github/workflows/stale.yml` closes the issue if they never answer.
 
@@ -15,6 +16,7 @@ Usage (from .github/workflows/triage.yml):
     issue_bot.py new      env RESULT (the model's JSON), NUMBER, REPO, AUTHOR_ASSOCIATION
     issue_bot.py comment  env NUMBER, REPO, AUTHOR_ASSOCIATION (the comment author's), ISSUE_AUTHOR,
                           COMMENT_AUTHOR (logins)
+    issue_bot.py closed   env NUMBER, REPO
 """
 
 from __future__ import annotations
@@ -221,6 +223,20 @@ def plan_comment(*, is_owner: bool, is_issue_author: bool, labels: set[str]) -> 
     )
 
 
+def plan_closed(*, labels: set[str]) -> Actions:
+    """Clear the alert when an issue closes, so `needs reply` lists only open work.
+
+    The comment job skips closed issues, so closing with a comment would otherwise leave the label behind.
+
+    Args:
+        labels: The issue's current label names.
+
+    Returns:
+        The changes to make. Never a comment.
+    """
+    return Actions(remove_labels=[NEEDS_REPLY] if NEEDS_REPLY in labels else [])
+
+
 def gh_commands(actions: Actions, *, repo: str, number: int) -> list[tuple[list[str], str | None]]:
     """The gh invocations for a plan, each with the text to send on stdin, if any."""
     commands: list[tuple[list[str], str | None]] = []
@@ -259,7 +275,7 @@ def _current_labels(repo: str, number: int) -> set[str]:
 
 def main(argv: list[str]) -> int:
     """Run one subcommand against the issue named in the environment."""
-    if len(argv) != 2 or argv[1] not in ("new", "comment"):
+    if len(argv) != 2 or argv[1] not in ("new", "comment", "closed"):
         print(__doc__, file=sys.stderr)
         return 2
     repo = os.environ["REPO"]
@@ -274,6 +290,8 @@ def main(argv: list[str]) -> int:
         if not isinstance(result, dict):
             result = {}
         actions = plan_new_issue(result, number=number, is_owner=is_owner, known_issues=_known_issues(repo))
+    elif argv[1] == "closed":
+        actions = plan_closed(labels=_current_labels(repo, number))
     else:
         is_issue_author = os.environ.get("ISSUE_AUTHOR", "") == os.environ.get("COMMENT_AUTHOR", "-")
         actions = plan_comment(is_owner=is_owner, is_issue_author=is_issue_author, labels=_current_labels(repo, number))

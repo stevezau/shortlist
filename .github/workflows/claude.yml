@@ -2,7 +2,7 @@ name: Claude
 
 # The owner's agent on GitHub: comment "@claude <request>" on an issue or pull request. "@claude deliver" on an
 # issue runs the deliver-issue skill up to its plan; "@claude go" after the plan builds it and replies with a
-# link to open the PR, and opening it starts CI.
+# link to open the PR, and opening it starts CI. "@claude review" on a pull request runs the review-pr skill.
 #
 # Only the repository owner can start it (author_association == OWNER), though the issue it reads may hold anyone's
 # text. It acts as the Claude GitHub App (comments show as claude[bot]), whose token the action gets through OIDC;
@@ -100,4 +100,5 @@ jobs:
             --model sonnet
             --allowedTools "Bash(pnpm -C web *),Bash(pytest *),Bash(python -m pytest *),Bash(python scripts/*),Bash(ruff *),Bash(gh issue view *),Bash(gh pr view *),Bash(gh run view *),Bash(git diff *),Bash(git log *),Bash(git status*)"
             --append-system-prompt "You are running in GitHub Actions for the repository owner. To build or fix
-            an issue, use the deliver-issue skill and its On GitHub section."
+            an issue, use the deliver-issue skill and its On GitHub section. To review a pull request, use the
+            review-pr skill and its On GitHub section."

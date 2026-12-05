@@ -217,6 +217,18 @@ class TestComments:
         assert actions.add_labels == []
 
 
+class TestClosed:
+    def test_closing_clears_the_alert(self):
+        actions = issue_bot.plan_closed(labels={"bug", "needs reply", "waiting response"})
+
+        assert actions.remove_labels == ["needs reply"]
+        assert actions.add_labels == []
+        assert actions.comments == []
+
+    def test_closing_an_issue_nobody_waits_on_changes_nothing(self):
+        assert issue_bot.plan_closed(labels={"bug"}) == issue_bot.Actions()
+
+
 class TestGhCommands:
     def test_the_plan_becomes_one_edit_and_one_comment_per_body(self):
         actions = issue_bot.Actions(add_labels=["bug", "needs reply"], remove_labels=["stale"], comments=["hi"])

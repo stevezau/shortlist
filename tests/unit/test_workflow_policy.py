@@ -64,11 +64,21 @@ def test_only_the_owners_push_publishes_an_image():
     assert "github.actor != github.repository_owner" in ci["jobs"]["owner-pushes-only"]["if"]
 
 
+def test_the_triage_model_runs_only_when_an_issue_is_opened():
+    # The workflow also fires on comments and on close; a model run there would spend the subscription and post
+    # a second first reply.
+    jobs = _load(ROOT / ".github" / "workflows" / "triage.yml")["jobs"]
+
+    for name in ("classify", "apply"):
+        assert "github.event.action == 'opened'" in jobs[name]["if"]
+    assert "action == 'opened'" not in jobs["closed"]["if"]
+
+
 def test_the_issue_bot_writes_as_its_app_and_the_job_token_cannot():
     triage = _load(ROOT / ".github" / "workflows" / "triage.yml")["jobs"]
     stale = _load(ROOT / ".github" / "workflows" / "stale.yml")["jobs"]
 
-    for job in (triage["apply"], triage["comment"], stale["stale"]):
+    for job in (triage["apply"], triage["comment"], triage["closed"], stale["stale"]):
         assert "issues" not in (job.get("permissions") or {})
         mint = next(step for step in job["steps"] if step.get("id") == "bot")
         assert mint["uses"].startswith("actions/create-github-app-token@")
