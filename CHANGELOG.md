@@ -6,6 +6,10 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- The log now warns once per library when Plex reports watch dates more than a day ahead of this host's clock, with how many and the newest, so a clock that has drifted is easy to spot. ([#217](https://github.com/stevezau/shortlist/issues/217))
+
 ### Fixed
 
 - A "Requested by tag" that names an Overseerr account you chose for someone else no longer credits titles to either person. The requests panel lists it under No one, with the note "Fits more than one person". ([#214](https://github.com/stevezau/shortlist/issues/214))
