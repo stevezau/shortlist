@@ -47,8 +47,11 @@ Status, 2026-12-06 (on `dev`):
   `release` skills, and compound changes as tests (`tests/unit/test_workflow_policy.py`: no `--tools ""`, no
   tool-holding Claude on untrusted events, only the owner's push publishes).
 - ARCHITECTURE.md written 2026-12-06 (drafted by an agent; read and edit it so you can defend it).
-- Left: two more pipeline PRs (an engine issue, a share-filter issue) with run logs, which need the owner's plan
-  approvals.
+- Proven again 2026-12-06: #213 (engine) and #214 (privacy, Overseerr tags) went from `@claude deliver` to
+  merged PRs #216 and #215. The first builds stopped before verify: pytest-serialize counted the Claude CLI's own
+  argv (`--allowedTools "Bash(pytest *)"`) as a running pytest. Fixed in the hook, with tests. #214 then ran all
+  four reviewers on GitHub; #213 skipped its reviewers in both builds, so they ran locally.
+- Left: find why the #213 build skipped its reviewers (the run hides its transcript, `show_full_output: false`).
 - Not started: Phases 3, 5, 6 and 7.
 
 ## 1. Where Shortlist is today
