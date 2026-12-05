@@ -21,16 +21,34 @@ from shortlist.engine.web_guidance import Guidance
 #
 # `gpt-6-luna`, because OpenAI shuts gpt-4o-mini and gpt-4.1-mini down on 14 Jan 2027 and names it
 # their replacement (a little cheaper: $0.10/$0.50 per 1M tokens against $0.15/$0.60). It is sent with
-# reasoning effort "none" (see `_wants_no_reasoning`). The native path runs one call per person per
-# row, roughly 92 a night on a 46-user server, so a model that reasons by default would multiply cost
-# and wall clock every night. The previous default was chosen on exactly that: gpt-4o-mini answered in
-# 5.9s on 8k tokens where gpt-5-mini took 100s on 67k, for a slightly better answer.
+# a low reasoning effort (see `_GPT_6_SEARCH_EFFORT` and `_sets_reasoning_effort`). The native path runs
+# one call per person per row, roughly 92 a night on a 46-user server, so a model that reasons at its
+# default effort would multiply cost and wall clock every night. The previous default was chosen on
+# exactly that: gpt-4o-mini answered in 5.9s on 8k tokens where gpt-5-mini took 100s on 67k, for a
+# slightly better answer.
 #
-# Not measured: it replaced gpt-4o-mini because OpenAI retired that model (#198). If AI rows come back
-# thin or dated on OpenAI, measure it against the numbers above before changing the effort.
+# Measured 2026-12-06 (#198), 40 titles asked for: gpt-6-luna gave 40 in 10-21s on 14-27k tokens, where
+# gpt-4o-mini gave 30-40 in 8-12s on 9k. 9-28 of luna's 40 were dated this year or last, against
+# nearly all of gpt-4o-mini's, which dates a running series by its newest season. If AI rows come back
+# thin or dated on OpenAI, measure against these numbers before changing the effort or the cap.
 #
 # Undated on purpose (see the note on the Anthropic default).
 DEFAULT_MODEL = "gpt-6-luna"
+
+# Web search on the gpt-6 family runs at effort "low", never "none". At "none" the model searches in a
+# loop (search, open a page, find in the page) and never stops to answer: gpt-6-luna made 24 search
+# calls in 150s without writing a word, on 3 runs of 3, so every request ran into the 60s timeout
+# (#198, measured 2026-12-06). At "low" it stopped by itself after 1-3 calls on 16 runs of 16, in 10-21s,
+# for 150-470 reasoning tokens. Its default, "medium", also stops, but takes 31s on 41k tokens. OpenAI's
+# reasoning guide describes "none" as for tasks without "multi-chained tool calls" and "low" as the
+# level for search.
+_GPT_6_SEARCH_EFFORT = "low"
+
+# The backstop for the loop above: nothing else bounds what a search costs, and the web_search tool has
+# no option that does. Past this many calls the API ignores the model's further attempts and it answers
+# (measured on ten models, gpt-4o-mini to gpt-6.2-astra). Three is the most gpt-6-luna made by itself at
+# "low", so it changes nothing on a normal night; it cut gpt-6-astra off once, which then answered in 31s.
+_GPT_6_MAX_SEARCH_CALLS = 3
 
 # Structured Outputs for the title list. `strict` requires every property to be listed in `required`
 # and `additionalProperties: false` at each level, so `year` is nullable rather than optional.
@@ -73,8 +91,8 @@ class OpenAICurator:
     supports_native_web_search = True  # Responses API web_search tool (see recommend_web)
     last_tokens = ThreadLocalTokens()  # per-thread, so parallel per-user web search doesn't race
     last_output_tokens = ThreadLocalTokens()
-    # Reasoning effort "none" on the gpt-6 family: sent until a 400 names the parameter, then dropped
-    # for the life of this curator (same idea as `_schema_supported`).
+    # A reasoning effort on the gpt-6 family: sent until a 400 names the parameter, then dropped for
+    # the life of this curator (same idea as `_schema_supported`).
     _reasoning_supported = True
 
     def __init__(
@@ -114,14 +132,18 @@ class OpenAICurator:
         # for the life of this curator so the failed attempt is paid once, not once per user per night.
         self._schema_supported = True
 
-    def _wants_no_reasoning(self) -> bool:
-        """Whether to send reasoning effort "none" with this request.
+    def _is_gpt_6(self) -> bool:
+        """The gpt-6 family on OpenAI itself, not a compatible server serving a model of that name."""
+        return self.name == "openai" and self._model.startswith("gpt-6")
+
+    def _sets_reasoning_effort(self) -> bool:
+        """Whether this request carries a reasoning effort: "none" on a plain completion, "low" with web search.
 
         Only the gpt-6 family on OpenAI itself. Its default effort is `medium`, which is slow and
-        pricey for a title list, and Chat Completions allows function calling only at "none". Every
-        other model, and any OpenAI-compatible server, gets exactly the request it always did.
+        pricey for a title list. Every other model, and any OpenAI-compatible server, gets exactly the
+        request it always did.
         """
-        return self.name == "openai" and self._reasoning_supported and self._model.startswith("gpt-6")
+        return self._is_gpt_6() and self._reasoning_supported
 
     def _reasoning_rejected(self, error: Exception) -> bool:
         """True (and remembered) when a 400 rejects the reasoning parameter, so the caller retries without it.
@@ -139,7 +161,7 @@ class OpenAICurator:
         if not (names_parameter and says_rejected):
             return False
         logger.warning(
-            "OpenAI rejected reasoning effort 'none' for {}; using the model's default effort, which costs more.",
+            "OpenAI rejected the reasoning effort set for {}; using the model's default effort, which costs more.",
             self._model,
         )
         self._reasoning_supported = False
@@ -156,7 +178,7 @@ class OpenAICurator:
         too. Both spellings are accepted by the 4-series, so this is safe for every model.
         """
         kwargs: dict = {}
-        if self._wants_no_reasoning():
+        if self._sets_reasoning_effort():
             kwargs["reasoning_effort"] = "none"
         try:
             r = self._client.chat.completions.create(
@@ -258,14 +280,17 @@ class OpenAICurator:
             # gpt-4.1-mini, 12 of 12 resolvable both times, and it cut output tokens from ~300 to 212
             # because the model stops narrating around the JSON.
             kwargs["text"] = _TITLES_FORMAT
-        if self._wants_no_reasoning():
-            kwargs["reasoning"] = {"effort": "none"}
+        if self._sets_reasoning_effort():
+            kwargs["reasoning"] = {"effort": _GPT_6_SEARCH_EFFORT}
         controls = self._provider_controls
         if controls is not None:
             if controls.max_output_tokens is not None:
                 kwargs["max_output_tokens"] = controls.max_output_tokens
             if controls.max_native_tool_uses is not None:
                 kwargs["max_tool_calls"] = controls.max_native_tool_uses
+        if self._is_gpt_6():
+            # A run that brought its own search budget keeps it.
+            kwargs.setdefault("max_tool_calls", _GPT_6_MAX_SEARCH_CALLS)
         with provider_call(
             controls,
             ProviderCall(
@@ -301,7 +326,7 @@ class OpenAICurator:
         if max_tokens is not None:
             # `max_completion_tokens`, not `max_tokens`: the gpt-5 and o-series reject the latter (see ping).
             kwargs["max_completion_tokens"] = max_tokens
-        if self._wants_no_reasoning():
+        if self._sets_reasoning_effort():
             kwargs["reasoning_effort"] = "none"
         try:
             model = self._send_model()

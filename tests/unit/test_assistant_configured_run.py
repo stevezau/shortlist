@@ -150,7 +150,7 @@ def test_configured_context_sends_normal_provider_request_through_durable_guard(
     kwargs = sdk.responses.create.call_args.kwargs
     assert kwargs["tools"] == [{"type": "web_search", "search_context_size": "high"}]
     assert "max_output_tokens" not in kwargs
-    assert "max_tool_calls" not in kwargs
+    assert kwargs["max_tool_calls"] == 3  # the default model's own search cap, as on a nightly run
     with run_env.sessions() as session:
         call = session.scalars(select(AssistantRunCall)).one()
         assert (call.run_id, call.kind, call.destination, call.status) == (
