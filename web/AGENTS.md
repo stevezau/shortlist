@@ -1,0 +1,40 @@
+# Web app
+
+Rules for `web/` that the root `AGENTS.md` does not cover. Conventions are in `.claude/rules/frontend.md`.
+
+## Commands
+
+All from the repo root with `pnpm -C web`. The scripts are in `web/package.json`.
+
+- `pnpm -C web install`, `dev`, `build` (runs `tsc -b && vite build`), `lint` (eslint), `test` (vitest run).
+- Type check with `pnpm -C web exec tsc -b`. `tsc --noEmit` skips the test files and CI does not.
+- Use pnpm only. Never `npm` or `npx`. There is no prettier here, and `npx prettier` pulls a foreign version
+  that reflows lines you did not touch.
+- One file while editing: `pnpm -C web test -- <path or name filter>`.
+
+## Layout
+
+- Tests are in `web/src/test/`, named `<thing>.test.ts` or `.test.tsx`.
+- Shared helpers are in `web/src/lib/`. The API client, `ApiError` and `apiErrorMessage` are in
+  `web/src/lib/api.ts`. Plain-English connection test failures are in `web/src/lib/plain-test-error.ts`. Reuse
+  them before writing a new error message.
+- Copy follows `.claude/rules/writing.md`. Run `python scripts/check_prose.py` after changing UI strings.
+
+## API types
+
+- `web/src/lib/api-schema.d.ts` is generated. Never edit it by hand.
+- `pnpm -C web gen:api` reads the backend on :5959, then falls back to `web/openapi.snapshot.json`.
+- When a backend route or response model changes, refresh the snapshot. The command is in
+  `tests/unit/test_openapi_snapshot.py`. Then run `gen:api`.
+
+## End to end
+
+- Playwright e2e is in `tests/e2e/`, run from the repo root with `pytest -m e2e`. It serves the built SPA from
+  `web/dist` against `tests/fakes/fake_plex.py`.
+- Run `pnpm -C web build` first. A stale `web/dist` tests the old app, and a commit can leave it stale.
+- Run e2e only when the change is in the wizard or a flow it covers.
+
+## Checking a screen
+
+- Boot the real app with `bash scripts/devrun.sh` (throwaway config, port 5960, dry run) and point Vite at it.
+- Look at 320, 1024 and 1280 px as well as phone and desktop widths.

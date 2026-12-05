@@ -101,6 +101,7 @@ the rule covers, not when it creates one, so open the rule yourself before writi
 - Shell scripts: `.claude/rules/shell.md`; Dockerfile and compose files: `.claude/rules/docker.md`.
 - Behaviour users see (`shortlist/**`, `web/src/**`): `.claude/rules/docs.md`, docs change in the same PR.
 - Every word a user reads: `.claude/rules/writing.md`. Code comments: `.claude/rules/commenting.md`.
+- `shortlist/engine/AGENTS.md` and `web/AGENTS.md` hold what is only true in those folders.
 
 ## Team
 
