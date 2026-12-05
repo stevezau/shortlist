@@ -41,12 +41,13 @@ Status, 2026-12-06 (on `dev`):
   reply, `needs reply` / `waiting response`, stale close), rulesets keeping agents off `master`, `v*` tags and
   direct `dev` pushes.
 - Proven: #203 went from `@claude deliver` to PR #207 (merged) with the full review stages.
-- Left, Phase 4: harden-runner in egress block mode on the Claude jobs; the red-team note (attacks and results;
-  the cases are in tests/unit/test_issue_bot.py). Check whether the `@claude` job can reach a token that merges a
-  PR into `dev` (allowed tool `python scripts/*` plus git credentials on the runner), now that `dev` takes PRs.
-- Left, Phases 1 and 2: nested AGENTS.md for `shortlist/engine/` and `web/`; the `privacy-change` and `release`
-  skills; two more pipeline PRs (an engine issue, a share-filter issue) with run logs; two compound changes
-  recorded as lint rule, test or hook. Owner: ARCHITECTURE.md, and AGENTS.md in your own words.
+- Done 2026-12-06: harden-runner (block on the issue bot, audit on `@claude`), the red-team note
+  (`engineering/red-team-github-agents.md`), nested AGENTS.md for the engine and web, the `privacy-change` and
+  `release` skills, and compound changes as tests (`tests/unit/test_workflow_policy.py`: no `--tools ""`, no
+  tool-holding Claude on untrusted events, only the owner's push publishes).
+- Left: switch `@claude`'s harden-runner to block with the endpoints its audit logs; two more pipeline PRs (an
+  engine issue, a share-filter issue) with run logs, which need the owner's plan approvals. Owner:
+  ARCHITECTURE.md, and AGENTS.md in your own words.
 - Not started: Phases 3, 5, 6 and 7.
 
 ## 1. Where Shortlist is today

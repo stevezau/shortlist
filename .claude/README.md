@@ -37,9 +37,12 @@ Each agent uses the cheapest model that does its job well.
   file it covers.
 - `hooks/`: scripts that enforce rules instead of asking. See below.
 - `skills/`: links to [`.agents/skills/`](../.agents/skills/), step-by-step procedures shared with other AI tools
-  (`deliver-issue`, `write-migration`, `scoped-tests`).
+  (`deliver-issue`, `privacy-change`, `release`, `write-migration`, `scoped-tests`).
 - `docs/`: design records for features and the [AI plan](docs/plans/ai-modernisation-plan.md).
 - `settings.json`: wires up the hooks. `CLAUDE.md`: loads AGENTS.md into Claude Code.
+
+`shortlist/engine/` and `web/` have their own `AGENTS.md` for what is only true there. Attacks tried against the
+GitHub agents, and what stops each, are in [engineering/red-team-github-agents.md](../engineering/red-team-github-agents.md).
 
 ## What's enforced, not just asked
 
@@ -47,7 +50,8 @@ Each agent uses the cheapest model that does its job well.
 - An edit to a migration that has already shipped is refused.
 - Only one test run at a time on a machine.
 - A session can't finish while the Python it changed fails ruff or its tests.
-- CI checks the workflows (zizmor, actionlint), type-checks the engine and runs CodeQL.
+- CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
+  type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
 
 ## On GitHub
 
