@@ -91,7 +91,7 @@ jobs:
         run: pip install actionlint-py==1.7.12.25 && actionlint
       # A ratchet: .basedpyright/baseline.json holds the errors that existed when this was added, so only a
       # new error in shortlist/engine fails. It resolves imports from the lock, the versions the image ships.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0 # zizmor: ignore[cache-poisoning] lint job, publishes nothing
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] lint job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -151,7 +151,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -247,7 +247,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           node-version: 22
           cache: pnpm
@@ -284,7 +284,7 @@ jobs:
       # uv, matching test-python. This job used pip with setup-python's cache and spent 16s on the
       # two installs where test-python spends 3s for the same dependencies — a straight 13s off the
       # longest job on the board, for no behaviour change.
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
@@ -293,7 +293,7 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           node-version: 22
           cache: pnpm
