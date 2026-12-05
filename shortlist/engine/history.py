@@ -439,7 +439,7 @@ _UNDATED = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:
-    """The item, redated to the epoch when it is stamped later than a day after `now`.
+    """The item, redated to the epoch when it is dated more than a day after `now`.
 
     Dropping it from the `newest` max alone would leave a negative `recency_days` and a weight above 1,
     so it would sort first; undated gives it the lowest weight instead.

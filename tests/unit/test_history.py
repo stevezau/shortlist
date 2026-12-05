@@ -499,6 +499,25 @@ class TestDeriveSeeds:
         seeds = derive_seeds(history, lambda w: ids[w.title], now=NOW)
         assert seeds[0].title == "Slightly ahead"
 
+    def test_a_watch_just_past_the_one_day_tolerance_is_undated(self):
+        history = [
+            make_watched("Yesterday", days_ago=1),
+            replace(make_watched("Too far ahead"), watched_at=NOW + timedelta(hours=25)),
+        ]
+        ids = {"Yesterday": 1, "Too far ahead": 2}
+        seeds = derive_seeds(history, lambda w: ids[w.title], now=NOW)
+        assert [s.title for s in seeds] == ["Yesterday", "Too far ahead"]
+
+    def test_a_future_watch_without_a_timezone_is_undated_too(self):
+        naive_future = (NOW + timedelta(days=30)).replace(tzinfo=None)
+        history = [
+            make_watched("Yesterday", days_ago=1),
+            replace(make_watched("Naive"), watched_at=naive_future),
+        ]
+        ids = {"Yesterday": 1, "Naive": 2}
+        seeds = derive_seeds(history, lambda w: ids[w.title], now=NOW)
+        assert [s.title for s in seeds] == ["Yesterday", "Naive"]
+
     def test_a_future_copy_of_a_title_does_not_hide_its_real_watch(self):
         history = [
             make_watched("Fargo", days_ago=5),

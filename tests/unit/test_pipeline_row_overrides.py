@@ -21,7 +21,7 @@ from shortlist.engine.models import (
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.pipeline_support import (
     _ranked,
-    ctx,  # noqa: F401, RUF100
+    ctx,  # noqa: F401
     spy_build_picks,
 )
 
