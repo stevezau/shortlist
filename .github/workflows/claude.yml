@@ -45,10 +45,26 @@ jobs:
     env:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
     steps:
-      # Audit first: the run installs Python, Node and apt packages. Switch to block with the endpoints it logs.
+      # Only these hosts, from an audit run on 2026-12-06: apt, PyPI, npm, uv, GitHub, and Anthropic (API, CLI
+      # download, OIDC token exchange, telemetry). A new dependency source needs adding here.
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
-          egress-policy: audit
+          egress-policy: block
+          allowed-endpoints: >-
+            *.archive.ubuntu.com:80
+            api.anthropic.com:443
+            api.github.com:443
+            claude.ai:443
+            downloads.claude.ai:443
+            esm.ubuntu.com:443
+            files.pythonhosted.org:443
+            github.com:443
+            http-intake.logs.us5.datadoghq.com:443
+            packages.microsoft.com:443
+            pypi.org:443
+            registry.npmjs.org:443
+            release-assets.githubusercontent.com:443
+            releases.astral.sh:443
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0

@@ -32,6 +32,7 @@ found by a security review, three rounds, 2026-12-06. "Proof" names where it is 
 | Injected text gets the model to run code that reads the app token from `.git/config` and merges a PR into `dev` | Can happen: `dev` takes PRs without a bypass, and the model can run code through `pytest`. CI publishes only when the push's actor is the owner, and fails loudly otherwise | `test_workflow_policy.py`, `ci.yml` `owner-pushes-only` |
 | Edit the agent's own instructions or hooks | The action restores `.claude/` from the base branch and refuses edits to it | Live, #203 |
 | Read secrets from environment variables | `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB` removes them from subprocesses | `claude.yml` |
+| Send a token or code to an outside server | harden-runner blocks egress except package registries, GitHub and Anthropic | `claude.yml` |
 
 ## What no filter closes
 
