@@ -45,9 +45,10 @@ DEFAULT_MODEL = "gpt-6-luna"
 _GPT_6_SEARCH_EFFORT = "low"
 
 # The backstop for the loop above: nothing else bounds what a search costs, and the web_search tool has
-# no option that does. Past this many calls the API ignores the model's further attempts and it answers
-# (measured on ten models, gpt-4o-mini to gpt-6.2-astra). Three is the most gpt-6-luna made by itself at
-# "low", so it changes nothing on a normal night; it cut gpt-6-astra off once, which then answered in 31s.
+# no option that does. Past this many calls the API ignores the model's further attempts and it answers:
+# seen on the eight models that reached a cap, of the ten that were sent one (gpt-4o-mini to
+# gpt-6.2-astra, none refused it). Three is the most gpt-6-luna made by itself at "low", so it changes
+# nothing on a normal night; it cut gpt-6-astra off once, which then answered in 31s.
 _GPT_6_MAX_SEARCH_CALLS = 3
 
 # Structured Outputs for the title list. `strict` requires every property to be listed in `required`
