@@ -61,7 +61,8 @@ GitHub agents, and what stops each, are in [engineering/red-team-github-agents.m
 - **New issues:** a bot labels each one, links likely duplicates, and posts a short first reply: where a bug
   likely is, whether a feature already exists, or which details are missing. Its AI has no tools, sees only the
   issue and public code, and every reply passes a strict filter before it is posted
-  ([triage.yml](../.github/workflows/triage.yml)).
+  ([triage.yml](../.github/workflows/triage.yml)). It writes as the repo's own GitHub App, which has Issues
+  access and nothing else; each run gets a one-hour token for this repo only.
 - **Who's waiting:** `needs reply` means someone is waiting on the owner; `waiting response` means the bot asked
   the author for details. Unanswered requests close after three weeks.
 - **`@claude`:** the owner can comment `@claude` on any issue or PR to plan, build or fix it on a fresh runner.

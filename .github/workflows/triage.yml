@@ -156,7 +156,6 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
-      issues: write
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -164,13 +163,19 @@ jobs:
           allowed-endpoints: >-
             api.github.com:443
             github.com:443
+      - id: bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liGtQRaD8nQ6uMRn # the repo's issue bot, a GitHub App with Issues access only
+          private-key: ${{ secrets.TRIAGE_APP_PRIVATE_KEY }}
+          permission-issues: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           sparse-checkout: scripts/issue_bot.py
           sparse-checkout-cone-mode: false
       - env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.issue.number || inputs.issue }}
           RESULT: ${{ needs.classify.outputs.result }}
@@ -191,7 +196,6 @@ jobs:
     timeout-minutes: 3
     permissions:
       contents: read
-      issues: write
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
@@ -199,13 +203,19 @@ jobs:
           allowed-endpoints: >-
             api.github.com:443
             github.com:443
+      - id: bot
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: Iv23liGtQRaD8nQ6uMRn # the repo's issue bot, a GitHub App with Issues access only
+          private-key: ${{ secrets.TRIAGE_APP_PRIVATE_KEY }}
+          permission-issues: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           sparse-checkout: scripts/issue_bot.py
           sparse-checkout-cone-mode: false
       - env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.bot.outputs.token }}
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.issue.number }}
           AUTHOR_ASSOCIATION: ${{ github.event.comment.author_association }}

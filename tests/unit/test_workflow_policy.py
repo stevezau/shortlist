@@ -64,6 +64,17 @@ def test_only_the_owners_push_publishes_an_image():
     assert "github.actor != github.repository_owner" in ci["jobs"]["owner-pushes-only"]["if"]
 
 
+def test_the_issue_bot_writes_as_its_app_and_the_job_token_cannot():
+    triage = _load(ROOT / ".github" / "workflows" / "triage.yml")["jobs"]
+    stale = _load(ROOT / ".github" / "workflows" / "stale.yml")["jobs"]
+
+    for job in (triage["apply"], triage["comment"], stale["stale"]):
+        assert "issues" not in (job.get("permissions") or {})
+        mint = next(step for step in job["steps"] if step.get("id") == "bot")
+        assert mint["uses"].startswith("actions/create-github-app-token@")
+        assert mint["with"]["permission-issues"] == "write"
+
+
 def test_claude_on_github_cannot_finish_without_its_reviewers():
     job = _load(ROOT / ".github" / "workflows" / "claude.yml")["jobs"]["claude"]
 
