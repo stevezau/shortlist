@@ -43,7 +43,7 @@ Status, 2026-12-06 (on `dev`):
   direct `dev` pushes.
 - Proven: #203 went from `@claude deliver` to PR #207 (merged) with the full review stages.
 - Done 2026-12-06: harden-runner in block mode on the issue bot and `@claude`, the red-team note
-  (`engineering/red-team-github-agents.md`), nested AGENTS.md for the engine and web, the `privacy-change` and
+  (now the "What keeps the bots safe" section of `.claude/README.md`), nested AGENTS.md for the engine and web, the `privacy-change` and
   `release` skills, and compound changes as tests (`tests/unit/test_workflow_policy.py`: no `--tools ""`, no
   tool-holding Claude on untrusted events, only the owner's push publishes).
 - ARCHITECTURE.md written 2026-12-06 (drafted by an agent; read and edit it so you can defend it).

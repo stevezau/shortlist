@@ -42,8 +42,7 @@ Each agent uses the cheapest model that does its job well.
 - `docs/`: design records for features and the [AI plan](docs/plans/ai-modernisation-plan.md).
 - `settings.json`: wires up the hooks. `CLAUDE.md`: loads AGENTS.md into Claude Code.
 
-`shortlist/engine/` and `web/` have their own `AGENTS.md` for what is only true there. Attacks tried against the
-GitHub agents, and what stops each, are in [engineering/red-team-github-agents.md](../engineering/red-team-github-agents.md).
+`shortlist/engine/` and `web/` have their own `AGENTS.md` for what is only true there.
 
 ## What's enforced, not just asked
 
@@ -67,5 +66,17 @@ GitHub agents, and what stops each, are in [engineering/red-team-github-agents.m
   the author for details. Unanswered requests close after three weeks.
 - **`@claude`:** the owner can comment `@claude` on any issue or PR to plan, build or fix it on a fresh runner.
   Nobody else's comment starts it ([claude.yml](../.github/workflows/claude.yml)).
+
+### What keeps the bots safe
+
+- The issue bot's AI has no tools. Code fetches what it reads and checks what it writes: known labels only,
+  links only to this repo and its docs, no mentions, commands or hidden characters. The tests in
+  `tests/unit/test_issue_bot.py` hold one case per attack tried.
+- `@claude` answers only the owner, can't push `dev`, `master` or tags, can't edit `.claude/`, and has secrets
+  scrubbed from what it runs.
+- Every bot job can reach only GitHub, Anthropic and the package registries it needs.
+- Still open: plain-English misdirection in a reply (every reply says it's an automatic first look), and a
+  hijacked `@claude` could still merge a PR into `dev`. CI then refuses to publish and its `owner-pushes-only`
+  job fails as the alarm, but the commit stays until the owner reverts it.
 
 Contributing with your own AI tools? See [AI_POLICY.md](../AI_POLICY.md).
