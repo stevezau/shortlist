@@ -30,6 +30,9 @@ while read -r pid args; do
   [[ " ${mine} " == *" ${pid} "* ]] && continue
   # xdist workers are children of the controller; report the controller only.
   [[ "${args}" == *execnet* ]] && continue
+  # Only a Python process is a test run. Other argv can name pytest without running it: the Claude CLI on GitHub
+  # carries `--allowedTools "Bash(pytest *)"`, and a shell wait loop may mention it.
+  [[ "$(cat "/proc/${pid}/comm" 2>/dev/null)" =~ ^(python|pytest) ]] || continue
   [[ "$(readlink -f "/proc/${pid}/cwd" 2>/dev/null)" == "${REPO}"* ]] || continue
   running="${pid}"
   break

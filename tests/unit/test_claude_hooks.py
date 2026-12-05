@@ -395,6 +395,56 @@ class TestStopGate:
         assert "ruff format --check failed" in result.stderr
 
 
+class TestPytestSerialize:
+    """A pytest run is refused only while another pytest process works in the same repo."""
+
+    PAYLOAD = json.dumps({"tool_name": "Bash", "tool_input": {"command": "pytest tests/unit/test_x.py"}})
+
+    def _hook(self, project: Path) -> str:
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
+        done = subprocess.run(
+            ["bash", str(HOOKS / "pytest-serialize.sh")],
+            input=self.PAYLOAD,
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=project,
+            timeout=30,
+        )
+        return done.stdout
+
+    def _start(self, project: Path, argv: list[str]) -> subprocess.Popen[bytes]:
+        return subprocess.Popen(argv, cwd=project)
+
+    def test_a_python_pytest_in_the_repo_blocks(self, project: Path) -> None:
+        proc = self._start(project, [sys.executable, "-c", "import time; time.sleep(30)", "pytest"])
+        try:
+            assert '"deny"' in self._hook(project)
+        finally:
+            proc.kill()
+            proc.wait()
+
+    def test_a_non_python_process_naming_pytest_does_not_block(self, project: Path) -> None:
+        # The Claude CLI on GitHub carries `--allowedTools "Bash(pytest *)"` in its argv; it is not a test run.
+        # `; :` stops bash from exec'ing into sleep, which would drop that argv.
+        proc = self._start(project, ["bash", "-c", "sleep 30; :", "claude", "--allowedTools", "Bash(pytest *)"])
+        try:
+            assert self._hook(project) == ""
+        finally:
+            proc.kill()
+            proc.wait()
+
+    def test_a_pytest_in_another_repo_does_not_block(self, project: Path, tmp_path: Path) -> None:
+        other = tmp_path / "other"
+        other.mkdir()
+        proc = self._start(other, [sys.executable, "-c", "import time; time.sleep(30)", "pytest"])
+        try:
+            assert self._hook(project) == ""
+        finally:
+            proc.kill()
+            proc.wait()
+
+
 def test_every_hook_script_compiles():
     for script in HOOKS.glob("*.py"):
         compile(script.read_text(), str(script), "exec")
