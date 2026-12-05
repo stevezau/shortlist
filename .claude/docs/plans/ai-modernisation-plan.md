@@ -298,8 +298,10 @@ Your own triggers, on GitHub Actions (subscription; built 2026-12-04, replacing 
   draft PR. It runs on the same `CLAUDE_CODE_OAUTH_TOKEN` as triage, so no API key and no Orca bot.
 - The runner is the sandbox: it holds none of the dev machine's credentials. An Orca bot on the dev machine
   would need its own tool deny rules, an Orca GitHub app, and a bot created from inside Orca.
-- The ruleset "Only the owner updates release branches" rejects any push to `dev` or `master` that isn't the
-  owner's (proved with a probe workflow: GH013 for the Actions token, the owner's push accepted).
+- The ruleset "Only the owner updates release branches" rejects any push to `master` that isn't the
+  owner's (proved with a probe workflow: GH013 for the Actions token, the owner's push accepted). Since
+  2026-12-06 `dev` has its own ruleset, "Only the owner pushes dev directly": direct pushes are still the
+  owner's only, but a pull request can merge (see `release-and-branching.md`).
 - Injection-hardened, since `@claude deliver` on a stranger's issue still reads their text: no `actions`
   permission, secrets scrubbed from subprocesses, pushes only to the action's own `agent/` branch, `v*` tags
   owner-only too, and the skill takes a plan approval only from the owner's comments.
