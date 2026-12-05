@@ -51,7 +51,10 @@ Status, 2026-12-06 (on `dev`):
   merged PRs #216 and #215. The first builds stopped before verify: pytest-serialize counted the Claude CLI's own
   argv (`--allowedTools "Bash(pytest *)"`) as a running pytest. Fixed in the hook, with tests. #214 then ran all
   four reviewers on GitHub; #213 skipped its reviewers in both builds, so they ran locally.
-- Left: find why the #213 build skipped its reviewers (the run hides its transcript, `show_full_output: false`).
+- Fixed 2026-12-06: the stop gate now refuses to end an `@claude` run until the reviewers its diff needs were
+  dispatched (`SHORTLIST_REQUIRE_REVIEWERS`). Why #213 skipped them stays unknown (the transcript is hidden),
+  but #217, the first build under the gate, ran all of them; merged as #218.
+- The issue bot writes as `stevezau-bot` (the owner's GitHub App, Issues only) instead of github-actions[bot].
 - Not started: Phases 3, 5, 6 and 7.
 
 ## 1. Where Shortlist is today

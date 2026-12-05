@@ -166,7 +166,7 @@ jobs:
       - id: bot
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: Iv23liGtQRaD8nQ6uMRn # the repo's issue bot, a GitHub App with Issues access only
+          client-id: Iv23liGtQRaD8nQ6uMRn # stevezau-bot, the owner's GitHub App, Issues access only
           private-key: ${{ secrets.TRIAGE_APP_PRIVATE_KEY }}
           permission-issues: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -206,7 +206,7 @@ jobs:
       - id: bot
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          client-id: Iv23liGtQRaD8nQ6uMRn # the repo's issue bot, a GitHub App with Issues access only
+          client-id: Iv23liGtQRaD8nQ6uMRn # stevezau-bot, the owner's GitHub App, Issues access only
           private-key: ${{ secrets.TRIAGE_APP_PRIVATE_KEY }}
           permission-issues: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
