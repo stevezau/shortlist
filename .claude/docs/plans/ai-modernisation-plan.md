@@ -33,15 +33,21 @@ trigger, and measures it.
 
 Phases 1 to 5 are the evidence for an interview. Each ends with a one-page note in `engineering/`.
 
-Status, 2026-12-04 (branch `ai/phase-1-harness`):
-- Built: all agents (scout, planner, implementer, verifier, simplifier, three lenses), the `deliver-issue`,
-  `write-migration` and `scoped-tests` skills, three hooks with 24 tests, AGENTS.md with the Team section (a
-  draft to rewrite in your own words), `AI_POLICY.md`, the triage workflow, weekly CodeQL, zizmor and
-  actionlint in CI, and a basedpyright ratchet on the engine (206 existing errors baselined; new ones fail).
-- CI: a release no longer re-runs the suite. "Already green" now matches the commit's tree, so the release
-  merge commit (same tree as `dev`) reuses the branch run.
-- Owner steps left: add the `CLAUDE_CODE_OAUTH_TOKEN` secret, hand-write ARCHITECTURE.md, run `deliver-issue`
-  on three issues (Phase 2's proof).
+Status, 2026-12-06 (on `dev`):
+- Built: nine agents, three skills (`deliver-issue`, `write-migration`, `scoped-tests`), four hooks with tests,
+  AGENTS.md (a draft to rewrite in your own words), `.claude/README.md` (the map), `AI_POLICY.md`, CodeQL,
+  zizmor, actionlint and a basedpyright ratchet on the engine. A release reuses the branch's green run.
+- On GitHub: `@claude` for the owner (as the Claude app), the issue bot (labels, duplicates, a filtered first
+  reply, `needs reply` / `waiting response`, stale close), rulesets keeping agents off `master`, `v*` tags and
+  direct `dev` pushes.
+- Proven: #203 went from `@claude deliver` to PR #207 (merged) with the full review stages.
+- Left, Phase 4: harden-runner in egress block mode on the Claude jobs; the red-team note (attacks and results;
+  the cases are in tests/unit/test_issue_bot.py). Check whether the `@claude` job can reach a token that merges a
+  PR into `dev` (allowed tool `python scripts/*` plus git credentials on the runner), now that `dev` takes PRs.
+- Left, Phases 1 and 2: nested AGENTS.md for `shortlist/engine/` and `web/`; the `privacy-change` and `release`
+  skills; two more pipeline PRs (an engine issue, a share-filter issue) with run logs; two compound changes
+  recorded as lint rule, test or hook. Owner: ARCHITECTURE.md, and AGENTS.md in your own words.
+- Not started: Phases 3, 5, 6 and 7.
 
 ## 1. Where Shortlist is today
 
