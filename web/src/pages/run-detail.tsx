@@ -309,8 +309,7 @@ export function RunDetailPage() {
                 subtitle={
                   run.status === "queued" ? (
                     <>
-                      {triggerLabel(run.trigger)} · queued{" "}
-                      {formatDate(run.started_at)} · waiting to start
+                      {triggerLabel(run.trigger)}, queued {formatDate(run.started_at)}, waiting to start
                     </>
                   ) : !run.began_at ? (
                     // Cancelled or reaped while still queued. Its status is no longer "queued", so
@@ -318,18 +317,18 @@ export function RunDetailPage() {
                     // nine minutes the list row calls "never ran", directly above a Duration cell
                     // reading "—".
                     <>
-                      {triggerLabel(run.trigger)} · queued{" "}
-                      {formatDate(run.started_at)} · never started
+                      {triggerLabel(run.trigger)}, queued {formatDate(run.started_at)}, never started
                     </>
                   ) : (
                     // Absolute AND relative: "finished 3 Oct, 02:39" answers which night, "2m ago"
                     // answers whether this is the run you just started. The start time is in the
                     // summary's Duration cell.
                     <>
-                      {triggerLabel(run.trigger)} ·{" "}
+                      {triggerLabel(run.trigger)},{" "}
+                      {/* A no-break space keeps "(2h ago)" on the line with its time on a phone. */}
                       {run.finished_at
-                        ? `finished ${formatDate(run.finished_at)} · ${timeAgo(run.finished_at)}`
-                        : `started ${formatDate(run.began_at)} · ${timeAgo(run.began_at)} · still running`}
+                        ? `finished ${formatDate(run.finished_at)}\u00a0(${timeAgo(run.finished_at)})`
+                        : `started ${formatDate(run.began_at)}\u00a0(${timeAgo(run.began_at)}), still running`}
                     </>
                   )
                 }

@@ -1558,6 +1558,9 @@ describe("RunDetailPage — header actions", () => {
     const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
     expect(header.textContent).toMatch(/finished /);
     expect(header.textContent).not.toMatch(/started |still running/);
+    // No dot chain, and the relative time is glued to its date so it never wraps alone on a phone.
+    expect(header.textContent).not.toContain("·");
+    expect(header.textContent).toMatch(/finished .+\u00a0\(.+ago\)/);
   });
 
   it("dates a running run by when it started", async () => {
