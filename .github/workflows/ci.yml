@@ -225,6 +225,7 @@ jobs:
           coverage report --show-missing
           coverage xml
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
+        if: github.ref == 'refs/heads/dev'
         continue-on-error: true
         with:
           files: ./coverage.xml

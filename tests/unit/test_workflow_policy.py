@@ -125,3 +125,26 @@ def test_the_dependabot_lock_workflow_runs_the_command_the_lock_records():
 
     assert recorded.startswith("uv pip compile")
     assert recorded in commands
+
+
+def test_codecov_upload_runs_only_on_dev():
+    # A ci.yml run on a Dependabot branch the owner or the lock workflow started gets the normal secrets while
+    # the bumped dependency's code runs in the shards. Only `dev` may hold CODECOV_TOKEN.
+    steps = _load(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]["coverage"]["steps"]
+    upload = next(step for step in steps if str(step.get("uses", "")).startswith("codecov/codecov-action@"))
+
+    assert upload["if"] == "github.ref == 'refs/heads/dev'"
+
+
+def test_lock_commit_job_checks_head_before_writing():
+    # Re-running an old run resolves the lock from that run's commit; writing it onto a newer head would
+    # overwrite a lock made for other pins.
+    jobs = _load(ROOT / ".github" / "workflows" / "dependabot-lock.yml")["jobs"]
+    script = next(step["run"] for step in jobs["commit"]["steps"] if "-X PUT" in step.get("run", ""))
+
+    guard = script.index("::error::the branch moved")
+    assert guard < script.index("-X PUT")
+    before_put = script[:guard]
+    assert "git/ref/heads/$BRANCH" in script[: script.index("-X PUT")]
+    assert '"$GITHUB_SHA"' in script[: script.index("-X PUT")]
+    assert "parents" in before_put or "parents" in script[guard : script.index("-X PUT")]
