@@ -55,7 +55,11 @@ Status, 2026-12-06 (on `dev`):
   dispatched (`SHORTLIST_REQUIRE_REVIEWERS`). Why #213 skipped them stays unknown (the transcript is hidden),
   but #217, the first build under the gate, ran all of them; merged as #218.
 - The issue bot writes as `stevezau-bot` (the owner's GitHub App, Issues only) instead of github-actions[bot].
-- Not started: Phases 3, 5, 6 and 7.
+- Phase 6a, 2026-12-06: error analysis of 100 real AI picks (off-repo) found 96% on-taste, so the owner dropped
+  the per-call records, the output checks and the judge. Shipped only the two bugs it found: watched titles
+  offered to the AI, and years printed twice. The judge moved to #168 (6b, `phase-6b-vectors-168.md`), which
+  waits for Phase 3's harness.
+- Not started: Phases 3, 5, 6b and 7.
 
 ## 1. Where Shortlist is today
 

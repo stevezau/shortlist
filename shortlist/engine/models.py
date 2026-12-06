@@ -81,6 +81,16 @@ def dedupe_slug(base: str, is_taken: Callable[[str], bool]) -> str:
     return slug
 
 
+_ENDS_IN_YEAR = re.compile(r"\((?:19|20)\d\d\)$")
+
+
+def title_with_year(title: str, year: int | None) -> str:
+    """``title (year)`` for a prompt line, leaving a title that already ends in its year as it is."""
+    if not year or _ENDS_IN_YEAR.search(title.rstrip()):
+        return title
+    return f"{title} ({year})"
+
+
 @dataclass(frozen=True)
 class WatchedItem:
     """One watched title from the user's library, as Plex records it FOR THEM.
