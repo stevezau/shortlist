@@ -47,10 +47,6 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
   that account's live requests and tag-only titles still split across two rows. #214 covered chosen accounts
   only. Fix: in `_add_tagged`, check the tag number against `seerr_plex` too.
 
-**Dependency advisories (build-time only, never in the image):**
-
-- `braces`: no patched release yet (latest is 3.0.3). Re-run `pnpm -C web audit` and bump when one ships.
-
 **Engine tuning:**
 
 - The engine's scoring constants are reasoned, not measured. First real `scripts/replay_eval.py` run (2026-10-11,
