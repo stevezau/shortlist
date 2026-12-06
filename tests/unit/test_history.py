@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.clients.plex_pms import _EPOCH, PlexClient, WatchedRead, _added_at
+from shortlist.engine.clients.plex_pms import PlexClient, WatchedRead, _added_at
 from shortlist.engine.history import (
     NoWatchToken,
     ShareTokenWatchSource,
@@ -725,7 +725,7 @@ class TestIsTrailerPlay:
             (ADDED - timedelta(days=1), ADDED, False),
             (ADDED, ADDED, True),
             (ADDED + timedelta(days=1), ADDED, True),
-            (_EPOCH, ADDED, True),
+            (datetime.fromtimestamp(0, UTC), ADDED, True),
             (ADDED - timedelta(days=1), None, True),
         ],
         ids=["before", "equal", "after", "undated", "no-added-date"],

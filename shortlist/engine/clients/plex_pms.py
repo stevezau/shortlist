@@ -916,7 +916,7 @@ class PlexClient:
         with locks.setdefault(key, threading.Lock()):
             if key not in memo:
                 try:
-                    memo[key] = self._read_placeholder_keys(key, media_type)
+                    memo[key] = self._read_placeholders(key, media_type)
                 except Exception as e:
                     logger.warning(
                         "placeholder read: section {} failed ({}), so Agregarr trailers count as titles this pass",
@@ -926,7 +926,7 @@ class PlexClient:
                     memo[key] = None
             return memo[key]
 
-    def _read_placeholder_keys(self, section_key: str, media_type: MediaType) -> dict[int, datetime | None] | None:
+    def _read_placeholders(self, section_key: str, media_type: MediaType) -> dict[int, datetime | None] | None:
         url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
         plex_type = 1 if media_type is MediaType.MOVIE else 2
         label = quote(PLACEHOLDER_LABEL)
@@ -2639,7 +2639,7 @@ class PlexClient:
                     # silently drop every title behind it — a future row sorts FIRST — and the read
                     # would look like a quiet night rather than a truncation. Skip it and keep going;
                     # only a real timestamp may end the walk.
-                    if item.watched_at <= _EPOCH:
+                    if is_undated(item.watched_at):
                         # Returned, not just stepped over. The `continue` only has to stop the walk
                         # ENDING here; dropping the row as well made an incremental read report a
                         # show the full read had dated from its episodes as absent, which is
@@ -2788,7 +2788,7 @@ class PlexClient:
         could date 2 — the rest have no watched episodes either, so nothing anywhere knows when, and
         they keep the epoch. That is the honest answer rather than a guess.
         """
-        undated = [item for item in shows if item.rating_key is not None and item.watched_at <= _EPOCH]
+        undated = [item for item in shows if item.rating_key is not None and is_undated(item.watched_at)]
         if not undated:
             return shows
         try:
@@ -2813,7 +2813,7 @@ class PlexClient:
         dated = 0
         out = []
         for item in shows:
-            stamp = newest.get(item.rating_key or -1, 0) if item.watched_at <= _EPOCH else 0
+            stamp = newest.get(item.rating_key or -1, 0) if is_undated(item.watched_at) else 0
             if stamp:
                 dated += 1
                 out.append(replace(item, watched_at=datetime.fromtimestamp(stamp, tz=UTC)))
