@@ -54,10 +54,6 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 
 **Test and structure leftovers:**
 
-- A full run reports two unclosed loopback sockets from `test_assistant_mcp_tool_matrix.py`; they do not
-  reproduce when the file runs alone, nor beside `test_assistant_mcp.py` with tracemalloc on (2026-10-11).
-  Candidate, unconfirmed: `_wire_app` (~line 249) binds sockets that only `stop()` inside the `try` closes, so
-  a raise in `create_app`/`start()`/`wait_until_up` before the `try` leaks them.
 - Every `TestPlexRatingsEndToEnd` test in `test_engine_vs_fake.py` costs ~10.3s. Profiled 2026-10-11: setup is
   ~0.75s; the rest is `engine_run` itself — ~460 HTTP round trips to the fakes, mostly plexapi lazily reloading
   items (`plexapi/base.py __getattribute__`, 7.4s). A shared fixture cannot help (each test runs the engine with
