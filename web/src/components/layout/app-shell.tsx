@@ -4,10 +4,10 @@ import {
   BookOpen,
   CircleAlert,
   CircleCheck,
+  CircleQuestionMark,
   Coffee,
   Gauge,
   Inbox,
-  LifeBuoy,
   ListChecks,
   Loader2,
   LogOut,
@@ -113,13 +113,14 @@ export function HelpLinks() {
           cn(iconLinkClass, isActive ? selectedVerticalClass : navLinkIdleClass)
         }
       >
-        <LifeBuoy className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <CircleQuestionMark className="h-4 w-4 shrink-0" aria-hidden="true" />
       </NavLink>
     </>
   );
 }
 
-/** Signed-in owner, a sign-out button, and the build, at the foot of the rail. */
+/** Signed-in owner, a sign-out button, and the build, at the foot of the rail. The folded rail shows none of
+ *  it: a lone sign-out arrow there read as "Expand sidebar", and signing out is rare enough to expand first. */
 function SessionFooter({ collapsed }: { collapsed: boolean }) {
   const session = useSession();
   const version = useVersion();
@@ -135,21 +136,7 @@ function SessionFooter({ collapsed }: { collapsed: boolean }) {
   });
 
   if (collapsed) {
-    return (
-      <div className="flex justify-center px-3 pb-4 pt-2">
-        <Button
-          variant="ghost"
-          size="icon"
-          className="text-muted-foreground hover:text-foreground"
-          aria-label="Sign out"
-          title="Sign out"
-          onClick={() => logout.mutate()}
-          loading={logout.isPending}
-        >
-          {!logout.isPending && <LogOut aria-hidden="true" />}
-        </Button>
-      </div>
-    );
+    return <div className="pb-4" />;
   }
 
   return (

@@ -181,4 +181,28 @@ describe("the footer icon row", () => {
     const parents = await Promise.all(names.map(async (name) => (await screen.findByRole("link", { name })).parentElement));
     expect(new Set(parents).size).toBe(1);
   });
+
+  it("marks Have an issue? with a question mark, the sign people read as help", () => {
+    renderTree(<HelpLinks />);
+
+    const issue = screen.getByRole("link", { name: "Have an issue?" });
+    expect(issue.querySelector("svg")?.getAttribute("class")).toContain("lucide-circle-question-mark");
+  });
+});
+
+describe("sign out", () => {
+  it("shows in the expanded rail", async () => {
+    renderShell();
+
+    expect(await screen.findByRole("button", { name: "Sign out" })).toBeTruthy();
+  });
+
+  it("is left out of the folded rail, where its arrow read as Expand sidebar", async () => {
+    localStorage.setItem(KEY, "1");
+    renderShell();
+
+    await screen.findByRole("link", { name: "Have an issue?" });
+    expect(screen.getByRole("button", { name: "Expand sidebar" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  });
 });
