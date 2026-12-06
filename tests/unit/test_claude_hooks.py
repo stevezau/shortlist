@@ -453,23 +453,23 @@ class TestStopGateReviewers:
         result = self.stop(repo, tmp_path)
 
         assert result.returncode == 2
-        assert "test-lens" in result.stderr
-        assert "privacy-lens" in result.stderr
+        assert "code-review" in result.stderr
+        assert "safety-review" in result.stderr
 
     def test_an_engine_change_with_its_reviewers_stops(self, repo, tmp_path):
         self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
 
-        assert self.stop(repo, tmp_path, "test-lens", "privacy-lens").returncode == 0
+        assert self.stop(repo, tmp_path, "code-review", "safety-review").returncode == 0
 
-    def test_a_docs_change_needs_only_docs_lens(self, repo, tmp_path):
+    def test_a_docs_change_needs_only_docs_review(self, repo, tmp_path):
         self.commit(repo, "docs/guide.md", "words\n")
 
         blocked = self.stop(repo, tmp_path)
 
         assert blocked.returncode == 2
-        assert "docs-lens" in blocked.stderr
-        assert "test-lens" not in blocked.stderr
-        assert self.stop(repo, tmp_path, "docs-lens").returncode == 0
+        assert "docs-review" in blocked.stderr
+        assert "code-review" not in blocked.stderr
+        assert self.stop(repo, tmp_path, "docs-review").returncode == 0
 
     def test_a_run_with_no_changes_stops(self, repo, tmp_path):
         assert self.stop(repo, tmp_path).returncode == 0

@@ -10,7 +10,7 @@ split by who does what.
 
 ## Who does what
 
-- Agents prepare: the CHANGELOG section, the version bump, generated files, checks, the Architecture Review and
+- Agents prepare: the CHANGELOG section, the version bump, generated files, checks, the `safety-review` and
   the PR text. They commit only when asked.
 - The owner does every push to `dev` or `master`, the PR merge, the `v*` tag and the bypass tick. Agents never
   push `dev` or `master` and never create tags. Rulesets reject them anyway.
@@ -28,7 +28,7 @@ split by who does what.
 4. Regenerate the derived files: `web/openapi.snapshot.json` (command in
    `tests/unit/test_openapi_snapshot.py`), `python scripts/build_feed.py`, `python scripts/build_llms_full.py`.
 5. Run `python scripts/check_prose.py` and `ruff check . && ruff format --check .`.
-6. Run the Architecture Review on `git diff origin/master...dev`. A release always gets one, before the branch
+6. Run `safety-review` with `model: opus` on `git diff origin/master...dev`. A release always gets one, before the branch
    CI run, so its fixes land ahead of the one CI run. Fix HIGH findings first.
 7. Hand the owner: the diff to commit, and the PR text in a fenced code block (title `release: vX.Y.Z`, body from
    the CHANGELOG section, no tables, no hard-wrapped prose).

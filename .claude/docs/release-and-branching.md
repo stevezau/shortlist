@@ -47,7 +47,7 @@ Only the owner decides to release. The checklist, in order:
 2. Bump `__version__` in `shortlist/__init__.py` (`pyproject.toml` reads it).
 3. Regenerate `web/openapi.snapshot.json` (command in `tests/unit/test_openapi_snapshot.py`) and the two
    generated website files, `python scripts/build_feed.py` and `python scripts/build_llms_full.py`.
-4. Run the Architecture Review on the release diff (`git diff origin/master...dev`; a release always gets one)
+4. Run `safety-review` on Opus on the release diff (`git diff origin/master...dev`; a release always gets one)
    BEFORE the release commit's branch run, so its fixes land ahead of the one CI run. Then push `dev`, open the
    `dev` → `master` PR, and merge once its checks show green.
 5. Tag `vX.Y.Z` on `master`, and wait for the tag build to finish before pushing anything to `dev`: a push of the
