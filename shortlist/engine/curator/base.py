@@ -17,7 +17,7 @@ from typing import NamedTuple, Protocol
 from loguru import logger
 
 from shortlist.engine.history import distinct_recent
-from shortlist.engine.models import UserProfile
+from shortlist.engine.models import UserProfile, title_with_year
 from shortlist.engine.taste import TastePrompt, recent_list_text
 from shortlist.engine.web_guidance import BUILTIN, Guidance, render_owner_text
 
@@ -379,9 +379,7 @@ def _title_lines(candidates: list) -> str:
     lines = []
     for c in candidates:
         year = getattr(c, "year", None)
-        lines.append(
-            f"- {getattr(c, 'title', '')}" + (f" ({year})" if year else "") + f" [{getattr(c, 'media', 'movie')}]"
-        )
+        lines.append(f"- {title_with_year(getattr(c, 'title', ''), year)} [{getattr(c, 'media', 'movie')}]")
     return "\n".join(lines)
 
 

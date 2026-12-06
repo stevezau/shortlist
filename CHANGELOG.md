@@ -19,6 +19,7 @@ All notable changes to this project are documented here. This project follows
 - A requested-by tag that names an Overseerr account already matched to someone else is now ignored instead of crediting one of them. ([#214](https://github.com/stevezau/shortlist/issues/214))
 - A person's chosen Overseerr account is now checked against the account you picked. If Overseerr is reset and gives that number to someone else, the choice is ignored and the requests panel says so, instead of putting their requests in the wrong person's row. Choosing an account needs Overseerr to answer. ([#181](https://github.com/stevezau/shortlist/issues/181))
 - Every change to a person's settings is now recorded in the event log that goes into diagnostics, including an Overseerr account taken from a person who left. ([#181](https://github.com/stevezau/shortlist/issues/181))
+- AI web search no longer spends picks on titles a person has already watched, including titles Plex lists with the year, such as "Bluey (2018)".
 
 ## [1.16.2] - 2026-12-06
 

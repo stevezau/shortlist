@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 from shortlist.engine.history import RatingsPolicy, distinct_recent
-from shortlist.engine.models import MediaType, Seed, WatchedItem
+from shortlist.engine.models import MediaType, Seed, WatchedItem, title_with_year
 
 _HIGH_RATING = 8.0  # 4 stars of 5
 _FAVOURITE_PLAYS = 2  # a movie played this often counts as a favourite
@@ -168,7 +168,7 @@ def _counts_ratings(ratings: RatingsPolicy | None) -> bool:
 
 def recent_list_text(items: list[WatchedItem]) -> str:
     """The recent-titles list a prompt carries; `curator.base.taste_summary` shares it so the two can't drift."""
-    lines = [f"- {w.title}" + (f" ({w.year})" if w.year else "") for w in items]
+    lines = [f"- {title_with_year(w.title, w.year)}" for w in items]
     return "Recently watched (most recent first):\n" + "\n".join(lines)
 
 
@@ -354,7 +354,7 @@ def _section(heading: str, lines: list[str]) -> str:
 
 def _name(item: WatchedItem) -> str:
     title = item.title[:_TITLE_MAX]
-    return f"{title} ({item.year})" if item.year else title
+    return title_with_year(title, item.year)
 
 
 def _watched_line(item: WatchedItem) -> str:
