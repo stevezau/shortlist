@@ -162,6 +162,14 @@ A show you have only started already counts as watched for a row left at 0%, so 
 to keep it out. See
 [what "already watched" means for a show](../reference/concepts.md#what-already-watched-means-for-a-show).
 
+### The log says watch dates are ahead of this host's clock
+
+Shortlist ignores a watch date more than a day ahead of the clock on the machine it runs on, and logs
+"more than a day ahead of this host's clock". It logs once per library, and once each for watch state and play
+history, until Shortlist restarts. A title with such a date still counts as watched but has no watch date, and a
+play-history entry with one is skipped. Check that this machine's clock matches the Plex server's, then run
+**Activity → Jobs → Sync watch history**.
+
 ### Everything broke, get me out
 
 Settings → System → Danger zone → **Uninstall** restores every user's share filters from the

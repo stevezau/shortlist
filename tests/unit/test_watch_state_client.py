@@ -10,6 +10,8 @@ Every response shape here was taken from a live probe against a large production
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import httpx
 import pytest
 import respx
@@ -428,3 +430,26 @@ class TestTheOwnersTokenNeverReachesTheUrl:
         for call in respx.calls:
             assert "X-Plex-Token" not in call.request.url.params
             assert "OWNER-SECRET" not in str(call.request.url)
+
+
+class TestAFutureStampInAWatchStateRead:
+    @respx.mock
+    def test_it_is_refused_and_warned_once_across_both_reads(self, mock_plex: PlexClient):
+        from shortlist.engine.clients import plex_pms
+
+        ahead = int(datetime.now(UTC).timestamp()) + 3750 * 86400
+        mock_plex._server.url.return_value = MOVIES_URL
+        row = f'<Video ratingKey="5" type="movie" viewCount="1" viewOffset="9" lastViewedAt="{ahead}"/>'
+        route_for(MOVIES_URL, container(row), container(row))
+        lines: list[str] = []
+        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
+        try:
+            state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
+            mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
+        finally:
+            plex_pms.logger.remove(sink)
+
+        assert state.items[5].last_viewed_at == 0
+        assert len(lines) == 1
+        assert "2 watch date(s)" in lines[0]
+        assert "TARGET-TOKEN" not in lines[0]

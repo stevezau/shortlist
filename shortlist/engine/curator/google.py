@@ -168,7 +168,8 @@ class GoogleCurator:
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
                 return []
             # Type only, never the message — the google-genai error text carries the API key.
-            if not self._schema_supported:  # already schema-less, so the fault is not the format
+            # Already schema-less, or the request got no answer about itself: the fault is not the format.
+            if not self._schema_supported or _got_no_answer(e):
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
                 return []
             # Gemini 3 takes a schema alongside grounding; 2.5 does not. The owner picks the model,
@@ -259,6 +260,21 @@ class GoogleCurator:
         self.last_tokens = getattr(usage, "total_token_count", 0) or 0
         self.last_output_tokens = _output_tokens(usage)
         return r.text or ""
+
+
+def _got_no_answer(error: Exception) -> bool:
+    """True for a failure that says nothing about the request: a timeout, a dropped connection, a 429 or a 5xx.
+
+    google-genai raises httpx's own errors for the first two and has retried the last two already.
+    Reading one as a rejected schema repeated the whole grounded call without it and left the schema
+    off for the rest of the run (#198, the same fault as the OpenAI curator's).
+    """
+    import httpx
+    from google.genai import errors
+
+    if isinstance(error, (httpx.TransportError, errors.ServerError)):
+        return True
+    return isinstance(error, errors.ClientError) and error.code == 429
 
 
 def _output_tokens(usage: object) -> int:

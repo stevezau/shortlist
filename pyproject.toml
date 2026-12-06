@@ -43,7 +43,7 @@ dependencies = [
     "starlette>=0.37",
     "anyio>=4.0",
     "mcp==2.3.0",
-    "Authlib==1.9.10",
+    "Authlib==1.9.11",
     # The PMS notification socket (`watch_stream`). Already in the lock transitively via uvicorn's
     # standard extras, but declared here because we import it directly — a transitive dependency that
     # disappears when uvicorn changes its extras would break the only source of partial-watch data.
@@ -78,6 +78,8 @@ dev = [
     "pre-commit>=3.7",
     # scripts/build_llms_full.py and build_feed.py read the docs' YAML data files.
     "pyyaml>=6.0",
+    # Type-check ratchet on shortlist/engine (see [tool.basedpyright] and ci.yml's lint job).
+    "basedpyright>=1.40",
 ]
 
 [project.urls]
@@ -102,6 +104,13 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
 
 [tool.ruff.lint.isort]
 known-first-party = ["shortlist"]
+
+# Ratchet: .basedpyright/baseline.json holds the errors that existed when this was added; only a new error
+# fails. Regenerate with `basedpyright --writebaseline` after FIXING errors, never to hide a new one.
+[tool.basedpyright]
+include = ["shortlist/engine"]
+typeCheckingMode = "basic"
+pythonVersion = "3.12"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

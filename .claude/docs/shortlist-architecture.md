@@ -30,7 +30,7 @@ A map, not a contract. Read the tree when it matters.
 
 ```
 shortlist/
-├── .claude/                      # CLAUDE.md, rules/, agents/architecture-review.md, docs/
+├── .claude/                      # CLAUDE.md, rules/, agents/, hooks/, docs/ (AGENTS.md at the root)
 ├── .github/                      # workflows/ci.yml + dockerhub.yml, dependabot, issue/PR templates
 ├── shortlist/                    # Python package
 │   ├── engine/                   # pure library: no FastAPI or DB imports; talks to clients only
@@ -248,6 +248,9 @@ Jekyll build and link check), `test-python-shard` (a matrix) behind the `test-py
 run in parallel — `e2e` deliberately does NOT wait on `test-web`'s `web-dist`
 artifact; it builds its own copy of the SPA so it can start at t=0 instead of queuing behind
 `test-web`, trading one extra `vite build` for keeping that wait off the critical path.
+
+`.github/workflows/dependabot-lock.yml` runs on Dependabot's pip branches, which bump `pyproject.toml` and leave
+`requirements.lock` alone. It regenerates the lock, commits it to the branch and starts `ci.yml` on that commit.
 
 `docker-smoke` is the only job that runs the actual IMAGE. Everything else tests the source — `e2e`
 boots uvicorn in-process — so nothing else would notice the PUID/PGID drop failing, `web/dist`

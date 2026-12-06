@@ -1,0 +1,535 @@
+"""The Claude Code hooks in .claude/hooks/, driven as subprocesses with hand-built hook JSON."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+HOOKS = REPO / ".claude" / "hooks"
+VERSIONS = Path("shortlist/server/db/alembic/versions")
+FROZEN_FILE = "0029_run_user_reason.py"
+
+BIN_DIR = str(Path(sys.executable).parent)
+RUFF = shutil.which("ruff", path=os.pathsep.join([BIN_DIR, os.environ.get("PATH", "")]))
+needs_ruff = pytest.mark.skipif(RUFF is None, reason="ruff is not installed")
+
+
+def run_hook(name: str, payload: dict, project: Path, tmp: Path, **env_extra: str) -> subprocess.CompletedProcess[str]:
+    env = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("PYTEST_", "SHORTLIST_STOP_GATE")) and k != "PYTHONPATH"
+    }
+    env["PATH"] = os.pathsep.join([BIN_DIR, env.get("PATH", "")])
+    env["CLAUDE_PROJECT_DIR"] = str(project)
+    (tmp / "tmp").mkdir(exist_ok=True)
+    env["TMPDIR"] = str(tmp / "tmp")
+    env.update(env_extra)
+    return subprocess.run(
+        [sys.executable, str(HOOKS / f"{name}.py")],
+        input=json.dumps(payload),
+        capture_output=True,
+        text=True,
+        env=env,
+        cwd=project,
+        timeout=120,
+    )
+
+
+@pytest.fixture
+def project(tmp_path: Path) -> Path:
+    root = tmp_path / "repo"
+    root.mkdir()
+    return root
+
+
+class TestRuffAfterEdit:
+    def edit_payload(self, file: Path) -> dict:
+        return {"tool_name": "Edit", "tool_input": {"file_path": str(file)}}
+
+    @needs_ruff
+    def test_a_badly_formatted_file_is_formatted_and_the_hook_exits_zero(self, project, tmp_path):
+        file = project / "mod.py"
+        file.write_text("x   =  {'a':1}\n")
+
+        result = run_hook("ruff_after_edit", self.edit_payload(file), project, tmp_path)
+
+        assert result.returncode == 0, result.stderr
+        assert file.read_text() == 'x = {"a": 1}\n'
+
+    @needs_ruff
+    def test_a_lint_error_ruff_cannot_fix_is_reported_with_exit_two(self, project, tmp_path):
+        file = project / "mod.py"
+        file.write_text("x = undefined_name\n")
+
+        result = run_hook("ruff_after_edit", self.edit_payload(file), project, tmp_path)
+
+        assert result.returncode == 2
+        assert "F821" in result.stderr
+
+    @needs_ruff
+    def test_an_unused_import_stays_in_the_file(self, project, tmp_path):
+        file = project / "mod.py"
+        file.write_text("import os\n\nx = 1\n")
+
+        done = run_hook("ruff_after_edit", self.edit_payload(file), project, tmp_path)
+
+        assert "import os" in file.read_text()
+        assert done.returncode == 0
+
+    @needs_ruff
+    def test_a_noqa_for_an_ignored_rule_survives_the_fix(self, project, tmp_path):
+        # The hook ignores F401, so RUF100 would call this noqa unused and delete it on every edit.
+        (project / "pyproject.toml").write_text('[tool.ruff.lint]\nextend-select = ["RUF100"]\n')
+        file = project / "mod.py"
+        file.write_text("import os  # noqa: F401\n\nx = 1\n")
+
+        done = run_hook("ruff_after_edit", self.edit_payload(file), project, tmp_path)
+
+        assert "# noqa: F401" in file.read_text()
+        assert done.returncode == 0
+
+    @needs_ruff
+    def test_a_python_file_outside_the_repo_is_left_alone(self, project, tmp_path):
+        file = tmp_path / "elsewhere.py"
+        file.write_text("x   =  1\n")
+
+        result = run_hook("ruff_after_edit", self.edit_payload(file), project, tmp_path)
+
+        assert result.returncode == 0
+        assert file.read_text() == "x   =  1\n"
+
+    def test_a_markdown_file_is_ignored(self, project, tmp_path):
+        file = project / "notes.md"
+        file.write_text("x   =  1\n")
+
+        result = run_hook("ruff_after_edit", self.edit_payload(file), project, tmp_path)
+
+        assert result.returncode == 0
+        assert result.stderr == ""
+        assert file.read_text() == "x   =  1\n"
+
+
+class TestMigrationFreezeGuard:
+    @pytest.fixture
+    def repo(self, project: Path) -> Path:
+        (project / "scripts").mkdir()
+        shutil.copy(REPO / "scripts" / "check_migration_freeze.py", project / "scripts")
+        versions = project / VERSIONS
+        versions.mkdir(parents=True)
+        shutil.copy(REPO / VERSIONS / FROZEN_FILE, versions)
+        manifest = (REPO / VERSIONS.parent / "frozen_migrations.txt").read_text().splitlines()
+        (versions.parent / "frozen_migrations.txt").write_text(
+            "\n".join(line for line in manifest if line.startswith("0029  ")) + "\n"
+        )
+        return project
+
+    def guard(self, repo: Path, tmp_path: Path, tool_name: str, tool_input: dict):
+        payload = {"tool_name": tool_name, "tool_input": tool_input}
+        return run_hook("migration_freeze_guard", payload, repo, tmp_path)
+
+    def test_an_executable_edit_to_a_frozen_migration_is_denied(self, repo, tmp_path):
+        file = repo / VERSIONS / FROZEN_FILE
+        edit = {"file_path": str(file), "old_string": '"reason"', "new_string": '"why"', "replace_all": True}
+
+        result = self.guard(repo, tmp_path, "Edit", edit)
+
+        assert result.returncode == 0
+        output = json.loads(result.stdout)["hookSpecificOutput"]
+        assert output["permissionDecision"] == "deny"
+        assert "--amend 0029" in output["permissionDecisionReason"]
+        assert "new migration" in output["permissionDecisionReason"]
+
+    def test_a_docstring_only_edit_is_allowed(self, repo, tmp_path):
+        file = repo / VERSIONS / FROZEN_FILE
+        edit = {"file_path": str(file), "old_string": "(issue #3)", "new_string": "(issue three)"}
+
+        result = self.guard(repo, tmp_path, "Edit", edit)
+
+        assert result.returncode == 0
+        assert result.stdout == ""
+
+    def test_a_write_that_changes_executable_content_is_denied(self, repo, tmp_path):
+        file = repo / VERSIONS / FROZEN_FILE
+        content = file.read_text().replace("nullable=True", "nullable=False")
+
+        result = self.guard(repo, tmp_path, "Write", {"file_path": str(file), "content": content})
+
+        assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_a_multi_edit_is_judged_on_the_combined_result(self, repo, tmp_path):
+        file = repo / VERSIONS / FROZEN_FILE
+        edits = [
+            {"old_string": "(issue #3)", "new_string": "(issue three)"},
+            {"old_string": "nullable=True", "new_string": "nullable=False"},
+        ]
+
+        result = self.guard(repo, tmp_path, "MultiEdit", {"file_path": str(file), "edits": edits})
+
+        assert json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+    def test_an_edit_whose_old_string_is_missing_is_left_to_fail_on_its_own(self, repo, tmp_path):
+        file = repo / VERSIONS / FROZEN_FILE
+        edit = {"file_path": str(file), "old_string": "no such text", "new_string": "x"}
+
+        result = self.guard(repo, tmp_path, "Edit", edit)
+
+        assert result.returncode == 0
+        assert result.stdout == ""
+
+    def test_a_new_unlisted_migration_is_allowed(self, repo, tmp_path):
+        file = repo / VERSIONS / "0999_new.py"
+        file.write_text('revision = "0999"\nx = 1\n')
+
+        result = self.guard(
+            repo, tmp_path, "Edit", {"file_path": str(file), "old_string": "x = 1", "new_string": "x = 2"}
+        )
+
+        assert result.returncode == 0
+        assert result.stdout == ""
+
+    def test_an_unrelated_file_is_allowed(self, repo, tmp_path):
+        file = repo / "shortlist" / "other.py"
+        file.parent.mkdir(exist_ok=True)
+        file.write_text("x = 1\n")
+
+        result = self.guard(
+            repo, tmp_path, "Edit", {"file_path": str(file), "old_string": "x = 1", "new_string": "x = 2"}
+        )
+
+        assert result.returncode == 0
+        assert result.stdout == ""
+
+
+MODULE = "VALUE = 1\n"
+PASSING_TEST = "from shortlist import mod\n\n\ndef test_value():\n    assert mod.VALUE == 1\n"
+FAILING_TEST = "from shortlist import mod\n\n\ndef test_value():\n    assert mod.VALUE == 2\n"
+GATE_ENV = {
+    # The passing and failing test files are the same size, so a rewrite within the same second left a .pyc
+    # that still looked current and the old test ran (1 in 3 runs flaked).
+    "PYTHONDONTWRITEBYTECODE": "1",
+    "SHORTLIST_STOP_GATE_PYTEST_ARGS": "-p no:xdist",
+    "PYTEST_XDIST_AUTO_NUM_WORKERS": "0",
+    "SHORTLIST_STOP_GATE_BUSY_WAIT_S": "0",
+}
+
+
+class TestStopGate:
+    @pytest.fixture
+    def repo(self, project: Path) -> Path:
+        (project / "shortlist").mkdir()
+        (project / "shortlist" / "__init__.py").write_text("")
+        (project / "shortlist" / "mod.py").write_text(MODULE)
+        (project / "tests" / "unit").mkdir(parents=True)
+        (project / "conftest.py").write_text("")
+        (project / "tests" / "unit" / "test_mod.py").write_text(PASSING_TEST)
+        return project
+
+    def transcript(self, tmp_path: Path, *edited: Path) -> Path:
+        lines = [{"type": "user", "message": {"role": "user", "content": "hi"}}]
+        for file in edited:
+            block = {"type": "tool_use", "name": "Edit", "input": {"file_path": str(file)}}
+            lines.append({"type": "assistant", "message": {"role": "assistant", "content": [block]}})
+        path = tmp_path / "transcript.jsonl"
+        path.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+        return path
+
+    def stop(self, repo: Path, tmp_path: Path, *edited: Path, **env: str):
+        payload = {
+            "session_id": "s1",
+            "transcript_path": str(self.transcript(tmp_path, *edited)),
+            "hook_event_name": "Stop",
+            "stop_hook_active": False,
+        }
+        return run_hook("stop_gate", payload, repo, tmp_path, **{**GATE_ENV, **env})
+
+    def subagent_stop(self, repo: Path, tmp_path: Path, *edited: Path):
+        agent_transcript = self.transcript(tmp_path, *edited).rename(tmp_path / "agent.jsonl")
+        payload = {
+            "session_id": "s1",
+            "agent_id": "a1",
+            "agent_type": "implementer",
+            "transcript_path": str(self.transcript(tmp_path)),
+            "agent_transcript_path": str(agent_transcript),
+            "hook_event_name": "SubagentStop",
+            "stop_hook_active": False,
+        }
+        return run_hook("stop_gate", payload, repo, tmp_path, **GATE_ENV)
+
+    def test_a_subagent_is_gated_on_its_own_edits(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+
+        result = self.subagent_stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+
+        assert result.returncode == 2
+        assert "pytest failed" in result.stderr
+
+    def test_a_subagent_without_python_edits_stops_at_once(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+
+        assert self.subagent_stop(repo, tmp_path).returncode == 0
+
+    def test_a_session_without_python_edits_exits_zero_at_once(self, repo, tmp_path):
+        result = self.stop(repo, tmp_path)
+
+        assert result.returncode == 0
+        assert result.stderr == ""
+
+    def test_a_failing_mapped_test_blocks_the_stop(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+
+        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+
+        assert result.returncode == 2
+        assert "pytest failed" in result.stderr
+        assert "test_value" in result.stderr
+
+    def test_a_passing_test_lets_the_stop_through(self, repo, tmp_path):
+        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+
+        assert result.returncode == 0, result.stderr
+
+    def test_a_passing_scoped_run_is_not_failed_by_the_coverage_floor(self, repo, tmp_path):
+        """The real pyproject measures coverage on every run and fails one under 80%, which a scoped run
+        never reaches: every stop after a Python edit was blocked with all of its tests passing."""
+        (repo / "pyproject.toml").write_text(
+            '[tool.pytest.ini_options]\naddopts = "--cov=shortlist"\n\n[tool.coverage.report]\nfail_under = 80\n'
+        )
+        (repo / "shortlist" / "untested.py").write_text("".join(f"V{n} = {n}\n" for n in range(40)))
+
+        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+
+        assert result.returncode == 0, result.stderr
+
+    def test_an_edited_test_file_is_run_directly(self, repo, tmp_path):
+        test_file = repo / "tests" / "unit" / "test_mod.py"
+        test_file.write_text(FAILING_TEST)
+
+        result = self.stop(repo, tmp_path, test_file)
+
+        assert result.returncode == 2
+
+    def test_the_gate_gives_up_after_three_blocks(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        edited = repo / "shortlist" / "mod.py"
+
+        codes = [self.stop(repo, tmp_path, edited).returncode for _ in range(3)]
+        fourth = self.stop(repo, tmp_path, edited)
+
+        assert codes == [2, 2, 2]
+        assert fourth.returncode == 0
+        assert "gave up" in fourth.stderr
+
+    @needs_ruff
+    def test_the_next_turn_is_gated_again_after_the_gate_gives_up(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        edited = repo / "shortlist" / "mod.py"
+        for _ in range(4):
+            self.stop(repo, tmp_path, edited)
+
+        assert self.stop(repo, tmp_path, edited).returncode == 2
+
+    def test_a_passing_run_resets_the_block_count(self, repo, tmp_path):
+        test_file = repo / "tests" / "unit" / "test_mod.py"
+        edited = repo / "shortlist" / "mod.py"
+        test_file.write_text(FAILING_TEST)
+        for _ in range(2):
+            assert self.stop(repo, tmp_path, edited).returncode == 2
+        test_file.write_text(PASSING_TEST)
+        assert self.stop(repo, tmp_path, edited).returncode == 0
+        test_file.write_text(FAILING_TEST)
+
+        codes = [self.stop(repo, tmp_path, edited).returncode for _ in range(3)]
+
+        assert codes == [2, 2, 2]
+
+    def test_the_opt_out_variable_skips_every_check(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+
+        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py", SHORTLIST_STOP_GATE="0")
+
+        assert result.returncode == 0
+
+    @pytest.mark.skipif(shutil.which("pgrep") is None, reason="pgrep is not installed")
+    def test_another_running_pytest_blocks_without_running_tests(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "pytest"], cwd=repo)
+        try:
+            result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+
+        assert result.returncode == 2
+        assert "Another pytest is running" in result.stderr
+        assert "pytest failed" not in result.stderr
+
+    @pytest.mark.skipif(shutil.which("pgrep") is None, reason="pgrep is not installed")
+    def test_a_pytest_that_never_finishes_cannot_trap_the_session(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        edited = repo / "shortlist" / "mod.py"
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "pytest"], cwd=repo)
+        try:
+            codes = [self.stop(repo, tmp_path, edited).returncode for _ in range(3)]
+            fourth = self.stop(repo, tmp_path, edited)
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+
+        assert codes == [2, 2, 2]
+        assert fourth.returncode == 0
+        assert "gave up" in fourth.stderr
+
+    @pytest.mark.skipif(shutil.which("pgrep") is None, reason="pgrep is not installed")
+    def test_the_gate_waits_for_another_pytest_then_runs_the_tests(self, repo, tmp_path):
+        (repo / "tests" / "unit" / "test_mod.py").write_text(FAILING_TEST)
+        sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(2)", "pytest"], cwd=repo)
+        try:
+            result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py", SHORTLIST_STOP_GATE_BUSY_WAIT_S="30")
+        finally:
+            sleeper.kill()
+            sleeper.wait()
+
+        assert result.returncode == 2
+        assert "pytest failed" in result.stderr
+
+    @needs_ruff
+    def test_a_ruff_failure_blocks_the_stop(self, repo, tmp_path):
+        (repo / "shortlist" / "mod.py").write_text("VALUE   = 1\n")
+
+        result = self.stop(repo, tmp_path, repo / "shortlist" / "mod.py")
+
+        assert result.returncode == 2
+        assert "ruff format --check failed" in result.stderr
+
+
+REVIEW_ENV = {**GATE_ENV, "SHORTLIST_REQUIRE_REVIEWERS": "1", "SHORTLIST_STOP_GATE_BASE": "dev"}
+
+
+class TestStopGateReviewers:
+    """On GitHub (SHORTLIST_REQUIRE_REVIEWERS=1) a run may not finish a code change its reviewers never saw."""
+
+    @pytest.fixture
+    def repo(self, project: Path) -> Path:
+        def git(*args: str) -> None:
+            subprocess.run(["git", *args], cwd=project, check=True, capture_output=True)
+
+        git("init", "-q", "-b", "dev")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        (project / "README.md").write_text("base\n")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        git("switch", "-qc", "agent/issue-1")
+        return project
+
+    def commit(self, repo: Path, relative: str, text: str) -> None:
+        path = repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+        subprocess.run(["git", "add", relative], cwd=repo, check=True)
+        subprocess.run(["git", "commit", "-qm", "change"], cwd=repo, check=True)
+
+    def stop(self, repo: Path, tmp_path: Path, *agents: str, env: dict[str, str] | None = None):
+        lines = [{"type": "user", "message": {"role": "user", "content": "go"}}]
+        for agent in agents:
+            block = {"type": "tool_use", "name": "Agent", "input": {"description": "review", "subagent_type": agent}}
+            lines.append({"type": "assistant", "message": {"role": "assistant", "content": [block]}})
+        transcript = tmp_path / "transcript.jsonl"
+        transcript.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
+        payload = {"session_id": "r1", "transcript_path": str(transcript), "hook_event_name": "Stop"}
+        return run_hook("stop_gate", payload, repo, tmp_path, **(env or REVIEW_ENV))
+
+    def test_an_engine_change_without_reviewers_blocks(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+
+        result = self.stop(repo, tmp_path)
+
+        assert result.returncode == 2
+        assert "test-lens" in result.stderr
+        assert "privacy-lens" in result.stderr
+
+    def test_an_engine_change_with_its_reviewers_stops(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+
+        assert self.stop(repo, tmp_path, "test-lens", "privacy-lens").returncode == 0
+
+    def test_a_docs_change_needs_only_docs_lens(self, repo, tmp_path):
+        self.commit(repo, "docs/guide.md", "words\n")
+
+        blocked = self.stop(repo, tmp_path)
+
+        assert blocked.returncode == 2
+        assert "docs-lens" in blocked.stderr
+        assert "test-lens" not in blocked.stderr
+        assert self.stop(repo, tmp_path, "docs-lens").returncode == 0
+
+    def test_a_run_with_no_changes_stops(self, repo, tmp_path):
+        assert self.stop(repo, tmp_path).returncode == 0
+
+    def test_without_the_switch_nothing_is_required(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+
+        assert self.stop(repo, tmp_path, env=GATE_ENV).returncode == 0
+
+
+class TestPytestSerialize:
+    """A pytest run is refused only while another pytest process works in the same repo."""
+
+    PAYLOAD = json.dumps({"tool_name": "Bash", "tool_input": {"command": "pytest tests/unit/test_x.py"}})
+
+    def _hook(self, project: Path) -> str:
+        env = {**os.environ, "CLAUDE_PROJECT_DIR": str(project)}
+        done = subprocess.run(
+            ["bash", str(HOOKS / "pytest-serialize.sh")],
+            input=self.PAYLOAD,
+            capture_output=True,
+            text=True,
+            env=env,
+            cwd=project,
+            timeout=30,
+        )
+        return done.stdout
+
+    def _start(self, project: Path, argv: list[str]) -> subprocess.Popen[bytes]:
+        return subprocess.Popen(argv, cwd=project)
+
+    def test_a_python_pytest_in_the_repo_blocks(self, project: Path) -> None:
+        proc = self._start(project, [sys.executable, "-c", "import time; time.sleep(30)", "pytest"])
+        try:
+            assert '"deny"' in self._hook(project)
+        finally:
+            proc.kill()
+            proc.wait()
+
+    def test_a_non_python_process_naming_pytest_does_not_block(self, project: Path) -> None:
+        # The Claude CLI on GitHub carries `--allowedTools "Bash(pytest *)"` in its argv; it is not a test run.
+        # `; :` stops bash from exec'ing into sleep, which would drop that argv.
+        proc = self._start(project, ["bash", "-c", "sleep 30; :", "claude", "--allowedTools", "Bash(pytest *)"])
+        try:
+            assert self._hook(project) == ""
+        finally:
+            proc.kill()
+            proc.wait()
+
+    def test_a_pytest_in_another_repo_does_not_block(self, project: Path, tmp_path: Path) -> None:
+        other = tmp_path / "other"
+        other.mkdir()
+        proc = self._start(other, [sys.executable, "-c", "import time; time.sleep(30)", "pytest"])
+        try:
+            assert self._hook(project) == ""
+        finally:
+            proc.kill()
+            proc.wait()
+
+
+def test_every_hook_script_compiles():
+    for script in HOOKS.glob("*.py"):
+        compile(script.read_text(), str(script), "exec")

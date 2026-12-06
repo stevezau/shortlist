@@ -252,6 +252,7 @@ def replay_case(
         resolve_tmdb_id,
         max_seeds=config.max_seeds,
         disliked=disliked,
+        now=case.held_out.watched_at,
     )
     # The profile carries the REDUCED history, never the full one: the AI is shown it, and a held-out title in
     # a prompt would hand the model the answer.

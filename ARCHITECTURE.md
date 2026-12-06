@@ -1,0 +1,161 @@
+# Architecture
+
+Shortlist gives each person on a Plex server a private "Picked for You" row, built from that person's own watch
+history. It ships as one Docker container: a FastAPI backend, a React single-page app and a SQLite database,
+wrapped around a pure-Python engine. The engine does the recommending. The server schedules it, stores its
+results and exposes a UI. This page is the ten-minute tour. For the user pitch see [README.md](README.md).
+
+## The main parts and one nightly run
+
+```
+                     one Docker container
+ +-----------------------------------------------------------+
+ |  React SPA (web/)  <--HTTP + SSE-->  FastAPI (server/)    |
+ |                                       |  APScheduler      |
+ |                                       |  SQLite /config   |
+ |                                       v                   |
+ |                              engine (shortlist/engine/)   |
+ +-----------------------------------------------------------+
+        |              |               |              |
+        v              v               v              v
+       PMS           TMDB        LLM + web search   plex.tv
+   (watch history,  (similar    (optional: finds   (share
+    collections)     titles)     extra titles)      filters)
+
+ One run, per person:
+   1. history     read the watched set from the PMS with that person's share token
+   2. candidates  similar titles from TMDB, plus optional AI web search; every title must
+                  resolve on TMDB and exist in the library
+   3. rank        score the candidates and write the "because you watched X" reason, in code
+   4. deliver     write a per-person collection into Plex, not yet shown on Home
+   5. privacy     merge "hide this person's row" into every other account's share filter
+   6. promote     only now put the rows on the shared Home screen
+```
+
+## Code map
+
+```
+shortlist/engine/     pure library; takes config dataclasses and clients, returns report objects
+shortlist/server/     FastAPI, SQLAlchemy and Alembic, APScheduler, SSE: the adapter over the engine
+web/                  React, Vite, TypeScript, Tailwind, shadcn/ui
+tests/                unit, integration and e2e, with fakes for the outside world
+scripts/              dev server, CI helpers, repo checks, offline evaluation tools
+docs/                 user docs and the GitHub Pages site
+.claude/ .agents/     the AI agent team, rules and skills (see the section on agents)
+```
+
+Engine, `shortlist/engine/`:
+
+- `pipeline.py`: runs the stages above for each person and owns the write order.
+- `models.py`, `context.py`: the dataclasses (seeds, candidates, picks, run reports) and the run context.
+- `history.py`, `watch_replica.py`: the watched set per person; moving one account's watch state to another.
+- `candidates.py`: pools TMDB, Trakt, MDBList and AI web-search titles and tags each with its seed.
+- `ranking.py`, `picker.py`: scoring, and the pick plus its plain-English reason.
+- `rows.py`, `seasons.py`, `themes.py`, `over_time.py`: row kinds, seasonal rows, AI themes, refresh and cooldown.
+- `requests.py`, `requests_row.py`, `request_*.py`: Radarr, Sonarr and Seerr requests and the "Your requests" row.
+- `delivery.py`: create or update the Plex collection, its sort order, label and poster.
+- `privacy.py`: parse, merge and apply share filters; snapshots and diffs.
+- `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,
+  `google.py`, `null.py`).
+- `clients/`: thin wrappers for the PMS, plex.tv, TMDB, Tautulli, Radarr and Sonarr, Seerr, Trakt, MDBList and search.
+- `eval/`: leave-one-out replay, which asks whether a config would have surfaced a title someone later watched.
+
+Server, `shortlist/server/`:
+
+- `main.py`: app factory; serves the built SPA from `web/dist` and registers the `/api` routers.
+- `api/`: one router module per area (users, collections, runs, settings, setup and so on).
+- `services/`: the logic behind the routes. `run_service.py` adapts the engine and emits SSE events;
+  `jobs.py` is the durable job queue.
+- `db/`: `models.py`, the session factory and Alembic migrations in `db/alembic/versions/`.
+- `scheduler.py`: APScheduler cron triggers (`DEFAULT_CRONS`, plus a cron on each row).
+- `settings_store.py`: typed access to the `settings` table.
+- `auth.py`: Login with Plex (PIN), owner-only session, API token.
+- `safe_mode.py`: the `SHORTLIST_DRY_RUN` switch.
+- `assistant/`, `assistant_auth/`: optional MCP assistant access, off unless `SHORTLIST_MCP_URL` is set.
+
+Tests and scripts:
+
+- `tests/unit/`, `tests/integration/`, `tests/e2e/`: pytest suites; e2e drives the browser with Playwright.
+- `tests/fakes/fake_plex.py`: a stub PMS and plex.tv. `fake_arr.py` stubs Radarr and Sonarr.
+- `tests/fixtures/`: recorded PMS and plex.tv responses.
+- `scripts/devrun.sh`: a throwaway dev server in safe mode. `scripts/ci_already_green.sh`: the CI shortcut below.
+  `scripts/check_*.py`: repo checks run in CI. `scripts/replay_eval.py`: offline evaluation.
+
+## Key design decisions
+
+- **The engine never imports the server.** The engine takes plain config and client objects and returns reports.
+  A scheduled run and a manual "Run now" go through the same engine call, so they cannot drift apart, and the
+  engine can be tested and reused without a web app or a database.
+- **Settings live in the database, not in env vars.** Env vars only seed the settings table on first boot.
+  Everything is then editable in the UI and survives a container rebuild. Only infrastructure values (`PORT`, `TZ`,
+  `PUID`, `PGID`, `APP_BASE_PATH`) stay live env vars.
+- **Share filters are merged, never rebuilt.** Shortlist reads an account's current filter, adds its own
+  exclusions and leaves the rest byte for byte as the owner wrote it. A rebuilt filter would erase
+  parental controls. The order of writes is fixed too; see the privacy section.
+- **Runs and jobs are separate.** A run is the nightly or manual build for people and rows, with its own page,
+  live progress and cancel. A job is a queued piece of maintenance, such as hiding rows when someone is
+  disabled, kept in a `jobs` table so a restart does not lose it. APScheduler only triggers; the table is what
+  survives. A run and a writer job never write to Plex at the same time. The design is in
+  [jobs-and-runs-design.md](.claude/docs/jobs-and-runs-design.md).
+- **A delivery ledger records what was written.** The `deliveries` table remembers which Plex collection is
+  which row, for whom, in which library. Titles cannot answer that, because a row named "Because you watched
+  {top_seed}" renders differently every night. Cleanup and reconcile work from the ledger.
+- **Dry run and safe mode.** Every write path takes `dry_run` and logs the diff it would have made. Setting
+  `SHORTLIST_DRY_RUN` forces this for the whole app, which is how dev and test servers stay away from real Plex.
+- **No AI key is required.** The AI only proposes titles, and each one must resolve on TMDB and exist in the
+  library, so it cannot invent picks. With no provider set, a heuristic ranker (frequency, rating, recency)
+  and templated reasons do the job. The explanation of every pick is written in code, not by the model.
+- **SQLite and one container.** A Plex server owner wants `docker run` and a `/config` volume. The data is small
+  and relational, one process writes it, and SQLite needs no second service. Alembic migrations keep upgrades safe.
+
+## How privacy works
+
+Plex has no "private collection" setting. Shortlist builds privacy from three pieces that Plex does provide.
+
+- **One collection per person per row.** Each collection carries a label, `shortlist_<person>`.
+- **Share filters.** For every other account, Shortlist adds `label!=shortlist_<person>` to that account's share
+  filter, so Plex refuses to show them the row.
+- **Write order.** A row reaches the shared Home screen last. Each run delivers rows unpromoted, merges every
+  exclusion into the share filters, and only then promotes. A person's first row is excluded as soon as it
+  is written, because an unpromoted collection still shows in a library's Collections tab.
+
+Nothing re-checks privacy after the write, so the order is what protects people. Every restriction change is
+snapshotted first, so uninstall can put the server back as it was. The server owner cannot be restricted by
+Plex, so the owner's Home shows everyone's rows. Only labelled `shortlist_*` collections are ever changed. The
+exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
+
+## Testing and CI
+
+- **Unit and integration:** pytest with xdist and an 80 percent coverage gate. Outside services are mocked or
+  replaced with recorded fixtures. The filter merge code has property tests (hypothesis), because it has the
+  highest cost if wrong.
+- **End to end:** Playwright against the app running in process with a built SPA and `fake_plex.py`. It walks the
+  full wizard, a first run and the dashboard with no real Plex server.
+- **Web:** vitest and testing-library, plus lint and a Vite build.
+- **CI** (`.github/workflows/ci.yml`): `lint` (ruff, migration freeze, lockfile), `docs`, sharded Python tests
+  with a `coverage` job, `test-web`, sharded e2e, and `docker-smoke`, which boots the real image and checks that
+  the SPA is served. `docker` publishes a multi-arch image to GHCR only after all of those pass.
+- **Already-green reuse:** each run starts with `scripts/ci_already_green.sh`. If the pushed commit already has a
+  passing run, the test jobs skip and the image publishes. Any doubt counts as not green, so a wrong answer
+  cannot publish an untested image.
+- **Branches:** `dev` is the working branch and publishes `:dev`. A release is a `dev` to `master` pull request
+  and a `vX.Y.Z` tag, which publishes `:latest`.
+
+## Where AI agents fit
+
+The repo is built with a small team of Claude Code agents: a scout, planner, implementer, verifier, reviewers and
+a simplifier. A person approves each plan before code is written and reads and merges every pull request.
+Agents never merge, push `dev` or `master`, or touch a real Plex server. Rulesets reject their pushes to `dev`,
+`master` and tags, CI publishes an image only from the owner's push, and hooks enforce the coding rules. The map is in
+[.claude/README.md](.claude/README.md); the rules agents follow are in [AGENTS.md](AGENTS.md).
+
+## Where to read next
+
+- [README.md](README.md): what it does and how to run it.
+- [.claude/docs/shortlist-architecture.md](.claude/docs/shortlist-architecture.md): full layout, DB schema, API
+  surface and CI detail.
+- [.claude/docs/shortlist-design.md](.claude/docs/shortlist-design.md): product, wizard and engine design.
+- [.claude/docs/jobs-and-runs-design.md](.claude/docs/jobs-and-runs-design.md): runs, jobs and the delivery ledger.
+- [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md): the privacy write rules.
+- [docs/reference/api.md](docs/reference/api.md): the API reference.
+- [CONTRIBUTING.md](CONTRIBUTING.md) and [AI_POLICY.md](AI_POLICY.md): how to contribute.

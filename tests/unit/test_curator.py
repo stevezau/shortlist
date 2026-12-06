@@ -27,6 +27,7 @@ import anthropic
 import httpx
 import openai
 import pytest
+from google.genai import errors as gerrors
 from google.genai import types as gtypes
 from loguru import logger
 from openai.types.responses import Response as OpenAIResponse
@@ -198,7 +199,7 @@ class TestAnthropicCurator:
 
 
 class TestOpenAIReasoningEffort:
-    """gpt-6 reasons at `medium` by default; the nightly path needs it off. Other models are unchanged."""
+    """gpt-6 reasons at `medium` by default; the nightly path turns it down. Other models are unchanged."""
 
     @staticmethod
     def _curator(model: str):
@@ -215,10 +216,11 @@ class TestOpenAIReasoningEffort:
     def test_the_default_model_is_gpt_6_luna(self):
         assert OPENAI_DEFAULT_MODEL == "gpt-6-luna"
 
-    def test_gpt_6_sends_effort_none_on_the_responses_api(self):
+    def test_gpt_6_searches_the_web_at_effort_low_because_at_none_it_never_stops_searching(self):
+        # Measured live for #198: effort "none" with the web_search tool loops until the request times out.
         curator = self._curator("gpt-6-luna")
         curator.recommend_web(make_profile(), [], k=5)
-        assert curator._client.responses.create.call_args.kwargs["reasoning"] == {"effort": "none"}
+        assert curator._client.responses.create.call_args.kwargs["reasoning"] == {"effort": "low"}
 
     def test_gpt_6_sends_effort_none_on_chat_completions(self):
         curator = self._curator("gpt-6.1-terra")
@@ -341,6 +343,54 @@ class TestOpenAIReasoningEffort:
             assert "reasoning_effort" not in call.kwargs
 
 
+class TestOpenAISearchCap:
+    """Nothing else bounds what a web search costs, so gpt-6 requests carry a cap on search calls (#198)."""
+
+    _curator = staticmethod(TestOpenAIReasoningEffort._curator)
+
+    def test_gpt_6_caps_its_web_search_at_three_calls(self):
+        curator = self._curator("gpt-6-luna")
+        curator.recommend_web(make_profile(), [], k=5)
+        assert curator._client.responses.create.call_args.kwargs["max_tool_calls"] == 3
+
+    def test_gpt_6_keeps_the_cap_once_reasoning_effort_was_rejected(self):
+        curator = self._curator("gpt-6.1-terra")
+        curator._reasoning_supported = False
+
+        curator.recommend_web(make_profile(), [], k=5)
+
+        kwargs = curator._client.responses.create.call_args.kwargs
+        assert "reasoning" not in kwargs
+        assert kwargs["max_tool_calls"] == 3
+
+    @pytest.mark.parametrize("budget", [2, 5])
+    def test_a_run_that_brings_its_own_search_budget_keeps_it(self, budget: int):
+        curator = OpenAICurator(
+            api_key="sk-test",
+            model="gpt-6-luna",
+            provider_controls=ProviderCallControls(
+                guard=lambda _call: contextlib.nullcontext(),
+                max_output_tokens=123,
+                max_native_tool_uses=budget,
+                allow_provider_managed_search=False,
+            ),
+        )
+        curator._client = MagicMock()
+        curator._client.responses.create.return_value = OpenAIResponse.model_validate(
+            _load("curator_openai_responses_web_search.json")
+        )
+
+        curator.recommend_web(make_profile(), [], k=5)
+
+        assert curator._client.responses.create.call_args.kwargs["max_tool_calls"] == budget
+
+    @pytest.mark.parametrize("model", ["gpt-4o-mini", "gpt-5-mini", "gpt-4.1-mini"])
+    def test_other_models_send_no_search_cap(self, model: str):
+        curator = self._curator(model)
+        curator.recommend_web(make_profile(), [], k=5)
+        assert "max_tool_calls" not in curator._client.responses.create.call_args.kwargs
+
+
 class TestOpenAICurator:
     def test_recommend_web_parses_titles_and_records_tokens(self):
         curator = make_curator("openai", api_key="sk-test")
@@ -379,6 +429,49 @@ class TestOpenAICurator:
 
         assert curator.recommend_web(make_profile(), [], k=5) == []
         assert curator.last_tokens == 4242
+
+    @staticmethod
+    def _no_answer(kind: str) -> Exception:
+        request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+        if kind == "timeout":
+            return openai.APITimeoutError(request=request)
+        if kind == "connection":
+            return openai.APIConnectionError(request=request)
+        status = {"rate limit": 429, "server error": 503}[kind]
+        error = openai.RateLimitError if status == 429 else openai.InternalServerError
+        return error(kind, response=httpx.Response(status, request=request), body=None)
+
+    @pytest.mark.parametrize("kind", ["timeout", "connection", "rate limit", "server error"])
+    def test_a_request_that_got_no_answer_is_not_read_as_a_rejected_schema(self, kind: str):
+        """It was: each one was retried without the schema, which doubled a timeout's requests (and
+        the searches they pay for) and left the schema off for the rest of the run (#198)."""
+        curator = make_curator("openai", api_key="sk-test", model="gpt-4o-mini")
+        curator._client = MagicMock()
+        curator._client.responses.create.side_effect = self._no_answer(kind)
+
+        assert curator.recommend_web(make_profile(), [], k=5) == []
+
+        assert curator._client.responses.create.call_count == 1
+        assert curator._schema_supported is True
+
+    def test_a_rejected_request_is_still_retried_without_the_schema(self):
+        curator = make_curator("openai", api_key="sk-test", model="gpt-4o-mini")
+        curator._client = MagicMock()
+        request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+        curator._client.responses.create.side_effect = [
+            openai.BadRequestError(
+                "Invalid parameter: 'text.format' is not supported with this model",
+                response=httpx.Response(400, request=request),
+                body=None,
+            ),
+            OpenAIResponse.model_validate(_load("curator_openai_responses_web_search.json")),
+        ]
+
+        assert curator.recommend_web(make_profile(), [], k=5)
+
+        sent = [call.kwargs for call in curator._client.responses.create.call_args_list]
+        assert ["text" in kwargs for kwargs in sent] == [True, False]
+        assert curator._schema_supported is False
 
     def test_complete_returns_message_content_and_records_tokens(self):
         curator = make_curator("openai", api_key="sk-test")
@@ -524,6 +617,42 @@ class TestGoogleCurator:
 
         system = curator._client.models.generate_content.call_args.kwargs["config"].system_instruction
         assert "The server owner adds, for this row: Nothing aimed at kids." in system
+
+    @pytest.mark.parametrize(
+        "error",
+        [
+            httpx.ReadTimeout("timed out"),
+            httpx.ConnectError("connection refused"),
+            gerrors.ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}}),
+            gerrors.ServerError(503, {"error": {"status": "UNAVAILABLE"}}),
+        ],
+        ids=["timeout", "connection", "rate limit", "server error"],
+    )
+    def test_a_request_that_got_no_answer_is_not_read_as_a_rejected_schema(self, error: Exception):
+        """The same misreading as OpenAI's (#198): a second full call, and the schema off for the run."""
+        curator = make_curator("google", api_key="AIzaTest")
+        curator._client = MagicMock()
+        curator._client.models.generate_content.side_effect = error
+
+        assert curator.recommend_web(make_profile(), [], k=5) == []
+
+        assert curator._client.models.generate_content.call_count == 1
+        assert curator._schema_supported is True
+
+    @pytest.mark.parametrize("code", [400, 403])  # 429 is the only 4xx that is not about the request
+    def test_a_rejected_request_is_still_retried_without_the_schema(self, code: int):
+        curator = make_curator("google", api_key="AIzaTest")
+        curator._client = MagicMock()
+        curator._client.models.generate_content.side_effect = [
+            gerrors.ClientError(code, {"error": {"status": "INVALID_ARGUMENT"}}),
+            MagicMock(text='[{"title": "Silo", "year": 2023, "media": "show"}]', usage_metadata=None),
+        ]
+
+        assert curator.recommend_web(make_profile(), [], k=5)[0]["title"] == "Silo"
+
+        configs = [call.kwargs["config"] for call in curator._client.models.generate_content.call_args_list]
+        assert [config.response_schema is not None for config in configs] == [True, False]
+        assert curator._schema_supported is False
 
     def test_recommend_web_logs_only_the_exception_type_never_the_message(self):
         """google.py's comment: the google-genai error text can carry the API key (`?key=AIza...`),

@@ -5,8 +5,25 @@
   <link href="https://shortlistapp.dev/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://shortlistapp.dev/" rel="alternate" type="text/html"/>
   <id>https://shortlistapp.dev/feed.xml</id>
-  <updated>2026-12-03T00:00:00Z</updated>
+  <updated>2026-12-06T00:00:00Z</updated>
   <author><name>Steven Adams</name></author>
+  <entry>
+    <title>Shortlist 1.16.2</title>
+    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.16.2" rel="alternate" type="text/html"/>
+    <id>https://github.com/stevezau/shortlist/releases/tag/v1.16.2</id>
+    <updated>2026-12-06T00:00:00Z</updated>
+    <content type="text">### Added
+
+- The log now warns once per library when Plex reports watch dates more than a day ahead of this host's clock, with how many and the newest, so a clock that has drifted is easy to spot. ([#217](https://github.com/stevezau/shortlist/issues/217))
+
+### Fixed
+
+- A "Requested by tag" that names an Overseerr account you chose for someone else no longer credits titles to either person. The requests panel lists it under No one, with the note "Fits more than one person". ([#214](https://github.com/stevezau/shortlist/issues/214))
+- A watch dated more than a day in the future no longer puts its title first among the titles a person's picks come from. The title still counts as watched, and this covers watches already stored. ([#213](https://github.com/stevezau/shortlist/issues/213))
+- On a person's page, an Overseerr account held by someone who has left the server now shows as free to choose. ([#203](https://github.com/stevezau/shortlist/issues/203))
+- AI web search through OpenAI returns titles again on `gpt-6` models, the default since 1.16.0. Each search used to time out, so rows got no picks from AI web search. ([#198](https://github.com/stevezau/shortlist/issues/198))
+- An AI web search through OpenAI or Gemini that times out or is rate limited is no longer run a second time. ([#198](https://github.com/stevezau/shortlist/issues/198))</content>
+  </entry>
   <entry>
     <title>Shortlist 1.16.1</title>
     <link href="https://github.com/stevezau/shortlist/releases/tag/v1.16.1" rel="alternate" type="text/html"/>
@@ -431,24 +448,5 @@
 
 - A row named with `{top_seed}` and set to movies and shows could give one library the right name and the other a plain "✨ Picked for You". The other library now borrows the row's other title before using the default name. ([#84](https://github.com/stevezau/shortlist/issues/84))
 - Shortlist no longer invents "✨ Picked for You" for a person with nothing watched yet. The row editor has a field, **Name for people with nothing watched yet**. Fill it in and they get the row under that name. Leave it empty and they don't get the row until they've watched enough. The notification bell names any row this affects. On upgrade nothing is deleted, but a `{top_seed}` row stops updating for people with nothing watched until you set a name. Their existing row stays on Plex, still private. ([#84](https://github.com/stevezau/shortlist/issues/84))</content>
-  </entry>
-  <entry>
-    <title>Shortlist 1.5.1</title>
-    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.5.1" rel="alternate" type="text/html"/>
-    <id>https://github.com/stevezau/shortlist/releases/tag/v1.5.1</id>
-    <updated>2026-08-14T00:00:00Z</updated>
-    <content type="text">### Added
-
-- A "Support this project" line at the bottom of the sidebar opens GitHub Sponsors.
-- GitHub Discussions is open, and Have an issue? offers **Ask a question** beside **Report a bug**.
-- The "something else is reordering your shelf" alert now names Agregarr's **Exclude from Ordering (Plex Label)** field and the value to enter, `shortlist`.
-- Every row carries a constant `shortlist` label (Plex shows it as `Shortlist`) next to its per-person label, so tools like Agregarr and Kometa can exclude all your rows with one entry. It changes nothing about who sees what. Existing rows get it on their next build, which adds one label write per row. A slow Plex may make that first night noticeably longer.
-- A run page shows each row's own time and AI spend, with shared setup shown separately and time waiting for the Plex write lock charged to the row that waited.
-- **Download .zip** on the Logs page and **Download everything** in Have an issue? say **Preparing...** while the file is built.
-
-### Fixed
-
-- A `{top_seed}` row no longer falls back to "✨ Picked for You" for people with plenty of history. It now uses the strongest pick that came from something the person watched. A brand-new account with nothing watched still gets the default name (fixed in 1.5.2). ([#84](https://github.com/stevezau/shortlist/issues/84))
-- "Remove or delete" in a row's editor looks like a button (red, outlined, with a bin). It still only takes you to the section at the bottom of the page.</content>
   </entry>
 </feed>

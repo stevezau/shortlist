@@ -10,6 +10,17 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 
 ## OPEN
 
+**Dependabot lock workflow (Architecture Review 2026-12-06):**
+
+- LOW: a `ci.yml` run on a Dependabot branch that Dependabot did not start (the `workflow_dispatch` from
+  `dependabot-lock.yml`, or the owner pushing to the branch) is assumed to get the normal Actions secrets, so
+  the `coverage` job holds `CODECOV_TOKEN` while the bumped dependency's code runs in the test shards. The
+  shards reach it only through the coverage artifact, so the worst case is a fake coverage upload. Fix: skip
+  the Codecov upload when the ref is not `dev`.
+- LOW: re-running an old `dependabot-lock.yml` run after the branch has moved resolves the lock from that run's
+  original commit and writes it onto the current head. It fails loudly, at CI's lock check on the run it then
+  starts. Fix: read the head first and stop unless it is `$GITHUB_SHA` or a commit whose only parent is.
+
 **Chosen Overseerr accounts (#181, Architecture Review 2026-11-08):**
 
 - MED: `users.seerr_user_id` stores a bare Overseerr id, so if Overseerr is reinstalled or reset and gives
@@ -22,17 +33,10 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 - LOW: `PATCH /api/users/{id}` writes no `events` row for any field, and this was already true before #181.
   The new release of a departed person's account is only logged. Rule 10 wants "who took which account
   from whom" answerable from Activity.
-- LOW: the Overseerr account picker (`web/src/components/user-detail/user-seerr-account.tsx`, `chosenFor` /
-  `handedTo`) counts departed people as holders, but the run ignores them (`all_profiles`). Example: a
-  departed person still holds account X; person B, auto-linked to X, is told "X is linked to <departed>
-  instead" while X's requests actually go to B. Fix: skip departed/removed holders in `others`, as
-  `claim_seerr_account` and the roster do.
-- LOW: one account's requests can split across two private rows with no warning (`requests_row.py:421-427`).
-  Example: Sarah is handed account 12 and Ben's `requested_by_tag` is `12-x`: live Overseerr requests go to
-  Sarah, tag-only ones to Ben. Both settings are the owner's, so not a silent guess. Fix: in `_add_tagged`,
-  treat a `requested_by_tag` whose number is a chosen account as ambiguous and report it.
-- LOW: the comment at `requests_row.py:422-423` says an owner-typed `12-sarah` always means that person; the
-  Request-as account check now runs first. Add "except the Request-as account (above)".
+- LOW (#214 privacy-lens, 2026-12-06): a `requested_by_tag` whose number is an Overseerr account matched
+  automatically to another person (by plexId, not chosen on the Users page) still credits the tag holder, so
+  that account's live requests and tag-only titles still split across two rows. #214 covered chosen accounts
+  only. Fix: in `_add_tagged`, check the tag number against `seerr_plex` too.
 
 **Dependency advisories (build-time only, never in the image):**
 
@@ -53,15 +57,6 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
     SearXNG+Claude 5 -> 4, Exa+llama 4 -> 1). The 3x-sample local check was stopped unfinished. If it
     matters, try crediting history seeds at a lower scale than recent ones and replay.
   - `replay.py` gathers with "full", so its headline `in_row` is "full"; read `by_mode["scaled:0.7"]`.
-
-**Future watch dates (#162 leftovers, 2026-10-25):**
-
-- Every PMS reader now treats a stamp more than a day ahead as unknown (`_watch_stamp`), but `build_seeds`
-  (`history.py`, `newest = max(...)`) still trusts whatever it is given. A future `source_viewed_at` or
-  `watch_events.viewed_at` stored BEFORE the fix is never rewritten, and a new reader that skips `_watch_stamp`
-  reopens #162. A guard there needs a `now` passed in (the engine reads no clock).
-- The cutoff is this host's clock, not the PMS's. A Shortlist host more than a day behind its PMS would read
-  every fresh watch as undated, silently. A once-per-read warning with the rejected count would make it visible.
 
 **Test and structure leftovers:**
 

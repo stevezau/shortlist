@@ -23,6 +23,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
       # If this 401s, the PAT is missing write scope: Docker Hub requires a token with
       # "Read, Write, Delete" to change a repository description, though a plain
       # "Read, Write" token is enough to push images. Regenerate rather than debug.

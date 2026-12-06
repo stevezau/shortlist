@@ -6,6 +6,20 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.16.2] - 2026-12-06
+
+### Added
+
+- The log now warns once per library when Plex reports watch dates more than a day ahead of this host's clock, with how many and the newest, so a clock that has drifted is easy to spot. ([#217](https://github.com/stevezau/shortlist/issues/217))
+
+### Fixed
+
+- A "Requested by tag" that names an Overseerr account you chose for someone else no longer credits titles to either person. The requests panel lists it under No one, with the note "Fits more than one person". ([#214](https://github.com/stevezau/shortlist/issues/214))
+- A watch dated more than a day in the future no longer puts its title first among the titles a person's picks come from. The title still counts as watched, and this covers watches already stored. ([#213](https://github.com/stevezau/shortlist/issues/213))
+- On a person's page, an Overseerr account held by someone who has left the server now shows as free to choose. ([#203](https://github.com/stevezau/shortlist/issues/203))
+- AI web search through OpenAI returns titles again on `gpt-6` models, the default since 1.16.0. Each search used to time out, so rows got no picks from AI web search. ([#198](https://github.com/stevezau/shortlist/issues/198))
+- An AI web search through OpenAI or Gemini that times out or is rate limited is no longer run a second time. ([#198](https://github.com/stevezau/shortlist/issues/198))
+
 ## [1.16.1] - 2026-12-03
 
 ### Added

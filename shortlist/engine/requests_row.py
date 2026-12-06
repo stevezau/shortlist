@@ -436,10 +436,15 @@ def _add_tagged(
             continue
         if _norm(label) in override:
             # Before the Overseerr-format branch: an owner who typed `12-sarah` on a person meant that
-            # person, whether or not Overseerr is connected to say who user 12 is.
-            # Two people who typed the same tag: nobody's, the same as an ambiguous pattern match.
+            # person, whether or not Overseerr is connected to say who user 12 is, except the Request-as
+            # account while Overseerr is connected (above).
+            # Two people who typed the same tag: nobody's, the same as an ambiguous pattern match. So is a
+            # tag whose number the owner chose on the Users page for someone else: that account's live
+            # requests already go to that person, and the tag would split them across two rows.
             claimants = override[_norm(label)]
-            owner_of[tag_id] = (claimants[0] if len(claimants) == 1 else None, "override", ("",), len(claimants) > 1)
+            chosen_for = {p.plex_account_id for p in people if uid and p.seerr_user_id == uid}
+            ambiguous = len(claimants) > 1 or bool(chosen_for - {claimants[0].plex_account_id})
+            owner_of[tag_id] = (None if ambiguous else claimants[0], "override", ("",), ambiguous)
             continue
         if uid is not None:
             # The number is a Seerr user id, meaningful only through Seerr's user list — the name

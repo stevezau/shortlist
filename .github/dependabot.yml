@@ -5,7 +5,7 @@ version: 2
 # ended up 1.5 majors behind and had to be moved under pressure (#21), and why the pinned actions
 # below fell 2-5 majors behind while CI warned about deprecated Node 20 runtimes.
 #
-# PRs target `dev` (the default branch), matching the branch model in .claude/CLAUDE.md.
+# PRs target `dev` (the default branch), matching the branch model in AGENTS.md.
 # Everything is grouped so routine maintenance arrives as a few reviewable PRs rather than a swarm:
 # minor/patch batched per ecosystem, majors split out individually because they need real review.
 
@@ -57,6 +57,16 @@ updates:
       # generates a PR that cannot pass. Lift this when typescript-eslint ships TS 7 support.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
+
+  # The Claude Code CLI the issue bot runs (.github/workflows/triage.yml), pinned by its lockfile.
+  - package-ecosystem: npm
+    directory: /.github/issue-bot
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 1
+    commit-message:
+      prefix: "chore(deps)"
 
   - package-ecosystem: pip
     directory: /
