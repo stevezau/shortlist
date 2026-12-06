@@ -51,7 +51,7 @@ export function SeasonGenreFields({
             ))}
           </select>
           <p id={genreHintId} className="text-sm text-muted-foreground">
-            Adds that genre’s well-rated films (200+ votes on TMDB), the way Halloween adds Horror.
+            Adds that genre’s well-rated films, as Halloween adds Horror.
           </p>
         </div>
 

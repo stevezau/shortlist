@@ -146,7 +146,7 @@ function builtLine(
 ): { text: string; tone: "ok" | "off" | "none" } {
   const last = lastBuilt ? builtAt(lastBuilt) : null;
   if (!collection.enabled) {
-    return { text: `Off (not on Plex)${last ? ` · last built ${last}` : ""}`, tone: "off" };
+    return { text: `Off${last ? ` · last built ${last}` : ""}`, tone: "off" };
   }
   const people =
     reach === null ? null : collection.build === "shared" ? `one row for ${peopleCount(reach)}` : peopleCount(reach);

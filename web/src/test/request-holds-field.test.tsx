@@ -160,7 +160,7 @@ describe("RequestHoldsField", () => {
     // Reality is a TV genre only; Music is a movie genre only.
     expect(panel("Shows").queryByRole("button", { name: "Music" })).toBeNull();
     expect(panel("Movies").queryByRole("button", { name: "Reality" })).toBeNull();
-    expect(panel("Shows").getByText(/Reality, Talk, Kids and News exist only for shows/i)).toBeInTheDocument();
+    expect(panel("Shows").getByText("Words TMDB tags shows with, such as “anime”.")).toBeInTheDocument();
 
     await userEvent.click(panel("Shows").getByRole("button", { name: "Reality" }));
     await waitFor(() => expect(asked("show").at(-1)).toMatchObject({ genres: [10764], tags: [] }));

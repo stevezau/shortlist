@@ -67,8 +67,7 @@ function HistoryLine({
       </>
     ) : (
       <>
-        <b className="font-semibold text-foreground tabular-nums">{data.delivered.toLocaleString()}</b> titles
-        delivered
+        <b className="font-semibold text-foreground tabular-nums">{data.delivered.toLocaleString()}</b> picks
       </>
     ),
   ];
@@ -77,8 +76,7 @@ function HistoryLine({
   facts.push(
     data.matured === null ? (
       <>
-        <b className="font-semibold text-foreground tabular-nums">{data.watched}</b> watched so far, a pick is judged
-        once it&rsquo;s had {data.matured_days} days
+        <b className="font-semibold text-foreground tabular-nums">{data.watched}</b> watched so far, too early to judge
       </>
     ) : (
       <>
@@ -93,10 +91,11 @@ function HistoryLine({
     <span>
       {facts.map((fact, index) => (
         <span key={index}>
-          {index > 0 && " · "}
+          {index > 0 && ". "}
           {fact}
         </span>
       ))}
+      .
     </span>
   );
 }

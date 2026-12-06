@@ -1143,7 +1143,6 @@ export function RowEditor({
                 setting="refresh_days"
                 label="Titles refresh every…"
                 labelFor="row-refresh-days"
-                description="How often this row swaps some of its titles for new ones."
                 inheriting={input.refresh_days === null}
                 globalValue={refreshDaysGlobal(settings.data)}
                 onToggle={(on) =>
@@ -1162,8 +1161,7 @@ export function RowEditor({
               followsAWatch &&
               current.fill !== "popular" && (
                 <p className="border-t pt-4 text-sm text-muted-foreground">
-                  Changes every night: a row that follows a watch always picks
-                  new titles nightly, whatever the global default says.
+                  Changes every night, whatever the global default says.
                 </p>
               )
             )}

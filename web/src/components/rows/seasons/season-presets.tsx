@@ -85,7 +85,7 @@ export function SeasonPresets({
         <div className="space-y-4 border-t p-3">
           <div className="flex flex-wrap items-start justify-between gap-3">
             <p className="max-w-prose text-sm text-muted-foreground">
-              Ready-made dates and film selections. Add uses the defaults; Customise lets you change them.
+              Add uses the defaults; Customise lets you change them.
             </p>
             <Button type="button" size="sm" variant="outline" disabled={adding !== null} onClick={onCreate}>
               <Plus aria-hidden="true" />
@@ -175,8 +175,8 @@ export function SeasonPresets({
           )}
 
           <p className="text-xs text-muted-foreground">
-            Matches are counted before the row’s filters and watch requirements. Starter selections contain films;
-            Customise lets you add more picks or a Plex collection. Seasons are saved for the whole server.
+            Starter selections contain films; Customise lets you add more picks or a Plex collection. Seasons are
+            saved for the whole server.
           </p>
         </div>
       )}

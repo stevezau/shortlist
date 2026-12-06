@@ -348,7 +348,7 @@ describe("RowCard", () => {
 
     getCollectionEffectiveness.mockResolvedValueOnce(history);
     renderCard(collection({ enabled: false }));
-    expect(await screen.findByText(`Off (not on Plex) · last built today ${time}`)).toBeInTheDocument();
+    expect(await screen.findByText(`Off · last built today ${time}`)).toBeInTheDocument();
   });
 
   it("claims no build at all while the row's history can't be read", async () => {

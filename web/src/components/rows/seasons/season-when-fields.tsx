@@ -211,12 +211,12 @@ export function SeasonWhenFields({
       {rule.kind === "easter" && (
         <p className="text-sm text-muted-foreground">
           {EASTER_DAYS[rule.offset] && `${EASTER_DAYS[rule.offset]} is ${easterDays(rule.offset)} Easter Sunday. `}
-          Easter moves each year; Shortlist works it out for you.
+          Easter moves each year.
         </p>
       )}
       {rule.kind === "month" && (
         <p className="text-sm text-muted-foreground">
-          Shows from the first to the last day of {MONTH_NAMES[rule.month - 1]} every year, including leap years.
+          Shows from the first to the last day of {MONTH_NAMES[rule.month - 1]} every year.
         </p>
       )}
       {ruleError && (

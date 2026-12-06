@@ -286,9 +286,8 @@ export function RequestsOffBanner() {
     <div className="space-y-2 rounded-lg border border-dashed bg-muted/30 p-4">
       <p className="text-sm font-medium">Requests are off</p>
       <p className="text-sm text-muted-foreground">
-        These titles were found before you turned requests off. Nothing new is
-        added, and nothing here can be sent or rejected, until you turn them
-        back on.
+        These titles were found before you turned requests off. Nothing here
+        can be sent or rejected until you turn them back on.
       </p>
       <Button asChild variant="outline" size="sm">
         <Link to={SETTINGS_LINK}>Go to Settings &rarr; Requests</Link>
@@ -315,7 +314,7 @@ const ARR_STATUS_LABELS: Record<
   awaiting_approval: {
     label: "Waiting for approval",
     variant: "warning",
-    hint: "Shortlist filed this request and Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings › Requests.",
+    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings › Requests.",
   },
   // Amber, because nothing is coming and only a person can change that. It has two causes —
   // somebody unmonitored it by hand, or "How much of a show to grab" is set to None on purpose — so
@@ -367,7 +366,7 @@ function ArrStatusBadge({ view }: { view: ArrView }) {
           Can&rsquo;t reach {view.app}
         </Badge>
         <Why
-          text={`Shortlist couldn't reach ${view.app}, so it can't say what state this title is in there. Check ${view.app} is running and that its URL and API key are right in Settings → Requests.`}
+          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings → Requests.`}
         />
       </span>
     );
@@ -616,7 +615,6 @@ export function PendingRow({
             loading={sending}
             disabled={disabled || busy}
             onClick={() => onSend(item.id)}
-            title={`Add ${item.title} to ${app} and start searching for it now.`}
           >
             {!sending && <Send aria-hidden="true" />}
             Send to {app}
@@ -721,7 +719,7 @@ export function SentRow({
               size="sm"
               disabled={clearing}
               onClick={() => onClear(item.id)}
-              title={`Remove from the send log. ${item.title} stays in ${app}. This only clears the entry here, and it won't be re-requested.`}
+              title={`Removes this from the send log. ${item.title} stays in ${app} and won't be re-requested.`}
             >
               <X aria-hidden="true" />
               Clear
@@ -797,7 +795,6 @@ export function RejectedRow({
           size="sm"
           disabled={disabled}
           onClick={() => onAllowAgain(item.id)}
-          title="Move this back to Waiting so you can send it."
         >
           <RotateCcw aria-hidden="true" />
           Allow again

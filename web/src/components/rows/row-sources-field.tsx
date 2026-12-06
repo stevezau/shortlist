@@ -151,11 +151,7 @@ export function RowSourcesField({
               </Link>
               .
             </p>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              This row pools only the sources ticked above.
-            </p>
-          )}
+          ) : null}
         </div>
       )}
     </div>

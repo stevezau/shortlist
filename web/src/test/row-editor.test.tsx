@@ -260,9 +260,9 @@ describe("RowEditor — Live on Plex and the save bar", () => {
     try {
       renderEditor(row());
       const live = screen.getByRole("region", { name: "Live on Plex" });
-      expect(await within(live).findByText(/titles delivered/)).toBeInTheDocument();
-      expect(live).toHaveTextContent("60 titles delivered");
-      expect(live).toHaveTextContent("0 watched so far, a pick is judged once it’s had 30 days");
+      expect(await within(live).findByText("60")).toBeInTheDocument();
+      expect(live).toHaveTextContent("60 picks");
+      expect(live).toHaveTextContent("0 watched so far, too early to judge");
       expect(within(live).getByRole("link", { name: "See runs →" })).toHaveAttribute("href", "/runs?row=hidden-gems");
     } finally {
       effectivenessData.current = null;
@@ -329,7 +329,7 @@ describe("RowEditor — Live on Plex and the save bar", () => {
       renderEditor(row({ build: "shared", placement: "both" }));
       const live = screen.getByRole("region", { name: "Live on Plex" });
       expect(await within(live).findByText(/One shared row/)).toBeInTheDocument();
-      expect(live).not.toHaveTextContent("0 titles delivered");
+      expect(live).not.toHaveTextContent("0 picks");
     } finally {
       effectivenessData.current = null;
     }
@@ -2102,7 +2102,7 @@ describe("RowEditor — a shared row hides the dials that do not apply to it", (
       screen.queryByText(/sources you enabled in/i),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText(/most-watched titles, most watched first/i),
+      screen.getByText(/shows your server’s most-watched titles/i),
     ).toBeInTheDocument();
   });
 
@@ -2112,7 +2112,7 @@ describe("RowEditor — a shared row hides the dials that do not apply to it", (
     renderEditor(row({ build: "per_person" }));
 
     expect(
-      screen.queryByText(/most-watched titles, most watched first/i),
+      screen.queryByText(/shows your server’s most-watched titles/i),
     ).not.toBeInTheDocument();
     expect(
       screen.getByText(/sources you enabled in/i),

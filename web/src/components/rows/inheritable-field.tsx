@@ -35,7 +35,7 @@ export function InheritableField({
    *  MaxSeedsField) already wire their own internal `<Label>`, so this heading stays a plain string. */
   labelFor?: string;
   /** Shown once the row overrides the setting, above its control. */
-  description: ReactNode;
+  description?: ReactNode;
   inheriting: boolean;
   globalValue: string | null;
   onToggle: (usesGlobal: boolean) => void;
@@ -75,7 +75,7 @@ export function InheritableField({
       {before}
       {!inheriting && (
         <>
-          <p className="text-sm text-muted-foreground">{description}</p>
+          {description && <p className="text-sm text-muted-foreground">{description}</p>}
           {children}
         </>
       )}

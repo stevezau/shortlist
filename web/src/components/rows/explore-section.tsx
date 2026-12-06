@@ -326,7 +326,7 @@ function ChangeIt({
           Preview the change
         </Button>
         <p className="text-sm text-muted-foreground">
-          Uses your AI provider once. You see what would be added and removed before anything is saved.
+          Uses your AI provider once.
         </p>
       </div>
       {problem && (

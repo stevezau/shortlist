@@ -43,9 +43,8 @@ export function SendingSummary() {
   return (
     <p className="mb-5 rounded-lg border bg-card px-4 py-2.5 text-[13px] text-muted-foreground">
       {settingBool(settings, "requests.enabled")
-        ? `Sends to ${settingString(settings, "requests.target", "arr") === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"} · Auto-send is ${settingBool(settings, "requests.auto_send") ? "on" : "off: you approve each one"}`
-        : "Sending is disabled"}
-      {" · "}
+        ? `Sends to ${settingString(settings, "requests.target", "arr") === "overseerr" ? "Overseerr" : "Radarr (movies) and Sonarr (shows)"}. Auto-send is ${settingBool(settings, "requests.auto_send") ? "on" : "off, so you approve each one"}.`
+        : "Sending is disabled."}{" "}
       <Link className="text-foreground underline underline-offset-2" to={SETTINGS_LINK}>
         Settings &rarr;
       </Link>
@@ -96,8 +95,8 @@ export function RequestsEmptyState({ requestsEnabled, autoSend }: { requestsEnab
         title="Nothing waiting"
         hint={
           autoSend
-            ? "When a run finds a pick your library doesn't have, it lands here for your approval. The strongest are sent for you. Settings → Requests sets the cutoff."
-            : "When a run finds a pick your library doesn't have, it lands here for your approval. Nothing is sent without you: automatic sending is off in Settings → Requests."
+            ? "Picks your library doesn't have land here after a run. The strongest are sent for you."
+            : "Picks your library doesn't have land here after a run. Nothing is sent without you."
         }
         action={
           <Button asChild variant="outline" size="sm">
@@ -176,7 +175,7 @@ export function WaitingSection({
     return (
       <EmptyState
         title="Inbox clear"
-        hint="Nothing is waiting on you. Titles your library lacks that people would want show up here after the next run."
+        hint="Titles your library lacks show up here after the next run."
       />
     );
   }
@@ -242,7 +241,6 @@ export function WaitingSection({
                 send.mutate({ ids: selectedPending }),
               )
             }
-            title={`Ask ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for the selected titles now.`}
           >
             {!send.isPending && <Send aria-hidden="true" />}
             Send {selectedPending.length}
@@ -258,7 +256,7 @@ export function WaitingSection({
             onClick={() =>
               act(() => reject.mutate(selectedPending))
             }
-            title="Never ask Radarr or Sonarr for these again. They won't come back to this list."
+            title="Never ask for these again. Allow them again in Rejected."
           >
             <X aria-hidden="true" />
             Reject
@@ -389,7 +387,7 @@ export function SentSection({
             onClick={() =>
               clear.mutate(sentShown.map((r) => r.id))
             }
-            title="Clear every entry shown here from the send log. The titles stay in Radarr/Sonarr and won't be asked for again."
+            title="Clears these from the log. The titles stay in Radarr or Sonarr and won't be asked for again."
           >
             {!clear.isPending && (
               <Trash2 aria-hidden="true" />
@@ -441,9 +439,7 @@ export function SentSection({
         <NoMatches label="sent" total={sent.length} />
       ) : (
         <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-          Nothing sent yet. Each title that goes out, whether you approved it
-          in Waiting or Shortlist sent it, is logged here with when it went,
-          what the app said and who wanted it.
+          Nothing sent yet. Every title that goes out is logged here.
         </p>
       )}
     </section>
@@ -468,13 +464,11 @@ export function RejectedSection({
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted-foreground">
-          These are blocked: no run will ask Radarr or Sonarr
-          for them again.{" "}
+          No run will ask for these again.{" "}
           <strong className="font-medium text-foreground">
             Allow again
           </strong>{" "}
-          moves one straight back to Waiting so you can send
-          it.
+          moves one back to Waiting.
         </p>
         {rejectedShown.length > 0 && (
           <Button
@@ -485,7 +479,6 @@ export function RejectedSection({
             onClick={() =>
               restore.mutate(rejectedShown.map((r) => r.id))
             }
-            title="Move every rejected title shown here back to Waiting."
           >
             {!restore.isPending && (
               <RotateCcw aria-hidden="true" />

@@ -104,9 +104,7 @@ export function RowScheduleField({
 
       {(mode === "nightly" || mode === "weekly") && (
         <p className="text-sm text-muted-foreground">
-          {mode === "weekly"
-            ? `Runs every Sunday at ${time} (server time).`
-            : `Runs every night at ${time} (server time).`}
+          {mode === "weekly" ? "Runs on Sundays, in server time." : "In server time."}
         </p>
       )}
     </div>
