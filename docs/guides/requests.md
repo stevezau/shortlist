@@ -381,7 +381,7 @@ Overseerr has to answer when you choose an account.
 
 If you later reset Overseerr and it gives that account to someone else, Shortlist ignores your choice
 and says so in the row editor's **Where requests are read from** panel. On the person's page, pick
-**Automatic**, then pick their account again.
+**Automatic**, then choose their account again (click **Change** if the list is hidden).
 
 An account belongs to one person. If that person has left the server, you can choose the account for
 someone else. Shortlist never guesses a match from a name or an email: a wrong guess would put one

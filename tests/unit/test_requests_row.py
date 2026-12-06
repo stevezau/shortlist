@@ -1252,7 +1252,8 @@ class TestChosenAccountIdentity:
         assert {(t.plex_account_id) for t in ledger.titles} == {sarah.plex_account_id}
         assert ledger.problems == [
             "The Overseerr account chosen for person1 is no longer the same account, so it is ignored. "
-            "On their page, under Overseerr account, pick Automatic, save, then pick their account again."
+            "On their page, under Overseerr account, pick Automatic, then choose their account again "
+            "(click Change if the list is hidden)."
         ]
         assert ledger.seerr_identity_seen == {}
         assert kid.seerr_user_id == 7  # the caller's profile is not edited
