@@ -37,6 +37,9 @@ The test for every sentence: does the reader need it to decide or do something? 
   every control nearby. "You can change this later" appears at most once per flow.
 - **Helper text earns its place.** If the label says it, there is no hint. A hint is one sentence. A "How does this
   work?" panel is three lines at most and links to the docs for the rest.
+- **A sub-line earns its place too.** The small text under a figure, a status or a heading appears only when it
+  adds a fact the owner acts on. A healthy or zero state shows nothing ("OK" needs no "No errors"). No " · "
+  chains of extra facts, and no tooltips about vendor billing, caching or how the code works.
 - **Errors** say what failed and what to do next, in that order. Use the shared helpers in `web/src/lib/` rather
   than a new wording. Never blame the user, never "Something went wrong" alone.
 - **Warnings that protect someone's server or privacy stay.** Cut their padding, never their facts.
