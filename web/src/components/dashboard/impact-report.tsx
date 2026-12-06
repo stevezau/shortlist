@@ -302,13 +302,11 @@ function Trend({ trend }: { trend: EffectivenessReport["trend"] }) {
         <span className="font-medium tabular-nums text-foreground">
           {shown.watched}
         </span>
-        watched in the week of {weekStarting(shown.week)}
-        <span className="opacity-70">
-          · {shown.finished} finished
+        <span>
+          {`watched in the week of ${weekStarting(shown.week)}, ${shown.finished} finished`}
           {shown.watched > shown.finished &&
             `, ${shown.watched - shown.finished} still going`}
         </span>
-        {hovered === null && <span className="opacity-70">· latest</span>}
       </p>
       <SplitLegend />
 

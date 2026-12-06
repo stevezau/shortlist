@@ -23,7 +23,7 @@ describe("provenanceLabel", () => {
   it("names the source and how strong the match was", () => {
     expect(
       provenanceLabel(pick({ sources: ["tmdb_similar"], affinity: 1.0 })),
-    ).toBe("suggested by TMDB · close match");
+    ).toBe("suggested by TMDB, close match");
   });
 
   it("names the seasonal list without claiming a match strength it never measured", () => {
@@ -37,7 +37,7 @@ describe("provenanceLabel", () => {
     // presented exactly like a top match. Now it says so.
     expect(
       provenanceLabel(pick({ sources: ["tmdb_similar"], affinity: 0.4 })),
-    ).toBe("suggested by TMDB · loosely related");
+    ).toBe("suggested by TMDB, loosely related");
   });
 
   it("claims no strength for a source that does not rank its suggestions", () => {
@@ -67,7 +67,7 @@ describe("provenanceLabel", () => {
       provenanceLabel(
         pick({ sources: ["tmdb_discover", "tmdb_similar"], affinity: 0.9 }),
       ),
-    ).toBe("suggested by TMDB (similar + your genres) · close match");
+    ).toBe("suggested by TMDB (similar + your genres), close match");
   });
 
   it("lists every source when more than one found it", () => {

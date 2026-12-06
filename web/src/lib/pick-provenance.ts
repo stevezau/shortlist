@@ -67,5 +67,5 @@ export function provenanceLabel(pick: Pick): string {
   // existed, never `undefined`. Testing only for `undefined` stamped "loosely related" on every one
   // of those, because `null >= 0.5` is false.
   if (!ranked || pick.affinity == null) return `suggested by ${names}`;
-  return `suggested by ${names} · ${STRENGTH_LABELS[matchStrength(pick.affinity)]}`;
+  return `suggested by ${names}, ${STRENGTH_LABELS[matchStrength(pick.affinity)]}`;
 }

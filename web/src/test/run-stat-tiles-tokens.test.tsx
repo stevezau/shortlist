@@ -28,6 +28,8 @@ describe("the AI TOKENS tile", () => {
 
     expect(tile).toHaveTextContent("AI tokens 520,088");
     expect(tile).not.toHaveTextContent(" in");
+    // Every other fact on the strip has an icon; this one must too.
+    expect(tile.querySelector("svg")).not.toBeNull();
     expect(title).toContain("500,000 in, 20,088 out");
     expect(title).toContain("web search 467,463, final picks 52,625");
   });

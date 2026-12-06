@@ -52,7 +52,7 @@ export function StatusRow({ children, className }: { children: ReactNode; classN
   return (
     <div
       className={cn(
-        "grid grid-cols-2 gap-px bg-border [&+&]:border-t [&>*:last-child:nth-child(odd)]:col-span-2",
+        "grid grid-cols-1 gap-px sm:grid-cols-2 bg-border [&+&]:border-t sm:[&>*:last-child:nth-child(odd)]:col-span-2",
         className,
       )}
     >

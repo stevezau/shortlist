@@ -659,7 +659,8 @@ describe("ImpactReport", () => {
     // give — still gets a number rather than a blank line.
     const readout = await screen.findByText(/watched in the week of/i);
     expect(readout).toHaveTextContent(/5/);
-    expect(readout).toHaveTextContent(/latest/i);
+    // One sentence with commas: no "·" to orphan at 320px, and no "latest" tag.
+    expect(readout.parentElement?.textContent).toMatch(/^5watched in the week of [^,]+, 5 finished$/);
 
     // The whole column is the target, including the empty space above a two-watch bar.
     const columns = screen.getAllByTestId("trend-week");
@@ -667,7 +668,7 @@ describe("ImpactReport", () => {
     await userEvent.hover(columns[1] as HTMLElement);
     expect(readout).toHaveTextContent(/2/);
     expect(readout).toHaveTextContent(/Jul/);
-    expect(readout).not.toHaveTextContent(/latest/i);
+    expect(readout.parentElement?.textContent).toMatch(/^2watched in the week of [^,]+, 0 finished, 2 still going$/);
   });
 
   it("keeps the weekly chart a fixed height, whatever the list beside it", async () => {

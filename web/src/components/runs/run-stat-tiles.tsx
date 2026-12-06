@@ -2,6 +2,7 @@ import {
   Clock,
   Download,
   Layers,
+  Sparkles,
   Search,
   Shuffle,
   Users,
@@ -219,6 +220,7 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
         )}
         {showTokens && (
           <MetaFact
+            icon={Sparkles}
             label="AI tokens"
             value={tokens.toLocaleString()}
             title={tokenTitle(tokens, s.llm_output_tokens, s.llm_tokens_by_step)}

@@ -64,8 +64,10 @@ type KindBlockProps = {
 
 function KindBlock({ title, children }: { title: string; children: ReactNode }) {
   const headingId = useId();
+  // Children decide for themselves whether to render (a setting the row inherits renders null), so only
+  // the DOM knows whether anything follows the heading: hide the block when nothing does.
   return (
-    <section aria-labelledby={headingId} className="space-y-4 border-t pt-4">
+    <section aria-labelledby={headingId} className="space-y-4 border-t pt-4 [&:not(:has(h3+*))]:hidden">
       <h3 id={headingId} className="text-sm font-semibold">
         {title}
       </h3>

@@ -83,6 +83,12 @@ describe("AiWebSearchCard", () => {
     expect(screen.queryByText(/search\.formats/)).not.toBeInTheDocument();
   });
 
+  it("ends the backend name with a full stop, no space before it", () => {
+    renderCard({ ...OLLAMA, ...EXA, "llm_web.search_provider": "exa" });
+    const line = screen.getByText("Exa").closest("p");
+    expect(line?.textContent).toBe("Searching with Exa. Change it in Connections.");
+  });
+
   it("leaves vendor billing and limits out of the card", () => {
     renderCard({ ...OLLAMA, ...EXA, "llm_web.search_provider": "exa" });
     expect(screen.queryByText(/free tier/i)).not.toBeInTheDocument();

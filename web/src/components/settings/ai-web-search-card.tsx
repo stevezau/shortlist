@@ -95,7 +95,7 @@ export function AiWebSearchCard({
               Searching with{" "}
               <strong className="text-foreground">
                 {BACKEND_LABELS[backend] ?? backend}
-              </strong>{" "}
+              </strong>
               .{" "}
               <a href="#connections" className="font-medium underline">
                 Change it in Connections

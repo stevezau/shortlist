@@ -67,7 +67,7 @@ function RowHeaderName({ group, libraries }: { group: RunRowGroup; libraries: st
     <>
       {group.libraries.map((library, i) => (
         <span key={library}>
-          {i > 0 && <span className="mr-2 text-muted-foreground">·</span>}
+          {i > 0 && <span className="text-muted-foreground">, </span>}
           <RowName name={group.template} libraryName={library} plain />
         </span>
       ))}

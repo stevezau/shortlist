@@ -49,7 +49,10 @@ export function GroupedPicks({ picks, collapseAfter }: { picks: Pick[]; collapse
                   {reason}
                 </div>
               )}
-              <div className="line-clamp-2 text-xs text-muted-foreground" title={pick.reason}>
+              <div
+                className="line-clamp-2 min-h-8 text-xs text-muted-foreground"
+                title={provenanceLabel(pick) || undefined}
+              >
                 {provenanceLabel(pick)}
               </div>
             </li>

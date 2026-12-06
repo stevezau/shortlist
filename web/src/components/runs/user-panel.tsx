@@ -130,7 +130,7 @@ function sharedPoolsTokens(pools: RunPoolCost[]): number {
  *  by TMDB" prefix, which repeated a word the score and the links on the same line already carry. */
 function matchQuality(pick: Pick): string {
   const label = provenanceLabel(pick);
-  const [, quality] = label.split(" · ");
+  const [, quality] = label.split(", ");
   return quality ?? "";
 }
 

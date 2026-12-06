@@ -390,6 +390,15 @@ describe("RowCard", () => {
     expect(within(screen.getByRole("heading")).getByText(/Picked for You/)).toBeTruthy();
   });
 
+  it("does not repeat the row's title in its sub-line, and joins the facts with commas", () => {
+    renderCard(collection({ slug: "picked", name: "Picked for You" }));
+
+    const line = screen.getByText(/titles, /);
+    expect(line.textContent).not.toContain("Picked for You");
+    expect(line.textContent).not.toContain("·");
+    expect(line.textContent).toMatch(/^.+, \d+ titles, .+, .+$/);
+  });
+
   it("leaves a token the engine does not substitute exactly as typed", () => {
     // The name field is free text and no whitelist is enforced server-side, so `{genre}` reaches
     // Plex as literal braces in the collection title. Dressing it up as a resolved placeholder

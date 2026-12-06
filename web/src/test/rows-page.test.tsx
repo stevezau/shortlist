@@ -84,7 +84,7 @@ describe("RowsPage", () => {
     listCollections.mockResolvedValue([SUBSET_ROW]);
     renderPage();
 
-    expect(await screen.findByText(/sarah · 15 titles/i)).toBeTruthy();
+    expect(await screen.findByText(/sarah, 15 titles/i)).toBeTruthy();
   });
 
   // A row name is a TEMPLATE, and the card marks each `{placeholder}` as a grey chip rather than
@@ -264,7 +264,7 @@ describe("RowsPage — the chip note and the card's meta line", () => {
   it("gives every card a kind, an audience and a schedule", async () => {
     listCollections.mockResolvedValue([SUBSET_ROW, { ...SUBSET_ROW, id: 2, slug: "manual", name: "Manual", schedule: "", build: "shared" }]);
     renderPage();
-    expect(await screen.findByText(/Picked for You · .* · 15 titles · Movies & TV Shows · Every day at /)).toBeInTheDocument();
-    expect(screen.getByText(/Popular on this server · .* · Manual runs only/)).toBeInTheDocument();
+    expect(await screen.findByText(/Picked for You, .*, 15 titles, Movies & TV Shows, Every day at /)).toBeInTheDocument();
+    expect(screen.getByText(/Popular on this server, .*, Manual runs only/)).toBeInTheDocument();
   });
 });

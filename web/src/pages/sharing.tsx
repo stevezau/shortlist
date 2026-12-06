@@ -92,8 +92,7 @@ export function SharingPage() {
       {/* Shortlist's own record, so it stays true when plex.tv cannot be read. */}
       {query.data && (
         <p className="text-sm text-muted-foreground">
-          {query.data.snapshots_kept} {query.data.snapshots_kept === 1 ? "snapshot" : "snapshots"} kept
-          , restored on uninstall
+          {`${query.data.snapshots_kept} ${query.data.snapshots_kept === 1 ? "snapshot" : "snapshots"} kept, restored on uninstall`}
         </p>
       )}
     </div>

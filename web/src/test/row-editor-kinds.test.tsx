@@ -737,6 +737,14 @@ describe("wording", () => {
     expect(screen.getByText(/Global setting; saves immediately/)).toBeInTheDocument();
   });
 
+  it("hides a kind's heading when every setting under it moved to the server-defaults list", () => {
+    renderEditor(row());
+    const section = screen.getByRole("region", { name: "How picks are chosen" });
+    // Its inheritable settings render in the defaults list, so only the heading is left in place.
+    expect(section.querySelector("[data-setting]")).toBeNull();
+    expect(section.className).toContain("[&:not(:has(h3+*))]:hidden");
+  });
+
   it("groups a Watch it again row's fill-up settings under their own heading", () => {
     renderEditor(row({ rewatch: true, watched_pct: 1 }));
     const fillUp = screen.getByRole("region", { name: "When their finished titles run out" });
