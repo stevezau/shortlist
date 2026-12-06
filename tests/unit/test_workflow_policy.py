@@ -4,6 +4,9 @@
   every built-in tool and no structured answer (2026-12-04). Write `--tools=`.
 - A Claude run that a stranger's text can reach must either be started only by the owner or have no tools.
 - `dev` takes pull requests, so a write token could merge one. Only the owner's push may publish an image.
+- A job's `if` without a status function gets an implicit `success()`, which is false when any job upstream
+  was skipped. An already-green tag build skips the tests, so `release` was skipped and v1.16.2 shipped no
+  GitHub Release (2026-12-06). Every job after `docker` names its own status check.
 - Resolving dependencies can build a package from source, which runs that package's code. The job that resolves
   the lock for Dependabot holds no write token, and the job that commits it checks nothing out and unpacks that
   job's file where git will not read a planted `.git` (Architecture Review, 2026-12-06).
@@ -62,6 +65,17 @@ def test_only_the_owners_push_publishes_an_image():
 
     assert "github.actor == github.repository_owner" in ci["jobs"]["docker"]["if"]
     assert "github.actor != github.repository_owner" in ci["jobs"]["owner-pushes-only"]["if"]
+
+
+def test_jobs_after_the_image_publish_run_when_the_tests_were_skipped_as_already_green():
+    jobs = _load(ROOT / ".github" / "workflows" / "ci.yml")["jobs"]
+    after_docker = [name for name, job in jobs.items() if "docker" in job.get("needs", [])]
+
+    assert "release" in after_docker
+    for name in after_docker:
+        condition = jobs[name].get("if", "")
+        assert "!cancelled()" in condition, name
+        assert "needs.docker.result == 'success'" in condition, name
 
 
 def test_the_triage_model_runs_only_when_an_issue_is_opened():
