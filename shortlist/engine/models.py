@@ -428,6 +428,9 @@ class UserProfile:
     requested_by_tag: str = ""
     # The Overseerr account the owner chose for this person; 0 = automatic, by that account's Plex sign-in.
     seerr_user_id: int = 0
+    # What identified that account when it was chosen (``{"created_at", "plex_id"}``); None for a choice made
+    # before it was recorded, which is trusted until a run reads Overseerr and records it.
+    seerr_identity: dict | None = None
 
     def __post_init__(self) -> None:
         if not self.slug:

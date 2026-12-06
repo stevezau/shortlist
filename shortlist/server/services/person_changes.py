@@ -90,6 +90,7 @@ def claim_seerr_account(session: Session, user: User, seerr_user_id: int) -> lis
             )
         logger.info("Overseerr account {} released from departed {} for {}", seerr_user_id, other.slug, user.slug)
         other.seerr_user_id = 0
+        other.seerr_identity = None
         released.append(other)
     session.flush()
     return released
@@ -104,10 +105,21 @@ class PersonMutation:
     slug: str = ""
     # Departed people whose Overseerr account was released to this person: (user_id, slug, account id).
     released: tuple[tuple[int, str, int], ...] = ()
+    # What identifies the chosen Overseerr account; set whenever ``seerr_user_id`` changes (None when cleared).
+    # Not logged as a field of its own: the account id change is the event.
+    seerr_identity: dict | None = None
+    identity_changed: bool = False
 
 
-def prepare_person_in_session(session: Session, user_id: int, patch) -> PersonMutation:
-    """Validate first, retaining the old names needed by durable Plex reconciliation."""
+def prepare_person_in_session(
+    session: Session, user_id: int, patch, *, seerr_identity: dict | None = None
+) -> PersonMutation:
+    """Validate first, retaining the old names needed by durable Plex reconciliation.
+
+    Args:
+        seerr_identity: What Overseerr reports for ``patch.seerr_user_id``, read by the caller before the
+            transaction opened. Stored with the choice; ignored when the choice does not change or is cleared.
+    """
     from shortlist.server.assistant.row_effects import (
         cleanup_step,
         hide_step,
@@ -163,6 +175,8 @@ def prepare_person_in_session(session: Session, user_id: int, patch) -> PersonMu
         tuple(steps),
         slug=user.slug,
         released=tuple((other.id, other.slug, patch.seerr_user_id) for other in released),
+        seerr_identity=seerr_identity if values.get("seerr_user_id") else None,
+        identity_changed="seerr_user_id" in values,
     )
 
 
@@ -173,6 +187,8 @@ def apply_person_in_session(session: Session, mutation: PersonMutation) -> User:
         raise HTTPException(status_code=404, detail="user not found")
     for key, value in mutation.values.items():
         setattr(user, key, value)
+    if mutation.identity_changed:
+        user.seerr_identity = mutation.seerr_identity
     _log_person_changes(session, mutation)
     return user
 

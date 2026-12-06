@@ -830,6 +830,16 @@ class TestRequestReads:
         assert got == linked
         assert None in got.values()  # the fixture's local (non-Plex) account
 
+    def test_user_identities_reads_created_at_and_plex_id(self):
+        users = _fixture("overseerr_users_page.json")
+        with respx.mock:
+            respx.get(f"{BASE}/user").mock(return_value=httpx.Response(200, json=users))
+            got = _client().user_identities()
+        first = users["results"][0]
+        assert got[first["id"]] == {"created_at": first["createdAt"], "plex_id": first["plexId"]}
+        assert {u["id"] for u in users["results"]} == set(got)
+        assert any(v["plex_id"] is None for v in got.values())  # the local (non-Plex) account
+
     def test_arr_settings_returns_both_lists_with_tag_requests(self):
         st = _fixture("overseerr_arr_settings.json")
         with respx.mock:

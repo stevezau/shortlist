@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.seerr import SeerrClient
 from shortlist.engine.models import MediaType, RequestSources, UserProfile
-from shortlist.engine.requests_row import parse_iso_utc, seerr_identity, seerr_request_title
+from shortlist.engine.requests_row import parse_iso_utc, seerr_identity, seerr_request_title, verify_chosen
 from shortlist.server.db.models import Collection, Run, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger
@@ -85,6 +85,7 @@ def landings(
     db_ids: dict[int, int],
     read: dict[int, int | None],
     runnable: set[int] | None = None,
+    identities: dict[int, dict] | None = None,
 ) -> list[Owed]:
     """Pair each completed request with every requests row that should now show it for its requester.
 
@@ -98,10 +99,14 @@ def landings(
         runnable: Plex account ids a run would build (enabled, not paused, no parental profile, no pause all);
             None means everyone in ``people``. A request from anyone else is owed nothing: the run would leave
             them out, so no run could ever settle it, and each poll would start another empty one.
+        identities: Overseerr user id -> ``{"created_at", "plex_id"}``; a chosen account that no longer matches
+            is treated as not chosen.
 
     Returns:
         One `Owed` per (request, row, person); requests that match nobody are left out.
     """
+    if identities is not None:
+        people, _ = verify_chosen(people, identities)  # the run reports the mismatch; here it only means "not chosen"
     by_plex = {p.plex_account_id: p for p in people}
     seerr_plex, chosen = seerr_identity(people, read)
     rows = [(row, {u.id for u in rotating_users(session, row)}) for row in _early_rows(session)]
@@ -223,10 +228,12 @@ def should_start(session: Session, owed: list[Owed], now: datetime, min_gap: tim
     return not (schedules and all(_fires_within(cron or "", now, min_gap) for cron in schedules))
 
 
-def _owed_if_due(sessions, completed, sources, people, db_ids, read, runnable, now: datetime) -> list[Owed]:
+def _owed_if_due(
+    sessions, completed, sources, people, db_ids, read, runnable, now: datetime, identities=None
+) -> list[Owed]:
     """The owed entries when the gate says to start a run now, else an empty list. Sync: it is all database work."""
     with sessions() as session:
-        owed = still_owed(session, landings(session, completed, sources, people, db_ids, read, runnable))
+        owed = still_owed(session, landings(session, completed, sources, people, db_ids, read, runnable, identities))
         return owed if should_start(session, owed, now, MIN_GAP) else []
 
 
@@ -257,11 +264,14 @@ async def tick(app) -> None:
         completed = await asyncio.to_thread(client.recently_completed, now - LOOKBACK)
         if not completed:
             return
-        read = await asyncio.to_thread(client.user_plex_ids)
+        identities = await asyncio.to_thread(client.user_identities)
+        read = {uid: identity["plex_id"] for uid, identity in identities.items()}
     except Exception as e:
         logger.warning("requests row: could not read recent Overseerr completions ({})", e)
         return
-    owed = await asyncio.to_thread(_owed_if_due, sessions, completed, sources, people, db_ids, read, runnable, now)
+    owed = await asyncio.to_thread(
+        _owed_if_due, sessions, completed, sources, people, db_ids, read, runnable, now, identities
+    )
     if not owed:
         return
     user_ids = sorted({o.user_id for o in owed})

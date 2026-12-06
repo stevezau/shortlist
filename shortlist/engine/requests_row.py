@@ -95,6 +95,9 @@ class RequestLedger:
     #: ``complete``. Advice and degradations land in ``problems`` only, so a setup screen can say
     #: "unreachable" about a source that is down and nothing else.
     unreadable: set[str] = field(default_factory=set)
+    #: Overseerr user id -> identity, for chosen accounts that had none stored. The server records these
+    #: after the run (trust on first use).
+    seerr_identity_seen: dict[int, dict] = field(default_factory=dict)
 
     def for_person(self, plex_account_id: int) -> list[RequestedTitle]:
         """The titles one person asked for, newest arrival first."""
@@ -159,6 +162,49 @@ def seerr_identity(
         if p.seerr_user_id:
             chosen[p.seerr_user_id] = None if p.seerr_user_id in chosen else p.plex_account_id
     return {**read, **chosen}, chosen
+
+
+def verify_chosen(people: list[UserProfile], live: dict[int, dict]) -> tuple[list[UserProfile], list[UserProfile]]:
+    """Drop the choice of an Overseerr account that is no longer the account that was chosen.
+
+    A chosen account is remembered by ``createdAt`` and ``plexId``. If Overseerr was reset and gave the id
+    to someone else, either differs, and crediting that id's requests would land them in the wrong person's
+    private row. So the mismatch reads as "not chosen". A choice with no stored identity, or one Overseerr
+    no longer lists, is left as it is.
+
+    Args:
+        people: The roster.
+        live: Overseerr user id -> ``{"created_at", "plex_id"}`` as Overseerr reports it now.
+
+    Returns:
+        ``(people, mismatched)``: the roster with each mismatch's ``seerr_user_id`` set to 0 (copies; the
+        input is not changed), and the original profiles of the people whose choice was dropped.
+    """
+    verified: list[UserProfile] = []
+    mismatched: list[UserProfile] = []
+    for p in people:
+        stored, now = p.seerr_identity, live.get(p.seerr_user_id)
+        if p.seerr_user_id and stored is not None and now is not None and not _same_account(stored, now):
+            mismatched.append(p)
+            verified.append(replace(p, seerr_user_id=0))
+        else:
+            verified.append(p)
+    return verified, mismatched
+
+
+def _same_account(stored: dict, live: dict) -> bool:
+    if stored.get("created_at") != live.get("created_at"):
+        return False
+    return stored.get("plex_id") is None or stored.get("plex_id") == live.get("plex_id")
+
+
+def unverified_identities(people: list[UserProfile], live: dict[int, dict]) -> dict[int, dict]:
+    """Overseerr user id -> identity, for each chosen account with none stored that Overseerr lists."""
+    return {
+        p.seerr_user_id: live[p.seerr_user_id]
+        for p in people
+        if p.seerr_user_id and p.seerr_identity is None and p.seerr_user_id in live
+    }
 
 
 def collect_requests(
@@ -230,7 +276,16 @@ def collect_requests(
 
     if seerr_client is not None:
         try:
-            read = seerr_client.user_plex_ids()
+            live = seerr_client.user_identities()
+            read = {uid: identity["plex_id"] for uid, identity in live.items()}
+            ledger.seerr_identity_seen = unverified_identities(people, live)
+            people, mismatched = verify_chosen(people, live)
+            by_plex = {p.plex_account_id: p for p in people}
+            for p in mismatched:
+                ledger.problems.append(
+                    f"The Overseerr account chosen for {p.display_name} (number {p.seerr_user_id}) is no longer "
+                    "the same account, so it is ignored. Choose it again on the Users page."
+                )
             seerr_plex, chosen = seerr_identity(people, read)
             # Only accounts Overseerr still has: a chosen one since deleted keeps crediting its tags, but
             # "linked" would contradict the picker, which says the account is gone.

@@ -1834,6 +1834,14 @@ def test_requested_by_tag_round_trips(client: TestClient):
 class TestChosenOverseerrAccount:
     """The Overseerr account the owner picks for a person (issue #181); 0 = automatic."""
 
+    @pytest.fixture(autouse=True)
+    def _overseerr_knows_every_account(self, monkeypatch):
+        """These tests are about the choice itself; the read that identifies the account has its own class."""
+        monkeypatch.setattr(
+            "shortlist.server.api.users.fetch_seerr_identity",
+            lambda state, account_id: {"created_at": "2026-01-01T00:00:00.000Z", "plex_id": None},
+        )
+
     @staticmethod
     def _ids(client: TestClient) -> dict[str, int]:
         return {u["username"]: u["id"] for u in client.get("/api/users").json()}
@@ -1885,6 +1893,14 @@ class TestChosenOverseerrAccount:
 
 class TestUserUpdateEvents:
     """Rule 10: who changed which field of whose account is answerable from Activity."""
+
+    @pytest.fixture(autouse=True)
+    def _overseerr_knows_every_account(self, monkeypatch):
+        """These tests are about the choice itself; the read that identifies the account has its own class."""
+        monkeypatch.setattr(
+            "shortlist.server.api.users.fetch_seerr_identity",
+            lambda state, account_id: {"created_at": "2026-01-01T00:00:00.000Z", "plex_id": None},
+        )
 
     @staticmethod
     def _events(client: TestClient) -> list[dict]:
@@ -2047,3 +2063,111 @@ class TestUsersListQueries:
             session.commit()
 
         assert statements_for_list() == few
+
+
+SEERR_USERS = {
+    "pageInfo": {"pages": 1, "pageSize": 100, "results": 2, "page": 1},
+    "results": [
+        {"id": 7, "plexId": None, "createdAt": "2026-03-04T05:06:07.000Z", "userType": 2, "permissions": 2},
+        {"id": 8, "plexId": 4321, "createdAt": "2026-03-05T05:06:07.000Z", "userType": 1, "permissions": 2},
+    ],
+}
+
+
+class TestChosenAccountIdentityOnSave:
+    """Choosing an Overseerr account stores what identifies it, read from Overseerr at that moment."""
+
+    @staticmethod
+    def _connect(client: TestClient) -> None:
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("requests.overseerr.url", "http://seerr")
+            store.set("requests.overseerr.apikey", "k")
+            session.commit()
+
+    @staticmethod
+    def _sarah(client: TestClient) -> int:
+        return next(u["id"] for u in client.get("/api/users").json() if u["username"] == "sarah")
+
+    @staticmethod
+    def _stored(client: TestClient, uid: int):
+        with client.app.state.sessions() as session:
+            user = session.get(User, uid)
+            return user.seerr_user_id, user.seerr_identity
+
+    def test_choosing_an_account_stores_its_identity(self, client: TestClient):
+        self._connect(client)
+        uid = self._sarah(client)
+        with respx.mock:
+            respx.get("http://seerr/api/v1/user").mock(return_value=httpx.Response(200, json=SEERR_USERS))
+            r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 7})
+
+        assert r.status_code == 200
+        assert self._stored(client, uid) == (7, {"created_at": "2026-03-04T05:06:07.000Z", "plex_id": None})
+
+    def test_choosing_when_overseerr_is_down_is_refused_and_nothing_saved(self, client: TestClient):
+        self._connect(client)
+        uid = self._sarah(client)
+        with respx.mock:
+            respx.get("http://seerr/api/v1/user").mock(side_effect=httpx.ConnectError("refused"))
+            r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 7, "nickname": "Sal"})
+
+        assert r.status_code == 502
+        assert "Overseerr" in r.json()["detail"]
+        assert self._stored(client, uid) == (0, None)
+        assert next(u for u in client.get("/api/users").json() if u["id"] == uid)["nickname"] != "Sal"
+
+    def test_choosing_an_account_overseerr_does_not_have_is_refused(self, client: TestClient):
+        self._connect(client)
+        uid = self._sarah(client)
+        with respx.mock:
+            respx.get("http://seerr/api/v1/user").mock(return_value=httpx.Response(200, json=SEERR_USERS))
+            r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 99})
+
+        assert r.status_code == 400
+        assert "99" in r.json()["detail"]
+        assert self._stored(client, uid) == (0, None)
+
+    def test_choosing_without_overseerr_connected_is_refused(self, client: TestClient):
+        r = client.patch(f"/api/users/{self._sarah(client)}", json={"seerr_user_id": 7})
+        assert r.status_code == 409
+
+    def test_clearing_the_choice_clears_the_identity(self, client: TestClient):
+        self._connect(client)
+        uid = self._sarah(client)
+        with respx.mock:
+            route = respx.get("http://seerr/api/v1/user").mock(return_value=httpx.Response(200, json=SEERR_USERS))
+            client.patch(f"/api/users/{uid}", json={"seerr_user_id": 7})
+            calls = route.call_count
+            r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 0})
+
+        assert r.status_code == 200
+        assert route.call_count == calls  # clearing needs no read, so it works with Overseerr down
+        assert self._stored(client, uid) == (0, None)
+
+    def test_resaving_the_same_account_does_not_need_overseerr(self, client: TestClient):
+        self._connect(client)
+        uid = self._sarah(client)
+        with respx.mock:
+            respx.get("http://seerr/api/v1/user").mock(return_value=httpx.Response(200, json=SEERR_USERS))
+            client.patch(f"/api/users/{uid}", json={"seerr_user_id": 7})
+        with respx.mock:
+            respx.get("http://seerr/api/v1/user").mock(side_effect=httpx.ConnectError("refused"))
+            r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 7, "nickname": "Sal"})
+
+        assert r.status_code == 200
+        assert self._stored(client, uid)[1] == {"created_at": "2026-03-04T05:06:07.000Z", "plex_id": None}
+
+    def test_releasing_a_departed_holders_account_clears_their_identity(self, client: TestClient):
+        self._connect(client)
+        ids = {u["username"]: u["id"] for u in client.get("/api/users").json()}
+        with respx.mock:
+            respx.get("http://seerr/api/v1/user").mock(return_value=httpx.Response(200, json=SEERR_USERS))
+            client.patch(f"/api/users/{ids['sarah']}", json={"seerr_user_id": 7})
+            with client.app.state.sessions() as session:
+                session.get(User, ids["sarah"]).departed_at = datetime.now(UTC)
+                session.commit()
+            assert client.patch(f"/api/users/{ids['mike']}", json={"seerr_user_id": 7}).status_code == 200
+
+        assert self._stored(client, ids["sarah"]) == (0, None)
+        assert self._stored(client, ids["mike"])[0] == 7
