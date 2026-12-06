@@ -237,11 +237,12 @@ class TestWatchBeforeThePlaceholder:
         items = {w.tmdb_id: w for w in _source(plex, state).fetch(SARAH, min_completion=0.9)}
         assert items[99_002].only_played_earlier
 
+    @pytest.mark.parametrize(("key", "tmdb_id"), [(PLACEHOLDER_FILM, 99_001), (PLACEHOLDER_SHOW, 99_002)])
     def test_a_play_dated_exactly_when_the_placeholder_was_added_is_a_trailer_play(
-        self, plex: PlexClient, state: FakePlexState
+        self, plex: PlexClient, state: FakePlexState, key: int, tmdb_id: int
     ):
-        _watch(state, PLACEHOLDER_FILM, viewed_at=state.movies[PLACEHOLDER_FILM].added_at)
-        assert (99_001, MediaType.MOVIE) not in _watched(plex, state)
+        _watch(state, key, viewed_at=(state.movies.get(key) or state.shows[key]).added_at)
+        assert tmdb_id not in {w.tmdb_id for w in _source(plex, state).fetch(SARAH, min_completion=0.9)}
 
     def test_the_cache_sync_read_keeps_the_earlier_watch_and_stays_complete(
         self, plex: PlexClient, state: FakePlexState
@@ -252,14 +253,8 @@ class TestWatchBeforeThePlaceholder:
         assert read.covers_window
 
     def test_a_placeholder_with_no_added_date_drops_its_plays(self, plex: PlexClient, state: FakePlexState):
+        state.movies[PLACEHOLDER_FILM].omit_added_at = True
         _watch(state, PLACEHOLDER_FILM, viewed_at=1_700_000_000)
-        real = plex._read_placeholder_keys
-
-        def undated(section_key, media_type):
-            found = real(section_key, media_type)
-            return None if found is None else dict.fromkeys(found)
-
-        plex._read_placeholder_keys = undated
         assert (99_001, MediaType.MOVIE) not in _watched(plex, state)
 
 

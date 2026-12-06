@@ -45,9 +45,7 @@ MIN_PMS_VERSION = (1, 43, 2, 10687)
 #: does not have (issue #151). Hardcoded in Agregarr, not a setting (bitr8/agregarr-dev,
 #: PlaceholderCreation.ts). A movie stand-in is its own item matched to the film's tmdb id; a TV
 #: stand-in is a Season 00 / S00E00 trailer, with the label on the SHOW.
-#: Plex keeps watch state per title, so a stand-in that replaces a title someone really watched reads as
-#: watched with that earlier date. A play of the trailer itself can only be dated at or after the item's
-#: `addedAt`, which is how the watched read tells the two apart (#226).
+#: Not every watch of one counts as a trailer play: see `shortlist.engine.history._is_trailer_play` (#226).
 PLACEHOLDER_LABEL = "trailer-placeholder"
 
 
@@ -176,6 +174,12 @@ def _tag_name(title: str) -> str:
 #: What `_watched_item` dates a row that carries no `lastViewedAt`. A show marked watched rather than
 #: played has none, so this is a real and common value, not a corrupt one — see `_dates_from_episodes`.
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def is_undated(when: datetime) -> bool:
+    """Whether a watch date is the stand-in `_watched_item` gives a row with no usable `lastViewedAt`."""
+    return when <= _EPOCH
+
 
 #: How far past this host's clock a `lastViewedAt` may sit and still be believed — room for a PMS
 #: whose clock runs a little ahead of ours. Beyond it the stamp is not a watch date: one reporter's
@@ -873,8 +877,8 @@ class PlexClient:
         """The ratingKeys in one library that are nothing but an Agregarr trailer, or None if unknown.
 
         Every labelled movie counts. A labelled SHOW counts only while Season 0 is all it has (see
-        `_only_season_zero`). A key being here does not make every watch of it a trailer play: Plex keeps
-        watch state per title, so see `placeholder_added_at` for telling an earlier real watch apart.
+        `_only_season_zero`). A key being here does not make every watch of it a trailer play; see
+        `shortlist.engine.history._is_trailer_play`.
 
         Read once per client (see `placeholder_added_at`).
 
@@ -890,9 +894,7 @@ class PlexClient:
     def placeholder_added_at(self, section_key: str | int, media_type: MediaType) -> dict[int, datetime | None] | None:
         """Each Agregarr trailer's ratingKey and when Plex added it, or None if unknown.
 
-        Plex keeps watch state per title, not per item, so a trailer that replaces a deleted film reads as
-        watched with the film's ORIGINAL `lastViewedAt`. A play of the trailer itself can only be dated at
-        or after the trailer's `addedAt`, so a watch older than that is a real earlier watch.
+        What `shortlist.engine.history._is_trailer_play` compares a watch against.
 
         Read once per client — a client lives for one run or one sync — because every person's watch read
         asks for the same library, and shared with `placeholder_keys`: no second request.

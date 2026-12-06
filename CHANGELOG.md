@@ -8,7 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- A film or show you watched before Agregarr added its trailer now still counts as watched. Before, the trailer hid your real watch and the title came back as a pick. ([#226](https://github.com/stevezau/shortlist/issues/226))
+- A film or show you watched before Agregarr added a trailer for it now still counts as watched. Before, the trailer hid your real watch and the title could come back as a pick. ([#226](https://github.com/stevezau/shortlist/issues/226))
 
 ## [1.16.3] - 2026-12-06
 
