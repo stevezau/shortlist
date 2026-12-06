@@ -1,0 +1,28 @@
+{
+  "_why": "Plex keeps watch state per title, so an item created after a real watch reads with the old lastViewedAt, older than its own addedAt, and a show can read viewedLeafCount=0 with a show-level viewCount. This is what lets Shortlist tell an earlier real watch from a trailer play. 772 of 1,059 watched movies and 395 of 606 played shows on one server read this way. recreated_movie is the placeholder scenario itself: the file was deleted and a new one for the same film added later, so the new item has a new ratingKey and addedAt but the old watch date, restored by guid.",
+  "_source": "Owner-token reads of a real PMS 1.43.x: movie from GET /library/sections/{k}/all?type=1&unwatched=0, show from GET /library/sections/{k}/all?type=2; ordinary items, not placeholders (the server had none). Only numeric fields kept. recreated_movie: a controlled run on a throwaway real PMS 1.43.6.11212 (2026-12-07): a film was matched (plex:// guid), marked watched, its file deleted and trash emptied, then a new file for the same film was added 65 s later as a new item; values read from the new item.",
+  "recorded": "2026-12-07",
+  "movie": {
+    "ratingKey": "9101",
+    "type": "movie",
+    "addedAt": "1796020740",
+    "lastViewedAt": "1506158855",
+    "viewCount": "1"
+  },
+  "show": {
+    "ratingKey": "9102",
+    "type": "show",
+    "addedAt": "1787022575",
+    "lastViewedAt": "1561876446",
+    "viewCount": "55",
+    "viewedLeafCount": "0",
+    "leafCount": "54"
+  },
+  "recreated_movie": {
+    "type": "movie",
+    "ratingKey": "11",
+    "addedAt": "1796581602",
+    "lastViewedAt": "1796581428",
+    "viewCount": "1"
+  }
+}

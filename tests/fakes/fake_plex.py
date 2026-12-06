@@ -67,6 +67,8 @@ class FakeMovie:
     #: A movie EDITION ("Director's Cut", or Agregarr's "Trailer" stand-in). Each edition is its own
     #: Plex item carrying the film's own `tmdb://` guid; a real PMS serves `editionTitle` inline.
     edition_title: str = ""
+    #: Serve the item with no `addedAt` attribute at all.
+    omit_added_at: bool = False
 
 
 def share_filter_admits(raw: str, labels, content_rating: str) -> bool:
@@ -796,7 +798,6 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
         type=movie.media_type,
         title=movie.title,
         year=movie.year,
-        addedAt=movie.added_at,
         audienceRating=movie.audience_rating,
         # Artwork, in the shape a real PMS serves it — a server-relative path whose trailing segment
         # is the artwork's own stamp (recorded: `pms_play_history.xml.txt`,
@@ -807,6 +808,8 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
         # library's items would all claim to live in the first one.
         librarySectionID=section.key if section else state.section_id,
     )
+    if not movie.omit_added_at:
+        element.set("addedAt", str(movie.added_at))
     if movie.edition_title:
         element.set("editionTitle", movie.edition_title)
     if is_show and watched_by is None:

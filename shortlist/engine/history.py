@@ -18,7 +18,13 @@ from typing import Protocol
 from loguru import logger
 from plexapi.library import LibrarySection
 
-from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE, PlexClient, SectionNotShared, WatchedRead
+from shortlist.engine.clients.plex_pms import (
+    FUTURE_WATCH_TOLERANCE,
+    PlexClient,
+    SectionNotShared,
+    WatchedRead,
+    is_undated,
+)
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem, is_human_rating
 
@@ -166,20 +172,23 @@ class ShareTokenWatchSource:
         one play would otherwise mark the film watched and seed recommendations from it, and the S00E00
         trailer of a show not yet on the server would read as the whole show finished.
 
+        A watch that predates its trailer is a real one and is kept; see `_is_trailer_play` (#226).
+
         Coverage is unchanged: a dropped play is one we chose not to count, not one we failed to read, so
         the cache may still delete what a complete read leaves out — which is how a trailer play already
         cached goes away.
         """
-        trailers = self._plex.placeholder_keys(section.key, media_type)
+        trailers = self._plex.placeholder_added_at(section.key, media_type)
         if not trailers:
             return read
-        kept = [w for w in read.items if w.rating_key not in trailers]
-        if len(kept) == len(read.items):
+        kept = [w for w in read.items if not (w.rating_key in trailers and _is_trailer_play(w, trailers[w.rating_key]))]
+        dropped = len(read.items) - len(kept)
+        if not dropped:
             return read
         logger.info(
             "{}: {} Agregarr trailer play(s) in section {} not counted as watched",
             user.username,
-            len(read.items) - len(kept),
+            dropped,
             section.key,
         )
         return replace(read, items=kept)
@@ -255,6 +264,22 @@ class ShareTokenWatchSource:
             f" since {since.isoformat()}" if since else "",
         )
         return items
+
+
+def _is_trailer_play(item: WatchedItem, added_at: datetime | None) -> bool:
+    """Whether a watch on an Agregarr trailer's item is a play of the trailer, not an earlier real watch.
+
+    Plex keeps watch state per title, not per item, so a trailer that replaces a title someone really
+    watched inherits that watch's old `lastViewedAt`. A trailer play can only be dated at or after the
+    trailer's `addedAt`, so a watch counts only on positive evidence: it is dated, the trailer's `addedAt`
+    is known, and the watch is strictly before it. Anything else is dropped, as before #226.
+
+    Known limit: a trailer play that Plex carries onto a trailer Agregarr later deletes and re-creates
+    predates the new item, so it counts as a watch.
+    """
+    if is_undated(item.watched_at) or added_at is None:
+        return True
+    return item.watched_at >= added_at
 
 
 def distinct_recent(history: list[WatchedItem], limit: int) -> list[WatchedItem]:
