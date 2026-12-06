@@ -6,6 +6,8 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.16.2] - 2026-12-06
+
 ### Added
 
 - The log now warns once per library when Plex reports watch dates more than a day ahead of this host's clock, with how many and the newest, so a clock that has drifted is easy to spot. ([#217](https://github.com/stevezau/shortlist/issues/217))
