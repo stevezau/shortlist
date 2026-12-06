@@ -18,7 +18,7 @@ All notable changes to this project are documented here. This project follows
 - Requests now lists only the sends Shortlist could not confirm, under "Sends we couldn't confirm". Sends in progress and sends that succeeded no longer appear there. ([#222](https://github.com/stevezau/shortlist/issues/222))
 - A requested-by tag that names an Overseerr account already matched to someone else is now ignored instead of crediting one of them. ([#214](https://github.com/stevezau/shortlist/issues/214))
 - A person's chosen Overseerr account is now checked against the account you picked. If Overseerr is reset and gives that number to someone else, the choice is ignored and the requests panel says so, instead of putting their requests in the wrong person's row. Choosing an account needs Overseerr to answer. ([#181](https://github.com/stevezau/shortlist/issues/181))
-- Changing a person's settings on the Users page now shows in Activity: one entry per changed setting, including an Overseerr account taken from a person who left. ([#181](https://github.com/stevezau/shortlist/issues/181))
+- Every change to a person's settings is now recorded in the event log that goes into diagnostics, including an Overseerr account taken from a person who left. ([#181](https://github.com/stevezau/shortlist/issues/181))
 
 ## [1.16.2] - 2026-12-06
 
