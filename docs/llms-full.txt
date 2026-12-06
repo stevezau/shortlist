@@ -2037,6 +2037,8 @@ say) never uses another auto-request slot. Everything sent moves to the **Sent t
 log, with when it went, the app's answer (for example "added to Radarr") and the same why-it-was-wanted
 breakdown. Each entry links to the title's page in Radarr or Sonarr. **Clear** hides an entry. The
 title stays in Radarr or Sonarr and is never re-requested.
+**Request again** moves an entry back to Waiting so you can send it again, for example after you removed the title
+from Radarr or Sonarr. Shortlist may also send it on the next run.
 
 Other protections:
 

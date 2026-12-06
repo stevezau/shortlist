@@ -10,6 +10,7 @@ All notable changes to this project are documented here. This project follows
 
 - The sidebar can fold down to icons with the button at its top, and remembers the choice in your browser. ([#222](https://github.com/stevezau/shortlist/issues/222))
 - Help, Have an issue, Star on GitHub and Buy me a coffee are now a row of icons at the foot of the sidebar. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- A sent title now has a **Request again** button on the Sent tab. It moves the title back to Waiting so it can be sent again. ([#222](https://github.com/stevezau/shortlist/issues/222))
 - A week after Shortlist first delivers rows, the bell asks once for a GitHub star. Pressing the button or dismissing it ends the ask. ([#222](https://github.com/stevezau/shortlist/issues/222))
 
 ### Fixed

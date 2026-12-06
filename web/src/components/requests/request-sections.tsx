@@ -15,6 +15,7 @@ import { apiErrorMessage } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
 import type {
   useClearRequests,
+  useRequestAgain,
   useDeleteRequests,
   useRejectRequests,
   useRestoreRequests,
@@ -33,6 +34,7 @@ type RejectMutation = ReturnType<typeof useRejectRequests>;
 type DeleteMutation = ReturnType<typeof useDeleteRequests>;
 type RestoreMutation = ReturnType<typeof useRestoreRequests>;
 type ClearMutation = ReturnType<typeof useClearRequests>;
+type AgainMutation = ReturnType<typeof useRequestAgain>;
 
 /** The one-line "where requests go" note under the page header. */
 export function SendingSummary() {
@@ -355,6 +357,7 @@ export function SentSection({
   sonarrUrl,
   overseerrUrl,
   clear,
+  again,
   busy,
   arrView,
   nameOf,
@@ -366,6 +369,7 @@ export function SentSection({
   sonarrUrl: string;
   overseerrUrl: string;
   clear: ClearMutation;
+  again: AgainMutation;
   busy: boolean;
   arrView: (item: RequestCandidate) => ArrView;
   nameOf: DisplayNameLookup;
@@ -405,6 +409,14 @@ export function SentSection({
           )}
         </p>
       )}
+      {again.isError && (
+        <p role="alert" className="text-sm text-destructive-text">
+          {apiErrorMessage(
+            again.error,
+            "That didn't go through. Check the server log and try again.",
+          )}
+        </p>
+      )}
       {sentShown.length > 0 ? (
         <div className="space-y-2">
           {sentShown.map((item) => (
@@ -416,6 +428,8 @@ export function SentSection({
               overseerrUrl={overseerrUrl}
               onClear={(id) => clear.mutate([id])}
               clearing={clear.isPending}
+              onRequestAgain={(id) => again.mutate(id)}
+              requestingAgain={again.isPending}
               arrView={arrView(item)}
               nameOf={nameOf}
             />

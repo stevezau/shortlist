@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+from shortlist.server.db.models import RequestCandidate
 from shortlist.server.services.request_actions import AutomaticRequestGuard, acquisition_review_token
 from tests.integration.test_requests_api import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
 
@@ -157,3 +158,130 @@ def test_a_succeeded_claim_is_not_listed_and_still_blocks_a_second_send(client, 
 
     assert client.get("/api/requests/acquisition-claims").json()["items"] == []
     assert client.post("/api/requests/send", json={"ids": [1]}).status_code == 409
+
+
+def _mark_sent(client, candidate_id: int = 1) -> None:
+    with client.app.state.sessions() as session:
+        row = session.get(RequestCandidate, candidate_id)
+        row.status = "sent"
+        row.hidden = True
+        session.commit()
+
+
+def _candidate(client, candidate_id: int = 1) -> tuple[str, bool]:
+    with client.app.state.sessions() as session:
+        row = session.get(RequestCandidate, candidate_id)
+        return row.status, row.hidden
+
+
+def _claim_status(client, claim_id: int) -> str:
+    with client.app.state.sessions() as session:
+        return session.get(AssistantRequestDispatch, claim_id).status
+
+
+def test_request_again_releases_succeeded_claim_and_requeues(client):
+    _mark_sent(client)
+    claim = _seed_claim(client, "succeeded")
+
+    response = client.post("/api/requests/1/request-again")
+
+    assert response.status_code == 200
+    assert _claim_status(client, claim["id"]) == "released"
+    assert _candidate(client) == ("pending", False)
+    with client.app.state.sessions() as session:
+        result = session.get(AssistantRequestDispatch, claim["id"]).result
+    assert result["released_by_owner"] and result["released_at"]
+
+
+def test_request_again_matches_a_claim_by_title_when_the_candidate_id_differs(client):
+    _mark_sent(client)
+    claim = _seed_claim(client, "succeeded", tmdb_id=10, candidate_id=999)
+
+    assert client.post("/api/requests/1/request-again").status_code == 200
+    assert _claim_status(client, claim["id"]) == "released"
+
+
+def test_request_again_for_a_sent_title_with_no_claim_just_requeues(client):
+    _mark_sent(client)
+
+    assert client.post("/api/requests/1/request-again").status_code == 200
+    assert _candidate(client) == ("pending", False)
+
+
+@pytest.mark.parametrize("status", ["reserved", "external_started", "outcome_unknown"])
+def test_request_again_refuses_unconfirmed_claim(client, status):
+    _mark_sent(client)
+    unconfirmed = _seed_claim(client, status)
+    succeeded = _seed_claim(client, "succeeded")
+
+    response = client.post("/api/requests/1/request-again")
+
+    assert response.status_code == 409
+    assert _claim_status(client, unconfirmed["id"]) == status
+    assert _claim_status(client, succeeded["id"]) == "succeeded"  # nothing is half released
+    assert _candidate(client) == ("sent", True)
+
+
+def test_request_again_refuses_pending_candidate(client):
+    assert client.post("/api/requests/1/request-again").status_code == 409
+
+
+def test_request_again_refuses_a_rejected_candidate(client):
+    with client.app.state.sessions() as session:
+        session.get(RequestCandidate, 1).status = "rejected"
+        session.commit()
+
+    assert client.post("/api/requests/1/request-again").status_code == 409
+    assert _candidate(client)[0] == "rejected"
+
+
+def test_request_again_for_a_missing_candidate_is_404(client):
+    assert client.post("/api/requests/999/request-again").status_code == 404
+
+
+def test_request_again_needs_owner_browser_and_csrf(client):
+    _mark_sent(client)
+    claim = _seed_claim(client, "succeeded")
+    csrf = client.headers.pop("x-shortlist-csrf")
+    assert client.post("/api/requests/1/request-again").status_code == 403
+    client.headers["x-shortlist-csrf"] = csrf
+    client.headers["Authorization"] = "Bearer any-token"
+    assert client.post("/api/requests/1/request-again").status_code in {401, 403}
+    del client.headers["Authorization"]
+    client.cookies.clear()
+    assert client.post("/api/requests/1/request-again").status_code == 401
+
+    assert _claim_status(client, claim["id"]) == "succeeded"
+    assert _candidate(client) == ("sent", True)
+
+
+def test_request_again_logs_an_event(client):
+    from shortlist.server.db.models import Event
+
+    _mark_sent(client)
+    claim = _seed_claim(client, "succeeded")
+
+    client.post("/api/requests/1/request-again")
+
+    with client.app.state.sessions() as session:
+        event = session.scalars(select(Event).where(Event.scope == "requests.request_again")).one()
+    assert event.level == "warning"
+    assert event.message["candidate_id"] == 1
+    assert event.message["claim_ids"] == [claim["id"]]
+    assert event.message["tmdb_id"] == 10 and event.message["media_type"] == "movie"
+    assert isinstance(event.message["owner_account_id"], int)
+
+
+def test_resend_after_request_again_is_accepted(client, monkeypatch):
+    cfg = RequestConfig(enabled=True, radarr=_RADARR)
+    monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
+    monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *args, **kwargs: FakeArr())
+    _mark_sent(client)
+    _seed_claim(client, "succeeded")
+    assert client.post("/api/requests/send", json={"ids": [1]}).json().get("sent", 0) == 0  # sent: not accepted
+
+    assert client.post("/api/requests/1/request-again").status_code == 200
+    response = client.post("/api/requests/send", json={"ids": [1]})
+
+    assert response.status_code == 200 and response.json()["sent"] == 1
+    assert _candidate(client)[0] == "sent"

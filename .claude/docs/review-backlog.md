@@ -10,15 +10,6 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 
 ## OPEN
 
-**Requests panel narrowed to unconfirmed sends (#222, privacy-lens 2026-12-06):**
-
-- LOW: a `succeeded` acquisition claim can no longer be released from the UI, because
-  `GET /api/requests/acquisition-claims` lists only `outcome_unknown` and the release needs the list's
-  `review_token`. The claim keeps blocking a second request of that title forever (fails safe: no duplicate
-  send). Before #222 the old panel's "Allow retry" was the only way out. Fix: a "Request again" action on the
-  Sent tab that releases the title's succeeded claim, or drop `succeeded` from the release endpoint so the two
-  routes agree.
-
 **Engine tuning:**
 
 - The engine's scoring constants are reasoned, not measured. First real `scripts/replay_eval.py` run (2026-10-11,

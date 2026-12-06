@@ -1182,6 +1182,15 @@ export function useClearRequests() {
   });
 }
 
+export function useRequestAgain() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (id: number) => api.requestAgain(id),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
+  });
+}
+
 /** The app's log file. `follow` polls so a live run narrates itself without the operator reloading;
  *  `keepPreviousData` stops the list blanking out on every poll or filter change. */
 export function useLogs(

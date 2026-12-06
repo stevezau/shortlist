@@ -17,7 +17,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from pydantic import BaseModel, Field
-from sqlalchemy import func, text
+from sqlalchemy import and_, func, or_, text
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import HoldFilter, MediaType
@@ -936,3 +936,64 @@ def release_acquisition_claim(
         )
         session.commit()
         return {"id": claim.id, "status": "released"}
+
+
+@router.post("/{candidate_id}/request-again")
+def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -> dict:
+    """Move a sent title back to Waiting so it can be requested again.
+
+    The title's finished (``succeeded``) acquisition claims are released, because a claim blocks every second
+    request of its title. A claim still in flight or of unknown outcome keeps its own review, so the
+    request is refused while one exists. Shortlist's own auto-send may send the title on the next run.
+    """
+    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+
+    with request.app.state.sessions() as session:
+        session.execute(text("BEGIN IMMEDIATE"))
+        candidate = session.get(RequestCandidate, candidate_id)
+        if candidate is None:
+            raise HTTPException(status_code=404, detail="Request not found")
+        if candidate.status != "sent":
+            raise HTTPException(status_code=409, detail="Only a title that was sent can be requested again.")
+        claims = (
+            session.query(AssistantRequestDispatch)
+            .filter(
+                or_(
+                    AssistantRequestDispatch.candidate_id == candidate.id,
+                    and_(
+                        AssistantRequestDispatch.request_body["title"]["tmdb_id"].as_integer() == candidate.tmdb_id,
+                        AssistantRequestDispatch.request_body["title"]["media_type"].as_string()
+                        == candidate.media_type,
+                    ),
+                )
+            )
+            .all()
+        )
+        if any(claim.status in {"reserved", "external_started", "outcome_unknown"} for claim in claims):
+            raise HTTPException(
+                status_code=409,
+                detail="This title has a send that is unfinished or unconfirmed. Resolve it under Sends we couldn't "
+                "confirm first.",
+            )
+        released = [claim for claim in claims if claim.status == "succeeded"]
+        released_at = datetime.now(UTC).isoformat()
+        for claim in released:
+            claim.status = "released"
+            claim.result = {**claim.result, "released_by_owner": owner.account_id, "released_at": released_at}
+        candidate.status = "pending"
+        candidate.hidden = False
+        session.add(
+            Event(
+                scope="requests.request_again",
+                level="warning",
+                message={
+                    "candidate_id": candidate.id,
+                    "claim_ids": sorted(claim.id for claim in released),
+                    "tmdb_id": candidate.tmdb_id,
+                    "media_type": candidate.media_type,
+                    "owner_account_id": owner.account_id,
+                },
+            )
+        )
+        session.commit()
+        return {"id": candidate.id, "status": "pending"}

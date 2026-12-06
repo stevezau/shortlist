@@ -21,6 +21,7 @@ const {
   deleteRequests,
   restoreRequests,
   clearRequests,
+  requestAgain,
   getSettings,
   getUsers,
   getArrStatus,
@@ -40,6 +41,7 @@ const {
   clearRequests: vi.fn((ids: number[]) =>
     Promise.resolve({ cleared: ids.length }),
   ),
+  requestAgain: vi.fn((id: number) => Promise.resolve({ id, status: "pending" })),
   getSettings: vi.fn((): Promise<Record<string, unknown>> =>
     Promise.resolve({ "requests.enabled": true }),
   ),
@@ -62,6 +64,7 @@ vi.mock("@/lib/api", () => ({
     deleteRequests: (ids: number[]) => deleteRequests(ids),
     restoreRequests: (ids: number[]) => restoreRequests(ids),
     clearRequests: (ids: number[]) => clearRequests(ids),
+    requestAgain: (id: number) => requestAgain(id),
     getSettings: () => getSettings(),
     getUsers: () => getUsers(),
     getArrStatus: () => getArrStatus(),
@@ -160,6 +163,7 @@ describe("RequestsPage", () => {
     deleteRequests.mockClear();
     restoreRequests.mockClear();
     clearRequests.mockClear();
+    requestAgain.mockClear();
     getSettings.mockResolvedValue({ "requests.enabled": true });
     getUsers.mockResolvedValue([]);
     getArrStatus.mockReset();
@@ -299,6 +303,37 @@ describe("RequestsPage", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: /^Clear$/i }));
     await waitFor(() => expect(clearRequests).toHaveBeenCalledWith([2]));
+  });
+
+  it("moves a sent title back to Waiting only after the owner confirms", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 2, tmdb_id: 200, title: "Shogun", media_type: "show", status: "sent" }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Sent (1)" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Request again" }));
+    const dialog = await screen.findByRole("dialog", { name: "Request Shogun again?" });
+    expect(requestAgain).not.toHaveBeenCalled();
+    expect(within(dialog).getByText(/goes back to Waiting/)).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move to Waiting" }));
+    await waitFor(() => expect(requestAgain).toHaveBeenCalledWith(2));
+  });
+
+  it("does not call the server when the owner cancels Request again", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 2, tmdb_id: 200, title: "Shogun", media_type: "show", status: "sent" }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Sent (1)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Request again" }));
+    const dialog = await screen.findByRole("dialog", { name: "Request Shogun again?" });
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(requestAgain).not.toHaveBeenCalled();
   });
 
   it("deep-links a sent show straight to its Sonarr series page via the captured slug", async () => {
