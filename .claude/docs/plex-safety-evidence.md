@@ -57,7 +57,7 @@ with `label=recommended` matching 11 of 9,991 movies: a share filter matches ite
 titles carry no `shortlist_*` label, only the collection does. Admitting the label admits the collection and none
 of its 30 members, so the account saw an empty row. The collection also stayed visible with no label admitted at
 all. That measurement planted the allow list on a row built before it and never re-ran, so its "0 of 30" came from
-a stale row (review-backlog, 2026-09-28).
+a stale row (found 2026-09-28).
 
 What fills the row is picking: `RowPolicy.visible` limits every row to titles the account can see, read with that
 account's own token (`PlexClient.visible_to`). The allow-label write stays because it is additive and harmless.

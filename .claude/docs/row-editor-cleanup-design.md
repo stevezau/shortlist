@@ -335,7 +335,7 @@ Not claimed, because the trace found exceptions: that a subset shared row is nev
 audience (a brand-new subset shared row sits in outsiders' Collections tab until the end-of-run merge; the
 early first-row exclude covers per-person rows only), or that every old copy is always cleaned up (a copy
 the removal misses stays under its owner's label, private, until removed by hand). Both are pre-existing and
-independent of this design; they are in the review backlog.
+independent of this design.
 
 ## 12. Testing
 
