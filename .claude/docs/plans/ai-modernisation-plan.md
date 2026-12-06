@@ -29,9 +29,9 @@ trigger, and measures it.
    strangers' issues. Proof: comment `@claude deliver` on an issue, get a draft PR.
 4. **Prove what works (Phase 5).** Parallel reviewers vs one, cheap vs expensive models, two coders vs one, on
    this repo. Proof: a one-page write-up with numbers.
-5. **AI inside the product (Phases 6 and 7).** Evals, then vector search (#168), then the framework comparison.
+5. **AI inside the product (Phase 6).** Evals, then vector search (#168).
 
-Phases 1 to 5 are the evidence for an interview. Each ends with a one-page note in `engineering/`.
+Phases 1 to 5 are the evidence for an interview. Each ends with a one-page note, kept outside the repo.
 
 Status, 2026-12-06 (on `dev`):
 - Built: seven agents (scout, planner, implementer, verifier; reviewers code-review, safety-review and
@@ -362,7 +362,7 @@ Optionally, run a small context-file ablation: current config vs stub vs none, o
 
 Learn: honest agent benchmarking, variance, and cost accounting.
 
-Done when: `engineering/multi-agent.md` states each hypothesis, the result with its spread, and the cost.
+Done when: a one-page note (outside the repo) states each hypothesis, the result with its spread, and the cost.
 
 Effort: 10–15 h. Cost: $150–400.
 
@@ -378,17 +378,10 @@ Done when: #168's own "Done when", and the judge's validation report meets its b
 
 Effort: 40–60 h. Cost: $50–150.
 
-### Phase 7: Framework literacy (outside the repo)
-
-Rebuild one AI call (theme to title list) three ways: LangGraph, Pydantic AI, and the raw SDK. Write up what
-each bought. Write a one-page explainer of Shortlist's MCP server. Shortlist keeps the raw SDKs.
-
-Effort: 10–15 h. Cost: under $20.
-
 ### Every phase ends with
 
-Five questions about the phase's code, answered without an agent. Then a note of at most one page in
-`engineering/`: what you built, the number that proves it, and what didn't work.
+Five questions about the phase's code, answered without an agent. Then a note of at most one page, kept outside
+the repo: what you built, the number that proves it, and what didn't work.
 
 ## 5. Phase 1 issues (drafts, not created)
 

@@ -10,14 +10,8 @@ explains them in code, and writes a per-person Plex collection that share filter
 server runs the engine on its own nightly schedule (APScheduler). MCP assistant access
 (`shortlist/server/assistant*`) is off unless `SHORTLIST_MCP_URL` is set.
 
-Before feature work, read:
-
-- [.claude/docs/shortlist-design.md](.claude/docs/shortlist-design.md): product and UX (wizard, screens, engine, privacy).
-- [.claude/docs/shortlist-architecture.md](.claude/docs/shortlist-architecture.md): repo layout, DB schema, API surface, CI.
-- [.claude/docs/jobs-and-runs-design.md](.claude/docs/jobs-and-runs-design.md): runs vs. jobs, the durable queue, the delivery
-  ledger. Its §12 audits every state change for whether it actually reaches Plex; read it before touching any
-  handler that changes who can see what, because that is where this codebase's recurring bug lives.
-- The feature's own design record in `.claude/docs/`, if it has one.
+[ARCHITECTURE.md](ARCHITECTURE.md) is the ten-minute tour. Design records live in `.claude/docs/`; the planner
+and scout read the ones a task needs.
 
 Environment-specific notes live in the gitignored `CLAUDE.local.md` and `.claude/docs/local/`. Keep hostnames,
 IPs and personal paths out of everything committed.

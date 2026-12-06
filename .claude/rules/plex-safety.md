@@ -11,6 +11,9 @@ writes to a Plex server or plex.tv, and the `safety-review` agent blocks changes
 verifies privacy after a write (the old Privacy Check was removed), so the write ordering in rule 1 is the only
 thing standing between a row and the wrong viewer. The measurements, fixtures and history behind each rule are
 in `.claude/docs/plex-safety-evidence.md`; read a rule's section there before changing the code it governs.
+Before touching any handler that changes who can see what, follow the `privacy-change` skill: it walks
+`.claude/docs/jobs-and-runs-design.md` §12, the audit of whether each state change actually reaches Plex. That
+is where this codebase's recurring bug lives.
 
 1. **Leak-safe write ordering.** A person's row must never be visible to anyone else before the exclude that
    hides it exists. Every run: (a) sweeps rows Plex cannot hide (wrong type for their library) first, (b) delivers
