@@ -39,6 +39,7 @@ import { languageName } from "@/lib/request-language";
 import {
   useArrStatus,
   useClearRequests,
+  useRequestAgain,
   useDeleteRequests,
   useRejectRequests,
   useRequests,
@@ -67,6 +68,7 @@ export function RequestsPage() {
   const del = useDeleteRequests();
   const restore = useRestoreRequests();
   const clear = useClearRequests();
+  const again = useRequestAgain();
   const [selected, setSelected] = useState<Set<number>>(new Set());
   // Opens on Waiting, but a `?tab=sent` deep-link (e.g. the dashboard's "View the full send log")
   // lands straight on that view. `?tab=dismissed` is an accepted alias for the renamed Rejected tab.
@@ -283,7 +285,8 @@ export function RequestsPage() {
     reject.isPending ||
     del.isPending ||
     restore.isPending ||
-    clear.isPending;
+    clear.isPending ||
+    again.isPending;
 
   const toggleAll = () =>
     setSelected(
@@ -612,6 +615,7 @@ export function RequestsPage() {
                         sonarrUrl={sonarrUrl}
                         overseerrUrl={overseerrUrl}
                         clear={clear}
+                        again={again}
                         busy={busy}
                         arrView={arrView}
                         nameOf={nameOf}

@@ -21,6 +21,7 @@ const {
   deleteRequests,
   restoreRequests,
   clearRequests,
+  requestAgain,
   getSettings,
   getUsers,
   getArrStatus,
@@ -40,6 +41,7 @@ const {
   clearRequests: vi.fn((ids: number[]) =>
     Promise.resolve({ cleared: ids.length }),
   ),
+  requestAgain: vi.fn((id: number) => Promise.resolve({ id, status: "pending" })),
   getSettings: vi.fn((): Promise<Record<string, unknown>> =>
     Promise.resolve({ "requests.enabled": true }),
   ),
@@ -62,6 +64,7 @@ vi.mock("@/lib/api", () => ({
     deleteRequests: (ids: number[]) => deleteRequests(ids),
     restoreRequests: (ids: number[]) => restoreRequests(ids),
     clearRequests: (ids: number[]) => clearRequests(ids),
+    requestAgain: (id: number) => requestAgain(id),
     getSettings: () => getSettings(),
     getUsers: () => getUsers(),
     getArrStatus: () => getArrStatus(),
@@ -160,6 +163,7 @@ describe("RequestsPage", () => {
     deleteRequests.mockClear();
     restoreRequests.mockClear();
     clearRequests.mockClear();
+    requestAgain.mockClear();
     getSettings.mockResolvedValue({ "requests.enabled": true });
     getUsers.mockResolvedValue([]);
     getArrStatus.mockReset();
@@ -174,22 +178,33 @@ describe("RequestsPage", () => {
     releaseAcquisitionClaim.mockResolvedValue({ id: 1, status: "released" });
   });
 
-  it("shows recovery only for terminal claims and releases after destination review", async () => {
+  it("lists the sends it could not confirm and allows a retry after destination review", async () => {
     listRequests.mockResolvedValue([]);
     listAcquisitionClaims.mockResolvedValue({
       items: [
         { id: 1, candidate_id: 10, origin: "manual", title: "Unknown send", tmdb_id: 10, media_type: "movie", destination: "Radarr", status: "outcome_unknown", created_at: "2026-10-05T00:00:00+00:00", external_started_at: null, finished_at: null, review_token: "a".repeat(64) },
-        { id: 2, candidate_id: 11, origin: "automatic", title: "Still sending", tmdb_id: 11, media_type: "show", destination: "Sonarr", status: "external_started", created_at: "2026-10-05T00:00:00+00:00", external_started_at: null, finished_at: null, review_token: "b".repeat(64) },
       ],
       next_offset: null,
     });
     renderPage();
-    expect(await screen.findByText("Acquisition checks needing review")).toBeTruthy();
-    expect(screen.getByText(/Check the destination before allowing a title to be requested again/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Allow retry" })).toBeTruthy();
-    expect(screen.getByText("Active claims cannot be released.")).toBeTruthy();
+    expect(await screen.findByText("Sends we couldn\u2019t confirm")).toBeTruthy();
+    expect(screen.getByText("Check whether each title arrived in Radarr, Sonarr or Overseerr, and allow a retry only if it didn\u2019t.")).toBeTruthy();
+    expect(screen.queryByText(/Active claims/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Allow retry" })).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "Allow retry" }));
     await waitFor(() => expect(releaseAcquisitionClaim).toHaveBeenCalledWith(1, "a".repeat(64), "outcome_unknown"));
+  });
+
+  it("renders nothing when no send is waiting on the owner", async () => {
+    listRequests.mockResolvedValue([]);
+    listAcquisitionClaims.mockReset();
+    listAcquisitionClaims.mockResolvedValue({ items: [], next_offset: null });
+    renderPage();
+    expect(await screen.findByText(/Nothing waiting/i)).toBeTruthy();
+    await waitFor(() => expect(listAcquisitionClaims).toHaveBeenCalled());
+    await listAcquisitionClaims.mock.results[0]?.value;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText("Sends we couldn\u2019t confirm")).toBeNull();
   });
 
   it("shows an empty state when nothing has ever been queued", async () => {
@@ -288,6 +303,37 @@ describe("RequestsPage", () => {
     );
     await userEvent.click(screen.getByRole("button", { name: /^Clear$/i }));
     await waitFor(() => expect(clearRequests).toHaveBeenCalledWith([2]));
+  });
+
+  it("moves a sent title back to Waiting only after the owner confirms", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 2, tmdb_id: 200, title: "Shogun", media_type: "show", status: "sent" }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Sent (1)" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Request again" }));
+    const dialog = await screen.findByRole("dialog", { name: "Request Shogun again?" });
+    expect(requestAgain).not.toHaveBeenCalled();
+    expect(within(dialog).getByText(/goes back to Waiting/)).toBeInTheDocument();
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Move to Waiting" }));
+    await waitFor(() => expect(requestAgain).toHaveBeenCalledWith(2));
+  });
+
+  it("does not call the server when the owner cancels Request again", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 2, tmdb_id: 200, title: "Shogun", media_type: "show", status: "sent" }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Sent (1)" }));
+    await userEvent.click(screen.getByRole("button", { name: "Request again" }));
+    const dialog = await screen.findByRole("dialog", { name: "Request Shogun again?" });
+
+    await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(requestAgain).not.toHaveBeenCalled();
   });
 
   it("deep-links a sent show straight to its Sonarr series page via the captured slug", async () => {

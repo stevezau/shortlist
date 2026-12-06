@@ -143,8 +143,8 @@ exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
 
 ## Where AI agents fit
 
-The repo is built with a small team of Claude Code agents: a scout, planner, implementer, verifier, reviewers and
-a simplifier. A person approves each plan before code is written and reads and merges every pull request.
+The repo is built with a small team of Claude Code agents: a scout, planner, implementer, verifier and three
+reviewers (code, safety, docs). A person approves each plan before code is written and reads and merges every pull request.
 Agents never merge, push `dev` or `master`, or touch a real Plex server. Rulesets reject their pushes to `dev`,
 `master` and tags, CI publishes an image only from the owner's push, and hooks enforce the coding rules. The map is in
 [.claude/README.md](.claude/README.md); the rules agents follow are in [AGENTS.md](AGENTS.md).

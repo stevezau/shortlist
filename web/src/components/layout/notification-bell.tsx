@@ -1,4 +1,4 @@
-import { Bell, CircleAlert, Info, TriangleAlert, X } from "lucide-react";
+import { Bell, CircleAlert, Info, Star, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 
 import { HeaderPopover } from "./header-popover";
@@ -42,7 +42,20 @@ function NotificationRow({
           {item.body}
         </p>
         <div className="flex items-center gap-3 pt-0.5">
-          {item.action_url &&
+          {item.action_url && item.call_to_action ? (
+            <Button asChild size="sm" className="h-7">
+              <a
+                href={item.action_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => onDismiss(item.id)}
+              >
+                <Star aria-hidden="true" />
+                {item.action_label}
+              </a>
+            </Button>
+          ) : (
+            item.action_url &&
             (isExternal ? (
               <a
                 href={item.action_url}
@@ -60,7 +73,8 @@ function NotificationRow({
               >
                 {item.action_label}
               </Link>
-            ))}
+            ))
+          )}
           {item.dismissable && (
             <button
               type="button"

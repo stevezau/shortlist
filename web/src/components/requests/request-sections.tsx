@@ -15,6 +15,7 @@ import { apiErrorMessage } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
 import type {
   useClearRequests,
+  useRequestAgain,
   useDeleteRequests,
   useRejectRequests,
   useRestoreRequests,
@@ -33,6 +34,7 @@ type RejectMutation = ReturnType<typeof useRejectRequests>;
 type DeleteMutation = ReturnType<typeof useDeleteRequests>;
 type RestoreMutation = ReturnType<typeof useRestoreRequests>;
 type ClearMutation = ReturnType<typeof useClearRequests>;
+type AgainMutation = ReturnType<typeof useRequestAgain>;
 
 /** The one-line "where requests go" note under the page header. */
 export function SendingSummary() {
@@ -58,39 +60,30 @@ export function AcquisitionClaims() {
   if (!claimsQuery.data || claimsQuery.data.items.length === 0) return null;
   return (
     <section className="mx-auto mb-5 max-w-6xl rounded-lg border border-warning/50 bg-warning/5 px-4 py-4 sm:px-5" aria-labelledby="acquisition-recovery-title">
-      <h2 id="acquisition-recovery-title" className="font-semibold">Acquisition checks needing review</h2>
-      <p className="mt-1 text-sm text-muted-foreground">Check the destination before allowing a title to be requested again. Releasing a claim does not send the title.</p>
+      <h2 id="acquisition-recovery-title" className="font-semibold">Sends we couldn&rsquo;t confirm</h2>
+      <p className="mt-1 text-sm text-muted-foreground">Check whether each title arrived in Radarr, Sonarr or Overseerr, and allow a retry only if it didn&rsquo;t.</p>
       <div className="mt-3 divide-y rounded-md border bg-card">
-        {claimsQuery.data.items.map((claim) => {
-          const active = claim.status === "reserved" || claim.status === "external_started";
-          const releaseable = claim.status === "outcome_unknown" || claim.status === "succeeded";
-          return (
-            <div key={claim.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
-              <div className="min-w-0">
-                <p className="font-medium">{claim.title}</p>
-                <p className="text-xs text-muted-foreground">{claim.destination} · {claim.status === "outcome_unknown" ? "Outcome unknown" : claim.status === "succeeded" ? "Succeeded" : claim.status === "external_started" ? "Send in progress" : "Reserved"}</p>
-              </div>
-              {releaseable && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  loading={releaseClaim.isPending && releaseClaim.variables?.id === claim.id}
-                  disabled={releaseClaim.isPending}
-                  onClick={() => {
-                    if (claim.status === "outcome_unknown" || claim.status === "succeeded") {
-                      releaseClaim.mutate({ id: claim.id, reviewToken: claim.review_token, expectedStatus: claim.status });
-                    }
-                  }}
-                >
-                  Allow retry
-                </Button>
-              )}
-              {active && <span className="text-xs text-muted-foreground">Active claims cannot be released.</span>}
+        {claimsQuery.data.items.map((claim) => (
+          <div key={claim.id} className="flex flex-wrap items-center justify-between gap-3 px-3 py-3">
+            <div className="min-w-0">
+              <p className="font-medium">{claim.title}</p>
+              <p className="text-xs text-muted-foreground">{claim.destination}</p>
             </div>
-          );
-        })}
+            <Button
+              variant="outline"
+              size="sm"
+              loading={releaseClaim.isPending && releaseClaim.variables?.id === claim.id}
+              disabled={releaseClaim.isPending}
+              onClick={() =>
+                releaseClaim.mutate({ id: claim.id, reviewToken: claim.review_token, expectedStatus: "outcome_unknown" })
+              }
+            >
+              Allow retry
+            </Button>
+          </div>
+        ))}
       </div>
-      {releaseClaim.isError && <p role="alert" className="mt-3 text-sm text-destructive-text">{apiErrorMessage(releaseClaim.error, "Could not release this acquisition claim. Check the destination again.")}</p>}
+      {releaseClaim.isError && <p role="alert" className="mt-3 text-sm text-destructive-text">{apiErrorMessage(releaseClaim.error, "Could not allow a retry. Check the destination again.")}</p>}
     </section>
   );
 }
@@ -364,6 +357,7 @@ export function SentSection({
   sonarrUrl,
   overseerrUrl,
   clear,
+  again,
   busy,
   arrView,
   nameOf,
@@ -375,6 +369,7 @@ export function SentSection({
   sonarrUrl: string;
   overseerrUrl: string;
   clear: ClearMutation;
+  again: AgainMutation;
   busy: boolean;
   arrView: (item: RequestCandidate) => ArrView;
   nameOf: DisplayNameLookup;
@@ -414,6 +409,14 @@ export function SentSection({
           )}
         </p>
       )}
+      {again.isError && (
+        <p role="alert" className="text-sm text-destructive-text">
+          {apiErrorMessage(
+            again.error,
+            "That didn't go through. Check the server log and try again.",
+          )}
+        </p>
+      )}
       {sentShown.length > 0 ? (
         <div className="space-y-2">
           {sentShown.map((item) => (
@@ -425,6 +428,8 @@ export function SentSection({
               overseerrUrl={overseerrUrl}
               onClear={(id) => clear.mutate([id])}
               clearing={clear.isPending}
+              onRequestAgain={(id) => again.mutate(id)}
+              requestingAgain={again.isPending}
               arrView={arrView(item)}
               nameOf={nameOf}
             />

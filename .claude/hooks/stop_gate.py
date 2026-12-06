@@ -98,11 +98,11 @@ def required_reviewers(repo: Path, base: str) -> list[str]:
     changed = listing.split()
     needed = []
     if any(path.endswith(".py") or path.startswith("web/src/") for path in changed):
-        needed.append("test-lens")
+        needed.append("code-review")
     if any(path.startswith(("shortlist/engine/", "shortlist/server/")) for path in changed):
-        needed.append("privacy-lens")
+        needed.append("safety-review")
     if any(path.startswith(("docs/", "web/src/")) or path in ("CHANGELOG.md", "README.md") for path in changed):
-        needed.append("docs-lens")
+        needed.append("docs-review")
     return needed
 
 

@@ -40,7 +40,6 @@ A wrong change can show one person's row to someone else, and nothing checks it 
 
 ## Review
 
-- Run `privacy-lens` on the diff. It is always required here.
-- Run `Architecture Review` before the change reaches `dev`. Fix HIGH findings first. Plex-safety violations are
-  always HIGH.
+- Run `safety-review` with `model: opus` on the diff before it reaches `dev`. Fix HIGH findings first.
+  Plex-safety violations are always HIGH.
 - Say in the PR which rules the change touches and which tests prove them.

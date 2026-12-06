@@ -1,0 +1,11 @@
+# The engine is a pure library: it never imports the server (AGENTS.md, "Architecture contract").
+extend = "../../pyproject.toml"
+# Resolve first-party imports from the repo root, as the root config does. Left at the default (this folder),
+# shortlist/engine/requests.py makes the `requests` library look first-party and the import sort disagrees.
+src = ["../.."]
+
+[lint]
+extend-select = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"shortlist.server".msg = "shortlist/engine/ never imports shortlist/server/. Pass what it needs in as an argument."

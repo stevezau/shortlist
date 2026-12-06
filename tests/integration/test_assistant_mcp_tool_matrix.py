@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import socket
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -17,6 +18,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import httpx
 import httpx2
@@ -236,35 +238,44 @@ def _wire_app(
     """Boot a fresh real app with loopback-only service boundaries."""
 
     assert Path(shortlist.__file__).resolve().is_relative_to(Path(__file__).resolve().parents[2])
-    state = seed_state()
-    pms = UvicornThread(make_fake_plex(state), _port())
-    plex_tv = UvicornThread(make_fake_plextv(state), _port())
-    tmdb = UvicornThread(_make_fake_tmdb(state), _port())
-    for server, health in ((pms, "/identity"), (plex_tv, "/api/users"), (tmdb, "/configuration")):
-        server.start()
-        server.wait_until_up(health)
-    pms_url = f"http://127.0.0.1:{pms.port}"
-    plex_tv_url = f"http://127.0.0.1:{plex_tv.port}"
-    tmdb_url = f"http://127.0.0.1:{tmdb.port}"
-    state.pms_url = pms_url
-    monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plex_tv_url)
-    monkeypatch.setattr("shortlist.server.auth.PLEXTV", plex_tv_url)
-    monkeypatch.setattr("shortlist.server.api.setup.PLEXTV", plex_tv_url)
-    monkeypatch.setattr("shortlist.server.services.setup_probe.PLEXTV", plex_tv_url)
-    monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb_url)
-    provider_calls: list[dict] = []
-
-    sock = socket.socket()
-    sock.bind(("127.0.0.1", 0))
-    port = int(sock.getsockname()[1])
-    url = f"http://127.0.0.1:{port}/mcp"
-    monkeypatch.setenv("SHORTLIST_MCP_URL", url)
-    monkeypatch.delenv("APP_BASE_PATH", raising=False)
-    monkeypatch.setattr("shortlist.server.main._start_watch_stream", _idle_watch_stream)
-    app = create_app(config_dir=tmp_path)
-    app.state.matrix_provider_calls = provider_calls
-    app_server = UvicornThread(app, sock=sock, log_level="error", access_log=False).start()
+    servers: list[UvicornThread] = []
+    sock = None
+    sock_owned_by_server = False
     try:
+        state = seed_state()
+        pms = UvicornThread(make_fake_plex(state), _port())
+        servers.append(pms)
+        plex_tv = UvicornThread(make_fake_plextv(state), _port())
+        servers.append(plex_tv)
+        tmdb = UvicornThread(_make_fake_tmdb(state), _port())
+        servers.append(tmdb)
+        for server, health in ((pms, "/identity"), (plex_tv, "/api/users"), (tmdb, "/configuration")):
+            server.start()
+            server.wait_until_up(health)
+        pms_url = f"http://127.0.0.1:{pms.port}"
+        plex_tv_url = f"http://127.0.0.1:{plex_tv.port}"
+        tmdb_url = f"http://127.0.0.1:{tmdb.port}"
+        state.pms_url = pms_url
+        monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plex_tv_url)
+        monkeypatch.setattr("shortlist.server.auth.PLEXTV", plex_tv_url)
+        monkeypatch.setattr("shortlist.server.api.setup.PLEXTV", plex_tv_url)
+        monkeypatch.setattr("shortlist.server.services.setup_probe.PLEXTV", plex_tv_url)
+        monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb_url)
+        provider_calls: list[dict] = []
+
+        sock = socket.socket()
+        sock.bind(("127.0.0.1", 0))
+        port = int(sock.getsockname()[1])
+        url = f"http://127.0.0.1:{port}/mcp"
+        monkeypatch.setenv("SHORTLIST_MCP_URL", url)
+        monkeypatch.delenv("APP_BASE_PATH", raising=False)
+        monkeypatch.setattr("shortlist.server.main._start_watch_stream", _idle_watch_stream)
+        app = create_app(config_dir=tmp_path)
+        app.state.matrix_provider_calls = provider_calls
+        app_server = UvicornThread(app, sock=sock, log_level="error", access_log=False)
+        servers.append(app_server)
+        sock_owned_by_server = True
+        app_server.start()
         with app.state.sessions() as session:
             store = SettingsStore(session, app.state.secrets)
             store.set("plex.url", pms_url)
@@ -334,9 +345,34 @@ def _wire_app(
         credential = repository.issue_local_credential(grant.grant_id).take()
         yield McpWire(url=url, credential=credential), app, state
     finally:
-        app_server.stop()
-        for server in (tmdb, plex_tv, pms):
+        for server in reversed(servers):
             server.stop()
+        if sock is not None and not sock_owned_by_server:
+            sock.close()
+
+
+def test_wire_app_closes_its_socket_when_create_app_raises(tmp_path, monkeypatch):
+    bound: list[socket.socket] = []
+
+    class RecordingSocket(socket.socket):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            bound.append(self)
+
+    monkeypatch.setattr(
+        "tests.integration.test_assistant_mcp_tool_matrix.socket", SimpleNamespace(socket=RecordingSocket)
+    )
+    monkeypatch.setattr(
+        "tests.integration.test_assistant_mcp_tool_matrix.create_app",
+        lambda **_: (_ for _ in ()).throw(RuntimeError("boot failed")),
+    )
+
+    with pytest.raises(RuntimeError, match="boot failed"), _wire_app(tmp_path, monkeypatch):
+        pytest.fail("the body must not run")
+
+    assert bound
+    assert all(sock.fileno() == -1 for sock in bound)
+    assert not [t for t in threading.enumerate() if isinstance(t, UvicornThread) and t.is_alive()]
 
 
 def _assert_inventory() -> None:

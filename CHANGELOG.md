@@ -6,6 +6,24 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.16.3] - 2026-12-06
+
+### Added
+
+- The sidebar can fold down to icons with the button at its top, and remembers the choice in your browser. Sign out shows when it is open. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- Help, Have an issue, Star on GitHub and Buy me a coffee are now a row of icons at the foot of the sidebar. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- A sent title now has a **Request again** button on the Sent tab. It moves the title back to Waiting so it can be sent again. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- A week after Shortlist first delivers rows, the bell asks once for a GitHub star. Pressing the button or dismissing it ends the ask. ([#222](https://github.com/stevezau/shortlist/issues/222))
+
+### Fixed
+
+- A dismissed "Watching on this admin account?" note on the Users page now stays dismissed, however many alerts you dismiss after it.
+- Requests now lists only the sends Shortlist could not confirm, under "Sends we couldn't confirm". Sends in progress and sends that succeeded no longer appear there. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- A requested-by tag that names an Overseerr account already matched to someone else is now ignored instead of crediting one of them. ([#214](https://github.com/stevezau/shortlist/issues/214))
+- A person's chosen Overseerr account is now checked against the account you picked. If Overseerr is reset and gives that number to someone else, the choice is ignored and the requests panel says so, instead of putting their requests in the wrong person's row. Choosing an account needs Overseerr to answer. ([#181](https://github.com/stevezau/shortlist/issues/181))
+- Every change to a person's settings is now recorded in the event log that goes into diagnostics, including an Overseerr account taken from a person who left. ([#181](https://github.com/stevezau/shortlist/issues/181))
+- AI web search no longer spends picks on titles a person has already watched, including titles Plex lists with the year, such as "Bluey (2018)".
+
 ## [1.16.2] - 2026-12-06
 
 ### Added

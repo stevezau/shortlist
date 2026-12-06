@@ -7,7 +7,7 @@ from pydantic import BaseModel
 
 import shortlist
 from shortlist.server.auth import require_owner
-from shortlist.server.notifications import DISMISSED_KEY, build_notifications
+from shortlist.server.notifications import DISMISSED_KEY, build_notifications, with_dismissal
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.audit import Level
 from shortlist.server.settings_store import SettingsStore
@@ -31,6 +31,8 @@ class NotificationOut(PassthroughModel):
     action_url: str
     action_label: str
     dismissable: bool  # enforced on READ as well as on dismiss — see build_notifications
+    #: True when the bell shows the action as a button, and pressing it dismisses the notification.
+    call_to_action: bool = False
 
 
 class NotificationsOut(PassthroughModel):
@@ -70,8 +72,7 @@ async def dismiss(body: Dismiss, request: Request) -> dict:
         store = SettingsStore(session)
         current = list(store.get(DISMISSED_KEY) or [])
         if body.id not in current:
-            # Cap the list so a long-lived install can't grow it unbounded (keep the newest 100).
-            store.set(DISMISSED_KEY, [*current, body.id][-100:])
+            store.set(DISMISSED_KEY, with_dismissal(current, body.id))
             session.commit()
     return {"ok": True}
 

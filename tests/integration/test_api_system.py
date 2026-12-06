@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
 import pytest
@@ -187,7 +188,43 @@ class TestNotifications:
                 "action_url",
                 "action_label",
                 "dismissable",
+                "call_to_action",
             }, note
+
+    def test_the_star_card_lists_dismisses_and_stays_gone(self, client: TestClient, monkeypatch):
+        import shortlist.server.notifications as notif
+        from shortlist.server.db.models import PickRow, Run, User
+
+        monkeypatch.setattr(notif, "check_for_update", lambda _v: None)
+        with client.app.state.sessions() as session:
+            uid = session.query(User).order_by(User.id).first().id
+            run = Run(trigger="manual", status="ok", dry_run=False)
+            session.add(run)
+            session.flush()
+            session.add(
+                PickRow(
+                    run_id=run.id,
+                    user_id=uid,
+                    tmdb_id=1,
+                    media_type="movie",
+                    rating_key=1,
+                    rank=1,
+                    created_at=datetime.now(UTC) - timedelta(days=9),
+                )
+            )
+            session.add(Run(trigger="manual", status="error"))
+            session.commit()
+
+        items = client.get("/api/notifications").json()["notifications"]
+        star = next(n for n in items if n["id"] == "star-on-github")
+        assert star["call_to_action"] is True
+        assert star["action_url"] == "https://github.com/stevezau/shortlist"
+        other = next(n for n in items if n["id"].startswith("run-failed-"))
+        assert other["call_to_action"] is False
+
+        assert client.post("/api/notifications/dismiss", json={"id": "star-on-github"}).json() == {"ok": True}
+        after = client.get("/api/notifications").json()["notifications"]
+        assert not any(n["id"] == "star-on-github" for n in after)
 
     def test_a_dismissed_id_comes_back_in_the_dismissed_list(self, client: TestClient):
         """The round trip the inline owner-shelf note depends on. Without it that note cannot tell
@@ -195,6 +232,20 @@ class TestNotifications:
         client.post("/api/notifications/dismiss", json={"id": "owner-sees-all-rows"})
 
         assert client.get("/api/notifications").json()["dismissed"] == ["owner-sees-all-rows"]
+
+    def test_a_one_time_dismissal_outlives_the_cap(self, client: TestClient):
+        """The star ask promises "You won't see this again", and the owner-shelf note is retired once.
+        Their ids never change, so if 100 newer dismissals pushed them out of the list, they would come back."""
+        for once in ("star-on-github", "owner-sees-all-rows", "owner-sees-all-rows-note"):
+            client.post("/api/notifications/dismiss", json={"id": once})
+        for n in range(150):
+            client.post("/api/notifications/dismiss", json={"id": f"run-failed-{n}"})
+
+        dismissed = client.get("/api/notifications").json()["dismissed"]
+        assert {"star-on-github", "owner-sees-all-rows", "owner-sees-all-rows-note"} <= set(dismissed)
+        assert len(dismissed) == 100  # still capped: the oldest per-event ids are the ones dropped
+        assert "run-failed-0" not in dismissed
+        assert "run-failed-149" in dismissed
 
     def test_a_partial_run_and_recent_errors_surface_as_warnings(self, client: TestClient, monkeypatch):
         import shortlist.server.notifications as notif

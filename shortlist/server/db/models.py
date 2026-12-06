@@ -146,6 +146,9 @@ class User(Base):
     requested_by_tag: Mapped[str] = mapped_column(String(64), default="", nullable=False, server_default="")
     # The Overseerr user the owner chose for this person (issue #181); 0 = automatic, by Plex sign-in.
     seerr_user_id: Mapped[int] = mapped_column(Integer, default=0, nullable=False, server_default="0")
+    # What identified that account when it was chosen: ``{"created_at", "plex_id"}`` as Overseerr reported them.
+    # NULL for a choice made before this was recorded; the first complete Overseerr read of a run fills it in.
+    seerr_identity: Mapped[dict | None] = mapped_column(JSON, default=None, nullable=True)
     prefs: Mapped[dict] = mapped_column(JSON, default=dict)
 
     run_users: Mapped[list[RunUser]] = relationship(back_populates="user")

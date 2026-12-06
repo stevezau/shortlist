@@ -34,7 +34,9 @@ trigger, and measures it.
 Phases 1 to 5 are the evidence for an interview. Each ends with a one-page note in `engineering/`.
 
 Status, 2026-12-06 (on `dev`):
-- Built: nine agents, five skills (`deliver-issue`, `privacy-change`, `release`, `write-migration`,
+- Built: seven agents (scout, planner, implementer, verifier; reviewers code-review, safety-review and
+  docs-review, which replaced privacy-lens, test-lens, docs-lens, simplifier and Architecture Review on
+  2026-12-06), five skills (`deliver-issue`, `privacy-change`, `release`, `write-migration`,
   `scoped-tests`), four hooks with tests,
   AGENTS.md, `.claude/README.md` (the map), `AI_POLICY.md`, CodeQL,
   zizmor, actionlint and a basedpyright ratchet on the engine. A release reuses the branch's green run.
@@ -55,7 +57,15 @@ Status, 2026-12-06 (on `dev`):
   dispatched (`SHORTLIST_REQUIRE_REVIEWERS`). Why #213 skipped them stays unknown (the transcript is hidden),
   but #217, the first build under the gate, ran all of them; merged as #218.
 - The issue bot writes as `stevezau-bot` (the owner's GitHub App, Issues only) instead of github-actions[bot].
-- Not started: Phases 3, 5, 6 and 7.
+- Phase 6a, 2026-12-06: error analysis of 100 real AI picks (off-repo) found 96% on-taste, so the owner dropped
+  the per-call records, the output checks and the judge. Shipped only the two bugs it found: watched titles
+  offered to the AI, and years printed twice. The judge moved to #168 (6b; its decisions are a comment on the
+  issue).
+- Phase 3 closed 2026-12-06 with nothing added: the owner chose the standard setup. A goal mode that locked
+  tests, `deliver.py` (plan to pushed branch, proven for $2.08) and a long-running harness were built and
+  proven, then dropped as over-engineered. The existing stop gate, CI, `@claude deliver` and the owner's PR
+  review cover the need. Phases 5 and 6b build their own runners, off-repo, if they need one.
+- Not started: Phases 5 and 6b. Phase 7 was dropped by the owner on 2026-12-06 as overkill.
 
 ## 1. Where Shortlist is today
 

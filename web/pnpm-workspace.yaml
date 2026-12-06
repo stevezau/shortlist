@@ -44,3 +44,7 @@ overrides:
   # 10, @eslint/config-array or typescript-estree call (they use Minimatch, .match and .set only).
   # @redocly/openapi-core's minimatch 5 is outside the advisory range and stays as it is.
   minimatch@>=7.0.0 <11.0.1: 11.0.5
+  # GHSA-mrhx-c7xc-m3w5: zod exhausts memory validating oversized constrained collections. Reached
+  # only via eslint-plugin-react-hooks (lint time, never the runtime image). 4.6.6 is a same-major
+  # patch of the 4.x line the plugin already accepts.
+  zod@<4.6.6: ">=4.6.6"

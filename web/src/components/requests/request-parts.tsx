@@ -26,6 +26,14 @@ import { TitlePoster } from "@/components/title-poster";
 import { Why } from "@/components/why";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Link } from "react-router";
 
@@ -634,6 +642,8 @@ export function SentRow({
   overseerrUrl,
   onClear,
   clearing,
+  onRequestAgain,
+  requestingAgain,
   arrView,
   nameOf,
 }: {
@@ -644,9 +654,12 @@ export function SentRow({
   overseerrUrl: string;
   onClear: (id: number) => void;
   clearing: boolean;
+  onRequestAgain: (id: number) => void;
+  requestingAgain: boolean;
   arrView: ArrView;
   nameOf: DisplayNameLookup;
 }) {
+  const [confirmingAgain, setConfirmingAgain] = useState(false);
   const isMovie = item.media_type === "movie";
   // Naming the app is not cosmetic: the badge is a record of where this title actually went, and
   // on the Overseerr route it read "Sent to Radarr" for every film — an app that was never asked.
@@ -697,6 +710,15 @@ export function SentRow({
             <Button
               variant="ghost"
               size="sm"
+              disabled={requestingAgain}
+              onClick={() => setConfirmingAgain(true)}
+            >
+              <RotateCcw aria-hidden="true" />
+              Request again
+            </Button>
+            <Button
+              variant="ghost"
+              size="sm"
               disabled={clearing}
               onClick={() => onClear(item.id)}
               title={`Remove from the send log. ${item.title} stays in ${app}. This only clears the entry here, and it won't be re-requested.`}
@@ -718,6 +740,30 @@ export function SentRow({
         {/* The "Open in Sonarr/Radarr" link now sits with the TMDB/IMDb/Trakt look-ups, not up top. */}
         <ExternalLinks item={item} lead={lead} />
       </div>
+      <Dialog open={confirmingAgain} onOpenChange={setConfirmingAgain}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Request {item.title} again?</DialogTitle>
+            <DialogDescription>
+              {item.title} goes back to Waiting so you can send it to {app}{" "}
+              again. If auto-send is on, the next run may send it.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmingAgain(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirmingAgain(false);
+                onRequestAgain(item.id);
+              }}
+            >
+              Move to Waiting
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

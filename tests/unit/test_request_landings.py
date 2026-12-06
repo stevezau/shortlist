@@ -143,6 +143,16 @@ class TestLandings:
         }
         assert got[0].completed_at == NOW - timedelta(minutes=20)
 
+    def test_landings_ignore_a_mismatched_choice(self, sessions):
+        _, (u0, u1) = seed(sessions, people=2)
+        people = profiles(2)
+        people[1].seerr_user_id = 9  # chosen when 9 was someone else
+        people[1].seerr_identity = {"created_at": "old", "plex_id": None}
+        live = {9: {"created_at": "new", "plex_id": 101}}  # Overseerr now gives 9 to person 0
+        with sessions() as s:
+            got = landings(s, [request(2, 9, tmdb=11)], SOURCES, people, {101: u0, 102: u1}, {9: 101}, identities=live)
+        assert [(o.request_id, o.user_id) for o in got] == [(2, u0)]
+
     def test_landings_skip_request_as_ambiguous_and_unmatched(self, sessions):
         seed(sessions, people=2)
         people = profiles(2)
@@ -380,6 +390,9 @@ class FakeSeerr:
 
     def user_plex_ids(self):
         return {i: 100 + i for i in range(1, 100)}
+
+    def user_identities(self):
+        return {i: {"created_at": None, "plex_id": 100 + i} for i in range(1, 100)}
 
 
 class FakeRunService:

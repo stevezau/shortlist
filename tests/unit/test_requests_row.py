@@ -5,6 +5,7 @@ import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import MagicMock
 
 import httpx
@@ -57,11 +58,17 @@ def _people() -> list[UserProfile]:
     return [_person(n) for n in range(10, 18)]
 
 
-def _seerr(requests=None, users=None, media=None) -> MagicMock:
+def _seerr(requests=None, users=None, media=None, identities=None) -> MagicMock:
     c = MagicMock()
     c.requests.return_value = REQS["results"] if requests is None else requests
-    c.user_plex_ids.return_value = (
+    plex_ids = (
         users if users is not None else {r["requestedBy"]["id"]: r["requestedBy"]["plexId"] for r in REQS["results"]}
+    )
+    c.user_plex_ids.return_value = plex_ids
+    c.user_identities.return_value = (
+        identities
+        if identities is not None
+        else {uid: {"created_at": None, "plex_id": pid} for uid, pid in plex_ids.items()}
     )
     c.arr_settings.return_value = {"radarr": [{"name": "r", "is4k": False, "tagRequests": True}], "sonarr": []}
     c.media_dates.return_value = media or {}
@@ -558,7 +565,7 @@ class TestChosenOverseerrAccount:
     def test_overseerr_down_keeps_chosen_tags_credited_and_the_read_incomplete(self):
         sarah = _person(1, seerr_user_id=30)
         seerr = _seerr()
-        seerr.user_plex_ids.side_effect = SeerrError("down")
+        seerr.user_identities.side_effect = SeerrError("down")
         ledger = collect_requests(
             RequestSources(overseerr=SEERR, radarr=ARR),
             [sarah, _person(2)],
@@ -687,6 +694,31 @@ class TestChosenOverseerrAccount:
             radarr=self._tagged_movie(["12-x"]),
         )
         assert self._landed(ledger) == {(777, ben.plex_account_id)}
+
+    def test_requested_by_tag_naming_an_auto_matched_account_is_ambiguous(self):
+        sarah = _person(1)
+        ben = _person(2, requested_by_tag="12-x")
+        ledger = collect_requests(
+            RequestSources(overseerr=SEERR, radarr=ARR),
+            [sarah, ben],
+            seerr=_seerr(requests=[self._request(12, sarah.plex_account_id)], users={12: sarah.plex_account_id}),
+            radarr=self._tagged_movie(["12-x"]),
+        )
+        assert self._landed(ledger) == {(self.MOVIE["media"]["tmdbId"], sarah.plex_account_id)}
+        assert ledger.tag_matches == [
+            TagMatch(label="12-x", source="override", plex_account_id=None, titles=1, ambiguous=True)
+        ]
+
+    def test_requested_by_tag_naming_own_auto_matched_account_still_credits_holder(self):
+        ben = _person(2, requested_by_tag="12-x")
+        ledger = collect_requests(
+            RequestSources(overseerr=SEERR, radarr=ARR),
+            [_person(1), ben],
+            seerr=_seerr(requests=[], users={12: ben.plex_account_id}),
+            radarr=self._tagged_movie(["12-x"]),
+        )
+        assert self._landed(ledger) == {(777, ben.plex_account_id)}
+        assert [m.ambiguous for m in ledger.tag_matches] == [False]
 
     def test_a_show_whose_requested_season_has_not_landed_is_not_ready(self):
         tv = next(r for r in REQS["results"] if r["type"] == "tv")
@@ -1193,3 +1225,73 @@ def test_seerr_identity_matches_collect_requests():
     assert seerr_plex[8] is None  # two people chose it: nobody
     assert seerr_plex[9] == d.plex_account_id  # unchosen: falls back to plexId
     assert seerr_plex[10] is None
+
+
+class TestChosenAccountIdentity:
+    """A chosen Overseerr account is remembered by what identifies it, so a reset that hands the id to someone else
+    reads as "not chosen" instead of crediting their requests to the wrong private row."""
+
+    OLD: ClassVar[dict] = {"created_at": "2026-01-01T00:00:00.000Z", "plex_id": None}
+    MOVIE = next(r for r in REQS["results"] if r["type"] == "movie" and r["status"] == 5)
+
+    def _request(self, uid: int, plex_id: int | None) -> dict:
+        return {**self.MOVIE, "requestedBy": {**self.MOVIE["requestedBy"], "id": uid, "plexId": plex_id}}
+
+    def _ledger(self, people, live):
+        plex_ids = {uid: i["plex_id"] for uid, i in live.items()}
+        seerr = _seerr(requests=[self._request(7, 100002)], users=plex_ids, identities=live)
+        return collect_requests(RequestSources(overseerr=SEERR), people, seerr=seerr)
+
+    def test_reset_overseerr_reusing_an_id_is_not_chosen(self):
+        kid = _person(1, seerr_user_id=7, seerr_identity=self.OLD)
+        sarah = _person(2)
+        live = {7: {"created_at": "2026-12-01T09:00:00.000Z", "plex_id": 100002}}
+
+        ledger = self._ledger([kid, sarah], live)
+
+        assert {(t.plex_account_id) for t in ledger.titles} == {sarah.plex_account_id}
+        assert ledger.problems == [
+            "The Overseerr account chosen for person1 is no longer the same account, so it is ignored. "
+            "On their page, under Overseerr account, pick Automatic, then choose their account again "
+            "(click Change if the list is hidden)."
+        ]
+        assert ledger.seerr_identity_seen == {}
+        assert kid.seerr_user_id == 7  # the caller's profile is not edited
+
+    def test_a_stored_plex_id_that_changed_is_not_chosen(self):
+        kid = _person(1, seerr_user_id=7, seerr_identity={"created_at": "x", "plex_id": 5})
+        sarah = _person(2)
+        live = {7: {"created_at": "x", "plex_id": 100002}}
+
+        ledger = self._ledger([kid, sarah], live)
+
+        assert {t.plex_account_id for t in ledger.titles} == {sarah.plex_account_id}
+        assert len(ledger.problems) == 1
+
+    def test_matching_identity_stays_chosen(self):
+        kid = _person(1, seerr_user_id=7, seerr_identity=self.OLD)
+        sarah = _person(2)
+        live = {7: {"created_at": self.OLD["created_at"], "plex_id": None}}
+
+        ledger = self._ledger([kid, sarah], live)
+
+        assert {t.plex_account_id for t in ledger.titles} == {kid.plex_account_id}
+        assert ledger.problems == []
+
+    def test_unverified_choice_behaves_as_before_and_is_reported_for_capture(self):
+        kid = _person(1, seerr_user_id=7)
+        sarah = _person(2)
+        live = {7: {"created_at": "2026-12-01T09:00:00.000Z", "plex_id": 100002}}
+
+        ledger = self._ledger([kid, sarah], live)
+
+        assert {t.plex_account_id for t in ledger.titles} == {kid.plex_account_id}
+        assert ledger.seerr_identity_seen == {7: live[7]}
+        assert ledger.problems == []
+
+    def test_a_chosen_account_absent_from_the_read_keeps_todays_behaviour(self):
+        kid = _person(1, seerr_user_id=7, seerr_identity=self.OLD)
+        ledger = self._ledger([kid, _person(2)], {1: {"created_at": "x", "plex_id": 100002}})
+        assert ledger.problems == []
+        assert {t.plex_account_id for t in ledger.titles} == {kid.plex_account_id}
+        assert ledger.seerr_identity_seen == {}

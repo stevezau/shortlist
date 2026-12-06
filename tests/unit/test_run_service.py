@@ -847,6 +847,28 @@ class TestRunExecution:
             handled = ContextBuilder._handled_requests(session)
             assert (42, "movie") in handled
 
+    def test_a_run_fills_in_the_identity_of_a_chosen_overseerr_account_that_has_none(
+        self, sessions, tmp_path, monkeypatch
+    ):
+        identity = {"created_at": "2026-03-04T05:06:07.000Z", "plex_id": None}
+        with sessions() as session:
+            session.query(User).filter_by(username="sarah").update({"seerr_user_id": 7})
+            session.commit()
+        service = RunService(sessions, EventBus(), SecretBox(tmp_path))
+        ctx = _fake_ctx()
+        ctx.request_ledger = SimpleNamespace(seerr_identity_seen={7: identity})
+        monkeypatch.setattr(service, "build_context", lambda **kw: ctx)
+        monkeypatch.setattr(run_service_mod, "engine_run", lambda ctx, profiles: fake_report(dry_run=True))
+
+        async def scenario():
+            run_id = await service.start_run(trigger="manual", dry_run=True)
+            return await _wait_for_run(sessions, run_id)
+
+        asyncio.run(scenario())
+
+        with sessions() as session:
+            assert session.query(User).filter_by(username="sarah").one().seerr_identity == identity
+
     def test_dry_run_persists_no_picks(self, sessions, tmp_path, monkeypatch):
         bus = EventBus()
         service = RunService(sessions, bus, SecretBox(tmp_path))

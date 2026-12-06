@@ -5034,6 +5034,11 @@
             "title": "Body",
             "type": "string"
           },
+          "call_to_action": {
+            "default": false,
+            "title": "Call To Action",
+            "type": "boolean"
+          },
           "dismissable": {
             "title": "Dismissable",
             "type": "boolean"
@@ -12834,7 +12839,7 @@
   },
   "info": {
     "title": "Shortlist",
-    "version": "1.16.2"
+    "version": "1.16.3"
   },
   "openapi": "3.1.0",
   "paths": {
@@ -14440,7 +14445,7 @@
     },
     "/api/requests/acquisition-claims": {
       "get": {
-        "description": "Show durable acquisition reservations and uncertain outcomes to their owner.",
+        "description": "Show the uncertain acquisition outcomes the owner must check.",
         "operationId": "acquisition_claims_api_requests_acquisition_claims_get",
         "parameters": [
           {
@@ -14936,6 +14941,51 @@
           }
         },
         "summary": "Tmdb Companies",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/requests/{candidate_id}/request-again": {
+      "post": {
+        "description": "Move a sent title back to Waiting so it can be requested again.\n\nThe title's finished (``succeeded``) acquisition claims are released, because a claim blocks every second\nrequest of its title. A claim still in flight or of unknown outcome keeps its own review, so the\nrequest is refused while one exists. Shortlist's own auto-send may send the title on the next run.",
+        "operationId": "request_again_api_requests__candidate_id__request_again_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "candidate_id",
+            "required": true,
+            "schema": {
+              "title": "Candidate Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "title": "Response Request Again Api Requests  Candidate Id  Request Again Post",
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Request Again",
         "tags": [
           "requests"
         ]

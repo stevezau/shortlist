@@ -1105,6 +1105,7 @@ class ContextBuilder:
             request_tag=request_tag,
             requested_by_tag=(user.requested_by_tag or "").strip(),
             seerr_user_id=user.seerr_user_id or 0,
+            seerr_identity=user.seerr_identity,
             row_overrides=overrides.get(user.id, {}),
         )
 

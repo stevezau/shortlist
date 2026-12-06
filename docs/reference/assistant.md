@@ -271,9 +271,9 @@ or credential prevents dispatch under the old plan. An uncertain title remains c
 new plans and candidate archival; inspect the destination before taking recovery action.
 
 Manual inbox sends and scheduled acquisition use the same durable claim checks. In **Requests →
-Acquisition checks needing review**, the owner can inspect a terminal outcome and choose **Allow
+Sends we couldn't confirm**, the owner can inspect an uncertain outcome and choose **Allow
 retry** after checking the service. The browser submits the exact reviewed claim and
-status; active claims cannot be released. Release removes the retry restriction and sends nothing. This recovery authority is not exposed through MCP.
+status. Release removes the retry restriction and sends nothing. This recovery authority is not exposed through MCP.
 
 Committed privacy convergence still runs when a grant is later revoked. This closes work already
 owed by a local change and authorizes no new operation. Operation results and

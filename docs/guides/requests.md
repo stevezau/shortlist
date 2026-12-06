@@ -152,6 +152,8 @@ say) never uses another auto-request slot. Everything sent moves to the **Sent t
 log, with when it went, the app's answer (for example "added to Radarr") and the same why-it-was-wanted
 breakdown. Each entry links to the title's page in Radarr or Sonarr. **Clear** hides an entry. The
 title stays in Radarr or Sonarr and is never re-requested.
+**Request again** moves an entry back to Waiting so you can send it again, for example after you removed the title
+from Radarr or Sonarr. If auto-send is on, the next run may send it.
 
 Other protections:
 
@@ -371,14 +373,21 @@ account.
 
 ### Matching people to Overseerr accounts
 
-An Overseerr account is
-linked to a person automatically when it signed in with the same Plex account. When that doesn't fit,
-open the person's page, go to **Settings**, and pick their account under **Overseerr account**. You
-need this when they use a local Overseerr account, when they are a managed profile (which can't sign
-in to Overseerr), or when you request as one account and watch on another. An account belongs to one
-person. If that person has left the server, you can choose the account for someone else. Shortlist never guesses a match from a name or an email: a wrong guess would put one person's
-requests in another person's private row. A tag that fits nobody, that two people could both claim,
-or whose leading number is the Overseerr user ID of an account you chose for someone else, is ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
+An Overseerr account is linked to a person automatically when it signed in with the same Plex account.
+When that doesn't fit, open the person's page, go to **Settings**, and pick their account under
+**Overseerr account**. You need this when they use a local Overseerr account, when they are a managed
+profile (which can't sign in to Overseerr), or when you request as one account and watch on another.
+Overseerr has to answer when you choose an account.
+
+If you later reset Overseerr and it gives that account to someone else, Shortlist ignores your choice
+and says so in the row editor's **Where requests are read from** panel. On the person's page, pick
+**Automatic**, then choose their account again (click **Change** if the list is hidden).
+
+An account belongs to one person. If that person has left the server, you can choose the account for
+someone else. Shortlist never guesses a match from a name or an email: a wrong guess would put one
+person's requests in another person's private row. A tag that fits nobody, that two people could both
+claim, or whose leading number is the Overseerr user ID of an account you chose for someone else, is
+ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
 or **Not linked** (click it to choose their account), plus the tag they've been given by hand.
 
 ### Use my own tags

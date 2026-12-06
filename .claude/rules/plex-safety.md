@@ -7,7 +7,7 @@ paths:
 # Plex safety rules
 
 Shortlist changes other people's Plex views and share permissions. These rules govern every code path that
-writes to a Plex server or plex.tv, and the Architecture Review agent blocks changes that break them. Nothing
+writes to a Plex server or plex.tv, and the `safety-review` agent blocks changes that break them. Nothing
 verifies privacy after a write (the old Privacy Check was removed), so the write ordering in rule 1 is the only
 thing standing between a row and the wrong viewer. The measurements, fixtures and history behind each rule are
 in `.claude/docs/plex-safety-evidence.md`; read a rule's section there before changing the code it governs.

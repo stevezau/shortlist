@@ -104,6 +104,23 @@ def _engine_run_logged(run_id: int, log_sink: Callable[[dict], None], ctx: Engin
         return engine_run(ctx, profiles)
 
 
+def record_seerr_identities(sessions: sessionmaker[Session], seen: dict[int, dict]) -> int:
+    """Store the identity of each chosen Overseerr account that has none yet; returns how many were stored.
+
+    Only a NULL identity is filled: one already stored is what a later mismatch is judged against.
+    """
+    recorded = 0
+    with sessions() as session:
+        for account_id, identity in seen.items():
+            recorded += (
+                session.query(User)
+                .filter(User.seerr_user_id == account_id, User.seerr_identity.is_(None))
+                .update({User.seerr_identity: identity}, synchronize_session=False)
+            )
+        session.commit()
+    return recorded
+
+
 class RunService:
     def __init__(self, session_factory: sessionmaker[Session], bus: EventBus, secret_box):
         self._sessions = session_factory
@@ -614,6 +631,7 @@ class RunService:
                 # the first's `label!=shortlist_<slug>` excludes with nothing left to catch it.
                 async with jobs.plex_writer_lock():
                     report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles)
+                self._record_seerr_identities(run_id, ctx)
                 aborted = cancel is not None and cancel.is_set()
                 # Settling: from here the run is finished as far as Cancel is concerned. `cancel_run`
                 # writes `Run.stats`, which the save below also writes, so it must stay out of the
@@ -794,6 +812,16 @@ class RunService:
             session.commit()
 
     # -- persistence + audit (delegated to run_persistence) -------------------------------
+
+    def _record_seerr_identities(self, run_id: int, ctx: EngineContext) -> None:
+        """Keep what the run read about chosen Overseerr accounts. A database write only, so dry runs do it too."""
+        try:
+            ledger = ctx.request_ledger
+            if ledger is None or not ledger.seerr_identity_seen:
+                return
+            record_seerr_identities(self._sessions, ledger.seerr_identity_seen)
+        except Exception as e:
+            logger.warning("run {}: recording Overseerr account identities failed ({})", run_id, type(e).__name__)
 
     def _reconcile_watched(self, profiles, live_picks: dict[int, set[int]] | None = None) -> None:
         run_persistence.reconcile_watched(self._sessions, profiles, live_picks)

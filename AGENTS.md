@@ -117,15 +117,17 @@ is done. In tools that don't read that folder, follow the same split by hand.
 - `planner`: turns an issue and the scout's facts into a plan. The owner approves it before any code.
 - `implementer`: writes tests first, then code, from an approved plan. One at a time.
 - `verifier`: runs tests, linters and builds; returns pass or fail and the failures only.
-- Reviewers, run in parallel: `privacy-lens`, `test-lens`, `docs-lens`, and `Architecture Review` on the
-  triggers below.
-- `simplifier`: removes what a passing diff doesn't need.
+- Reviewers, run in parallel once the code passes:
+  - `code-review`, every code diff: the simplest code that works, reuse of what the repo has, fit with the
+    architecture contract above, no one-offs, and tests that would fail if the code were wrong.
+  - `safety-review`, every engine or server diff: privacy, Plex writes, identity, migrations, races.
+  - `docs-review`, when UI text or docs change: accurate and follows the writing rules.
 
-Each agent file pins the cheapest model that does its job well; the planner is the one Opus step. Never paste
-raw command output or whole files into the main session. Agents never merge, never push `dev` or `master`, and
-never touch a real Plex server.
+Each agent file pins the cheapest model that does its job well. The planner is Opus, and `safety-review` is
+dispatched with `model: opus` on the triggers below. Never paste raw command output or whole files into the
+main session. Agents never merge, never push `dev` or `master`, and never touch a real Plex server.
 
-`Architecture Review` is expensive, so spend it where bugs are expensive. Run it before a change reaches `dev`,
+`safety-review` on Opus is expensive, so spend it where bugs are expensive. Run it before a change reaches `dev`,
 and fix its HIGH findings first, when the diff:
 
 - touches privacy, share filters, restrictions, or anything that writes to Plex or plex.tv;
@@ -135,7 +137,7 @@ and fix its HIGH findings first, when the diff:
 - reads an external system's storage directly (e.g. the PMS database);
 - is a release (`dev` → `master`), whatever it contains.
 
-Skip it for UI-only, docs, logging, comment, test-only and dependency-bump changes; CI covers those.
+Every other engine or server diff gets it on Sonnet.
 
 ## Where a new rule goes
 

@@ -9,7 +9,7 @@ from loguru import logger
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
-from shortlist.server.db.models import User
+from shortlist.server.db.models import Event, User
 
 
 def merged_prefs(stored: dict, sent: BaseModel) -> dict:
@@ -67,17 +67,21 @@ def reject_display_name_clash(session: Session, user: User, nickname: str) -> No
             )
 
 
-def claim_seerr_account(session: Session, user: User, seerr_user_id: int) -> None:
+def claim_seerr_account(session: Session, user: User, seerr_user_id: int) -> list[User]:
     """Hand an Overseerr account to ``user``, refusing one a current person already holds.
 
     The unique index on ``users.seerr_user_id`` allows one holder, so an account a departed or removed
     person still points at is released here, in the caller's transaction, before it is reassigned.
 
+    Returns:
+        The departed or removed people the account was released from.
+
     Raises:
         HTTPException: 409 naming the person who holds the account.
     """
+    released: list[User] = []
     if not seerr_user_id:
-        return
+        return released
     for other in session.query(User).filter(User.id != user.id, User.seerr_user_id == seerr_user_id):
         if other.departed_at is None and other.removed_at is None:
             raise HTTPException(
@@ -86,7 +90,10 @@ def claim_seerr_account(session: Session, user: User, seerr_user_id: int) -> Non
             )
         logger.info("Overseerr account {} released from departed {} for {}", seerr_user_id, other.slug, user.slug)
         other.seerr_user_id = 0
+        other.seerr_identity = None
+        released.append(other)
     session.flush()
+    return released
 
 
 @dataclass(frozen=True)
@@ -95,10 +102,28 @@ class PersonMutation:
     values: dict
     changed: dict
     steps: tuple[dict, ...]
+    slug: str = ""
+    # Departed people whose Overseerr account was released to this person: (user_id, slug, account id).
+    released: tuple[tuple[int, str, int], ...] = ()
+    # What identifies the chosen Overseerr account; set whenever ``seerr_user_id`` changes (None when cleared).
+    # Not logged as a field of its own: the account id change is the event.
+    seerr_identity: dict | None = None
+    identity_changed: bool = False
 
 
-def prepare_person_in_session(session: Session, user_id: int, patch) -> PersonMutation:
-    """Validate first, retaining the old names needed by durable Plex reconciliation."""
+def prepare_person_in_session(
+    session: Session, user_id: int, patch, *, seerr_identity: dict | None = None
+) -> PersonMutation:
+    """Validate first, retaining the old names needed by durable Plex reconciliation.
+
+    Args:
+        seerr_identity: What Overseerr reports for ``patch.seerr_user_id``, read by the caller before the
+            transaction opened. Stored with the choice, replacing the stored one even when the same account is
+            chosen again; ignored when the choice is cleared or absent. A change to an account needs it.
+
+    Raises:
+        HTTPException: 404 for an unknown person, 409 when the account changes with no identity supplied.
+    """
     from shortlist.server.assistant.row_effects import (
         cleanup_step,
         hide_step,
@@ -112,6 +137,7 @@ def prepare_person_in_session(session: Session, user_id: int, patch) -> PersonMu
         raise HTTPException(status_code=404, detail="user not found")
     values = {}
     steps = []
+    released: list[User] = []
     privacy = False
     if patch.enabled is not None and patch.enabled != user.enabled:
         values["enabled"] = patch.enabled
@@ -133,7 +159,11 @@ def prepare_person_in_session(session: Session, user_id: int, patch) -> PersonMu
         if value is not None and value.strip() != (getattr(user, key) or ""):
             values[key] = value.strip()
     if patch.seerr_user_id is not None and patch.seerr_user_id != user.seerr_user_id:
-        claim_seerr_account(session, user, patch.seerr_user_id)
+        if patch.seerr_user_id and seerr_identity is None:
+            raise HTTPException(
+                status_code=409, detail="Overseerr wasn't read for this choice, so nothing was saved. Try again."
+            )
+        released = claim_seerr_account(session, user, patch.seerr_user_id)
         values["seerr_user_id"] = patch.seerr_user_id
     if patch.prefs is not None:
         prefs = merged_prefs(user.prefs or {}, patch.prefs)
@@ -146,7 +176,16 @@ def prepare_person_in_session(session: Session, user_id: int, patch) -> PersonMu
     if "nickname" in values:
         steps.append(nickname_rename_step({user.slug: user.display_name}))
     changed = {key: {"before": getattr(user, key), "after": value} for key, value in values.items()}
-    return PersonMutation(user_id, values, changed, tuple(steps))
+    return PersonMutation(
+        user_id,
+        values,
+        changed,
+        tuple(steps),
+        slug=user.slug,
+        released=tuple((other.id, other.slug, patch.seerr_user_id) for other in released),
+        seerr_identity=seerr_identity if patch.seerr_user_id else None,
+        identity_changed="seerr_user_id" in values or bool(patch.seerr_user_id and seerr_identity is not None),
+    )
 
 
 def apply_person_in_session(session: Session, mutation: PersonMutation) -> User:
@@ -156,4 +195,26 @@ def apply_person_in_session(session: Session, mutation: PersonMutation) -> User:
         raise HTTPException(status_code=404, detail="user not found")
     for key, value in mutation.values.items():
         setattr(user, key, value)
+    if mutation.identity_changed:
+        user.seerr_identity = mutation.seerr_identity
+    _log_person_changes(session, mutation)
     return user
+
+
+def _log_person_changes(session: Session, mutation: PersonMutation) -> None:
+    """One ``users.update`` event per changed field, and one per account released from a departed person."""
+
+    def log(user_id: int, slug: str, field: str, before, after, **extra) -> None:
+        message = {"user_id": user_id, "slug": slug, "field": field, "before": before, "after": after, **extra}
+        session.add(Event(scope="users.update", level="info", message=message))
+
+    for user_id, slug, account_id in mutation.released:
+        log(user_id, slug, "seerr_user_id", account_id, 0, released_for=mutation.slug)
+    for field, change in mutation.changed.items():
+        if field != "prefs":
+            log(mutation.user_id, mutation.slug, field, change["before"], change["after"])
+            continue
+        before, after = change["before"] or {}, change["after"]
+        for key in sorted(before.keys() | after.keys()):
+            if before.get(key) != after.get(key):
+                log(mutation.user_id, mutation.slug, f"prefs.{key}", before.get(key), after.get(key))

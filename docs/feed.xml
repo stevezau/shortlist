@@ -8,6 +8,27 @@
   <updated>2026-12-06T00:00:00Z</updated>
   <author><name>Steven Adams</name></author>
   <entry>
+    <title>Shortlist 1.16.3</title>
+    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.16.3" rel="alternate" type="text/html"/>
+    <id>https://github.com/stevezau/shortlist/releases/tag/v1.16.3</id>
+    <updated>2026-12-06T00:00:00Z</updated>
+    <content type="text">### Added
+
+- The sidebar can fold down to icons with the button at its top, and remembers the choice in your browser. Sign out shows when it is open. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- Help, Have an issue, Star on GitHub and Buy me a coffee are now a row of icons at the foot of the sidebar. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- A sent title now has a **Request again** button on the Sent tab. It moves the title back to Waiting so it can be sent again. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- A week after Shortlist first delivers rows, the bell asks once for a GitHub star. Pressing the button or dismissing it ends the ask. ([#222](https://github.com/stevezau/shortlist/issues/222))
+
+### Fixed
+
+- A dismissed "Watching on this admin account?" note on the Users page now stays dismissed, however many alerts you dismiss after it.
+- Requests now lists only the sends Shortlist could not confirm, under "Sends we couldn't confirm". Sends in progress and sends that succeeded no longer appear there. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- A requested-by tag that names an Overseerr account already matched to someone else is now ignored instead of crediting one of them. ([#214](https://github.com/stevezau/shortlist/issues/214))
+- A person's chosen Overseerr account is now checked against the account you picked. If Overseerr is reset and gives that number to someone else, the choice is ignored and the requests panel says so, instead of putting their requests in the wrong person's row. Choosing an account needs Overseerr to answer. ([#181](https://github.com/stevezau/shortlist/issues/181))
+- Every change to a person's settings is now recorded in the event log that goes into diagnostics, including an Overseerr account taken from a person who left. ([#181](https://github.com/stevezau/shortlist/issues/181))
+- AI web search no longer spends picks on titles a person has already watched, including titles Plex lists with the year, such as "Bluey (2018)".</content>
+  </entry>
+  <entry>
     <title>Shortlist 1.16.2</title>
     <link href="https://github.com/stevezau/shortlist/releases/tag/v1.16.2" rel="alternate" type="text/html"/>
     <id>https://github.com/stevezau/shortlist/releases/tag/v1.16.2</id>
@@ -431,22 +452,5 @@
 - A failed run now shows why. Failures are named and grouped by cause.
 - The run header no longer says "Finishing up" for the whole per-person stretch.
 - A local AI server can be a hosted one that needs a key.</content>
-  </entry>
-  <entry>
-    <title>Shortlist 1.5.2</title>
-    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.5.2" rel="alternate" type="text/html"/>
-    <id>https://github.com/stevezau/shortlist/releases/tag/v1.5.2</id>
-    <updated>2026-08-15T00:00:00Z</updated>
-    <content type="text">### Changed
-
-- The setup wizard asks "do you watch on this admin account?" and opens the "move my watching to a separate account" flow in place, watch history transfer included. Plex can't hide rows from the server owner, so the owner sees everyone's rows. Skip it and nothing changes. ([#85](https://github.com/stevezau/shortlist/issues/85))
-- Dismissing the owner note on the Users page also clears the matching alert in the bell. Clearing the bell leaves the note.
-- The errors notification ("N errors in the last day") can be dismissed, and the next error brings it back. Only the alerts for runs paused and for an account that can see other people's rows stay pinned.
-- A skipped show request now says TMDB has no TheTVDB id for the show and that adding it in Sonarr yourself is the way through. A failed lookup says something different, because it is worth waiting a night for.
-
-### Fixed
-
-- A row named with `{top_seed}` and set to movies and shows could give one library the right name and the other a plain "✨ Picked for You". The other library now borrows the row's other title before using the default name. ([#84](https://github.com/stevezau/shortlist/issues/84))
-- Shortlist no longer invents "✨ Picked for You" for a person with nothing watched yet. The row editor has a field, **Name for people with nothing watched yet**. Fill it in and they get the row under that name. Leave it empty and they don't get the row until they've watched enough. The notification bell names any row this affects. On upgrade nothing is deleted, but a `{top_seed}` row stops updating for people with nothing watched until you set a name. Their existing row stays on Plex, still private. ([#84](https://github.com/stevezau/shortlist/issues/84))</content>
   </entry>
 </feed>

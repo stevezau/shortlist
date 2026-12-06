@@ -8,7 +8,7 @@ For how the app itself works, see [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ```
 issue ─► scout (facts) ─► planner (plan) ─► owner approves ─► implementer (tests first, then code)
-      ─► verifier (tests, lint) ─► reviewers in parallel ─► fixes ─► simplifier ─► draft PR ─► owner merges
+      ─► verifier (tests, lint) ─► reviewers in parallel ─► fixes ─► draft PR ─► owner merges
 ```
 
 The main session runs these steps by following [deliver-issue](../.agents/skills/deliver-issue/SKILL.md). A person
@@ -23,11 +23,9 @@ approves the plan before any code, and reads and merges every PR. Agents never m
 | [planner](agents/planner.md) | Opus | Turns an issue into a plan an implementer can follow without asking. |
 | [implementer](agents/implementer.md) | Sonnet | Writes the tests first, then the code. |
 | [verifier](agents/verifier.md) | Haiku | Runs tests, linters and builds. Reports pass or fail. |
-| [privacy-lens](agents/privacy-lens.md) | Sonnet | Can anyone's row or data reach someone else? |
-| [test-lens](agents/test-lens.md) | Haiku | Would the tests fail if the change were wrong? |
-| [docs-lens](agents/docs-lens.md) | Haiku | Are the user-facing words right? |
-| [architecture-review](agents/architecture-review.md) | Opus | Deep review, only for risky changes (Plex writes, migrations, auth). |
-| [simplifier](agents/simplifier.md) | Sonnet | Removes what a passing change doesn't need. |
+| [code-review](agents/code-review.md) | Sonnet | Simplest code, reuse, fits the architecture, no one-offs, tests with teeth. |
+| [safety-review](agents/safety-review.md) | Sonnet; Opus for risky changes | Privacy, Plex writes, identity, migrations, races. |
+| [docs-review](agents/docs-review.md) | Haiku | Are the user-facing words right? |
 
 Each agent uses the cheapest model that does its job well.
 
@@ -50,8 +48,8 @@ Each agent uses the cheapest model that does its job well.
 - An edit to a migration that has already shipped is refused.
 - Only one test run at a time on a machine.
 - A session can't finish while the Python it changed fails ruff or its tests.
-- On GitHub, `@claude` can't finish a change until its reviewers have run: test-lens for code, privacy-lens
-  for the engine or server, docs-lens for docs and user text.
+- On GitHub, `@claude` can't finish a change until its reviewers have run: code-review for code,
+  safety-review for the engine or server, docs-review for docs and user text.
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
 

@@ -9,7 +9,7 @@ it disagree.
 ## 1. Stack decisions
 
 The release chassis (CI shape, Dockerfile, PUID/PGID init, env-seed-to-settings migration, rules, the
-Architecture Review agent) came from `stevezau/media_preview_generator`. The app layer is different:
+review agent that became `safety-review`) came from `stevezau/media_preview_generator`. The app layer is different:
 
 | Choice                        | Why                                                                                                      |
 | ----------------------------- | -------------------------------------------------------------------------------------------------------- |
@@ -19,8 +19,8 @@ Architecture Review agent) came from `stevezau/media_preview_generator`. The app
 | uvicorn                       | FastAPI-native, async                                                                                    |
 
 Two things that were not carried over, so do not re-add them: per-PR preview images (`ci.yml` publishes on
-`dev` pushes and `v*` tags only) and an Architecture Review workflow (it is an on-demand agent; dispatch
-criteria are in `.claude/CLAUDE.md`).
+`dev` pushes and `v*` tags only) and a review workflow (`safety-review` is an on-demand agent; dispatch
+criteria are in `AGENTS.md`).
 
 ---
 

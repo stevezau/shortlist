@@ -43,6 +43,7 @@ from shortlist.engine.curator.base import (
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
 from shortlist.engine.ranking import apply_web_credit_mode
 from shortlist.engine.taste import TastePrompt
+from shortlist.engine.title_match import TitleSet
 from shortlist.engine.web_guidance import Guidance
 
 # One cached web search PER recent title (Exa bills per search): cache the RESULTS by (media, tmdb_id)
@@ -230,6 +231,7 @@ def web_recommendations(
     """
     web_trace: dict = {"mode": mode}
     stats.trace["web"] = web_trace
+    watched = _watched_titles([*seeds, *(favourite_seeds or []), *(older_seeds or [])], profile)
     if mode in EXTERNAL_SEARCH_MODES:
         if search is None:
             return []
@@ -241,6 +243,7 @@ def web_recommendations(
             k,
             stats,
             web_trace,
+            watched=watched,
             cache=cache,
             recent_count=recent_count,
             guidance=guidance,
@@ -259,7 +262,7 @@ def web_recommendations(
         native_extras = {"taste": taste} if taste is not None and taste.wide else {}
         recs = curator.recommend_web(profile, seeds, k, guidance=guidance, **native_extras)
         stats.add_tokens("llm_web", getattr(curator, "last_tokens", 0), getattr(curator, "last_output_tokens", 0))
-    recs = _drop_watched_proposals(recs, seeds, profile, web_trace)
+    recs = _drop_watched_proposals(recs, watched, web_trace)
     # Cap here, not before the filter: the keyless path hands back every extracted title so that
     # dropping watched ones eats into the surplus rather than into the row. A no-op for the model
     # paths, which never return more than k.
@@ -268,10 +271,25 @@ def web_recommendations(
     return recs
 
 
-def _drop_watched_proposals(recs: list[dict], seeds: list[Seed], profile, web_trace: dict | None = None) -> list[dict]:
+def _watched_titles(seeds: list[Seed], profile) -> TitleSet:
+    """Every title this person has watched, seeds and whole history, with the years the history records."""
+    history = [w for w in getattr(profile, "history", None) or [] if getattr(w, "title", "")]
+    years_by_id = {
+        (w.tmdb_id, w.media_type): w.year for w in history if getattr(w, "tmdb_id", None) is not None and w.year
+    }
+    years_by_name = {w.title: w.year for w in history if getattr(w, "year", None)}
+    # A seed has no year of its own; the history entry it came from does. With no entry, the seed matches any year.
+    entries = [
+        (s.title, years_by_id.get((s.tmdb_id, s.media_type)) or years_by_name.get(s.title)) for s in seeds if s.title
+    ]
+    entries += [(w.title, getattr(w, "year", None)) for w in history]
+    return TitleSet(entries)
+
+
+def _drop_watched_proposals(recs: list[dict], watched: TitleSet, web_trace: dict | None = None) -> list[dict]:
     """Drop proposals naming a title this person has already watched.
 
-    Both prompts say not to recommend one, and the structured path additionally removes seed titles
+    Both prompts say not to recommend one, and the structured path additionally removes watched titles
     from the candidate list before the model ever sees them — and the model proposes them anyway. On
     a live 30-seed run it returned six: Ted Lasso, Reacher, Slow Horses, Mr. Robot, The Capture and
     Star Trek: Strange New Worlds, all watched, all from its own knowledge rather than the list.
@@ -284,12 +302,7 @@ def _drop_watched_proposals(recs: list[dict], seeds: list[Seed], profile, web_tr
     leak on the live re-run: pools carry their own seed subset, so a title seeded in one pool is not
     seeded in another, and "Mr. Robot" came back as a proposal in the pool that had not seeded it.
     """
-    watched = {s.title.strip().lower() for s in seeds if getattr(s, "title", "")}
-    for watch in getattr(profile, "history", None) or []:
-        title = getattr(watch, "title", "")
-        if title:
-            watched.add(title.strip().lower())
-    kept = [r for r in recs if str(r.get("title", "")).strip().lower() not in watched]
+    kept = [r for r in recs if not watched.matches(r.get("title", ""), r.get("year"))]
     dropped = len(recs) - len(kept)
     if dropped and web_trace is not None:
         # Recorded rather than silent: a model that spends a quarter of its answer on already-watched
@@ -334,6 +347,7 @@ def _web_via_search(
     stats: GatherStats,
     web_trace: dict | None = None,
     *,
+    watched: TitleSet,
     cache: Cache | None = None,
     recent_count: int = _WEB_SEARCH_MAX_TITLES,
     guidance: Guidance | None = None,
@@ -353,6 +367,8 @@ def _web_via_search(
     ``web_trace`` (optional) collects a display record of the queries sent, whether each was cached,
     the RAG prompt handed to the curator, and the titles it proposed — the raw material of the run
     trace. Purely diagnostic; nothing here reads it back.
+
+    ``watched`` is the person's watched titles, built once by `web_recommendations`.
     """
     cache = cache or NullCache()
     trace_queries: list[dict] = []
@@ -439,14 +455,13 @@ def _web_via_search(
     if failed_seeds and len(failed_seeds) == len(searched):
         raise RuntimeError(f"every web search failed ({len(failed_seeds)} seeds)")
     results = _interleave(per_seed)
-    candidates = _drop_seed_titles(
-        _dedupe_titles(_interleave(per_seed_titles)),
-        [*seeds, *(seed for seed, kind in searched if kind != "recent")],
-    )
+    deduped = _dedupe_titles(_interleave(per_seed_titles))
+    candidates = _drop_watched_titles(deduped, watched)
     stats.web_found = list(candidates)
     stats.web_found_by_search = list(zip((kind for _, kind in searched), per_seed_titles, strict=True))
     if web_trace is not None:
         web_trace["searches"] = trace_queries
+        web_trace["watched_before_prompt"] = len(deduped) - len(candidates)
         # Sampled like every other trace list. The prompt may carry 300 candidates; the trace is
         # stored per user per run and rendered in a browser, so it takes a readable sample of them.
         web_trace["extracted"] = [_title_label(t) for t in candidates[:_TRACE_RETURNS_SAMPLE]]
@@ -664,7 +679,7 @@ def _fair_share(
 def _titles_as_proposals(candidates: list[TitleCandidate], web_trace: dict | None, *, reason: str) -> list[dict]:
     """Exa's extracted titles as proposals, skipping the model entirely.
 
-    The list is already interleaved across seeds, deduplicated and stripped of seed titles, so the
+    The list is already interleaved across seeds, deduplicated and stripped of watched titles, so the
     first k are a spread rather than one seed's haul. Downstream is unchanged: they resolve against
     TMDB, get filtered to the library, and are ranked and explained by `picker`, which needs no LLM.
     """
@@ -777,19 +792,15 @@ def _dedupe_titles(candidates: list[TitleCandidate]) -> list[TitleCandidate]:
     return out
 
 
-def _drop_seed_titles(candidates: list[TitleCandidate], seeds: list[Seed]) -> list[TitleCandidate]:
-    """Remove the titles this search was ABOUT from the titles it suggests.
+def _drop_watched_titles(candidates: list[TitleCandidate], watched: TitleSet) -> list[TitleCandidate]:
+    """Remove every title this person has watched from the titles a search suggests, before the model sees them.
 
-    An article headed "shows like Severance" names Severance, and the extraction dutifully lists it —
-    verified live, where the curator then proposed Severance to someone whose seed it was. The row
-    never shows it (the pipeline drops anything already watched further down), so the cost is quieter
-    than a wrong row: it burns one of the k proposal slots and reads as a bogus suggestion in the run
-    trace. Both prompts already say not to; this makes it true rather than requested.
-
-    Matched on the seed's title, not its id, because that is all the extraction gives us back.
+    An article headed "shows like Severance" names Severance, and any title in the person's history can turn up
+    the same way. Offered, it burns one of the k proposal slots; `_drop_watched_proposals` only removes it after
+    the model has spent the slot. ``watched`` is `_watched_titles`: the whole history plus the
+    searched seeds. Matched on the title and, when both sides give one, the year.
     """
-    watched = {s.title.strip().lower() for s in seeds if getattr(s, "title", "")}
-    return [c for c in candidates if c.title.strip().lower() not in watched]
+    return [c for c in candidates if not watched.matches(c.title, c.year)]
 
 
 def _title_label(candidate: TitleCandidate) -> str:

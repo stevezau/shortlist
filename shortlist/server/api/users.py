@@ -432,15 +432,55 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
     return {"updated": total, "cleaned": cleaned, "enabled": body.enabled}
 
 
+def fetch_seerr_identity(state, account_id: int) -> dict:
+    """What Overseerr reports for one account, stored with the choice so a later reset that reuses the id shows.
+
+    Raises:
+        HTTPException: 409 when Overseerr is not connected, 502 when it cannot be read, 400 when it has no
+            such account. Nothing is saved in any of these cases.
+    """
+    from shortlist.engine.clients.seerr import SeerrClient
+    from shortlist.engine.models import SeerrTarget
+    from shortlist.server.api.settings import _service_error_detail
+
+    with state.sessions() as session:
+        store = SettingsStore(session, state.secrets)
+        url = (store.get("requests.overseerr.url") or "").strip()
+        api_key = store.get("requests.overseerr.apikey") or ""
+    if not url or not api_key:
+        raise HTTPException(
+            status_code=409, detail="Overseerr isn't connected yet. Connect it in Settings, then choose the account."
+        )
+    try:
+        identities = SeerrClient(SeerrTarget(url=url, api_key=api_key)).user_identities()
+    except Exception as e:
+        raise HTTPException(
+            status_code=502, detail=f"{_service_error_detail('Overseerr', url, e)} The choice was not saved."
+        ) from e
+    if account_id not in identities:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Overseerr has no account number {account_id}. Pick one from the list.",
+        )
+    return identities[account_id]
+
+
 @router.patch("/{user_id}", response_model=UserOut)
 async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
+    identity = None
+    if patch.seerr_user_id:
+        # Read before the transaction opens: the database write lock is never held across a network call.
+        # Choosing the current account again reads too, which replaces a stale stored identity.
+        identity = await asyncio.get_running_loop().run_in_executor(
+            None, fetch_seerr_identity, state, patch.seerr_user_id
+        )
     with state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        mutation = prepare_person_in_session(session, user_id, patch)
+        mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
         user = apply_person_in_session(session, mutation)
         if mutation.steps:
             queue_convergence_in_session(session, mutation.steps, domain="people")

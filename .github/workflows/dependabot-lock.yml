@@ -72,6 +72,16 @@ jobs:
             exit 1
           fi
           api="repos/$GITHUB_REPOSITORY"
+          # A rerun of an old run holds a lock resolved from that run's commit. Accept only the run's own commit,
+          # or this job's lock commit on top of it (an earlier attempt of this job).
+          head=$(gh api "$api/git/ref/heads/$BRANCH" --jq .object.sha)
+          if [[ "$head" != "$GITHUB_SHA" ]]; then
+            parents=$(gh api "$api/commits/$head" --jq '[.parents[].sha] | join(" ")')
+            if [[ "$parents" != "$GITHUB_SHA" ]]; then
+              echo "::error::the branch moved since this run started; re-run the workflow from the branch's newest push"
+              exit 1
+            fi
+          fi
           current=$(gh api "$api/contents/requirements.lock?ref=$BRANCH" --jq .sha)
           if [ "$current" != "$(git hash-object --no-filters "$lock")" ]; then
             gh api -X PUT "$api/contents/requirements.lock" \

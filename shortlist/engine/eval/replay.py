@@ -19,13 +19,13 @@ means.
 **Read the numbers with the sample size in mind.** Ten to forty users at up to five holdouts each is
 at most a couple of hundred paired cases. That is enough to catch a change that breaks something, and
 not enough to prove a subtle improvement is real. The per-case table is the deliverable; the
-aggregate is a gut-check. `summarise()` says so in its own output rather than leaving a number to
+aggregate is a gut-check. `summarise_picked()` says so in its own output rather than leaving a number to
 imply more confidence than it can carry.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from statistics import median
@@ -63,7 +63,6 @@ class RowTitle:
     from_web: bool
     #: The search found it, and only favourite or older watches' searches did: the share history adds.
     via_history: bool = False
-    year: int | None = None
 
 
 @dataclass(frozen=True)
@@ -128,22 +127,10 @@ class ReplayOutcome:
     in_final_row_uncredited: bool = False
     #: The same pool ranked under each requested credit mode, by mode name.
     by_mode: dict[str, ModeResult] = field(default_factory=dict)
-    #: Release years of the in-library pool this case ranked, before any cut or truncation (None = undated).
-    pool_years: tuple[int | None, ...] = ()
 
     @property
     def hit(self) -> bool:
         return self.in_final_row
-
-
-@dataclass
-class Comparison:
-    """Two configs over the same cases, and what can honestly be said about the difference."""
-
-    label_a: str
-    label_b: str
-    outcomes_a: list[ReplayOutcome] = field(default_factory=list)
-    outcomes_b: list[ReplayOutcome] = field(default_factory=list)
 
 
 def holdout_cases(
@@ -320,10 +307,7 @@ def replay_case(
     watched = {(w.tmdb_id, w.media_type) for w in case.history_before if w.tmdb_id is not None}
     history_keys = {(s.tmdb_id, s.media_type) for s in (*favourite_seeds, *older_seeds)}
 
-    pool_years: tuple[int | None, ...] = ()
-
     def build_row(candidates: list[Candidate], *, record_drops: bool) -> tuple[list[Candidate], list[Candidate]]:
-        nonlocal pool_years
         in_library = candidates_mod.filter_candidates(
             candidates,
             library_index,
@@ -331,8 +315,6 @@ def replay_case(
             excluded_genres=set(),
             dropped=dropped if record_drops else [],
         )
-        if record_drops:
-            pool_years = tuple(c.year for c in in_library)
         ranked = ranking.cut_for_recency(
             in_library,
             [MediaType.MOVIE, MediaType.SHOW],
@@ -347,7 +329,6 @@ def replay_case(
             RowTitle(
                 tmdb_id=c.tmdb_id,
                 media_type=c.media_type,
-                year=c.year,
                 from_web="llm_web" in c.sources,
                 via_history=bool(c.web_seeds)
                 and all((seed.tmdb_id, seed.media_type) in history_keys for seed in c.web_seeds),
@@ -391,80 +372,7 @@ def replay_case(
         rank_uncredited=rank_off,
         in_final_row_uncredited=any((c.tmdb_id, c.media_type) == key for c in final_off),
         by_mode=by_mode,
-        pool_years=pool_years,
     )
-
-
-@dataclass(frozen=True)
-class YearStats:
-    """Release years of some titles: how old they run, and how many have no year at all."""
-
-    count: int
-    median: float | None
-    pct_before_2000: float
-    pct_before_1990: float
-    pct_undated: float
-
-
-def year_stats(years: Iterable[int | None]) -> YearStats:
-    """Median year and the share before 2000 / before 1990 / undated, each over ALL titles given."""
-    all_years = list(years)
-    dated = [y for y in all_years if y is not None]
-    total = len(all_years)
-
-    def share(n: int) -> float:
-        return n / total if total else 0.0
-
-    return YearStats(
-        count=total,
-        median=median(dated) if dated else None,
-        pct_before_2000=share(sum(y < 2000 for y in dated)),
-        pct_before_1990=share(sum(y < 1990 for y in dated)),
-        pct_undated=share(total - len(dated)),
-    )
-
-
-def summarise(comparison: Comparison) -> str:
-    """The aggregate, written so it cannot be mistaken for proof.
-
-    Every line that could be read as a verdict carries the reason it is not one. At this sample size
-    the per-case table is the evidence; this is orientation.
-    """
-    a, b = comparison.outcomes_a, comparison.outcomes_b
-    if not a or len(a) != len(b):
-        return "No comparable cases to summarise."
-
-    def rate(rows: list[ReplayOutcome], pick) -> float:
-        return sum(pick(r) for r in rows) / len(rows)
-
-    wins = sum(1 for x, y in zip(a, b, strict=True) if y.reciprocal_rank > x.reciprocal_rank)
-    losses = sum(1 for x, y in zip(a, b, strict=True) if y.reciprocal_rank < x.reciprocal_rank)
-    ties = len(a) - wins - losses
-    decided = wins + losses
-
-    lines = [
-        f"{len(a)} paired cases · {comparison.label_a} vs {comparison.label_b}",
-        f"  candidate recall  {rate(a, lambda r: r.gathered):.2f} -> {rate(b, lambda r: r.gathered):.2f}",
-        f"  hit@row_size      {rate(a, lambda r: r.hit):.2f} -> {rate(b, lambda r: r.hit):.2f}",
-        f"  MRR               {rate(a, lambda r: r.reciprocal_rank):.3f} -> {rate(b, lambda r: r.reciprocal_rank):.3f}",
-        f"  better/worse/same {wins} / {losses} / {ties}",
-    ]
-    if decided == 0:
-        lines.append("  Every case tied. This change did nothing measurable here.")
-    else:
-        agreement = max(wins, losses) / decided
-        direction = "better" if wins > losses else "worse"
-        if agreement >= TRUST_THRESHOLD:
-            lines.append(
-                f"  {agreement:.0%} of decided cases agree it is {direction}. Consistent enough to be "
-                f"worth acting on. Still read the per-case table for who got worse."
-            )
-        else:
-            lines.append(
-                f"  Only {agreement:.0%} of decided cases agree (need {TRUST_THRESHOLD:.0%} at this "
-                f"sample size). Treat as noise and read the per-case table."
-            )
-    return "\n".join(lines)
 
 
 #: How far a held-out title got, in order. A title that fell out at a stage is reported at the last one it reached.

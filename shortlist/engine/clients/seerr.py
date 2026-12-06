@@ -116,7 +116,7 @@ class SeerrError(RuntimeError):
 class PartialRead(SeerrError):
     """A paged walk ended short of what the server said it held.
 
-    Raised only by the reads that can take a row DOWN (`requests`, `user_plex_ids`): a title the walk
+    Raised only by the reads that can take a row DOWN (`requests`, `user_identities`): a title the walk
     dropped reads as "nothing requested", and a person missing from the user list reads as "linked to
     nobody" — either would remove rows on the strength of a read that did not happen.
     """
@@ -323,18 +323,32 @@ class SeerrClient:
         logger.warning("{}: recent completions hit the {}-page cap", self.app_name, self._RECENT_MAX_PAGES)
         return out
 
-    def user_plex_ids(self) -> dict[int, int | None]:
-        """Seerr user id -> ``plexId`` (None for a local account never linked to Plex).
+    def user_identities(self) -> dict[int, dict]:
+        """Seerr user id -> ``{"created_at", "plex_id"}``, what tells one account from another with the same id.
 
-        The only identity Shortlist trusts: ``plexId`` is the same number as ``users.plex_account_id``
-        (fixture ``overseerr_requests_page.json``), so a request maps to a person with no name match.
+        ``plex_id`` is None for a local account never linked to Plex. A reset or reinstalled Overseerr can
+        hand an id out again, but not with the same ``createdAt``. A stored choice is verified by comparing
+        ``createdAt`` plus ``plexId`` (see ``requests_row.verify_chosen``).
         """
-        out: dict[int, int | None] = {}
+        out: dict[int, dict] = {}
         for row in self._paged("/user", permission=_MANAGE_USERS, strict=True):
             if not isinstance(row, dict) or _int_or_none(row.get("id")) is None:
                 continue
-            out[int(row["id"])] = _int_or_none(row.get("plexId"))
+            created = row.get("createdAt")
+            out[int(row["id"])] = {
+                "created_at": created if isinstance(created, str) else None,
+                "plex_id": _int_or_none(row.get("plexId")),
+            }
         return out
+
+    def user_plex_ids(self) -> dict[int, int | None]:
+        """Seerr user id -> ``plexId`` (None for a local account never linked to Plex).
+
+        Built from ``user_identities``. The only identity Shortlist trusts for matching a request to a
+        person: ``plexId`` is the same number as ``users.plex_account_id`` (fixture
+        ``overseerr_requests_page.json``), so a request maps to a person with no name match.
+        """
+        return {uid: identity["plex_id"] for uid, identity in self.user_identities().items()}
 
     def arr_settings(self) -> dict[str, list[dict]]:
         """The Radarr and Sonarr servers Seerr sends to, with each one's ``tagRequests`` switch.

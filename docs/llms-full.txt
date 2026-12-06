@@ -271,6 +271,9 @@ The sidebar has Dashboard, Rows, Users, Privacy, Runs, Requests, Activity and Se
 indicator shows running, queued and recent background work. The bell holds notifications and actions
 that need you. The screenshots use sample accounts and titles.
 
+The button at the top of the sidebar folds it down to icons, and Shortlist remembers the choice in this
+browser. Help & docs, Have an issue?, Star on GitHub and Buy me a coffee are icons at its foot.
+
 After you update Shortlist, the next page you open shows **What's new**, the release notes since you
 last read them. Close it and it stays closed until the next release.
 
@@ -2034,6 +2037,8 @@ say) never uses another auto-request slot. Everything sent moves to the **Sent t
 log, with when it went, the app's answer (for example "added to Radarr") and the same why-it-was-wanted
 breakdown. Each entry links to the title's page in Radarr or Sonarr. **Clear** hides an entry. The
 title stays in Radarr or Sonarr and is never re-requested.
+**Request again** moves an entry back to Waiting so you can send it again, for example after you removed the title
+from Radarr or Sonarr. If auto-send is on, the next run may send it.
 
 Other protections:
 
@@ -2253,14 +2258,21 @@ account.
 
 ### Matching people to Overseerr accounts
 
-An Overseerr account is
-linked to a person automatically when it signed in with the same Plex account. When that doesn't fit,
-open the person's page, go to **Settings**, and pick their account under **Overseerr account**. You
-need this when they use a local Overseerr account, when they are a managed profile (which can't sign
-in to Overseerr), or when you request as one account and watch on another. An account belongs to one
-person. If that person has left the server, you can choose the account for someone else. Shortlist never guesses a match from a name or an email: a wrong guess would put one person's
-requests in another person's private row. A tag that fits nobody, that two people could both claim,
-or whose leading number is the Overseerr user ID of an account you chose for someone else, is ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
+An Overseerr account is linked to a person automatically when it signed in with the same Plex account.
+When that doesn't fit, open the person's page, go to **Settings**, and pick their account under
+**Overseerr account**. You need this when they use a local Overseerr account, when they are a managed
+profile (which can't sign in to Overseerr), or when you request as one account and watch on another.
+Overseerr has to answer when you choose an account.
+
+If you later reset Overseerr and it gives that account to someone else, Shortlist ignores your choice
+and says so in the row editor's **Where requests are read from** panel. On the person's page, pick
+**Automatic**, then choose their account again (click **Change** if the list is hidden).
+
+An account belongs to one person. If that person has left the server, you can choose the account for
+someone else. Shortlist never guesses a match from a name or an email: a wrong guess would put one
+person's requests in another person's private row. A tag that fits nobody, that two people could both
+claim, or whose leading number is the Overseerr user ID of an account you chose for someone else, is
+ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
 or **Not linked** (click it to choose their account), plus the tag they've been given by hand.
 
 ### Use my own tags
@@ -2842,7 +2854,7 @@ Google native Search may perform several billable searches inside one provider r
 Shortlist can't cap that cost.
 
 Sending acquisition requests uses a fixed, reviewed batch. An uncertain result isn't sent again
-automatically. Open **Requests → Acquisition checks needing review**, inspect the destination
+automatically. Open **Requests → Sends we couldn't confirm**, inspect the destination
 service, and use **Allow retry** only if another send is appropriate. An assistant can't override its
 own uncertain outcome.
 
@@ -3517,7 +3529,7 @@ POST   /api/users/sync
 POST   /api/users/set-enabled {enabled}
 ```
 
-- `seerr_user_id` (integer 0 or more, default 0 = automatic, by the Overseerr account's Plex sign-in) is the Overseerr user a "Your requests" row reads this person's requests from. An account can belong to one person (409 naming the holder, unless that person has left the server or been removed). `GET /api/settings/overseerr/options` lists each account with its `plex_id`.
+- `seerr_user_id` (integer 0 or more, default 0 = automatic, by the Overseerr account's Plex sign-in) is the Overseerr user a "Your requests" row reads this person's requests from. An account can belong to one person (409 naming the holder, unless that person has left the server or been removed). `GET /api/settings/overseerr/options` lists each account with its `plex_id`. Choosing an account (any nonzero value, including the one already chosen) reads Overseerr first and returns 409 when Overseerr is not connected, 502 when it cannot be reached (nothing is saved), and 400 when it has no such account.
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. The users row and their saved share-filter snapshot stay, because uninstall restores from the snapshot.
@@ -3836,6 +3848,7 @@ POST /api/requests/reject {ids}
 POST /api/requests/restore {ids}
 POST /api/requests/delete {ids}
 POST /api/requests/clear {ids}
+POST /api/requests/{candidate_id}/request-again -> {id, status: "pending"}
 POST /api/requests/hold-preview {media_type?, genres[], tags[], except_companies[]?, except_min_rating?}
 GET  /api/requests/tmdb-companies?q=
 GET  /api/requests/row-sources?pattern=
@@ -3844,6 +3857,7 @@ GET  /api/requests/row-sources?pattern=
 - `GET /api/requests` is the inbox: pending first, then sent, then rejected, capped at 500 rows. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. It is applied before the cap, so picking a name searches the whole history. Omitted means everyone.
 - `status` -> `{statuses: {request_id: "downloaded"|"downloading"|"queued"|"unmonitored"|null}, radarr: "ok"|"unreachable"|"off", sonarr: same}`. Live Sonarr and Radarr status for waiting and sent items. Rejected items are skipped. `null` means the app doesn't track it. `radarr` and `sonarr` report reachability separately. The list itself makes no Arr calls. The inbox polls it every 10s only while a title is downloading, and every 30s while an app is unreachable.
 - `reject` is permanent. `restore` un-rejects, moving titles back to Waiting. `delete` removes titles, which can re-surface. `clear` hides sent items from the log without un-sending them. The record stays, so the title isn't re-requested.
+- `request-again` moves a sent title back to Waiting so it can be sent again. It requires the owner browser session and CSRF. It returns `404` for an unknown title and `409` when the title was not sent, or has a send Shortlist hasn't confirmed (resolve it under Sends we couldn't confirm first). Its finished sends are released, so the title can go out again. If auto-send is on, the next run may send it.
 - `hold-preview` -> `{checked, held[{tmdb_id, title, year, reason, story, companies[{id, name}]}], unread, excepted[{tmdb_id, title, year, reason, exception}]}`. Which waiting titles of `media_type` (`movie`, the default, or `show`) these TMDB genre ids and tag ids would hold back from automatic sending. `genres` are ids from that kind's own TMDB genre list. `excepted` lists the matches the draft exceptions send anyway. `companies` are a held title's production companies. It is the Requests tab's live check. It saves nothing and returns 503 without a TMDB key. `unread` counts titles TMDB could not answer for.
 - `tmdb-companies` -> `[{id, name, country, logo_path}]`. TMDB production companies matching `q`, for the studio exceptions: up to 20, an exact name first, then names starting with `q`. A `q` under 2 characters returns `[]` without asking anyone. It returns 503 without a TMDB key.
 - `row-sources` -> `{overseerr, radarr, sonarr: "connected"|"unreachable"|"off", complete, problems[], seerr_requests, seerr_requesters, seerr_linked, servers[{kind, name, is4k, tag_requests}], tagged_movies, tagged_shows, people[{user_id, display_name, linked, ready}], tags[{label, source: "overseerr"|"pattern"|"override", user_id, display_name, titles, ambiguous}]}`.
@@ -3854,14 +3868,14 @@ GET  /api/requests/row-sources?pattern=
 
 A request candidate carries the Arr's `titleSlug` once sent (`arr_slug` on `GET /api/requests`), which the Sent log deep-links to. It also carries TMDB's `poster_path` (such as `"/abc.jpg"`, or `""` when TMDB has no artwork) and `overview` (`""` when TMDB has none or the row predates the field). Both backfill on the next run that re-surfaces the title. A title on an Arr import-exclusion list is flagged `excluded` and never auto-sent. `clear` sets a `hidden` flag on a sent entry and keeps the record that stops a still-downloading title being re-requested.
 
-Manual sends, scheduled acquisition and assistant sends share durable title reservations. A reserved or uncertain title cannot be sent again through a different path or by deleting its inbox entry. Conflicting manual sends return `409`. The owner can inspect and release a terminal claim after checking the destination service:
+Manual sends, scheduled acquisition and assistant sends share durable title reservations. A reserved or uncertain title cannot be sent again through a different path or by deleting its inbox entry. Conflicting manual sends return `409`. The owner can list the claims whose outcome is unknown and release one after checking the destination service:
 
 ```
 GET  /api/requests/acquisition-claims?limit=100&offset=0 -> {items, next_offset}
 POST /api/requests/acquisition-claims/{claim_id}/release {review_token, expected_status: "outcome_unknown"|"succeeded", checked_destination: true} -> {id, status: "released"}
 ```
 
-These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. See **Requests → Acquisition checks needing review** in the browser.
+The list returns only claims with status `outcome_unknown`. Release accepts `outcome_unknown` and `succeeded`. These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. It makes the title sendable again, and its inbox entry stays pending for a normal send. See **Requests → Sends we couldn't confirm** in the browser.
 
 ## Events and notifications
 
@@ -4295,9 +4309,9 @@ or credential prevents dispatch under the old plan. An uncertain title remains c
 new plans and candidate archival; inspect the destination before taking recovery action.
 
 Manual inbox sends and scheduled acquisition use the same durable claim checks. In **Requests →
-Acquisition checks needing review**, the owner can inspect a terminal outcome and choose **Allow
+Sends we couldn't confirm**, the owner can inspect an uncertain outcome and choose **Allow
 retry** after checking the service. The browser submits the exact reviewed claim and
-status; active claims cannot be released. Release removes the retry restriction and sends nothing. This recovery authority is not exposed through MCP.
+status. Release removes the retry restriction and sends nothing. This recovery authority is not exposed through MCP.
 
 Committed privacy convergence still runs when a grant is later revoked. This closes work already
 owed by a local change and authorizes no new operation. Operation results and

@@ -11,7 +11,7 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from shortlist.engine.eval.replay import Comparison, ReplayOutcome, holdout_cases, replay_case, summarise
+from shortlist.engine.eval.replay import holdout_cases, replay_case
 from shortlist.engine.models import (
     Candidate,
     EngineConfig,
@@ -214,49 +214,3 @@ class TestReplayCase:
         )
 
         assert outcome.ratings_trusted is True, "an account with no ratings has nothing to distrust"
-
-
-class TestSummarise:
-    def _outcome(self, rr: float, label: str) -> ReplayOutcome:
-        case = holdout_cases(
-            UserProfile(username="u", plex_account_id=1, user_type=UserType.SHARED),
-            [watched("a", days_ago=0, tmdb_id=1), watched("b", days_ago=1, tmdb_id=2)],
-            max_holdouts=1,
-        )[0]
-        return ReplayOutcome(
-            case=case,
-            config_label=label,
-            gathered=rr > 0,
-            rank=int(1 / rr) if rr else None,
-            pool_size=10,
-            in_final_row=rr >= 0.5,
-            reciprocal_rank=rr,
-        )
-
-    def test_a_marginal_split_is_reported_as_noise_not_a_result(self):
-        """The number this harness most easily produces at N=40 is a meaningless 51/49, and a bare
-        "+0.03 MRR" would be read as a win."""
-        a = [self._outcome(0.5, "a") for _ in range(10)]
-        b = [self._outcome(1.0, "b") for _ in range(5)] + [self._outcome(0.25, "b") for _ in range(5)]
-
-        text = summarise(Comparison("a", "b", a, b))
-
-        assert "noise" in text.lower()
-
-    def test_a_consistent_direction_is_reported_as_worth_acting_on(self):
-        a = [self._outcome(0.25, "a") for _ in range(10)]
-        b = [self._outcome(1.0, "b") for _ in range(9)] + [self._outcome(0.2, "b")]
-
-        text = summarise(Comparison("a", "b", a, b))
-
-        assert "worth acting on" in text.lower()
-        assert "per-case table" in text.lower(), "even a good result must point at the evidence"
-
-    def test_all_ties_says_nothing_measurable_happened(self):
-        a = [self._outcome(0.5, "a") for _ in range(6)]
-        b = [self._outcome(0.5, "b") for _ in range(6)]
-
-        assert "nothing measurable" in summarise(Comparison("a", "b", a, b)).lower()
-
-    def test_no_cases_does_not_divide_by_zero(self):
-        assert "cases to summarise" in summarise(Comparison("a", "b", [], [])).lower()

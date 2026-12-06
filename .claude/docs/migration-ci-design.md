@@ -71,8 +71,8 @@ Decisions:
   `()`, which makes the same file fingerprint identically across that span. CI and the image run 3.12; the
   manifest was generated on 3.14.6 and checked on 3.9.6.
 - **Trade-off.** The manifest is in the repo, so it can be edited in the same commit as the migration. An
-  `amended:` line with a written reason shows up in the diff, which is what the Architecture Review rule for
-  migrations needs to read.
+  `amended:` line with a written reason shows up in the diff, which is what `safety-review`'s migration check
+  needs to read.
 
 ---
 
@@ -187,7 +187,7 @@ False fires, with the answer to each:
 6. **`--write` forgotten.** Fails with a one-command fix.
 
 The risk the design does not remove is `--amend` becoming reflexive. Any diff that changes a migration goes to
-Architecture Review, and an `amended:` line is what that review should read first.
+`safety-review` on Opus, and an `amended:` line is what that review should read first.
 
 ---
 

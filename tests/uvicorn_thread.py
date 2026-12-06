@@ -68,5 +68,6 @@ class UvicornThread(threading.Thread):
 
     def stop(self) -> None:
         self.server.should_exit = True
-        self.join(timeout=10)
+        if self.is_alive():
+            self.join(timeout=10)
         self._sock.close()

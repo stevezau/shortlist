@@ -961,6 +961,10 @@ export const api = {
       body: JSON.stringify({ ids }),
     }),
 
+  // Move a SENT title back to Waiting, releasing its finished acquisition claim so it can be sent again.
+  requestAgain: (id: number): Promise<{ id: number; status: string }> =>
+    request(`/api/requests/${id}/request-again`, { method: "POST" }),
+
   /** Live Sonarr/Radarr status for every waiting and sent title, plus whether each app answered. */
   getArrStatus: (): Promise<ArrStatus> => request("/api/requests/status"),
 

@@ -2,9 +2,14 @@
 
 [![Build][build-shield]][build-url]
 [![Release][release-shield]][release-url]
+[![Coverage][codecov-shield]][codecov-url]
 [![Docker Pulls][docker-shield]][docker-url]
+[![Image Size][size-shield]][size-url]
+[![Stargazers][stars-shield]][stars-url]
+[![Issues][issues-shield]][issues-url]
 [![MIT License][license-shield]][license-url]
 [![AI-Assisted][ai-shield]][ai-url]
+[![Buy me a coffee][kofi-shield]][kofi-url]
 
 </div>
 
@@ -162,3 +167,13 @@ MIT © Steven Adams
 [license-url]: https://github.com/stevezau/shortlist/blob/master/LICENSE
 [ai-shield]: https://img.shields.io/badge/AI--Assisted-Claude%20Code-8A2BE2?style=for-the-badge&logo=anthropic&logoColor=white
 [ai-url]: https://claude.com/claude-code
+[codecov-shield]: https://img.shields.io/codecov/c/github/stevezau/shortlist?style=for-the-badge&labelColor=a06a00
+[codecov-url]: https://codecov.io/gh/stevezau/shortlist
+[size-shield]: https://img.shields.io/docker/image-size/stevezzau/shortlist/latest?style=for-the-badge&label=image&color=a06a00
+[size-url]: https://hub.docker.com/r/stevezzau/shortlist/tags
+[stars-shield]: https://img.shields.io/github/stars/stevezau/shortlist.svg?style=for-the-badge&color=a06a00
+[stars-url]: https://github.com/stevezau/shortlist/stargazers
+[issues-shield]: https://img.shields.io/github/issues/stevezau/shortlist.svg?style=for-the-badge&labelColor=a06a00
+[issues-url]: https://github.com/stevezau/shortlist/issues
+[kofi-shield]: https://img.shields.io/badge/Buy%20me%20a%20coffee-FF5E5B?style=for-the-badge&logo=kofi&logoColor=white
+[kofi-url]: https://ko-fi.com/stevezau
