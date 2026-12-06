@@ -163,7 +163,7 @@ describe("the run summary's Result", () => {
     renderDetail();
 
     expect(
-      within(await strip()).getByText("Details below · Plex’s share filters weren’t read on this run"),
+      within(await strip()).getByText("Plex’s share filters weren’t read on this run. Details below"),
     ).toBeInTheDocument();
   });
 });

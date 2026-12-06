@@ -360,7 +360,7 @@ describe("RunDetailPage — grouped by library", () => {
     expect(screen.queryByText("Web searches")).not.toBeInTheDocument();
   });
 
-  it("gives the AI-tokens figure no tooltip when there is no split or by-step breakdown", async () => {
+  it("still says what a legacy run's AI-tokens total counts, and whether cached input is in it", async () => {
     const r = run([]);
     r.stats = { users_ok: 1, users_error: 0, llm_tokens: 9000 }; // legacy run: total but no split
     getRun.mockResolvedValue(r);
@@ -370,8 +370,10 @@ describe("RunDetailPage — grouped by library", () => {
     await expandRows();
 
     expect((await screen.findAllByText("9,000"))[0]).toBeInTheDocument();
-    // A legacy run has the total only, so a tooltip would have nothing to add.
-    expect(screen.getByText("AI tokens").closest("[title]")).toBeNull();
+    expect(screen.getByText("AI tokens").closest("[title]")).toHaveAttribute(
+      "title",
+      "Input plus output tokens. Cached input counts for OpenAI and Gemini, not for Claude.",
+    );
   });
 
   it("splits the AI tokens into input and output, which are billed at different rates", async () => {

@@ -32,7 +32,7 @@ describe("RowLimitsFields", () => {
     render(<Harness patches={[]} />);
     expect(screen.getByLabelText("Longest it can run (minutes)")).toHaveValue(null);
     expect(screen.getByLabelText("Lowest rating (out of 10)")).toHaveValue(null);
-    expect(screen.getAllByText(/blank means no limit/i).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Leave a box blank for no limit/).length).toBeGreaterThan(0);
   });
 
   it("sends a number for a typed value", async () => {

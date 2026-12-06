@@ -56,18 +56,24 @@ function tokenTitle(
   tokens: number,
   output: number | undefined,
   byStep: Record<string, number> | undefined,
-): string | undefined {
+): string {
   const split =
     output != null && output <= tokens
       ? `${(tokens - output).toLocaleString()} in, ${output.toLocaleString()} out.`
       : "";
   const steps = tokenSteps(byStep);
   const stepsText = steps.length > 0 ? `${steps.join(", ")}.` : "";
-  if (!split && !stepsText) return undefined;
+  // A run recorded before the split was measured has only the total, so the title says what it counts.
+  const what = split || stepsText ? "" : "Input plus output tokens.";
   // Anthropic's `input_tokens` excludes cache reads and writes (and Shortlist sets no cache_control);
   // OpenAI's `total_tokens` and Gemini's `total_token_count` count cached input inside the prompt figure.
   const cached = "Cached input counts for OpenAI and Gemini, not for Claude.";
-  return [split, stepsText, cached].filter(Boolean).join(" ");
+  return [what, split, stepsText, cached].filter(Boolean).join(" ");
+}
+
+/** Facts as one line of sentences: "A. B. Details below". */
+function sentences(parts: (string | null)[]): string {
+  return parts.filter(Boolean).join(". ");
 }
 
 function percent(share: number): string {
@@ -342,12 +348,13 @@ function PrivacyCell({ run }: { run: RunDetail }) {
           label="Privacy"
           tone={verdict.flagged.length > 0 ? "warn" : "neutral"}
           value="Not fully measured"
-          sub={
-            flaggedLink(verdict.flagged) ??
-            (run.privacy?.unreadable_filters === null
+          // Privacy facts are never dropped for brevity: the reason the run couldn't measure stays beside the link.
+          sub={sentences([
+            run.privacy?.unreadable_filters === null
               ? "Plex’s share filters weren’t read on this run"
-              : "Not every account was checked")
-          }
+              : "Not every account was checked",
+            flaggedLink(verdict.flagged),
+          ])}
         />
       );
     case "no_accounts":
@@ -379,7 +386,7 @@ function PrivacyCell({ run }: { run: RunDetail }) {
           // Left alone is the owner's own choice, so on its own it is no warning — but never the green all-clear.
           tone={faults > 0 ? "warn" : "neutral"}
           value={`${verdict.hiding} of ${verdict.total} accounts hide every row`}
-          sub={link ?? gaps[0]}
+          sub={sentences([...gaps, link])}
         />
       );
     }
