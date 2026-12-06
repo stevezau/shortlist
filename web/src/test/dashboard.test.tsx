@@ -287,7 +287,7 @@ describe("the dashboard's Last run", () => {
     renderDashboard();
 
     const cell = await within(await strip()).findByTestId("status-last-run");
-    expect(await within(cell).findByText(/· 2 failed/)).toBeInTheDocument();
+    expect(await within(cell).findByText(/, 2 failed/)).toBeInTheDocument();
     const dot = cell.querySelector("span[class*='rounded-full']");
     expect(dot?.className).toMatch(/warning/);
   });

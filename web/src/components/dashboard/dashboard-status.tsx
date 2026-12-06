@@ -65,11 +65,11 @@ function LastRunCell({
         sub={
           <>
             <Link to={`/runs/${run.id}`} className={linkClass}>
-              {chain.finishedAt ? `${dayTime(chain.finishedAt)} · ${timeAgo(chain.finishedAt)}` : `Run #${run.id}`}
+              {chain.finishedAt ? `${dayTime(chain.finishedAt)} (${timeAgo(chain.finishedAt)})` : `Run #${run.id}`}
             </Link>
             {/* A dry run wrote nothing, so its "OK" is not a claim about anyone's rows. */}
-            {chain.dryRun && " · dry run"}
-            {failed > 0 && ` · ${failed} failed`}
+            {chain.dryRun && ", dry run"}
+            {failed > 0 && `, ${failed} failed`}
           </>
         }
       />
@@ -86,7 +86,7 @@ function LastRunCell({
         label="Last run"
         tone={status === "error" ? "error" : status === "ok" ? "ok" : "neutral"}
         value={runStatusLabel(status)}
-        sub={finished ? `${dayTime(finished)} · ${timeAgo(finished)}` : undefined}
+        sub={finished ? `${dayTime(finished)} (${timeAgo(finished)})` : undefined}
       />
     );
   }

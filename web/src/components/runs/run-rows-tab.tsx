@@ -66,9 +66,10 @@ function RowHeaderName({ group, libraries }: { group: RunRowGroup; libraries: st
   return (
     <>
       {group.libraries.map((library, i) => (
+        // The comma belongs to the name before it, so a wrap never starts a line with one.
         <span key={library}>
-          {i > 0 && <span className="text-muted-foreground">, </span>}
           <RowName name={group.template} libraryName={library} plain />
+          {i < group.libraries.length - 1 && <span className="text-muted-foreground">, </span>}
         </span>
       ))}
     </>
