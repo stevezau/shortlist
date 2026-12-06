@@ -473,14 +473,11 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
     state = request.app.state
     identity = None
     if patch.seerr_user_id:
-        with state.sessions() as session:
-            current = session.get(User, user_id)
-            changing = current is not None and current.seerr_user_id != patch.seerr_user_id
-        if changing:
-            # Read before the transaction opens: the database write lock is never held across a network call.
-            identity = await asyncio.get_running_loop().run_in_executor(
-                None, fetch_seerr_identity, state, patch.seerr_user_id
-            )
+        # Read before the transaction opens: the database write lock is never held across a network call.
+        # Choosing the current account again reads too, which replaces a stale stored identity.
+        identity = await asyncio.get_running_loop().run_in_executor(
+            None, fetch_seerr_identity, state, patch.seerr_user_id
+        )
     with state.sessions() as session:
         session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)

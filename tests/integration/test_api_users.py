@@ -2145,18 +2145,46 @@ class TestChosenAccountIdentityOnSave:
         assert route.call_count == calls  # clearing needs no read, so it works with Overseerr down
         assert self._stored(client, uid) == (0, None)
 
-    def test_resaving_the_same_account_does_not_need_overseerr(self, client: TestClient):
+    def test_choosing_the_same_account_again_replaces_a_stale_identity(self, client: TestClient):
+        self._connect(client)
+        uid = self._sarah(client)
+        with client.app.state.sessions() as session:
+            user = session.get(User, uid)
+            user.seerr_user_id = 7
+            user.seerr_identity = {"created_at": "2020-01-01T00:00:00.000Z", "plex_id": None}
+            session.commit()
+        with respx.mock:
+            respx.get("http://seerr/api/v1/user").mock(return_value=httpx.Response(200, json=SEERR_USERS))
+            r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 7})
+
+        assert r.status_code == 200
+        assert self._stored(client, uid) == (7, {"created_at": "2026-03-04T05:06:07.000Z", "plex_id": None})
+
+    def test_choosing_the_same_account_again_with_overseerr_down_is_refused(self, client: TestClient):
+        self._connect(client)
+        uid = self._sarah(client)
+        with client.app.state.sessions() as session:
+            user = session.get(User, uid)
+            user.seerr_user_id = 7
+            user.seerr_identity = {"created_at": "2020-01-01T00:00:00.000Z", "plex_id": None}
+            session.commit()
+        with respx.mock:
+            respx.get("http://seerr/api/v1/user").mock(side_effect=httpx.ConnectError("refused"))
+            r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 7})
+
+        assert r.status_code == 502
+        assert self._stored(client, uid) == (7, {"created_at": "2020-01-01T00:00:00.000Z", "plex_id": None})
+
+    def test_switching_to_another_account_stores_that_accounts_identity(self, client: TestClient):
         self._connect(client)
         uid = self._sarah(client)
         with respx.mock:
             respx.get("http://seerr/api/v1/user").mock(return_value=httpx.Response(200, json=SEERR_USERS))
             client.patch(f"/api/users/{uid}", json={"seerr_user_id": 7})
-        with respx.mock:
-            respx.get("http://seerr/api/v1/user").mock(side_effect=httpx.ConnectError("refused"))
-            r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 7, "nickname": "Sal"})
+            r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 8})
 
         assert r.status_code == 200
-        assert self._stored(client, uid)[1] == {"created_at": "2026-03-04T05:06:07.000Z", "plex_id": None}
+        assert self._stored(client, uid) == (8, {"created_at": "2026-03-05T05:06:07.000Z", "plex_id": 4321})
 
     def test_releasing_a_departed_holders_account_clears_their_identity(self, client: TestClient):
         self._connect(client)

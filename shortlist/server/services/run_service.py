@@ -815,10 +815,10 @@ class RunService:
 
     def _record_seerr_identities(self, run_id: int, ctx: EngineContext) -> None:
         """Keep what the run read about chosen Overseerr accounts. A database write only, so dry runs do it too."""
-        ledger = ctx.request_ledger
-        if ledger is None or not ledger.seerr_identity_seen:
-            return
         try:
+            ledger = ctx.request_ledger
+            if ledger is None or not ledger.seerr_identity_seen:
+                return
             record_seerr_identities(self._sessions, ledger.seerr_identity_seen)
         except Exception as e:
             logger.warning("run {}: recording Overseerr account identities failed ({})", run_id, type(e).__name__)

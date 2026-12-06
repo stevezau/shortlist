@@ -116,7 +116,7 @@ class SeerrError(RuntimeError):
 class PartialRead(SeerrError):
     """A paged walk ended short of what the server said it held.
 
-    Raised only by the reads that can take a row DOWN (`requests`, `user_plex_ids`): a title the walk
+    Raised only by the reads that can take a row DOWN (`requests`, `user_identities`): a title the walk
     dropped reads as "nothing requested", and a person missing from the user list reads as "linked to
     nobody" — either would remove rows on the strength of a read that did not happen.
     """
@@ -327,7 +327,8 @@ class SeerrClient:
         """Seerr user id -> ``{"created_at", "plex_id"}``, what tells one account from another with the same id.
 
         ``plex_id`` is None for a local account never linked to Plex. A reset or reinstalled Overseerr can
-        hand an id out again, but not with the same ``createdAt``.
+        hand an id out again, but not with the same ``createdAt``. A stored choice is verified by comparing
+        ``createdAt`` plus ``plexId`` (see ``requests_row.verify_chosen``).
         """
         out: dict[int, dict] = {}
         for row in self._paged("/user", permission=_MANAGE_USERS, strict=True):
@@ -343,8 +344,9 @@ class SeerrClient:
     def user_plex_ids(self) -> dict[int, int | None]:
         """Seerr user id -> ``plexId`` (None for a local account never linked to Plex).
 
-        The only identity Shortlist trusts: ``plexId`` is the same number as ``users.plex_account_id``
-        (fixture ``overseerr_requests_page.json``), so a request maps to a person with no name match.
+        Built from ``user_identities``. The only identity Shortlist trusts for matching a request to a
+        person: ``plexId`` is the same number as ``users.plex_account_id`` (fixture
+        ``overseerr_requests_page.json``), so a request maps to a person with no name match.
         """
         return {uid: identity["plex_id"] for uid, identity in self.user_identities().items()}
 

@@ -43,7 +43,7 @@ POST   /api/users/sync
 POST   /api/users/set-enabled {enabled}
 ```
 
-- `seerr_user_id` (integer 0 or more, default 0 = automatic, by the Overseerr account's Plex sign-in) is the Overseerr user a "Your requests" row reads this person's requests from. An account can belong to one person (409 naming the holder, unless that person has left the server or been removed). `GET /api/settings/overseerr/options` lists each account with its `plex_id`.
+- `seerr_user_id` (integer 0 or more, default 0 = automatic, by the Overseerr account's Plex sign-in) is the Overseerr user a "Your requests" row reads this person's requests from. An account can belong to one person (409 naming the holder, unless that person has left the server or been removed). `GET /api/settings/overseerr/options` lists each account with its `plex_id`. Choosing an account (any nonzero value, including the one already chosen) reads Overseerr first and returns 409 when Overseerr is not connected, 502 when it cannot be reached (nothing is saved), and 400 when it has no such account.
 - `requested_by_tag` (string, max 64, default "") is a Radarr/Sonarr tag a "Your requests" row credits to this person when it fits no row's tag pattern. "" clears it. A tag two people both claim credits neither, and so does one whose leading number is the Overseerr user ID of an account chosen for someone else.
 - A `prefs` key sent as `null` clears that preference. Omitted keys keep their stored value.
 - `DELETE` only works for someone plex.tv no longer lists (409 for anyone still on the share). It drops their picks and run history and hides them from the list. The users row and their saved share-filter snapshot stay, because uninstall restores from the snapshot.
@@ -364,6 +364,7 @@ POST /api/requests/reject {ids}
 POST /api/requests/restore {ids}
 POST /api/requests/delete {ids}
 POST /api/requests/clear {ids}
+POST /api/requests/{candidate_id}/request-again -> {id, status: "pending"}
 POST /api/requests/hold-preview {media_type?, genres[], tags[], except_companies[]?, except_min_rating?}
 GET  /api/requests/tmdb-companies?q=
 GET  /api/requests/row-sources?pattern=
@@ -372,6 +373,7 @@ GET  /api/requests/row-sources?pattern=
 - `GET /api/requests` is the inbox: pending first, then sent, then rejected, capped at 500 rows. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. It is applied before the cap, so picking a name searches the whole history. Omitted means everyone.
 - `status` -> `{statuses: {request_id: "downloaded"|"downloading"|"queued"|"unmonitored"|null}, radarr: "ok"|"unreachable"|"off", sonarr: same}`. Live Sonarr and Radarr status for waiting and sent items. Rejected items are skipped. `null` means the app doesn't track it. `radarr` and `sonarr` report reachability separately. The list itself makes no Arr calls. The inbox polls it every 10s only while a title is downloading, and every 30s while an app is unreachable.
 - `reject` is permanent. `restore` un-rejects, moving titles back to Waiting. `delete` removes titles, which can re-surface. `clear` hides sent items from the log without un-sending them. The record stays, so the title isn't re-requested.
+- `request-again` moves a sent title back to Waiting so it can be sent again. It requires the owner browser session and CSRF. It returns `404` for an unknown title and `409` when the title was not sent, or has a send Shortlist hasn't confirmed (resolve it under Sends we couldn't confirm first). Its finished sends are released, so the title can go out again. If auto-send is on, the next run may send it.
 - `hold-preview` -> `{checked, held[{tmdb_id, title, year, reason, story, companies[{id, name}]}], unread, excepted[{tmdb_id, title, year, reason, exception}]}`. Which waiting titles of `media_type` (`movie`, the default, or `show`) these TMDB genre ids and tag ids would hold back from automatic sending. `genres` are ids from that kind's own TMDB genre list. `excepted` lists the matches the draft exceptions send anyway. `companies` are a held title's production companies. It is the Requests tab's live check. It saves nothing and returns 503 without a TMDB key. `unread` counts titles TMDB could not answer for.
 - `tmdb-companies` -> `[{id, name, country, logo_path}]`. TMDB production companies matching `q`, for the studio exceptions: up to 20, an exact name first, then names starting with `q`. A `q` under 2 characters returns `[]` without asking anyone. It returns 503 without a TMDB key.
 - `row-sources` -> `{overseerr, radarr, sonarr: "connected"|"unreachable"|"off", complete, problems[], seerr_requests, seerr_requesters, seerr_linked, servers[{kind, name, is4k, tag_requests}], tagged_movies, tagged_shows, people[{user_id, display_name, linked, ready}], tags[{label, source: "overseerr"|"pattern"|"override", user_id, display_name, titles, ambiguous}]}`.

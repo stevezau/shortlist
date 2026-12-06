@@ -118,7 +118,11 @@ def prepare_person_in_session(
 
     Args:
         seerr_identity: What Overseerr reports for ``patch.seerr_user_id``, read by the caller before the
-            transaction opened. Stored with the choice; ignored when the choice does not change or is cleared.
+            transaction opened. Stored with the choice, replacing the stored one even when the same account is
+            chosen again; ignored when the choice is cleared or absent. A change to an account needs it.
+
+    Raises:
+        HTTPException: 404 for an unknown person, 409 when the account changes with no identity supplied.
     """
     from shortlist.server.assistant.row_effects import (
         cleanup_step,
@@ -155,6 +159,10 @@ def prepare_person_in_session(
         if value is not None and value.strip() != (getattr(user, key) or ""):
             values[key] = value.strip()
     if patch.seerr_user_id is not None and patch.seerr_user_id != user.seerr_user_id:
+        if patch.seerr_user_id and seerr_identity is None:
+            raise HTTPException(
+                status_code=409, detail="Overseerr wasn't read for this choice, so nothing was saved. Try again."
+            )
         released = claim_seerr_account(session, user, patch.seerr_user_id)
         values["seerr_user_id"] = patch.seerr_user_id
     if patch.prefs is not None:
@@ -175,8 +183,8 @@ def prepare_person_in_session(
         tuple(steps),
         slug=user.slug,
         released=tuple((other.id, other.slug, patch.seerr_user_id) for other in released),
-        seerr_identity=seerr_identity if values.get("seerr_user_id") else None,
-        identity_changed="seerr_user_id" in values,
+        seerr_identity=seerr_identity if patch.seerr_user_id else None,
+        identity_changed="seerr_user_id" in values or bool(patch.seerr_user_id and seerr_identity is not None),
     )
 
 

@@ -152,3 +152,11 @@ def test_season_delete_preserves_only_season_guard(people_db):
         assert raised.value.status_code == 409
         assert session.scalar(select(SeasonDef.slug)) == "festival"
         assert not session.dirty
+
+
+def test_a_change_of_overseerr_account_with_no_identity_read_is_refused(people_db):
+    with people_db.sessions() as session:
+        with pytest.raises(Exception) as raised:
+            prepare_person_in_session(session, 1, UserPatch(seerr_user_id=7))
+        assert raised.value.status_code == 409
+        assert not session.dirty

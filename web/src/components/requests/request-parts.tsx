@@ -746,7 +746,7 @@ export function SentRow({
             <DialogTitle>Request {item.title} again?</DialogTitle>
             <DialogDescription>
               {item.title} goes back to Waiting so you can send it to {app}{" "}
-              again. Shortlist may also send it on the next run.
+              again. If auto-send is on, the next run may send it.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

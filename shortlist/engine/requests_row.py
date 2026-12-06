@@ -283,8 +283,9 @@ def collect_requests(
             by_plex = {p.plex_account_id: p for p in people}
             for p in mismatched:
                 ledger.problems.append(
-                    f"The Overseerr account chosen for {p.display_name} (number {p.seerr_user_id}) is no longer "
-                    "the same account, so it is ignored. Choose it again on the Users page."
+                    f"The Overseerr account chosen for {p.display_name} is no longer the same account, so it is "
+                    "ignored. On their page, under Overseerr account, pick Automatic, save, then pick their "
+                    "account again."
                 )
             seerr_plex, chosen = seerr_identity(people, read)
             # Only accounts Overseerr still has: a chosen one since deleted keeps crediting its tags, but

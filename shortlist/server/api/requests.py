@@ -972,8 +972,8 @@ def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -
         if any(claim.status in {"reserved", "external_started", "outcome_unknown"} for claim in claims):
             raise HTTPException(
                 status_code=409,
-                detail="This title has a send that is unfinished or unconfirmed. Resolve it under Sends we couldn't "
-                "confirm first.",
+                detail="This title has a send Shortlist hasn't confirmed. Resolve it under Sends we couldn't confirm, "
+                "then try again.",
             )
         released = [claim for claim in claims if claim.status == "succeeded"]
         released_at = datetime.now(UTC).isoformat()

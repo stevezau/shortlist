@@ -1250,7 +1250,10 @@ class TestChosenAccountIdentity:
         ledger = self._ledger([kid, sarah], live)
 
         assert {(t.plex_account_id) for t in ledger.titles} == {sarah.plex_account_id}
-        assert any("person1" in p and "7" in p for p in ledger.problems)
+        assert ledger.problems == [
+            "The Overseerr account chosen for person1 is no longer the same account, so it is ignored. "
+            "On their page, under Overseerr account, pick Automatic, save, then pick their account again."
+        ]
         assert ledger.seerr_identity_seen == {}
         assert kid.seerr_user_id == 7  # the caller's profile is not edited
 
@@ -1289,4 +1292,5 @@ class TestChosenAccountIdentity:
         kid = _person(1, seerr_user_id=7, seerr_identity=self.OLD)
         ledger = self._ledger([kid, _person(2)], {1: {"created_at": "x", "plex_id": 100002}})
         assert ledger.problems == []
+        assert {t.plex_account_id for t in ledger.titles} == {kid.plex_account_id}
         assert ledger.seerr_identity_seen == {}
