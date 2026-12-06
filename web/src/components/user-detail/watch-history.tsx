@@ -309,12 +309,7 @@ function SyncFooter({ page, shown }: { page: WatchedPage; shown: number }) {
     <div className="space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
       <p>
         Showing {shown} of {page.total} titles
-        {/* "library copies", not "titles": this is a sum of per-library row counts, so a server
-            holding anything twice makes it larger than the total above. Two numbers that look like
-            the same number and disagree read as a bug. */}
-        {page.synced_titles
-          ? ` · ${page.synced_titles} library copies synced`
-          : ""}{" "}
+        {" "}
         ·{" "}
         {page.last_full_sync_at ? (
           <>last full sync {timeAgo(page.last_full_sync_at)}</>

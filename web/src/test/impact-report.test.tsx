@@ -235,7 +235,7 @@ describe("ImpactReport", () => {
     // Each requests figure in its OWN slot: the three are distinct in the fixture, and the line names each.
     const requests = screen.getByRole("region", { name: "Requests" });
     expect(screen.getByTestId("requests-sent")).toHaveTextContent(/^21$/);
-    expect(requests).toHaveTextContent("21 sent · 23 watched since");
+    expect(requests).toHaveTextContent("21 sent, 23 watched since");
     expect(requests).toHaveTextContent("22 awaiting approval");
     expect(within(requests).getByRole("link", { name: /Review/ })).toHaveAttribute("href", "/requests");
     expect(within(requests).getByRole("link", { name: /Send log/ })).toHaveAttribute("href", "/requests?tab=sent");
@@ -373,7 +373,10 @@ describe("ImpactReport", () => {
     // every other number on it carries on looking healthy.
     renderReport();
 
-    expect(await screen.findByText("live")).toBeTruthy();
+    // Healthy shows no status, only the manual sync control.
+    expect(await screen.findByTestId("verdict")).toBeTruthy();
+    expect(screen.queryByText(/Watch sync:/)).toBeNull();
+    expect(screen.getByRole("button", { name: /sync now/i })).toBeTruthy();
   });
 
   it("says so, and for how long, when the listener has dropped", async () => {
@@ -390,7 +393,7 @@ describe("ImpactReport", () => {
     // prefix that matches whatever duration follows, so reading `live_since` instead of
     // `live_down_since` — reporting "down just now" during a three-hour outage — passed.
     expect(await screen.findByText(/live tracking down 3h ago/)).toBeTruthy();
-    expect(screen.queryByText("live")).toBeNull();
+    expect(screen.getByText(/Watch sync:/)).toBeTruthy();
   });
 
   it("reports a synced watch status", async () => {
@@ -439,12 +442,12 @@ describe("ImpactReport", () => {
     expect(delta.textContent).toMatch(/vs previous 30 days/);
   });
 
-  it("says the time to watch is an average, from first pick to first watch", async () => {
+  it("labels the time to watch as an average", async () => {
     getReport.mockResolvedValue({ ...REPORT, overall: { ...REPORT.overall, avg_days_to_watch: 28 } });
     renderReport();
 
     await screen.findByTestId("verdict-time");
-    expect(screen.getByText("average, first pick to first watch")).toBeInTheDocument();
+    expect(screen.getByText("Average time to watch")).toBeInTheDocument();
     expect(screen.queryByText(/typical/)).toBeNull();
   });
 
@@ -1030,7 +1033,8 @@ describe("ImpactReport — recently watched", () => {
     });
     renderReport();
 
-    expect(await screen.findByText(/newest watch/i)).toBeInTheDocument();
+    expect(await screen.findByText("Recently watched")).toBeInTheDocument();
+    expect(screen.queryByText(/newest watch/i)).toBeNull();
     expect(screen.queryByRole("button", { name: /See all/i })).toBeNull();
   });
 });
@@ -1218,11 +1222,10 @@ describe("ImpactReport — the engagement split", () => {
     renderReport();
 
     expect(await screen.findByText("People watching")).toBeTruthy();
-    expect(screen.getByText("watched a pick")).toBeTruthy();
     const card = screen.getByTestId("verdict");
     expect(card).toHaveTextContent("Watched from rows");
     expect(card).toHaveTextContent("Finished");
-    expect(card).toHaveTextContent("Time to watch");
+    expect(card).toHaveTextContent("Average time to watch");
   });
 
   it("reads the typical days to watch, and a dash when there is nothing to average", async () => {
@@ -1337,7 +1340,7 @@ describe("ImpactReport — the Finished card's still-going remainder", () => {
     renderReport();
 
     const card = await screen.findByTestId("verdict");
-    expect(card.textContent).toMatch(/3\s*gave up part-way\s*·\s*6 still going/);
+    expect(card.textContent).toMatch(/3\s*gave up part-way.*6 still going/s);
   });
 
   it("says only 'still going' when nobody gave up", async () => {
@@ -1349,7 +1352,7 @@ describe("ImpactReport — the Finished card's still-going remainder", () => {
     expect(card.textContent).not.toMatch(/watched to the end/);
   });
 
-  it("keeps 'watched to the end' when everything watched was finished", async () => {
+  it("shows no sub-line when everything watched was finished", async () => {
     getReport.mockResolvedValue({
       ...REPORT,
       overall: { ...REPORT.overall, watched: 32, finished: 32, bounced: 0, dropped: 0 },
@@ -1357,7 +1360,7 @@ describe("ImpactReport — the Finished card's still-going remainder", () => {
     renderReport();
 
     const card = await screen.findByTestId("verdict");
-    expect(card.textContent).toMatch(/watched to the end/);
+    expect(card.textContent).not.toMatch(/watched to the end/);
     expect(card.textContent).not.toMatch(/still going/);
   });
 

@@ -86,7 +86,7 @@ describe("RecentRuns", () => {
     renderRuns();
 
     expect(await screen.findByText(/6m 6s/)).toBeTruthy();
-    expect(screen.getByText(/\+2 new · −1 rotated out/)).toBeTruthy();
+    expect(screen.getByText(/\+2 new · −1 removed/)).toBeTruthy();
   });
 
   it("says how many runs did NOT include this person", async () => {

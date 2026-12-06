@@ -41,3 +41,14 @@ describe("UserDetailHeader picks watched", () => {
     expect(screen.queryByText(/picks? watched/)).toBeNull();
   });
 });
+
+describe("UserDetailHeader pause hint", () => {
+  it("says what pausing did only while the person is paused", () => {
+    const { unmount } = renderHeader(SARAH);
+    expect(screen.queryByText(/off Home/)).toBeNull();
+    unmount();
+
+    renderHeader({ ...SARAH, prefs: { paused: true } });
+    expect(screen.getByText(/rows are off Home/)).toBeInTheDocument();
+  });
+});

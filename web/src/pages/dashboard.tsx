@@ -87,7 +87,6 @@ export function DashboardPage() {
         runs={runs}
         privacy={privacy}
         schedule={schedule}
-        users={users.data}
       />
 
       <PrivacyCallout status={privacy.data} />

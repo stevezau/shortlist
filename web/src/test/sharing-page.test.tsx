@@ -148,7 +148,7 @@ describe("the sharing page's four states", () => {
 
     expect(await screen.findByRole("heading", { name: "Who sees what" })).toBeVisible();
     expect(screen.getByText("Hides all 1 other row")).toBeVisible();
-    expect(screen.getByText(/one line per plex account, problems first\. read from plex.tv .*\d/i)).toBeVisible();
+    expect(screen.getByText(/read from plex.tv .*\d/i)).toBeVisible();
     // A clean account keeps its per-row cells behind a toggle.
     expect(screen.queryByText("Hidden")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Show each row (1)" }));
@@ -387,7 +387,7 @@ describe("proof first", () => {
     renderPage();
 
     expect(await screen.findByText(/checked in run #418/i)).toBeVisible();
-    expect(screen.getByText(/plex was applying the share filters on the accounts checked/i)).toBeVisible();
+    expect(screen.queryByText(/on the accounts checked/i)).toBeNull();
   });
 
   it("reports an exposure as something to file, and leads the page in red", async () => {

@@ -5,10 +5,8 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { PLEX_USERS_URL } from "@/components/user-detail/off-banner";
 import { UserAvatar } from "@/components/user-avatar";
 import { UserBadges } from "@/components/user-badges";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
-import { timeAgo } from "@/lib/format";
 import { usePatchUser, useStartRun } from "@/lib/queries";
 import type { User } from "@/lib/types";
 import { profileBlocksRows, userState } from "@/lib/user-state";
@@ -46,20 +44,16 @@ export function UserDetailHeader({ user }: { user: User }) {
                 {name}
               </h1>
               <UserBadges user={user} />
-              {paused && <Badge variant="secondary">paused</Badge>}
             </div>
             <p className="break-words text-sm text-muted-foreground">
               {user.display_name && user.display_name !== user.username && (
-                <>Plex username: {user.username} · </>
+                <>Plex username: {user.username}{user.picks_watched_30d !== null && " · "}</>
               )}
-              {user.history_depth} titles watched · last run{" "}
-              {timeAgo(user.last_run_at)}
-              {/* Dropped, never printed as "· — picks watched": in a table cell an em dash reads as
+              {/* Dropped, never printed as "— picks watched": in a table cell an em dash reads as
                   "nothing to report", but in a sentence it is a hole. */}
               {user.picks_watched_30d !== null ? (
                 <>
-                  {" "}
-                  · {user.picks_watched_30d}{" "}
+                  {user.picks_watched_30d}{" "}
                   {user.picks_watched_30d === 1 ? "pick" : "picks"} watched in
                   30 days
                 </>
@@ -69,10 +63,7 @@ export function UserDetailHeader({ user }: { user: User }) {
         </div>
         <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
           {!off && (
-            <label
-              className="flex items-center gap-3 text-sm"
-              title="Pausing removes this person’s rows from Home and skips them on runs. Resume to restore them."
-            >
+            <label className="flex items-center gap-3 text-sm">
               <span className="font-medium">Active</span>
               <Switch
                 checked={!paused}
@@ -84,11 +75,11 @@ export function UserDetailHeader({ user }: { user: User }) {
                 }
                 aria-label={`Pause or resume ${user.username}`}
               />
-              <span className="text-muted-foreground">
-                {paused
-                  ? "Paused: their rows are off Home"
-                  : "Pausing takes their rows off Home"}
-              </span>
+              {paused && (
+                <span className="text-muted-foreground">
+                  Their rows are off Home and runs skip them until you resume.
+                </span>
+              )}
             </label>
           )}
           <div className="text-right">

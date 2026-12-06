@@ -87,7 +87,7 @@ const STATE_LABEL: Record<UserState, string> = { on: "On", paused: "Paused", off
 function stateTitle(user: User, state: UserState): string {
   if (user.departed) return "Plex no longer lists this account, so Shortlist switched them off and removed their rows.";
   if (profileBlocksRows(user)) {
-    return `Plex's ${profileName(user)} restriction profile is set on this account, so Shortlist builds no new rows for it.`;
+    return "Blocked by a Plex Restriction Profile.";
   }
   if (state === "paused") return "Their rows are off Home and Recommended and stop updating until you resume them.";
   if (state === "off") return "Shortlist builds no new rows for them.";
@@ -120,7 +120,7 @@ function RestrictedPill({ user }: { user: User }) {
       data-testid="restricted-pill"
       // Never broken over two lines at 390px: the name row wraps the pill as one unit instead.
       className="whitespace-nowrap font-medium text-muted-foreground"
-      title={`Plex's ${profileName(user)} restriction profile is set on this account. Plex refuses share filters for profiled accounts, so no row is built for it. Shortlist never changes the profile. Set it to None in Plex to give this person a row.`}
+      title="Set the Restriction Profile to None in Plex to give this person a row."
     >
       Restricted · <span>{profileName(user)}</span>
     </Badge>
@@ -812,13 +812,6 @@ export function UsersPage() {
                 </Table>
               </div>
             )}
-
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              <strong className="font-semibold text-foreground">On</strong>: rows run on each row&rsquo;s schedule.{" "}
-              <strong className="font-semibold text-foreground">Paused</strong>: their rows come off Home and Recommended and stop updating; resuming puts them back, nothing is deleted.{" "}
-              <strong className="font-semibold text-foreground">Off</strong>: their rows come off Plex.{" "}
-              <strong className="font-semibold text-foreground">Restricted</strong> is Plex&rsquo;s own parental-control profile; Shortlist never changes it.
-            </p>
           </div>
         )}
       </QueryBoundary>

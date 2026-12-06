@@ -213,10 +213,8 @@ describe("WatchHistory", () => {
   it("says how complete the cached set is", async () => {
     renderPanel();
 
-    expect(
-      await screen.findByText(/1284 library copies synced/),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/last full sync/)).toBeInTheDocument();
+    expect(await screen.findByText(/last full sync/)).toBeInTheDocument();
+    expect(screen.queryByText(/library copies/)).toBeNull();
   });
 
   it("warns when the set has never been fully synced", async () => {

@@ -1,73 +1,12 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { NeedsALook } from "@/components/dashboard/engagement";
-import type { EffectivenessReport, EngagementReport } from "@/lib/types";
+import type { EffectivenessReport } from "@/lib/types";
 
-const getEngagement = vi.fn();
-vi.mock("@/lib/api", () => ({
-  api: { getEngagement: (...a: unknown[]) => getEngagement(...a) },
-}));
-
-const ENGAGEMENT: EngagementReport = {
-  window: "30",
-  people: [
-    {
-      username: "alex",
-      display_name: "Alex",
-      total: 2,
-      picks: [
-        {
-          title: "Bailed Early",
-          row: "Picked",
-          media_type: "movie",
-          outcome: "bounced",
-          percent: 3,
-          watched_at: "2026-08-22T10:00:00+00:00",
-          finished_at: null,
-          observed_at: "2026-08-22T10:00:00+00:00",
-        },
-        {
-          title: "Saw It Out",
-          row: "Picked",
-          media_type: "movie",
-          outcome: "finished",
-          percent: 100,
-          watched_at: "2026-08-21T10:00:00+00:00",
-          finished_at: "2026-08-21T12:00:00+00:00",
-          observed_at: "2026-08-21T10:00:00+00:00",
-        },
-      ],
-    },
-    {
-      username: "quinn",
-      display_name: "Quinn",
-      total: 1,
-      picks: [
-        {
-          title: "Most Of It",
-          row: "Picked",
-          media_type: "movie",
-          outcome: "dropped",
-          percent: 70,
-          watched_at: "2026-08-20T10:00:00+00:00",
-          finished_at: null,
-          observed_at: "2026-08-20T10:00:00+00:00",
-        },
-      ],
-    },
-  ],
-  losing: [],
-  stop_points: [],
-};
-
-/** The panel shows while its reading loads and is gone once the reading says there is nothing to flag,
- *  so "gone" proves the query resolved — an absence check alone would pass before it did. */
-async function panelGone() {
-  await screen.findByText("Worth a look");
-  await waitFor(() => expect(screen.queryByText("Worth a look")).toBeNull());
+function panelGone() {
+  expect(screen.queryByText("Worth a look")).toBeNull();
 }
 
 function report(over: Partial<EffectivenessReport> = {}): EffectivenessReport {
@@ -93,20 +32,8 @@ function report(over: Partial<EffectivenessReport> = {}): EffectivenessReport {
 }
 
 function renderPanel(r = report()) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <NeedsALook report={r} reportWindow="30" />
-    </QueryClientProvider>,
-  );
+  render(<NeedsALook report={r} />);
 }
-
-beforeEach(() => {
-  getEngagement.mockReset();
-  getEngagement.mockResolvedValue(ENGAGEMENT);
-});
 
 describe("NeedsALook", () => {
   it("leads with the people who got picks and watched nothing", async () => {
@@ -189,58 +116,69 @@ describe("NeedsALook", () => {
     expect(screen.queryByText("Tiny Row")).not.toBeInTheDocument();
   });
 
-  it("leaves a sub-5% bounce out of the findings entirely", async () => {
-    // One to three minutes of a film cannot tell a wrong pick from a mis-click, a scrub, or a client
-    // that autoplayed. On a real 47-user server 48 of 124 unfinished picks were under 5% — and with
-    // the old ascending sort they were the ONLY ones ever shown, under a warning triangle with the
-    // strongest negative claim on the page attached to the weakest data it has.
-    //
-    // They stay counted in the "gave up part-way" tile. They are not findings.
-    renderPanel();
+  it("no longer lists individual people giving up on a pick", async () => {
+    renderPanel(report({ overall: { dropped: 5, bounced: 3, landing: { rate: 0, matured_days: 30 } } } as never));
 
-    await screen.findByText("Most Of It");
-    expect(screen.queryByText("Bailed Early")).not.toBeInTheDocument();
+    await screen.findByText(/people who got picks watched none/);
+    expect(screen.queryByText(/gave up on/)).toBeNull();
+    expect(screen.queryByText(/Picks nobody started/)).toBeNull();
   });
 
-  it("puts the biggest loss first among real abandonments", async () => {
-    const dropped = ENGAGEMENT.people[1]!.picks[0]!;
-    getEngagement.mockResolvedValue({
-      ...ENGAGEMENT,
-      people: [
-        {
-          ...ENGAGEMENT.people[1]!,
-          picks: [
-            { ...dropped, title: "Half Way", percent: 45 },
-            { ...dropped, title: "Nearly Done", percent: 80 },
-          ],
-        },
-      ],
+  it("merges a row that appears in two libraries into one line with the picks summed", async () => {
+    const row = (library: string, delivered: number) => ({
+      slug: "docs",
+      library,
+      name: "Documentaries for You",
+      delivered,
+      watched: 0,
+      finished: 0,
+      deleted: false,
     });
-    renderPanel();
-
-    await screen.findByText("Nearly Done");
-    const items = Array.from(document.querySelectorAll("li")).map(
-      (li) => li.textContent ?? "",
+    renderPanel(
+      report({
+        coverage: { users_with_picks: 10, users_watched: 8, users_idle: 2 },
+        per_row: [row("Movies", 15), row("TV", 12)],
+      } as never),
     );
-    const most = items.findIndex((t) => t.includes("Nearly Done"));
-    const half = items.findIndex((t) => t.includes("Half Way"));
-    expect(most).toBeGreaterThan(-1);
-    expect(most).toBeLessThan(half);
+
+    const lines = await screen.findAllByText("Documentaries for You");
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.closest("li")!.textContent).toMatch(/delivered 27 picks and none were watched/);
+  });
+
+  it("does not call a merged row dead when it landed a watch in either library", async () => {
+    const row = (library: string, watched: number) => ({
+      slug: "docs",
+      library,
+      name: "Documentaries for You",
+      delivered: 40,
+      watched,
+      finished: 0,
+      deleted: false,
+    });
+    renderPanel(
+      report({
+        coverage: { users_with_picks: 10, users_watched: 8, users_idle: 2 },
+        per_row: [row("Movies", 0), row("TV", 3)],
+      } as never),
+    );
+
+    await screen.findByText(/people who got picks watched none/);
+    expect(screen.queryByText("Documentaries for You")).toBeNull();
   });
 
   it("takes no space at all rather than rendering an empty list", async () => {
-    getEngagement.mockResolvedValue({ ...ENGAGEMENT, people: [] });
     renderPanel(
       report({
         coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
       } as never),
     );
 
-    await panelGone();
+    panelGone();
     expect(document.querySelectorAll("li").length).toBe(0);
   });
 
-  it("flags titles fetched for people that nobody watched", async () => {
+  it("flags requested titles that nobody watched", async () => {
     renderPanel(
       report({
         requests: { sent: 34, pending: 53, watched_after_sent: 0 },
@@ -248,7 +186,7 @@ describe("NeedsALook", () => {
     );
 
     expect(
-      await screen.findByText(/titles were fetched for people and none/),
+      await screen.findByText(/requested titles haven.t been watched/),
     ).toBeInTheDocument();
     expect(screen.getByText("34")).toBeInTheDocument();
   });
@@ -261,7 +199,7 @@ describe("NeedsALook", () => {
     );
 
     await screen.findByText(/people who got picks watched none/);
-    expect(screen.queryByText(/titles were fetched/)).toBeNull();
+    expect(screen.queryByText(/requested titles/)).toBeNull();
   });
 
   it("ignores a handful of requests, which prove nothing either way", async () => {
@@ -272,45 +210,11 @@ describe("NeedsALook", () => {
     );
 
     await screen.findByText(/people who got picks watched none/);
-    expect(screen.queryByText(/titles were fetched/)).toBeNull();
-  });
-});
-
-describe("NeedsALook — saying why", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    getEngagement.mockResolvedValue(ENGAGEMENT);
-  });
-
-  it("says when the app is willing to call something a give-up", async () => {
-    // The rule is invisible otherwise, and "gave up" is the strongest negative claim on the page.
-    renderPanel();
-
-    // Behind an (i) now, not printed under every line — the findings are scanned, the reasoning is
-    // consulted. It must still be REACHABLE, and by click rather than hover, because a hover-only
-    // explanation does not exist on a phone.
-    expect(screen.queryByText(/Films only, counted after/)).toBeNull(); // collapsed by default
-
-    // Scoped to the GIVE-UP line — several findings each carry their own control, and the first
-    // belongs to the idle-people item.
-    const line = (await screen.findAllByText(/gave up on/))[0]!.closest("li")!;
-    const why = within(line).getByRole("button", { name: /why/i });
-    await userEvent.click(why);
-
-    const hint = within(line).getByText(/Films only, counted after/);
-    expect(hint.textContent).toMatch(/24h with no further play/);
-    expect(hint.textContent).toMatch(/count resets/);
-    expect(hint.textContent).toMatch(/Series are not counted/);
-    expect(why.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByText(/requested titles/)).toBeNull();
   });
 });
 
 describe("NeedsALook — the thresholds it acts on", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    getEngagement.mockResolvedValue({ ...ENGAGEMENT, people: [] });
-  });
-
   /** Coverage with the fields this card reads overridden; the rest kept whole. */
   const coverage = (over: Record<string, number>) =>
     ({
@@ -344,7 +248,7 @@ describe("NeedsALook — the thresholds it acts on", () => {
 
     cleanup();
     renderPanel(report({ coverage: coverage({ users_idle: 0 }), per_row: [row({ delivered: 19 })] }));
-    await panelGone();
+    panelGone();
     expect(screen.queryByText(/delivered 19 picks/)).toBeNull();
   });
 
@@ -353,14 +257,14 @@ describe("NeedsALook — the thresholds it acts on", () => {
     // row that landed 8 picks announced as having landed none.
     renderPanel(report({ coverage: coverage({ users_idle: 0 }), per_row: [row({ watched: 1 })] }));
 
-    await panelGone();
+    panelGone();
     expect(screen.queryByText(/none were watched/)).toBeNull();
   });
 
   it("does not nag about a row the owner already deleted", async () => {
     renderPanel(report({ coverage: coverage({ users_idle: 0 }), per_row: [row({ deleted: true })] }));
 
-    await panelGone();
+    panelGone();
     expect(screen.queryByText(/Dud Row/)).toBeNull();
   });
 
@@ -393,12 +297,12 @@ describe("NeedsALook — the thresholds it acts on", () => {
   it("needs five sent requests before calling them unwatched", async () => {
     const requests = { sent: 5, pending: 0, watched_after_sent: 0 };
     renderPanel(report({ requests }));
-    expect(await screen.findByText(/titles were fetched/)).toBeTruthy();
+    expect(await screen.findByText(/requested titles/)).toBeTruthy();
 
     cleanup();
     renderPanel(report({ coverage: coverage({ users_idle: 0 }), requests: { ...requests, sent: 4 } }));
-    await panelGone();
-    expect(screen.queryByText(/titles were fetched/)).toBeNull();
+    panelGone();
+    expect(screen.queryByText(/requested titles/)).toBeNull();
   });
 });
 
@@ -408,7 +312,6 @@ describe("NeedsALook agrees with the Verdict card", () => {
     // The verdict tile totals EVERY abandonment; this list leaves out the ones under 5%. On a day
     // whose only give-ups were bounces, a bare "everyone watched something" sat directly under
     // "N gave up part-way" and read as one of the two being wrong.
-    getEngagement.mockResolvedValue({ ...ENGAGEMENT, people: [] });
     renderPanel(
       report({
         coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
@@ -417,14 +320,13 @@ describe("NeedsALook agrees with the Verdict card", () => {
     );
 
     // Hidden, so the card cannot contradict the verdict tile's give-up count at all.
-    await panelGone();
+    panelGone();
   });
 
   it("says it is too early rather than that everyone watched something", async () => {
     // `landing.rate === null` holds back the idle-people and empty-row warnings until a pick has had its
     // full window. The card beside this one used to say "Not enough time yet"; it no longer does, so
     // without saying so here the card reported an all-clear it had not checked.
-    getEngagement.mockResolvedValue({ ...ENGAGEMENT, people: [] });
     renderPanel(
       report({
         coverage: { users_with_picks: 4, users_watched: 0, users_idle: 4 },
@@ -438,7 +340,6 @@ describe("NeedsALook agrees with the Verdict card", () => {
   });
 
   it("hides when there were no give-ups at all", async () => {
-    getEngagement.mockResolvedValue({ ...ENGAGEMENT, people: [] });
     renderPanel(
       report({
         coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
@@ -446,13 +347,12 @@ describe("NeedsALook agrees with the Verdict card", () => {
       } as never),
     );
 
-    await panelGone();
+    panelGone();
   });
 
   it("hides when the one give-up was too short to list", async () => {
     // The plural ternaries covered give-up/give-ups and was/were but left "all" fixed, so the
     // singular cell rendered "the 1 give-up above was all under 5% in".
-    getEngagement.mockResolvedValue({ ...ENGAGEMENT, people: [] });
     renderPanel(
       report({
         coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
@@ -460,6 +360,6 @@ describe("NeedsALook agrees with the Verdict card", () => {
       } as never),
     );
 
-    await panelGone();
+    panelGone();
   });
 });

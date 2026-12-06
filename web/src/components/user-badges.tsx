@@ -51,7 +51,7 @@ function RestrictedBadge({ user }: { user: User }) {
     <Badge
       variant="outline"
       className="text-muted-foreground"
-      title={`Plex Restriction Profile: ${profileName(user)}. Plex refuses share filters for profiled accounts, so no row is built. Set the Restriction Profile to None in Plex to enable recommendations.`}
+      title="Set the Restriction Profile to None in Plex to build rows for this person."
     >
       Restriction: {profileName(user)}
     </Badge>

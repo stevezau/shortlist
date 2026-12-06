@@ -8,7 +8,6 @@ import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { describeCron } from "@/lib/cron";
 import {
-  formatDuration,
   runStatusLabel,
   timeAgo,
   timeUntil,
@@ -21,7 +20,6 @@ import type {
   PrivacyStatus,
   Run,
   ScheduleResponse,
-  User,
 } from "@/lib/types";
 import { dayTime } from "@/lib/when";
 
@@ -35,11 +33,9 @@ function Pending() {
 function LastRunCell({
   report,
   runs,
-  privacy,
 }: {
   report: UseQueryResult<EffectivenessReport>;
   runs: UseQueryResult<Run[]>;
-  privacy: PrivacyStatus | undefined;
 }) {
   const testId = "status-last-run";
   if (runs.isPending && report.isPending) {
@@ -49,8 +45,6 @@ function LastRunCell({
   if (chain) {
     const run = chain.linkRun;
     const verdict = chain.health;
-    const elapsed = chain.elapsedMs;
-    const people = chain.people;
     // People the run could not build for, named in the line under the verdict.
     const failed = chain.failed;
     return (
@@ -75,14 +69,7 @@ function LastRunCell({
             </Link>
             {/* A dry run wrote nothing, so its "OK" is not a claim about anyone's rows. */}
             {chain.dryRun && " · dry run"}
-            {` · ${people} ${people === 1 ? "person" : "people"}`}
             {failed > 0 && ` · ${failed} failed`}
-            {elapsed !== null && (
-              <>
-                {" · "}
-                <span className="whitespace-nowrap">{formatDuration(elapsed)}</span>
-              </>
-            )}
           </>
         }
       />
@@ -109,18 +96,11 @@ function LastRunCell({
       label="Last run"
       tone="neutral"
       value="None yet"
-      sub={privacy && privacy.rows_on_plex.length === 0 ? "No rows on Plex so far" : "No finished run recorded"}
     />
   );
 }
 
-function NextRunCell({
-  schedule,
-  users,
-}: {
-  schedule: UseQueryResult<ScheduleResponse>;
-  users: User[] | undefined;
-}) {
+function NextRunCell({ schedule }: { schedule: UseQueryResult<ScheduleResponse> }) {
   const testId = "status-next-run";
   if (schedule.isPending) {
     return <StatusCell testId={testId} icon={Clock} label="Next run" value={<Pending />} />;
@@ -131,18 +111,8 @@ function NextRunCell({
     );
   }
   const next = nextRowRun(schedule.data);
-  const enabled = users?.filter((user) => user.enabled && !user.departed).length;
-  const who = enabled === undefined ? null : `${enabled} ${enabled === 1 ? "person" : "people"} enabled`;
   if (!next) {
-    return (
-      <StatusCell
-        testId={testId}
-        icon={Clock}
-        label="Next run"
-        value="Not scheduled"
-        sub={who ? `No row has a schedule · ${who}` : "No row has a schedule"}
-      />
-    );
+    return <StatusCell testId={testId} icon={Clock} label="Next run" value="Not scheduled" />;
   }
   return (
     <StatusCell
@@ -150,7 +120,7 @@ function NextRunCell({
       icon={Clock}
       label="Next run"
       value={dayTime(next.at)}
-      sub={[timeUntil(next.at), who].filter(Boolean).join(" · ")}
+      sub={timeUntil(next.at)}
       title={describeCron(next.cron) || undefined}
     />
   );
@@ -195,10 +165,10 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
         const phrase = `${stuck} ${stuck === 1 ? "account" : "accounts"} can’t be hidden`;
         return cell("warn", "Nothing to hide yet", calloutShown ? phrase : toPrivacy(phrase));
       }
-      return cell("neutral", "Nothing to hide yet", "Rows are hidden before they appear");
+      return cell("neutral", "Nothing to hide yet");
     }
     case "no_accounts":
-      return cell("neutral", "No one to hide from", "Only the owner or accounts left alone");
+      return cell("neutral", "No one to hide from");
     case "counted": {
       const first = glance.exposed[0];
       const enforcement = privacy.data.enforcement;
@@ -212,9 +182,7 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
       return cell(
         glance.hiding === glance.total ? "ok" : "warn",
         `${glance.hiding} of ${glance.total} ${glance.total === 1 ? "account" : "accounts"} private`,
-        phrase === null ? (
-          `Read from plex.tv ${timeAgo(privacy.data.read_at)}`
-        ) : calloutShown ? (
+        phrase === null ? undefined : calloutShown ? (
           <span className="text-warning">{phrase}</span>
         ) : (
           toPrivacy(phrase)
@@ -231,39 +199,15 @@ function PlexCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
   const testId = "status-plex";
   if (privacy.isPending) return <StatusCell testId={testId} label="Plex" tone="neutral" value={<Pending />} />;
   if (privacy.isError) {
-    return <StatusCell testId={testId} label="Plex" tone="neutral" value="Unknown" sub="Couldn’t run the check" />;
+    return <StatusCell testId={testId} label="Plex" tone="neutral" value="Unknown" />;
   }
   if (privacy.data.error) {
-    return (
-      <StatusCell
-        testId={testId}
-        label="Plex"
-        tone="error"
-        value="plex.tv unreachable"
-        sub="Sharing settings couldn’t be read"
-      />
-    );
+    return <StatusCell testId={testId} label="Plex" tone="error" value="plex.tv unreachable" />;
   }
   if (privacy.data.rows_error) {
-    return (
-      <StatusCell
-        testId={testId}
-        label="Plex"
-        tone="error"
-        value="Server not answering"
-        sub="Couldn’t read its rows"
-      />
-    );
+    return <StatusCell testId={testId} label="Plex" tone="error" value="Server not answering" />;
   }
-  return (
-    <StatusCell
-      testId={testId}
-      label="Plex"
-      tone="ok"
-      value="Connected"
-      sub={`Checked ${timeAgo(privacy.data.read_at)}`}
-    />
-  );
+  return <StatusCell testId={testId} label="Plex" tone="ok" value="Connected" />;
 }
 
 /**
@@ -275,19 +219,17 @@ export function DashboardStatus({
   runs,
   privacy,
   schedule,
-  users,
 }: {
   report: UseQueryResult<EffectivenessReport>;
   runs: UseQueryResult<Run[]>;
   privacy: UseQueryResult<PrivacyStatus>;
   schedule: UseQueryResult<ScheduleResponse>;
-  users: User[] | undefined;
 }) {
   return (
     <StatusStrip label="Status">
       <StatusRow className="lg:grid-cols-4">
-        <LastRunCell report={report} runs={runs} privacy={privacy.data} />
-        <NextRunCell schedule={schedule} users={users} />
+        <LastRunCell report={report} runs={runs} />
+        <NextRunCell schedule={schedule} />
         <PrivacyCell privacy={privacy} />
         <PlexCell privacy={privacy} />
       </StatusRow>

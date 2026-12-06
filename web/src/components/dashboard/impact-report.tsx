@@ -101,29 +101,23 @@ function Small({ children }: { children: ReactNode }) {
  * When the last scheduled sync ran is one hover away.
  */
 function WatchSyncLine({ sync }: { sync: EffectivenessReport["watch_sync"] }) {
+  const healthy = !sync.live_down_since && Boolean(sync.live_since);
   return (
     <span
       className="inline-flex flex-wrap items-center gap-x-1.5 text-[13px] text-muted-foreground"
       title={sync.last ? `Last synced ${timeAgo(sync.last)}` : "Not synced yet"}
     >
-      Watch sync:
-      <span
-        className={cn(
-          "h-2 w-2 shrink-0 rounded-full",
-          // Three states, not two: "not started" painted green read as healthy, the one reading
-          // this line exists to catch.
-          sync.live_down_since ? "bg-destructive" : sync.live_since ? "bg-success" : "bg-muted-foreground/40",
-        )}
-        aria-hidden="true"
-      />
-      <span>
-        {sync.live_down_since
-          ? `live tracking down ${timeAgo(sync.live_down_since)}`
-          : sync.live_since
-            ? "live"
-            : "not started"}
-      </span>
-      <span aria-hidden="true">·</span>
+      {!healthy && (
+        <>
+          Watch sync:
+          <span
+            className={cn("h-2 w-2 shrink-0 rounded-full", sync.live_down_since ? "bg-destructive" : "bg-muted-foreground/40")}
+            aria-hidden="true"
+          />
+          <span>{sync.live_down_since ? `live tracking down ${timeAgo(sync.live_down_since)}` : "not started"}</span>
+          <span aria-hidden="true">·</span>
+        </>
+      )}
       <WatchSyncButton />
     </span>
   );
@@ -132,8 +126,8 @@ function WatchSyncLine({ sync }: { sync: EffectivenessReport["watch_sync"] }) {
 /**
  * Is it working? — four facts in one strip under the Impact header.
  *
- * Each says in a line under it what it counts. The last run's health is the status strip's job
- * above, and the watch sync is in this panel's header, so neither repeats here.
+ * The last run's health is the status strip's job above, and the watch sync is in this panel's
+ * header, so neither repeats here.
  */
 function Verdict({
   overall,
@@ -171,33 +165,29 @@ function Verdict({
           // Only when there is one. A dashboard that says "0 gave up" every day teaches you to stop
           // reading the line that matters on the day it is not zero.
           gaveUp > 0 ? (
-            <p>
-              <span className="font-medium text-destructive-text tabular-nums">{gaveUp}</span> gave up part-way
-              {/* The SAME control the "Worth a look" card uses: hover-only does not exist on a phone. */}
-              <Why text={WHY_GAVE_UP} />
-              {stillGoing > 0 && ` · ${stillGoing} still going`}
-            </p>
+            <>
+              <p>
+                <span className="font-medium text-destructive-text tabular-nums">{gaveUp}</span> gave up part-way
+                {/* A click-to-open control: hover-only does not exist on a phone. */}
+                <Why text={WHY_GAVE_UP} />
+              </p>
+              {stillGoing > 0 && <p>{stillGoing} still going</p>}
+            </>
           ) : stillGoing > 0 ? (
             `${stillGoing} still going`
-          ) : (
-            "watched to the end"
-          )
+          ) : undefined
         }
       >
         <span data-testid="verdict-finished">{overall.finished}</span>
       </Stat>
 
-      <Stat
-        // "a pick", not "something": this counts people who watched a title FROM THEIR ROWS.
-        label="People watching"
-        sub="watched a pick"
-      >
+      <Stat label="People watching">
         <span data-testid="verdict-reach">
           {coverage.users_watched} <Small>of {coverage.users_enabled}</Small>
         </span>
       </Stat>
 
-      <Stat label="Time to watch" sub="average, first pick to first watch">
+      <Stat label="Average time to watch">
         <span data-testid="verdict-time">
           {overall.avg_days_to_watch !== null ? (
             <>
@@ -702,9 +692,8 @@ function storedWhoWatchingView(): WhoWatchingView {
 /**
  * Who is watching: the people, or the rows, in one panel with a switch between them.
  *
- * They were two panels printing the same counts over two groupings. The hint is load-bearing: only
- * the top ten people are shown outright, so without "most watched first" the fold looks arbitrary
- * rather than like the bottom of a ranking.
+ * The hint is load-bearing: only the top few people are shown outright, so without "most watched
+ * first" the fold looks arbitrary rather than like the bottom of a ranking.
  */
 function WhoIsWatching({ report, reportWindow }: { report: EffectivenessReport; reportWindow: ReportWindow }) {
   const [view, setViewState] = useState<WhoWatchingView>(storedWhoWatchingView);
@@ -719,7 +708,7 @@ function WhoIsWatching({ report, reportWindow }: { report: EffectivenessReport; 
   return (
     <Section
       title="Who’s watching"
-      hint={`Most watched first · ${WINDOW_PHRASE[reportWindow]}`}
+      hint="Most watched first"
       flush
       actions={
         <Segmented
@@ -929,7 +918,7 @@ function ReportBody({
       <div className="space-y-3 px-4 py-4 text-sm text-muted-foreground sm:px-5">
         <p>
           {runs.total === 0
-            ? "Nothing has been delivered yet. Run all rows from Runs, and this page fills in as people watch their picks."
+            ? "Nothing has been delivered yet. Run all rows from Runs."
             : `No picks delivered or watched in ${WINDOW_PHRASE[reportWindow]}. Try a longer window.`}
         </p>
         <Button asChild variant="outline" size="sm">
@@ -973,7 +962,7 @@ function ReportBody({
         </div>
 
         {/* The lists that grow get the full width, so their length never strands a card beside them. */}
-        {report.top_titles.length > 0 && <MostWatched titles={report.top_titles} reportWindow={reportWindow} />}
+        {report.top_titles.length > 0 && <MostWatched titles={report.top_titles} />}
 
         {report.recent.length > 0 && <RecentlyWatched recent={report.recent} />}
 
@@ -981,7 +970,7 @@ function ReportBody({
           <RequestsSummary requests={requests} reportWindow={reportWindow} />
         )}
 
-        <NeedsALook report={report} reportWindow={reportWindow} />
+        <NeedsALook report={report} />
       </div>
     </div>
   );
@@ -1008,9 +997,6 @@ function WhatHappensNext({ people, pendingRequests }: { people: number; pendingR
             </span>
           </div>
         )}
-        <div className={line}>
-          <span>Watches show up here as people watch their rows</span>
-        </div>
         {pendingRequests > 0 && (
           <div className={line}>
             <span>Requests waiting for approval</span>
@@ -1036,38 +1022,32 @@ function RequestsSummary({ requests, reportWindow }: { requests: EffectivenessRe
       className="flex min-w-0 flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border bg-card px-4 py-3.5 shadow-elevated sm:px-5"
     >
       <h2 className="text-base font-semibold tracking-tight">Requests</h2>
-      <p className="text-sm text-muted-foreground">
-        {/* Only the figures that are not zero: "0 sent · 0 watched since" is a row of nothing. */}
+      <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm text-muted-foreground">
+        {/* Only the figures that are not zero: "0 sent, 0 watched since" is a row of nothing. */}
         {requests.sent > 0 && (
-          <>
+          <span>
             <span data-testid="requests-sent">{requests.sent}</span> sent
             {requests.watched_after_sent > 0 && (
               <>
-                {" · "}
-                {requests.watched_after_sent} watched since
+                , {requests.watched_after_sent} watched since
                 {/* App-neutral on purpose — see run-stat-tiles: the route is a setting this line cannot see. */}
                 <span className="sr-only"> in {WINDOW_PHRASE[reportWindow]}</span>
               </>
             )}
-            {" · "}
-          </>
+          </span>
         )}
         {requests.pending > 0 && (
-          <>
-            <span className="font-semibold text-warning">{requests.pending} awaiting approval</span>
-            {" · "}
+          <span>
+            <span className="font-semibold text-warning">{requests.pending} awaiting approval</span>{" "}
             <Link to="/requests" className="text-foreground underline-offset-4 hover:underline">
               Review →
             </Link>
-          </>
+          </span>
         )}
         {requests.sent > 0 && (
-          <>
-            {requests.pending > 0 && " · "}
-            <Link to="/requests?tab=sent" className="text-foreground underline-offset-4 hover:underline">
-              Send log →
-            </Link>
-          </>
+          <Link to="/requests?tab=sent" className="text-foreground underline-offset-4 hover:underline">
+            Send log →
+          </Link>
         )}
       </p>
     </section>
@@ -1081,16 +1061,10 @@ function RequestsSummary({ requests, reportWindow }: { requests: EffectivenessRe
  * the TMDB/IMDb/Trakt links, so it can be recognised and looked up. Eight across on a wide screen; on a phone the shelf
  * scrolls sideways rather than stacking eight posters into one very tall column.
  */
-function MostWatched({
-  titles,
-  reportWindow,
-}: {
-  titles: EffectivenessReport["top_titles"];
-  reportWindow: ReportWindow;
-}) {
+function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) {
   const [stripRef, stripStyle] = useScrollStrip<HTMLUListElement>();
   return (
-    <Section title="Most watched" hint={`Most watchers first · ${WINDOW_PHRASE[reportWindow]}`}>
+    <Section title="Most watched">
       <ul
         ref={stripRef}
         style={stripStyle}
@@ -1243,7 +1217,6 @@ function RecentlyWatched({
   return (
     <Section
       title="Recently watched"
-      hint={`The ${recent.length === 1 ? "newest watch" : `newest ${recent.length} watches`}. Older ones are on each person's page.`}
       actions={
         // No page lists every watch, so "See all" opens the rest here rather than linking away.
         recent.length > RECENT_SHOWN ? (

@@ -28,15 +28,12 @@ export function ProfileExposureBanner({ user }: { user: User }) {
           <>
             <span className="font-medium">
               {name} {rowsNotTheirs(exposed)}.
-            </span>{" "}
-            Plex rejects share filters for accounts with a Restriction Profile.
+            </span>
           </>
         ) : (
-          <>
-            <LastRunExposure name={name} lastRun={lastRun} />{" "}
-            Plex rejects share filters for accounts with a Restriction Profile.
-          </>
-        )}
+          <LastRunExposure name={name} lastRun={lastRun} />
+        )}{" "}
+        Plex rejects share filters for accounts with a Restriction Profile.
       </div>
       <ProfileFixSteps name={name} profile={profile} />
     </Card>

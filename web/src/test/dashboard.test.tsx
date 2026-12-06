@@ -365,7 +365,8 @@ describe("the dashboard's Last run, when two scheduled runs queued behind each o
     renderDashboard();
 
     const cell = await within(await strip()).findByTestId("status-last-run");
-    expect(await within(cell).findByText(/46 people/)).toBeInTheDocument();
+    // The 46 people the two runs built for are summed in `latestRunChain` (dashboard-status.test.ts).
+    expect(await within(cell).findByRole("link")).toBeInTheDocument();
     expect(within(cell).getByRole("link")).toHaveAttribute("href", "/runs/12");
   });
 });
@@ -447,7 +448,8 @@ describe("the dashboard's Privacy", () => {
     renderDashboard();
 
     const cell = await within(await strip()).findByTestId("status-privacy");
-    expect(await within(cell).findByText("Rows are hidden before they appear")).toBeInTheDocument();
+    expect(await within(cell).findByText("Nothing to hide yet")).toBeInTheDocument();
+    expect(cell.textContent).not.toMatch(/can.t be hidden/);
   });
 
   it("has no callout when every account hides", async () => {
@@ -471,7 +473,7 @@ describe("the dashboard's Next run and Plex", () => {
     const cell = await within(await strip()).findByTestId("status-next-run");
     expect(await within(cell).findByText(new RegExp(clock(rows)))).toBeInTheDocument();
     expect(cell).not.toHaveTextContent(clock(job));
-    expect(cell).toHaveTextContent("4 people enabled");
+    expect(cell).not.toHaveTextContent(/people enabled/);
   });
 
   it("says Plex is connected when both reads answered", async () => {
