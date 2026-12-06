@@ -35,5 +35,4 @@ Rules for `shortlist/engine/` that the root `AGENTS.md` does not cover.
 
 - `eval/replay.py` and `scripts/replay_eval.py` replay held-out watches against the AI search (issue #152).
   They spend real money unless the AI is local. Run them only on a COPY of the config, and ask first.
-- `scripts/recency_eval.py` and `scripts/recheck_pms_assumptions.py` are maintenance tools. CI does not run them
-  and the image does not ship them.
+- `scripts/recheck_pms_assumptions.py` is a maintenance tool. CI does not run it and the image does not ship it.
