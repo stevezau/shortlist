@@ -140,7 +140,7 @@ export function RowSourcesField({
               </div>
             );
           })}
-          {value.length === 0 ? (
+          {value.length === 0 && (
             // The row does fall back to the global set — but that must be said out loud, not
             // inferred from switches the owner just turned all the way off. Advisory, not an error,
             // so it's role="status".
@@ -151,7 +151,7 @@ export function RowSourcesField({
               </Link>
               .
             </p>
-          ) : null}
+          )}
         </div>
       )}
     </div>

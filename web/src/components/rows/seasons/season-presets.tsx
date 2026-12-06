@@ -175,8 +175,8 @@ export function SeasonPresets({
           )}
 
           <p className="text-xs text-muted-foreground">
-            Starter selections contain films; Customise lets you add more picks or a Plex collection. Seasons are
-            saved for the whole server.
+            Matches are counted before the row’s filters, so the row can show fewer. Starter selections contain films;
+            Customise lets you add more picks or a Plex collection. Seasons are saved for the whole server.
           </p>
         </div>
       )}

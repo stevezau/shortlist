@@ -76,7 +76,8 @@ function HistoryLine({
   facts.push(
     data.matured === null ? (
       <>
-        <b className="font-semibold text-foreground tabular-nums">{data.watched}</b> watched so far, too early to judge
+        <b className="font-semibold text-foreground tabular-nums">{data.watched}</b> watched so far, too early to judge (picks count after{" "}
+        {data.matured_days} days)
       </>
     ) : (
       <>
@@ -91,7 +92,7 @@ function HistoryLine({
     <span>
       {facts.map((fact, index) => (
         <span key={index}>
-          {index > 0 && ". "}
+          {index > 0 && ", "}
           {fact}
         </span>
       ))}

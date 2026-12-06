@@ -108,7 +108,7 @@ export function ColdStartFields({
               <>
                 <code>{TOP_SEED}</code> needs a watch, and someone new has none.{" "}
                 {input.fallback_name.trim() ? (
-                  <>They get this row under the name above.</>
+                  <>They get this row under the name above, filled with the highest-rated titles on your server.</>
                 ) : (
                   <>
                     <strong className="text-foreground">

@@ -1086,7 +1086,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     className="w-28"
                   />
                   <p className="text-sm text-muted-foreground">
-                    Out of 10. A title must score at least this to be requested.
+                    0-10. A title must score at least this to be requested.
                   </p>
                 </div>
                 {form.languageMode === "prefer" && (

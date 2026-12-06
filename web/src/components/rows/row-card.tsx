@@ -137,7 +137,7 @@ function scheduleWords(schedule: string | null): string {
   return describeCron(schedule) || "Custom schedule";
 }
 
-/** "Last built 02:30 today · 4 people", or what stands in for it when there is no build to name. */
+/** "Last built 02:30 today, 4 people", or what stands in for it when there is no build to name. */
 function builtLine(
   collection: Collection,
   reach: number | null,
@@ -146,13 +146,13 @@ function builtLine(
 ): { text: string; tone: "ok" | "off" | "none" } {
   const last = lastBuilt ? builtAt(lastBuilt) : null;
   if (!collection.enabled) {
-    return { text: `Off${last ? ` · last built ${last}` : ""}`, tone: "off" };
+    return { text: `Off (not on Plex)${last ? `, last built ${last}` : ""}`, tone: "off" };
   }
   const people =
     reach === null ? null : collection.build === "shared" ? `one row for ${peopleCount(reach)}` : peopleCount(reach);
   const built = last ? `Last built ${last}` : lastBuilt === null ? "Not built yet" : null;
   const parts = [built, people].filter(Boolean);
-  return { text: parts.join(" · "), tone: last ? "ok" : "none" };
+  return { text: parts.join(", "), tone: last ? "ok" : "none" };
 }
 
 /**

@@ -404,6 +404,7 @@ export function RowRequestSettings({
       <RequestField
         label="Language for this row"
         labelFor="row-req-language-mode"
+        description="For this row only, such as English for a kids row."
         inheriting={input.req_language_mode === null}
         globalValue={requestLanguageGlobal(settings)}
         onToggle={(on) =>

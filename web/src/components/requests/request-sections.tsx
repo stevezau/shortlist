@@ -241,6 +241,7 @@ export function WaitingSection({
                 send.mutate({ ids: selectedPending }),
               )
             }
+            title={`Ask ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for the selected titles now.`}
           >
             {!send.isPending && <Send aria-hidden="true" />}
             Send {selectedPending.length}

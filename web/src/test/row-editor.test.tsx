@@ -262,7 +262,9 @@ describe("RowEditor — Live on Plex and the save bar", () => {
       const live = screen.getByRole("region", { name: "Live on Plex" });
       expect(await within(live).findByText("60")).toBeInTheDocument();
       expect(live).toHaveTextContent("60 picks");
-      expect(live).toHaveTextContent("0 watched so far, too early to judge");
+      expect(live).toHaveTextContent(
+        /Last built .+, 60 picks, 0 watched so far, too early to judge \(picks count after 30 days\)\./,
+      );
       expect(within(live).getByRole("link", { name: "See runs →" })).toHaveAttribute("href", "/runs?row=hidden-gems");
     } finally {
       effectivenessData.current = null;
@@ -435,6 +437,15 @@ describe("RowEditor — a name that needs a watch", () => {
 
     await screen.findByLabelText(/Name for new people/i);
     expect(screen.getByText(/they don.t get this row/i)).toBeInTheDocument();
+  });
+
+  it("says what a new person gets once the row has a name for them", async () => {
+    renderEditor(row({ name: "Because you watched {top_seed}", fallback_name: "Picked for you" }));
+
+    await screen.findByLabelText(/Name for new people/i);
+    expect(document.querySelector('[data-setting="fallback_name"]')).toHaveTextContent(
+      "They get this row under the name above, filled with the highest-rated titles on your server.",
+    );
   });
 
   it("stays out of the way for a row whose name never needs one", async () => {
