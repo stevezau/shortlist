@@ -34,7 +34,9 @@ trigger, and measures it.
 Phases 1 to 5 are the evidence for an interview. Each ends with a one-page note in `engineering/`.
 
 Status, 2026-12-06 (on `dev`):
-- Built: nine agents, five skills (`deliver-issue`, `privacy-change`, `release`, `write-migration`,
+- Built: seven agents (scout, planner, implementer, verifier; reviewers code-review, safety-review and
+  docs-review, which replaced privacy-lens, test-lens, docs-lens, simplifier and Architecture Review on
+  2026-12-06), five skills (`deliver-issue`, `privacy-change`, `release`, `write-migration`,
   `scoped-tests`), four hooks with tests,
   AGENTS.md, `.claude/README.md` (the map), `AI_POLICY.md`, CodeQL,
   zizmor, actionlint and a basedpyright ratchet on the engine. A release reuses the branch's green run.
@@ -63,7 +65,7 @@ Status, 2026-12-06 (on `dev`):
   tests, `deliver.py` (plan to pushed branch, proven for $2.08) and a long-running harness were built and
   proven, then dropped as over-engineered. The existing stop gate, CI, `@claude deliver` and the owner's PR
   review cover the need. Phases 5 and 6b build their own runners, off-repo, if they need one.
-- Not started: Phases 5, 6b and 7.
+- Not started: Phases 5 and 6b. Phase 7 was dropped by the owner on 2026-12-06 as overkill.
 
 ## 1. Where Shortlist is today
 
