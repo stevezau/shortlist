@@ -467,7 +467,7 @@ function shortlistBody(
                 {": "}
                 {plural(entry.candidates, "title")} made the shortlist here
                 {entry.cut_cap
-                  ? `: what survived filtering, cut to at most ${entry.cut_cap} per media type, strongest first. Anything below that line could not reach the row.`
+                  ? `, cut to at most ${entry.cut_cap} per media type, strongest first.`
                   : "."}
               </>
             )}
@@ -477,7 +477,7 @@ function shortlistBody(
               ? `Older titles were favoured by ${Math.round(-entry.recency * 100)}%, in the cut as well as the order.`
               : entry.recency
               ? `Newer titles were favoured by ${Math.round(entry.recency * 100)}%, in the cut as well as the order.`
-              : "Release date was ignored, so a 1996 title and a 2024 one were judged the same."}
+              : "Release date was ignored."}
           </p>
         </li>
       ))}
@@ -832,10 +832,10 @@ function LibraryFlow({
         ? `What Shortlist pulled for ${lib.label}`
         : "Where Shortlist searched, and every title in and out",
       subtitle: isCold
-        ? "With too little history to search from, Shortlist pulled the highest-rated titles on this server."
+        ? "Too little history to search from, so Shortlist pulled the highest-rated titles on this server."
         : lib.sharedSearch
-          ? `Each title is searched in every source for ${searchNoun}s. Results are shared across your ${searchNoun} libraries. Each title shows whether it made this library's shortlist or why it fell out.`
-          : `Each title is searched in every source. Below: the queries sent and what came back, with whether each title made the cut or why it didn't.${
+          ? `Searched in every source for ${searchNoun}s, and shared across your ${searchNoun} libraries.`
+          : `Each title is searched in every source.${
               searchesSampled(lib)
                 ? " The per-search detail below is a sample. The count above is every search that ran."
                 : ""
@@ -862,7 +862,7 @@ function LibraryFlow({
             unit: TITLES,
             title: "What survived, and what release date did to it",
             subtitle:
-              "Everything found above is filtered (already watched, wrong library, excluded genres) and then cut to the strongest few per media type. Release date is part of that cut.",
+              "Filtered (already watched, wrong library, excluded genres), then cut to the strongest few per media type.",
             body: (
               <>
                 {shortlistBody(pickEntries, rowNames)}
@@ -1223,14 +1223,14 @@ function stars(rating: number): string {
  */
 function ratingsSummary(ratings: TraceRatings): string {
   if (!ratings.enabled)
-    return "Plex ratings are off for this run, so nothing they rated changed these picks.";
+    return "Plex ratings are off for this run.";
   if (!ratings.trusted)
-    return "Plex ratings weren’t used: another tool is writing ratings on this account, so none of them count as opinions.";
+    return "Plex ratings weren’t used: another tool is writing ratings on this account.";
   const line = stars(ratings.threshold ?? 0);
   if (ratings.rated === 0)
-    return "Plex ratings are on, but they haven’t rated anything. Nothing was dropped.";
+    return "Plex ratings are on, but they haven’t rated anything.";
   if (ratings.rated_human === 0)
-    return `Plex ratings are on, but none of their ${ratings.rated} ratings were typed in Plex. They carry decimals, so a tool wrote them and none were counted.`;
+    return `Plex ratings are on, but none of their ${ratings.rated} ratings were typed in Plex, so none were counted.`;
   // A partly tool-written account stays "trusted" (the account-level check tolerates a fifth of them),
   // so the skipped values have to be owned up to rather than folded into a clean-sounding total.
   const uncounted = ratings.rated - ratings.rated_human;
@@ -1244,7 +1244,7 @@ function ratingsSummary(ratings: TraceRatings): string {
   // library's recent sample. The sentence names its own scope so the two never read as one number
   // disagreeing with itself — a movie rated out years ago is counted here and shown nowhere.
   if (ratings.blocked === 0)
-    return `Plex ratings are on. Across everything they’ve watched, none of their ${ratings.rated_human} ratings are ${line} or lower, so nothing was dropped.${skipped}`;
+    return `Plex ratings are on. Across everything they’ve watched, none of their ${ratings.rated_human} ratings are ${line} or lower.${skipped}`;
   // "can't be used as seeds", not "stopped being seeds": most of these were never in the running.
   // Seeds come from the most recent watches, so a title rated low years ago is excluded from a set it
   // would never have reached — claiming it was removed would overstate what the run did.
@@ -1747,9 +1747,8 @@ function WebSourceCard({
     searches.length > 0,
     web?.provider,
   );
-  // Exa bills per search, so a title many users watched is searched once and reused from a shared
-  // cache for the rest. Surface how many actually hit Exa vs came back cached — it's the difference
-  // between a costly run and a cheap one.
+  // A title many people watched is searched once and reused from a shared cache for the rest, so
+  // surface how many searches were new vs cached.
   const cachedCount = searches.filter((s) => s.cached).length;
   const freshCount = searches.length - cachedCount;
 
@@ -1790,13 +1789,13 @@ function WebSourceCard({
               <span className="mr-1.5 rounded bg-muted px-1.5 py-0.5 font-semibold tabular-nums">
                 Step 1
               </span>
-              Exa web searches, one per title watched
+              Web searches, one per title watched
             </p>
             <p className="text-xs text-muted-foreground">
               {freshCount > 0 && cachedCount > 0
-                ? `${searches.length} searches: ${freshCount} new, ${cachedCount} reused from an earlier run’s cache (so only ${freshCount} were billed).`
+                ? `${searches.length} searches: ${freshCount} new, ${cachedCount} reused from an earlier run’s cache.`
                 : cachedCount > 0
-                  ? `${searches.length} searches, all reused from an earlier run’s cache. Nothing billed.`
+                  ? `${searches.length} searches, all reused from an earlier run’s cache.`
                   : `${searches.length} searches, all new this run.`}
             </p>
             {web?.shares && (
@@ -1947,53 +1946,11 @@ function WebSourceCard({
 function RankingExplainer({ lib }: { lib: LibraryView }) {
   return (
     <div className="space-y-4 text-sm">
-      <div className="space-y-2">
-        <p className="font-medium">
-          Each title gets a score from three things:
-        </p>
-        <ul className="space-y-1.5 text-muted-foreground">
-          <li className="flex gap-2">
-            <span className="text-foreground">·</span>
-            <span>
-              <span className="font-medium text-foreground">
-                How recently you watched what suggested it.
-              </span>{" "}
-              A title suggested by something you watched last week outranks one
-              from a watch a year ago.
-            </span>
-          </li>
-          <li className="flex gap-2">
-            <span className="text-foreground">·</span>
-            <span>
-              <span className="font-medium text-foreground">
-                How closely it matches.
-              </span>{" "}
-              How near the top of the suggesting source&rsquo;s list it sat.
-            </span>
-          </li>
-          <li className="flex gap-2">
-            <span className="text-foreground">·</span>
-            <span>
-              <span className="font-medium text-foreground">Its rating.</span> A
-              well-reviewed title edges out a poorly-reviewed one when
-              everything else is equal.
-            </span>
-          </li>
-        </ul>
-      </div>
-      <div className="space-y-1.5">
-        <p className="font-medium">
-          Then two fairness passes reshape the order:
-        </p>
-        <p className="text-muted-foreground">
-          Best-scoring title always leads. After that, each{" "}
-          <span className="font-medium text-foreground">source</span> gets a
-          fair turn, then each{" "}
-          <span className="font-medium text-foreground">title you watched</span>{" "}
-          does. A single heavily-watched favourite can&rsquo;t take over the
-          row, and sources you paid for (like AI web search) always reach it.
-        </p>
-      </div>
+      <p className="text-muted-foreground">
+        Each title is scored on how recently you watched what suggested it, how closely it matches, and its rating.
+        The best-scoring title leads. After that each source and each title you watched takes a fair turn, so one
+        heavily-watched favourite can&rsquo;t take over the row.
+      </p>
       {lib.delivered.map((b) => (
         <OrderingEvidence key={`${b.row_slug}:${b.library_key}`} entry={b} />
       ))}

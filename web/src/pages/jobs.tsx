@@ -92,7 +92,7 @@ const EFFECT_TAGS: Record<
   "privacy.sync": {
     text: "Changes Plex",
     title:
-      "Adds excludes to every account's share filter. It only hides more.",
+      "Hides more rows in every account's share filter. It never shows one.",
   },
 };
 

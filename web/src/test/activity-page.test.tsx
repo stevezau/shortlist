@@ -82,7 +82,6 @@ describe("ActivityPage", () => {
     renderAt("/activity");
 
     expect(screen.getByRole("heading", { level: 1, name: "Activity" })).toBeInTheDocument();
-    expect(screen.getByText(/jobs, job history, the log/i)).toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Jobs" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("jobs panel")).toBeInTheDocument();
     expect(screen.queryByText("log panel")).toBeNull();

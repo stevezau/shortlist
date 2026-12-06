@@ -323,13 +323,13 @@ export function RunDetailPage() {
                     </>
                   ) : (
                     // Absolute AND relative: "finished 3 Oct, 02:39" answers which night, "2m ago"
-                    // answers whether this is the run you just started.
+                    // answers whether this is the run you just started. The start time is in the
+                    // summary's Duration cell.
                     <>
-                      {triggerLabel(run.trigger)} · started{" "}
-                      {formatDate(run.began_at)}
+                      {triggerLabel(run.trigger)} ·{" "}
                       {run.finished_at
-                        ? ` · finished ${formatDate(run.finished_at)} · ${timeAgo(run.finished_at)}`
-                        : ` · ${timeAgo(run.began_at)} · still running`}
+                        ? `finished ${formatDate(run.finished_at)} · ${timeAgo(run.finished_at)}`
+                        : `started ${formatDate(run.began_at)} · ${timeAgo(run.began_at)} · still running`}
                     </>
                   )
                 }

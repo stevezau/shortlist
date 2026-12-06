@@ -299,7 +299,7 @@ function RowCard({
                   title={
                     shared
                       ? "How long this shared row took to build."
-                      : "Every person's time on this row, added up. People are built a few at a time, so this can be longer than the run itself. Time spent waiting for someone else's Plex write is not counted."
+                      : "Total time across everyone."
                   }
                 >
                   {` · ${formatDuration(time)}${shared ? "" : " in total"}`}

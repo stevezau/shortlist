@@ -249,7 +249,7 @@ function LibraryPicks({ entry }: { entry: RunLibraryBreakdown }) {
       {entry.removed.length > 0 && (
         <p className="pt-1 text-xs text-muted-foreground">
           <span className="font-medium text-foreground/70">
-            −{entry.removed.length} rotated out
+            −{entry.removed.length} removed
           </span>
           . The row keeps its size, so these made room for the new picks above:{" "}
           <span className="line-through">{entry.removed.join(", ")}</span>

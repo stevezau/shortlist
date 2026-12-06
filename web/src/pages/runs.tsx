@@ -216,9 +216,7 @@ function RunRow({ run }: { run: Run }) {
               </span>
             )}
           </span>
-          {/* The words ARE the legend. "+60/−0" needed one and had none — while the run's own
-              page labels the same two figures "added" and "rotated out", so the list and the
-              detail described one fact in two vocabularies. */}
+          {/* The words ARE the legend: "+60/−0" alone needed one. */}
           {(run.stats.titles_added ?? 0) > 0 && (
             <span>
               <span className="text-success">+{run.stats.titles_added}</span>{" "}
@@ -226,16 +224,11 @@ function RunRow({ run }: { run: Run }) {
             </span>
           )}
           {(run.stats.titles_removed ?? 0) > 0 && (
-            <span>−{run.stats.titles_removed} rotated out</span>
+            <span>−{run.stats.titles_removed} removed</span>
           )}
           {(run.stats.titles_requested ?? 0) > 0 && (
             <span title="Titles requested from Sonarr/Radarr">
               {run.stats.titles_requested} requested
-            </span>
-          )}
-          {(run.stats.llm_tokens ?? 0) > 0 && (
-            <span title="AI input + output tokens this run, as the provider reported them">
-              {run.stats.llm_tokens!.toLocaleString()} tokens
             </span>
           )}
         </div>
@@ -275,13 +268,13 @@ function RunsStats({ summary, runs }: { summary: RunsSummary; runs: Run[] }) {
               "never"
             )
           }
-          sub={summary.last_finished ? timeAgo(summary.last_finished) : "Nothing has run yet"}
+          sub={summary.last_finished ? timeAgo(summary.last_finished) : undefined}
         />
         <StatusCell
           icon={Clock}
           label="Next run"
           value={next ? dayTime(next.at) : "Not scheduled"}
-          sub={next ? timeUntil(next.at) : "No row has a schedule"}
+          sub={next ? timeUntil(next.at) : undefined}
         />
         <StatusCell
           icon={ListChecks}
@@ -297,7 +290,7 @@ function RunsStats({ summary, runs }: { summary: RunsSummary; runs: Run[] }) {
           sub={
             firstWarned
               ? `Run #${firstWarned.id} · ${privacyWarnings(firstWarned.privacy).join(", ")}`
-              : "None in the runs shown"
+              : undefined
           }
         />
       </StatusRow>
@@ -337,7 +330,6 @@ export function RunsPage() {
     <div>
       <PageHeader
         title="Runs"
-        subtitle="Rebuilds of Shortlist rows and their results."
         actions={
           <>
             <RunRowsDialog

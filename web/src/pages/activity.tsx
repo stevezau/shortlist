@@ -40,7 +40,6 @@ export function ActivityPage() {
     <div>
       <PageHeader
         title="Activity"
-        subtitle="Jobs, job history, the log, and changes made on Plex."
       />
       <Tabs<ActivityTab>
         id="activity"

@@ -76,7 +76,7 @@ export function SyncUsersLive({
     <div className="flex flex-col gap-3">
       {syncUsers.isPending && (
         <SyncBar
-          label="Syncing users"
+          label="Syncing people"
           done={
             usersProgress?.phase === "save"
               ? usersProgress.done
@@ -90,7 +90,7 @@ export function SyncUsersLive({
           line={
             usersProgress?.phase === "save" &&
             usersProgress.total
-              ? `Saving ${usersProgress.done ?? 0} of ${usersProgress.total} ${usersProgress.total === 1 ? "user" : "users"}…`
+              ? `Saving ${usersProgress.done ?? 0} of ${usersProgress.total} ${usersProgress.total === 1 ? "person" : "people"}…`
               : "Contacting plex.tv…"
           }
         />
@@ -98,7 +98,7 @@ export function SyncUsersLive({
       {syncUsers.isError && (
         <MutationAlert
           error={syncUsers.error}
-          fallback="Couldn’t refresh the user list from plex.tv. Try again."
+          fallback="Couldn’t refresh the list of people from plex.tv. Try again."
           onRetry={() => syncUsers.mutate()}
         />
       )}
@@ -106,8 +106,8 @@ export function SyncUsersLive({
         <Succeeded>
           {syncUsers.data.added > 0 ||
           syncUsers.data.updated > 0
-            ? `Synced ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "user" : "users"}: ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
-            : `All ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "user is" : "users are"} already up to date.`}
+            ? `Synced ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "person" : "people"}: ${syncUsers.data.added} added, ${syncUsers.data.updated} updated.`
+            : `All ${syncUsers.data.total} ${syncUsers.data.total === 1 ? "person is" : "people are"} already up to date.`}
         </Succeeded>
       )}
     </div>
@@ -133,7 +133,7 @@ export function SyncWatchedLive({
           total={watchedProgress.total}
           line={
             watchedProgress.total
-              ? `Syncing ${watchedProgress.done ?? 0} of ${watchedProgress.total} ${watchedProgress.total === 1 ? "user" : "users"}…`
+              ? `Syncing ${watchedProgress.done ?? 0} of ${watchedProgress.total} ${watchedProgress.total === 1 ? "person" : "people"}…`
               : "Syncing…"
           }
         />
@@ -160,7 +160,7 @@ export function SyncWatchedLive({
       {!watchedRunning && watchedResult?.ok && (
         <Succeeded>
           Synced {watchedResult.count ?? 0}{" "}
-          {watchedResult.count === 1 ? "user" : "users"}. Watch
+          {watchedResult.count === 1 ? "person" : "people"}. Watch
           history is up to date and the effectiveness report
           reflects it.
         </Succeeded>

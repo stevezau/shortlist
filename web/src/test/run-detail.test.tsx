@@ -304,7 +304,9 @@ describe("RunDetailPage — grouped by library", () => {
     expect(screen.getByText("1 failed")).toBeInTheDocument(); // 1 of the 3 users errored
     expect(screen.getByText("+5 / −3")).toBeInTheDocument();
     expect(screen.getByText("377,428")).toBeInTheDocument();
-    expect(screen.getByText(/final picks 251,295/)).toBeInTheDocument();
+    expect(screen.getByText("AI tokens").closest("[title]")?.getAttribute("title")).toMatch(
+      /final picks 251,295/,
+    );
     expect(screen.getByText("Web searches")).toBeInTheDocument();
     expect(screen.getByText("46")).toBeInTheDocument();
   });
@@ -331,10 +333,10 @@ describe("RunDetailPage — grouped by library", () => {
 
     expect((await screen.findAllByText("Web searches"))[0]).toBeInTheDocument();
     expect(screen.getByText("7")).toBeInTheDocument(); // actually searched
-    expect(screen.getByText(/793 from cache/)).toBeInTheDocument();
+    expect(screen.getByText(/793 more from cache/)).toBeInTheDocument();
   });
 
-  it("hides the AI/Exa tiles and reads 'all succeeded' on a clean AI-free run", async () => {
+  it("hides the AI/Exa tiles and says nothing under People on a clean AI-free run", async () => {
     const r = run([]);
     r.stats = {
       users_ok: 3,
@@ -351,9 +353,8 @@ describe("RunDetailPage — grouped by library", () => {
 
     await expandRows();
 
-    expect(
-      (await screen.findAllByText("all succeeded"))[0],
-    ).toBeInTheDocument();
+    expect((await screen.findAllByText("People"))[0]).toBeInTheDocument();
+    expect(screen.queryByText("all succeeded")).toBeNull();
     // No AI this run → those tiles don't render at all (0-value tiles would be noise).
     expect(screen.queryByText("AI tokens")).not.toBeInTheDocument();
     expect(screen.queryByText("Web searches")).not.toBeInTheDocument();
@@ -371,7 +372,8 @@ describe("RunDetailPage — grouped by library", () => {
     expect((await screen.findAllByText("9,000"))[0]).toBeInTheDocument();
     // "curate + AI sources" named a curate step that no longer exists, and said nothing about what
     // was counted. The owner asked whether the figure included cached tokens.
-    expect(screen.getByText("sent + received")).toBeInTheDocument();
+    const tile = screen.getByText("AI tokens").closest("[title]");
+    expect(tile?.getAttribute("title")).toMatch(/input plus output tokens/i);
   });
 
   it("splits the AI tokens into input and output, which are billed at different rates", async () => {
@@ -389,10 +391,8 @@ describe("RunDetailPage — grouped by library", () => {
 
     await expandRows();
 
-    // The tile's text, not one element's: each part of the hint is its own element so a narrow tile
-    // wraps between "300,000 in" and "60,699 out" rather than inside either.
     const tile = (await screen.findByText("AI tokens")).closest("[title]");
-    expect(tile).toHaveTextContent("300,000 in · 60,699 out");
+    expect(tile?.getAttribute("title")).toContain("300,000 in, 60,699 out");
   });
 
   it("says what the AI-token figure counts, cache included", async () => {
@@ -404,10 +404,9 @@ describe("RunDetailPage — grouped by library", () => {
 
     await expandRows();
 
-    expect(await screen.findByText("sent + received")).toBeInTheDocument();
-    const tile = screen.getByText("AI tokens").closest("[title]");
-    expect(tile?.getAttribute("title")).toMatch(/input and output tokens/i);
-    expect(tile?.getAttribute("title")).toMatch(/cache/i);
+    const tile = await screen.findByText("AI tokens");
+    expect(tile.closest("[title]")?.getAttribute("title")).toMatch(/input plus output tokens/i);
+    expect(tile.closest("[title]")?.getAttribute("title")).toMatch(/cache/i);
   });
 
   it("renders the row title for the SELECTED library, not the first one", async () => {
@@ -913,7 +912,7 @@ describe("RunDetailPage — grouped by library", () => {
     expect(legend.textContent).toContain("#1-3 Top picks");
 
     // "removed" now reads as rotation with the reason, not a bare scary count.
-    expect(screen.getByText(/2 rotated out/)).toBeInTheDocument();
+    expect(screen.getByText(/2 removed/)).toBeInTheDocument();
     expect(
       screen.getByText(/made room for the new picks above/i),
     ).toBeInTheDocument();
@@ -990,7 +989,7 @@ describe("RunDetail — a skipped person is not a success", () => {
 
     // The Overview tile's hint — one of the two surfaces that used to say "succeeded".
     expect(
-      await screen.findByText(/3 skipped, built nothing/i),
+      await screen.findByText(/^3 skipped$/i),
     ).toBeInTheDocument();
     expect(screen.queryByText("all succeeded")).toBeNull();
   });
@@ -1116,9 +1115,7 @@ describe("RunDetail — a failed run says why", () => {
     renderDetail("");
     await expandRows();
     // The tiles only render once a run has finished — wait for one, then assert no alarm.
-    expect(
-      (await screen.findAllByText("all succeeded"))[0],
-    ).toBeInTheDocument();
+    expect((await screen.findAllByText("People"))[0]).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });
@@ -1294,7 +1291,7 @@ describe("RunDetail — SSE stage events only refetch THIS run (issue 7.6)", () 
     getRun.mockResolvedValue(run([]));
     renderDetail("");
     await expandRows();
-    await screen.findAllByText("all succeeded");
+    await screen.findAllByText("People");
 
     const callsBefore = getRun.mock.calls.length;
     const source = FakeEventSource.instances.at(-1);
@@ -1315,7 +1312,7 @@ describe("RunDetail — SSE stage events only refetch THIS run (issue 7.6)", () 
     getRun.mockResolvedValue(run([]));
     renderDetail("");
     await expandRows();
-    await screen.findAllByText("all succeeded");
+    await screen.findAllByText("People");
 
     const callsBefore = getRun.mock.calls.length;
     const source = FakeEventSource.instances.at(-1);
@@ -1337,7 +1334,7 @@ describe("RunDetail — SSE stage events only refetch THIS run (issue 7.6)", () 
     getRun.mockResolvedValue(run([]));
     renderDetail("");
     await expandRows();
-    await screen.findAllByText("all succeeded");
+    await screen.findAllByText("People");
 
     const logReads = getRunLog.mock.calls.length;
     FakeEventSource.instances.at(-1)?.emit("run.finished", { run_id: 2, status: "ok" });

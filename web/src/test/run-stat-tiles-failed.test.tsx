@@ -28,7 +28,7 @@ describe("the tiles of a run that failed", () => {
   it("say nothing was built when the run stopped at the start", () => {
     renderTiles({});
 
-    expect(screen.getByText("none were built")).toBeInTheDocument();
+    expect(screen.getByText("(none were built)")).toBeInTheDocument();
     expect(screen.getByText("nobody was built")).toBeInTheDocument();
     expect(screen.queryByText("nothing was due")).toBeNull();
     expect(screen.queryByText("built, but not promoted")).toBeNull();
@@ -40,10 +40,11 @@ describe("the tiles of a run that failed", () => {
     expect(screen.getByText("built, but not promoted")).toBeInTheDocument();
   });
 
-  it("leave a clean run that had nothing due as it was", () => {
+  it("leave a clean run that had nothing due without a caption", () => {
     renderTiles({ status: "ok", error: null, stats: { users_ok: 0 } });
 
-    expect(screen.getByText("nothing was due")).toBeInTheDocument();
+    expect(screen.queryByText("nothing was due")).toBeNull();
+    expect(screen.queryByText("none were built")).toBeNull();
   });
 });
 
@@ -58,8 +59,8 @@ describe("the tiles of a run cancelled before anyone's turn", () => {
       stats: { users_skipped: 46, requests_queued: 0, requests_wanted: 0 },
     });
 
-    expect(screen.getByText("cancelled before any were built")).toBeInTheDocument();
-    expect(screen.getByText("the run was cancelled")).toBeInTheDocument();
+    expect(screen.getByText("(cancelled before any were built)")).toBeInTheDocument();
+    expect(screen.getByText("(the run was cancelled)")).toBeInTheDocument();
     expect(screen.queryByText("nothing was due")).toBeNull();
     expect(screen.queryByText(/nothing new was missing/)).toBeNull();
   });
