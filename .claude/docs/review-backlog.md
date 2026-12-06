@@ -28,10 +28,6 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
   account when it is chosen (its `createdAt`, plexId and username), and at run time treat a mismatch as
   "not chosen" plus a ledger problem. Deferred because it needs an Overseerr read on save and a second
   column, against a rare cause.
-- LOW: `PATCH /api/users/{id}` writes no `events` row for any field, and this was already true before #181.
-  The new release of a departed person's account is only logged. Rule 10 wants "who took which account
-  from whom" answerable from Activity.
-
 **Engine tuning:**
 
 - The engine's scoring constants are reasoned, not measured. First real `scripts/replay_eval.py` run (2026-10-11,

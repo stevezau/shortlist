@@ -1883,6 +1883,90 @@ class TestChosenOverseerrAccount:
             assert session.get(User, ids["sarah"]).seerr_user_id == 0
 
 
+class TestUserUpdateEvents:
+    """Rule 10: who changed which field of whose account is answerable from Activity."""
+
+    @staticmethod
+    def _events(client: TestClient) -> list[dict]:
+        from shortlist.server.db.models import Event
+
+        with client.app.state.sessions() as session:
+            rows = session.query(Event).filter_by(scope="users.update").order_by(Event.id).all()
+            return [dict(row.message) for row in rows]
+
+    @staticmethod
+    def _ids(client: TestClient) -> dict[str, int]:
+        return {u["username"]: u["id"] for u in client.get("/api/users").json()}
+
+    def test_patch_user_writes_one_event_per_changed_field(self, client: TestClient):
+        uid = self._ids(client)["sarah"]
+        was_enabled = next(u for u in client.get("/api/users").json() if u["id"] == uid)["enabled"]
+
+        r = client.patch(
+            f"/api/users/{uid}",
+            json={
+                "enabled": not was_enabled,
+                "nickname": "Sal",
+                "seerr_user_id": 12,
+                "prefs": {"excluded_genres": ["Horror"]},
+            },
+        )
+
+        assert r.status_code == 200
+        events = sorted(self._events(client), key=lambda m: m["field"])
+        assert events == [
+            {"user_id": uid, "slug": "sarah", "field": "enabled", "before": was_enabled, "after": not was_enabled},
+            {"user_id": uid, "slug": "sarah", "field": "nickname", "before": "", "after": "Sal"},
+            {"user_id": uid, "slug": "sarah", "field": "prefs.excluded_genres", "before": None, "after": ["Horror"]},
+            {"user_id": uid, "slug": "sarah", "field": "seerr_user_id", "before": 0, "after": 12},
+        ]
+
+    def test_patch_user_writes_no_event_when_nothing_changed(self, client: TestClient):
+        uid = self._ids(client)["sarah"]
+        assert client.patch(f"/api/users/{uid}", json={"seerr_user_id": 12, "nickname": "Sal"}).status_code == 200
+        before = len(self._events(client))
+
+        r = client.patch(f"/api/users/{uid}", json={"seerr_user_id": 12, "nickname": "Sal", "prefs": {}})
+
+        assert r.status_code == 200
+        assert len(self._events(client)) == before
+
+    def test_releasing_a_departed_persons_overseerr_account_is_logged(self, client: TestClient):
+        ids = self._ids(client)
+        client.patch(f"/api/users/{ids['sarah']}", json={"seerr_user_id": 12})
+        with client.app.state.sessions() as session:
+            session.get(User, ids["sarah"]).departed_at = datetime.now(UTC)
+            session.commit()
+
+        assert client.patch(f"/api/users/{ids['mike']}", json={"seerr_user_id": 12}).status_code == 200
+
+        assert {
+            "user_id": ids["sarah"],
+            "slug": "sarah",
+            "field": "seerr_user_id",
+            "before": 12,
+            "after": 0,
+            "released_for": "mike",
+        } in self._events(client)
+        assert {"user_id": ids["mike"], "slug": "mike", "field": "seerr_user_id", "before": 0, "after": 12} in (
+            self._events(client)
+        )
+
+    def test_user_events_hold_no_token_or_secret(self, client: TestClient):
+        uid = self._ids(client)["sarah"]
+        client.patch(
+            f"/api/users/{uid}",
+            json={"enabled": True, "request_tag": "kids", "requested_by_tag": "12-x", "manage_sharing": False},
+        )
+
+        events = self._events(client)
+
+        assert events
+        assert {m["field"] for m in events} <= {"enabled", "manage_sharing", "request_tag", "requested_by_tag"}
+        assert all(set(m) == {"user_id", "slug", "field", "before", "after"} for m in events)
+        assert "token" not in str(events).lower()
+
+
 def _seed_user_with_runs(session, slug: str, finished: datetime, *, account_id: int) -> list[str]:
     """A user with two runs; only the LATER run's top three picks (by rank) may reach the preview."""
     from shortlist.server.db.models import PickRow, Run, RunUser
