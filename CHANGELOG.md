@@ -15,6 +15,7 @@ All notable changes to this project are documented here. This project follows
 ### Fixed
 
 - Requests now lists only the sends Shortlist could not confirm, under "Sends we couldn't confirm". Sends in progress and sends that succeeded no longer appear there. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- A "requested by" tag on a person that names an Overseerr account already matched to someone else now credits neither row, the same as a chosen account. ([#214](https://github.com/stevezau/shortlist/issues/214))
 
 ## [1.16.2] - 2026-12-06
 

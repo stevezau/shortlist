@@ -31,10 +31,6 @@ Before fixing something that looks familiar, search the history: `git log -S '<p
 - LOW: `PATCH /api/users/{id}` writes no `events` row for any field, and this was already true before #181.
   The new release of a departed person's account is only logged. Rule 10 wants "who took which account
   from whom" answerable from Activity.
-- LOW (#214 privacy-lens, 2026-12-06): a `requested_by_tag` whose number is an Overseerr account matched
-  automatically to another person (by plexId, not chosen on the Users page) still credits the tag holder, so
-  that account's live requests and tag-only titles still split across two rows. #214 covered chosen accounts
-  only. Fix: in `_add_tagged`, check the tag number against `seerr_plex` too.
 
 **Engine tuning:**
 

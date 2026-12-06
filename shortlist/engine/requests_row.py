@@ -443,7 +443,13 @@ def _add_tagged(
             # requests already go to that person, and the tag would split them across two rows.
             claimants = override[_norm(label)]
             chosen_for = {p.plex_account_id for p in people if uid and p.seerr_user_id == uid}
-            ambiguous = len(claimants) > 1 or bool(chosen_for - {claimants[0].plex_account_id})
+            # The same holds for an account Overseerr matched to someone else by plexId.
+            auto_matched = by_plex.get(seerr_plex.get(uid))
+            ambiguous = (
+                len(claimants) > 1
+                or bool(chosen_for - {claimants[0].plex_account_id})
+                or (auto_matched is not None and auto_matched.plex_account_id != claimants[0].plex_account_id)
+            )
             owner_of[tag_id] = (None if ambiguous else claimants[0], "override", ("",), ambiguous)
             continue
         if uid is not None:
