@@ -107,7 +107,7 @@ function NextRunCell({ schedule }: { schedule: UseQueryResult<ScheduleResponse> 
   }
   if (schedule.isError) {
     return (
-      <StatusCell testId={testId} icon={Clock} label="Next run" value="Unknown" sub="Couldn’t read the schedule" />
+      <StatusCell testId={testId} icon={Clock} label="Next run" value="Unknown" />
     );
   }
   const next = nextRowRun(schedule.data);
@@ -152,6 +152,14 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
   if (privacy.isPending) return cell("neutral", <Pending />);
   if (privacy.isError) return cell("neutral", "Couldn’t check", toPrivacy("Open Privacy"));
   const glance = privacyGlance(privacy.data);
+  // A privacy claim always carries its age: the reading is a snapshot from plex.tv.
+  const checked = <span className="block">Checked {timeAgo(privacy.data.read_at)}</span>;
+  const withAge = (note: ReactNode) => (
+    <>
+      {note}
+      {checked}
+    </>
+  );
   switch (glance.kind) {
     case "unreadable":
       return cell("warn", "Couldn’t read plex.tv", toPrivacy("Open Privacy"));
@@ -163,12 +171,12 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
       const stuck = cannotHide(privacy.data).length;
       if (stuck > 0) {
         const phrase = `${stuck} ${stuck === 1 ? "account" : "accounts"} can’t be hidden`;
-        return cell("warn", "Nothing to hide yet", calloutShown ? phrase : toPrivacy(phrase));
+        return cell("warn", "Nothing to hide yet", withAge(calloutShown ? phrase : toPrivacy(phrase)));
       }
-      return cell("neutral", "Nothing to hide yet");
+      return cell("neutral", "Nothing to hide yet", checked);
     }
     case "no_accounts":
-      return cell("neutral", "No one to hide from");
+      return cell("neutral", "No one to hide from", checked);
     case "counted": {
       const first = glance.exposed[0];
       const enforcement = privacy.data.enforcement;
@@ -182,11 +190,9 @@ function PrivacyCell({ privacy }: { privacy: UseQueryResult<PrivacyStatus> }) {
       return cell(
         glance.hiding === glance.total ? "ok" : "warn",
         `${glance.hiding} of ${glance.total} ${glance.total === 1 ? "account" : "accounts"} private`,
-        phrase === null ? undefined : calloutShown ? (
-          <span className="text-warning">{phrase}</span>
-        ) : (
-          toPrivacy(phrase)
-        ),
+        phrase === null
+          ? checked
+          : withAge(calloutShown ? <span className="text-warning">{phrase}</span> : toPrivacy(phrase)),
       );
     }
   }

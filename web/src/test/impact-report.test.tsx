@@ -16,7 +16,6 @@ type ClearedRows = { cleared: number; picks: number; slugs: string[] };
 
 const {
   getReport,
-  getEngagement,
   syncWatched,
   getDeletedRows,
   clearDeletedRows,
@@ -29,18 +28,6 @@ const {
   clearDeletedRows: vi.fn<(slug?: string) => Promise<ClearedRows>>(() =>
     Promise.resolve({ cleared: 1, picks: 5, slugs: ["zz-claude-test"] }),
   ),
-  // The engagement panel is a SECOND request inside the dashboard. Left unmocked it rejects, and
-  // its error boundary renders another `role="alert"` — which broke three unrelated assertions
-  // here on multiple-alert ambiguity rather than on anything they were testing.
-  getEngagement: vi.fn((_window: ReportWindow) =>
-    Promise.resolve({
-      window: "30",
-      people: [],
-      losing: [],
-      stop_points: [],
-      observed: false,
-    }),
-  ),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -49,7 +36,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getReport: (window: ReportWindow) => getReport(window),
-      getEngagement: (window: ReportWindow) => getEngagement(window),
       syncWatched: () => syncWatched(),
       getDeletedRows: () => getDeletedRows(),
       clearDeletedRows: (slug?: string) => clearDeletedRows(slug),

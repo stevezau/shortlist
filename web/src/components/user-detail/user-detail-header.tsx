@@ -5,6 +5,7 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { PLEX_USERS_URL } from "@/components/user-detail/off-banner";
 import { UserAvatar } from "@/components/user-avatar";
 import { UserBadges } from "@/components/user-badges";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { usePatchUser, useStartRun } from "@/lib/queries";
@@ -27,6 +28,13 @@ export function UserDetailHeader({ user }: { user: User }) {
   // A plainly switched-off person needs no reason here: the banner says so and "Turn on" sits beside Run now.
   const offReason = profileBlocked ? `Clear ${name}’s Restriction Profile in Plex first` : null;
 
+  // Left out when unknown: an em dash in a sentence reads as a hole.
+  const meta: string[] = [];
+  if (user.display_name && user.display_name !== user.username) meta.push(`Plex username: ${user.username}`);
+  if (user.picks_watched_30d !== null) {
+    meta.push(`${user.picks_watched_30d} ${user.picks_watched_30d === 1 ? "pick" : "picks"} watched in 30 days`);
+  }
+
   return (
     <div className="space-y-4">
       <header className="flex flex-wrap items-center justify-between gap-4">
@@ -44,21 +52,9 @@ export function UserDetailHeader({ user }: { user: User }) {
                 {name}
               </h1>
               <UserBadges user={user} />
+              {paused && <Badge variant="warning">Paused</Badge>}
             </div>
-            <p className="break-words text-sm text-muted-foreground">
-              {user.display_name && user.display_name !== user.username && (
-                <>Plex username: {user.username}{user.picks_watched_30d !== null && " · "}</>
-              )}
-              {/* Dropped, never printed as "— picks watched": in a table cell an em dash reads as
-                  "nothing to report", but in a sentence it is a hole. */}
-              {user.picks_watched_30d !== null ? (
-                <>
-                  {user.picks_watched_30d}{" "}
-                  {user.picks_watched_30d === 1 ? "pick" : "picks"} watched in
-                  30 days
-                </>
-              ) : null}
-            </p>
+            {meta.length > 0 && <p className="break-words text-sm text-muted-foreground">{meta.join(", ")}</p>}
           </div>
         </div>
         <div className="flex flex-wrap items-start gap-x-4 gap-y-2">

@@ -7,11 +7,10 @@ import type { EffectivenessReport } from "@/lib/types";
 
 /** What is NOT working: a short list of problems the owner can act on. With none, the card is gone. */
 
-/** Mirrors `SETTLING_HOURS` server-side (`report_service`), which owns the rule. Exported for the
- *  verdict card's tooltip. */
+/** Mirrors `SETTLING_HOURS` server-side (`report_service`), which owns the rule. */
 const SETTLED_AFTER_HOURS = 24;
 
-export const WHY_GAVE_UP = `Films only, counted after ${SETTLED_AFTER_HOURS}h with no further play. The count resets if they come back.`;
+export const WHY_GAVE_UP = `Films only, counted after ${SETTLED_AFTER_HOURS}h with no further play. The count resets if they come back. Series are not counted.`;
 
 type Problem = {
   key: string;

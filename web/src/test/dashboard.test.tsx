@@ -343,7 +343,7 @@ describe("the dashboard's Last run", () => {
 });
 
 describe("the dashboard's Last run, when two scheduled runs queued behind each other", () => {
-  it("sums the night and links the run that did the work, not the near-empty one behind it", async () => {
+  it("links the latest run of the night from the Last run cell", async () => {
     getRuns.mockResolvedValue([
       finishedRun({
         id: 13,
@@ -380,6 +380,14 @@ describe("the dashboard's Privacy", () => {
     expect(await within(cell).findByText("3 of 4 accounts private")).toBeInTheDocument();
     expect(within(cell).getByText(/kid can see 3 rows that aren’t theirs/)).toBeInTheDocument();
     expect(within(cell).queryByRole("link")).toBeNull();
+  });
+
+  it("stamps the age of the privacy reading on the cell", async () => {
+    getPrivacyStatus.mockResolvedValue(KID_EXPOSED);
+    renderDashboard();
+
+    const cell = await within(await strip()).findByTestId("status-privacy");
+    expect(await within(cell).findByText(/^Checked \d+d ago$/)).toBeInTheDocument();
   });
 
   it("links the cell to Privacy when no callout carries the fix", async () => {

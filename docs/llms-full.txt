@@ -562,7 +562,7 @@ The Users page in Shortlist, turning people on, off and paused, per-person setti
 
 <figure class="shot">
   <img src="https://shortlistapp.dev/images/user-detail.webp" width="1440" height="1400" loading="lazy"
-       alt="A person's page in Shortlist: sarah, 12 titles watched, with tabs for Rows, Runs, Settings and Watched, and her Picked for You row listing the reason for each pick">
+       alt="A person's page in Shortlist: sarah, with tabs for Rows, Runs, Settings and Watched, and her Picked for You row listing the reason for each pick">
   <figcaption>Open a person on the <strong>Users</strong> page for their history, their picks and their settings.</figcaption>
 </figure>
 
@@ -876,7 +876,7 @@ already finished.
 
 <figure class="shot">
   <img src="https://shortlistapp.dev/images/user-detail-crop.webp" width="1453" height="1025" loading="lazy"
-       alt="Shortlist's page for one person, sarah: 12 titles watched, and her Picked for You row with each pick's reason, such as Fight Club, because you watched drama like GoodFellas.">
+       alt="Shortlist's page for one person, sarah: her Picked for You row with each pick's reason, such as Fight Club, because you watched drama like GoodFellas.">
   <figcaption><strong>Users → a person</strong> lists their picks with the reason behind each one.</figcaption>
 </figure>
 
