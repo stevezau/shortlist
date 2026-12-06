@@ -63,7 +63,6 @@ export function SaveBar() {
             <div aria-live="polite" className="flex items-center gap-3">
               {pending ? <span>Saving…</span> : saved ? <SavedIndicator show as="span" /> : <span>Every change here saves on its own.</span>}
             </div>
-            <p className="text-xs text-muted-foreground">Switches save as you flip them; typed values save a moment after you stop.</p>
           </>
         )}
       </div>

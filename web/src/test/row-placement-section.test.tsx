@@ -83,8 +83,7 @@ describe("RowPlacementSection", () => {
   it("says what happens when ordering is off — new rows land at the end of the shelf", async () => {
     renderSection({ "rows.manage_shelf_order": false });
 
-    const note = await screen.findByText(/Shelf ordering is off/);
-    expect(note.textContent).toMatch(/end of the shelf/);
+    expect(await screen.findByText("Plex adds new rows at the end of the shelf.")).toBeTruthy();
   });
 
   it("keeps the Agregarr warning and its link", async () => {

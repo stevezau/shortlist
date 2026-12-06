@@ -380,7 +380,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
           <SettingBlock title="Recent releases" htmlFor="recency" modified={mRecency} description="Lean towards newer or older releases without filtering anything out." value={recency < 0 ? `${-recency}% older` : `${recency}% preference`}>
             <RecencySlider id="recency" value={recency} onChange={setRecency} />
           </SettingBlock>
-          <SettingDisclosure title="More recommendation controls" value="Show" description="Watch history, ratings and inactive people. Plex ratings are server-wide and do not change shared rows.">
+          <SettingDisclosure title="More recommendation controls" value="Show" description="Watch history, ratings and inactive people.">
             <div className="space-y-2 border-t pt-4">
               <Label htmlFor="idle-hold-days">
                 Hold for inactive people
@@ -388,7 +388,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               </Label>
               <p className="text-sm text-muted-foreground">
                 Skips refreshing the row of anyone who has watched nothing since it was
-                built. Off by default.
+                built.
               </p>
               <ModifiedDefault modified={mIdle} name="Hold for inactive people" />
               <IdleHoldField
@@ -690,9 +690,8 @@ function AiInstructionsDefault({
           <div className="space-y-1 rounded-md border border-dashed p-3">
             <p className="text-sm font-medium">Shortlist always adds these</p>
             <p className="text-sm text-muted-foreground">
-              Today&apos;s year and an instruction to search the web for titles. The title
-              and release year for every pick, so it can be found in your library. A rule to pick only
-              titles already out. The reply format.
+              Today&apos;s year, an instruction to search the web, the title and release year
+              of every pick, a rule to pick only titles already out, and the reply format.
             </p>
           </div>
           <p className="text-sm text-muted-foreground">

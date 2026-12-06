@@ -23,7 +23,7 @@ export function AssistantPermissionFields({ role, setRole, limitedScopes = false
     <p className="max-w-prose text-xs leading-relaxed text-muted-foreground">
       {role === "manage"
         ? "Runs may incur provider charges under your Shortlist settings. The assistant can use viewing history and services you configure now or later. Passwords and API keys stay in Shortlist."
-        : role === "view" ? "The assistant can read viewing history and the details you allow it to see. Passwords and API keys stay in Shortlist." : "Choose the access to give this connection. Its current access remains in place until you save."}
+        : role === "view" ? "The assistant can read viewing history. Passwords and API keys stay in Shortlist." : "Choose the access to give this connection. Its current access stays until you save."}
     </p>
     {readOnlyScopes && <p className="max-w-prose text-xs text-muted-foreground">This client requested read-only access. It cannot change your setup through this sign-in.</p>}
     {!readOnlyScopes && limitedScopes && <p className="max-w-prose text-xs text-muted-foreground">This client requested limited permissions. It can use only those permissions through this sign-in, even if you choose Manage Shortlist.</p>}

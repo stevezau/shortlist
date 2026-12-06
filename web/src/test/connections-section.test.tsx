@@ -232,7 +232,7 @@ describe("ConnectionsSection", () => {
         "llm_web.search_provider": "keenable",
       });
       expect(
-        within(card).getByText(/logs queries and IP addresses with or without a key/i),
+        within(card).getByText(/logs queries and IP addresses, with or without a key/i),
       ).toBeInTheDocument();
     });
 
@@ -352,7 +352,7 @@ describe("ConnectionsSection", () => {
         "llm_web.search_provider": "exa",
         "exa.search_type": "deep-lite",
       });
-      expect(within(card).getByText(/most titles in testing/i)).toBeInTheDocument();
+      expect(within(card).getByText("Recommended.")).toBeInTheDocument();
       expect(within(card).queryByText(/vary run to run/i)).not.toBeInTheDocument();
 
       await userEvent.click(
@@ -360,7 +360,7 @@ describe("ConnectionsSection", () => {
       );
       expect(within(card).getByText(/vary run to run/i)).toBeInTheDocument();
       expect(
-        within(card).queryByText(/most titles in testing/i),
+        within(card).queryByText("Recommended."),
       ).not.toBeInTheDocument();
     });
 
@@ -370,7 +370,7 @@ describe("ConnectionsSection", () => {
       const card = await openWebSearchCard({
         "llm_web.search_provider": "exa",
       });
-      expect(within(card).getByText(/most titles in testing/i)).toBeInTheDocument();
+      expect(within(card).getByText("Recommended.")).toBeInTheDocument();
     });
 
     it("says Gemini won't refresh its picks, without blocking the choice", async () => {

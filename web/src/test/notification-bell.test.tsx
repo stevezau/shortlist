@@ -98,7 +98,7 @@ describe("NotificationBell", () => {
     const bell = await screen.findByRole("button", { name: "Notifications" });
     expect(bell.textContent).not.toMatch(/\d/); // no count badge
     await userEvent.click(bell);
-    expect(screen.getByText(/all caught up/i)).toBeTruthy();
+    expect(screen.getByText(/^No notifications\.$/)).toBeTruthy();
   });
 
   it("dismisses a notification by its id", async () => {
@@ -174,7 +174,7 @@ describe("NotificationBell call to action", () => {
 });
 
 describe("NotificationBell when the fetch fails", () => {
-  it("does not report an error as 'all caught up'", async () => {
+  it("does not report an error as 'No notifications'", async () => {
     // `data?.notifications ?? []` made a failed fetch and a genuinely quiet server identical, so an
     // unreachable API rendered the most reassuring sentence in the app. This is the bell that
     // surfaces privacy problems and failed runs — silence has to mean silence.
@@ -188,7 +188,7 @@ describe("NotificationBell when the fetch fails", () => {
     expect(
       await screen.findByText(/couldn.t load notifications/i),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/all caught up/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^No notifications\.$/)).not.toBeInTheDocument();
   });
 
   it("offers a retry when it fails", async () => {
@@ -204,7 +204,7 @@ describe("NotificationBell when the fetch fails", () => {
     ).toBeInTheDocument();
   });
 
-  it("still says all caught up when the server really is quiet", async () => {
+  it("still says No notifications when the server really is quiet", async () => {
     getNotifications.mockResolvedValue({ notifications: [] });
     renderBell();
 
@@ -212,6 +212,6 @@ describe("NotificationBell when the fetch fails", () => {
       await screen.findByRole("button", { name: /notifications/i }),
     );
 
-    expect(await screen.findByText(/all caught up/i)).toBeInTheDocument();
+    expect(await screen.findByText(/^No notifications\.$/)).toBeInTheDocument();
   });
 });

@@ -165,7 +165,7 @@ export function NotificationBell({
             </div>
           ) : count === 0 ? (
             <p className="px-3 py-8 text-center text-sm text-muted-foreground">
-              You&rsquo;re all caught up.
+              No notifications.
             </p>
           ) : (
             <ul className="max-h-96 divide-y overflow-y-auto">

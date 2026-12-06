@@ -89,8 +89,8 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
             title="Runs kept"
             description={
               <>
-                How long to keep run history (per-run detail and traces). Older
-                runs are cleared after each run. Dashboard metrics are kept.{" "}
+                How long to keep run history (per-run detail and traces). Dashboard
+                metrics are kept.{" "}
                 <strong className="text-foreground">Forever</strong> keeps everything.
               </>
             }
@@ -118,8 +118,7 @@ export function AdvancedSection({ settings }: { settings: Settings }) {
             description={
               <>
                 How long to keep the record of every write to Plex and every
-                settings change. <strong className="text-foreground">Forever</strong> by default, since it is
-                the only lasting record of what changed on whose account. Read it
+                settings change. <strong className="text-foreground">Forever</strong> by default. Read it
                 under{" "}
                 <Link to="/activity?tab=changes" className="font-medium text-accent-foreground underline underline-offset-2 hover:text-foreground">
                   Activity → Changes on Plex

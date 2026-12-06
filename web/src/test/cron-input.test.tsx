@@ -11,7 +11,7 @@ describe("CronInput", () => {
   // nobody ever sees — which is exactly how it shipped the first time.
   it.each(["", "17 */4 * * *"])("explains what it accepts when the value is %j", (value) => {
     render(<CronInput value={value} onChange={vi.fn()} />);
-    expect(screen.getByText(/plain English/i)).toBeInTheDocument();
+    expect(screen.getByText("Try “every 30 minutes” or “mondays at 9pm”. Cron works too.")).toBeInTheDocument();
   });
 
   it("converts plain English and says what will happen", async () => {
@@ -53,7 +53,7 @@ describe("CronInput", () => {
 
     await user.type(screen.getByRole("textbox"), "whenever");
     expect(
-      screen.getByText(/Unrecognised schedule/i),
+      screen.getByText(/Can’t read that schedule/i),
     ).toBeInTheDocument();
 
     await user.tab();

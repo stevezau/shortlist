@@ -89,9 +89,7 @@ function providerHint(values: Record<string, string>): string | undefined {
   if (backend === "native" && provider === "google")
     return "Gemini does not search; it answers from its training data, so picks age with the model.";
   if (backend === "exa")
-    return provider === "none"
-      ? "Optional. Picks which of Exa’s titles suit each person; on OpenAI or Gemini it also makes poster art."
-      : "Optional. Picks which of Exa’s titles suit each person; on OpenAI or Gemini it also makes poster art.";
+    return "Optional. Picks which of Exa’s titles suit each person; on OpenAI or Gemini it also makes poster art.";
   if (backend === "searxng")
     return "Required: reads SearXNG’s raw snippets. Any provider works, including local.";
   if (backend === "keenable")
@@ -99,7 +97,7 @@ function providerHint(values: Record<string, string>): string | undefined {
   return "Required: your AI does the searching.";
 }
 
-/** How hard Exa works per search, cheapest first.
+/** How hard Exa works per search.
  *
  *  The buttons carry the name only; the trade-off goes in `hint`, shown one line at a time for
  *  whichever depth is selected. Price and caveat inline in the labels would make a row of
@@ -112,22 +110,22 @@ const EXA_SEARCH_TYPES = [
   {
     value: "instant",
     label: "Instant",
-    hint: "Cheapest and fastest, but results vary run to run. Fine with an AI provider; risky without one.",
+    hint: "Fastest, but results vary run to run. Fine with an AI provider; risky without one.",
   },
   {
     value: "auto",
     label: "Auto",
-    hint: "Exa picks the strategy per search. Found fewer titles in testing.",
+    hint: "Exa picks the strategy per search.",
   },
   {
     value: "deep-lite",
     label: "Deep lite",
-    hint: "Recommended. Found the most titles in testing, for about half a cent more per search.",
+    hint: "Recommended.",
   },
   {
     value: "deep",
     label: "Deep",
-    hint: "Faster than Deep lite and steadier, but finds fewer titles. Same price.",
+    hint: "Steadier than Deep lite, but finds fewer titles.",
   },
 ] as const;
 
@@ -146,9 +144,9 @@ function backendHint(chosen: string | undefined): string | undefined {
   if (backend === "exa")
     return "Recommended. Reads its own results, so no AI provider is needed.";
   if (backend === "searxng")
-    return "Free and self-hosted. Returns raw web snippets, so it needs an AI provider below to read them.";
+    return "Self-hosted. It needs an AI provider below to read its web snippets.";
   if (backend === "keenable")
-    return "A hosted search API. It works without a key, rate limited per IP; a key lifts the limit. Keenable logs queries and IP addresses with or without a key. Returns web snippets, so it needs an AI provider below to read them.";
+    return "Keenable logs queries and IP addresses, with or without a key. It needs an AI provider below to read its web snippets.";
   // native — which provider does the searching, and its caveats, belong to the provider field below.
   return "Your AI searches the web itself, in one call per person. Billed by your provider.";
 }

@@ -103,7 +103,7 @@ export function ApiAccessCard() {
       <Dialog open={confirm !== null} onOpenChange={(open) => { if (!open) setConfirm(null); }}>
         <DialogContent onCloseAutoFocus={(event) => { event.preventDefault(); confirmTrigger.current?.focus(); }}>
           <DialogTitle>{confirm === "regenerate" ? "Replace the API token?" : "Revoke the API token?"}</DialogTitle>
-          <DialogDescription>Scripts using the current token will stop working immediately. {confirm === "regenerate" ? "Update them with the new token after replacing it." : "You can generate a new token later."}</DialogDescription>
+          <DialogDescription>Scripts using the current token will stop working immediately. {confirm === "regenerate" ? "Update them with the new token." : ""}</DialogDescription>
           <DialogFooter>
             <Button variant="outline" onClick={() => setConfirm(null)}>Keep current token</Button>
             <Button variant={confirm === "revoke" ? "destructive" : "default"} onClick={() => {
@@ -178,10 +178,6 @@ export function ApiAccessCard() {
                   Revoke
                 </Button>
               </div>
-              <p className="text-sm text-muted-foreground">
-                Regenerating replaces the current token; revoking turns it off.
-                Scripts using the old token stop working.
-              </p>
             </div>
           ) : (
             <Button onClick={() => create.mutate()} loading={create.isPending}>
