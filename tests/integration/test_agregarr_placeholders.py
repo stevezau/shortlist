@@ -166,13 +166,13 @@ class TestPlaceholderKeys:
 
         key = _section(plex, MediaType.MOVIE).key
         calls: list[str] = []
-        real = plex._read_placeholder_keys
+        real = plex._read_placeholders
 
         def counted(section_key, media_type):
             calls.append(section_key)
             return real(section_key, media_type)
 
-        plex._read_placeholder_keys = counted
+        plex._read_placeholders = counted
         with ThreadPoolExecutor(8) as pool:
             answers = set(pool.map(lambda _: plex.placeholder_keys(key, MediaType.MOVIE), range(8)))
         assert calls == [str(key)] and answers == {frozenset({TRAILER, PLACEHOLDER_FILM})}
