@@ -58,8 +58,12 @@ Status, 2026-12-06 (on `dev`):
 - Phase 6a, 2026-12-06: error analysis of 100 real AI picks (off-repo) found 96% on-taste, so the owner dropped
   the per-call records, the output checks and the judge. Shipped only the two bugs it found: watched titles
   offered to the AI, and years printed twice. The judge moved to #168 (6b; its decisions are a comment on the
-  issue), which waits for Phase 3's harness.
-- Not started: Phases 3, 5, 6b and 7.
+  issue).
+- Phase 3 closed 2026-12-06 with nothing added: the owner chose the standard setup. A goal mode that locked
+  tests, `deliver.py` (plan to pushed branch, proven for $2.08) and a long-running harness were built and
+  proven, then dropped as over-engineered. The existing stop gate, CI, `@claude deliver` and the owner's PR
+  review cover the need. Phases 5 and 6b build their own runners, off-repo, if they need one.
+- Not started: Phases 5, 6b and 7.
 
 ## 1. Where Shortlist is today
 
