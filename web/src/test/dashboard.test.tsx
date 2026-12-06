@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { DashboardPage } from "@/pages/dashboard";
@@ -382,12 +382,32 @@ describe("the dashboard's Privacy", () => {
     expect(within(cell).queryByRole("link")).toBeNull();
   });
 
-  it("stamps the age of the privacy reading on the cell", async () => {
-    getPrivacyStatus.mockResolvedValue(KID_EXPOSED);
-    renderDashboard();
+  describe("stamps the age of the privacy reading on the cell", () => {
+    // Only Date is faked: faking every timer would stall testing-library's polling and react-query.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-05T11:46:00Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
 
-    const cell = await within(await strip()).findByTestId("status-privacy");
-    expect(await within(cell).findByText(/^Checked \d+d ago$/)).toBeInTheDocument();
+    it.each([
+      ["counted, all private", privacy({ rows_on_plex: ["shortlist_sarah"], accounts: [account("sarah", "hiding")] })],
+      ["counted, one exposed", KID_EXPOSED],
+      ["nothing to hide", privacy()],
+      [
+        "nothing to hide, an account Plex can't hide from",
+        privacy({ accounts: [account("kid", "refused_by_plex", { restriction_profile: "older_kid" })] }),
+      ],
+      ["no accounts", privacy({ rows_on_plex: ["shortlist_owner"], accounts: [account("owner", "owner")] })],
+    ])("%s", async (_name, status) => {
+      getPrivacyStatus.mockResolvedValue(status);
+      renderDashboard();
+
+      const cell = await within(await strip()).findByTestId("status-privacy");
+      expect(await within(cell).findByText("Checked 2d ago")).toBeInTheDocument();
+    });
   });
 
   it("links the cell to Privacy when no callout carries the fix", async () => {

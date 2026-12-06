@@ -22,5 +22,10 @@ export function profileName(user: User): string {
   return profileLabel(user.restriction_profile ?? "");
 }
 
+/** The one tooltip for an account Plex gives no row because of its Restriction Profile. */
+export function restrictedTitle(user: User): string {
+  return `Plex can't apply share filters to an account with a Restriction Profile (${profileName(user)}), so it gets no row. Set the profile to None in Plex to give them one.`;
+}
+
 /** A Plex account's kind as the owner reads it — Users and Privacy name it the same way. */
 export const USER_TYPE_LABEL: Record<string, string> = { owner: "Owner", managed: "Managed", shared: "Shared" };

@@ -191,10 +191,10 @@ export function StepCustomize({ update, next, back }: StepProps) {
           title={renderRowName(template) || STATIC_TPL}
           illustrative
         />
-        <div className="flex justify-between gap-3 text-xs text-muted-foreground"><span>Showing 4 of {rowSize} titles</span></div>
+        <p className="text-xs text-muted-foreground">Showing 4 of {rowSize} titles</p>
         </div>
         <p className="border-t bg-background/60 px-5 py-4 text-xs leading-relaxed text-muted-foreground">
-          Real picks and artwork appear after the first run.
+          Example titles. Real picks appear after the first run.
         </p>
       </section>
       

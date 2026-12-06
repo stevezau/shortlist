@@ -123,20 +123,16 @@ export function AiWebSearchCard({
               </p>
             )}
 
-            {/* The cost of turning this on, so it is never a surprise. */}
-            <p className="text-xs text-muted-foreground">
-              {backend === "native" ? (
-                "Your AI provider searches as part of one call per person. The cost shows up as AI tokens."
-              ) : (
-                <>
-                  On a row&rsquo;s refresh night it runs one search per recent watch, as many as{" "}
-                  <a href="#recent-count" className="font-medium underline">
-                    {RECENT_COUNT_LABEL}
-                  </a>{" "}
-                  allows (default 10).
-                </>
-              )}
-            </p>
+            {/* Native search's cost is said on Connections; only the external backends add searches. */}
+            {backend !== "native" && (
+              <p className="text-xs text-muted-foreground">
+                On a row&rsquo;s refresh night it runs one search per recent watch, as many as{" "}
+                <a href="#recent-count" className="font-medium underline">
+                  {RECENT_COUNT_LABEL}
+                </a>{" "}
+                allows (default 10).
+              </p>
+            )}
           </div>
         )}
     </div>

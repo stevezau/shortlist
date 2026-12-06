@@ -70,6 +70,7 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
             <ArrowUpDown className="h-3.5 w-3.5 text-accent-foreground" aria-hidden="true" />
             Moves other tools’ rows on the shelf.
           </p>
+          {/* The Agregarr warning stays on screen: its notification only fires while ordering is on. */}
           <p className="max-w-prose text-sm text-muted-foreground">
             Turn it <strong className="text-foreground">off</strong> if another tool
             (Kometa, Agregarr) orders that shelf. An out-of-date{" "}

@@ -44,7 +44,7 @@ import {
 import { api } from "@/lib/api";
 import { noRequestSource } from "@/lib/row-kinds";
 import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
-import { profileName, USER_TYPE_LABEL } from "@/lib/user-profile";
+import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
 import { capitalise, formatDate, timeAgo } from "@/lib/format";
@@ -87,7 +87,7 @@ const STATE_LABEL: Record<UserState, string> = { on: "On", paused: "Paused", off
 function stateTitle(user: User, state: UserState): string {
   if (user.departed) return "Plex no longer lists this account, so Shortlist switched them off and removed their rows.";
   if (profileBlocksRows(user)) {
-    return `Plex won't apply share filters to a profiled account (${profileName(user)}), so no row is built. Shortlist never changes the profile. Set it to None in Plex to give this person a row.`;
+    return restrictedTitle(user);
   }
   if (state === "paused") return "Their rows are off Home and Recommended and stop updating until you resume them.";
   if (state === "off") return "Shortlist builds no new rows for them.";
@@ -120,7 +120,7 @@ function RestrictedPill({ user }: { user: User }) {
       data-testid="restricted-pill"
       // Never broken over two lines at 390px: the name row wraps the pill as one unit instead.
       className="whitespace-nowrap font-medium text-muted-foreground"
-      title="Plex won't apply share filters to a profiled account, so no row is built. Shortlist never changes the profile. Set it to None in Plex to give this person a row."
+      title={restrictedTitle(user)}
     >
       Restricted · <span>{profileName(user)}</span>
     </Badge>

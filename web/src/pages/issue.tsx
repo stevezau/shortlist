@@ -1117,7 +1117,7 @@ function ReportSection({
             <code className="font-mono">http://&lt;host&gt;:32400</code>). Logs are free text, so masking may miss something.
           </p>
           <p>
-            It includes library names, titles and Plex usernames. Attach it as a file if a paste gets cut off.
+            It includes library names, titles and Plex usernames. Attach it as a file if a paste gets cut off. The download adds the full logs.
           </p>
         </div>
       )}

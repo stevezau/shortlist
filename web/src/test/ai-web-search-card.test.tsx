@@ -93,7 +93,7 @@ describe("AiWebSearchCard", () => {
     // That line (one search per recent watch, capped) is only true of the external path. `native` is the DEFAULT now, so it is what most owners read.
     renderCard({ ...CLAUDE, "llm_web.search_provider": "native" });
     expect(screen.queryByText(/one search per recent watch/)).not.toBeInTheDocument();
-    expect(screen.getByText(/The cost shows up as AI tokens/)).toBeInTheDocument();
+    expect(screen.queryByText(/AI tokens/)).not.toBeInTheDocument();
   });
 
   it("does describe it on an external backend, where it is true", () => {
