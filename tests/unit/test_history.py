@@ -510,8 +510,9 @@ class TestDeriveSeeds:
 
     def test_a_future_watch_without_a_timezone_is_undated_too(self):
         naive_future = (NOW + timedelta(days=30)).replace(tzinfo=None)
+        naive_yesterday = (NOW - timedelta(days=1)).replace(tzinfo=None)
         history = [
-            make_watched("Yesterday", days_ago=1),
+            replace(make_watched("Yesterday"), watched_at=naive_yesterday),
             replace(make_watched("Naive"), watched_at=naive_future),
         ]
         ids = {"Yesterday": 1, "Naive": 2}

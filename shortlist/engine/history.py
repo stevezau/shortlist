@@ -448,7 +448,8 @@ def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:
     if watched_at.tzinfo is None:
         watched_at = watched_at.replace(tzinfo=UTC)
     if watched_at > now + FUTURE_WATCH_TOLERANCE:
-        return replace(item, watched_at=_UNDATED)
+        # Keep the original's timezone (or lack of one): the caller's max() can't compare naive with aware.
+        return replace(item, watched_at=_UNDATED.replace(tzinfo=item.watched_at.tzinfo))
     return item
 
 
