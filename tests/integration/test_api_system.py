@@ -233,6 +233,20 @@ class TestNotifications:
 
         assert client.get("/api/notifications").json()["dismissed"] == ["owner-sees-all-rows"]
 
+    def test_a_one_time_dismissal_outlives_the_cap(self, client: TestClient):
+        """The star ask promises "You won't see this again", and the owner-shelf note is retired once.
+        Their ids never change, so if 100 newer dismissals pushed them out of the list, they would come back."""
+        for once in ("star-on-github", "owner-sees-all-rows", "owner-sees-all-rows-note"):
+            client.post("/api/notifications/dismiss", json={"id": once})
+        for n in range(150):
+            client.post("/api/notifications/dismiss", json={"id": f"run-failed-{n}"})
+
+        dismissed = client.get("/api/notifications").json()["dismissed"]
+        assert {"star-on-github", "owner-sees-all-rows", "owner-sees-all-rows-note"} <= set(dismissed)
+        assert len(dismissed) == 100  # still capped: the oldest per-event ids are the ones dropped
+        assert "run-failed-0" not in dismissed
+        assert "run-failed-149" in dismissed
+
     def test_a_partial_run_and_recent_errors_surface_as_warnings(self, client: TestClient, monkeypatch):
         import shortlist.server.notifications as notif
         from shortlist.server.db.models import Event, Run

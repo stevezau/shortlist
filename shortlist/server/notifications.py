@@ -31,6 +31,32 @@ from shortlist.server.settings_store import SettingsStore
 from shortlist.server.version_check import check_for_update
 
 DISMISSED_KEY = "notifications.dismissed"  # list of dismissed notification ids (each id encodes its state)
+DISMISSED_CAP = 100
+
+# Ids that never change, so dismissing them is a one-time decision. The cap must never evict these:
+# a later flood of per-run dismissals would otherwise bring them back. The second and third are the
+# web app's owner-shelf alert and note (web/src/components/owner-note.tsx).
+PERMANENT_DISMISSALS = frozenset({"star-on-github", "owner-sees-all-rows", "owner-sees-all-rows-note"})
+
+
+def with_dismissal(dismissed: list[str], notification_id: str) -> list[str]:
+    """The dismissed list with one more id, capped at the newest `DISMISSED_CAP`.
+
+    Args:
+        dismissed: The stored list, oldest first.
+        notification_id: The id being dismissed.
+
+    Returns:
+        The new list. Permanent ids are always kept; the oldest per-event ids go first.
+    """
+    if notification_id in dismissed:
+        return dismissed
+    updated = [*dismissed, notification_id]
+    permanent = [i for i in updated if i in PERMANENT_DISMISSALS]
+    per_event = [i for i in updated if i not in PERMANENT_DISMISSALS]
+    keep = set(per_event[max(0, len(per_event) - (DISMISSED_CAP - len(permanent))) :])
+    return [i for i in updated if i in PERMANENT_DISMISSALS or i in keep]
+
 
 STAR_URL = "https://github.com/stevezau/shortlist"
 STAR_AFTER = timedelta(days=7)  # how long after the first real delivery the star ask appears
