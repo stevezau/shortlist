@@ -6,6 +6,8 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.16.3] - 2026-12-06
+
 ### Added
 
 - The sidebar can fold down to icons with the button at its top, and remembers the choice in your browser. Sign out shows when it is open. ([#222](https://github.com/stevezau/shortlist/issues/222))
