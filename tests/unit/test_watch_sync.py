@@ -101,6 +101,10 @@ class FakePms:
     def placeholder_keys(self, section_key, media_type) -> frozenset[int]:
         return self.trailers.get(str(section_key), frozenset())
 
+    def placeholder_added_at(self, section_key, media_type) -> dict[int, None]:
+        """Every trailer undated, so each play of one is dropped as it was before #226."""
+        return dict.fromkeys(self.placeholder_keys(section_key, media_type))
+
     def watched_titles(self, section_key, media_type, token: str, *, since=None) -> WatchedRead:
         account = self._account_by_token[token]
         with self._lock:

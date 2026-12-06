@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import json
+import xml.etree.ElementTree as ET
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.clients.plex_pms import WatchedRead
+from shortlist.engine.clients.plex_pms import PlexClient, WatchedRead
 from shortlist.engine.history import (
     NoWatchToken,
     ShareTokenWatchSource,
+    _is_trailer_play,
     derive_seeds,
     disliked_seed_keys,
     distinct_recent,
@@ -710,3 +714,29 @@ class TestTheTmdbNamespaceCollision:
         kept = {(s.tmdb_id, s.media_type) for s in seeds}
         assert (1399, MediaType.SHOW) in kept, "the show was never rated — it must still seed"
         assert (1399, MediaType.MOVIE) not in kept, "the film they rated 1 star must not seed"
+
+
+class TestWatchStampsRecordedFromARealServer:
+    """`pms_placeholder_watch_stamps.json`: a title's watch date can be older than the item's own `addedAt`."""
+
+    @staticmethod
+    def _item(kind: str):
+        recorded = json.loads(
+            (Path(__file__).parents[1] / "fixtures" / "pms_placeholder_watch_stamps.json").read_text()
+        )
+        attrs = dict(recorded[kind])
+        el = ET.Element("Video" if kind == "movie" else "Directory", {**attrs, "title": "T"})
+        ET.SubElement(el, "Guid", {"id": "tmdb://603"})
+        media_type = MediaType.MOVIE if kind == "movie" else MediaType.SHOW
+        added = datetime.fromtimestamp(int(attrs["addedAt"]), UTC)
+        return PlexClient._watched_item(el, media_type), added
+
+    @pytest.mark.parametrize("kind", ["movie", "show"])
+    def test_the_watch_predates_the_item_and_is_not_a_trailer_play(self, kind: str):
+        item, added = self._item(kind)
+        assert item is not None and item.watched_at < added
+        assert not _is_trailer_play(item, added)
+
+    def test_the_show_reads_as_only_played_earlier(self):
+        item, _ = self._item("show")
+        assert item is not None and item.only_played_earlier

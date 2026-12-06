@@ -1,0 +1,21 @@
+{
+  "_why": "Plex keeps watch state per title, so an item created after a real watch reads with the old lastViewedAt, older than its own addedAt, and a show can read viewedLeafCount=0 with a show-level viewCount. This is what lets Shortlist tell an earlier real watch from a trailer play. 772 of 1,059 watched movies and 395 of 606 played shows on one server read this way.",
+  "_source": "Owner-token reads of a real PMS 1.43.x: movie from GET /library/sections/{k}/all?type=1&unwatched=0, show from GET /library/sections/{k}/all?type=2; ordinary items, not placeholders (the server had none). Only numeric fields kept.",
+  "recorded": "2026-12-07",
+  "movie": {
+    "ratingKey": "9101",
+    "type": "movie",
+    "addedAt": "1796020740",
+    "lastViewedAt": "1506158855",
+    "viewCount": "1"
+  },
+  "show": {
+    "ratingKey": "9102",
+    "type": "show",
+    "addedAt": "1787022575",
+    "lastViewedAt": "1561876446",
+    "viewCount": "55",
+    "viewedLeafCount": "0",
+    "leafCount": "54"
+  }
+}
