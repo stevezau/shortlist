@@ -299,7 +299,7 @@ function RowCard({
                   title={
                     shared
                       ? "How long this shared row took to build."
-                      : "Total time across everyone."
+                      : "Total across people. People are built a few at a time, so it can exceed the run's duration."
                   }
                 >
                   {` · ${formatDuration(time)}${shared ? "" : " in total"}`}

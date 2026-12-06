@@ -45,6 +45,7 @@ describe("the tiles of a run that failed", () => {
 
     expect(screen.queryByText("nothing was due")).toBeNull();
     expect(screen.queryByText("none were built")).toBeNull();
+    expect(screen.getByText("Rows built").closest("p")?.textContent).toBe("Rows built 0");
   });
 });
 

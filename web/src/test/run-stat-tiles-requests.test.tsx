@@ -50,6 +50,7 @@ describe("the REQUESTED tile", () => {
     });
     expect(screen.queryByText(/rated all/)).toBeNull();
     expect(screen.queryByText(/nothing cleared/)).toBeNull();
+    expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 3");
   });
 
   it("still prefers a real config warning over the explanation", () => {
@@ -98,6 +99,7 @@ describe("the REQUESTED tile when titles are waiting", () => {
     renderTiles({ requests_queued: 32, requests_waiting: 0, requests_pool: 100, requests_examined: 100 });
     expect(screen.queryByText(/awaiting approval/)).toBeNull();
     expect(screen.queryByText(/none good enough/)).toBeNull();
+    expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
   });
 
   it("still blames the gate when nothing qualified at all", () => {
@@ -138,6 +140,7 @@ describe("a run recorded before the queued count existed", () => {
     render(<RunStatTiles run={run} />);
     expect(screen.queryByText(/none good enough/)).toBeNull();
     expect(screen.queryByText(/awaiting approval/)).toBeNull();
+    expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
   });
 });
 
@@ -175,6 +178,7 @@ describe("a run with nothing missing is not a floors problem", () => {
     renderTiles({ requests_wanted: 0, requests_pool: 0 });
     expect(screen.queryByText(/nothing cleared the demand or year limits/)).toBeNull();
     expect(screen.queryByText(/nothing new was missing/)).toBeNull();
+    expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
   });
 
   it("still blames the floors when titles were wanted and none got through", () => {

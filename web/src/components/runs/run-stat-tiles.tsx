@@ -6,7 +6,7 @@ import {
   Shuffle,
   Users,
 } from "lucide-react";
-import { Fragment, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import type { LucideIcon } from "lucide-react";
 
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
@@ -19,24 +19,6 @@ import type { RunDetail } from "@/lib/types";
 import { clockTime } from "@/lib/when";
 
 /** A finished run's summary: one strip of facts read at a glance, rather than one dense text line. */
-
-/**
- * A hint's parts joined by " · ", wrapping between parts before it wraps inside one: "web search" at
- * the end of one line and "467,463" at the start of the next reads as two separate figures. Each part
- * is an inline-block, so a tile too narrow for a whole part still wraps it rather than overflowing.
- * The dot rides at the end of the part before it, so no line starts with one.
- */
-function HintParts({ parts }: { parts: string[] }) {
-  return parts.map((part, i) => (
-    <Fragment key={part}>
-      {i > 0 && " "}
-      <span className="inline-block">
-        {part}
-        {i < parts.length - 1 && " ·"}
-      </span>
-    </Fragment>
-  ));
-}
 
 /** What "0 requested" was arrived at from, when the owner can act on it; undefined when it needs no words.
  *
@@ -70,19 +52,22 @@ function requestHint(s: RunDetail["stats"]): string | undefined {
 }
 
 /** The AI tokens tooltip: the in/out split, the per-step breakdown, and whether cached tokens count. */
-function tokenTitle(tokens: number, output: number | undefined, byStep: Record<string, number> | undefined): string {
-  const parts: string[] = [];
-  parts.push(
+function tokenTitle(
+  tokens: number,
+  output: number | undefined,
+  byStep: Record<string, number> | undefined,
+): string | undefined {
+  const split =
     output != null && output <= tokens
       ? `${(tokens - output).toLocaleString()} in, ${output.toLocaleString()} out.`
-      : "Input plus output tokens.",
-  );
+      : "";
   const steps = tokenSteps(byStep);
-  if (steps.length > 0) parts.push(`${steps.join(", ")}.`);
+  const stepsText = steps.length > 0 ? `${steps.join(", ")}.` : "";
+  if (!split && !stepsText) return undefined;
   // Anthropic's `input_tokens` excludes cache reads and writes (and Shortlist sets no cache_control);
   // OpenAI's `total_tokens` and Gemini's `total_token_count` count cached input inside the prompt figure.
-  parts.push("Cached input counts for OpenAI and Gemini, not for Claude.");
-  return parts.join(" ");
+  const cached = "Cached input counts for OpenAI and Gemini, not for Claude.";
+  return [split, stepsText, cached].filter(Boolean).join(" ");
 }
 
 function percent(share: number): string {
@@ -224,7 +209,6 @@ export function RunStatTiles({ run }: { run: RunDetail }) {
                 ? `Picked for You: ${percent(webPicked)}`
                 : undefined
             }
-            title="Share of delivered titles found by AI web search. Titles both methods found count here."
           />
         )}
         {showTokens && (
@@ -349,11 +333,7 @@ function PrivacyCell({ run }: { run: RunDetail }) {
           label="Privacy"
           tone="neutral"
           value="Not measured"
-          sub={
-            run.dry_run
-              ? "Dry run: nothing to hide"
-              : "Visibility was not checked"
-          }
+          sub={run.dry_run ? "Dry run: nothing to hide" : undefined}
         />
       );
     case "partly_measured":
@@ -362,18 +342,16 @@ function PrivacyCell({ run }: { run: RunDetail }) {
           label="Privacy"
           tone={verdict.flagged.length > 0 ? "warn" : "neutral"}
           value="Not fully measured"
-          sub={[
-            flaggedLink(verdict.flagged),
-            run.privacy?.unreadable_filters === null
+          sub={
+            flaggedLink(verdict.flagged) ??
+            (run.privacy?.unreadable_filters === null
               ? "Plex’s share filters weren’t read on this run"
-              : "Not every account was checked",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+              : "Not every account was checked")
+          }
         />
       );
     case "no_accounts":
-      return <StatusCell label="Privacy" tone="neutral" value="Nothing to check" sub="No accounts were in this run" />;
+      return <StatusCell label="Privacy" tone="neutral" value="Nothing to check" />;
     case "counted":
       return (
         <StatusCell
@@ -401,15 +379,7 @@ function PrivacyCell({ run }: { run: RunDetail }) {
           // Left alone is the owner's own choice, so on its own it is no warning — but never the green all-clear.
           tone={faults > 0 ? "warn" : "neutral"}
           value={`${verdict.hiding} of ${verdict.total} accounts hide every row`}
-          sub={
-            link ? (
-              <>
-                {link} · {gaps.join(" · ")}
-              </>
-            ) : (
-              <HintParts parts={gaps} />
-            )
-          }
+          sub={link ?? gaps[0]}
         />
       );
     }

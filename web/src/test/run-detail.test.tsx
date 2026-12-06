@@ -300,7 +300,7 @@ describe("RunDetailPage — grouped by library", () => {
     // Duration is computed from started_at → finished_at (04:18 → 04:24 = 6 minutes).
     expect((await screen.findAllByText("Duration"))[0]).toBeInTheDocument();
     expect(screen.getByText("6m 0s")).toBeInTheDocument();
-    expect(screen.getByText("People")).toBeInTheDocument();
+    expect(screen.getByText("People").parentElement?.textContent).toContain("1 failed");
     expect(screen.getByText("1 failed")).toBeInTheDocument(); // 1 of the 3 users errored
     expect(screen.getByText("+5 / −3")).toBeInTheDocument();
     expect(screen.getByText("377,428")).toBeInTheDocument();
@@ -360,7 +360,7 @@ describe("RunDetailPage — grouped by library", () => {
     expect(screen.queryByText("Web searches")).not.toBeInTheDocument();
   });
 
-  it("falls back to a plain AI-tokens hint when there's no by-step breakdown", async () => {
+  it("gives the AI-tokens figure no tooltip when there is no split or by-step breakdown", async () => {
     const r = run([]);
     r.stats = { users_ok: 1, users_error: 0, llm_tokens: 9000 }; // legacy run: total but no split
     getRun.mockResolvedValue(r);
@@ -370,10 +370,8 @@ describe("RunDetailPage — grouped by library", () => {
     await expandRows();
 
     expect((await screen.findAllByText("9,000"))[0]).toBeInTheDocument();
-    // "curate + AI sources" named a curate step that no longer exists, and said nothing about what
-    // was counted. The owner asked whether the figure included cached tokens.
-    const tile = screen.getByText("AI tokens").closest("[title]");
-    expect(tile?.getAttribute("title")).toMatch(/input plus output tokens/i);
+    // A legacy run has the total only, so a tooltip would have nothing to add.
+    expect(screen.getByText("AI tokens").closest("[title]")).toBeNull();
   });
 
   it("splits the AI tokens into input and output, which are billed at different rates", async () => {
@@ -397,7 +395,7 @@ describe("RunDetailPage — grouped by library", () => {
 
   it("says what the AI-token figure counts, cache included", async () => {
     const r = run([]);
-    r.stats = { users_ok: 1, users_error: 0, llm_tokens: 9000, llm_tokens_by_step: { llm_web: 9000 } };
+    r.stats = { users_ok: 1, users_error: 0, llm_tokens: 9000, llm_output_tokens: 1000 };
     getRun.mockResolvedValue(r);
 
     renderDetail("");
@@ -405,8 +403,9 @@ describe("RunDetailPage — grouped by library", () => {
     await expandRows();
 
     const tile = await screen.findByText("AI tokens");
-    expect(tile.closest("[title]")?.getAttribute("title")).toMatch(/input plus output tokens/i);
-    expect(tile.closest("[title]")?.getAttribute("title")).toMatch(/cache/i);
+    expect(tile.closest("[title]")?.getAttribute("title")).toBe(
+      "8,000 in, 1,000 out. Cached input counts for OpenAI and Gemini, not for Claude.",
+    );
   });
 
   it("renders the row title for the SELECTED library, not the first one", async () => {
@@ -861,7 +860,7 @@ describe("RunDetailPage — grouped by library", () => {
     expect((await screen.findAllByText("Old Title"))[0]).toBeInTheDocument();
   });
 
-  it("shows a legend and explains rotated-out titles instead of a bare 'removed'", async () => {
+  it("shows a legend and explains removed titles instead of a bare count", async () => {
     getRun.mockResolvedValue(
       run([
         {
@@ -911,7 +910,7 @@ describe("RunDetailPage — grouped by library", () => {
     expect(legend.textContent).toContain("Title Rotated out for variety");
     expect(legend.textContent).toContain("#1-3 Top picks");
 
-    // "removed" now reads as rotation with the reason, not a bare scary count.
+    // The removed count comes with the reason, not as a bare scary number.
     expect(screen.getByText(/2 removed/)).toBeInTheDocument();
     expect(
       screen.getByText(/made room for the new picks above/i),
@@ -1548,6 +1547,24 @@ describe("RunDetailPage — header actions", () => {
 
     expect(startRun).toHaveBeenCalledWith({});
     await waitFor(() => expect(getRun).toHaveBeenCalledWith(42));
+  });
+
+  it("dates a finished run by when it finished", async () => {
+    getRun.mockResolvedValue(run([]));
+    renderDetail();
+
+    const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
+    expect(header.textContent).toMatch(/finished /);
+    expect(header.textContent).not.toMatch(/started |still running/);
+  });
+
+  it("dates a running run by when it started", async () => {
+    getRun.mockResolvedValue({ ...run([]), status: "running", finished_at: null });
+    renderDetail();
+
+    const header = (await screen.findByRole("heading", { level: 1 })).closest("header")!;
+    expect(header.textContent).toMatch(/started .*still running/);
+    expect(header.textContent).not.toMatch(/finished /);
   });
 
   it("offers no second run while this one is still going", async () => {

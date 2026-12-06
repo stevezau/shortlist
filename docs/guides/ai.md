@@ -212,10 +212,9 @@ cheapest first:
 
 To see where the tokens go, open a run (Runs → click a run) to see its **total AI tokens**, a
 per-person breakdown by what the AI did, and any **web searches**, which are counted separately
-because a search is billed or rate-limited per request. The runs list shows each run's token total, so
-you can spot which people cost the most.
+because a search is billed or rate-limited per request. Hover the AI tokens figure to see input and
+output apart, because output costs several times more.
 
-The token figure is input plus output as your provider reported it, which is what it bills on. The
-tile shows the two apart, because output costs several times more than input. With Claude every token
-sent and received counts. OpenAI and Gemini include input they served from their own prompt cache,
+The token figure is input plus output as your provider reported it, which is what it bills on. With
+Claude every token sent and received counts. OpenAI and Gemini include input they served from their own prompt cache,
 which they bill at a discount. The 7-day web-search cache saves searches, not tokens.
