@@ -499,7 +499,8 @@ def _add_tagged(
             claimants = override[_norm(label)]
             chosen_for = {p.plex_account_id for p in people if uid and p.seerr_user_id == uid}
             # The same holds for an account Overseerr matched to someone else by plexId.
-            auto_matched = by_plex.get(seerr_plex.get(uid))
+            matched_plex_id = seerr_plex.get(uid) if uid is not None else None
+            auto_matched = by_plex.get(matched_plex_id) if matched_plex_id is not None else None
             ambiguous = (
                 len(claimants) > 1
                 or bool(chosen_for - {claimants[0].plex_account_id})
