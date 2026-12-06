@@ -757,7 +757,7 @@ export interface paths {
         };
         /**
          * Acquisition Claims
-         * @description Show durable acquisition reservations and uncertain outcomes to their owner.
+         * @description Show the uncertain acquisition outcomes the owner must check.
          */
         get: operations["acquisition_claims_api_requests_acquisition_claims_get"];
         put?: never;
@@ -5293,6 +5293,11 @@ export interface components {
             action_url: string;
             /** Body */
             body: string;
+            /**
+             * Call To Action
+             * @default false
+             */
+            call_to_action: boolean;
             /** Dismissable */
             dismissable: boolean;
             /** Id */

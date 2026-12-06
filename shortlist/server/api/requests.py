@@ -856,16 +856,14 @@ def acquisition_claims(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     offset: Annotated[int, Query(ge=0, le=100000)] = 0,
 ) -> dict:
-    """Show durable acquisition reservations and uncertain outcomes to their owner."""
+    """Show the uncertain acquisition outcomes the owner must check."""
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
     from shortlist.server.services.request_actions import acquisition_review_token
 
     with request.app.state.sessions() as session:
         rows = (
             session.query(AssistantRequestDispatch)
-            .filter(
-                AssistantRequestDispatch.status.in_(("reserved", "external_started", "outcome_unknown", "succeeded"))
-            )
+            .filter(AssistantRequestDispatch.status == "outcome_unknown")
             .order_by(AssistantRequestDispatch.id.desc())
             .offset(offset)
             .limit(limit + 1)

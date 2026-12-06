@@ -31,6 +31,8 @@ class NotificationOut(PassthroughModel):
     action_url: str
     action_label: str
     dismissable: bool  # enforced on READ as well as on dismiss — see build_notifications
+    #: True when the bell shows the action as a button, and pressing it dismisses the notification.
+    call_to_action: bool = False
 
 
 class NotificationsOut(PassthroughModel):

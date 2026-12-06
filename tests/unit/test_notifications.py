@@ -9,7 +9,7 @@ from typing import ClassVar
 import pytest
 
 from shortlist.server import notifications as notif
-from shortlist.server.db.models import Collection, Event, Job, Run, User
+from shortlist.server.db.models import Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
@@ -1479,3 +1479,127 @@ class TestSlowSmartCollections:
         self._run(session, [self._entry("42", "Other")])
 
         assert notif._slow_smart_collections(session)["id"] != first
+
+
+class TestStarOnGithub:
+    """The one-time ask for a GitHub star, a week after the first real delivery."""
+
+    @staticmethod
+    def _user(session) -> User:
+        user = User(plex_account_id=5, username="avery", slug="avery", user_type="shared", enabled=True)
+        session.add(user)
+        session.flush()
+        return user
+
+    def _pick(self, session, *, days_ago: float, dry_run: bool = False) -> None:
+        user = self._user(session)
+        run = Run(trigger="manual", status="ok", dry_run=dry_run)
+        session.add(run)
+        session.flush()
+        session.add(
+            PickRow(
+                run_id=run.id,
+                user_id=user.id,
+                tmdb_id=1,
+                media_type="movie",
+                rating_key=1,
+                rank=1,
+                created_at=datetime.now(UTC) - timedelta(days=days_ago),
+            )
+        )
+        session.commit()
+
+    def _shared(self, session, *, days_ago: float, dry_run: bool = False) -> None:
+        run = Run(trigger="manual", status="ok", dry_run=dry_run)
+        session.add(run)
+        session.flush()
+        session.add(
+            RunSharedRow(
+                run_id=run.id,
+                collection_slug="movie-night",
+                delivered_at=datetime.now(UTC) - timedelta(days=days_ago),
+            )
+        )
+        session.commit()
+
+    def test_not_shown_before_anything_was_delivered(self, session):
+        assert notif._star_on_github(session) is None
+
+    def test_not_shown_when_only_a_dry_run_has_picks(self, session):
+        self._pick(session, days_ago=30, dry_run=True)
+
+        assert notif._star_on_github(session) is None
+
+    def test_not_shown_when_only_a_dry_run_delivered_shared_rows(self, session):
+        self._shared(session, days_ago=30, dry_run=True)
+
+        assert notif._star_on_github(session) is None
+
+    def test_a_dismissed_star_runs_no_query(self, session, monkeypatch):
+        self._pick(session, days_ago=8)
+
+        def no_query(*args, **kwargs):
+            raise AssertionError("a dismissed star must not query")
+
+        monkeypatch.setattr(session, "query", no_query)
+
+        assert notif._star_on_github(session, {"star-on-github"}) is None
+
+    def test_not_shown_at_six_days(self, session):
+        self._pick(session, days_ago=6)
+
+        assert notif._star_on_github(session) is None
+
+    def test_shown_at_seven_days_from_a_person_row(self, session):
+        self._pick(session, days_ago=7.01)
+
+        assert notif._star_on_github(session)["id"] == "star-on-github"
+
+    def test_shown_at_seven_days_from_a_shared_row(self, session):
+        self._shared(session, days_ago=7.01)
+
+        assert notif._star_on_github(session)["id"] == "star-on-github"
+
+    def test_a_shared_row_that_never_delivered_does_not_count(self, session):
+        run = Run(trigger="manual", status="ok")
+        session.add(run)
+        session.flush()
+        session.add(RunSharedRow(run_id=run.id, collection_slug="movie-night", delivered_at=None))
+        session.commit()
+
+        assert notif._star_on_github(session) is None
+
+    def test_the_earlier_of_the_two_signals_wins(self, session):
+        self._pick(session, days_ago=2)
+        self._shared(session, days_ago=9)
+
+        assert notif._star_on_github(session) is not None
+
+    def test_payload_is_a_dismissable_call_to_action_to_the_repo(self, session):
+        self._pick(session, days_ago=8)
+
+        card = notif._star_on_github(session)
+
+        assert card["title"] == "Like Shortlist?"
+        assert card["action_url"] == "https://github.com/stevezau/shortlist"
+        assert card["action_label"] == "Star on GitHub"
+        assert card["severity"] == "info"
+        assert card["dismissable"] is True
+        assert card["call_to_action"] is True
+
+    def test_a_dismissed_card_never_returns_however_much_time_passes(self, session):
+        self._pick(session, days_ago=8)
+        store = SettingsStore(session)
+        store.set(notif.DISMISSED_KEY, ["star-on-github"])
+
+        assert "star-on-github" not in {n["id"] for n in notif.build_notifications(session, store, "1.0.0")}
+
+    def test_the_card_is_listed_by_build_notifications(self, session):
+        self._pick(session, days_ago=8)
+
+        listed = notif.build_notifications(session, SettingsStore(session), "1.0.0")
+
+        assert "star-on-github" in {n["id"] for n in listed}
+
+    def test_no_other_builder_is_a_call_to_action(self):
+        assert not notif.update_alert("1.0.0", "1.1.0", "https://example/rel").get("call_to_action")

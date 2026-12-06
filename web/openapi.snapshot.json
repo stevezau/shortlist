@@ -5034,6 +5034,11 @@
             "title": "Body",
             "type": "string"
           },
+          "call_to_action": {
+            "default": false,
+            "title": "Call To Action",
+            "type": "boolean"
+          },
           "dismissable": {
             "title": "Dismissable",
             "type": "boolean"
@@ -14440,7 +14445,7 @@
     },
     "/api/requests/acquisition-claims": {
       "get": {
-        "description": "Show durable acquisition reservations and uncertain outcomes to their owner.",
+        "description": "Show the uncertain acquisition outcomes the owner must check.",
         "operationId": "acquisition_claims_api_requests_acquisition_claims_get",
         "parameters": [
           {

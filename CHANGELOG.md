@@ -6,6 +6,16 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- The sidebar can fold down to icons with the button at its top, and remembers the choice in your browser. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- Help, Have an issue, Star on GitHub and Buy me a coffee are now a row of icons at the foot of the sidebar. ([#222](https://github.com/stevezau/shortlist/issues/222))
+- A week after Shortlist first delivers rows, the bell asks once for a GitHub star. Pressing the button or dismissing it ends the ask. ([#222](https://github.com/stevezau/shortlist/issues/222))
+
+### Fixed
+
+- Requests now lists only the sends Shortlist could not confirm, under "Sends we couldn't confirm". Sends in progress and sends that succeeded no longer appear there. ([#222](https://github.com/stevezau/shortlist/issues/222))
+
 ## [1.16.2] - 2026-12-06
 
 ### Added

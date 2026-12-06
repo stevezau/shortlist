@@ -9,6 +9,9 @@ The sidebar has Dashboard, Rows, Users, Privacy, Runs, Requests, Activity and Se
 indicator shows running, queued and recent background work. The bell holds notifications and actions
 that need you. The screenshots use sample accounts and titles.
 
+The button at the top of the sidebar folds it down to icons, and Shortlist remembers the choice in this
+browser. Help & docs, Have an issue?, Star on GitHub and Buy me a coffee are icons at its foot.
+
 After you update Shortlist, the next page you open shows **What's new**, the release notes since you
 last read them. Close it and it stays closed until the next release.
 

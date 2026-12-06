@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
 import pytest
@@ -187,7 +188,43 @@ class TestNotifications:
                 "action_url",
                 "action_label",
                 "dismissable",
+                "call_to_action",
             }, note
+
+    def test_the_star_card_lists_dismisses_and_stays_gone(self, client: TestClient, monkeypatch):
+        import shortlist.server.notifications as notif
+        from shortlist.server.db.models import PickRow, Run, User
+
+        monkeypatch.setattr(notif, "check_for_update", lambda _v: None)
+        with client.app.state.sessions() as session:
+            uid = session.query(User).order_by(User.id).first().id
+            run = Run(trigger="manual", status="ok", dry_run=False)
+            session.add(run)
+            session.flush()
+            session.add(
+                PickRow(
+                    run_id=run.id,
+                    user_id=uid,
+                    tmdb_id=1,
+                    media_type="movie",
+                    rating_key=1,
+                    rank=1,
+                    created_at=datetime.now(UTC) - timedelta(days=9),
+                )
+            )
+            session.add(Run(trigger="manual", status="error"))
+            session.commit()
+
+        items = client.get("/api/notifications").json()["notifications"]
+        star = next(n for n in items if n["id"] == "star-on-github")
+        assert star["call_to_action"] is True
+        assert star["action_url"] == "https://github.com/stevezau/shortlist"
+        other = next(n for n in items if n["id"].startswith("run-failed-"))
+        assert other["call_to_action"] is False
+
+        assert client.post("/api/notifications/dismiss", json={"id": "star-on-github"}).json() == {"ok": True}
+        after = client.get("/api/notifications").json()["notifications"]
+        assert not any(n["id"] == "star-on-github" for n in after)
 
     def test_a_dismissed_id_comes_back_in_the_dismissed_list(self, client: TestClient):
         """The round trip the inline owner-shelf note depends on. Without it that note cannot tell

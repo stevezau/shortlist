@@ -11,6 +11,8 @@ import {
   ListChecks,
   Loader2,
   LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
   Rows3,
   Settings as SettingsIcon,
   ShieldCheck,
@@ -34,6 +36,7 @@ import { buildLabel, settingBool } from "@/lib/format";
 import { privacyNeedsAttention, usePrivacyGlance } from "@/lib/privacy-attention";
 import { useCollections, useSession, useSettings, useUsers, useVersion } from "@/lib/queries";
 import { clearCachedReports } from "@/lib/report-cache";
+import { useRailCollapsed } from "@/lib/use-rail-collapsed";
 import { selectedVerticalClass } from "@/lib/selected";
 import { COFFEE_URL, DOCS_URL, STAR_URL } from "@/lib/support";
 import { Toaster } from "sonner";
@@ -57,6 +60,9 @@ const NAV_ITEMS: { key: NavKey; to: string; label: string; icon: LucideIcon; end
 const navLinkClass =
   "flex items-center gap-2.5 rounded-lg border border-transparent px-3 py-2 text-sm font-medium transition-colors";
 const navLinkIdleClass = "text-muted-foreground hover:bg-elevated hover:text-foreground";
+/** The footer's icon-only links: a square with a visible keyboard focus. */
+const iconLinkClass =
+  "flex h-9 w-9 items-center justify-center rounded-md border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * What the rail says beside its items, from answers the app already has.
@@ -93,26 +99,28 @@ export function HelpLinks() {
         href={DOCS_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className={cn(navLinkClass, navLinkIdleClass)}
+        aria-label="Help & docs"
+        title="Help & docs"
+        className={cn(iconLinkClass, navLinkIdleClass)}
       >
         <BookOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
-        Help &amp; docs
       </a>
       <NavLink
         to="/issue"
+        aria-label="Have an issue?"
+        title="Have an issue?"
         className={({ isActive }) =>
-          cn(navLinkClass, isActive ? selectedVerticalClass : navLinkIdleClass)
+          cn(iconLinkClass, isActive ? selectedVerticalClass : navLinkIdleClass)
         }
       >
         <LifeBuoy className="h-4 w-4 shrink-0" aria-hidden="true" />
-        Have an issue?
       </NavLink>
     </>
   );
 }
 
 /** Signed-in owner, a sign-out button, and the build, at the foot of the rail. */
-function SessionFooter() {
+function SessionFooter({ collapsed }: { collapsed: boolean }) {
   const session = useSession();
   const version = useVersion();
   const navigate = useNavigate();
@@ -125,6 +133,24 @@ function SessionFooter() {
       navigate("/login");
     },
   });
+
+  if (collapsed) {
+    return (
+      <div className="flex justify-center px-3 pb-4 pt-2">
+        <Button
+          variant="ghost"
+          size="icon"
+          className="text-muted-foreground hover:text-foreground"
+          aria-label="Sign out"
+          title="Sign out"
+          onClick={() => logout.mutate()}
+          loading={logout.isPending}
+        >
+          {!logout.isPending && <LogOut aria-hidden="true" />}
+        </Button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-1.5 px-3 pb-4 pt-2">
@@ -157,11 +183,10 @@ function SessionFooter() {
   );
 }
 
-/** A star and a coffee, visible in the rail's bottom block beside Help — never behind an About menu
- *  (owner decision). Only the icons take colour: enough to be seen,
- *  while the words stay as quiet as their neighbours. Still not among the main nav items, and never
- *  floating over the page: people self-host to get away from being sold to, and a donate prompt
- *  that follows them around costs more goodwill than it raises. Exported for its test. */
+/** A star and a coffee, in the rail's bottom block beside Help, never behind an About menu (owner
+ *  decision). Only the icons take colour. Not among the main nav items, and never a prompt that pops
+ *  over the page or follows people around: people self-host to get away from being sold to. A
+ *  one-time notification in the bell is the only ask. Exported for its test. */
 export function SupportLinks() {
   return (
     <>
@@ -169,19 +194,21 @@ export function SupportLinks() {
         href={STAR_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className={cn(navLinkClass, navLinkIdleClass)}
+        aria-label="Star on GitHub"
+        title="Star on GitHub"
+        className={cn(iconLinkClass, navLinkIdleClass)}
       >
         <Star className="h-4 w-4 shrink-0 fill-primary text-primary" aria-hidden="true" />
-        Star on GitHub
       </a>
       <a
         href={COFFEE_URL}
         target="_blank"
         rel="noopener noreferrer"
-        className={cn(navLinkClass, navLinkIdleClass)}
+        aria-label="Buy me a coffee"
+        title="Buy me a coffee"
+        className={cn(iconLinkClass, navLinkIdleClass)}
       >
         <Coffee className="h-4 w-4 shrink-0 text-support" aria-hidden="true" />
-        Buy me a coffee
       </a>
     </>
   );
@@ -189,8 +216,8 @@ export function SupportLinks() {
 
 /** The nav body — links, the live activity pill, and the bottom block. Shared by the desktop rail
  *  and the mobile slide-out drawer, so both always show exactly the same navigation. Exported for
- *  the drawer's test. */
-export function NavBody() {
+ *  the drawer's test. Only the desktop rail ever passes `collapsed`. */
+export function NavBody({ collapsed = false }: { collapsed?: boolean }) {
   const badges = useNavBadges();
   const counts: Partial<Record<NavKey, number | undefined>> = {
     rows: badges.rowsCount,
@@ -201,7 +228,7 @@ export function NavBody() {
     <>
       <nav
         aria-label="Main"
-        className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-3 pb-3"
+        className={cn("flex flex-1 flex-col gap-0.5 overflow-y-auto pb-3", collapsed ? "px-2" : "px-3")}
       >
         {NAV_ITEMS.map(({ key, to, label, icon: Icon, end }) => {
           const count = counts[key];
@@ -215,43 +242,72 @@ export function NavBody() {
               <NavLink
                 to={to}
                 end={end}
-                aria-label={announced}
-                title={dimmed ? "Requests are off. Turn them on in Settings → Requests." : undefined}
+                aria-label={collapsed ? (announced ?? label) : announced}
+                title={
+                  dimmed
+                    ? "Requests are off. Turn them on in Settings → Requests."
+                    : collapsed
+                      ? label
+                      : undefined
+                }
                 className={({ isActive }) =>
                   cn(
                     navLinkClass,
+                    collapsed && "justify-center px-0",
                     isActive ? selectedVerticalClass : navLinkIdleClass,
                     // Faint, not hidden and not disabled: the page explains how to turn requests on.
                     dimmed && !isActive && "text-faint-foreground",
                   )
                 }
               >
-                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-                {label}
-                {attention && (
-                  <span aria-hidden="true" className="ml-auto size-2 shrink-0 rounded-full bg-warning" />
-                )}
-                {count !== undefined && (
-                  <span aria-hidden="true" className="ml-auto text-xs font-normal text-muted-foreground">
-                    {count}
+                {collapsed ? (
+                  <span className="relative flex">
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {attention && (
+                      <span aria-hidden="true" className="absolute -right-1 -top-1 size-2 rounded-full bg-warning" />
+                    )}
+                    {count !== undefined && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute -right-2.5 -top-2.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-elevated px-1 text-[10px] font-semibold text-muted-foreground"
+                      >
+                        {count}
+                      </span>
+                    )}
                   </span>
+                ) : (
+                  <>
+                    <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    {label}
+                    {attention && (
+                      <span aria-hidden="true" className="ml-auto size-2 shrink-0 rounded-full bg-warning" />
+                    )}
+                    {count !== undefined && (
+                      <span aria-hidden="true" className="ml-auto text-xs font-normal text-muted-foreground">
+                        {count}
+                      </span>
+                    )}
+                  </>
                 )}
               </NavLink>
             </div>
           );
         })}
       </nav>
-      <ActivityPill />
-      <div className="mt-auto flex flex-col gap-0.5 border-t px-3 pt-3">
+      <ActivityPill compact={collapsed} />
+      <div className="mt-auto flex flex-wrap items-center justify-center gap-1 border-t px-3 pt-3">
         <HelpLinks />
         <SupportLinks />
       </div>
-      <SessionFooter />
+      <SessionFooter collapsed={collapsed} />
     </>
   );
 }
 
 export function AppShell() {
+  const [collapsed, setCollapsed] = useRailCollapsed();
+  const ToggleIcon = collapsed ? PanelLeftOpen : PanelLeftClose;
+  const toggleLabel = collapsed ? "Expand sidebar" : "Collapse sidebar";
   return (
     <div className="flex min-h-screen flex-col md:flex-row">
       {/* One Toaster for the whole app — background work announces itself from the header's
@@ -309,13 +365,33 @@ export function AppShell() {
           `backdrop-blur` opens its own stacking context, and the notification panel (w-80) overflows
           the w-60 rail into <main>. Without a z-index here, <main> — a later sibling — paints its text
           OVER that overflow (the "text shows behind the panel" bug). Elevating the whole rail fixes it. */}
-      <aside className="sticky top-0 z-30 hidden h-screen w-60 shrink-0 flex-col border-r bg-card md:flex">
-        <div className="flex items-center justify-between px-5 py-5">
-          <HomeWordmark />
+      <aside
+        className={cn(
+          "sticky top-0 z-30 hidden h-screen shrink-0 flex-col border-r bg-card transition-[width] motion-reduce:transition-none md:flex",
+          collapsed ? "w-16" : "w-60",
+        )}
+      >
+        <div
+          className={cn(
+            "flex items-center",
+            collapsed ? "flex-col gap-1 px-2 py-4" : "justify-between px-5 py-5",
+          )}
+        >
+          {!collapsed && <HomeWordmark />}
           <ActivityIndicator align="left" />
           <NotificationBell align="left" />
+          <Button
+            variant="ghost"
+            size="icon"
+            aria-label={toggleLabel}
+            title={toggleLabel}
+            className="text-muted-foreground hover:text-foreground"
+            onClick={() => setCollapsed(!collapsed)}
+          >
+            <ToggleIcon aria-hidden="true" />
+          </Button>
         </div>
-        <NavBody />
+        <NavBody collapsed={collapsed} />
       </aside>
 
       {/* `min-w-0` is load-bearing: a flex child defaults to `min-width:auto`, so without it `main`

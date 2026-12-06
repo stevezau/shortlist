@@ -40,6 +40,7 @@ const UPDATE: AppNotification = {
   action_url: "https://github.com/stevezau/shortlist/releases/tag/v9.9.9",
   action_label: "View release",
   dismissable: true,
+  call_to_action: false,
 };
 
 const FAILED: AppNotification = {
@@ -50,6 +51,18 @@ const FAILED: AppNotification = {
   action_url: "/runs/3",
   action_label: "See the run",
   dismissable: true,
+  call_to_action: false,
+};
+
+const STAR: AppNotification = {
+  id: "star-on-github",
+  severity: "info",
+  title: "Like Shortlist?",
+  body: "We'd appreciate a star on GitHub, as it helps other Plex owners find Shortlist. You won't see this again.",
+  action_url: "https://github.com/stevezau/shortlist",
+  action_label: "Star on GitHub",
+  dismissable: true,
+  call_to_action: true,
 };
 
 describe("NotificationBell", () => {
@@ -120,6 +133,43 @@ describe("NotificationBell", () => {
     // The newlines must survive into the DOM, not just be styled — a body the server sent with a
     // break and the UI stored without one would render identically to a collapsed single paragraph.
     expect(body.textContent).toBe("First paragraph.\n\nSecond paragraph.");
+  });
+});
+
+describe("NotificationBell call to action", () => {
+  beforeEach(() => {
+    getNotifications.mockReset();
+    dismissNotification.mockClear();
+  });
+
+  it("renders the action as a button-styled link that opens in a new tab and dismisses on click", async () => {
+    getNotifications.mockResolvedValue({ notifications: [STAR] });
+    renderBell();
+    await userEvent.click(await screen.findByRole("button", { name: /Notifications/ }));
+
+    const star = screen.getByRole("link", { name: "Star on GitHub" });
+    expect(star.getAttribute("href")).toBe("https://github.com/stevezau/shortlist");
+    expect(star.getAttribute("target")).toBe("_blank");
+    expect(star.getAttribute("rel")).toContain("noopener");
+    expect(star.className).toContain("bg-primary");
+
+    // Stop the browser following the link, jsdom would try to navigate.
+    star.addEventListener("click", (event) => event.preventDefault());
+    await userEvent.click(star);
+    await waitFor(() => expect(dismissNotification).toHaveBeenCalledWith("star-on-github"));
+  });
+
+  it("leaves an ordinary action as a text link that does not dismiss", async () => {
+    getNotifications.mockResolvedValue({ notifications: [FAILED, UPDATE] });
+    renderBell();
+    await userEvent.click(await screen.findByRole("button", { name: /Notifications/ }));
+
+    const update = screen.getByRole("link", { name: "View release" });
+    expect(update.className).not.toContain("bg-primary");
+    update.addEventListener("click", (event) => event.preventDefault());
+    await userEvent.click(update);
+    await userEvent.click(screen.getByRole("link", { name: "See the run" }));
+    expect(dismissNotification).not.toHaveBeenCalled();
   });
 });
 

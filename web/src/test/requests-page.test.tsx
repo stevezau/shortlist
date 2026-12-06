@@ -174,22 +174,33 @@ describe("RequestsPage", () => {
     releaseAcquisitionClaim.mockResolvedValue({ id: 1, status: "released" });
   });
 
-  it("shows recovery only for terminal claims and releases after destination review", async () => {
+  it("lists the sends it could not confirm and allows a retry after destination review", async () => {
     listRequests.mockResolvedValue([]);
     listAcquisitionClaims.mockResolvedValue({
       items: [
         { id: 1, candidate_id: 10, origin: "manual", title: "Unknown send", tmdb_id: 10, media_type: "movie", destination: "Radarr", status: "outcome_unknown", created_at: "2026-10-05T00:00:00+00:00", external_started_at: null, finished_at: null, review_token: "a".repeat(64) },
-        { id: 2, candidate_id: 11, origin: "automatic", title: "Still sending", tmdb_id: 11, media_type: "show", destination: "Sonarr", status: "external_started", created_at: "2026-10-05T00:00:00+00:00", external_started_at: null, finished_at: null, review_token: "b".repeat(64) },
       ],
       next_offset: null,
     });
     renderPage();
-    expect(await screen.findByText("Acquisition checks needing review")).toBeTruthy();
-    expect(screen.getByText(/Check the destination before allowing a title to be requested again/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Allow retry" })).toBeTruthy();
-    expect(screen.getByText("Active claims cannot be released.")).toBeTruthy();
+    expect(await screen.findByText("Sends we couldn\u2019t confirm")).toBeTruthy();
+    expect(screen.getByText("Check whether each title arrived in Radarr, Sonarr or Overseerr, and allow a retry only if it didn\u2019t.")).toBeTruthy();
+    expect(screen.queryByText(/Active claims/)).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Allow retry" })).toHaveLength(1);
     await userEvent.click(screen.getByRole("button", { name: "Allow retry" }));
     await waitFor(() => expect(releaseAcquisitionClaim).toHaveBeenCalledWith(1, "a".repeat(64), "outcome_unknown"));
+  });
+
+  it("renders nothing when no send is waiting on the owner", async () => {
+    listRequests.mockResolvedValue([]);
+    listAcquisitionClaims.mockReset();
+    listAcquisitionClaims.mockResolvedValue({ items: [], next_offset: null });
+    renderPage();
+    expect(await screen.findByText(/Nothing waiting/i)).toBeTruthy();
+    await waitFor(() => expect(listAcquisitionClaims).toHaveBeenCalled());
+    await listAcquisitionClaims.mock.results[0]?.value;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(screen.queryByText("Sends we couldn\u2019t confirm")).toBeNull();
   });
 
   it("shows an empty state when nothing has ever been queued", async () => {

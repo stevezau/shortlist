@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.server.assistant.operation_models import AssistantRequestDispatch
-from shortlist.server.services.request_actions import AutomaticRequestGuard
+from shortlist.server.services.request_actions import AutomaticRequestGuard, acquisition_review_token
 from tests.integration.test_requests_api import _RADARR, FakeArr, _fake_requests_ctx, client  # noqa: F401
 
 pytestmark = pytest.mark.integration
@@ -93,21 +93,67 @@ def test_owner_recovery_requires_exact_review_and_releases_only_terminal_claim(c
     assert client.get("/api/requests/acquisition-claims").json()["items"] == []
 
 
-def test_owner_recovery_rejects_active_claims_and_bearer_auth(client):
+def _seed_claim(client, status: str, tmdb_id: int = 10, candidate_id: int = 1) -> dict:
     with client.app.state.sessions() as session:
         claim = AssistantRequestDispatch(
             origin="manual",
-            candidate_id=1,
+            candidate_id=candidate_id,
             destination="http://radarr",
-            status="external_started",
-            request_body={"title": {"tmdb_id": 10, "media_type": "movie", "title": "Wanted Film"}},
+            status=status,
+            request_body={"title": {"tmdb_id": tmdb_id, "media_type": "movie", "title": f"Film {tmdb_id}"}},
         )
         session.add(claim)
         session.commit()
-    listed = client.get("/api/requests/acquisition-claims").json()["items"][0]
-    endpoint = f"/api/requests/acquisition-claims/{listed['id']}/release"
-    body = {"review_token": listed["review_token"], "expected_status": "outcome_unknown", "checked_destination": True}
-    assert client.post(endpoint, json=body).status_code == 409
+        return {"id": claim.id, "review_token": acquisition_review_token(claim)}
+
+
+def _release_body(claim: dict, expected_status: str = "outcome_unknown") -> dict:
+    return {"review_token": claim["review_token"], "expected_status": expected_status, "checked_destination": True}
+
+
+def test_owner_recovery_rejects_bearer_auth(client):
+    claim = _seed_claim(client, "outcome_unknown")
     client.headers["Authorization"] = "Bearer any-token"
     assert client.get("/api/requests/acquisition-claims").status_code in {401, 403}
-    assert client.post(endpoint, json=body).status_code in {401, 403}
+    endpoint = f"/api/requests/acquisition-claims/{claim['id']}/release"
+    assert client.post(endpoint, json=_release_body(claim)).status_code in {401, 403}
+
+
+def test_release_refuses_a_claim_that_is_not_in_the_expected_status(client):
+    claim = _seed_claim(client, "external_started")
+    endpoint = f"/api/requests/acquisition-claims/{claim['id']}/release"
+    assert client.post(endpoint, json=_release_body(claim)).status_code == 409
+
+
+def test_only_uncertain_claims_are_listed(client):
+    """Claims that are in flight, finished, refused or released need nothing from the owner."""
+    for tmdb_id, status in enumerate(("reserved", "external_started", "succeeded", "refused", "released"), start=20):
+        _seed_claim(client, status, tmdb_id=tmdb_id, candidate_id=tmdb_id)
+    unknown = _seed_claim(client, "outcome_unknown", tmdb_id=30, candidate_id=30)
+
+    items = client.get("/api/requests/acquisition-claims").json()["items"]
+
+    assert [item["id"] for item in items] == [unknown["id"]]
+    assert items[0]["status"] == "outcome_unknown"
+
+
+def test_a_succeeded_claim_is_not_listed_and_still_blocks_a_second_send(client, monkeypatch):
+    cfg = RequestConfig(enabled=True, radarr=_RADARR)
+    monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
+    monkeypatch.setattr(
+        "shortlist.engine.requests.RadarrClient", lambda *a, **k: pytest.fail("duplicate client constructed")
+    )
+    with client.app.state.sessions() as session:
+        session.add(
+            AssistantRequestDispatch(
+                origin="manual",
+                candidate_id=1,
+                destination="http://radarr",
+                status="succeeded",
+                request_body={"title": {"tmdb_id": 10, "media_type": "movie", "title": "Wanted Film"}},
+            )
+        )
+        session.commit()
+
+    assert client.get("/api/requests/acquisition-claims").json()["items"] == []
+    assert client.post("/api/requests/send", json={"ids": [1]}).status_code == 409

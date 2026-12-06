@@ -265,7 +265,7 @@ Google native Search may perform several billable searches inside one provider r
 Shortlist can't cap that cost.
 
 Sending acquisition requests uses a fixed, reviewed batch. An uncertain result isn't sent again
-automatically. Open **Requests → Acquisition checks needing review**, inspect the destination
+automatically. Open **Requests → Sends we couldn't confirm**, inspect the destination
 service, and use **Allow retry** only if another send is appropriate. An assistant can't override its
 own uncertain outcome.
 

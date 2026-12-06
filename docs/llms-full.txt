@@ -271,6 +271,9 @@ The sidebar has Dashboard, Rows, Users, Privacy, Runs, Requests, Activity and Se
 indicator shows running, queued and recent background work. The bell holds notifications and actions
 that need you. The screenshots use sample accounts and titles.
 
+The button at the top of the sidebar folds it down to icons, and Shortlist remembers the choice in this
+browser. Help & docs, Have an issue?, Star on GitHub and Buy me a coffee are icons at its foot.
+
 After you update Shortlist, the next page you open shows **What's new**, the release notes since you
 last read them. Close it and it stays closed until the next release.
 
@@ -2842,7 +2845,7 @@ Google native Search may perform several billable searches inside one provider r
 Shortlist can't cap that cost.
 
 Sending acquisition requests uses a fixed, reviewed batch. An uncertain result isn't sent again
-automatically. Open **Requests → Acquisition checks needing review**, inspect the destination
+automatically. Open **Requests → Sends we couldn't confirm**, inspect the destination
 service, and use **Allow retry** only if another send is appropriate. An assistant can't override its
 own uncertain outcome.
 
@@ -3854,14 +3857,14 @@ GET  /api/requests/row-sources?pattern=
 
 A request candidate carries the Arr's `titleSlug` once sent (`arr_slug` on `GET /api/requests`), which the Sent log deep-links to. It also carries TMDB's `poster_path` (such as `"/abc.jpg"`, or `""` when TMDB has no artwork) and `overview` (`""` when TMDB has none or the row predates the field). Both backfill on the next run that re-surfaces the title. A title on an Arr import-exclusion list is flagged `excluded` and never auto-sent. `clear` sets a `hidden` flag on a sent entry and keeps the record that stops a still-downloading title being re-requested.
 
-Manual sends, scheduled acquisition and assistant sends share durable title reservations. A reserved or uncertain title cannot be sent again through a different path or by deleting its inbox entry. Conflicting manual sends return `409`. The owner can inspect and release a terminal claim after checking the destination service:
+Manual sends, scheduled acquisition and assistant sends share durable title reservations. A reserved or uncertain title cannot be sent again through a different path or by deleting its inbox entry. Conflicting manual sends return `409`. The owner can list the claims whose outcome is unknown and release one after checking the destination service:
 
 ```
 GET  /api/requests/acquisition-claims?limit=100&offset=0 -> {items, next_offset}
 POST /api/requests/acquisition-claims/{claim_id}/release {review_token, expected_status: "outcome_unknown"|"succeeded", checked_destination: true} -> {id, status: "released"}
 ```
 
-These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. See **Requests → Acquisition checks needing review** in the browser.
+The list returns only claims with status `outcome_unknown`. Release accepts `outcome_unknown` and `succeeded`. These recovery routes require the owner browser session, and release also requires CSRF. A changed review token or status, or an active claim, returns `409`. Releasing a claim sends nothing. It makes the title sendable again, and its inbox entry stays pending for a normal send. See **Requests → Sends we couldn't confirm** in the browser.
 
 ## Events and notifications
 
@@ -4295,9 +4298,9 @@ or credential prevents dispatch under the old plan. An uncertain title remains c
 new plans and candidate archival; inspect the destination before taking recovery action.
 
 Manual inbox sends and scheduled acquisition use the same durable claim checks. In **Requests →
-Acquisition checks needing review**, the owner can inspect a terminal outcome and choose **Allow
+Sends we couldn't confirm**, the owner can inspect an uncertain outcome and choose **Allow
 retry** after checking the service. The browser submits the exact reviewed claim and
-status; active claims cannot be released. Release removes the retry restriction and sends nothing. This recovery authority is not exposed through MCP.
+status. Release removes the retry restriction and sends nothing. This recovery authority is not exposed through MCP.
 
 Committed privacy convergence still runs when a grant is later revoked. This closes work already
 owed by a local change and authorizes no new operation. Operation results and

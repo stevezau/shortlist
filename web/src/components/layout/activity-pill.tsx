@@ -30,7 +30,7 @@ const RUN_PILL_TEXT = {
   failed: "run failed",
 } as const;
 
-export function ActivityPill() {
+export function ActivityPill({ compact = false }: { compact?: boolean }) {
   const [activity, setActivity] = useState<Activity | null>(null);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -62,6 +62,31 @@ export function ActivityPill() {
   });
 
   if (!activity) return null;
+
+  if (compact) {
+    return (
+      <NavLink
+        to="/runs"
+        title={activity.text}
+        aria-label={activity.text}
+        className={cn(
+          "mx-auto mb-1 flex h-9 w-9 items-center justify-center rounded-lg border transition-colors",
+          activity.tone === "active" && "border-border-strong bg-elevated",
+          activity.tone === "ok" && "border-success/40 bg-success/10",
+          activity.tone === "error" && "border-destructive/40 bg-destructive/10",
+        )}
+      >
+        {activity.tone === "active" ? (
+          <Loader2 className="h-3 w-3 animate-spin text-primary motion-reduce:animate-none" aria-hidden="true" />
+        ) : (
+          <span
+            aria-hidden="true"
+            className={cn("h-2 w-2 rounded-full", activity.tone === "ok" ? "bg-success" : "bg-destructive")}
+          />
+        )}
+      </NavLink>
+    );
+  }
 
   return (
     <NavLink

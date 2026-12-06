@@ -11,7 +11,7 @@ error), so dismissing acknowledges what has happened so far and the next occurre
 rather than staying hidden behind the old dismissal.
 
 Shape (rendered by the React bell, so the fields are plain text — no HTML, no sanitiser needed):
-    {id, severity: info|warning|error, title, body, action_url, action_label, dismissable}
+    {id, severity: info|warning|error, title, body, action_url, action_label, dismissable[, call_to_action]}
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from shortlist.engine.placeholders import names_a_seed
-from shortlist.server.db.models import Event, Run
+from shortlist.server.db.models import Event, PickRow, Run, RunSharedRow
 from shortlist.server.scheduler import SCHEDULE_MISSED_SCOPE
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
@@ -31,6 +31,9 @@ from shortlist.server.settings_store import SettingsStore
 from shortlist.server.version_check import check_for_update
 
 DISMISSED_KEY = "notifications.dismissed"  # list of dismissed notification ids (each id encodes its state)
+
+STAR_URL = "https://github.com/stevezau/shortlist"
+STAR_AFTER = timedelta(days=7)  # how long after the first real delivery the star ask appears
 
 
 def _update_available(current_version: str) -> dict | None:
@@ -731,6 +734,40 @@ def _aware(moment: datetime) -> datetime:
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
+def _star_on_github(session: Session, dismissed: set[str] | None = None) -> dict | None:
+    """A one-time ask for a GitHub star, once Shortlist has delivered rows for a week.
+
+    The clock is the earliest real delivery: the first pick of a non-dry run, or the first delivered shared
+    row. Dry runs write nothing to Plex, so they never start it. The id is fixed, so a dismissal is permanent,
+    and a dismissed ask skips both queries.
+    """
+    if dismissed and "star-on-github" in dismissed:
+        return None
+    first_pick = (
+        session.query(func.min(PickRow.created_at)).join(Run, PickRow.run_id == Run.id).filter(Run.dry_run.is_(False))
+    ).scalar()
+    first_shared = (
+        session.query(func.min(RunSharedRow.delivered_at))
+        .join(Run, RunSharedRow.run_id == Run.id)
+        .filter(Run.dry_run.is_(False))
+    ).scalar()
+    delivered = [_aware(moment) for moment in (first_pick, first_shared) if moment is not None]
+    if not delivered or datetime.now(UTC) - min(delivered) < STAR_AFTER:
+        return None
+    return {
+        "id": "star-on-github",
+        "severity": "info",
+        "title": "Like Shortlist?",
+        "body": (
+            "We'd appreciate a star on GitHub, as it helps other Plex owners find Shortlist. You won't see this again."
+        ),
+        "action_url": STAR_URL,
+        "action_label": "Star on GitHub",
+        "dismissable": True,
+        "call_to_action": True,
+    }
+
+
 def _failed_jobs(session: Session) -> dict | None:
     """Background jobs that ran out of retries.
 
@@ -1135,6 +1172,7 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
     """Every currently-firing notification the owner hasn't dismissed, most severe first. Dismissal is
     by id, and each dismissable id encodes its state (the run id, the version), so a NEW failure or a
     newer release surfaces again rather than staying hidden forever."""
+    dismissed = set(store.get(DISMISSED_KEY) or [])
     candidates = [
         _update_available(current_version),
         _runs_paused(store),
@@ -1154,8 +1192,8 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
         _shelf_contention(session),
         _slow_smart_collections(session),
         _playback_listener_down(store),
+        _star_on_github(session, dismissed),
     ]
-    dismissed = set(store.get(DISMISSED_KEY) or [])
     order = {"error": 0, "warning": 1, "info": 2}
     # `dismissable` is enforced HERE, not just at the dismiss endpoint: a "runs are paused" alert that
     # could be silenced for good would leave the owner with a server they believe is building rows
