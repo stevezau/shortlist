@@ -6,6 +6,10 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Changed
+
+- Runs finish sooner on servers where a row swaps many titles a night. Shortlist now takes a row's old titles out of Plex four at a time.
+
 ### Fixed
 
 - A film or show you watched before Agregarr added a trailer for it now still counts as watched. Before, the trailer hid your real watch and the title could come back as a pick. ([#226](https://github.com/stevezau/shortlist/issues/226))

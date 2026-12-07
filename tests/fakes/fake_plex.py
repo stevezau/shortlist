@@ -17,6 +17,7 @@ Fidelity notes (mirrors of real-Plex behavior the engine depends on):
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import os
 import re
@@ -1379,7 +1380,10 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.delete("/library/metadata/{rating_key}/items/{item_key}")
     def collection_remove_item(rating_key: int, item_key: int) -> Response:
         collection = _collection(rating_key)
-        collection.item_keys = [k for k in collection.item_keys if k != item_key]
+        # In place, as one list operation: removals for a collection arrive in parallel, and a
+        # read-then-reassign here would let one request overwrite another's removal.
+        with contextlib.suppress(ValueError):
+            collection.item_keys.remove(item_key)
         return Response(status_code=200)
 
     @app.put("/library/collections/{rating_key}/items/{item_key}/move")

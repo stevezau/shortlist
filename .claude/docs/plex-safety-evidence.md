@@ -135,3 +135,19 @@ resume-safe: a crash mid-run never leaves a half-applied user.
 No separate evidence. Scaffolding cleanup in `finally`, dry run on every write path, encrypted secrets, an
 `events` row per write, and recorded fixtures for new PMS or plex.tv response shapes are stated in full in the
 rules file.
+
+## Removing items from a collection
+
+Measured on a real server on 2026-12-08 (PMS with about 5,000 shows, 120,000 episodes and 51 smart collections
+in the TV library), on a throwaway collection that was deleted afterwards. These are behaviours, so there is no
+fixture; `PlexClient.set_items` and `_remove_items` rely on the first two.
+
+- There is no bulk removal. `DELETE /library/collections/{id}/items/{a},{b},{c}` answers 404 in 10 ms and removes
+  nothing, also when one of the ids is a member.
+- Removals sent in parallel all land. Four `DELETE`s for one collection sent together took 2.8s in total (2.0s to
+  2.8s each) against 1.7s each one after another, and all four items were gone on the next read. Wider than four
+  is unmeasured.
+- Removing an item that is already gone answers 200 with the collection's metadata, at the full cost of a
+  removal (1.8s). It is not a 404.
+- Where the time goes: a nightly run's Plex log showed 1.15s of each 1.7s TV removal spent re-evaluating the
+  library's 51 smart collections, once per removal. An add of any number of items costs the same as one removal.

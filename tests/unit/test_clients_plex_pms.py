@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import ClassVar
@@ -10,7 +11,8 @@ from unittest.mock import MagicMock
 import httpx
 import pytest
 import respx
-from plexapi.exceptions import BadRequest
+from loguru import logger
+from plexapi.exceptions import BadRequest, NotFound
 
 from shortlist.engine.clients.plex_pms import (
     MIN_PMS_VERSION,
@@ -494,7 +496,7 @@ class TestPlexClient:
 
         assert collection.removeItems.call_count == 2, "a 500 on removal must be retried"
 
-    def test_removals_go_one_at_a_time_so_a_retry_never_redeletes(self, mock_plex: PlexClient):
+    def test_each_removal_is_its_own_call_so_a_retry_never_redeletes(self, mock_plex: PlexClient):
         """plexapi's removeItems loops a DELETE per item, so batching the retry would re-send the
         deletes that already succeeded. Each call must carry exactly one item."""
         item = self._item
@@ -505,6 +507,174 @@ class TestPlexClient:
         sent = [c.args[0] for c in collection.removeItems.call_args_list]
         assert [len(batch) for batch in sent] == [1, 1], "each removal must be its own call"
         assert sorted(i.ratingKey for batch in sent for i in batch) == [2, 3]
+
+    def test_a_rows_removals_go_out_four_at_a_time(self, mock_plex: PlexClient):
+        """Plex has no bulk removal, and one removal costs a full re-evaluation of the library's smart
+        collections. Measured on a real server 2026-12-08: four DELETEs sent together all landed in
+        2.8s against 6.8s one after another. Four is the width that was measured, so a fifth waits."""
+        item = self._item
+        collection = MagicMock()
+        started = threading.Semaphore(0)
+        finish = threading.Event()
+
+        def remove(_batch):
+            started.release()
+            assert finish.wait(timeout=10)
+
+        collection.removeItems.side_effect = remove
+        existing = [item(key) for key in range(1, 10)]  # keep 1, remove eight
+        delivery = threading.Thread(target=mock_plex.set_items, args=(collection, existing, [], [1]))
+        delivery.start()
+        try:
+            for _ in range(4):
+                assert started.acquire(timeout=2), "four removals must be in flight together"
+            assert not started.acquire(timeout=0.2), "a fifth removal started while four were in flight"
+        finally:
+            finish.set()
+            delivery.join(timeout=10)
+
+        sent = [c.args[0] for c in collection.removeItems.call_args_list]
+        assert [len(batch) for batch in sent] == [1] * 8, "each removal must still be its own call"
+        assert sorted(i.ratingKey for batch in sent for i in batch) == list(range(2, 10))
+        collection.sortUpdate.assert_called_once_with(sort="custom")
+
+    def test_once_a_removal_fails_the_rest_go_one_at_a_time(self, mock_plex: PlexClient, monkeypatch):
+        """Four at once was measured on a healthy server. A failure means Plex is overloaded or
+        refusing, and four retry ladders side by side are four times the load on it. So from the
+        first failure, everything left is removed the way it always was: one at a time, with retries."""
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
+        item = self._item
+        collection = MagicMock()
+        first_wave = threading.Barrier(4)
+        guard = threading.Lock()
+        seen = {"calls": 0, "in_flight": 0, "peak_after_failure": 0}
+        overlap_window = threading.Event()  # never set: `wait` is a sleep the patch above cannot reach
+
+        def remove(_batch):
+            with guard:
+                seen["calls"] += 1
+                call = seen["calls"]
+            if call <= 4:
+                first_wave.wait(timeout=5)  # the four in flight when Plex falters, and all four fail
+                raise BadRequest("(500) internal_server_error; http://pms/1")
+            with guard:
+                seen["in_flight"] += 1
+                seen["peak_after_failure"] = max(seen["peak_after_failure"], seen["in_flight"])
+            overlap_window.wait(0.02)  # long enough for a second removal to overlap, were one allowed
+            with guard:
+                seen["in_flight"] -= 1
+
+        collection.removeItems.side_effect = remove
+        existing = [item(key) for key in range(1, 10)]  # keep 1, remove eight
+
+        mock_plex.set_items(collection, existing, [], [1])
+
+        assert seen["peak_after_failure"] == 1, "after a failure, no two removals may overlap"
+        sent = [c.args[0][0].ratingKey for c in collection.removeItems.call_args_list]
+        assert len(sent) == 12, "the four that failed are sent again, and nothing else twice"
+        assert sorted(set(sent)) == list(range(2, 10)), "every stale item is still removed"
+        collection.sortUpdate.assert_called_once_with(sort="custom")
+
+    def test_a_rejected_removal_fails_the_delivery_and_starts_no_more(self, mock_plex: PlexClient):
+        """One at a time, the first rejected removal ended the delivery and left the rest alone. It
+        still does: the removals in flight cannot be recalled, but nothing queued behind them starts."""
+        item = self._item
+        collection = MagicMock()
+        collection.removeItems.side_effect = BadRequest("(400) bad_request; http://pms/1")
+        existing = [item(key) for key in range(1, 42)]  # keep 1, remove forty
+
+        with pytest.raises(BadRequest):
+            mock_plex.set_items(collection, existing, [], [1])
+
+        assert 1 <= collection.removeItems.call_count <= 4, "only the removals in flight may run"
+        collection.sortUpdate.assert_not_called()
+
+    def test_a_rejected_removal_is_not_sent_again(self, mock_plex: PlexClient):
+        """A 400 is a verdict about the request, not a wobble: it fails on the first attempt, as an
+        add does, and is never repeated by the one-at-a-time pass."""
+        item = self._item
+        collection = MagicMock()
+        collection.removeItems.side_effect = BadRequest("(400) bad_request; http://pms/1")
+
+        with pytest.raises(BadRequest):
+            mock_plex.set_items(collection, [item(1), item(2)], [], [1])
+
+        assert collection.removeItems.call_count == 1
+
+    def test_a_removal_that_keeps_failing_is_retried_until_it_lands(self, mock_plex: PlexClient, monkeypatch):
+        """The parallel attempt is one try. The retry ladder behind it is what kept a single 500 from
+        failing a whole person (2026-09-06), so a second 500 must still be retried."""
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
+        item = self._item
+        collection = MagicMock()
+        overloaded = BadRequest("(500) internal_server_error; http://pms/1")
+        collection.removeItems.side_effect = [overloaded, overloaded, None]
+
+        mock_plex.set_items(collection, [item(1), item(2)], [], [1])
+
+        assert collection.removeItems.call_count == 3
+        collection.sortUpdate.assert_called_once_with(sort="custom")
+
+    def test_a_removal_plex_applied_before_failing_counts_as_done(self, mock_plex: PlexClient):
+        """A 500 can be Plex timing out on work it had applied. If the item is then reported gone, that
+        is what the removal asked for. A real server answered the repeat with a 200 (2026-12-08), so
+        this covers a server that answers 404 instead."""
+        item = self._item
+        collection = MagicMock()
+        collection.removeItems.side_effect = [BadRequest("(500) internal_server_error; http://pms/1"), NotFound("gone")]
+
+        mock_plex.set_items(collection, [item(1), item(2)], [], [1])
+
+        assert collection.removeItems.call_count == 2
+        collection.sortUpdate.assert_called_once_with(sort="custom")
+
+    def test_not_found_for_a_removal_that_was_never_sent_still_fails(self, mock_plex: PlexClient):
+        """ "Already gone" explains a NotFound only for an item Plex was asked to remove once before.
+        For an item held back when the parallel pass stopped, it is a first attempt and a genuine
+        surprise, such as the collection itself having been deleted."""
+        item = self._item
+        collection = MagicMock()
+        first_wave = threading.Barrier(4)
+        guard = threading.Lock()
+        calls = {"count": 0}
+
+        def remove(_batch):
+            with guard:
+                calls["count"] += 1
+                call = calls["count"]
+            if call <= 4:
+                first_wave.wait(timeout=5)  # all four in flight fail, so the fifth item is never sent
+                raise BadRequest("(500) internal_server_error; http://pms/1")
+            if call == 9:  # after the four retries: the first attempt for the item held back
+                raise NotFound("gone")
+
+        collection.removeItems.side_effect = remove
+        existing = [item(key) for key in range(1, 7)]  # keep 1, remove five
+
+        with pytest.raises(NotFound):
+            mock_plex.set_items(collection, existing, [], [1])
+
+        collection.sortUpdate.assert_not_called()
+
+    def test_a_failed_removal_is_logged_under_the_run_that_caused_it(self, mock_plex: PlexClient):
+        """Removals run on pool threads, which start with an empty context, so the warning about a
+        failed removal would lose its run and never reach that run's activity log."""
+        item = self._item
+        collection = MagicMock()
+        collection.removeItems.side_effect = [BadRequest("(500) internal_server_error; http://pms/1"), None]
+        tagged: list[object] = []
+        handler = logger.add(
+            lambda message: tagged.append(message.record["extra"].get("probe_run")),
+            level="WARNING",
+            filter=lambda record: "one at a time" in record["message"],
+        )
+        try:
+            with logger.contextualize(probe_run=7):
+                mock_plex.set_items(collection, [item(1), item(2)], [], [1])
+        finally:
+            logger.remove(handler)
+
+        assert tagged == [7]
 
     def test_stored_label_writes_both_labels_in_one_call(self, mock_plex: PlexClient):
         """Two labels, ONE PUT. Verified against the live PMS 2026-09-06 before this was written:

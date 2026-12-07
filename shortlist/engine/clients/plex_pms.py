@@ -10,6 +10,7 @@ Plex quirks encoded here (all live-verified in Phase 0, 2026-07-12):
 from __future__ import annotations
 
 import contextlib
+import contextvars
 import hashlib
 import os
 import tempfile
@@ -19,6 +20,7 @@ import xml.etree.ElementTree as ET
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
@@ -586,6 +588,12 @@ def _is_transient_pms_error(error: BaseException) -> bool:
 # only what is still wrong. Three is enough for a shelf that converges and cheap for one that doesn't.
 _HUB_ORDER_ATTEMPTS = 3
 
+#: How many of one collection's removals are in flight at once. Plex has no bulk removal (a
+#: comma-joined DELETE is a 404) and each removal re-evaluates every smart collection in the library,
+#: which it does in parallel across requests: on a real server 2026-12-08, four together landed in
+#: 2.8s against 6.8s one after another. Four is the width that was measured, not a guess at more.
+_REMOVE_WORKERS = 4
+
 
 class CollectionRejectedItems(RuntimeError):
     """Plex answered 400 when items were ADDED to a collection — not to any other write on it.
@@ -598,11 +606,12 @@ class CollectionRejectedItems(RuntimeError):
 
 
 def _retry_idempotent(
-    operation: Callable[[], None],
+    operation: Callable[[], object],
     *,
     label: str,
     attempts: int = 4,
     already_done: type[BaseException] | tuple[type[BaseException], ...] | None = None,
+    retrying: bool = False,
 ) -> None:
     """Retry an IDEMPOTENT PMS mutation (promotion, or a delivery collection upsert) on a read/connect
     timeout OR a 5xx, backing off between tries.
@@ -616,7 +625,7 @@ def _retry_idempotent(
 
     * promotion — hide + hub visibility is the same state re-applied, so a repeat is a no-op;
     * ``addItems`` — one PUT with SET semantics, so re-adding a member changes nothing;
-    * a per-item removal — see ``set_items``; the repeat is bounded to the one item that failed,
+    * a per-item removal — see ``_remove_items``; the repeat is bounded to the one item that failed,
       and ``already_done`` covers the item the failed attempt had in fact removed;
     * a label write — an ABSOLUTE tag set rebuilt from the same in-memory list, so re-sending it
       writes the identical set;
@@ -626,14 +635,16 @@ def _retry_idempotent(
     whole user (a large production server 48-user rollout, 2026-07-18). The backoff also gives the server air.
 
     ``already_done`` is the exception type meaning "the thing you asked for is already true" on a
-    RETRY — never on the first attempt, where it is a genuine surprise worth raising.
+    RETRY — never on the first attempt, where it is a genuine surprise worth raising. ``retrying``
+    says the caller already made one attempt that failed as an overload, so the first attempt here
+    is itself a retry.
     """
     for attempt in range(attempts):
         try:
             operation()
             return
         except Exception as error:
-            if already_done is not None and attempt > 0 and isinstance(error, already_done):
+            if already_done is not None and (attempt > 0 or retrying) and isinstance(error, already_done):
                 # The first attempt applied it and then failed to say so — a 500 after Plex had
                 # already done the work. Asking again for a state that now holds is success.
                 logger.debug("{}: already applied on retry ({})", label, type(error).__name__)
@@ -654,6 +665,55 @@ def _retry_idempotent(
                 delay,
             )
             time.sleep(delay)
+
+
+def _remove_items(collection: Collection, items: list) -> None:
+    """Remove ``items`` from a collection: ``_REMOVE_WORKERS`` at a time while Plex answers cleanly,
+    then one at a time with retries from the first failure on.
+
+    Always one DELETE per item, so a retry re-sends only the item that failed. The parallel pass
+    makes one attempt each. A rejection there fails the delivery at once, as a first attempt always
+    has. An overload (a timeout or a 5xx) means retry ladders side by side would multiply the load on
+    Plex, so nothing more starts in parallel and whatever is left goes through the one-at-a-time
+    pass, which raises on a removal that fails for good.
+
+    That retry is not fully idempotent: what it repeats is a 500-after-10.0s, Plex timing out on work
+    it may well have applied, so it can re-DELETE an item that is already gone. A real server
+    answered that with a 200 (2026-12-08), and a NotFound is treated as the success it describes.
+    """
+    label = log_title(collection.title)
+    faltered = threading.Event()
+
+    def attempt(item: object) -> bool | None:
+        """Try one removal: True if it landed, None if it was not sent, and False if Plex was
+        overloaded, which may mean it applied the removal before failing."""
+        if faltered.is_set():
+            return None
+        try:
+            collection.removeItems([item])
+        except Exception as error:
+            faltered.set()
+            if not isinstance(error, _PMS_TIMEOUTS) and not _is_transient_pms_error(error):
+                logger.warning("{}: Plex refused a removal ({})", label, type(error).__name__)
+                raise
+            logger.warning("{}: a removal failed ({}), finishing one at a time", label, type(error).__name__)
+            return False
+        return True
+
+    # In copies of the caller's contextvars, so those warnings stay with the run that caused them
+    # (see `pipeline._deliver_phase`); one copy per call, as a context can be entered by only one
+    # thread at a time.
+    contexts = [contextvars.copy_context() for _ in items]
+    with ThreadPoolExecutor(max_workers=_REMOVE_WORKERS, thread_name_prefix="pms-remove") as pool:
+        landed = list(pool.map(lambda context, item: context.run(attempt, item), contexts, items))
+    for item, done in zip(items, landed, strict=True):
+        if not done:
+            _retry_idempotent(
+                lambda it=item: collection.removeItems([it]),
+                label=label,
+                already_done=NotFound,
+                retrying=done is False,
+            )
 
 
 def _forbid_redirects(session) -> None:
@@ -1835,23 +1895,7 @@ class PlexClient:
                 # different endpoints and a rebuild does not fix them.
                 raise CollectionRejectedItems(str(exc)) from exc
         if to_remove:
-            # ONE ITEM AT A TIME, each with its own retry, because plexapi's `removeItems` loops and
-            # issues a separate DELETE per item. Retrying the whole BATCH would re-send the deletes
-            # that already succeeded; this re-sends only the one item that failed. Same PMS
-            # round-trip count as before.
-            #
-            # It is not fully idempotent even so, and saying otherwise would be a lie a future
-            # reader relies on: the failure being retried is a 500-after-10.0s, which is Plex
-            # timing out on work it may well have applied — so the retry can re-DELETE an item that
-            # is already gone, and Plex's answer to that is recorded nowhere (rule 11). A NotFound
-            # on a later attempt is therefore treated as the success it describes: the item is not
-            # in the collection, which is exactly what this call was asking for.
-            for item in to_remove:
-                _retry_idempotent(
-                    lambda it=item: collection.removeItems([it]),
-                    label=log_title(collection.title),
-                    already_done=NotFound,
-                )
+            _remove_items(collection, to_remove)
         _retry_idempotent(lambda: collection.sortUpdate(sort="custom"), label=log_title(collection.title))
         # INFO only when the membership actually MOVED. A steady row is the common case on a nightly
         # converge, and "items +0 -0" once per collection buried the lines that mattered — a
