@@ -92,7 +92,7 @@ jobs:
       # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB runs Bash in a bubblewrap sandbox that needs socat. The action installs
       # both only for workflows that set allowed_non_write_users; without them every Bash call fails.
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap socat
-      - uses: anthropics/claude-code-action@79726e053e92242dd7646f03bbe761ca2a2a6aa6 # v1.0.293
+      - uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           branch_prefix: agent/
