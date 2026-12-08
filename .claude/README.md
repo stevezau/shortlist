@@ -12,8 +12,8 @@ issue ─► scout (facts) ─► planner (plan) ─► owner approves ─► im
 ```
 
 The main session runs these steps by following [deliver-issue](../.agents/skills/deliver-issue/SKILL.md). A person
-approves the plan before any code, and reads and merges every PR. Agents never merge, never push `dev` or
-`master`, and never touch a real Plex server.
+approves the plan before any code, and reads and merges every PR. Agents never merge a PR, never push `dev`, `main`
+or `master`, and never touch a real Plex server. "Merge" in chat means "ready for me to merge".
 
 ## The team
 
@@ -26,6 +26,7 @@ approves the plan before any code, and reads and merges every PR. Agents never m
 | [code-review](agents/code-review.md) | Sonnet | Simplest code, reuse, fits the architecture, no one-offs, tests with teeth. |
 | [safety-review](agents/safety-review.md) | Sonnet; Opus for risky changes | Privacy, Plex writes, identity, migrations, races. |
 | [docs-review](agents/docs-review.md) | Haiku | Are the user-facing words right? |
+| [architecture-review](agents/architecture-review.md) | Sonnet | Large or cross-module diffs: structure, duplication, dead fallbacks, coupling. |
 
 Each agent uses the cheapest model that does its job well.
 
@@ -48,8 +49,14 @@ Each agent uses the cheapest model that does its job well.
 - An edit to a migration that has already shipped is refused.
 - Only one test run at a time on a machine.
 - A session can't finish while the Python it changed fails ruff or its tests.
-- On GitHub, `@claude` can't finish a change until its reviewers have run: code-review for code,
-  safety-review for the engine or server, docs-review for docs and user text.
+- A session that changed the branch can't finish until its reviewers have run: code-review for every path but prose,
+  safety-review for the engine or server, docs-review when `docs/` or a Markdown file outside `.claude/` and `.agents/`, or `web/src/`, changes, architecture-review for about 500
+  changed lines outside tests, docs and generated files, or three modules. `@claude` on GitHub has the same gate. Which reviewer a diff needs is in
+  `hooks/review_paths.py`.
+- A Bash command that merges a PR, adds the override label, calls the GitHub API or pushes `dev`, `main` or
+  `master` is refused (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
+- CI's `ai-review` runs the same reviewers on every PR's final diff, and a PR merges into `dev` only with no HIGH
+  finding open. The owner's `ai-review-override` label, added after the last push, passes one push.
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
 
@@ -70,11 +77,12 @@ Each agent uses the cheapest model that does its job well.
 - The issue bot's AI has no tools. Code fetches what it reads and checks what it writes: known labels only,
   links only to this repo and its docs, no mentions, commands or hidden characters. The tests in
   `tests/unit/test_issue_bot.py` hold one case per attack tried.
-- `@claude` answers only the owner, can't push `dev`, `master` or tags, can't edit `.claude/`, and has secrets
+- `@claude` answers only the owner, can't push `dev`, `master` or tags (a PR is the only way into `dev`), can't edit `.claude/`, and has secrets
   scrubbed from what it runs.
 - Every bot job can reach only GitHub, Anthropic and the package registries it needs.
 - Still open: plain-English misdirection in a reply (every reply says it's an automatic first look), and a
-  hijacked `@claude` could still merge a PR into `dev`. CI then refuses to publish and its `owner-pushes-only`
-  job fails as the alarm, but the commit stays until the owner reverts it.
+  hijacked `@claude`, or an agent holding the owner's GitHub login, could still merge a PR or add the override
+  label. CI then refuses to publish an image for anyone but the owner's push and its `owner-pushes-only` job
+  fails as the alarm, but the commit stays until the owner reverts it.
 
 Contributing with your own AI tools? See [AI_POLICY.md](../AI_POLICY.md).

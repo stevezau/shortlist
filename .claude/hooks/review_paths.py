@@ -1,0 +1,121 @@
+"""Which reviewers a diff needs: one set of rules for the stop gate and CI (stdlib only, Python 3.9+)."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+MODULES = ("shortlist/engine/", "shortlist/server/", "web/", "scripts/", ".github/")
+ARCHITECTURE_LINES = 500
+ARCHITECTURE_MODULES = 3
+
+# Not counted toward the architecture review: tests, prose and files a tool generates.
+UNCOUNTED_PREFIXES = ("tests/", "docs/")
+UNCOUNTED_FILES = ("web/src/lib/api-schema.d.ts", "web/openapi.snapshot.json")
+UNCOUNTED_SUFFIXES = (".md", ".lock", "pnpm-lock.yaml", "package-lock.json")
+
+# `git diff --attr-source=<empty tree>` reads no .gitattributes, so a pull request can't mark its own files
+# `-diff` (numstat then shows them as binary: 0 lines) or give them a diff driver.
+EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
+IGNORE_ATTRIBUTES = ["--attr-source=" + EMPTY_TREE]
+
+
+def merge_base(repo: Path, base: str) -> str | None:
+    """The commit `HEAD` and `base` last share; None when git can't say."""
+    try:
+        done = subprocess.run(["git", "merge-base", "HEAD", base], cwd=repo, capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
+
+
+def _untracked_lines(repo: Path, path: str) -> int:
+    """Lines in an untracked file; a binary or unreadable file counts as 0."""
+    try:
+        data = (repo / path).read_bytes()
+    except OSError:
+        return 0
+    if b"\0" in data:
+        return 0
+    return data.count(b"\n") + (0 if not data or data.endswith(b"\n") else 1)
+
+
+def diff_stats(repo: Path, base: str) -> dict[str, int] | None:
+    """Changed lines per file between the merge base with `base` and the working tree; None when git can't say.
+
+    Includes untracked files. Renames count as a delete plus an add, and a binary file as 0 lines.
+    """
+    point = merge_base(repo, base)
+    if point is None:
+        return None
+    try:
+        diff = subprocess.run(
+            [
+                "git",
+                *IGNORE_ATTRIBUTES,
+                "diff",
+                "--numstat",
+                "-z",
+                "--no-renames",
+                "--no-ext-diff",
+                "--no-textconv",
+                point,
+            ],
+            cwd=repo,
+            capture_output=True,
+            timeout=120,
+        )
+        untracked = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=repo, capture_output=True, timeout=60
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if diff.returncode != 0 or untracked.returncode != 0:
+        return None
+    stats: dict[str, int] = {}
+    for record in diff.stdout.decode("utf-8", errors="replace").split("\0"):
+        if not record:
+            continue
+        added, _, rest = record.partition("\t")
+        deleted, _, path = rest.partition("\t")
+        stats[path] = int(added) + int(deleted) if added.isdigit() and deleted.isdigit() else 0
+    for raw in untracked.stdout.split(b"\0"):
+        if raw:
+            path = raw.decode("utf-8", errors="replace")
+            stats[path] = _untracked_lines(repo, path)
+    return stats
+
+
+def _counted(path: str) -> bool:
+    return not (path.startswith(UNCOUNTED_PREFIXES) or path in UNCOUNTED_FILES or path.endswith(UNCOUNTED_SUFFIXES))
+
+
+def _needs_architecture_review(stats: dict[str, int]) -> bool:
+    counted = {path: lines for path, lines in stats.items() if _counted(path)}
+    modules = {module for path in counted for module in MODULES if path.startswith(module)}
+    return sum(counted.values()) >= ARCHITECTURE_LINES or len(modules) >= ARCHITECTURE_MODULES
+
+
+def _is_docs(path: str) -> bool:
+    """Prose a docs review covers: docs/ and any Markdown file outside the agent folders."""
+    if path.startswith((".claude/", ".agents/")):
+        return False
+    return path.startswith("docs/") or path.endswith(".md")
+
+
+def reviewers_for(stats: dict[str, int]) -> list[str]:
+    """The reviewers the changed files need, ordered code, safety, docs, architecture.
+
+    Code review is the default for every path; only prose (see `_is_docs`) goes without it.
+    """
+    paths = list(stats)
+    needed = []
+    if any(not _is_docs(path) for path in paths):
+        needed.append("code-review")
+    if any(path.startswith(("shortlist/engine/", "shortlist/server/")) for path in paths):
+        needed.append("safety-review")
+    if any(_is_docs(path) or path.startswith("web/src/") for path in paths):
+        needed.append("docs-review")
+    if _needs_architecture_review(stats):
+        needed.append("architecture-review")
+    return needed

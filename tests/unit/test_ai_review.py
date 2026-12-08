@@ -1,0 +1,513 @@
+"""scripts/ai_review.py: the gate that decides whether CI's AI reviewers must run, and what their results mean.
+
+The reviewers read a pull request's diff, which is untrusted text, so their answers are fail-closed: anything that
+is not a valid findings list is a failure, and only the owner's label can pass a PR that needs a review.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).parents[2] / "scripts" / "ai_review.py"
+spec = importlib.util.spec_from_file_location("ai_review", SCRIPT)
+ai_review = importlib.util.module_from_spec(spec)
+sys.modules["ai_review"] = ai_review
+spec.loader.exec_module(ai_review)
+
+OWNER = "stevezau"
+PUSHED = "2026-12-09T10:00:00Z"
+AFTER_PUSH = "2026-12-09T10:05:00Z"
+BEFORE_PUSH = "2026-12-09T09:55:00Z"
+
+
+def _event(base: str = "dev", head_repo: str = "stevezau/shortlist", author: str = "stevezau") -> dict:
+    return {
+        "repository": {"full_name": "stevezau/shortlist"},
+        "pull_request": {
+            "number": 5,
+            "updated_at": PUSHED,
+            "user": {"login": author},
+            "base": {"ref": base},
+            "head": {"repo": {"full_name": head_repo}},
+        },
+    }
+
+
+def _label(action: str = "labeled", actor: str = OWNER, at: str = AFTER_PUSH, name: str = "ai-review-override"):
+    return {"event": action, "label": {"name": name}, "actor": {"login": actor}, "created_at": at}
+
+
+def _decide(reviewers=("code-review",), labels=(), event=None, has_secret=True, owner=OWNER) -> ai_review.Verdict:
+    return ai_review.decide(event or _event(), list(labels), owner, list(reviewers), has_secret=has_secret)
+
+
+def _result(*findings: dict, **extra) -> dict:
+    return {
+        "is_error": False,
+        "subtype": "success",
+        "num_turns": 4,
+        "total_cost_usd": 0.1234,
+        "usage": {"input_tokens": 1000, "output_tokens": 250},
+        "structured_output": {"findings": list(findings)},
+        **extra,
+    }
+
+
+def _finding(severity: str = "low", summary: str = "a note", file: str = "a.py", line: int | None = 3) -> dict:
+    return {"severity": severity, "file": file, "line": line, "summary": summary}
+
+
+class TestDecide:
+    def test_a_release_pull_request_runs_the_architecture_review_whatever_the_paths_need(self):
+        verdict = _decide(event=_event(base="master"), reviewers=[])
+
+        assert verdict.run and not verdict.passed
+        assert verdict.reviewers == ["architecture-review"]
+
+    def test_a_release_pull_request_without_the_secret_fails(self):
+        verdict = _decide(event=_event(base="master"), has_secret=False)
+
+        assert not verdict.passed and not verdict.run
+
+    def test_a_release_pull_request_from_a_fork_fails(self):
+        verdict = _decide(event=_event(base="master", head_repo="fork/shortlist"))
+
+        assert not verdict.passed and not verdict.run
+
+    def test_the_owners_label_after_the_push_passes(self):
+        verdict = _decide(labels=[_label()])
+
+        assert verdict.passed and not verdict.run
+        assert OWNER in verdict.message and AFTER_PUSH in verdict.message
+
+    def test_a_label_from_someone_else_is_ignored(self):
+        assert _decide(labels=[_label(actor="mallory")]).run
+
+    def test_a_label_added_before_the_push_is_ignored(self):
+        assert _decide(labels=[_label(at=BEFORE_PUSH)]).run
+
+    def test_a_label_that_was_removed_after_adding_is_ignored(self):
+        labels = [_label(), _label(action="unlabeled", at="2026-12-09T10:06:00Z")]
+
+        assert _decide(labels=labels).run
+
+    def test_another_labels_events_are_ignored(self):
+        assert _decide(labels=[_label(name="bug")]).run
+
+    def test_a_label_the_owner_added_again_after_removing_it_passes(self):
+        labels = [_label(), _label(action="unlabeled", at="2026-12-09T10:06:00Z"), _label(at="2026-12-09T10:07:00Z")]
+
+        assert _decide(labels=labels).passed
+
+    def test_a_change_needing_no_reviewer_passes_without_the_secret(self):
+        verdict = _decide(reviewers=[], has_secret=False, event=_event(head_repo="fork/shortlist"))
+
+        assert verdict.passed and not verdict.run
+
+    def test_a_fork_that_needs_a_review_fails_with_instructions(self):
+        verdict = _decide(event=_event(head_repo="fork/shortlist"))
+
+        assert not verdict.passed and not verdict.run
+        assert "fork" in verdict.message and ai_review.OVERRIDE_LABEL in verdict.message
+
+    def test_a_deleted_fork_counts_as_a_fork(self):
+        event = _event()
+        event["pull_request"]["head"]["repo"] = None
+
+        assert not _decide(event=event).run
+
+    def test_a_missing_secret_fails(self):
+        verdict = _decide(has_secret=False)
+
+        assert not verdict.passed and not verdict.run
+        assert "CLAUDE_CODE_OAUTH_TOKEN" in verdict.message
+        assert "not available to this run" in verdict.message
+        assert ai_review.OVERRIDE_LABEL in verdict.message
+
+    def test_a_dependabot_pull_request_needing_review_without_the_secret_fails(self):
+        verdict = _decide(event=_event(author="dependabot[bot]"), has_secret=False)
+
+        assert not verdict.passed and not verdict.run
+        assert "Dependabot" in verdict.message
+
+    def test_the_owners_label_passes_a_release_pull_request_too(self):
+        verdict = _decide(event=_event(base="master"), labels=[_label()], has_secret=False)
+
+        assert verdict.passed and not verdict.run
+
+    def test_a_draft_is_reviewed_like_any_other_pull_request(self):
+        event = _event()
+        event["pull_request"]["draft"] = True
+
+        verdict = _decide(event=event, reviewers=["code-review", "safety-review"])
+
+        assert verdict.run and verdict.reviewers == ["code-review", "safety-review"]
+
+    def test_a_pull_request_that_needs_reviewers_runs_them(self):
+        verdict = _decide(reviewers=["code-review", "docs-review"])
+
+        assert verdict.run and not verdict.passed
+        assert verdict.reviewers == ["code-review", "docs-review"]
+
+
+class TestValidate:
+    def test_a_findings_list_is_returned(self):
+        assert ai_review.validate(_result(_finding("high"))) == [_finding("high")]
+
+    def test_no_findings_is_valid(self):
+        assert ai_review.validate(_result()) == []
+
+    def test_empty_structured_output_fails_closed(self):
+        assert ai_review.validate(_result(structured_output={})) is None
+
+    def test_a_missing_structured_output_fails_closed(self):
+        result = _result()
+        del result["structured_output"]
+
+        assert ai_review.validate(result) is None
+
+    def test_a_max_turns_result_fails_closed(self):
+        result = _result(subtype="error_max_turns", structured_output={"findings": []})
+
+        assert ai_review.validate(result) is None
+
+    def test_an_error_result_fails_closed(self):
+        assert ai_review.validate(_result(is_error=True)) is None
+
+    def test_an_unknown_severity_fails_closed(self):
+        assert ai_review.validate(_result(_finding("critical"))) is None
+
+    def test_a_non_list_fails_closed(self):
+        assert ai_review.validate(_result(structured_output={"findings": "none"})) is None
+
+    def test_a_non_dict_result_fails_closed(self):
+        assert ai_review.validate(None) is None
+        assert ai_review.validate("ok") is None
+
+    def test_a_null_line_is_allowed(self):
+        assert ai_review.validate(_result(_finding(line=None))) is not None
+
+    def test_a_string_line_fails_closed(self):
+        finding = _finding()
+        finding["line"] = "3"
+
+        assert ai_review.validate(_result(finding)) is None
+
+
+class TestAggregate:
+    def test_a_high_finding_fails(self):
+        verdict = ai_review.aggregate(["code-review"], {"code-review": _result(_finding("high"))})
+
+        assert not verdict.passed
+        assert "code-review" in verdict.message
+
+    def test_med_and_low_findings_pass(self):
+        results = {"code-review": _result(_finding("med"), _finding("low"))}
+
+        assert ai_review.aggregate(["code-review"], results).passed
+
+    def test_a_missing_reviewer_result_fails_closed(self):
+        results = {"code-review": _result()}
+
+        verdict = ai_review.aggregate(["code-review", "safety-review"], results)
+
+        assert not verdict.passed
+        assert "safety-review" in verdict.message
+
+    def test_an_invalid_result_fails_closed(self):
+        verdict = ai_review.aggregate(["code-review"], {"code-review": _result(structured_output={})})
+
+        assert not verdict.passed
+
+    def test_a_failing_reviewer_fails_the_set_even_when_the_others_are_clean(self):
+        results = {"code-review": _result(), "safety-review": _result(_finding("high"))}
+
+        assert not ai_review.aggregate(["code-review", "safety-review"], results).passed
+
+
+class TestRendering:
+    def test_the_summary_lists_cost_tokens_turns_and_counts(self):
+        results = {"code-review": _result(_finding("high"), _finding("low"), _finding("low"))}
+
+        summary = ai_review.render_summary(["code-review"], {"code-review": "sonnet"}, results)
+
+        assert "code-review" in summary and "sonnet" in summary
+        assert "0.12" in summary
+        assert "1000" in summary and "250" in summary
+        assert "| 1 | 0 | 2 |" in summary
+        assert "| 4 |" in summary
+
+    def test_the_comment_starts_with_the_sticky_marker(self):
+        verdict = ai_review.Verdict(passed=True, reviewers=["code-review"], message="ok")
+
+        comment = ai_review.render_comment(["code-review"], {"code-review": _result()}, verdict)
+
+        assert comment.splitlines()[0] == "<!-- ai-review -->"
+
+    def test_tokens_are_redacted(self):
+        secret_a = "sk-ant-api03-" + "A" * 40
+        secret_b = "ghp_" + "b" * 36
+        secret_c = "github_pat_" + "C" * 30
+        secret_d = "x" * 45
+        summary = f"leaks {secret_a} {secret_b} {secret_c} {secret_d}"
+        verdict = ai_review.Verdict(passed=False, reviewers=["code-review"], message="fail")
+
+        comment = ai_review.render_comment(
+            ["code-review"], {"code-review": _result(_finding("high", summary=summary))}, verdict
+        )
+
+        for secret in (secret_a, secret_b, secret_c, secret_d):
+            assert secret not in comment
+        assert "[redacted]" in comment
+
+    def test_a_long_file_path_is_not_redacted(self):
+        path = "shortlist/server/assistant/very_long_module_name/another_long_directory/file_name.py"
+        verdict = ai_review.Verdict(passed=False, reviewers=["code-review"], message="fail")
+
+        comment = ai_review.render_comment(
+            ["code-review"], {"code-review": _result(_finding("high", file=path))}, verdict
+        )
+
+        assert len(path) > 60 and path in comment
+
+    def test_markdown_images_links_and_html_are_defused(self):
+        text = "see ![x](http://evil.example/a.png) and [y](http://evil.example) <img src=x onerror=1>"
+
+        cleaned = ai_review.sanitize(text, 300)
+
+        assert "![" not in cleaned and "](" not in cleaned and "<" not in cleaned
+
+    def test_a_non_dict_usage_does_not_break_the_summary(self):
+        result = _result(usage="n/a")
+
+        summary = ai_review.render_summary(["code-review"], {"code-review": "sonnet"}, {"code-review": result})
+
+        assert "code-review" in summary
+
+    def test_mentions_are_defused(self):
+        verdict = ai_review.Verdict(passed=False, reviewers=["code-review"], message="fail")
+        findings = _finding("high", summary="ping @stevezau and @everyone", file="@org/team.py")
+
+        comment = ai_review.render_comment(["code-review"], {"code-review": _result(findings)}, verdict)
+
+        assert "@stevezau" not in comment and "@everyone" not in comment and "@org" not in comment
+
+    def test_a_long_summary_is_cut_to_three_hundred_characters(self):
+        verdict = ai_review.Verdict(passed=False, reviewers=["code-review"], message="fail")
+        findings = _finding("high", summary="word " * 100)
+
+        comment = ai_review.render_comment(["code-review"], {"code-review": _result(findings)}, verdict)
+
+        assert "word " * 61 not in comment
+
+    def test_at_most_thirty_findings_are_listed(self):
+        verdict = ai_review.Verdict(passed=False, reviewers=["code-review"], message="fail")
+        findings = [_finding("low", summary=f"finding-number-{n:03d}") for n in range(45)]
+
+        comment = ai_review.render_comment(["code-review"], {"code-review": _result(*findings)}, verdict)
+
+        assert comment.count("finding-number-") == 30
+
+
+class TestCommand:
+    def test_the_reviewer_can_only_read(self):
+        command = ai_review.claude_command("sonnet", 30, Path("/tmp/review"))
+
+        assert command[command.index("--tools") + 1] == "Read,Grep,Glob"
+        assert "Bash" not in " ".join(command)
+        assert "--strict-mcp-config" in command
+        assert command[command.index("--setting-sources") + 1] == ""
+        assert "--no-session-persistence" in command
+        assert command[command.index("--add-dir") + 1] == "/tmp/review"
+        assert command[command.index("--max-turns") + 1] == "30"
+        assert command[command.index("--model") + 1] == "sonnet"
+
+    def test_the_model_comes_from_the_agent_file(self, tmp_path):
+        agent = tmp_path / "docs-review.md"
+        agent.write_text("---\nname: docs-review\nmodel: haiku\ntools:\n  - Read\n---\n\n# Docs review\n\nBody.\n")
+
+        model, body = ai_review.agent_prompt(agent)
+
+        assert model == "haiku"
+        assert body.startswith("# Docs review")
+        assert "model: haiku" not in body
+
+    def test_an_agent_file_without_a_model_is_an_error(self, tmp_path):
+        agent = tmp_path / "x.md"
+        agent.write_text("---\nname: x\n---\nBody\n")
+
+        with pytest.raises(ValueError):
+            ai_review.agent_prompt(agent)
+
+    @pytest.mark.parametrize(
+        ("reviewer", "env", "expected"),
+        [
+            ("code-review", {}, 30),
+            ("docs-review", {}, 15),
+            ("architecture-review", {}, 60),
+            ("code-review", {"AI_REVIEW_MAX_TURNS": "10"}, 10),
+            ("code-review", {"AI_REVIEW_MAX_TURNS": "500"}, 30),
+            ("code-review", {"AI_REVIEW_MAX_TURNS": "junk"}, 30),
+        ],
+    )
+    def test_the_env_can_only_lower_the_turn_limit(self, reviewer, env, expected):
+        assert ai_review.max_turns(reviewer, env) == expected
+
+
+class TestWriteDiff:
+    def test_the_patch_ignores_gitattributes_and_undecodable_bytes(self, tmp_path):
+        repo = tmp_path / "repo"
+        repo.mkdir()
+
+        def git(*args: str) -> None:
+            subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+        git("init", "-q", "-b", "dev")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        (repo / "a.py").write_text("one\n")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        git("switch", "-qc", "agent/x")
+        (repo / ".gitattributes").write_text("shortlist/** -diff\n")
+        (repo / "shortlist" / "server").mkdir(parents=True)
+        (repo / "shortlist" / "server" / "x.py").write_bytes(b"x = '\xff'\ny = 2\n")
+        git("add", ".")
+        git("commit", "-qm", "change")
+        out = tmp_path / "out"
+        out.mkdir()
+
+        ai_review.write_diff(repo, "dev", out)
+
+        patch = (out / "diff.patch").read_text(encoding="utf-8")
+        assert "+y = 2" in patch
+
+
+STUB = """#!{python}
+import json, sys, time
+sys.stdin.read()
+time.sleep({sleep})
+print({output!r})
+"""
+
+
+def _stub(path: Path, output: str, sleep: float = 0) -> Path:
+    path.write_text(STUB.format(python=sys.executable, sleep=sleep, output=output))
+    path.chmod(0o755)
+    return path
+
+
+def _git(repo: Path, *args: str) -> None:
+    subprocess.run(["git", *args], cwd=repo, check=True, capture_output=True)
+
+
+@pytest.fixture
+def job(tmp_path, monkeypatch):
+    """A head checkout one commit past origin/dev, the event file, and reviewers.json for two reviewers."""
+    head = tmp_path / "head"
+    head.mkdir()
+    _git(head, "init", "-q", "-b", "dev")
+    _git(head, "config", "user.email", "t@example.com")
+    _git(head, "config", "user.name", "t")
+    (head / "a.py").write_text("one\n")
+    _git(head, "add", ".")
+    _git(head, "commit", "-qm", "base")
+    _git(head, "update-ref", "refs/remotes/origin/dev", "HEAD")
+    (head / "a.py").write_text("one\ntwo\n")
+    _git(head, "commit", "-qam", "change")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "reviewers.json").write_text(json.dumps(["code-review", "docs-review"]))
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps(_event()))
+    summary = tmp_path / "summary.md"
+    monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
+    monkeypatch.setenv("GITHUB_STEP_SUMMARY", str(summary))
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "output"))
+    monkeypatch.setenv("GITHUB_REPOSITORY", "stevezau/shortlist")
+    monkeypatch.setenv("REPO_OWNER", OWNER)
+    monkeypatch.setenv("HAS_SECRET", "true")
+    return head, out, summary, event
+
+
+class TestReview:
+    def test_reviewers_run_side_by_side_and_their_results_are_written(self, job, tmp_path, monkeypatch):
+        head, out, summary, _ = job
+        stub = _stub(tmp_path / "claude", json.dumps(_result(_finding("low"))), sleep=2)
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(stub))
+
+        started = time.monotonic()
+        code = ai_review.review(head, out)
+        elapsed = time.monotonic() - started
+
+        assert code == 0
+        assert elapsed < 3.5  # two 2s reviewers in under the 4s they would take one after the other
+        assert (out / "ai-review.md").read_text().splitlines()[0] == "<!-- ai-review -->"
+        assert "passed" in (out / "ai-review.md").read_text()
+        table = summary.read_text()
+        assert "code-review" in table and "docs-review" in table
+        assert "+two" in (out / "review" / "diff.patch").read_text()
+
+    def test_a_reviewer_past_the_deadline_fails_closed(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        stub = _stub(tmp_path / "claude", json.dumps(_result()), sleep=5)
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(stub))
+        monkeypatch.setattr(ai_review, "REVIEW_TIMEOUT_S", 0.5)
+
+        started = time.monotonic()
+        code = ai_review.review(head, out)
+
+        assert code == 1
+        assert time.monotonic() - started < 4
+        assert "failed" in (out / "ai-review.md").read_text()
+
+    def test_garbage_output_fails_closed(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(_stub(tmp_path / "claude", "not json at all")))
+
+        assert ai_review.review(head, out) == 1
+        assert "no valid result" in (out / "ai-review.md").read_text()
+
+    def test_a_high_finding_fails(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(_stub(tmp_path / "claude", json.dumps(_result(_finding("high"))))))
+
+        assert ai_review.review(head, out) == 1
+
+
+class TestGate:
+    def test_an_unreadable_diff_fails_the_gate(self, job, tmp_path, monkeypatch):
+        _, out, _, _ = job
+        not_a_repo = tmp_path / "plain"
+        not_a_repo.mkdir()
+
+        code = ai_review.gate(not_a_repo, out)
+
+        assert code == 1
+        assert "could not be read" in (out / "ai-review.md").read_text()
+
+    def test_a_release_does_not_read_the_diff_stats(self, job, tmp_path, monkeypatch):
+        _, out, _, event = job
+        event.write_text(json.dumps(_event(base="master")))
+        monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
+        monkeypatch.setattr(ai_review, "diff_stats", lambda *a: pytest.fail("a release ignores the diff stats"))
+
+        code = ai_review.gate(tmp_path, out)
+
+        assert code == 0
+        assert json.loads((out / "reviewers.json").read_text()) == ["architecture-review"]
+        assert "run=true" in (tmp_path / "output").read_text()
+
+    def test_a_pull_request_into_dev_gets_the_reviewers_its_paths_need(self, job, monkeypatch):
+        head, out, _, _ = job
+        monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
+
+        assert ai_review.gate(head, out) == 0
+        assert json.loads((out / "reviewers.json").read_text()) == ["code-review"]
