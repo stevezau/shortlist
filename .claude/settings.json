@@ -23,6 +23,9 @@
       "Read(./config/**)"
     ]
   },
+  "env": {
+    "SHORTLIST_REQUIRE_REVIEWERS": "1"
+  },
   "hooks": {
     "PreToolUse": [
       {

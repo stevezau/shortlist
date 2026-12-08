@@ -414,7 +414,12 @@ REVIEW_ENV = {**GATE_ENV, "SHORTLIST_REQUIRE_REVIEWERS": "1", "SHORTLIST_STOP_GA
 
 
 class TestStopGateReviewers:
-    """On GitHub (SHORTLIST_REQUIRE_REVIEWERS=1) a run may not finish a code change its reviewers never saw."""
+    """With SHORTLIST_REQUIRE_REVIEWERS=1 a run may not finish a code change its reviewers never saw."""
+
+    def test_settings_turn_the_reviewer_check_on_for_every_session(self):
+        settings = json.loads((REPO / ".claude" / "settings.json").read_text())
+
+        assert settings["env"]["SHORTLIST_REQUIRE_REVIEWERS"] == "1"
 
     @pytest.fixture
     def repo(self, project: Path) -> Path:
@@ -437,8 +442,20 @@ class TestStopGateReviewers:
         subprocess.run(["git", "add", relative], cwd=repo, check=True)
         subprocess.run(["git", "commit", "-qm", "change"], cwd=repo, check=True)
 
-    def stop(self, repo: Path, tmp_path: Path, *agents: str, env: dict[str, str] | None = None):
+    def stop(
+        self,
+        repo: Path,
+        tmp_path: Path,
+        *agents: str,
+        env: dict[str, str] | None = None,
+        work: dict | None = None,
+    ):
+        """Stop with a transcript where the session did `work` (a tool_use block); by default it ran git commit."""
+        if work is None:
+            work = {"type": "tool_use", "name": "Bash", "input": {"command": "git commit -m 'change'"}}
         lines = [{"type": "user", "message": {"role": "user", "content": "go"}}]
+        if work:
+            lines.append({"type": "assistant", "message": {"role": "assistant", "content": [work]}})
         for agent in agents:
             block = {"type": "tool_use", "name": "Agent", "input": {"description": "review", "subagent_type": agent}}
             lines.append({"type": "assistant", "message": {"role": "assistant", "content": [block]}})
@@ -455,6 +472,50 @@ class TestStopGateReviewers:
         assert result.returncode == 2
         assert "code-review" in result.stderr
         assert "safety-review" in result.stderr
+        assert "GitHub" not in result.stderr
+
+    def test_a_chat_only_session_on_a_branch_with_a_diff_is_not_blocked(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+
+        assert self.stop(repo, tmp_path, work={}).returncode == 0
+
+    def test_a_session_that_ran_git_commit_is_blocked(self, repo, tmp_path):
+        self.commit(repo, "shortlist/config/x.py", "X = 1\n")
+        work = {"type": "tool_use", "name": "Bash", "input": {"command": "cd x && git commit -m 'a b'"}}
+
+        result = self.stop(repo, tmp_path, work=work)
+
+        assert result.returncode == 2
+        assert "code-review" in result.stderr
+        assert "This branch's changes need them" in result.stderr
+
+    @pytest.mark.parametrize("command", ["git -C sub commit -m x", "git -c k=v commit -m x"])
+    def test_git_commit_with_options_before_the_verb_is_blocked(self, repo, tmp_path, command):
+        self.commit(repo, "shortlist/config/x.py", "X = 1\n")
+        work = {"type": "tool_use", "name": "Bash", "input": {"command": command}}
+
+        assert self.stop(repo, tmp_path, work=work).returncode == 2
+
+    def test_git_status_alone_is_not_a_change(self, repo, tmp_path):
+        self.commit(repo, "shortlist/config/x.py", "X = 1\n")
+        work = {"type": "tool_use", "name": "Bash", "input": {"command": "git status && echo commit"}}
+
+        assert self.stop(repo, tmp_path, work=work).returncode == 0
+
+    def test_dispatching_the_implementer_counts_as_changing_the_branch(self, repo, tmp_path):
+        self.commit(repo, "shortlist/config/x.py", "X = 1\n")
+        work = {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "implementer"}}
+
+        assert self.stop(repo, tmp_path, work=work).returncode == 2
+
+    def test_a_session_that_edited_a_file_is_blocked(self, repo, tmp_path):
+        self.commit(repo, "shortlist/config/x.py", "X = 1\n")
+        work = {"type": "tool_use", "name": "Edit", "input": {"file_path": str(repo / "README.md")}}
+
+        assert self.stop(repo, tmp_path, work=work).returncode == 2
+
+    def test_a_branch_with_no_diff_is_not_blocked(self, repo, tmp_path):
+        assert self.stop(repo, tmp_path).returncode == 0
 
     def test_an_engine_change_with_its_reviewers_stops(self, repo, tmp_path):
         self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
