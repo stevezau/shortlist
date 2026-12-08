@@ -121,7 +121,14 @@ is done. In tools that don't read that folder, follow the same split by hand.
 
 Each agent file pins the cheapest model that does its job well. The planner is Opus, and `safety-review` is
 dispatched with `model: opus` on the triggers below. Never paste raw command output or whole files into the
-main session. Agents never merge, never push `dev` or `master`, and never touch a real Plex server.
+main session. Agents never merge pull requests and never push to `dev` or `master`. The owner merges in the
+GitHub UI. "Merge" in chat means "ready for me to merge". Agents never touch a real Plex server.
+
+Three things enforce this. The `ai-review` required check (`.github/workflows/ai-review.yml`) runs the reviewers a
+pull request needs and fails on a HIGH finding. The stop gate (`.claude/hooks/stop_gate.py`) refuses to end a local
+session that changed the branch before those reviewers have run. The local guard (`.claude/hooks/no_merge_guard.py`)
+refuses a PR merge or a push to a protected branch, as a speed bump and not a boundary: the GitHub ruleset is the
+boundary.
 
 `safety-review` on Opus is expensive, so spend it where bugs are expensive. Run it before a change reaches `dev`,
 and fix its HIGH findings first, when the diff:

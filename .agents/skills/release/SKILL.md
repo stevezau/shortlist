@@ -37,8 +37,11 @@ split by who does what.
 
 1. Push `dev` and wait for its CI run to go green.
 2. Open the `dev` to `master` PR. Its checks come from the `dev` tip. If they show as expected, not passed, run
-   `gh workflow run ci.yml --ref dev`.
-3. Merge with the bypass tick. `master` allows only the admin to update it.
+   `gh workflow run ci.yml --ref dev`. The PR also needs `ai-review`, which runs `architecture-review` on release
+   PRs. It fails while the PR changes the review gate itself (see the header of `ai-review.yml`); read those files
+   and add `ai-review-override`.
+3. Merge in the GitHub UI with the bypass tick. `master` allows only the admin to update it. The merge creates a
+   merge commit on `master`, so `master` holds `dev` but is not the same commit until step 5.
 4. Tag `vX.Y.Z` on `master`. Wait for the tag build to finish before pushing anything to `dev`: the same SHA
    shares its concurrency group and can displace it, so `:latest` never publishes.
 5. `git push origin master:dev`, so the merge commit is on both branches.
