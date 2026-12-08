@@ -116,6 +116,8 @@ is done. In tools that don't read that folder, follow the same split by hand.
     architecture contract above, no one-offs, and tests that would fail if the code were wrong.
   - `safety-review`, every engine or server diff: privacy, Plex writes, identity, migrations, races.
   - `docs-review`, when UI text or docs change: accurate and follows the writing rules.
+  - `architecture-review`, when a diff spans more than one area of the package or runs past 400 lines outside
+    `tests/`: logic written twice, names and keys that writers and readers disagree on, layering.
 
 Each agent file pins the cheapest model that does its job well. The planner is Opus, and `safety-review` is
 dispatched with `model: opus` on the triggers below. Never paste raw command output or whole files into the

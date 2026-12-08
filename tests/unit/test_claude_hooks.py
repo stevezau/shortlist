@@ -522,6 +522,16 @@ class TestStopGateReviewers:
 
         assert self.stop(repo, tmp_path, "code-review", "safety-review").returncode == 0
 
+    def test_a_change_across_two_areas_requires_architecture_review(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+        self.commit(repo, "shortlist/server/y.py", "Y = 1\n")
+
+        blocked = self.stop(repo, tmp_path, "code-review", "safety-review")
+
+        assert blocked.returncode == 2
+        assert "architecture-review" in blocked.stderr
+        assert self.stop(repo, tmp_path, "code-review", "safety-review", "architecture-review").returncode == 0
+
     def test_a_docs_change_needs_only_docs_review(self, repo, tmp_path):
         self.commit(repo, "docs/guide.md", "words\n")
 
@@ -539,6 +549,55 @@ class TestStopGateReviewers:
         self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
 
         assert self.stop(repo, tmp_path, env=GATE_ENV).returncode == 0
+
+
+def load_stop_gate():
+    sys.path.insert(0, str(HOOKS))
+    try:
+        import stop_gate
+    finally:
+        sys.path.remove(str(HOOKS))
+    return stop_gate
+
+
+class TestReviewersFor:
+    """The pure path rules: which reviewers a list of (path, added, deleted) changes needs."""
+
+    @pytest.fixture
+    def reviewers_for(self):
+        return load_stop_gate().reviewers_for
+
+    def test_one_area_and_a_small_diff_needs_no_architecture_review(self, reviewers_for):
+        assert reviewers_for([("shortlist/engine/a.py", 10, 2), ("shortlist/engine/b.py", 5, 0)]) == [
+            "code-review",
+            "safety-review",
+        ]
+
+    def test_two_areas_need_architecture_review(self, reviewers_for):
+        changes = [("shortlist/engine/a.py", 1, 0), ("shortlist/server/b.py", 1, 0)]
+
+        assert reviewers_for(changes) == ["code-review", "safety-review", "architecture-review"]
+
+    def test_more_than_400_lines_outside_tests_need_architecture_review(self, reviewers_for):
+        assert "architecture-review" not in reviewers_for([("shortlist/engine/a.py", 200, 200)])
+        assert "architecture-review" in reviewers_for([("shortlist/engine/a.py", 200, 201)])
+
+    def test_lines_under_tests_do_not_count(self, reviewers_for):
+        assert reviewers_for([("tests/unit/test_a.py", 1000, 0)]) == ["code-review"]
+
+    def test_a_top_level_module_is_its_own_area(self, reviewers_for):
+        changes = [("shortlist/engine/a.py", 1, 0), ("shortlist/utils.py", 1, 0)]
+
+        assert "architecture-review" in reviewers_for(changes)
+
+    def test_the_web_app_is_one_area(self, reviewers_for):
+        assert "architecture-review" not in reviewers_for([("web/src/a.tsx", 1, 0), ("web/src/b/c.ts", 1, 0)])
+        assert "architecture-review" in reviewers_for([("web/src/a.tsx", 1, 0), ("shortlist/engine/b.py", 1, 0)])
+
+    def test_the_order_is_code_safety_docs_architecture(self, reviewers_for):
+        changes = [("docs/g.md", 1, 0), ("shortlist/engine/a.py", 1, 0), ("shortlist/server/b.py", 1, 0)]
+
+        assert reviewers_for(changes) == ["code-review", "safety-review", "docs-review", "architecture-review"]
 
 
 class TestPytestSerialize:

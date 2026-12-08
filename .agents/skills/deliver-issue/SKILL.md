@@ -26,7 +26,8 @@ the previous stage's output.
    work to the branch (Conventional Commit message), so reviewers see it in `git diff origin/dev...HEAD`.
 6. **Review.** In one message, dispatch in parallel the reviewers the plan names: `code-review` for any code,
    `safety-review` for engine or server changes (with `model: opus` when a trigger in `AGENTS.md` applies), and
-   `docs-review` when user text or docs changed. The stop gate enforces this.
+   `docs-review` when user text or docs changed, and `architecture-review` when the change spans more than one
+   area of the package or runs past 400 lines outside `tests/`. The stop gate enforces this.
 7. **Fix, at most 2 rounds.** Check each finding against the code yourself; a reviewer can be wrong. Send the
    confirmed ones to `implementer`, re-verify, commit, and re-run only the reviewers that found something. If a
    HIGH finding remains after round 2, stop and hand it to the owner.

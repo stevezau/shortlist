@@ -38,6 +38,10 @@ EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
 CHANGE_TOOLS = EDIT_TOOLS | {"NotebookEdit"}
 GIT_COMMIT = re.compile(r"\bgit\b[^;&|\n]*\scommit\b")
 AGENT_TOOLS = {"Agent", "Task"}
+PACKAGE = "shortlist"
+# Per-file reviewers miss what spans modules: logic written twice, keys two places spell differently. About 400
+# lines is where one reviewer reading file by file stops seeing the whole change.
+ARCH_MAX_LINES = 400
 PYTEST_TIMEOUT_S = 540
 BUSY_WAIT_S = 240  # the test run gets what is left of PYTEST_TIMEOUT_S, so both fit the 600s hook timeout
 
@@ -125,23 +129,48 @@ def dispatched_agents(transcript_path: str) -> set[str]:
     return found
 
 
+def change_area(path: str) -> str | None:
+    """The area of the package a path belongs to (`shortlist/engine/x.py` -> `engine`), else None."""
+    parts = path.split("/")
+    if parts[0] == PACKAGE and len(parts) > 1:
+        return Path(parts[1]).stem
+    if path.startswith("web/src/"):
+        return "web"
+    return None
+
+
+def reviewers_for(changes: list[tuple[str, int, int]]) -> list[str]:
+    """The reviewers deliver-issue requires for `changes`, each (repo-relative path, lines added, lines deleted)."""
+    paths = [path for path, _, _ in changes]
+    needed = []
+    if any(path.endswith(".py") or path.startswith("web/src/") for path in paths):
+        needed.append("code-review")
+    if any(path.startswith(("shortlist/engine/", "shortlist/server/")) for path in paths):
+        needed.append("safety-review")
+    if any(path.startswith(("docs/", "web/src/")) or path in ("CHANGELOG.md", "README.md") for path in paths):
+        needed.append("docs-review")
+    areas = {area for path in paths if (area := change_area(path))}
+    lines = sum(added + deleted for path, added, deleted in changes if not path.startswith("tests/"))
+    if len(areas) > 1 or lines > ARCH_MAX_LINES:
+        needed.append("architecture-review")
+    return needed
+
+
 def required_reviewers(repo: Path, base: str) -> list[str]:
     """The reviewers deliver-issue requires for the branch's diff from `base`; none when git can't say."""
     code, merge_base = run(["git", "merge-base", "HEAD", base], repo)
     if code != 0:
         return []
-    code, listing = run(["git", "diff", "--name-only", merge_base.strip()], repo)
+    code, listing = run(["git", "diff", "--numstat", "--no-renames", merge_base.strip()], repo)
     if code != 0:
         return []
-    changed = listing.split()
-    needed = []
-    if any(path.endswith(".py") or path.startswith("web/src/") for path in changed):
-        needed.append("code-review")
-    if any(path.startswith(("shortlist/engine/", "shortlist/server/")) for path in changed):
-        needed.append("safety-review")
-    if any(path.startswith(("docs/", "web/src/")) or path in ("CHANGELOG.md", "README.md") for path in changed):
-        needed.append("docs-review")
-    return needed
+    changes = []
+    for row in listing.splitlines():
+        added, _, rest = row.partition("\t")
+        deleted, _, path = rest.partition("\t")
+        # A binary file shows `-` for both counts.
+        changes.append((path, int(added) if added.isdigit() else 0, int(deleted) if deleted.isdigit() else 0))
+    return reviewers_for(changes)
 
 
 def missing_reviewers(transcript_path: str, repo: Path) -> list[str]:
