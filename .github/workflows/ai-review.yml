@@ -4,27 +4,38 @@ name: AI review
 # Actions app in the ruleset, so a PR cannot merge until it passes.
 #
 # Which reviewers run comes from the same path rules as the local stop gate (.claude/hooks/stop_gate.py,
-# scripts/ai_review.py select): code-review, safety-review, docs-review and architecture-review. A release PR
-# (base `main` or `master`) gets architecture-review only. Each reviewer is one model run; `ai-review` fails on any
-# HIGH finding, and on any reviewer that left no valid result (it fails closed). It also posts one sticky comment.
+# scripts/ai_review.py select): code-review, safety-review, docs-review and architecture-review. Only the release
+# PR (this repo's `dev` into `main` or `master`) gets architecture-review alone, and it is exempt from the gate-files
+# rule below because its changes already passed this gate on dev. Each reviewer is one model run; `ai-review` fails
+# on any HIGH finding, and on any reviewer that left no valid result. It also posts one sticky comment.
+#
+# The gate's code comes from the base commit. Every job checks out `github.event.pull_request.base.sha` into
+# `gate/` and runs `python3 -I gate/scripts/ai_review.py`; the agent prompts and the locked Claude Code CLI come from
+# that copy too. The pull request head is checked out in `pr/` and is only read as data (git diff, and the files the
+# model reads). So a PR cannot swap the script, the hooks it imports, the prompts or the CLI. The one remaining way
+# for a PR to change the gate is this workflow file: GitHub runs the PR's own copy of a `pull_request` workflow.
+# The gate-files rule makes such a PR fail until the owner reads it and overrides. A full fix needs a separate app
+# identity for the check.
 #
 # The model runs through the Claude Code CLI that .github/issue-bot locks by integrity hash, the way triage.yml
 # does, and not through claude-code-action. That needs no GitHub App token or `id-token: write`, the job keeps
 # `contents: read` only, the model gets Read, Grep and Glob but no Bash, and `--output-format json` reports
 # `structured_output`, turns, tokens and cost.
 #
-# Forks and Dependabot: a `pull_request` run from a fork gets no secrets, so the model cannot run. A fork PR that
-# needs reviewers fails with an explanation, and the owner reviews it with the review-pr skill. Dependabot runs
-# get Dependabot's secrets, not this repo's, so they fail closed the same way.
+# Forks and Dependabot: a `pull_request` run from a fork gets no secrets, so forks never run the model. The check
+# fails for a fork that needs reviewers, unless the fork edits this workflow: once its run is approved, a fork PR
+# runs its own copy of this file and can turn `ai-review` green. So `ai-review` is a control on the owner's own and
+# the agent's PRs, not on strangers. The owner reads every fork PR, and any change under `.github/workflows/`,
+# before merging. Dependabot runs get Dependabot's secrets, not this repo's, so they fail the same way.
 #
-# Override: the owner adds the `ai-review-override` label. Only that `labeled` run passes, and only when the owner
-# applied it. The next push runs the review again; the label staying on the PR does nothing.
+# Override: the owner adds the `ai-review-override` label. Only that `labeled` run passes, and only when the sender
+# is `github.repository_owner`, so the override works for user-owned repos only. The notice and the comment name the
+# head commit the label run saw; check it is the commit you read. Any later label event on the same commit runs the
+# review again and fails closed, so add the override again. The next push also runs the review again.
 #
-# Self-change rule: a PR that changes the gate itself (this workflow, scripts/ai_review.py, the stop gate and
-# merge guard hooks, .claude/agents, .claude/settings.json) fails until the owner reads those files and overrides.
-# Known limit: a same-repo PR can edit this workflow, and `pull_request` runs the PR's copy. The rule above
-# makes such a PR fail unless the owner reads it and overrides, but the check itself is only as strong as that
-# reading. The ruleset is the boundary.
+# Self-change rule: a PR that changes the gate itself (anything under .github/workflows/, .github/issue-bot/,
+# .claude/hooks/ or .claude/agents/, plus .claude/settings.json and scripts/ai_review.py) fails until the owner
+# reads those files and overrides.
 
 on:
   pull_request:
@@ -51,16 +62,25 @@ jobs:
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
+          disable-sudo-and-containers: true
           egress-policy: block
           allowed-endpoints: >-
             api.github.com:443
             github.com:443
+      # The gate's code is the base commit; the pull request head is only data.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: gate
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
           fetch-depth: 0
           persist-credentials: false
       - id: select
+        working-directory: pr
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -69,8 +89,8 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          python3 scripts/ai_review.py select --base "$BASE" --head "$HEAD" --base-ref "$BASE_REF" \
-            --event "$GITHUB_EVENT_PATH" --owner "$OWNER" --repo "$REPO" | tee -a "$GITHUB_OUTPUT"
+          python3 -I "$GITHUB_WORKSPACE/gate/scripts/ai_review.py" select --base "$BASE" --head "$HEAD" \
+            --base-ref "$BASE_REF" --event "$GITHUB_EVENT_PATH" --owner "$OWNER" --repo "$REPO" | tee -a "$GITHUB_OUTPUT"
 
   review:
     needs: select
@@ -90,32 +110,43 @@ jobs:
       DISABLE_TELEMETRY: "1"
       DISABLE_ERROR_REPORTING: "1"
     steps:
-      # The model job reaches only GitHub, npm (the locked CLI) and the Anthropic API.
+      # The model job reaches only GitHub, npm (the locked CLI), the Anthropic API and the artifact store.
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
+          disable-sudo-and-containers: true
           egress-policy: block
           allowed-endpoints: >-
             api.anthropic.com:443
             api.github.com:443
             github.com:443
             registry.npmjs.org:443
+            results-receiver.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
       - id: secret
         env:
           TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
-          if [ -n "$TOKEN" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not set; skipping the model."; fi
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+          if [ -n "$TOKEN" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::CLAUDE_CODE_OAUTH_TOKEN is not set, so the model did not run. The ai-review check fails."
+          fi
+      - if: steps.secret.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: gate
+          persist-credentials: false
+      - if: steps.secret.outputs.present == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          path: pr
           fetch-depth: 0
           persist-credentials: false
-      - name: Record that the model did not run
-        if: steps.secret.outputs.present != 'true'
-        run: |
-          mkdir -p .ai-review
-          echo '{"is_error": true, "result": "CLAUDE_CODE_OAUTH_TOKEN is not set"}' > .ai-review/result.json
-      - name: Install the Claude Code CLI (no secret in this step)
+      - name: Install the Claude Code CLI from the base commit (no secret in this step)
         if: steps.secret.outputs.present == 'true'
+        working-directory: gate
         # The lockfile pins every package by integrity hash. No dependency's install script runs; only the CLI's
         # own installer, which fetches nothing (its platform binary is already a locked dependency).
         run: |
@@ -125,6 +156,7 @@ jobs:
           .github/issue-bot/node_modules/.bin/claude --version
       - id: prompt
         if: steps.secret.outputs.present == 'true'
+        working-directory: pr
         env:
           REVIEWER: ${{ matrix.reviewer }}
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -133,10 +165,11 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          python3 scripts/ai_review.py prompt --agent "$REVIEWER" --base "$BASE" --head "$HEAD" --base-ref "$BASE_REF" \
-            --pr "$PR" --out .ai-review | tee -a "$GITHUB_OUTPUT"
+          python3 -I "$GITHUB_WORKSPACE/gate/scripts/ai_review.py" prompt --agent "$REVIEWER" --base "$BASE" \
+            --head "$HEAD" --base-ref "$BASE_REF" --pr "$PR" --out .ai-review | tee -a "$GITHUB_OUTPUT"
       - name: Review (Read, Grep and Glob only)
         if: steps.secret.outputs.present == 'true'
+        working-directory: pr
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
@@ -144,8 +177,10 @@ jobs:
         run: |
           set -uo pipefail
           # The aggregate job decides pass or fail, so a CLI error is reported here and does not fail the step.
-          if ! .github/issue-bot/node_modules/.bin/claude -p --model "$MODEL" --max-turns 40 --tools "Read,Grep,Glob" \
-            --disallowedTools "Read(//proc/**),Read(//sys/**),Read(./.git/config),Grep(//proc/**),Grep(//sys/**),Glob(//proc/**),Glob(//sys/**)" \
+          # /dev is denied because /dev/fd/../environ resolves into /proc.
+          if ! "$GITHUB_WORKSPACE/gate/.github/issue-bot/node_modules/.bin/claude" -p --model "$MODEL" --max-turns 40 \
+            --tools "Read,Grep,Glob" \
+            --disallowedTools "Read(//proc/**),Read(//sys/**),Read(//dev/**),Read(./.git/config),Grep(//proc/**),Grep(//sys/**),Grep(//dev/**),Grep(./.git/config),Glob(//proc/**),Glob(//sys/**),Glob(//dev/**),Glob(./.git/config)" \
             --strict-mcp-config --setting-sources "" --no-session-persistence --output-format json \
             --json-schema "$(cat .ai-review/schema.json)" < .ai-review/prompt.txt > .ai-review/result.json; then
             echo "::warning::The Claude Code CLI exited with an error."
@@ -155,14 +190,16 @@ jobs:
         if: always()
         with:
           name: ai-review-${{ matrix.reviewer }}
-          path: .ai-review/result.json
+          path: pr/.ai-review/result.json
           include-hidden-files: true
+          if-no-files-found: ignore
           retention-days: 7
 
   ai-review:
     name: ai-review
     needs: [select, review]
-    if: always() && github.event.pull_request.draft == false
+    # `!cancelled()`, not `always()`: a cancelled run reports "cancelled", which is not a pass.
+    if: ${{ !cancelled() && github.event.pull_request.draft == false }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -170,13 +207,18 @@ jobs:
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
+          disable-sudo-and-containers: true
           egress-policy: block
           allowed-endpoints: >-
             api.github.com:443
             github.com:443
+            results-receiver.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+      # Only the base commit's script is needed here.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: gate
           persist-credentials: false
           sparse-checkout: |
             scripts/ai_review.py
@@ -194,13 +236,14 @@ jobs:
           MODE: ${{ needs.select.outputs.mode }}
           GATE_FILES: ${{ needs.select.outputs.gate_files }}
           SELECT_RESULT: ${{ needs.select.result }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
           OUT: ${{ runner.temp }}/ai-review-out
         run: |
           set -uo pipefail
           mkdir -p "$OUT" "$RUNNER_TEMP/ai-review-results"
           code=0
-          python3 scripts/ai_review.py aggregate --dir "$RUNNER_TEMP/ai-review-results" --reviewers "$REVIEWERS" \
-            --mode "$MODE" --gate-files "$GATE_FILES" --select-result "$SELECT_RESULT" \
+          python3 -I gate/scripts/ai_review.py aggregate --dir "$RUNNER_TEMP/ai-review-results" --head "$HEAD" \
+            --reviewers "$REVIEWERS" --mode "$MODE" --gate-files "$GATE_FILES" --select-result "$SELECT_RESULT" \
             --summary "$OUT/summary.md" --comment "$OUT/comment.md" || code=$?
           [ -f "$OUT/summary.md" ] && cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
           echo "code=$code" >> "$GITHUB_OUTPUT"
@@ -220,8 +263,9 @@ jobs:
   comment:
     needs: ai-review
     if: >-
-      always() && github.event.pull_request.draft == false &&
-      github.event.pull_request.head.repo.full_name == github.repository
+      !cancelled() && github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -229,10 +273,13 @@ jobs:
     steps:
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
+          disable-sudo-and-containers: true
           egress-policy: block
           allowed-endpoints: >-
             api.github.com:443
             github.com:443
+            results-receiver.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ai-review-comment

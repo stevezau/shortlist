@@ -6,21 +6,24 @@ binary) gets past it, and it is deliberately over-broad on strings: `echo "git p
 The boundary is server-side: the GitHub ruleset and the required `ai-review` check. The owner merges in the
 GitHub UI.
 
-The whole command string is searched with regexes, not split on quotes, so `sh -c '...'`, `bash -lc "..."`,
-`$(...)`, `;`, `&&` and `|` forms are all caught. It denies (exit 2, one line on stderr) a command that holds:
+The command is searched with regexes, not parsed, so `sh -c '...'`, `bash -lc "..."`, `$(...)`, `;`, `&&` and `|`
+forms are all caught. It denies (exit 2, one line on stderr) a command that holds:
 
-- `gh pr merge`;
-- `gh api` with a path ending in `/merge` or `/merges`;
-- `ai-review-override` (applying that label is the owner's call);
+- `gh` ... `pr` ... `merge` in one command, with any global flags between the words (`gh -R o/r pr merge 5`);
+- `gh api` with a path ending in `/merge` or `/merges`, or a GraphQL `mergePullRequest` or
+  `enablePullRequestAutoMerge`, even over a backslash-newline continuation;
+- `ai-review-override` together with `label` (applying that label is the owner's call);
 - `git push` that forces, mirrors, pushes all refs, sends a `+` refspec, targets dev, main or master, or
-  names no refspec while the current branch is one of those.
+  names no refspec while the current branch is one of those. `--tags` alone pushes tags only and is allowed.
 
 Anything it cannot work out is allowed.
 """
 
 from __future__ import annotations
 
+import contextlib
 import re
+import shlex
 import subprocess
 import sys
 
@@ -30,8 +33,10 @@ PROTECTED = {"dev", "main", "master"}
 FORCE_OPTIONS = {"-f", "--force", "--force-if-includes", "--mirror", "--all"}
 VALUE_OPTIONS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 
-GH_PR_MERGE = re.compile(r"\bgh\s+pr\s+merge\b")
-GH_API_MERGE = re.compile(r"\bgh\s+api\b[^\n]*?/merges?(?![\w/.-])")
+SEGMENT_END = re.compile(r"[;&|\n()`]")
+GH_PR_MERGE = re.compile(r"\bgh\b.*\bpr\b.*\bmerge\b")
+GH_API_MERGE = re.compile(r"\bgh\b.*\bapi\b.*/merges?(?![\w.-])")
+GH_GRAPHQL_MERGE = re.compile(r"\bgh\b[\s\S]*\bapi\b[\s\S]*(?:mergePullRequest|enablePullRequestAutoMerge)")
 OVERRIDE_LABEL = "ai-review-override"
 
 _VALUE = r"""(?:"[^"]*"|'[^']*'|[^\s;&|)`"']+)"""
@@ -40,7 +45,7 @@ _GIT_OPTION = (
     rf"\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace|--exec-path)(?:\s+|=){_VALUE}|-{{1,2}}[\w-]+(?:=\S*)?)"
 )
 GIT_PUSH = re.compile(
-    rf"(?<![\w.-])(?:\\|(?:[\w.-]*/)+)?git(?P<options>(?:{_GIT_OPTION})*)\s+push(?![\w-])(?P<args>[^;&|\n)`'\"]*)"
+    rf"(?<![\w.-])(?:\\|(?:[\w.-]*/)+)?git(?P<options>(?:{_GIT_OPTION})*)\s+push(?![\w-])(?P<args>[^;&|\n)`]*)"
 )
 GIT_DIR_OPTION = re.compile(rf"(?:^|\s)-C\s+(?P<dir>{_VALUE})")
 
@@ -61,9 +66,17 @@ def current_branch(directory: str | None) -> str | None:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def push_problem(match: re.Match[str], payload_cwd: str | None) -> str | None:
-    """Why this `git push` is refused, else None."""
-    tokens = match["args"].split()
+def argument_lists(raw: str) -> list[list[str]]:
+    """The push arguments read two ways, so a closing quote of a wrapping `sh -c "..."` can't hide a branch name:
+    shell-split (quotes removed around each word) and split with every quote character dropped."""
+    lists = [raw.replace('"', "").replace("'", "").split()]
+    with contextlib.suppress(ValueError):
+        lists.append(shlex.split(raw))
+    return lists
+
+
+def push_problem(tokens: list[str], options: str, payload_cwd: str | None) -> str | None:
+    """Why a `git push` with these arguments is refused, else None."""
     refspecs: list[str] = []
     seen_remote = False
     skip_next = False
@@ -86,12 +99,15 @@ def push_problem(match: re.Match[str], payload_cwd: str | None) -> str | None:
             return f"git push of {token}"
         else:
             refspecs.append(token)
+    dir_option = GIT_DIR_OPTION.findall(options)
+    directory = dir_option[-1].strip("\"'") if dir_option else payload_cwd
     for refspec in refspecs:
-        if destination(refspec) in PROTECTED:
-            return f"git push to {destination(refspec)}"
-    if not refspecs:
-        dir_option = GIT_DIR_OPTION.findall(match["options"])
-        directory = dir_option[-1].strip("\"'") if dir_option else payload_cwd
+        dest = destination(refspec)
+        if dest in ("HEAD", "@") and ":" not in refspec:
+            dest = current_branch(directory) or dest
+        if dest in PROTECTED:
+            return f"git push to {dest}"
+    if not refspecs and "--tags" not in tokens:
         branch = current_branch(directory)
         if branch in PROTECTED:
             return f"git push from {branch}"
@@ -100,15 +116,20 @@ def push_problem(match: re.Match[str], payload_cwd: str | None) -> str | None:
 
 def blocked(command: str, payload_cwd: str | None) -> str | None:
     """What the command does that is refused, else None."""
-    if GH_PR_MERGE.search(command):
-        return "gh pr merge"
-    if GH_API_MERGE.search(command):
+    command = re.sub(r"\\\r?\n", " ", command)
+    for segment in SEGMENT_END.split(command):
+        if GH_PR_MERGE.search(segment):
+            return "gh pr merge"
+        if GH_API_MERGE.search(segment):
+            return "a gh api merge call"
+    if GH_GRAPHQL_MERGE.search(command):
         return "a gh api merge call"
-    if OVERRIDE_LABEL in command:
+    if OVERRIDE_LABEL in command and "label" in command:
         return f"the {OVERRIDE_LABEL} label"
     for match in GIT_PUSH.finditer(command):
-        if problem := push_problem(match, payload_cwd):
-            return problem
+        for tokens in argument_lists(match["args"]):
+            if problem := push_problem(tokens, match["options"], payload_cwd):
+                return problem
     return None
 
 
@@ -122,7 +143,11 @@ def main() -> int:
     what = blocked(command, cwd if isinstance(cwd, str) else None)
     if what is None:
         return 0
-    print(f"Blocked {what}: the owner merges in the GitHub UI; push a branch and open a PR.", file=sys.stderr)
+    print(
+        f"Blocked {what}. Merging, force pushes, pushes to dev or master, and the {OVERRIDE_LABEL} label are the "
+        "owner's. Push a branch and open a PR.",
+        file=sys.stderr,
+    )
     return 2
 
 

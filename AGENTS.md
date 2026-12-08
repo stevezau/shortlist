@@ -127,8 +127,8 @@ GitHub UI. "Merge" in chat means "ready for me to merge". Agents never touch a r
 Three things enforce this. The `ai-review` required check (`.github/workflows/ai-review.yml`) runs the reviewers a
 pull request needs and fails on a HIGH finding. The stop gate (`.claude/hooks/stop_gate.py`) refuses to end a local
 session that changed the branch before those reviewers have run. The local guard (`.claude/hooks/no_merge_guard.py`)
-refuses a PR merge or a push to a protected branch, as a speed bump and not a boundary: the GitHub ruleset is the
-boundary.
+refuses a PR merge, `gh api`, `gh pr review`, a force push, a push to `dev` or `master`, and applying
+`ai-review-override`, as a speed bump and not a boundary: the GitHub ruleset is the boundary.
 
 `safety-review` on Opus is expensive, so spend it where bugs are expensive. Run it before a change reaches `dev`,
 and fix its HIGH findings first, when the diff:

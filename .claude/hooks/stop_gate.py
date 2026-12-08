@@ -11,9 +11,8 @@ counts toward the same limit, so a run that never ends can't trap the session ei
 file, ran `git commit` or dispatched the implementer may not finish while the branch's diff from
 SHORTLIST_STOP_GATE_BASE needs a reviewer the transcript never dispatched. A chat-only or review-only
 session is not gated. The base is origin/dev, so a stale fork origin/dev widens the diff; fetch first.
-The skill asks for the reviewers; this makes it a check (#213's builds skipped them twice). The settings env
-overrides the shell, so opt out with .claude/settings.local.json (gitignored):
-{"env": {"SHORTLIST_REQUIRE_REVIEWERS": "0"}}.
+The skill asks for the reviewers; this makes it a check (#213's builds skipped them twice). Opt out with
+.claude/settings.local.json (gitignored), which turns it off: {"env": {"SHORTLIST_REQUIRE_REVIEWERS": "0"}}.
 
 Opt out with SHORTLIST_STOP_GATE=0. SHORTLIST_STOP_GATE_PYTEST_ARGS adds pytest arguments and
 SHORTLIST_STOP_GATE_BUSY_WAIT_S overrides the wait (tests use both).
@@ -133,7 +132,8 @@ def change_area(path: str) -> str | None:
     """The area of the package a path belongs to (`shortlist/engine/x.py` -> `engine`), else None."""
     parts = path.split("/")
     if parts[0] == PACKAGE and len(parts) > 1:
-        return Path(parts[1]).stem
+        area = Path(parts[1]).stem
+        return None if area in ("__init__", "__main__") else area
     if path.startswith("web/src/"):
         return "web"
     return None
@@ -150,7 +150,8 @@ def reviewers_for(changes: list[tuple[str, int, int]]) -> list[str]:
     if any(path.startswith(("docs/", "web/src/")) or path in ("CHANGELOG.md", "README.md") for path in paths):
         needed.append("docs-review")
     areas = {area for path in paths if (area := change_area(path))}
-    lines = sum(added + deleted for path, added, deleted in changes if not path.startswith("tests/"))
+    # Only code counts toward the size: not docs, lockfiles, the changelog or tests.
+    lines = sum(added + deleted for path, added, deleted in changes if path.startswith((f"{PACKAGE}/", "web/src/")))
     if len(areas) > 1 or lines > ARCH_MAX_LINES:
         needed.append("architecture-review")
     return needed
@@ -162,6 +163,8 @@ def parse_numstat(listing: str) -> list[tuple[str, int, int]]:
     for row in listing.splitlines():
         added, _, rest = row.partition("\t")
         deleted, _, path = rest.partition("\t")
+        if not path:
+            continue
         changes.append((path, int(added) if added.isdigit() else 0, int(deleted) if deleted.isdigit() else 0))
     return changes
 

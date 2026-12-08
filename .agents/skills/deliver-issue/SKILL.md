@@ -40,8 +40,8 @@ the previous stage's output.
 
 Enforced vs judgement:
 
-- Enforced: the reviewers the diff needs (the stop gate locally, the `ai-review` check in CI), and no merge or
-  push to a protected branch (the guard locally, the ruleset on GitHub).
+- Enforced: the reviewers the diff needs (the stop gate locally, `ai-review` in CI) and the GitHub ruleset
+  against merges and protected pushes. The local guard is a speed bump.
 - Judgement: using `implementer` and `verifier` instead of doing the work inline, and the 2-round fix cap.
 
 One implementer at a time; parallelism is for reviewers. If a stage fails twice for the same reason, stop and

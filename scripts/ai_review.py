@@ -14,26 +14,25 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 import subprocess
 import sys
 from pathlib import Path
 
-# The path rules live next to the stop gate. Git and the agent files are read from the current directory, which
-# is the repository root in CI.
+# The path rules and the agent prompts sit beside this script. In CI this script runs from a checkout of the base
+# commit, so the pull request cannot change them. Git reads the pull request head from the current directory.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".claude" / "hooks"))
 from stop_gate import parse_numstat, reviewers_for
 
+GATE_ROOT = Path(__file__).resolve().parents[1]
+
 OVERRIDE_LABEL = "ai-review-override"
+COMMENT_MARKER = "<!-- ai-review -->"
 RELEASE_BASES = {"main", "master"}
-GATE_FILES = {
-    ".github/workflows/ai-review.yml",
-    "scripts/ai_review.py",
-    ".claude/hooks/stop_gate.py",
-    ".claude/hooks/no_merge_guard.py",
-    ".claude/settings.json",
-}
-GATE_PREFIXES = (".claude/agents/",)
+RELEASE_HEAD = "dev"
+GATE_FILES = {".claude/settings.json", "scripts/ai_review.py"}
+GATE_PREFIXES = (".github/workflows/", ".github/issue-bot/", ".claude/hooks/", ".claude/agents/")
 SEVERITIES = ("high", "med", "low")
 FINDING_KEYS = {"severity", "file", "line", "summary"}
 MAX_COMMENT_CHARS = 60_000
@@ -89,22 +88,41 @@ def is_gate_file(path: str) -> bool:
     return path in GATE_FILES or path.startswith(GATE_PREFIXES)
 
 
+def head_repo_of(event: dict) -> str | None:
+    return (((event.get("pull_request") or {}).get("head") or {}).get("repo") or {}).get("full_name")
+
+
+def is_release(event: dict, base_ref: str, repo: str) -> bool:
+    """The one pull request that releases: this repo's `dev` into `main` or `master`."""
+    head = (event.get("pull_request") or {}).get("head") or {}
+    return base_ref in RELEASE_BASES and head.get("ref") == RELEASE_HEAD and head_repo_of(event) == repo
+
+
 def select_mode(event: dict, owner: str, repo: str, reviewers: list[str]) -> str:
     label = event.get("label") or {}
-    sender = event.get("sender") or {}
-    if event.get("action") == "labeled" and label.get("name") == OVERRIDE_LABEL and sender.get("login") == owner:
+    sender = str((event.get("sender") or {}).get("login") or "")
+    if (
+        event.get("action") == "labeled"
+        and label.get("name") == OVERRIDE_LABEL
+        and sender.casefold() == owner.casefold()
+    ):
         return "override"
-    head_repo = (((event.get("pull_request") or {}).get("head") or {}).get("repo") or {}).get("full_name")
-    if head_repo != repo and reviewers:
+    if head_repo_of(event) != repo and reviewers:
         return "blocked-fork"
     return "review"
 
 
+def changed_files(base: str, head: str) -> list[tuple[str, int, int]]:
+    return parse_numstat(git("diff", "--numstat", "--no-renames", f"{base}...{head}"))
+
+
 def cmd_select(args: argparse.Namespace) -> int:
-    changes = parse_numstat(git("diff", "--numstat", "--no-renames", f"{args.base}...{args.head}"))
-    reviewers = ["architecture-review"] if args.base_ref in RELEASE_BASES else reviewers_for(changes)
+    changes = changed_files(args.base, args.head)
     event = json.loads(Path(args.event).read_text(encoding="utf-8"))
-    gate_files = [path for path, _, _ in changes if is_gate_file(path)]
+    release = is_release(event, args.base_ref, args.repo)
+    reviewers = ["architecture-review"] if release else reviewers_for(changes)
+    # The release pull request holds changes that already passed this gate on dev.
+    gate_files = [] if release else [path for path, _, _ in changes if is_gate_file(path)]
     print(f"reviewers={json.dumps(reviewers)}")
     print(f"mode={select_mode(event, args.owner, args.repo, reviewers)}")
     print(f"gate_files={json.dumps(gate_files)}")
@@ -123,15 +141,19 @@ def split_agent_file(text: str) -> tuple[dict[str, str], str]:
 def cmd_prompt(args: argparse.Namespace) -> int:
     if not re.fullmatch(r"[a-z][a-z-]*", args.agent):
         raise SystemExit(f"not an agent name: {args.agent!r}")
-    keys, body = split_agent_file((Path(".claude") / "agents" / f"{args.agent}.md").read_text(encoding="utf-8"))
+    agent_file = GATE_ROOT / ".claude" / "agents" / f"{args.agent}.md"
+    keys, body = split_agent_file(agent_file.read_text(encoding="utf-8"))
+    if not keys.get("model"):
+        raise SystemExit(f"{agent_file.name} has no `model:` in its frontmatter")
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
     preamble = PREAMBLE.format(pr=args.pr, base_ref=args.base_ref, base=args.base, head=args.head, out=args.out)
     (out / "prompt.txt").write_text(preamble + body, encoding="utf-8")
     (out / "diff.patch").write_text(git("diff", f"{args.base}...{args.head}"), encoding="utf-8")
-    (out / "files.txt").write_text(git("diff", "--name-only", f"{args.base}...{args.head}"), encoding="utf-8")
+    files = "".join(f"{path}\n" for path, _, _ in changed_files(args.base, args.head))
+    (out / "files.txt").write_text(files, encoding="utf-8")
     (out / "schema.json").write_text(json.dumps(SCHEMA), encoding="utf-8")
-    print(f"model={keys.get('model', 'sonnet')}")
+    print(f"model={keys['model']}")
     return 0
 
 
@@ -164,48 +186,75 @@ def load_result(path: Path) -> dict | None:
     return data
 
 
-def plain(text: str, limit: int = MAX_SUMMARY_CHARS) -> str:
-    """Model text made safe for a Markdown comment: one line, no HTML, no mentions, no backticks."""
-    text = " ".join(text.split()).replace("`", "'").replace("<", "&lt;").replace("@", "@​")
-    return text if len(text) <= limit else text[: limit - 3] + "..."
+def esc(value: object, limit: int = MAX_SUMMARY_CHARS) -> str:
+    """Text from a result file made safe for Markdown: one line, every Markdown and HTML character escaped."""
+    text = " ".join(str(value).split())
+    if len(text) > limit:
+        text = text[: limit - 3] + "..."
+    return re.sub(r"([\\`\[\]!#|<>@*_~&])", r"\\\1", text)
+
+
+def number(value: object) -> str:
+    """A number from a result file as text, or `?` when it is not one."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        return "?"
+    return str(value)
 
 
 def reviewer_row(reviewer: str, data: dict) -> str:
     counts = {sev: sum(1 for f in data["structured_output"]["findings"] if f["severity"] == sev) for sev in SEVERITIES}
     usage = data.get("usage") if isinstance(data.get("usage"), dict) else {}
     cost = data.get("total_cost_usd")
-    cost_text = f"${cost:.2f}" if isinstance(cost, (int, float)) else "n/a"
+    cost_text = f"${cost:.2f}" if number(cost) != "?" else "?"
     return (
-        f"| {reviewer} | {counts['high']} / {counts['med']} / {counts['low']} | {data.get('num_turns', 'n/a')} "
-        f"| {usage.get('input_tokens', 'n/a')} / {usage.get('output_tokens', 'n/a')} "
-        f"/ {usage.get('cache_read_input_tokens', 'n/a')} | {cost_text} |"
+        f"| {esc(reviewer, 100)} | {counts['high']} / {counts['med']} / {counts['low']} "
+        f"| {number(data.get('num_turns'))} "
+        f"| {number(usage.get('input_tokens'))} / {number(usage.get('output_tokens'))} "
+        f"/ {number(usage.get('cache_read_input_tokens'))} | {cost_text} |"
     )
 
 
 def finding_line(reviewer: str, finding: dict) -> str:
-    where = plain(finding["file"], 200) + (f":{finding['line']}" if finding["line"] is not None else "")
-    return f"- **{finding['severity'].upper()}** ({reviewer}) `{where}`: {plain(finding['summary'])}"
+    line = finding["line"]
+    where = esc(finding["file"], 200) + (f":{number(line)}" if line is not None else "")
+    return f"- **{finding['severity'].upper()}** ({esc(reviewer, 100)}) {where}: {esc(finding['summary'])}"
+
+
+def string_list(text: str) -> list[str]:
+    """`text` parsed as a JSON list of strings; ValueError when it is anything else."""
+    value = json.loads(text)
+    if not isinstance(value, list) or not all(isinstance(item, str) for item in value):
+        raise ValueError("not a list of strings")
+    return value
 
 
 def evaluate(args: argparse.Namespace) -> tuple[bool, list[str], list[str]]:
     """(passed, lines for the top of the report, the reviewer table and finding lines)."""
-    reviewers = json.loads(args.reviewers)
-    gate_files = json.loads(args.gate_files)
+    reviewers = string_list(args.reviewers)
+    gate_files = string_list(args.gate_files)
+    head_sha = esc(args.head[:12], 12)
     if args.select_result != "success":
-        return False, [f"The select job ended with `{args.select_result}`: no valid result, fail closed."], []
+        return False, [f"The select job did not succeed ({esc(args.select_result, 40)}), so the check fails."], []
     if args.mode == "override":
-        return True, ["ai-review overridden by the owner. The review did not run."], []
+        return (
+            True,
+            [
+                f"ai-review overridden by the owner on commit `{head_sha}`. The review did not run. "
+                "Check this is the commit you read."
+            ],
+            [],
+        )
     if args.mode == "blocked-fork":
         return (
             False,
             [
                 "This pull request comes from a fork. Fork runs get no secrets, so the model can't run. "
-                "The owner reviews it with the review-pr skill and adds `ai-review-override`."
+                "The owner reviews it by hand and adds `ai-review-override`."
             ],
             [],
         )
     if args.mode != "review":
-        return False, [f"Unknown mode `{args.mode}`: no valid result, fail closed."], []
+        return False, [f"Unknown mode {esc(args.mode, 40)}, so the check fails."], []
 
     passed = True
     high_seen = False
@@ -221,7 +270,7 @@ def evaluate(args: argparse.Namespace) -> tuple[bool, list[str], list[str]]:
         data = load_result(Path(args.dir) / f"ai-review-{reviewer}" / "result.json")
         if data is None:
             passed = False
-            head.append(f"`{reviewer}`: no valid result: fail closed.")
+            head.append(f"{esc(reviewer, 100)}: no valid result, so the check fails.")
             continue
         body.append(reviewer_row(reviewer, data))
         for finding in data["structured_output"]["findings"]:
@@ -233,31 +282,31 @@ def evaluate(args: argparse.Namespace) -> tuple[bool, list[str], list[str]]:
         head.append("A reviewer reported a HIGH finding.")
     if gate_files:
         passed = False
-        listed = ", ".join(f"`{plain(path, 200)}`" for path in gate_files)
+        listed = ", ".join(esc(path, 200) for path in gate_files)
         head.append(
             "This PR changes the review gate itself; the owner reads those files and adds `ai-review-override`. "
             f"Changed: {listed}."
         )
     if reviewers:
-        head.append("Cost is the CLI's estimate; on a subscription token nothing is billed per call.")
+        head.append("Cost is the CLI's estimate.")
     return passed, head, [*body, "", *findings]
 
 
 def cmd_aggregate(args: argparse.Namespace) -> int:
     try:
         passed, head, body = evaluate(args)
-    except (ValueError, TypeError):
-        passed, head, body = False, ["The reviewer or gate-file list is not valid JSON: fail closed."], []
+    except ValueError:
+        passed, head, body = False, ["The reviewer or gate-file list is not a JSON list, so the check fails."], []
     title = "ai-review: passed" if passed else "ai-review: failed"
     lines = [f"## {title}", "", *head, "", *body]
     summary = "\n".join(lines) + "\n"
-    comment = "<!-- ai-review -->\n" + summary
+    comment = f"{COMMENT_MARKER}\n" + summary
     if len(comment) > MAX_COMMENT_CHARS:
         comment = comment[: MAX_COMMENT_CHARS - 40] + "\n\n(Cut: comment too long.)\n"
     Path(args.summary).write_text(summary, encoding="utf-8")
     Path(args.comment).write_text(comment, encoding="utf-8")
     if args.mode == "override" and args.select_result == "success":
-        print("::notice::ai-review overridden by the owner")
+        print(f"::notice::ai-review overridden by the owner on commit {esc(args.head[:12], 12)}")
     return 0 if passed else 1
 
 
@@ -277,7 +326,7 @@ def main() -> int:
     prompt.set_defaults(run=cmd_prompt)
 
     aggregate = sub.add_parser("aggregate")
-    for name in ("dir", "reviewers", "mode", "gate-files", "select-result", "summary", "comment"):
+    for name in ("dir", "head", "reviewers", "mode", "gate-files", "select-result", "summary", "comment"):
         aggregate.add_argument(f"--{name}", required=True)
     aggregate.set_defaults(run=cmd_aggregate)
 
