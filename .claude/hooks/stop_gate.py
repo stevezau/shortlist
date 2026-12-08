@@ -156,6 +156,16 @@ def reviewers_for(changes: list[tuple[str, int, int]]) -> list[str]:
     return needed
 
 
+def parse_numstat(listing: str) -> list[tuple[str, int, int]]:
+    """(path, added, deleted) for each row of `git diff --numstat --no-renames`; a binary file counts as 0 lines."""
+    changes = []
+    for row in listing.splitlines():
+        added, _, rest = row.partition("\t")
+        deleted, _, path = rest.partition("\t")
+        changes.append((path, int(added) if added.isdigit() else 0, int(deleted) if deleted.isdigit() else 0))
+    return changes
+
+
 def required_reviewers(repo: Path, base: str) -> list[str]:
     """The reviewers deliver-issue requires for the branch's diff from `base`; none when git can't say."""
     code, merge_base = run(["git", "merge-base", "HEAD", base], repo)
@@ -164,13 +174,7 @@ def required_reviewers(repo: Path, base: str) -> list[str]:
     code, listing = run(["git", "diff", "--numstat", "--no-renames", merge_base.strip()], repo)
     if code != 0:
         return []
-    changes = []
-    for row in listing.splitlines():
-        added, _, rest = row.partition("\t")
-        deleted, _, path = rest.partition("\t")
-        # A binary file shows `-` for both counts.
-        changes.append((path, int(added) if added.isdigit() else 0, int(deleted) if deleted.isdigit() else 0))
-    return reviewers_for(changes)
+    return reviewers_for(parse_numstat(listing))
 
 
 def missing_reviewers(transcript_path: str, repo: Path) -> list[str]:
