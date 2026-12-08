@@ -20,10 +20,18 @@ from _hooklib import OVERRIDE_LABEL, read_payload, repo_root
 
 PROTECTED = {"dev", "main", "master"}
 
-# gh takes global flags (-R owner/repo) before and between its words, so allow anything up to the next command.
-GH_MERGE_OR_REVIEW = re.compile(r"\bgh\b[^;&|\n]*\bpr\b[^;&|\n]*\b(merge|review)\b")
+# gh takes global flags (-R owner/repo) between its words. The subcommand must be the first non-flag word after `pr`,
+# so a title, body or search that merely says "review" or "merge" passes. The one false positive left is a single
+# unquoted word right after a flag, as in `gh pr create --title review`.
+FLAGS = r"(?:\s+(?:-R|--repo)(?:\s+|=)\S+|\s+--?[\w-]+(?:=\S+)?)*"
+GH_MERGE_OR_REVIEW = re.compile(r"\bgh" + FLAGS + r"\s+pr" + FLAGS + r"\s+(?:merge|review)\b")
+# The label must be a whole value of --add-label (alone or in a comma list), not any text after the flag.
 GH_ADD_OVERRIDE_LABEL = re.compile(
-    rf"\bgh\s+(pr|issue)\s+edit\b[^;&|\n]*--add-label[^;&|\n]*{re.escape(OVERRIDE_LABEL)}"
+    r"\bgh"
+    + FLAGS
+    + r"\s+(?:pr|issue)\s+edit\b[^;&|\n]*?--add-label(?:\s+|=)[\"']?(?:[^\s,\"']*,)*"
+    + re.escape(OVERRIDE_LABEL)
+    + r"(?![\w-])"
 )
 GH_API = re.compile(r"\bgh\s+api\b")
 # `git`, then global options (-C dir, -c k=v, --flag), then `push` and its arguments up to the next command.
