@@ -9,7 +9,7 @@ name: Claude
 # the job's own GITHUB_TOKEN only checks out. Subprocesses get no secrets (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB), and
 # the action's git wrapper pushes only the agent/ branch it created, which starts no workflow. Rulesets reject a
 # push from the app to master, to v* tags and to dev (a pull request with passing checks and no bypass actor is the
-# only way into dev). A pull request into dev must pass ai-review (ai-review.yml), but the app's token sits in
+# only way into dev). A pull request into dev must pass `ai-review (dev)` (ai-review.yml), but the app's token sits in
 # .git/config during the run, so a hijacked run could still merge a passing one. CI publishes only the owner's
 # pushes and fails loudly on anyone else's (ci.yml `owner-pushes-only`). It runs on the owner's Claude subscription
 # (CLAUDE_CODE_OAUTH_TOKEN).

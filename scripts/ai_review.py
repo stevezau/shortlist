@@ -1,8 +1,9 @@
 """The gate and runner behind `.github/workflows/ai-review.yml`: AI reviewers on a pull request's final diff.
 
 A pull request into `dev` may merge only after every reviewer its changed paths need has run on the diff and found
-nothing HIGH, or after the owner's `ai-review-override` label (added after the last push) says it may. A release
-pull request into `master` gets one architecture review of everything the release carries, and fails on a HIGH.
+nothing HIGH, or after the owner's `ai-review-override` label (added after the last push; it passes one `dev` or
+`master` push) says it may. A release pull request into `master` gets one architecture review of everything the
+release carries, and fails on a HIGH.
 
 The reviewers read a diff written by someone else, so they get only Read, Grep and Glob, and anything but a valid
 findings list counts as a failure. The workflow runs this script from the BASE branch, with the base branch's agent
@@ -20,9 +21,11 @@ Standard library only, so the workflow needs no install step before it.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import time
@@ -372,8 +375,17 @@ def _start(reviewer: str, root: Path, head: Path, review_dir: Path, base: str) -
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
+        start_new_session=True,
     )
     return process, model, _prompt(body, review_dir, base)
+
+
+def _kill_group(process: subprocess.Popen) -> None:
+    """Kill the reviewer and anything it started: a child holding the pipes open would block `communicate`."""
+    with contextlib.suppress(ProcessLookupError):
+        os.killpg(process.pid, signal.SIGKILL)
+    with contextlib.suppress(subprocess.TimeoutExpired):
+        process.communicate(timeout=10)
 
 
 def _collect(reviewer: str, process: subprocess.Popen, prompt: str, deadline: float) -> dict | None:
@@ -381,14 +393,16 @@ def _collect(reviewer: str, process: subprocess.Popen, prompt: str, deadline: fl
     try:
         stdout, stderr = process.communicate(prompt, timeout=max(0.1, deadline - time.monotonic()))
     except subprocess.TimeoutExpired:
-        process.kill()
-        process.communicate()
+        _kill_group(process)
         print(f"::warning::{reviewer} did not finish within {REVIEW_TIMEOUT_S}s")
         return None
     try:
         result = json.loads(stdout)
     except ValueError:
         result = None
+    if process.returncode != 0:
+        print(f"::warning::{reviewer} exited {process.returncode}: {stderr.strip()[:300]}")
+        return None
     if validate(result) is None:
         print(f"::warning::{reviewer} gave no valid result (exit {process.returncode}): {stderr.strip()[:300]}")
     return result
@@ -404,15 +418,27 @@ def review(head: Path, out: Path) -> int:
     write_diff(head, f"origin/{base}", review_dir)
     deadline = time.monotonic() + REVIEW_TIMEOUT_S
 
-    started = {reviewer: _start(reviewer, root, head, review_dir, base) for reviewer in reviewers}
-    models = {reviewer: model for reviewer, (_, model, _) in started.items()}
+    started: dict[str, tuple[subprocess.Popen, str, str]] = {}
+    models: dict[str, str] = {}
+    for reviewer in reviewers:
+        try:
+            started[reviewer] = _start(reviewer, root, head, review_dir, base)
+            models[reviewer] = started[reviewer][1]
+        except Exception as error:
+            print(f"::warning::{reviewer} could not start: {type(error).__name__}: {str(error)[:200]}")
+    results: dict[str, dict | None] = {reviewer: None for reviewer in reviewers}
     # One thread per reviewer: each feeds its own stdin and waits, so the reviewers run side by side.
     with ThreadPoolExecutor(max_workers=max(1, len(started))) as pool:
         futures = {
             reviewer: pool.submit(_collect, reviewer, process, prompt, deadline)
             for reviewer, (process, _, prompt) in started.items()
         }
-        results: dict[str, dict | None] = {reviewer: future.result() for reviewer, future in futures.items()}
+        for reviewer, future in futures.items():
+            try:
+                results[reviewer] = future.result()
+            except Exception as error:
+                _kill_group(started[reviewer][0])
+                print(f"::warning::{reviewer} failed while running: {type(error).__name__}: {str(error)[:200]}")
 
     verdict = aggregate(reviewers, results)
     _append("GITHUB_STEP_SUMMARY", render_summary(reviewers, models, results))

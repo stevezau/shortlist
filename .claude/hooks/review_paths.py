@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import subprocess
 from pathlib import Path
 
@@ -96,11 +97,16 @@ def _needs_architecture_review(stats: dict[str, int]) -> bool:
     return sum(counted.values()) >= ARCHITECTURE_LINES or len(modules) >= ARCHITECTURE_MODULES
 
 
+AGENT_INSTRUCTIONS = re.compile(r"(?i)^(agents|claude|gemini)(\.[\w-]+)?\.md$")
+
+
 def _is_docs(path: str) -> bool:
-    """Prose a docs review covers: docs/ and any Markdown file outside the agent folders."""
-    if path.startswith((".claude/", ".agents/")):
+    """Prose a docs review covers: Markdown outside the agent folders, except files that instruct an agent."""
+    if path.startswith((".claude/", ".agents/")) or path == ".github/copilot-instructions.md":
         return False
-    return path.startswith("docs/") or path.endswith(".md")
+    if AGENT_INSTRUCTIONS.match(path.rsplit("/", 1)[-1]):
+        return False
+    return path.endswith(".md")
 
 
 def reviewers_for(stats: dict[str, int]) -> list[str]:
@@ -114,7 +120,10 @@ def reviewers_for(stats: dict[str, int]) -> list[str]:
         needed.append("code-review")
     if any(path.startswith(("shortlist/engine/", "shortlist/server/")) for path in paths):
         needed.append("safety-review")
-    if any(_is_docs(path) or path.startswith("web/src/") for path in paths):
+    if any(
+        _is_docs(path) or path.startswith("web/src/") or (path.startswith("docs/") and not path.endswith(".md"))
+        for path in paths
+    ):
         needed.append("docs-review")
     if _needs_architecture_review(stats):
         needed.append("architecture-review")

@@ -48,7 +48,7 @@ Open PRs against `dev`. A PR runs the full CI suite (lint, tests on Python 3.12,
 Playwright e2e suite) and an AI review of its diff. Once the PR is merged, CI publishes `ghcr.io/stevezau/shortlist:dev`.
 `master` is the stable branch and moves only by a `dev` to `master` PR at release time.
 
-A pull request from a fork can't get the AI review (forks get no secrets), so `ai-review` fails until the owner pushes the branch into this repository or adds the `ai-review-override` label.
+A pull request from a fork that needs a reviewer fails `ai-review (dev)` until the owner pushes the branch into this repository or adds the `ai-review-override` label.
 
 ## Reporting bugs
 

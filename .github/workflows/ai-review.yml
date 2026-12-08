@@ -4,8 +4,8 @@ name: AI review
 # found a HIGH problem (scripts/ai_review.py; the path rules are .claude/hooks/review_paths.py). A release pull
 # request into `master` gets one architecture review of everything it carries, and fails on a HIGH. One job,
 # `ai-review (dev)` or `ai-review (master)` by base branch, is required on that branch, so a result for one base
-# can't satisfy the other. Retargeting a pull request's base starts no run: close and reopen it. The owner can pass a `dev` pull request for one push with the
-# `ai-review-override` label, added after that push, then "Re-run failed jobs".
+# can't satisfy the other. Retargeting a pull request's base starts no run: close and reopen it. The owner can pass one `dev` or `master` push (a release pull
+# request too) with the `ai-review-override` label, added after that push, then "Re-run failed jobs".
 #
 # The job runs the BASE branch's script and agent prompts on the pull request's checkout, so a pull request can't
 # rewrite its own review. The workflow file itself still comes from the pull request. Reviewers run the `claude` CLI

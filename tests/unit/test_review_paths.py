@@ -42,6 +42,17 @@ class TestReviewersFor:
     @pytest.mark.parametrize(
         "path",
         [
+            "AGENTS.md",
+            "web/AGENTS.md",
+            "web/CLAUDE.md",
+        ],
+    )
+    def test_docs_site_code_and_agent_prompts_need_code_review(self, path):
+        assert review_paths.reviewers_for({path: 1}) == ["code-review"]
+
+    @pytest.mark.parametrize(
+        "path",
+        [
             "web/index.html",
             "web/tailwind.config.ts",
             ".claude/settings.json",
@@ -54,6 +65,34 @@ class TestReviewersFor:
     )
     def test_every_other_path_defaults_to_code_review(self, path):
         assert review_paths.reviewers_for({path: 1}) == ["code-review"]
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "CLAUDE.local.md",
+            "AGENTS.override.md",
+            "docs/sub/CLAUDE.md",
+            "GEMINI.md",
+            ".github/copilot-instructions.md",
+        ],
+    )
+    def test_agent_instruction_files_are_not_prose(self, path):
+        assert review_paths.reviewers_for({path: 1}) == ["code-review"]
+
+    @pytest.mark.parametrize(
+        "path",
+        [
+            "docs/_plugins/x.rb",
+            "docs/Gemfile",
+            "docs/Gemfile.lock",
+            "docs/_includes/head.html",
+            "docs/_layouts/default.html",
+            "docs/assets/js/a.js",
+            "docs/_config.yml",
+        ],
+    )
+    def test_a_non_markdown_docs_file_needs_code_and_docs_review(self, path):
+        assert review_paths.reviewers_for({path: 1}) == ["code-review", "docs-review"]
 
     def test_a_web_source_file_needs_code_and_docs_review(self):
         assert review_paths.reviewers_for({"web/src/pages/x.tsx": 5}) == ["code-review", "docs-review"]

@@ -10,7 +10,7 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   tree already has a green push or `workflow_dispatch` run (matched on `head_commit.tree_id`) skips the tests and only
   publishes (`already-green` job in `ci.yml`, which runs `scripts/ci_already_green.sh`); a tree that never passed
   runs everything, and so does any doubt (an API error, a rate limit, unexpected output). A `master` push runs
-  nothing, and a `dev` → `master` PR runs only `ai-review`: `master`'s other required checks are read from
+  nothing, and a `dev` → `master` PR runs only `ai-review (master)`: `master`'s other required checks are read from
   the PR head commit, which is the `dev` tip and already carries them. The PR branch is normally the `dev` tip
   itself, so its tree has a green run and the merge's `dev` push skips the tests. If a release PR ever shows those checks as "expected"
   instead of passed, run `gh workflow run ci.yml --ref dev` and say so to the owner.
@@ -33,16 +33,16 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   publishes to a tag that already exists, so the tag ruleset doesn't block it.
   `enforce_admins` is off on both for emergencies.
 
-  `ai-review` (`.github/workflows/ai-review.yml`) runs every reviewer the changed paths need on a `dev` PR's final
+  `ai-review (dev)` (`.github/workflows/ai-review.yml`) runs every reviewer the changed paths need on a `dev` PR's final
   diff and fails on a HIGH finding. On a `dev` → `master` PR it runs one architecture review of the whole release
-  and fails on a HIGH. The owner passes one `dev` push with the `ai-review-override` label, added after that push,
+  and fails on a HIGH. The owner passes one `dev` or `master` push with the `ai-review-override` label, added after that push,
   then "Re-run failed jobs". It can't stop an agent that holds the owner's GitHub login from adding the
-  label or merging; the guard hook and deny rules block only the usual forms.
+  label (release pull requests included) or merging; the guard hook and deny rules block only the usual forms.
   Retargeting a pull request's base starts no run: close and reopen it. The Dependabot pip lock commit
-  (`dependabot-lock.yml`, pushed with `GITHUB_TOKEN`) starts no `pull_request` run either, so `ai-review` has no
+  (`dependabot-lock.yml`, pushed with `GITHUB_TOKEN`) starts no `pull_request` run either, so `ai-review (dev)` has no
   result on that head; the owner closes and reopens the PR to run it. Dependabot runs see only Dependabot
   secrets, so the owner adds `CLAUDE_CODE_OAUTH_TOKEN` there too, or reads the change and adds the override label.
-  A pull request that changes `.github/workflows/` can rewrite the check that reviews it, so its green `ai-review`
+  A pull request that changes `.github/workflows/` can rewrite the check that reviews it, so its green `ai-review (dev)`
   proves nothing, since any workflow can post a check with that name; the owner reads those by hand.
 
   Commit the release to `dev` through a pull request and promote it. A commit that

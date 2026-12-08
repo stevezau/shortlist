@@ -391,15 +391,20 @@ class TestWriteDiff:
 
 
 STUB = """#!{python}
-import json, sys, time
+import sys, time
+start = time.time()
 sys.stdin.read()
 time.sleep({sleep})
 print({output!r})
+if {marks!r}:
+    with open({marks!r}, "a") as marks:
+        marks.write(f"{{start}} {{time.time()}}\\n")
+sys.exit({code})
 """
 
 
-def _stub(path: Path, output: str, sleep: float = 0) -> Path:
-    path.write_text(STUB.format(python=sys.executable, sleep=sleep, output=output))
+def _stub(path: Path, output: str, sleep: float = 0, marks: Path | None = None, code: int = 0) -> Path:
+    path.write_text(STUB.format(python=sys.executable, sleep=sleep, output=output, marks=str(marks or ""), code=code))
     path.chmod(0o755)
     return path
 
@@ -440,20 +445,90 @@ def job(tmp_path, monkeypatch):
 class TestReview:
     def test_reviewers_run_side_by_side_and_their_results_are_written(self, job, tmp_path, monkeypatch):
         head, out, summary, _ = job
-        stub = _stub(tmp_path / "claude", json.dumps(_result(_finding("low"))), sleep=2)
+        stub = _stub(tmp_path / "claude", json.dumps(_result(_finding("low"))), sleep=1, marks=tmp_path / "marks")
         monkeypatch.setenv("AI_REVIEW_CLAUDE", str(stub))
 
-        started = time.monotonic()
         code = ai_review.review(head, out)
-        elapsed = time.monotonic() - started
 
         assert code == 0
-        assert elapsed < 3.5  # two 2s reviewers in under the 4s they would take one after the other
+        spans = [tuple(map(float, line.split())) for line in (tmp_path / "marks").read_text().splitlines()]
+        assert len(spans) == 2
+        (start_a, end_a), (start_b, end_b) = spans
+        assert start_a < end_b and start_b < end_a  # the two runs overlap in time
         assert (out / "ai-review.md").read_text().splitlines()[0] == "<!-- ai-review -->"
         assert "passed" in (out / "ai-review.md").read_text()
         table = summary.read_text()
         assert "code-review" in table and "docs-review" in table
         assert "+two" in (out / "review" / "diff.patch").read_text()
+
+    def test_a_megabyte_of_output_is_still_parsed(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        big = _result(_finding("low", summary="x" * 500), padding="p" * 1_000_000)
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(_stub(tmp_path / "claude", json.dumps(big))))
+
+        assert ai_review.review(head, out) == 0
+
+    def test_a_child_holding_the_pipes_open_past_the_deadline_still_fails_promptly(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        stub = tmp_path / "claude"
+        stub.write_text(
+            f"#!{sys.executable}\nimport subprocess, sys, time\nsys.stdin.read()\n"
+            "subprocess.Popen(['sleep', '60'])\ntime.sleep(60)\n"
+        )
+        stub.chmod(0o755)
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(stub))
+        monkeypatch.setattr(ai_review, "REVIEW_TIMEOUT_S", 0.5)
+
+        started = time.monotonic()
+        code = ai_review.review(head, out)
+
+        assert code == 1
+        assert time.monotonic() - started < 8
+        assert "failed" in (out / "ai-review.md").read_text()
+
+    def test_a_collect_that_raises_still_kills_the_reviewer(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        (out / "reviewers.json").write_text(json.dumps(["code-review"]))
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(_stub(tmp_path / "claude", json.dumps(_result()), sleep=30)))
+        started = []
+        real_start = ai_review._start
+
+        def start(*args):
+            started.append(real_start(*args))
+            return started[-1]
+
+        def boom(*args):
+            raise RuntimeError("collect broke")
+
+        monkeypatch.setattr(ai_review, "_start", start)
+        monkeypatch.setattr(ai_review, "_collect", boom)
+
+        assert ai_review.review(head, out) == 1
+        assert started[0][0].poll() is not None
+
+    def test_a_missing_claude_fails_closed_and_still_writes_the_comment(self, job, tmp_path, monkeypatch):
+        head, out, summary, _ = job
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(tmp_path / "does-not-exist"))
+
+        assert ai_review.review(head, out) == 1
+        assert "failed" in (out / "ai-review.md").read_text()
+        assert "code-review" in summary.read_text()
+
+    def test_a_missing_agent_file_fails_closed_and_the_others_still_run(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(_stub(tmp_path / "claude", json.dumps(_result()))))
+        (out / "reviewers.json").write_text(json.dumps(["code-review", "no-such-reviewer"]))
+
+        assert ai_review.review(head, out) == 1
+        assert "no-such-reviewer returned no valid result" in (out / "ai-review.md").read_text()
+
+    def test_exit_one_with_valid_looking_json_fails_closed(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        stub = _stub(tmp_path / "claude", json.dumps(_result()), code=1)
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(stub))
+
+        assert ai_review.review(head, out) == 1
+        assert "failed" in (out / "ai-review.md").read_text()
 
     def test_a_reviewer_past_the_deadline_fails_closed(self, job, tmp_path, monkeypatch):
         head, out, _, _ = job

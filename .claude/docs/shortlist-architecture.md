@@ -285,11 +285,11 @@ What runs, by event:
 | `workflow_dispatch` on a branch  | every test job, `docker-smoke`                      | nothing                           |
 | push `dev`, commit already green | `already-green`, gates, `docker`                    | `:dev`                            |
 | push `dev`, otherwise            | every test job, `docker-smoke`, `docker`            | `:dev`                            |
-| pull request into `dev`          | every test job, `docker-smoke`, `ai-review`         | nothing                           |
-| pull request into `master`       | `ai-review` (nothing else runs)                     | nothing                           |
+| pull request into `dev`          | every test job, `docker-smoke`, `ai-review (dev)`   | nothing                           |
+| pull request into `master`       | `ai-review (master)` (nothing else runs)            | nothing                           |
 | push tag `v*`                    | as a `dev` push, then `release`                     | `:latest` + `:<version>` + `:dev` |
 
-A push to `master` runs nothing, and a `dev` → `master` PR runs only `ai-review` (`ai-review.yml`): the PR
+A push to `master` runs nothing, and a `dev` → `master` PR runs only `ai-review (master)` (`ai-review.yml`): the PR
 head is the `dev` tip, whose push run already carries `master`'s required checks.
 
 `docker` is gated on `github.event_name == 'push' && (ref == refs/heads/dev || ref starts with
