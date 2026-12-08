@@ -672,6 +672,13 @@ class TestNoMergeGuard:
         for rule in ("Bash(gh pr merge)", "Bash(gh pr merge *)", "Bash(gh pr review *)", "Bash(gh api *)"):
             assert rule in deny
 
+    def test_settings_deny_github_mcp_merge_review_and_writes(self):
+        deny = json.loads((REPO / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+
+        for tool in ("merge_pull_request", "pull_request_review_write", "push_files", "create_or_update_file"):
+            assert f"mcp__github__{tool}" in deny
+        assert "mcp__github__delete_file" in deny
+
     def test_settings_register_the_guard_on_bash(self):
         pre = json.loads((REPO / ".claude" / "settings.json").read_text())["hooks"]["PreToolUse"]
 
