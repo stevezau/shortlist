@@ -9,12 +9,14 @@ GitHub UI.
 The command is searched with regexes, not parsed, so `sh -c '...'`, `bash -lc "..."`, `$(...)`, `;`, `&&` and `|`
 forms are all caught. It denies (exit 2, one line on stderr) a command that holds:
 
-- `gh` ... `pr` ... `merge` in one command, with any global flags between the words (`gh -R o/r pr merge 5`);
+- `gh pr merge` as shell words, with any flags between them (`gh -R o/r pr merge 5`), also inside `sh -c '...'`;
+  `gh pr create --title "merge fix"` is allowed. A segment that will not split into words is matched as raw text;
 - `gh api` with a path ending in `/merge` or `/merges`, or a GraphQL `mergePullRequest` or
   `enablePullRequestAutoMerge`, even over a backslash-newline continuation;
 - `ai-review-override` together with `label` (applying that label is the owner's call);
 - `git push` that forces, mirrors, pushes all refs, sends a `+` refspec, targets dev, main or master, or
-  names no refspec while the current branch is one of those. `--tags` alone pushes tags only and is allowed.
+  names no refspec while the current branch is one of those, or does either after a `cd` or `pushd` (the branch
+  is then unknown). `--repo=X` supplies the remote. `--tags` alone pushes tags only and is allowed.
 
 Anything it cannot work out is allowed.
 """
@@ -31,10 +33,12 @@ from _hooklib import read_payload
 
 PROTECTED = {"dev", "main", "master"}
 FORCE_OPTIONS = {"-f", "--force", "--force-if-includes", "--mirror", "--all"}
-VALUE_OPTIONS = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
+VALUE_OPTIONS = {"-o", "--push-option", "--receive-pack", "--exec"}
+GH_VALUE_OPTIONS = {"-R", "--repo", "--hostname"}
+MOVES_DIRECTORY = re.compile(r"(?<![\w.-])(?:cd|pushd)\s")
 
 SEGMENT_END = re.compile(r"[;&|\n()`]")
-GH_PR_MERGE = re.compile(r"\bgh\b.*\bpr\b.*\bmerge\b")
+GH_PR_MERGE = re.compile(r"\bgh\b.*\bpr\b.*\bmerge\b")  # the fallback when a segment will not shlex-split
 GH_API_MERGE = re.compile(r"\bgh\b.*\bapi\b.*/merges?(?![\w.-])")
 GH_GRAPHQL_MERGE = re.compile(r"\bgh\b[\s\S]*\bapi\b[\s\S]*(?:mergePullRequest|enablePullRequestAutoMerge)")
 OVERRIDE_LABEL = "ai-review-override"
@@ -75,14 +79,63 @@ def argument_lists(raw: str) -> list[list[str]]:
     return lists
 
 
-def push_problem(tokens: list[str], options: str, payload_cwd: str | None) -> str | None:
-    """Why a `git push` with these arguments is refused, else None."""
+def words_merge(words: list[str]) -> bool:
+    """True when the words hold `gh [options] pr [options] merge`, the options being `-R x`, `--repo x`, `--flag`."""
+    for index, word in enumerate(words):
+        if word.rsplit("/", 1)[-1] != "gh":
+            continue
+        stage = 0  # 0: looking for `pr`, 1: looking for `merge`
+        skip = False
+        for token in words[index + 1 :]:
+            if skip:
+                skip = False
+            elif token in GH_VALUE_OPTIONS:
+                skip = True
+            elif token.startswith("-"):
+                continue
+            elif stage == 0 and token == "pr":
+                stage = 1
+            elif stage == 1 and token == "merge":
+                return True
+            else:
+                break
+    return False
+
+
+def gh_merge(text: str) -> bool:
+    """True when `text` runs `gh pr merge`, also inside a quoted `sh -c '...'` word.
+
+    The check is on shell words, so `gh pr create --title "merge fix"` passes. A segment that will not split into
+    words falls back to the raw-text match, which denies.
+    """
+    for segment in SEGMENT_END.split(text):
+        try:
+            words = shlex.split(segment)
+        except ValueError:
+            if GH_PR_MERGE.search(segment):
+                return True
+            continue
+        if words_merge(words) or any(" " in word and gh_merge(word) for word in words):
+            return True
+    return False
+
+
+def push_problem(tokens: list[str], options: str, payload_cwd: str | None, moved: bool = False) -> str | None:
+    """Why a `git push` with these arguments is refused, else None.
+
+    `moved` is True when a `cd` or `pushd` came before the push: the branch it would push is then unknown.
+    """
     refspecs: list[str] = []
     seen_remote = False
     skip_next = False
     for token in tokens:
         if skip_next:
             skip_next = False
+        elif token == "--repo":  # the remote is its value, so a following word is a refspec
+            seen_remote = True
+            skip_next = True
+        elif token.startswith("--repo="):
+            seen_remote = True
         elif token in VALUE_OPTIONS:
             skip_next = True
         elif (
@@ -101,6 +154,11 @@ def push_problem(tokens: list[str], options: str, payload_cwd: str | None) -> st
             refspecs.append(token)
     dir_option = GIT_DIR_OPTION.findall(options)
     directory = dir_option[-1].strip("\"'") if dir_option else payload_cwd
+    if moved and not dir_option and "--tags" not in tokens:
+        if not refspecs:
+            return "git push after cd, with no branch named"
+        if any(destination(refspec) in ("HEAD", "@") and ":" not in refspec for refspec in refspecs):
+            return "git push of HEAD after cd"
     for refspec in refspecs:
         dest = destination(refspec)
         if dest in ("HEAD", "@") and ":" not in refspec:
@@ -117,9 +175,9 @@ def push_problem(tokens: list[str], options: str, payload_cwd: str | None) -> st
 def blocked(command: str, payload_cwd: str | None) -> str | None:
     """What the command does that is refused, else None."""
     command = re.sub(r"\\\r?\n", " ", command)
+    if gh_merge(command):
+        return "gh pr merge"
     for segment in SEGMENT_END.split(command):
-        if GH_PR_MERGE.search(segment):
-            return "gh pr merge"
         if GH_API_MERGE.search(segment):
             return "a gh api merge call"
     if GH_GRAPHQL_MERGE.search(command):
@@ -127,8 +185,9 @@ def blocked(command: str, payload_cwd: str | None) -> str | None:
     if OVERRIDE_LABEL in command and "label" in command:
         return f"the {OVERRIDE_LABEL} label"
     for match in GIT_PUSH.finditer(command):
+        moved = bool(MOVES_DIRECTORY.search(command[: match.start()]))
         for tokens in argument_lists(match["args"]):
-            if problem := push_problem(tokens, match["options"], payload_cwd):
+            if problem := push_problem(tokens, match["options"], payload_cwd, moved):
                 return problem
     return None
 

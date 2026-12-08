@@ -609,7 +609,69 @@ class TestReviewersFor:
     def test_a_numstat_row_with_no_path_is_skipped(self):
         parse = load_stop_gate().parse_numstat
 
-        assert parse("1\t2\ta.py\n3\t4\t\n-\t-\tb.png\n") == [("a.py", 1, 2), ("b.png", 0, 0)]
+        assert parse("1\t2\ta.py\0003\t4\t\0-\t-\tb.png\000") == [("a.py", 1, 2), ("b.png", 0, 0)]
+
+    def test_a_non_ascii_or_newline_path_is_read_whole(self):
+        parse = load_stop_gate().parse_numstat
+
+        assert parse("1\t0\t.github/workflows/\u00fc.yml\0002\t0\ta\nb.py\000") == [
+            (".github/workflows/\u00fc.yml", 1, 0),
+            ("a\nb.py", 2, 0),
+        ]
+
+    def git_repo(self, tmp_path):
+        root = tmp_path / "gitrepo"
+        root.mkdir()
+        env = {
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@e.x",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@e.x",
+        }
+
+        def git(*args):
+            subprocess.run(["git", *args], cwd=root, check=True, capture_output=True, env={**os.environ, **env})
+
+        git("init", "-q", "-b", "dev")
+        (root / "README.md").write_text("x\n")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        return root, git
+
+    def test_a_quoted_name_still_selects_reviewers(self, tmp_path):
+        root, git = self.git_repo(tmp_path)
+        (root / "shortlist" / "engine").mkdir(parents=True)
+        (root / "shortlist" / "engine" / "x_\u00fc.py").write_text("X = 1\n")
+        (root / "docs").mkdir()
+        (root / "docs" / "\u00fc.md").write_text("words\n")
+        git("add", ".")
+        git("commit", "-qm", "change")
+
+        needed = load_stop_gate().required_reviewers(root, "HEAD~1")
+
+        assert needed == ["code-review", "safety-review", "docs-review"]
+
+    def test_a_new_untracked_python_file_requires_code_review(self, tmp_path):
+        root, _ = self.git_repo(tmp_path)
+        (root / "shortlist").mkdir()
+        (root / "shortlist" / "new_\u00fc.py").write_text("X = 1\n")
+
+        assert load_stop_gate().required_reviewers(root, "HEAD") == ["code-review"]
+
+    def test_an_untracked_binary_or_ignored_file_adds_nothing(self, tmp_path):
+        root, _ = self.git_repo(tmp_path)
+        (root / "blob.bin").write_bytes(b"\0\1\2")
+        (root / ".gitignore").write_text("skip.py\n")
+        (root / "skip.py").write_text("X = 1\n")
+
+        assert load_stop_gate().required_reviewers(root, "HEAD") == []
+
+    def test_untracked_lines_count_toward_the_architecture_size(self, tmp_path):
+        root, _ = self.git_repo(tmp_path)
+        (root / "shortlist").mkdir()
+        (root / "shortlist" / "big.py").write_text("x = 1\n" * 500)
+
+        assert "architecture-review" in load_stop_gate().required_reviewers(root, "HEAD")
 
     def test_the_order_is_code_safety_docs_architecture(self, reviewers_for):
         changes = [("docs/g.md", 1, 0), ("shortlist/engine/a.py", 1, 0), ("shortlist/server/b.py", 1, 0)]
@@ -679,6 +741,18 @@ class TestNoMergeGuard:
             "git --namespace n push origin dev",
             "gh issue edit 5 --add-label ai-review-override",
             "gh api repos/o/r/issues/5/labels -f 'labels[]=ai-review-override'",
+            "cd x && git push origin HEAD",
+            "cd x && git push",
+            "cd x; git push origin @",
+            "pushd /tmp/x && git push -u origin HEAD",
+            "git push --repo=origin main",
+            "git push --repo origin main",
+            "git push --receive-pack=x --repo=origin dev",
+            "sh -c 'gh pr merge 5'",
+            'bash -lc "gh -R o/r pr merge 5"',
+            "GH_TOKEN=x gh pr merge",
+            "gh pr merge",
+            "gh pr create --title 'x; y' && gh pr merge 5",
         ],
     )
     def test_a_merge_or_protected_push_is_denied(self, command, project, tmp_path):
@@ -709,6 +783,13 @@ class TestNoMergeGuard:
             "gh pr view 5 --json mergeable",
             "gh pr view 5",
             "gh pr create --draft",
+            'gh pr create --title "merge fix"',
+            'gh issue comment 5 -b "pr merge"',
+            "gh pr view 5 --json mergeable",
+            "cd x && git push origin feature",
+            "cd x && git push --tags",
+            "git push --repo=origin feature",
+            "git push --receive-pack=x origin feature",
             "git status",
             "ls",
         ],

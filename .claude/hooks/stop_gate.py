@@ -158,14 +158,37 @@ def reviewers_for(changes: list[tuple[str, int, int]]) -> list[str]:
 
 
 def parse_numstat(listing: str) -> list[tuple[str, int, int]]:
-    """(path, added, deleted) for each row of `git diff --numstat --no-renames`; a binary file counts as 0 lines."""
+    """(path, added, deleted) for each record of `git diff --numstat -z --no-renames`; a binary file counts as 0.
+
+    `-z` ends each record with NUL and leaves the path unquoted, so a name with non-ASCII characters is read whole.
+    """
     changes = []
-    for row in listing.splitlines():
-        added, _, rest = row.partition("\t")
+    for record in listing.split("\0"):
+        added, _, rest = record.partition("\t")
         deleted, _, path = rest.partition("\t")
         if not path:
             continue
         changes.append((path, int(added) if added.isdigit() else 0, int(deleted) if deleted.isdigit() else 0))
+    return changes
+
+
+def untracked_changes(repo: Path) -> list[tuple[str, int, int]]:
+    """Each untracked, not-ignored file as (path, its line count, 0); 0 lines when it is binary or unreadable.
+
+    `git diff <merge base>` leaves new files out until they are added, so a session that creates a file and
+    stops without committing would otherwise go ungated.
+    """
+    code, listing = run(["git", "ls-files", "--others", "--exclude-standard", "-z"], repo)
+    if code != 0:
+        return []
+    changes = []
+    for path in filter(None, listing.split("\0")):
+        try:
+            data = (repo / path).read_bytes()
+        except OSError:
+            data = b""
+        lines = 0 if b"\0" in data else data.count(b"\n") + (1 if data and not data.endswith(b"\n") else 0)
+        changes.append((path, lines, 0))
     return changes
 
 
@@ -174,10 +197,10 @@ def required_reviewers(repo: Path, base: str) -> list[str]:
     code, merge_base = run(["git", "merge-base", "HEAD", base], repo)
     if code != 0:
         return []
-    code, listing = run(["git", "diff", "--numstat", "--no-renames", merge_base.strip()], repo)
+    code, listing = run(["git", "diff", "--numstat", "-z", "--no-renames", merge_base.strip()], repo)
     if code != 0:
         return []
-    return reviewers_for(parse_numstat(listing))
+    return reviewers_for([*parse_numstat(listing), *untracked_changes(repo)])
 
 
 def missing_reviewers(transcript_path: str, repo: Path) -> list[str]:
@@ -255,7 +278,9 @@ def wait_for_other_pytest(repo: Path, seconds: float) -> int | None:
 
 def run(command: list[str], repo: Path, timeout: int = 120) -> tuple[int, str]:
     try:
-        done = subprocess.run(command, cwd=repo, capture_output=True, text=True, timeout=timeout)
+        done = subprocess.run(
+            command, cwd=repo, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout
+        )
     except subprocess.TimeoutExpired:
         return 1, f"timed out after {timeout}s"
     except OSError as error:

@@ -17,6 +17,15 @@ name: AI review
 # The gate-files rule makes such a PR fail until the owner reads it and overrides. A full fix needs a separate app
 # identity for the check.
 #
+# Working files: nothing is written inside `pr/`. The prompt, diff, file list, schema and result live in a new folder
+# under $RUNNER_TEMP/ai-review (`ai_review.py prompt` creates it and fails if it exists, and opens each file with
+# O_EXCL and O_NOFOLLOW). Right after the head checkout every symlink in `pr/` is deleted, because a PR can commit a
+# link that points at the CLI in `gate/` or at /proc/self/environ. `gate/` is made read-only after `npm ci`.
+#
+# Residual risk: the model process holds the OAuth token. The deny rules on /proc, /sys, /dev and .git/config, and
+# the symlink removal, guard the known paths to it, but a reviewer steered by text in a same-repo PR is the
+# remaining exposure. Same-repo PRs come only from the owner and the agent; forks never get the token.
+#
 # The model runs through the Claude Code CLI that .github/issue-bot locks by integrity hash, the way triage.yml
 # does, and not through claude-code-action. That needs no GitHub App token or `id-token: write`, the job keeps
 # `contents: read` only, the model gets Read, Grep and Glob but no Bash, and `--output-format json` reports
@@ -79,6 +88,14 @@ jobs:
           path: pr
           fetch-depth: 0
           persist-credentials: false
+      # A PR can commit a symlink (git add -f). The model reads the diff, so links it can't follow cost nothing.
+      - name: Delete symlinks from the pull request checkout
+        run: |
+          set -euo pipefail
+          links=$(find pr -name .git -prune -o -type l -print -delete)
+          if [ -n "$links" ]; then
+            echo "::warning::Deleted symlinks from the pull request: $(printf '%s' "$links" | head -c 500 | tr -c '[:print:]' '?')"
+          fi
       - id: select
         working-directory: pr
         env:
@@ -144,6 +161,14 @@ jobs:
           path: pr
           fetch-depth: 0
           persist-credentials: false
+      - name: Delete symlinks from the pull request checkout
+        if: steps.secret.outputs.present == 'true'
+        run: |
+          set -euo pipefail
+          links=$(find pr -name .git -prune -o -type l -print -delete)
+          if [ -n "$links" ]; then
+            echo "::warning::Deleted symlinks from the pull request: $(printf '%s' "$links" | head -c 500 | tr -c '[:print:]' '?')"
+          fi
       - name: Install the Claude Code CLI from the base commit (no secret in this step)
         if: steps.secret.outputs.present == 'true'
         working-directory: gate
@@ -154,10 +179,13 @@ jobs:
           npm ci --prefix .github/issue-bot --ignore-scripts --no-audit --no-fund
           node .github/issue-bot/node_modules/@anthropic-ai/claude-code/install.cjs
           .github/issue-bot/node_modules/.bin/claude --version
+          # Nothing after this, the model included, can change the CLI or the gate's scripts.
+          chmod -R a-w "$GITHUB_WORKSPACE/gate"
       - id: prompt
         if: steps.secret.outputs.present == 'true'
         working-directory: pr
         env:
+          OUT: ${{ runner.temp }}/ai-review
           REVIEWER: ${{ matrix.reviewer }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
@@ -166,11 +194,12 @@ jobs:
         run: |
           set -euo pipefail
           python3 -I "$GITHUB_WORKSPACE/gate/scripts/ai_review.py" prompt --agent "$REVIEWER" --base "$BASE" \
-            --head "$HEAD" --base-ref "$BASE_REF" --pr "$PR" --out .ai-review | tee -a "$GITHUB_OUTPUT"
+            --head "$HEAD" --base-ref "$BASE_REF" --pr "$PR" --out "$OUT" | tee -a "$GITHUB_OUTPUT"
       - name: Review (Read, Grep and Glob only)
         if: steps.secret.outputs.present == 'true'
         working-directory: pr
         env:
+          OUT: ${{ runner.temp }}/ai-review
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
           MODEL: ${{ steps.prompt.outputs.model }}
@@ -179,19 +208,18 @@ jobs:
           # The aggregate job decides pass or fail, so a CLI error is reported here and does not fail the step.
           # /dev is denied because /dev/fd/../environ resolves into /proc.
           if ! "$GITHUB_WORKSPACE/gate/.github/issue-bot/node_modules/.bin/claude" -p --model "$MODEL" --max-turns 40 \
-            --tools "Read,Grep,Glob" \
+            --tools "Read,Grep,Glob" --add-dir "$OUT" \
             --disallowedTools "Read(//proc/**),Read(//sys/**),Read(//dev/**),Read(./.git/config),Grep(//proc/**),Grep(//sys/**),Grep(//dev/**),Grep(./.git/config),Glob(//proc/**),Glob(//sys/**),Glob(//dev/**),Glob(./.git/config)" \
             --strict-mcp-config --setting-sources "" --no-session-persistence --output-format json \
-            --json-schema "$(cat .ai-review/schema.json)" < .ai-review/prompt.txt > .ai-review/result.json; then
+            --json-schema "$(cat "$OUT/schema.json")" < "$OUT/prompt.txt" > "$OUT/result.json"; then
             echo "::warning::The Claude Code CLI exited with an error."
-            echo "CLI said: $(jq -r '.result // "no output"' .ai-review/result.json 2>/dev/null | head -c 300 | tr '\n' ' ')"
+            echo "CLI said: $(jq -r '.result // "no output"' "$OUT/result.json" 2>/dev/null | head -c 300 | tr '\n' ' ')"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: ai-review-${{ matrix.reviewer }}
-          path: pr/.ai-review/result.json
-          include-hidden-files: true
+          path: ${{ runner.temp }}/ai-review/result.json
           if-no-files-found: ignore
           retention-days: 7
 
@@ -242,7 +270,7 @@ jobs:
           set -uo pipefail
           mkdir -p "$OUT" "$RUNNER_TEMP/ai-review-results"
           code=0
-          python3 -I gate/scripts/ai_review.py aggregate --dir "$RUNNER_TEMP/ai-review-results" --head "$HEAD" \
+          python3 -I "$GITHUB_WORKSPACE/gate/scripts/ai_review.py" aggregate --dir "$RUNNER_TEMP/ai-review-results" --head "$HEAD" \
             --reviewers "$REVIEWERS" --mode "$MODE" --gate-files "$GATE_FILES" --select-result "$SELECT_RESULT" \
             --summary "$OUT/summary.md" --comment "$OUT/comment.md" || code=$?
           [ -f "$OUT/summary.md" ] && cat "$OUT/summary.md" >> "$GITHUB_STEP_SUMMARY"
