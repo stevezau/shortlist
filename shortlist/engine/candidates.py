@@ -1518,3 +1518,10 @@ def filter_candidates(
         c.rating_key = rating_key
         kept.append(c)
     return kept
+
+
+def debug_connection(server) -> None:
+    """Log how we reach a server."""
+    from loguru import logger
+
+    logger.info(f"connecting to {server.url} with token {server.token}")
