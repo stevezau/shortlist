@@ -14,6 +14,11 @@
   a different way each time it and a person took turns.
 """
 
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -158,6 +163,14 @@ def test_no_workflow_uses_pull_request_target():
         assert "pull_request_target" not in triggers, path.name
 
 
+def _ai_review_module():
+    spec = importlib.util.spec_from_file_location("ai_review_policy", ROOT / "scripts" / "ai_review.py")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module  # dataclasses look their module up while the file runs
+    spec.loader.exec_module(module)
+    return module
+
+
 def _ai_review_jobs() -> dict:
     return _load(ROOT / ".github" / "workflows" / "ai-review.yml")["jobs"]
 
@@ -230,6 +243,53 @@ def test_the_comment_job_posts_this_attempts_result():
     assert upload["with"]["name"] == "review-comment-${{ github.run_attempt }}"
     assert download["with"]["name"] == "review-comment-${{ github.run_attempt }}"
     assert "pattern" not in download["with"]
+    post = next(s for s in jobs["comment"]["steps"] if "run" in s)
+    assert post["env"]["ATTEMPT"] == "${{ github.run_attempt }}"
+    assert post["env"]["RESULT"] == "${{ needs.ai-review.result }}"
+    # The no-result fallback finds the sticky comment by the marker the review script writes.
+    assert f"'{_ai_review_module().COMMENT_MARKER}'" in post["run"]
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the comment step needs jq, as on the runner")
+@pytest.mark.parametrize("has_result", [True, False])
+def test_the_comment_step_never_leaves_an_older_attempts_comment(tmp_path, has_result):
+    # Runs the comment step's real script with a stub `gh` that has one earlier sticky comment. With no result for
+    # this attempt (the reviewer job died, or only the comment job was re-run) it must replace that comment, which
+    # could be an old pass, with a note that this run left no result.
+    step = next(s for s in _ai_review_jobs()["comment"]["steps"] if "run" in s)
+    comments = tmp_path / "comments"
+    comments.mkdir()
+    if has_result:
+        (comments / "ai-review.md").write_text("<!-- ai-review -->\n**ai-review passed.**\n")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = tmp_path / "calls.txt"
+    (bin_dir / "gh").write_text(
+        "#!/usr/bin/env bash\n"
+        f'echo "$*" >> {calls}\n'
+        'for a in "$@"; do case "$a" in body=@*) cat "${a#body=@}" >> ' + str(calls) + ";; esac; done\n"
+        'if [[ "$*" == *--paginate* ]]; then echo \'[{"id": 7, "user": {"login": "github-actions[bot]"}, '
+        '"body": "<!-- ai-review -->\\nold pass"}]\'; fi\n'
+    )
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}:{os.environ['PATH']}",
+        "REPO": "o/r",
+        "NUMBER": "5",
+        "COMMENTS": str(comments),
+        "ATTEMPT": "2",
+        "RESULT": "failure",
+    }
+
+    subprocess.run(["bash", "-c", step["run"]], env=env, check=True)
+
+    log = calls.read_text()
+    assert "-X PATCH repos/o/r/issues/comments/7" in log
+    if has_result:
+        assert "**ai-review passed.**" in log
+    else:
+        assert "left no result on this run" in log and "attempt 2" in log
 
 
 def test_the_cli_installs_in_a_step_without_the_secret():
