@@ -93,7 +93,8 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: review-comment-ai-review
+          # Per attempt: a re-run keeps the earlier attempt's artifact, and the comment job must post this one's.
+          name: review-comment-${{ github.run_attempt }}
           path: ${{ runner.temp }}/review/ai-review.md
           if-no-files-found: ignore
 
@@ -116,8 +117,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         continue-on-error: true
         with:
-          pattern: review-comment-*
-          merge-multiple: true
+          name: review-comment-${{ github.run_attempt }}
           path: ${{ runner.temp }}/comments
       # One sticky comment, found by the marker on its first line. Nothing from the pull request is
       # checked out; the files are text the review jobs wrote.
