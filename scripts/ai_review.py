@@ -58,12 +58,16 @@ REVIEW_PATHS = (
     ".github/issue-bot/",
     ".claude/hooks/",
     ".claude/agents/",
-    ".claude/rules/",  # the reviewers read their rubric from the pull request's tree
+    # The reviewers read their rubric from the pull request's tree: these, and AGENTS.md (see review_files).
+    ".claude/rules/",
+    ".agents/skills/",
+    "ARCHITECTURE.md",
     ".claude/settings.json",
     "scripts/ai_review.py",
 )
 # Shown in the patch as "Binary files differ"; everything else is diffed as text, so a NUL byte can't hide code.
-# A script renamed to one of these still shows its numstat line count, and whatever runs it is in the text diff.
+# write_diff's plain diff of these paths still shows a text file with such a name as text, so only content git
+# itself calls binary is hidden.
 BINARY_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2", ".ttf", ".pdf", ".zip", ".gz")
 
 FINDINGS_SCHEMA = {

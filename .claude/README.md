@@ -53,10 +53,10 @@ Each agent uses the cheapest model that does its job well.
   safety-review for the engine or server, docs-review when Markdown outside `.claude/` and `.agents/`, except AGENTS.md and CLAUDE.md files, or `web/src/`, changes, architecture-review for about 500
   changed lines outside tests, docs and generated files, or three modules. `@claude` on GitHub has the same gate. Which reviewer a diff needs is in
   `hooks/review_paths.py`.
-- A Bash command that merges a PR, adds the override label, calls the GitHub API or pushes `dev`, `main` or
+- A Bash command or GitHub MCP call that merges or approves a PR, adds the override label (in any letter case), calls the GitHub API or pushes `dev`, `main` or
   `master` is refused (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
 - CI's `ai-review (dev)` runs the same reviewers on every PR's final diff, and a PR merges into `dev` only with no HIGH
-  finding open. A PR that changes the review's own files (workflows, hooks, agents, rules, settings, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
+  finding open. A PR that changes the review's own files (workflows, hooks, agents, rules, skills, settings, `ARCHITECTURE.md`, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
   fails it until the owner reads them. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.

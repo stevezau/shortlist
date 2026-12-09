@@ -55,6 +55,17 @@
         ]
       },
       {
+        "matcher": "mcp__.*github.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/no_merge_guard.py\"",
+            "timeout": 10,
+            "statusMessage": "Checking for a merge or the override label"
+          }
+        ]
+      },
+      {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [
           {

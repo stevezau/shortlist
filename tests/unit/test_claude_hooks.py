@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -604,6 +605,7 @@ class TestNoMergeGuard:
             "gh -R o/r pr edit 5 --add-label ai-review-override",
             "gh pr edit 5 --add-label bug,ai-review-override",
             'gh pr edit 5 --add-label "ai-review-override"',
+            "gh pr edit 5 --add-label AI-Review-Override",
             "git push origin dev",
             "git push origin HEAD:dev",
             "git -C . push origin HEAD:dev",
@@ -665,6 +667,53 @@ class TestNoMergeGuard:
         result = self.run(cwd, tmp_path, command, "agent/x")
 
         assert result.returncode == 0, result.stderr
+
+    def run_mcp(self, cwd: Path, tmp_path: Path, tool: str, tool_input: dict):
+        payload = {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)}
+        return run_hook("no_merge_guard", payload, cwd, tmp_path)
+
+    @pytest.mark.parametrize(
+        ("tool", "tool_input"),
+        [
+            # A plugin-installed GitHub server has another prefix, so the settings deny list never sees it.
+            ("mcp__plugin_github_github__merge_pull_request", {"pullNumber": 5}),
+            ("mcp__plugin_github_github__pull_request_review_write", {"method": "create", "event": "APPROVE"}),
+            ("mcp__plugin_github_github__push_files", {"branch": "dev"}),
+            ("mcp__github__issue_write", {"method": "update", "labels": ["bug", "ai-review-override"]}),
+            # GitHub label names ignore case, so this applies the real label.
+            ("mcp__github__issue_write", {"method": "update", "labels": ["AI-Review-Override"]}),
+            ("mcp__plugin_github_github__issue_write", {"issue": {"labels": "ai-review-override"}}),
+            ("mcp__github__issue_write", {"labels": [{"name": "ai-review-override", "color": "B60205"}]}),
+            ("mcp__github__issue_write", {"labels": [" ai-review-override "]}),
+            ("mcp__github__issue_write", {"labels": "bug,ai-review-override"}),
+            ("mcp__plugin_github_github__create_or_update_file", {"path": "x", "branch": "dev"}),
+            ("mcp__plugin_github_github__delete_file", {"path": "x", "branch": "dev"}),
+        ],
+    )
+    def test_github_mcp_merges_writes_and_the_override_label_are_denied(self, cwd, tmp_path, tool, tool_input):
+        result = self.run_mcp(cwd, tmp_path, tool, tool_input)
+
+        assert result.returncode == 2, tool
+        assert result.stderr.strip() and "\n" not in result.stderr.strip()
+
+    @pytest.mark.parametrize(
+        ("tool", "tool_input"),
+        [
+            ("mcp__github__issue_write", {"method": "update", "labels": ["bug"], "body": "add ai-review-override"}),
+            ("mcp__github__update_pull_request", {"pullNumber": 5, "body": "the ai-review-override label"}),
+            ("mcp__github__pull_request_read", {"method": "get", "pullNumber": 5}),
+            ("mcp__context7__query-docs", {"labels": ["ai-review-override"]}),
+        ],
+    )
+    def test_other_mcp_calls_are_allowed(self, cwd, tmp_path, tool, tool_input):
+        assert self.run_mcp(cwd, tmp_path, tool, tool_input).returncode == 0
+
+    def test_settings_register_the_guard_on_every_github_mcp_server(self):
+        pre = json.loads((REPO / ".claude" / "settings.json").read_text())["hooks"]["PreToolUse"]
+
+        for tool in ("mcp__github__issue_write", "mcp__plugin_github_github__merge_pull_request"):
+            commands = [h["command"] for entry in pre if re.fullmatch(entry["matcher"], tool) for h in entry["hooks"]]
+            assert any("no_merge_guard.py" in command for command in commands), tool
 
     def test_settings_deny_merge_review_and_api(self):
         deny = json.loads((REPO / ".claude" / "settings.json").read_text())["permissions"]["deny"]
