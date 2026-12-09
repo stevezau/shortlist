@@ -10,6 +10,7 @@ import sys
 from pathlib import Path
 
 MAX_OUTPUT_LINES = 40
+OVERRIDE_LABEL = "ai-review-override"
 
 
 def read_payload() -> dict:

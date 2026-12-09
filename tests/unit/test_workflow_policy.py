@@ -148,3 +148,98 @@ def test_lock_commit_job_checks_head_before_writing():
     assert "git/ref/heads/$BRANCH" in script[: script.index("-X PUT")]
     assert '"$GITHUB_SHA"' in script[: script.index("-X PUT")]
     assert "parents" in before_put or "parents" in script[guard : script.index("-X PUT")]
+
+
+def test_no_workflow_uses_pull_request_target():
+    # It runs with a write token and secrets on a pull request's text; the review runs on pull_request instead.
+    for path in WORKFLOWS:
+        workflow = _load(path)
+        triggers = set(workflow["on"]) if isinstance(workflow["on"], dict) else {workflow["on"]}
+        assert "pull_request_target" not in triggers, path.name
+
+
+def _ai_review_jobs() -> dict:
+    return _load(ROOT / ".github" / "workflows" / "ai-review.yml")["jobs"]
+
+
+def test_the_review_check_has_no_if_and_is_named_for_its_base_branch():
+    # A job skipped by its own `if` reports Success to a required check. The name makes the check context
+    # `ai-review (dev)` or `ai-review (master)`, so a result for one base can't satisfy the other.
+    jobs = _ai_review_jobs()
+
+    assert "if" not in jobs["ai-review"]
+    assert jobs["ai-review"]["name"] == "ai-review (${{ github.event.pull_request.base.ref }})"
+    assert set(jobs) == {"ai-review", "comment"}
+
+
+def test_ai_review_is_not_started_by_a_label_event():
+    # A label event would cancel a real review through the per-PR concurrency group.
+    triggers = _load(ROOT / ".github" / "workflows" / "ai-review.yml")["on"]
+
+    assert set(triggers) == {"pull_request"}
+    assert "labeled" not in triggers["pull_request"]["types"]
+    assert triggers["pull_request"]["branches"] == ["dev", "master"]
+
+
+def test_the_review_job_only_reads_and_only_the_comment_job_writes_without_a_checkout():
+    jobs = _ai_review_jobs()
+
+    assert set(jobs["ai-review"]["permissions"].values()) == {"read"}
+    comment = jobs["comment"]
+    assert comment["permissions"]["pull-requests"] == "write"
+    assert not any("actions/checkout" in str(step.get("uses", "")) for step in comment["steps"])
+
+
+def test_the_comment_job_skips_fork_pull_requests():
+    comment = _ai_review_jobs()["comment"]
+
+    assert "always()" in comment["if"]
+    assert "github.event.pull_request.head.repo.full_name == github.repository" in comment["if"]
+
+
+def test_the_review_runs_the_base_branchs_script_and_reviewer_prompts():
+    steps = _ai_review_jobs()["ai-review"]["steps"]
+    checkouts = [s for s in steps if str(s.get("uses", "")).startswith("actions/checkout@")]
+    base, head = checkouts
+    assert base["with"]["path"] == "base" and "base.sha" in base["with"]["ref"]
+    assert head["with"]["path"] == "head" and head["with"]["persist-credentials"] is False
+    scripts = " ".join(str(s.get("run", "")) for s in steps)
+    assert "base/scripts/ai_review.py" in scripts
+    assert "head/scripts/ai_review.py" not in scripts
+
+
+def test_the_pull_requests_symlinks_are_gone_before_the_model_runs():
+    # A committed link (to /proc/self/environ, say) would let a reviewer's Read reach the job's token.
+    steps = _ai_review_jobs()["ai-review"]["steps"]
+    runs = [str(s.get("run", "")) for s in steps]
+    removal = runs.index("find head -type l -print -delete")
+    model = next(i for i, run in enumerate(runs) if "ai_review.py review" in run)
+    gate = next(i for i, s in enumerate(steps) if s.get("id") == "gate")
+
+    assert gate < removal < model
+    assert "if" not in steps[removal]
+
+
+def test_the_cli_installs_in_a_step_without_the_secret():
+    for step in _ai_review_jobs()["ai-review"]["steps"]:
+        if "npm ci" in str(step.get("run", "")):
+            assert "CLAUDE_CODE_OAUTH_TOKEN" not in str(step.get("env", {}))
+
+
+def test_the_model_step_holds_no_github_token():
+    # Only the gate step reads the pull request's events; the step that runs the model has the OAuth token alone.
+    steps = _ai_review_jobs()["ai-review"]["steps"]
+    model_step = next(s for s in steps if "ai_review.py review" in str(s.get("run", "")))
+
+    assert "GH_TOKEN" not in model_step["env"]
+    assert "GH_TOKEN" in next(s for s in steps if s.get("id") == "gate")["env"]
+
+
+def test_the_jobs_that_move_artifacts_may_reach_the_artifact_service():
+    jobs = _ai_review_jobs()
+
+    for name in ("ai-review", "comment"):
+        harden = next(s for s in jobs[name]["steps"] if "harden-runner" in str(s.get("uses", "")))
+        endpoints = harden["with"]["allowed-endpoints"].split()
+        assert "results-receiver.actions.githubusercontent.com:443" in endpoints, name
+        assert "*.blob.core.windows.net:443" in endpoints, name

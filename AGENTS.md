@@ -63,8 +63,8 @@ Python 3.12 is the only interpreter the image ships and CI tests.
 
 - Write the test first, then run only that file or `-k <name>`; one file takes seconds.
 - The full suite runs on GitHub, never locally: push a branch, then `gh workflow run ci.yml --ref <branch>`.
-  A branch run publishes nothing. A green branch run is the bar before pushing `dev`, and the `dev` push of that
-  same commit then skips the tests and only publishes.
+  A branch run publishes nothing. A green branch run is the bar before opening a pull request into `dev`; when the
+  branch contains the `dev` tip, the push after the owner merges it skips the tests and only publishes.
 - One pytest at a time. Every run fans out to xdist workers, and overlapping runs from several sessions have
   swapped a host to a halt. `.claude/hooks/pytest-serialize.sh` denies a pytest while another is in flight;
   wait and retry.
@@ -112,14 +112,21 @@ is done. In tools that don't read that folder, follow the same split by hand.
 - `implementer`: writes tests first, then code, from an approved plan. One at a time.
 - `verifier`: runs tests, linters and builds; returns pass or fail and the failures only.
 - Reviewers, run in parallel once the code passes:
-  - `code-review`, every code diff: the simplest code that works, reuse of what the repo has, fit with the
+  - `code-review`, whenever the diff has a path other than prose (`docs/` Markdown and Markdown outside `.claude/` and `.agents/`, except AGENTS.md and CLAUDE.md): the simplest code that works, reuse of what the repo has, fit with the
     architecture contract above, no one-offs, and tests that would fail if the code were wrong.
   - `safety-review`, every engine or server diff: privacy, Plex writes, identity, migrations, races.
-  - `docs-review`, when UI text or docs change: accurate and follows the writing rules.
+  - `docs-review`, when Markdown outside `.claude/` and `.agents/`, except AGENTS.md and CLAUDE.md files, or `web/src/`, changes: accurate and follows the writing rules.
+  - `architecture-review`, when the diff is about 500 changed lines outside tests, docs and generated files, or
+    touches three of `shortlist/engine/`, `shortlist/server/`, `web/`, `scripts/` and `.github/`: structure,
+    duplication, dead fallbacks, new coupling.
+    `.claude/hooks/review_paths.py` holds which reviewer a diff needs. The stop gate checks the session ran them,
+    and CI's `ai-review (dev)` runs them on the pull request's final diff, so a pull request merges into `dev` only
+    with no HIGH finding open (the owner's `ai-review-override` label passes one `dev` or `master` push; an agent using the owner's login can add it too, release pull requests included).
 
 Each agent file pins the cheapest model that does its job well. The planner is Opus, and `safety-review` is
 dispatched with `model: opus` on the triggers below. Never paste raw command output or whole files into the
-main session. Agents never merge, never push `dev` or `master`, and never touch a real Plex server.
+main session. Agents never merge pull requests or push to `dev`, `main` or `master`, and never touch a real Plex
+server. The owner merges in the GitHub UI. "Merge" in chat means "ready for me to merge".
 
 `safety-review` on Opus is expensive, so spend it where bugs are expensive. Run it before a change reaches `dev`,
 and fix its HIGH findings first, when the diff:

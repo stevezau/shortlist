@@ -1,0 +1,142 @@
+name: AI review
+
+# A pull request into `dev` merges only after CI ran the reviewers its changed paths need on its final diff and none
+# found a HIGH problem (scripts/ai_review.py; the path rules are .claude/hooks/review_paths.py). A release pull
+# request into `master` gets one architecture review of everything it carries, and fails on a HIGH. One job,
+# `ai-review (dev)` or `ai-review (master)` by base branch, is required on that branch, so a result for one base
+# can't satisfy the other. Retargeting a pull request's base starts no run: close and reopen it. The owner can pass one `dev` or `master` push (a release pull
+# request too) with the `ai-review-override` label, added after that push, then "Re-run failed jobs".
+#
+# The job runs the BASE branch's script and agent prompts on the pull request's checkout, so a pull request can't
+# rewrite its own review. The workflow file itself still comes from the pull request. Reviewers run the `claude` CLI
+# with Read, Grep and Glob only, on the owner's subscription (secret CLAUDE_CODE_OAUTH_TOKEN). A fork gets no
+# secrets, so a fork pull request that needs a review fails with instructions for the owner.
+#
+# The check job has no `if`: a job skipped by its own `if` reports Success to a required check.
+# There is no `labeled` trigger either, since a label event would cancel a running review.
+
+on:
+  pull_request:
+    branches: [dev, master]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  ai-review:
+    name: ai-review (${{ github.event.pull_request.base.ref }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    steps:
+      # The model job reaches only GitHub, npm (the locked CLI) and the Anthropic API.
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            api.anthropic.com:443
+            api.github.com:443
+            github.com:443
+            registry.npmjs.org:443
+            results-receiver.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+      # The base branch's script, agent prompts and path rules judge the pull request, so it can't rewrite them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: base
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            .claude
+            .github/issue-bot
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: head
+          fetch-depth: 0
+          persist-credentials: false
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO_OWNER: ${{ github.repository_owner }}
+          HAS_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+        run: python3 base/scripts/ai_review.py gate --head head --out "$RUNNER_TEMP/review"
+      # A committed link (to /proc/self/environ, say) would let a reviewer's Read reach the token. The repo's own
+      # links (.claude/skills) go too; reviewers don't need them. After the gate, because the gate diffs the working
+      # tree and would count each removed link as a change.
+      - name: Remove the pull request's symlinks
+        run: find head -type l -print -delete
+      - name: Install the Claude Code CLI (no secret in this step)
+        if: steps.gate.outputs.run == 'true'
+        # The lockfile pins every package by integrity hash; no dependency's install script runs.
+        run: |
+          set -euo pipefail
+          npm ci --prefix base/.github/issue-bot --ignore-scripts --no-audit --no-fund
+          node base/.github/issue-bot/node_modules/@anthropic-ai/claude-code/install.cjs
+          base/.github/issue-bot/node_modules/.bin/claude --version
+      - name: Run the reviewers (read-only tools)
+        if: steps.gate.outputs.run == 'true'
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+          CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+          AI_REVIEW_CLAUDE: ${{ github.workspace }}/base/.github/issue-bot/node_modules/.bin/claude
+        run: python3 base/scripts/ai_review.py review --head head --out "$RUNNER_TEMP/review"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: review-comment-ai-review
+          path: ${{ runner.temp }}/review/ai-review.md
+          if-no-files-found: ignore
+
+  comment:
+    needs: [ai-review]
+    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        with:
+          egress-policy: block
+          allowed-endpoints: >-
+            api.github.com:443
+            github.com:443
+            results-receiver.actions.githubusercontent.com:443
+            *.blob.core.windows.net:443
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        continue-on-error: true
+        with:
+          pattern: review-comment-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/comments
+      # One sticky comment, found by the marker on its first line. Nothing from the pull request is
+      # checked out; the files are text the review jobs wrote.
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          COMMENTS: ${{ runner.temp }}/comments
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          for file in "$COMMENTS"/*.md; do
+            marker=$(head -n 1 "$file")
+            id=$(gh api --paginate "repos/$REPO/issues/$NUMBER/comments" \
+              | jq -r --arg m "$marker" '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith($m))) | .id' \
+              | sed -n 1p)
+            if [ -n "$id" ]; then
+              gh api -X PATCH "repos/$REPO/issues/comments/$id" -F body=@"$file" > /dev/null
+            else
+              gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -F body=@"$file" > /dev/null
+            fi
+          done

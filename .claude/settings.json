@@ -1,5 +1,8 @@
 {
   "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "env": {
+    "SHORTLIST_REQUIRE_REVIEWERS": "1"
+  },
   "permissions": {
     "allow": [
       "Bash(ruff check *)",
@@ -20,7 +23,16 @@
     "deny": [
       "Read(.env)",
       "Read(.env.*)",
-      "Read(./config/**)"
+      "Read(./config/**)",
+      "Bash(gh pr merge)",
+      "Bash(gh pr merge *)",
+      "Bash(gh pr review *)",
+      "Bash(gh api *)",
+      "mcp__github__merge_pull_request",
+      "mcp__github__pull_request_review_write",
+      "mcp__github__push_files",
+      "mcp__github__create_or_update_file",
+      "mcp__github__delete_file"
     ]
   },
   "hooks": {
@@ -33,6 +45,23 @@
             "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/pytest-serialize.sh",
             "timeout": 10,
             "statusMessage": "Checking for a concurrent pytest"
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/no_merge_guard.py\"",
+            "timeout": 10,
+            "statusMessage": "Checking for a merge or protected push"
+          }
+        ]
+      },
+      {
+        "matcher": "mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/no_merge_guard.py\"",
+            "timeout": 10,
+            "statusMessage": "Checking for a merge or the override label"
           }
         ]
       },

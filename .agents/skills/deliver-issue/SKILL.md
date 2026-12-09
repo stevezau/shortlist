@@ -26,15 +26,25 @@ the previous stage's output.
    work to the branch (Conventional Commit message), so reviewers see it in `git diff origin/dev...HEAD`.
 6. **Review.** In one message, dispatch in parallel the reviewers the plan names: `code-review` for any code,
    `safety-review` for engine or server changes (with `model: opus` when a trigger in `AGENTS.md` applies), and
-   `docs-review` when user text or docs changed.
+   `docs-review` when Markdown outside `.claude/` and `.agents/`, except AGENTS.md and CLAUDE.md files, or `web/src/`, changes,
+   `architecture-review` for about 500 changed lines outside tests, docs and generated files, or three of engine,
+   server, web, scripts and `.github`. `.claude/hooks/review_paths.py` holds the rule.
 7. **Fix, at most 2 rounds.** Check each finding against the code yourself; a reviewer can be wrong. Send the
-   confirmed ones to `implementer`, re-verify, commit, and re-run only the reviewers that found something. If a
+   confirmed ones to `implementer`, re-verify, commit, and re-run the reviewers that found something. Fewer fix
+   rounds is fine, never fewer reviewers: CI's `ai-review (dev)` runs every required reviewer on the final diff. If a
    HIGH finding remains after round 2, stop and hand it to the owner.
 8. **Draft PR.** Push the branch, run `gh workflow run ci.yml --ref <branch>`, and open a draft PR against `dev`
    that links the issue, the plan, and each finding with what was done about it.
 9. **Gate 2: the owner reads the code and merges.** Never merge, never push `dev` or `master`.
 10. **Compound.** For each confirmed finding, propose how to stop it recurring, using "Where a new rule goes" in
     `AGENTS.md`. The owner decides; it ships as its own PR.
+
+## Enforced vs judgement
+
+- Enforced: the stop gate refuses to end a session that changed the branch before its reviewers ran; CI's
+  `ai-review (dev)` fails a pull request with an open HIGH finding; the guard hook and deny rules refuse a merge or a push
+  to `dev`, `main` or `master`.
+- Judgement: what the plan says, which findings are real, and how many fix rounds are worth it.
 
 One implementer at a time; parallelism is for reviewers. If a stage fails twice for the same reason, stop and
 report instead of retrying.
