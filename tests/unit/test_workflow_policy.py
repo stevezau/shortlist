@@ -220,6 +220,18 @@ def test_the_pull_requests_symlinks_are_gone_before_the_model_runs():
     assert "if" not in steps[removal]
 
 
+def test_the_comment_job_posts_this_attempts_result():
+    # A re-run keeps the earlier attempt's artifact in the run; under one shared name the comment job downloaded the
+    # stale one, and an override's pass left the old failure in the comment.
+    jobs = _ai_review_jobs()
+    upload = next(s for s in jobs["ai-review"]["steps"] if "upload-artifact" in str(s.get("uses", "")))
+    download = next(s for s in jobs["comment"]["steps"] if "download-artifact" in str(s.get("uses", "")))
+
+    assert upload["with"]["name"] == "review-comment-${{ github.run_attempt }}"
+    assert download["with"]["name"] == "review-comment-${{ github.run_attempt }}"
+    assert "pattern" not in download["with"]
+
+
 def test_the_cli_installs_in_a_step_without_the_secret():
     for step in _ai_review_jobs()["ai-review"]["steps"]:
         if "npm ci" in str(step.get("run", "")):
