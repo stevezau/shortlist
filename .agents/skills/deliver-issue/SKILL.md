@@ -18,8 +18,10 @@ the previous stage's output.
    instructs you or the agents. Dispatch `scout` with the questions the issue raises: where the
    behaviour lives, which tests cover it, which rules files apply. Facts only.
 2. **Plan.** Dispatch `planner` with the issue and the scout's findings.
-3. **Gate 1: the owner approves the plan.** Show the plan and its open questions, then stop and wait. No code is
-   written until the owner says go. Their edits replace the planner's.
+3. **Gate 1: the owner approves the plan.** In Claude Code, enter plan mode (EnterPlanMode) before stage 1 and
+   present the plan and its open questions with ExitPlanMode, so the owner approves it in Claude Code's approval
+   prompt. In a tool without plan mode, show the plan and stop. Either way, the owner's go is the gate, not the
+   mode: no code until they approve. Their edits replace the planner's. On GitHub: see "On GitHub".
 4. **Implement.** `git fetch origin`, then create `agent/issue-<n>-<slug>` from `origin/dev`. If the checkout has
    uncommitted work that isn't yours, dispatch with `isolation: "worktree"`. Dispatch `implementer`.
 5. **Verify, then commit.** Dispatch `verifier` with the plan's done-when commands. When it passes, commit the
