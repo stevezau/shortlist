@@ -42,8 +42,12 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   (`dependabot-lock.yml`, pushed with `GITHUB_TOKEN`) starts no `pull_request` run either, so `ai-review (dev)` has no
   result on that head; the owner closes and reopens the PR to run it. Dependabot runs see only Dependabot
   secrets, so the owner adds `CLAUDE_CODE_OAUTH_TOKEN` there too, or reads the change and adds the override label.
-  A pull request that changes `.github/workflows/` can rewrite the check that reviews it, so its green `ai-review (dev)`
-  proves nothing, since any workflow can post a check with that name; the owner reads those by hand.
+  A pull request that changes the files defining the review (`.github/workflows/`, `.github/issue-bot/`,
+  `.claude/hooks/`, `.claude/agents/`, `.claude/rules/`, `.claude/settings.json`, `scripts/ai_review.py`, and `AGENTS.md` or `CLAUDE.md` in any folder; the list is
+  `REVIEW_PATHS`)
+  fails `ai-review (dev)` until the owner reads them and adds the override label. That stops a change to the review
+  from merging on the old review's say-so. It can't stop a hostile one: GitHub runs a pull request's own copy of its
+  workflows, so a PR can replace `ai-review.yml` with a job that passes. The owner reads every workflow change.
 
   Commit the release to `dev` through a pull request and promote it. A commit that
   lands on `master` alone diverges the branches, and the next `dev` → `master` PR reverts it silently.

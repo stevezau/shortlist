@@ -36,7 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".claude" / "hooks"))
 from _hooklib import OVERRIDE_LABEL
-from review_paths import IGNORE_ATTRIBUTES, diff_stats, merge_base, reviewers_for
+from review_paths import AGENT_INSTRUCTIONS, IGNORE_ATTRIBUTES, diff_stats, merge_base, reviewers_for
 
 CHECK = "ai-review"
 COMMENT_MARKER = f"<!-- {CHECK} -->"
@@ -50,6 +50,21 @@ COMMENT_SUMMARY_CHARS = 300
 MAX_COMMENT_FINDINGS = 30
 REVIEW_TIMEOUT_S = 40 * 60  # for all reviewers together; the job's own limit is 45 minutes
 SEVERITIES = ("high", "med", "low")
+
+# Files that define this review. GitHub runs a pull request's own copy of its workflows, so a PR changing these
+# could forge or loosen the check that judges it: only the owner, having read them, can pass it.
+REVIEW_PATHS = (
+    ".github/workflows/",
+    ".github/issue-bot/",
+    ".claude/hooks/",
+    ".claude/agents/",
+    ".claude/rules/",  # the reviewers read their rubric from the pull request's tree
+    ".claude/settings.json",
+    "scripts/ai_review.py",
+)
+# Shown in the patch as "Binary files differ"; everything else is diffed as text, so a NUL byte can't hide code.
+# A script renamed to one of these still shows its numstat line count, and whatever runs it is in the text diff.
+BINARY_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".ico", ".woff", ".woff2", ".ttf", ".pdf", ".zip", ".gz")
 
 FINDINGS_SCHEMA = {
     "type": "object",
@@ -113,10 +128,25 @@ def _is_fork(event: dict) -> bool:
     return head_repo is None or head_repo["full_name"] != event["repository"]["full_name"]
 
 
-def decide(event: dict, label_events: list[dict], owner: str, reviewers: list[str], *, has_secret: bool) -> Verdict:
+def review_files(paths: list[str]) -> list[str]:
+    """The changed paths that define this review: REVIEW_PATHS, and AGENTS.md or CLAUDE.md in any folder, which hold
+    the architecture contract the reviewers read from the pull request's tree."""
+    return [p for p in paths if p.startswith(REVIEW_PATHS) or AGENT_INSTRUCTIONS.match(p.rsplit("/", 1)[-1])]
+
+
+def decide(
+    event: dict,
+    label_events: list[dict],
+    owner: str,
+    reviewers: list[str],
+    *,
+    has_secret: bool,
+    review_changes: list[str],
+) -> Verdict:
     """Whether the pull request passes now, fails now, or needs `reviewers` to run first.
 
-    `reviewers` are the ones the path rules need; a release ignores them.
+    `reviewers` are the ones the path rules need and `review_changes` the changed files that define this review; a
+    release ignores both, since everything it carries already passed into `dev`.
     """
     pull = event["pull_request"]
     if override_valid(event, label_events, owner):
@@ -124,6 +154,14 @@ def decide(event: dict, label_events: list[dict], owner: str, reviewers: list[st
         return Verdict(True, [], f"Passed by the {OVERRIDE_LABEL} label, added by {owner} at {when}.")
     if pull["base"]["ref"] == RELEASE_BRANCH:
         reviewers = list(RELEASE_REVIEWERS)
+    elif review_changes:
+        return Verdict(
+            False,
+            reviewers,
+            f"This pull request changes files that define its own review ({', '.join(review_changes[:10])}), and "
+            "GitHub runs a pull request's own copy of its workflows, so a pass here would prove nothing. Owner: "
+            f"read those files, then add the {OVERRIDE_LABEL} label and re-run this job.",
+        )
     elif not reviewers:
         return Verdict(True, [], "No reviewer is needed for the changed paths.")
     if _is_fork(event):
@@ -325,6 +363,7 @@ def gate(head: Path, out: Path) -> int:
             os.environ["REPO_OWNER"],
             reviewers,
             has_secret=os.environ.get("HAS_SECRET") == "true",
+            review_changes=review_files(list(stats or {})),
         )
     (out / "reviewers.json").write_text(json.dumps(verdict.reviewers), encoding="utf-8")
     _append("GITHUB_OUTPUT", f"run={'true' if verdict.run else 'false'}\n")
@@ -343,13 +382,13 @@ def write_diff(head: Path, base: str, review_dir: Path) -> None:
     point = merge_base(head, base)
     if point is None:
         raise RuntimeError(f"no merge base between HEAD and {base}")
-    diff = subprocess.run(
-        ["git", *IGNORE_ATTRIBUTES, "diff", "--no-ext-diff", "--no-textconv", point, "HEAD"],
-        cwd=head,
-        capture_output=True,
-        check=True,
-    ).stdout
-    (review_dir / "diff.patch").write_text(diff.decode("utf-8", errors="replace"), encoding="utf-8")
+    git_diff = ["git", *IGNORE_ATTRIBUTES, "diff", "--no-ext-diff", "--no-textconv", point, "HEAD"]
+    binaries = [f":(icase,glob)**/*{suffix}" for suffix in BINARY_SUFFIXES]
+    not_binaries = [f":(icase,glob,exclude)**/*{suffix}" for suffix in BINARY_SUFFIXES]
+    text = subprocess.run([*git_diff, "--text", "--", ".", *not_binaries], cwd=head, capture_output=True, check=True)
+    binary = subprocess.run([*git_diff, "--", *binaries], cwd=head, capture_output=True, check=True)
+    diff = (text.stdout + binary.stdout).decode("utf-8", errors="replace")
+    (review_dir / "diff.patch").write_text(diff, encoding="utf-8")
 
 
 def _prompt(body: str, review_dir: Path, base: str) -> str:

@@ -56,7 +56,8 @@ Each agent uses the cheapest model that does its job well.
 - A Bash command that merges a PR, adds the override label, calls the GitHub API or pushes `dev`, `main` or
   `master` is refused (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
 - CI's `ai-review (dev)` runs the same reviewers on every PR's final diff, and a PR merges into `dev` only with no HIGH
-  finding open. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.
+  finding open. A PR that changes the review's own files (workflows, hooks, agents, rules, settings, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
+  fails it until the owner reads them. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
 

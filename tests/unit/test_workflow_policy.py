@@ -208,6 +208,18 @@ def test_the_review_runs_the_base_branchs_script_and_reviewer_prompts():
     assert "head/scripts/ai_review.py" not in scripts
 
 
+def test_the_pull_requests_symlinks_are_gone_before_the_model_runs():
+    # A committed link (to /proc/self/environ, say) would let a reviewer's Read reach the job's token.
+    steps = _ai_review_jobs()["ai-review"]["steps"]
+    runs = [str(s.get("run", "")) for s in steps]
+    removal = runs.index("find head -type l -print -delete")
+    model = next(i for i, run in enumerate(runs) if "ai_review.py review" in run)
+    gate = next(i for i, s in enumerate(steps) if s.get("id") == "gate")
+
+    assert gate < removal < model
+    assert "if" not in steps[removal]
+
+
 def test_the_cli_installs_in_a_step_without_the_secret():
     for step in _ai_review_jobs()["ai-review"]["steps"]:
         if "npm ci" in str(step.get("run", "")):

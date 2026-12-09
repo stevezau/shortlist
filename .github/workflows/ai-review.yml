@@ -69,6 +69,11 @@ jobs:
           REPO_OWNER: ${{ github.repository_owner }}
           HAS_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
         run: python3 base/scripts/ai_review.py gate --head head --out "$RUNNER_TEMP/review"
+      # A committed link (to /proc/self/environ, say) would let a reviewer's Read reach the token. The repo's own
+      # links (.claude/skills) go too; reviewers don't need them. After the gate, because the gate diffs the working
+      # tree and would count each removed link as a change.
+      - name: Remove the pull request's symlinks
+        run: find head -type l -print -delete
       - name: Install the Claude Code CLI (no secret in this step)
         if: steps.gate.outputs.run == 'true'
         # The lockfile pins every package by integrity hash; no dependency's install script runs.
