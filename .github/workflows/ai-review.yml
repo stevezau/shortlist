@@ -140,3 +140,4 @@ jobs:
               gh api -X POST "repos/$REPO/issues/$NUMBER/comments" -F body=@"$file" > /dev/null
             fi
           done
+# Proof PR: a comment-only workflow change (do not merge).
