@@ -51,20 +51,24 @@ MAX_COMMENT_FINDINGS = 30
 REVIEW_TIMEOUT_S = 40 * 60  # for all reviewers together; the job's own limit is 45 minutes
 SEVERITIES = ("high", "med", "low")
 
-# Files that define this review. GitHub runs a pull request's own copy of its workflows, so a PR changing these
-# could forge or loosen the check that judges it: only the owner, having read them, can pass it.
+# Files that define this review or instruct agents. GitHub runs a pull request's own copy of its workflows, the
+# reviewers read their rubric from the pull request's tree, and every later session loads .claude/ and .agents/
+# (hooks, settings, skills, the skills symlink), so a PR changing these could forge or loosen the check that judges
+# it, or the next one: only the owner, having read them, can pass it. Design records in .claude/docs/ are read on
+# request only. Agent-instruction files (AGENTS.md, CLAUDE.md...) count in any folder: see review_files.
 REVIEW_PATHS = (
     ".github/workflows/",
     ".github/issue-bot/",
-    ".claude/hooks/",
-    ".claude/agents/",
-    # The reviewers read their rubric from the pull request's tree: these, and AGENTS.md (see review_files).
-    ".claude/rules/",
-    ".agents/skills/",
+    ".github/copilot-instructions.md",
+    ".github/instructions/",
+    ".claude/",
+    ".agents/",
+    ".mcp.json",
+    ".pre-commit-config.yaml",  # runs its commands on every later commit
     "ARCHITECTURE.md",
-    ".claude/settings.json",
     "scripts/ai_review.py",
 )
+NOT_REVIEW_PATHS = (".claude/docs/",)
 # Shown in the patch as "Binary files differ"; everything else is diffed as text, so a NUL byte can't hide code.
 # write_diff's plain diff of these paths still shows a text file with such a name as text, so only content git
 # itself calls binary is hidden.
@@ -134,8 +138,13 @@ def _is_fork(event: dict) -> bool:
 
 def review_files(paths: list[str]) -> list[str]:
     """The changed paths that define this review: REVIEW_PATHS, and AGENTS.md or CLAUDE.md in any folder, which hold
-    the architecture contract the reviewers read from the pull request's tree."""
-    return [p for p in paths if p.startswith(REVIEW_PATHS) or AGENT_INSTRUCTIONS.match(p.rsplit("/", 1)[-1])]
+    the architecture contract the reviewers read and which Claude Code loads for files below them."""
+    return [
+        p
+        for p in paths
+        if (p.startswith(REVIEW_PATHS) and not p.startswith(NOT_REVIEW_PATHS))
+        or AGENT_INSTRUCTIONS.match(p.rsplit("/", 1)[-1])
+    ]
 
 
 def decide(

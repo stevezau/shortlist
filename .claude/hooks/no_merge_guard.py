@@ -35,14 +35,10 @@ GH_ADD_OVERRIDE_LABEL = re.compile(
     re.IGNORECASE,  # GitHub label names ignore case, so any spelling applies the real label
 )
 # The GitHub MCP tools that merge, approve or write files. settings.json denies them for the `github` server; this
-# catches the same tools under another server name, such as a plugin's `mcp__plugin_github_github__`.
-GITHUB_MCP_DENIED = {
-    "merge_pull_request",
-    "pull_request_review_write",
-    "push_files",
-    "create_or_update_file",
-    "delete_file",
-}
+# catches them under any other server name (a plugin's `mcp__plugin_github_github__`, `GitHub`, `gh`). The merge and
+# review names are GitHub's alone, so any server; the file-write names are common, so only a server named for GitHub.
+MCP_MERGE_OR_REVIEW = {"merge_pull_request", "pull_request_review_write"}
+GITHUB_MCP_FILE_WRITES = {"push_files", "create_or_update_file", "delete_file"}
 GH_API = re.compile(r"\bgh\s+api\b")
 # `git`, then global options (-C dir, -c k=v, --flag), then `push` and its arguments up to the next command.
 GIT_PUSH = re.compile(r"\bgit\b((?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?))*)\s+push\b([^;&|\n]*)")
@@ -118,10 +114,9 @@ def _label_values(value: object, under_label: bool = False) -> list[str]:
 
 
 def mcp_denial(tool: str, tool_input: object) -> str | None:
-    """Why a GitHub MCP call is refused, or None. A label is matched only as a label value, never in a body."""
-    if "github" not in tool:  # the same test as the settings.json matcher, which is case-sensitive
-        return None
-    if tool.rsplit("__", 1)[-1] in GITHUB_MCP_DENIED:
+    """Why an MCP call is refused, or None. A label is matched only as a label value, never in a body."""
+    name = tool.rsplit("__", 1)[-1]
+    if name in MCP_MERGE_OR_REVIEW or (name in GITHUB_MCP_FILE_WRITES and "github" in tool.casefold()):
         return f"{tool} is blocked: the owner merges and approves in the GitHub UI, and agents push with git."
     labels = (part.strip().casefold() for value in _label_values(tool_input) for part in value.split(","))
     if OVERRIDE_LABEL in labels:

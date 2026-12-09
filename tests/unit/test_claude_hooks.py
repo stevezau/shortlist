@@ -688,6 +688,12 @@ class TestNoMergeGuard:
             ("mcp__github__issue_write", {"labels": "bug,ai-review-override"}),
             ("mcp__plugin_github_github__create_or_update_file", {"path": "x", "branch": "dev"}),
             ("mcp__plugin_github_github__delete_file", {"path": "x", "branch": "dev"}),
+            # The server name is the user's choice; matchers are case-sensitive.
+            ("mcp__GitHub__merge_pull_request", {"pullNumber": 5}),
+            ("mcp__gh__issue_write", {"labels": ["ai-review-override"]}),
+            ("mcp__GitHub__push_files", {"branch": "dev"}),
+            # The label is refused under any tool, since a server's name says nothing of what it reaches.
+            ("mcp__context7__query-docs", {"labels": ["ai-review-override"]}),
         ],
     )
     def test_github_mcp_merges_writes_and_the_override_label_are_denied(self, cwd, tmp_path, tool, tool_input):
@@ -702,16 +708,23 @@ class TestNoMergeGuard:
             ("mcp__github__issue_write", {"method": "update", "labels": ["bug"], "body": "add ai-review-override"}),
             ("mcp__github__update_pull_request", {"pullNumber": 5, "body": "the ai-review-override label"}),
             ("mcp__github__pull_request_read", {"method": "get", "pullNumber": 5}),
-            ("mcp__context7__query-docs", {"labels": ["ai-review-override"]}),
+            ("mcp__context7__query-docs", {"labels": ["bug"]}),
+            # File writes are common tool names; only a server named for GitHub is refused them.
+            ("mcp__fs__delete_file", {"path": "x"}),
         ],
     )
     def test_other_mcp_calls_are_allowed(self, cwd, tmp_path, tool, tool_input):
         assert self.run_mcp(cwd, tmp_path, tool, tool_input).returncode == 0
 
-    def test_settings_register_the_guard_on_every_github_mcp_server(self):
+    def test_settings_register_the_guard_on_every_mcp_server(self):
         pre = json.loads((REPO / ".claude" / "settings.json").read_text())["hooks"]["PreToolUse"]
 
-        for tool in ("mcp__github__issue_write", "mcp__plugin_github_github__merge_pull_request"):
+        for tool in (
+            "mcp__github__issue_write",
+            "mcp__plugin_github_github__merge_pull_request",
+            "mcp__GitHub__x",
+            "mcp__gh__x",
+        ):
             commands = [h["command"] for entry in pre if re.fullmatch(entry["matcher"], tool) for h in entry["hooks"]]
             assert any("no_merge_guard.py" in command for command in commands), tool
 
