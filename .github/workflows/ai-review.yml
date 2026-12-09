@@ -126,9 +126,18 @@ jobs:
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
           COMMENTS: ${{ runner.temp }}/comments
+          ATTEMPT: ${{ github.run_attempt }}
+          RESULT: ${{ needs.ai-review.result }}
         run: |
           set -euo pipefail
           shopt -s nullglob
+          # No result for this attempt (the review job died, or only this job was re-run): replace the old comment,
+          # which could be an earlier pass, so it never sits beside a red check.
+          if [ ! -f "$COMMENTS/ai-review.md" ]; then
+            mkdir -p "$COMMENTS"
+            printf '%s\n**ai-review left no result on this run** (attempt %s, review job: %s). The check is the record; open its log.\n' \
+              '<!-- ai-review -->' "$ATTEMPT" "$RESULT" > "$COMMENTS/ai-review.md"
+          fi
           for file in "$COMMENTS"/*.md; do
             marker=$(head -n 1 "$file")
             id=$(gh api --paginate "repos/$REPO/issues/$NUMBER/comments" \
