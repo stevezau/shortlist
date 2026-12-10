@@ -436,6 +436,8 @@ READ_ONLY = {
     "Bash(python *)",
     "Bash(ruff *)",
     "Bash(git *--output*)",
+    "Bash(git *.git/*)",
+    "Bash(git */dev/*)",
     "Read(./.git/config)",
     "Grep(./.git/config)",
     "Glob(./.git/config)",
@@ -553,6 +555,9 @@ def test_zizmor_scans_the_whole_github_folder_and_dependabot_waits_a_week():
         "git show HEAD --output=F",
         "git log -1 --output=F",
         "git diff -p --no-index a b",
+        # Two paths, one outside the work tree, make git diff go --no-index without the flag.
+        "git diff /dev/null .git/config",
+        "git diff -p ./.git/config /dev/stdin",
     ],
 )
 def test_the_git_file_flag_denies_match_the_flag_anywhere_in_the_command(command, tmp_path):

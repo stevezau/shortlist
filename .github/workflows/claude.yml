@@ -99,7 +99,8 @@ jobs:
       # both only for workflows that set allowed_non_write_users; without them every Bash call fails.
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap socat
       # `@claude deliver` (the plan) and `@claude review` get no edit, commit, push or code-running tools (pnpm,
-      # python, ruff, `git --output`, the action's own git scripts). That is best effort, since Bash can still run
+      # python, ruff, `git --output`, the action's own git scripts, git on a .git/ or /dev/ path: `git diff /dev/null
+      # .git/config` goes --no-index by itself). That is best effort, since Bash can still run
       # what the allow list permits; the prompt backs the plan gate too. Any other owner request may edit. Every run
       # is denied reads of /proc and /sys, `pip install` and `git --no-index` (it reads .git/config); `python -m pip`
       # is denied beside `pip install`, but other `python -m` stays open because build runs need `python -m pytest`.
@@ -117,7 +118,7 @@ jobs:
           # A here-string, not `printf | grep -q`: under pipefail a long body makes printf die of SIGPIPE once grep
           # stops at its first match, and the match would read as a miss.
           if grep -qiE '@claude[[:space:][:punct:]]+(please[[:space:]]+)?(deliver|review)([^[:alnum:]_]|$)' <<<"$BODY"; then
-            deny="$deny,Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,Bash(git commit *),Bash(git push *),Bash(pytest *),Bash(pnpm *),Bash(python *),Bash(ruff *),Bash(git *--output*),Read(./.git/config),Grep(./.git/config),Glob(./.git/config),Bash(*/scripts/git-commit.sh*),Bash(*/scripts/git-push.sh*),Bash(*/scripts/git-add.sh*),Bash(*/scripts/git-rm.sh*)"
+            deny="$deny,Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,Bash(git commit *),Bash(git push *),Bash(git *.git/*),Bash(git */dev/*),Bash(pytest *),Bash(pnpm *),Bash(python *),Bash(ruff *),Bash(git *--output*),Read(./.git/config),Grep(./.git/config),Glob(./.git/config),Bash(*/scripts/git-commit.sh*),Bash(*/scripts/git-push.sh*),Bash(*/scripts/git-add.sh*),Bash(*/scripts/git-rm.sh*)"
             echo "::notice::Read-only run: plan or review only."
             note="This run is read-only: you have no edit, commit or test tools. Reply with the plan (deliver-issue, Gate 1) or the review, then end the run."
           fi
