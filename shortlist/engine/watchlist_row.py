@@ -99,13 +99,12 @@ def collect_watchlists(
     for uid, plex_id in sorted(seerr_plex.items()):
         if plex_id is None:
             continue
-        # Seerr reads a watchlist with the Plex token the account signed in with. A chosen account signed in as
-        # another Plex account would serve that person's watchlist, so it is skipped; a local one serves its own.
+        # Seerr reads a watchlist with the Plex token the account signed in with, so it is always that Plex
+        # account's watchlist, whoever the owner chose the account for. A local account serves its own.
         signed_in_as = live.get(uid, {}).get("plex_id")
         if signed_in_as is not None and signed_in_as != plex_id:
-            ledger.problems.append("A chosen Overseerr account signed in with another Plex account was not read")
-            logger.warning("watchlist row: Overseerr account {} signed in with another Plex account; not read", uid)
-            continue
+            logger.info("watchlist row: Overseerr account {} is read for the Plex account it signed in with", uid)
+            plex_id = signed_in_as
         accounts.setdefault(plex_id, []).append(uid)
 
     with ThreadPoolExecutor(max_workers=_CONCURRENCY, thread_name_prefix="watchlist-row") as pool:

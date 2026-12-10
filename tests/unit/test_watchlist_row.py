@@ -152,8 +152,15 @@ class TestCollectWatchlists:
         ledger = collect_watchlists(TARGET, roster, [kid], seerr=client)
 
         assert ledger.for_person(kid.plex_account_id) == []
-        client.user_watchlist.assert_not_called()
-        assert ledger.problems
+
+    def test_an_account_chosen_for_someone_else_still_serves_the_person_it_signed_in_as(self):
+        parent, kid = _person(1), _person(2, seerr_user_id=11)
+        client = _seerr({11: parent.plex_account_id}, {11: [_item(1)]})
+
+        ledger = collect_watchlists(TARGET, [parent, kid], [parent, kid], seerr=client)
+
+        assert [t.tmdb_id for t in ledger.for_person(parent.plex_account_id)] == [1]
+        assert ledger.for_person(kid.plex_account_id) == []
 
     def test_an_account_two_people_chose_belongs_to_neither(self):
         a, b = _person(1, seerr_user_id=20), _person(2, seerr_user_id=20)
