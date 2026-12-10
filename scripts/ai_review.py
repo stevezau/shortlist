@@ -185,12 +185,19 @@ def load_event() -> dict:
     return json.loads(Path(path).read_text(encoding="utf-8"))
 
 
-def comment_event(pr: dict, repository: str) -> tuple[dict | None, str]:
+def requested_sha(body: str) -> str | None:
+    """The commit an `@claude review <sha>` comment names (7 to 40 hex characters), or None when it names none."""
+    match = re.match(r"@claude review[ \t]+([0-9a-f]{7,40})(?:\s|$)", body)
+    return match.group(1) if match else None
+
+
+def comment_event(pr: dict, repository: str, expected_sha: str | None = None) -> tuple[dict | None, str]:
     """A `pull_request`-shaped event for the owner's `@claude review` on a fork's pull request, or why there is none.
 
     `pr` is `gh pr view --json number,headRefOid,baseRefName,isCrossRepository,isDraft,author,headRepository,
     headRepositoryOwner,updatedAt`. The event is pinned to the head commit read here; `owner_requested` lets the
-    gate run the reviewers on a fork, which only this function sets.
+    gate run the reviewers on a fork, which only this function sets. `expected_sha` is the commit the comment named:
+    a push between the owner reading the pull request and this run would otherwise be reviewed in its place.
     """
     if not pr.get("isCrossRepository"):
         return None, "This pull request's branch is in this repository, so its own run reviews it."
@@ -201,6 +208,8 @@ def comment_event(pr: dict, repository: str) -> tuple[dict | None, str]:
     sha = str(pr.get("headRefOid") or "")
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         return None, "The pull request's head commit could not be read."
+    if expected_sha and not sha.startswith(expected_sha):
+        return None, f"The pull request is at {sha[:12]}, not {expected_sha}. Read it again, then comment again."
     owner = (pr.get("headRepositoryOwner") or {}).get("login")
     name = (pr.get("headRepository") or {}).get("name")
     return {
@@ -748,6 +757,12 @@ def resolve(out: Path) -> int:
     comment = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     repository = os.environ["GITHUB_REPOSITORY"]
     number = int(comment["issue"]["number"])
+    if int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1) > 1:
+        reason = "A re-run would review whatever the pull request holds now, not what was asked. Comment again."
+        print(f"::notice::{reason}")
+        _append("GITHUB_STEP_SUMMARY", f"### {CHECK}\n\n{reason}\n")
+        _append("GITHUB_OUTPUT", "skip=true\n")
+        return 0
     done = subprocess.run(
         ["gh", "pr", "view", str(number), "--repo", repository, "--json", _PR_FIELDS],
         capture_output=True,
@@ -756,7 +771,8 @@ def resolve(out: Path) -> int:
     if done.returncode != 0:
         print(f"::error::could not read pull request #{number}: {done.stderr.strip()[:200]}")
         return 1
-    event, reason = comment_event(json.loads(done.stdout), repository)
+    expected = requested_sha(str((comment.get("comment") or {}).get("body") or ""))
+    event, reason = comment_event(json.loads(done.stdout), repository, expected_sha=expected)
     if event is None:
         print(f"::notice::{reason}")
         _append("GITHUB_STEP_SUMMARY", f"### {CHECK}\n\n{reason}\n")

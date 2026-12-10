@@ -1107,6 +1107,30 @@ class TestCommentEvent:
 
         assert event is None and why in reason
 
+    def test_a_named_commit_that_is_the_head_is_reviewed(self):
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="aaaaaaa")
+
+        assert event is not None and reason == ""
+
+    def test_a_named_commit_that_is_not_the_head_is_refused(self):
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="bbbbbbb")
+
+        assert event is None and "bbbbbbb" in reason
+
+    @pytest.mark.parametrize(
+        ("body", "sha"),
+        [
+            ("@claude review", None),
+            ("@claude review\nplease", None),
+            ("@claude review 0123abc", "0123abc"),
+            ("@claude review " + "f" * 40, "f" * 40),
+            ("@claude review abc", None),
+            ("@claude review the tests", None),
+        ],
+    )
+    def test_the_comment_may_name_the_commit_to_review(self, body, sha):
+        assert ai_review.requested_sha(body) == sha
+
     def test_a_deleted_fork_is_still_a_fork(self):
         event, _ = ai_review.comment_event(_pr(headRepository=None, headRepositoryOwner=None), "stevezau/shortlist")
 
@@ -1135,7 +1159,8 @@ class TestEventSource:
 class TestResolve:
     def _run(self, tmp_path, monkeypatch, pr: dict):
         comment = tmp_path / "comment.json"
-        comment.write_text(json.dumps({"issue": {"number": 7, "pull_request": {}}}))
+        payload = {"issue": {"number": 7, "pull_request": {}}, "comment": {"body": "@claude review"}}
+        comment.write_text(json.dumps(payload))
         outputs = tmp_path / "outputs"
         monkeypatch.setenv("GITHUB_EVENT_PATH", str(comment))
         monkeypatch.setenv("GITHUB_REPOSITORY", "stevezau/shortlist")
@@ -1171,6 +1196,12 @@ class TestResolve:
 
         assert ai_review.resolve(tmp_path / "out") == 1
         assert not (tmp_path / "outputs").exists()
+
+    def test_a_re_run_is_refused_because_the_comment_approved_an_earlier_commit(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+        code, outputs, calls = self._run(tmp_path, monkeypatch, _pr())
+
+        assert code == 0 and "skip=true" in outputs and calls == []
 
     def test_a_same_repository_pull_request_is_skipped(self, tmp_path, monkeypatch):
         code, outputs, _ = self._run(tmp_path, monkeypatch, _pr(isCrossRepository=False))
