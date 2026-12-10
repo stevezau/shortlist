@@ -6,9 +6,11 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-10
+
 ### Added
 
-- A **From your watchlist** row: each person's own Plex watchlist titles that are in your library and unwatched. Needs Overseerr connected under **Settings → Connections**. ([#244](https://github.com/stevezau/shortlist/pull/244))
+- A **From your watchlist** row: each person's own Plex watchlist titles that are in your library and unwatched. Needs Overseerr connected under **Settings → Connections**, and each person must have signed in to Overseerr with Plex at least once; anyone who hasn't gets no row. ([#244](https://github.com/stevezau/shortlist/pull/244))
 
 ### Changed
 
@@ -17,6 +19,7 @@ All notable changes to this project are documented here. This project follows
 - Requests search matches accented letters in any case, so "élite" finds "Élite". ([#241](https://github.com/stevezau/shortlist/issues/241))
 - A `%` or `_` typed in the Requests search is matched as itself. ([#241](https://github.com/stevezau/shortlist/issues/241))
 - Runs finish sooner on servers where a row swaps many titles a night. Shortlist now takes a row's old titles out of Plex four at a time.
+- The dashboard, run, rows, requests, users, privacy, settings and setup pages drop repeated and filler text. Every fact you act on, including the privacy notes, stays.
 
 ### Fixed
 
