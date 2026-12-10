@@ -1,6 +1,6 @@
 ---
 name: architecture-review
-description: Reviews a large or cross-module diff for structure, whether it keeps the architecture contract, duplicates code, adds dead branches or couples modules that were separate. Run in parallel with the other reviewers when the diff is about 500 changed lines outside tests, docs and generated files or touches three of engine, server, web, scripts and .github.
+description: Reviews a large or cross-module diff for structure, whether it keeps the architecture contract, duplicates code, adds dead branches or couples modules that were separate. Run in parallel with the other reviewers when review_paths.py lists it.
 model: sonnet
 tools:
   - Read

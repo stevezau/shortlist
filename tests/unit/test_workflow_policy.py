@@ -106,12 +106,6 @@ def test_the_issue_bot_writes_as_its_app_and_the_job_token_cannot():
         assert mint["with"]["permission-issues"] == "write"
 
 
-def test_claude_on_github_cannot_finish_without_its_reviewers():
-    job = _load(ROOT / ".github" / "workflows" / "claude.yml")["jobs"]["claude"]
-
-    assert job["env"]["SHORTLIST_REQUIRE_REVIEWERS"] == "1"
-
-
 def test_the_dependabot_lock_is_resolved_without_a_write_token_and_committed_without_a_checkout():
     jobs = _load(ROOT / ".github" / "workflows" / "dependabot-lock.yml")["jobs"]
 

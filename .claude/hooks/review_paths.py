@@ -1,4 +1,7 @@
-"""Which reviewers a diff needs: one set of rules for the stop gate and CI (stdlib only, Python 3.9+)."""
+"""Which reviewers a diff needs: one set of rules for CI and local use (stdlib only, Python 3.9+).
+
+Run `python3 .claude/hooks/review_paths.py [BASE]` to list what the current branch needs.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +9,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 MODULES = ("shortlist/engine/", "shortlist/server/", "web/", "scripts/", ".github/")
@@ -179,3 +183,20 @@ def reviewers_for(stats: dict[str, int]) -> list[str]:
     if _needs_architecture_review(stats):
         needed.append("architecture-review")
     return needed
+
+
+def main(argv: list[str]) -> int:
+    """Print the reviewers the current branch's diff against argv[0] (default origin/dev) needs, one per line."""
+    base = argv[0] if argv else "origin/dev"
+    stats = diff_stats(Path.cwd(), base)
+    if stats is None:
+        print(f"Can't diff against {base}: run `git fetch origin`, or pass a base that exists.", file=sys.stderr)
+        return 1
+    opus = needs_opus_safety(list(stats))
+    for reviewer in reviewers_for(stats):
+        print("safety-review (opus)" if reviewer == "safety-review" and opus else reviewer)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
