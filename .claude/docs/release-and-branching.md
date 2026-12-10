@@ -30,7 +30,9 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   pushes `dev` directly, the owner included: a pull request is the only way in, so an agent holding a write token
   can't deploy by pushing. CI's `docker` job still publishes only when the push's actor is the owner, which is who
   merges, and `owner-pushes-only` fails the run for anyone else's push to `dev` or a tag. CI's `gh release create`
-  publishes to a tag that already exists, so the tag ruleset doesn't block it.
+  publishes to a tag that already exists, so the tag ruleset doesn't block it. The one exception is the release
+  tag: an agent pushes it over SSH with the owner's key, so the tag ruleset and `owner-pushes-only` both see the
+  owner. That key is all that stands between an agent and a `:latest` deploy.
   `enforce_admins` is off on both for emergencies.
 
   `ai-review (dev)` (`.github/workflows/ai-review.yml`) runs every reviewer the changed paths need on a `dev` PR's final
@@ -69,6 +71,8 @@ Only the owner decides to release. The checklist, in order:
    generated website files, `python scripts/build_feed.py` and `python scripts/build_llms_full.py`.
 4. Run `safety-review` on Opus on the release diff (`git diff origin/master...dev`; a release always gets one)
    BEFORE the release commit's branch run, so its fixes land ahead of the one CI run. Merge the release commit into
-   `dev` by pull request, open the `dev` → `master` PR, and merge once its checks show green.
-5. Tag `vX.Y.Z` on `master`, and wait for the tag build to finish before pushing anything to `dev`: a push of the
-   same SHA shares the tag build's concurrency group and can displace it, so `:latest` never publishes.
+   `dev` by pull request; an agent opens the `dev` → `master` PR, and the owner merges it once its checks show green.
+5. Tag `vX.Y.Z` on `master`. An agent does this once the owner has merged the release PR, pushing over SSH with
+   the owner's key, which passes the tag ruleset. Wait for the tag build to finish before pushing anything to
+   `dev`: a push of the same SHA shares the tag build's concurrency group and can displace it, so `:latest` never
+   publishes.
