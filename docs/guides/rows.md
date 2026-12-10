@@ -90,7 +90,7 @@ row differently, and the settings below it change to match.
   they've watched it. See [Your requests rows](requests.md#your-requests-rows).
 - **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
   order. Each title leaves once they've watched it. It needs Overseerr connected (**Settings →
-  Connections**) and rebuilds every night. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
+  Connections**) and rebuilds on every run. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
 - **Seasonal**: appears only around the holidays you pick, like Halloween or Christmas.
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 

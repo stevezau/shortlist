@@ -925,7 +925,7 @@ function changeLines(
   if (changed("watchlist_row")) {
     lines.push(
       after.watchlist_row
-        ? "Fills the row with the titles on their Plex watchlist that are now on Plex."
+        ? "Fills the row with the titles on their Plex watchlist that are now in your library."
         : "Stops showing their watchlist, and fills the row with recommendations again.",
     );
   }

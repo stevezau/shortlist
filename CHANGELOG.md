@@ -8,7 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
-- A **From your watchlist** row. Each person gets a private row of the titles on their own Plex watchlist that are now in your library and that they haven't watched. It reads each watchlist through Overseerr and rebuilds every night. Add it from **Rows**, **Add a row**.
+- A **From your watchlist** row. Each person gets a private row of the titles on their own Plex watchlist that are now in your library and that they haven't watched. It reads each watchlist through Overseerr and rebuilds on every run. Add it from **Rows**, **Add a row**. ([#244](https://github.com/stevezau/shortlist/pull/244))
 
 ### Changed
 

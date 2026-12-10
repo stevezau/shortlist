@@ -305,12 +305,12 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         "kind": "watchlist",
         "emoji": "🔖",
         "title": "From your watchlist",
-        "summary": "Watchlist titles now on Plex",
+        "summary": "Watchlist titles now in your library",
         "description": (
             "Titles on a person's own Plex watchlist that are now in your library. "
             "Each title leaves the row when they have watched it."
         ),
-        "highlights": ("Rebuilt nightly",),
+        "highlights": ("Watchlist order",),
         "values": {
             "name": "🔖 {library_name} from your watchlist",
             "build": "per_person",
@@ -318,7 +318,7 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
             "size": 20,
         },
         "required_services": ("Plex", "Overseerr"),
-        "prerequisites": ("Each person's watchlist is read through their Overseerr account.",),
+        "prerequisites": ("Each person must have signed in to Overseerr with Plex. Anyone who hasn't gets no row.",),
         "audience_behavior": _ONE_ROW_EACH,
     },
     {

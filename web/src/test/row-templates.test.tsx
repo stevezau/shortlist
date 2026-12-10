@@ -270,7 +270,7 @@ describe("row template kinds and grouping", () => {
         kind: "watchlist",
         heading: "From your watchlist",
         description:
-          "Titles on their Plex watchlist that are now on Plex.",
+          "Titles on their Plex watchlist that are now in your library.",
         ids: ["from-your-watchlist"],
       },
       {

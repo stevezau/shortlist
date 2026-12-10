@@ -106,7 +106,7 @@ describe("kind metadata", () => {
       },
       watchlist: {
         title: "From your watchlist",
-        description: "Titles on their Plex watchlist that are now on Plex.",
+        description: "Titles on their Plex watchlist that are now in your library.",
       },
       seasonal: {
         title: "Seasonal",

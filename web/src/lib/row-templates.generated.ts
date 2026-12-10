@@ -188,10 +188,10 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
     "kind": "watchlist",
     "emoji": "🔖",
     "title": "From your watchlist",
-    "summary": "Watchlist titles now on Plex",
+    "summary": "Watchlist titles now in your library",
     "blurb": "Titles on a person's own Plex watchlist that are now in your library. Each title leaves the row when they have watched it.",
     "highlights": [
-      "Rebuilt nightly"
+      "Watchlist order"
     ],
     "values": {
       "name": "🔖 {library_name} from your watchlist",

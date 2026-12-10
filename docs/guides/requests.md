@@ -445,21 +445,20 @@ it was.
 
 Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
 person gets a private row of the titles on their own Plex watchlist that are now in your library and
-that they haven't watched, in the order their watchlist lists them. It is for "that thing I saved is
-here now". No ranking and no AI. A title leaves the row once they've watched it, and a person with
-nothing to show has no row, so theirs is taken off Plex.
+that they haven't watched, in the order their watchlist lists them. Nothing is ranked or searched. A title
+leaves the row once they've watched it, and a person with nothing to show has no row, so theirs is taken
+off Plex.
 
 It reads each watchlist through Overseerr (Jellyseerr and Seerr too), so Overseerr needs its address and
-key under **Settings → Connections**, and each person must have signed in to Overseerr with Plex at least
-once. Overseerr reads the watchlist with that sign-in, so a person who never signed in, or who uses a local
-Overseerr account, gets no row. A person is matched to their account the way a Your requests row does
-it: by their Plex sign-in, or by the account you chose for them on their page. Their watchlist is only read
-when the row is due, a few people at a time.
+key under **Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once,
+because Overseerr reads the watchlist with that sign-in. Anyone who hasn't gets no row. Shortlist finds a
+person's Overseerr account the same way Your requests rows do. An account you chose for someone on their
+page is used only if it is a local Overseerr account or signed in with that person's own Plex account, so
+nobody's watchlist reaches another person.
 
-The row is rebuilt on every run and is never held for people who have watched nothing lately, because a
-title arriving in your library is the point. A title their Plex restrictions hide from them stays out, and
-so does a trailer placeholder. A person's row is removed only on a night their own watchlist was read in
-full. If Overseerr is down, every row stays as it was. If Overseerr is up but can't reach plex.tv for
-someone, it reports their watchlist as empty, so their row is removed that night and comes back on the next
-run. It is private the same way every per-person row
-is. See [How rows stay private](../reference/concepts.md#how-rows-stay-private).
+The row is rebuilt on every run, including for people who haven't watched anything lately. A title their
+Plex restrictions hide from them stays out, and so does a trailer placeholder. A person's row is removed
+only on a run that read their own watchlist in full. If Overseerr is down, every row stays as it was. If
+plex.tv can't be reached, Overseerr reports an empty watchlist and the row is removed for that run. The
+row is private the same way every per-person row is. See
+[How rows stay private](../reference/concepts.md#how-rows-stay-private).
