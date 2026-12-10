@@ -55,6 +55,8 @@ Each agent uses the cheapest model that does its job well.
   `hooks/review_paths.py`.
 - A Bash command or MCP call that merges or approves a PR, adds the override label (in any letter case), calls the GitHub API, pushes `dev`, `main` or
   `master`, force-pushes, deletes a remote branch other than an `agent/` one, or deletes a repository over MCP is refused, including a push continued over lines, split by empty quotes or run after `cd` without a named branch (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
+  `no_merge_guard.py` is a tripwire for honest mistakes, not a security boundary. Fix a common phrasing it misses or
+  a false positive; don't extend it to chase deliberate bypasses; the GitHub rulesets are the boundary.
 - CI's `ai-review (dev)` runs the same reviewers on every PR's final diff, and a PR merges into `dev` only with no HIGH
   finding open. A PR that changes the review's own files or agent instructions (workflows, `.claude/` except `docs/`, `.agents/`, `ARCHITECTURE.md`, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
   fails it until the owner reads them. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.
