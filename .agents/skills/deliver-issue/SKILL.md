@@ -64,6 +64,8 @@ has already created the branch you may push to. These replace stages 3, 4 and 9:
   the run until the reviewers have been dispatched. Your reply lists each reviewer and what it found.
 - Stage 9: end with the link to open the PR. The owner opening it starts CI; you can't open it or start CI.
 - Files under `.claude/` are protected there. Leave their edits to the owner and list them in your reply.
+- You can't take screenshots or put images in a comment there. If the owner asks for them, say so in the plan
+  reply, so the owner can take them after checking out the branch.
 
 Skip the run log; the workflow run records time and outcome.
 
