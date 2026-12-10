@@ -125,7 +125,7 @@ def _read_viewer(client: SeerrClient, seerr_user_ids: list[int]) -> list[Watchli
     out: list[WatchlistTitle] = []
     for uid in seerr_user_ids:
         for row in client.user_watchlist(uid):
-            media_type = _SEERR_MEDIA_TYPES.get(row.get("mediaType"))
+            media_type = _SEERR_MEDIA_TYPES.get(str(row.get("mediaType") or ""))
             tmdb_id = _int_or_none(row.get("tmdbId"))
             if media_type is None or tmdb_id is None or (media_type, tmdb_id) in seen:
                 continue
@@ -176,7 +176,7 @@ def build_watchlist_picks(
                 "title": t.title,
                 "result": result,
             }
-            if result == "in_row":
+            if result == "in_row" and key is not None:
                 keep.append((t, key))
         seen = policy.visible([key for _, key in keep]) if keep else None
         if seen is not None:

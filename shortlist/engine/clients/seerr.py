@@ -312,6 +312,8 @@ class SeerrClient:
         for page in range(1, self._WATCHLIST_MAX_PAGES + 1):
             payload = self._get(path, permission=_MANAGE_USERS, page=page)
             self._require_page(path, payload)
+            if not isinstance(payload, dict):  # _require_page has refused anything else; this tells the checker
+                raise SeerrError(f"{self.app_name}: {path} is not a page")
             out.extend(payload["results"])
             total = _int_or_none(payload.get("totalPages")) or 1
             if page >= total:
