@@ -127,6 +127,23 @@ class TestDecide:
 
         assert not verdict.passed and not verdict.run
         assert "fork" in verdict.message and ai_review.OVERRIDE_LABEL in verdict.message
+        assert "@claude review" in verdict.message
+
+    def test_a_fork_the_owner_asked_to_review_runs_the_reviewers(self):
+        event = _event(head_repo="fork/shortlist")
+        event["owner_requested"] = True
+
+        verdict = _decide(event=event)
+
+        assert verdict.run and verdict.reviewers == ["code-review"]
+
+    def test_an_owner_requested_fork_that_changes_review_files_still_fails(self):
+        event = _event(head_repo="fork/shortlist")
+        event["owner_requested"] = True
+
+        verdict = _decide(event=event, review_changes=[".github/workflows/ai-review.yml"])
+
+        assert not verdict.passed and not verdict.run
 
     def test_a_deleted_fork_counts_as_a_fork(self):
         event = _event()
@@ -1027,3 +1044,105 @@ class TestGate:
         assert ai_review.gate(head, out) == 1
         assert "run=false" in (tmp_path / "output").read_text()
         assert ".github/workflows/ci.yml" in (out / "ai-review.md").read_text()
+
+
+def _pr(**over) -> dict:
+    """`gh pr view --json` for a fork's pull request into dev."""
+    pr = {
+        "number": 7,
+        "headRefOid": "a" * 40,
+        "baseRefName": "dev",
+        "isCrossRepository": True,
+        "isDraft": False,
+        "author": {"login": "contributor"},
+        "headRepository": {"name": "shortlist"},
+        "headRepositoryOwner": {"login": "contributor"},
+        "updatedAt": PUSHED,
+    }
+    return {**pr, **over}
+
+
+class TestCommentEvent:
+    def test_a_fork_pull_request_becomes_an_owner_requested_event_pinned_to_its_head(self):
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist")
+
+        assert reason == ""
+        assert event["owner_requested"] is True
+        pull = event["pull_request"]
+        assert pull["number"] == 7 and pull["base"]["ref"] == "dev"
+        assert pull["head"]["sha"] == "a" * 40
+        assert pull["head"]["repo"]["full_name"] == "contributor/shortlist"
+        assert pull["user"]["login"] == "contributor"
+        assert ai_review._is_fork(event)
+
+    @pytest.mark.parametrize(
+        ("over", "why"),
+        [
+            ({"isCrossRepository": False}, "this repository"),
+            ({"isDraft": True}, "draft"),
+            ({"baseRefName": "master"}, "dev"),
+            ({"headRefOid": "not-a-sha"}, "commit"),
+        ],
+    )
+    def test_anything_but_a_ready_fork_pull_request_into_dev_is_not_run(self, over, why):
+        event, reason = ai_review.comment_event(_pr(**over), "stevezau/shortlist")
+
+        assert event is None and why in reason
+
+    def test_a_deleted_fork_is_still_a_fork(self):
+        event, _ = ai_review.comment_event(_pr(headRepository=None, headRepositoryOwner=None), "stevezau/shortlist")
+
+        assert event is not None and ai_review._is_fork(event)
+
+
+class TestEventSource:
+    def test_the_resolved_event_file_wins_over_the_workflow_event(self, tmp_path, monkeypatch):
+        mine, theirs = tmp_path / "mine.json", tmp_path / "theirs.json"
+        mine.write_text(json.dumps({"which": "resolved"}))
+        theirs.write_text(json.dumps({"which": "workflow"}))
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(theirs))
+        monkeypatch.setenv("AI_REVIEW_EVENT", str(mine))
+
+        assert ai_review.load_event()["which"] == "resolved"
+
+    def test_without_one_the_workflow_event_is_read(self, tmp_path, monkeypatch):
+        theirs = tmp_path / "theirs.json"
+        theirs.write_text(json.dumps({"which": "workflow"}))
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(theirs))
+        monkeypatch.delenv("AI_REVIEW_EVENT", raising=False)
+
+        assert ai_review.load_event()["which"] == "workflow"
+
+
+class TestResolve:
+    def _run(self, tmp_path, monkeypatch, pr: dict):
+        comment = tmp_path / "comment.json"
+        comment.write_text(json.dumps({"issue": {"number": 7, "pull_request": {}}}))
+        outputs = tmp_path / "outputs"
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(comment))
+        monkeypatch.setenv("GITHUB_REPOSITORY", "stevezau/shortlist")
+        monkeypatch.setenv("GITHUB_OUTPUT", str(outputs))
+        calls = []
+
+        def fake_run(cmd, **_kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(pr), stderr="")
+
+        monkeypatch.setattr(ai_review.subprocess, "run", fake_run)
+        code = ai_review.resolve(tmp_path / "out")
+        return code, outputs.read_text() if outputs.exists() else "", calls
+
+    def test_a_fork_pull_request_is_pinned_and_its_event_written(self, tmp_path, monkeypatch):
+        code, outputs, calls = self._run(tmp_path, monkeypatch, _pr())
+
+        assert code == 0
+        assert calls[0][:4] == ["gh", "pr", "view", "7"] and "stevezau/shortlist" in calls[0]
+        assert "skip=false" in outputs and f"head_sha={'a' * 40}" in outputs
+        event = json.loads((tmp_path / "out" / "event.json").read_text())
+        assert event["owner_requested"] and event["pull_request"]["head"]["sha"] == "a" * 40
+
+    def test_a_same_repository_pull_request_is_skipped(self, tmp_path, monkeypatch):
+        code, outputs, _ = self._run(tmp_path, monkeypatch, _pr(isCrossRepository=False))
+
+        assert code == 0 and "skip=true" in outputs
+        assert not (tmp_path / "out" / "event.json").exists()

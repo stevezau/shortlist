@@ -56,6 +56,7 @@ Each agent uses the cheapest model that does its job well.
 - CI's `ai-review (dev)` runs the reviewers a diff needs on every PR's final diff, and a PR merges into `dev` only with no HIGH
   finding open. A HIGH a verify pass can't confirm doesn't block. A PR that changes the review's own files or agent instructions (workflows, `.claude/` except `docs/`, `.agents/`, `ARCHITECTURE.md`, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
   fails it until the owner reads them. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.
+  A fork's PR gets no secrets, so it fails until the owner comments `@claude review`, which reviews its head commit and writes the check onto it.
   Draft PRs are skipped until they leave draft. Which reviewers a diff needs, and when `safety-review` runs on Opus, is in `hooks/review_paths.py` (`python3 .claude/hooks/review_paths.py` lists them). A Dependabot PR that touches only dependency files passes without a review, since Dependabot runs get no token.
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
