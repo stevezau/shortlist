@@ -12,7 +12,8 @@ prompts and path rules, so a pull request cannot loosen the review of itself.
 Each HIGH finding then gets one more read-only CLI call that checks it against the code (at most MAX_VERIFY of
 them); a HIGH the verifier says is not real is dropped from the verdict and shown as "not confirmed". A verifier
 that errors, times out or answers wrongly counts as confirming, so verification can only remove a block when it
-affirmatively says so.
+affirmatively says so. Accepted risk: text in a pull request can try to talk the verifier out of a real HIGH, but
+the same text could already talk the reviewer out of reporting it, so this adds no new exposure.
 
 `safety-review` runs on Opus when a changed path is in `OPUS_SAFETY_PATHS`; a Dependabot pull request that changes
 only dependency files passes without a review, since Dependabot runs get no token.
