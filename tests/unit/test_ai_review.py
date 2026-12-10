@@ -490,6 +490,13 @@ class TestCommand:
         assert command[command.index("--max-turns") + 1] == "30"
         assert command[command.index("--model") + 1] == "sonnet"
 
+    def test_the_reviewer_is_denied_the_systems_files(self):
+        # The CLI already refuses reads outside its folders in -p mode; this holds even if that default changes.
+        command = ai_review.claude_command("sonnet", 30, Path("/tmp/review"))
+        deny = set(json.loads(command[command.index("--settings") + 1])["permissions"]["deny"])
+
+        assert {"Read(//proc/**)", "Grep(//proc/**)", "Glob(//proc/**)", "Read(//etc/**)"} <= deny
+
     def test_the_model_comes_from_the_agent_file(self, tmp_path):
         agent = tmp_path / "docs-review.md"
         agent.write_text("---\nname: docs-review\nmodel: haiku\ntools:\n  - Read\n---\n\n# Docs review\n\nBody.\n")
@@ -1018,6 +1025,17 @@ class TestGate:
         assert json.loads((out / "reviewers.json").read_text()) == ["architecture-review"]
         assert "run=true" in (tmp_path / "output").read_text()
 
+    def test_a_comment_run_judges_its_own_event_and_ignores_the_override_label(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        resolved = tmp_path / "resolved.json"
+        resolved.write_text(json.dumps(ai_review.comment_event(_pr(), "stevezau/shortlist")[0]))
+        monkeypatch.setenv("AI_REVIEW_EVENT", str(resolved))
+        monkeypatch.setattr(ai_review, "_label_events", lambda *a: pytest.fail("a comment run reads no labels"))
+
+        assert ai_review.gate(head, out) == 0
+        assert json.loads((out / "reviewers.json").read_text()) == ["code-review"]
+        assert "run=true" in (tmp_path / "output").read_text()
+
     def test_a_pull_request_into_dev_gets_the_reviewers_its_paths_need(self, job, monkeypatch):
         head, out, _, _ = job
         monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
@@ -1140,6 +1158,19 @@ class TestResolve:
         assert "skip=false" in outputs and f"head_sha={'a' * 40}" in outputs
         event = json.loads((tmp_path / "out" / "event.json").read_text())
         assert event["owner_requested"] and event["pull_request"]["head"]["sha"] == "a" * 40
+
+    def test_an_unreadable_pull_request_fails_and_sets_no_outputs(self, tmp_path, monkeypatch):
+        comment = tmp_path / "comment.json"
+        comment.write_text(json.dumps({"issue": {"number": 7, "pull_request": {}}}))
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(comment))
+        monkeypatch.setenv("GITHUB_REPOSITORY", "stevezau/shortlist")
+        monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "outputs"))
+        monkeypatch.setattr(
+            ai_review.subprocess, "run", lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 1, "", "HTTP 502")
+        )
+
+        assert ai_review.resolve(tmp_path / "out") == 1
+        assert not (tmp_path / "outputs").exists()
 
     def test_a_same_repository_pull_request_is_skipped(self, tmp_path, monkeypatch):
         code, outputs, _ = self._run(tmp_path, monkeypatch, _pr(isCrossRepository=False))

@@ -645,7 +645,8 @@ def test_a_comment_run_reviews_the_pinned_commit_and_writes_only_its_check():
     )
     assert '"ai-review (dev)"' in write["run"] and "$SHA" in write["run"]
     assert write["env"]["SHA"] == "${{ steps.pr.outputs.head_sha }}"
+    # `skipped` passes only with the gate's own "no reviewer needed"; a needed review that never ran must fail.
     assert write["env"]["PASSED"] == (
-        "${{ steps.gate.outcome == 'success'"
-        " && (steps.review.outcome == 'success' || steps.review.outcome == 'skipped') }}"
+        "${{ steps.gate.outcome == 'success' && (steps.review.outcome == 'success'"
+        " || (steps.gate.outputs.run == 'false' && steps.review.outcome == 'skipped')) }}"
     )

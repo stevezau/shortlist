@@ -136,14 +136,15 @@ jobs:
           AI_REVIEW_EVENT: ${{ steps.pr.outputs.event }}
         run: python3 base/scripts/ai_review.py review --head head --out "$RUNNER_TEMP/review"
       # A comment run's own job result lands on the default branch's commit, which no rule reads, so it writes the
-      # required check onto the commit it reviewed. It fails unless the gate passed and no reviewer failed.
+      # required check onto the commit it reviewed. It passes only when the reviewers ran and passed, or the gate
+      # passed needing none; a review that was needed but never ran (a failed install, a cancel) fails.
       - name: Write the required check onto the reviewed commit
         if: always() && steps.pr.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           SHA: ${{ steps.pr.outputs.head_sha }}
-          PASSED: ${{ steps.gate.outcome == 'success' && (steps.review.outcome == 'success' || steps.review.outcome == 'skipped') }}
+          PASSED: ${{ steps.gate.outcome == 'success' && (steps.review.outcome == 'success' || (steps.gate.outputs.run == 'false' && steps.review.outcome == 'skipped')) }}
           SUMMARY: ${{ runner.temp }}/review/ai-review.md
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
