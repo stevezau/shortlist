@@ -22,9 +22,8 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from shortlist.engine.clients.seerr import SeerrClient, _int_or_none
-from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, UserProfile
-from shortlist.engine.requests_row import is_watched, seerr_identity, verify_chosen
+from shortlist.engine.requests_row import is_watched, ledger_picks, section_lookup, seerr_identity, verify_chosen
 
 if TYPE_CHECKING:
     # rows.py imports this module; a runtime import here would close the cycle.
@@ -98,8 +97,16 @@ def collect_watchlists(
     seerr_plex, _chosen = seerr_identity(roster, {uid: identity["plex_id"] for uid, identity in live.items()})
     accounts: dict[int, list[int]] = {}
     for uid, plex_id in sorted(seerr_plex.items()):
-        if plex_id is not None:
-            accounts.setdefault(plex_id, []).append(uid)
+        if plex_id is None:
+            continue
+        # Seerr reads a watchlist with the Plex token the account signed in with. A chosen account signed in as
+        # another Plex account would serve that person's watchlist, so it is skipped; a local one serves its own.
+        signed_in_as = live.get(uid, {}).get("plex_id")
+        if signed_in_as is not None and signed_in_as != plex_id:
+            ledger.problems.append("A chosen Overseerr account signed in with another Plex account was not read")
+            logger.warning("watchlist row: Overseerr account {} signed in with another Plex account; not read", uid)
+            continue
+        accounts.setdefault(plex_id, []).append(uid)
 
     with ThreadPoolExecutor(max_workers=_CONCURRENCY, thread_name_prefix="watchlist-row") as pool:
         # Each submit runs in a copy of this thread's context, or loguru's `contextualize` run key is lost
@@ -157,15 +164,11 @@ def build_watchlist_picks(
     Returns:
         ``{section.key: picks}`` for every target section.
     """
-    ctx, user = policy.ctx, policy.user
+    user = policy.user
     mine = ledger.for_person(user.plex_account_id)
     out: dict[str, list[Pick]] = {}
     for section in targets:
-        kind = section_kind(section)
-        sec_idx = ctx.section_index.get(section.key, {})
-        # The index keeps an Agregarr trailer for a title Plex has nothing else of (#151): on a row of
-        # things they saved, that would hand them the trailer as the film.
-        trailers = ctx.plex.placeholder_keys(section.key, kind) or frozenset()
+        kind, sec_idx, trailers = section_lookup(policy, section)
         rows: dict[int, dict] = {}
         keep: list[tuple[WatchlistTitle, int]] = []
         for t in (x for x in mine if x.media_type is kind):
@@ -183,35 +186,7 @@ def build_watchlist_picks(
             }
             if result == "in_row" and key is not None:
                 keep.append((t, key))
-        seen = policy.visible([key for _, key in keep]) if keep else None
-        if seen is not None:
-            for t, key in keep:
-                if key not in seen:
-                    rows[t.tmdb_id]["result"] = "hidden"
-            keep = [(t, key) for t, key in keep if key in seen]
-        for t, _key in keep[k:]:
-            rows[t.tmdb_id]["result"] = "over_size"
-        keep = keep[:k]
-        items, _missing = ctx.plex.fetch_items([key for _, key in keep]) if keep else ([], [])
-        by_key = {int(getattr(i, "ratingKey", 0)): i for i in items}
-        picks: list[Pick] = []
-        for t, key in keep:
-            item = by_key.get(key)
-            if item is None:
-                rows[t.tmdb_id]["result"] = "not_on_plex"
-                continue
-            picks.append(
-                Pick(
-                    tmdb_id=t.tmdb_id,
-                    rating_key=key,
-                    title=str(getattr(item, "title", "") or t.title),
-                    rank=len(picks) + 1,
-                    reason="On your watchlist",
-                    media_type=kind,
-                    sources=["watchlist"],
-                    year=getattr(item, "year", None),
-                )
-            )
+        picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda _t: "On your watchlist", source="watchlist")
         out[section.key] = picks
         policy.report.trace.setdefault("selection", []).append(
             {

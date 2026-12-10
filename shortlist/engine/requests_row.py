@@ -19,7 +19,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Protocol
 
 from loguru import logger
 
@@ -605,16 +605,12 @@ def build_requests_picks(
     Returns:
         ``{section.key: picks}`` for every target section, ranked newest arrival first.
     """
-    ctx, user = policy.ctx, policy.user
+    user = policy.user
     mine = [t for t in ledger.for_person(user.plex_account_id) if t.pattern in ("", spec.requests_tag_pattern)]
     cutoff = now - timedelta(days=spec.requests_window_days) if spec.requests_window_days > 0 else None
     out: dict[str, list[Pick]] = {}
     for section in targets:
-        kind = section_kind(section)
-        sec_idx = ctx.section_index.get(section.key, {})
-        # The index keeps an Agregarr trailer for a title Plex has nothing else of (#151) — on a request
-        # row that would hand them the trailer as the film they asked for.
-        trailers = ctx.plex.placeholder_keys(section.key, kind) or frozenset()
+        kind, sec_idx, trailers = section_lookup(policy, section)
         # One trace row per title, keyed by tmdb_id: `mine` holds a title once (a second copy carries
         # another row's pattern), and a section holds one media type, so the key is unique within a section.
         rows: dict[int, dict] = {}
@@ -643,36 +639,8 @@ def build_requests_picks(
             }
             if result == "in_row":
                 keep.append((t, key))
-        seen = policy.visible([key for _, key in keep]) if keep else None
-        if seen is not None:
-            for t, key in keep:
-                if key not in seen:
-                    rows[t.tmdb_id]["result"] = "hidden"
-            keep = [(t, key) for t, key in keep if key in seen]
         keep.sort(key=lambda tk: tk[0].landed_at or datetime(1, 1, 1, tzinfo=UTC), reverse=True)
-        for t, _key in keep[k:]:
-            rows[t.tmdb_id]["result"] = "over_size"
-        keep = keep[:k]
-        items, _missing = ctx.plex.fetch_items([key for _, key in keep]) if keep else ([], [])
-        by_key = {int(getattr(i, "ratingKey", 0)): i for i in items}
-        picks: list[Pick] = []
-        for t, key in keep:
-            item = by_key.get(key)
-            if item is None:
-                rows[t.tmdb_id]["result"] = "not_on_plex"
-                continue
-            picks.append(
-                Pick(
-                    tmdb_id=t.tmdb_id,
-                    rating_key=key,
-                    title=str(getattr(item, "title", "") or t.title),
-                    rank=len(picks) + 1,
-                    reason=_reason(t),
-                    media_type=kind,
-                    sources=["requests"],
-                    year=getattr(item, "year", None),
-                )
-            )
+        picks = ledger_picks(policy, kind, keep, rows, k, reason=_reason, source="requests")
         out[section.key] = picks
         policy.report.trace.setdefault("selection", []).append(
             {
@@ -689,6 +657,86 @@ def build_requests_picks(
             }
         )
     return out
+
+
+class LedgerTitle(Protocol):
+    """A title a ledger row holds for one person: a request, or a watchlist entry."""
+
+    @property
+    def tmdb_id(self) -> int: ...
+
+    @property
+    def title(self) -> str: ...
+
+
+def section_lookup(policy: RowPolicy, section: Any) -> tuple[MediaType, dict[int, int], frozenset[int]]:
+    """A library section's media type, its tmdb_id -> rating key index, and its Agregarr trailer keys.
+
+    The index keeps an Agregarr trailer for a title Plex has nothing else of (#151). On a row of things a person
+    asked for or saved, that would hand them the trailer as the film, so callers treat a trailer key as absent.
+    """
+    ctx = policy.ctx
+    kind = section_kind(section)
+    return kind, ctx.section_index.get(section.key, {}), ctx.plex.placeholder_keys(section.key, kind) or frozenset()
+
+
+def ledger_picks[T: LedgerTitle](
+    policy: RowPolicy,
+    kind: MediaType,
+    keep: list[tuple[T, int]],
+    rows: dict[int, dict],
+    k: int,
+    *,
+    reason: Callable[[T], str],
+    source: str,
+) -> list[Pick]:
+    """The picks a ledger row delivers into one section, from its eligible titles in row order.
+
+    Drops what this person can't see, cuts to the row size and fetches the rest from Plex. Each dropped title's
+    trace row in ``rows`` (keyed by tmdb_id) is marked ``hidden``, ``over_size`` or ``not_on_plex``.
+
+    Args:
+        policy: The person's row policy: its visibility check and the run context.
+        kind: The section's media type.
+        keep: ``(title, rating key)`` for every eligible title, already in row order.
+        rows: The section's trace rows, updated in place.
+        k: The row size.
+        reason: The line a pick shows under its title.
+        source: The pick's source label.
+
+    Returns:
+        The picks, ranked from 1.
+    """
+    seen = policy.visible([key for _, key in keep]) if keep else None
+    if seen is not None:
+        for t, key in keep:
+            if key not in seen:
+                rows[t.tmdb_id]["result"] = "hidden"
+        keep = [(t, key) for t, key in keep if key in seen]
+    for t, _key in keep[k:]:
+        rows[t.tmdb_id]["result"] = "over_size"
+    keep = keep[:k]
+    items, _missing = policy.ctx.plex.fetch_items([key for _, key in keep]) if keep else ([], [])
+    by_key = {int(getattr(i, "ratingKey", 0)): i for i in items}
+    picks: list[Pick] = []
+    for t, key in keep:
+        item = by_key.get(key)
+        if item is None:
+            rows[t.tmdb_id]["result"] = "not_on_plex"
+            continue
+        picks.append(
+            Pick(
+                tmdb_id=t.tmdb_id,
+                rating_key=key,
+                title=str(getattr(item, "title", "") or t.title),
+                rank=len(picks) + 1,
+                reason=reason(t),
+                media_type=kind,
+                sources=[source],
+                year=getattr(item, "year", None),
+            )
+        )
+    return picks
 
 
 def is_watched(policy: RowPolicy, media_type: MediaType, tmdb_id: int) -> bool:

@@ -141,14 +141,19 @@ class TestCollectWatchlists:
 
         assert [t.tmdb_id for t in ledger.for_person(a.plex_account_id)] == [1, 2]
 
-    def test_an_account_chosen_by_someone_else_is_not_read_for_its_plex_owner(self):
-        owner, other = _person(1), _person(2, seerr_user_id=11)
-        client = _seerr({11: owner.plex_account_id}, {11: [_item(1)]})
+    @pytest.mark.parametrize("plex_owner_on_roster", [True, False])
+    def test_an_account_signed_in_with_another_plex_account_is_never_read(self, plex_owner_on_roster):
+        # Seerr reads a watchlist with the Plex token the account signed in with, so a chosen account that signed
+        # in as someone else (a parent's, for a child's managed profile) would hand that person's watchlist over.
+        parent, kid = _person(1), _person(2, seerr_user_id=11)
+        client = _seerr({11: parent.plex_account_id}, {11: [_item(1)]})
+        roster = [parent, kid] if plex_owner_on_roster else [kid]
 
-        ledger = collect_watchlists(TARGET, [owner, other], [owner, other], seerr=client)
+        ledger = collect_watchlists(TARGET, roster, [kid], seerr=client)
 
-        assert ledger.for_person(owner.plex_account_id) == []
-        assert [t.tmdb_id for t in ledger.for_person(other.plex_account_id)] == [1]
+        assert ledger.for_person(kid.plex_account_id) == []
+        client.user_watchlist.assert_not_called()
+        assert ledger.problems
 
     def test_an_account_two_people_chose_belongs_to_neither(self):
         a, b = _person(1, seerr_user_id=20), _person(2, seerr_user_id=20)
