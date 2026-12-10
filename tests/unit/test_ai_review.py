@@ -1108,28 +1108,43 @@ class TestCommentEvent:
         assert event is None and why in reason
 
     def test_a_named_commit_that_is_the_head_is_reviewed(self):
-        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="aaaaaaa")
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="a" * 12)
 
         assert event is not None and reason == ""
 
     def test_a_named_commit_that_is_not_the_head_is_refused(self):
-        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="bbbbbbb")
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="b" * 12)
 
-        assert event is None and "bbbbbbb" in reason
+        assert event is None and "b" * 12 in reason
 
     @pytest.mark.parametrize(
         ("body", "sha"),
         [
             ("@claude review", None),
-            ("@claude review\nplease", None),
-            ("@claude review 0123abc", "0123abc"),
-            ("@claude review " + "f" * 40, "f" * 40),
-            ("@claude review abc", None),
-            ("@claude review the tests", None),
+            ("@claude review  ", None),
+            ("@claude review\nplease look at the tests", None),
+            ("@claude review 0123456789ab", "0123456789ab"),
+            ("@claude review " + "F" * 40, "f" * 40),
+            ("@claude review `0123456789ab`", "0123456789ab"),
+            ("@claude review 0123456789ab\r\nthanks", "0123456789ab"),
         ],
     )
     def test_the_comment_may_name_the_commit_to_review(self, body, sha):
         assert ai_review.requested_sha(body) == sha
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            "@claude review abc1234",  # 7 characters can be ground in the seconds of the race
+            "@claude review 0123456789ab.",
+            "@claude review sha 0123456789ab",
+            "@claude review the tests",
+            "@claude review " + "f" * 41,
+        ],
+    )
+    def test_anything_else_after_the_command_is_refused_not_ignored(self, body):
+        with pytest.raises(ValueError):
+            ai_review.requested_sha(body)
 
     def test_a_deleted_fork_is_still_a_fork(self):
         event, _ = ai_review.comment_event(_pr(headRepository=None, headRepositoryOwner=None), "stevezau/shortlist")
@@ -1202,6 +1217,18 @@ class TestResolve:
         code, outputs, calls = self._run(tmp_path, monkeypatch, _pr())
 
         assert code == 0 and "skip=true" in outputs and calls == []
+
+    def test_a_comment_naming_an_unreadable_commit_is_refused(self, tmp_path, monkeypatch):
+        comment = tmp_path / "comment.json"
+        payload = {"issue": {"number": 7, "pull_request": {}}, "comment": {"body": "@claude review abc1234."}}
+        comment.write_text(json.dumps(payload))
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(comment))
+        monkeypatch.setenv("GITHUB_REPOSITORY", "stevezau/shortlist")
+        monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "outputs"))
+        monkeypatch.setattr(ai_review.subprocess, "run", lambda *a, **k: pytest.fail("refused before any read"))
+
+        assert ai_review.resolve(tmp_path / "out") == 0
+        assert "skip=true" in (tmp_path / "outputs").read_text()
 
     def test_a_same_repository_pull_request_is_skipped(self, tmp_path, monkeypatch):
         code, outputs, _ = self._run(tmp_path, monkeypatch, _pr(isCrossRepository=False))

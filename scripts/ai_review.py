@@ -186,9 +186,18 @@ def load_event() -> dict:
 
 
 def requested_sha(body: str) -> str | None:
-    """The commit an `@claude review <sha>` comment names (7 to 40 hex characters), or None when it names none."""
-    match = re.match(r"@claude review[ \t]+([0-9a-f]{7,40})(?:\s|$)", body)
-    return match.group(1) if match else None
+    """The commit an `@claude review <sha>` comment names, lower-cased, or None when its first line names nothing.
+
+    At least 12 hex characters: a 7-character prefix can be ground ahead of time and pushed in the seconds between the
+    comment and the run. Anything else on that line raises ValueError, so a pin the owner meant is never dropped.
+    """
+    first = body.splitlines()[0] if body else ""
+    rest = first.removeprefix("@claude review").strip().strip("`")
+    if not rest:
+        return None
+    if not re.fullmatch(r"[0-9a-fA-F]{12,40}", rest):
+        raise ValueError(rest[:40])
+    return rest.lower()
 
 
 def comment_event(pr: dict, repository: str, expected_sha: str | None = None) -> tuple[dict | None, str]:
@@ -757,8 +766,14 @@ def resolve(out: Path) -> int:
     comment = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
     repository = os.environ["GITHUB_REPOSITORY"]
     number = int(comment["issue"]["number"])
+    expected, reason = None, ""
+    try:
+        expected = requested_sha(str((comment.get("comment") or {}).get("body") or ""))
+    except ValueError:
+        reason = "Comment `@claude review`, or `@claude review <commit>` with 12 to 40 characters of the commit."
     if int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1) > 1:
         reason = "A re-run would review whatever the pull request holds now, not what was asked. Comment again."
+    if reason:
         print(f"::notice::{reason}")
         _append("GITHUB_STEP_SUMMARY", f"### {CHECK}\n\n{reason}\n")
         _append("GITHUB_OUTPUT", "skip=true\n")
@@ -771,7 +786,6 @@ def resolve(out: Path) -> int:
     if done.returncode != 0:
         print(f"::error::could not read pull request #{number}: {done.stderr.strip()[:200]}")
         return 1
-    expected = requested_sha(str((comment.get("comment") or {}).get("body") or ""))
     event, reason = comment_event(json.loads(done.stdout), repository, expected_sha=expected)
     if event is None:
         print(f"::notice::{reason}")

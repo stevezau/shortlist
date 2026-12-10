@@ -15,8 +15,8 @@ name: AI review
 # The owner's `@claude review` comment on a fork's pull request into `dev` runs the same job in this repository,
 # where the secret is: `ai_review.py resolve` pins the pull request's head commit, the gate and reviewers run on
 # that commit exactly as above, and the job writes an `ai-review (dev)` check run onto it with the verdict. A later
-# push gets a normal run on the new commit, which fails until the owner asks again. `@claude review <sha>` reviews only
-# if the pull request is still at that commit, which closes the gap between reading it and commenting; a re-run of a
+# push gets a normal run on the new commit, which fails until the owner asks again. `@claude review <sha>` (12 to 40
+# characters) reviews only if the pull request is still at that commit, which closes the gap between reading it and commenting; a re-run of a
 # comment run is refused, since it would review whatever the pull request holds by then. A fork that changes the review's
 # own files still fails, as above. Nothing from the pull request is executed: the script and prompts are the default
 # branch's, and the diff base is this repository's `dev`, not the fork's.
