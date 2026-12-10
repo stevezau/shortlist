@@ -183,6 +183,19 @@ class TestFiltersApplyBeforePaging:
         assert [i["title"] for i in _get(client, q="MIK")["items"]] == ["By mike"]  # the username
         assert _get(client, q="nobody-here")["items"] == []
 
+    def test_the_search_folds_non_ascii_case_in_a_title_and_a_username(self, client: TestClient):
+        _seed(
+            client,
+            [
+                {"title": "Élite", "wanters": []},
+                {"title": "By wanter", "wanters": ["Ünal"]},
+                {"title": "Other", "wanters": []},
+            ],
+        )
+
+        assert [i["title"] for i in _get(client, q="élite")["items"]] == ["Élite"]
+        assert [i["title"] for i in _get(client, q="ünal")["items"]] == ["By wanter"]
+
     def test_the_search_treats_percent_underscore_and_backslash_as_plain_text(self, client: TestClient):
         _seed(
             client,
@@ -322,6 +335,29 @@ class TestClearedRowsAreInvisible:
         assert {f["code"] for f in page["languages"]} == {"en"}
         assert {p["username"]: p["count"] for p in page["people"]}["sarah"] == 1
         assert page["media"]["movie"] == 1
+        assert client.get("/api/requests/ids", params={"status": "sent"}).json() == [page["items"][0]["id"]]
+
+
+class TestClearingASentRow:
+    def test_a_row_cleared_through_the_api_is_in_no_list_count_facet_or_id_list(self, client: TestClient):
+        _seed(
+            client,
+            [
+                {"status": "sent", "language": "fr", "media_type": "show", "wanters": ["mike"], "title": "gone"},
+                {"status": "sent", "language": "en", "wanters": ["sarah"], "title": "kept"},
+            ],
+        )
+        gone = next(i["id"] for i in _get(client, status="sent")["items"] if i["title"] == "gone")
+
+        assert client.post("/api/requests/clear", json={"ids": [gone]}).json() == {"cleared": 1}
+        page = _get(client, status="sent")
+
+        assert [i["title"] for i in page["items"]] == ["kept"]
+        assert page["total"] == 1
+        assert page["counts"]["sent"] == 1
+        assert {f["code"] for f in page["languages"]} == {"en"}
+        assert {p["username"] for p in page["people"]} == {"sarah"}
+        assert page["media"] == {"movie": 1, "show": 0}
         assert client.get("/api/requests/ids", params={"status": "sent"}).json() == [page["items"][0]["id"]]
 
 

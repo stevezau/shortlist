@@ -141,7 +141,7 @@ Posters load from `image.tmdb.org`. A blocked host, or a title with no artwork, 
 tile.
 
 Each waiting title has **Send**, **Dismiss** and **Reject**. Tick several titles to use the same
-buttons on the action bar; **Clear selection** unticks them. Tick the **N waiting** box at the top to select the page, then choose **Select all N waiting titles** to select every waiting title the filters match. Sending more than 25 titles asks you to confirm, then goes 25 at a time. **Stop** ends it between batches, and the titles not yet sent stay in Waiting. A title that is still mid-send, or whose last send needs checking, is skipped with the reason shown, and the rest still go.
+buttons on the action bar; **Clear selection** unticks them. Tick the **N waiting** box at the top to select the page, then choose **Select all N waiting titles** to select every waiting title the filters match. Sending more than 25 titles asks you to confirm, then goes 25 at a time. **Stop** ends it after the batch in progress, and the titles not yet sent stay in Waiting. A title that is still mid-send, was already sent, or whose last send needs checking is skipped with the reason shown, and the rest still go.
 
 For a title you're not sending:
 

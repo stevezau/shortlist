@@ -1041,6 +1041,39 @@ describe("RequestsPage", () => {
     expect(await screen.findByText("Skipped Title 1: This title was already sent.")).toBeTruthy();
   });
 
+  it("drops the skipped note when the owner next acts or changes the tab", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Title 1" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Title 2" }),
+    ]);
+    sendRequests
+      .mockResolvedValueOnce({
+        sent: 0,
+        dry_run: false,
+        outcomes: [{ id: 1, title: "Title 1", status: "skipped_claimed", detail: "This title was already sent." }],
+      })
+      .mockResolvedValueOnce({
+        sent: 0,
+        dry_run: false,
+        outcomes: [{ id: 2, title: "Title 2", status: "skipped_claimed", detail: "This title was already sent." }],
+      });
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: /^2 waiting/ }));
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send 2/ }));
+    expect(await screen.findByText("Skipped Title 1: This title was already sent.")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /^2 waiting/ }));
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send 2/ }));
+
+    expect(await screen.findByText("Skipped Title 2: This title was already sent.")).toBeTruthy();
+    expect(screen.queryByText("Skipped Title 1: This title was already sent.")).toBeNull();
+
+    await userEvent.click(screen.getByRole("tab", { name: /^Sent/ }));
+    await userEvent.click(screen.getByRole("tab", { name: /^Waiting/ }));
+    expect(screen.queryByText(/^Skipped /)).toBeNull();
+  });
+
   it("says the next batch failed and the rest are still waiting", async () => {
     listRequests.mockResolvedValue(
       Array.from({ length: 60 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),

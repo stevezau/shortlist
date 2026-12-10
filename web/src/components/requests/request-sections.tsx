@@ -65,7 +65,7 @@ export function SendingSummary() {
 
 function progressLine({ done, total, sent, running, stopped, error }: BatchSendProgress): string {
   const counts = `${done.toLocaleString()} of ${total.toLocaleString()} done`;
-  if (!running && stopped) return `Stopped. ${counts}, ${sent.toLocaleString()} sent. The rest are still waiting.`;
+  if (!running && stopped) return `Stopped. ${counts}, ${sent.toLocaleString()} sent. The rest are still in Waiting.`;
   if (!running && error != null) return `${counts}. The next batch failed. The rest are still in Waiting, so you can send them from there.`;
   return `${counts}, ${sent.toLocaleString()} sent.`;
 }

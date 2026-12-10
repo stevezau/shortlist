@@ -210,8 +210,10 @@ def _inbox_conditions(session: Session, f: InboxFilters) -> dict[str, ColumnElem
         pattern = _like_pattern(f.q)
         by_display_name = [u.username for u in session.query(User).all() if f.q in (u.display_name or "").lower()]
         conditions["q"] = or_(
-            func.lower(RequestCandidate.title).like(pattern, escape="\\"),
-            _wanters_exist(lambda value: or_(func.lower(value).like(pattern, escape="\\"), value.in_(by_display_name))),
+            func.py_lower(RequestCandidate.title).like(pattern, escape="\\"),
+            _wanters_exist(
+                lambda value: or_(func.py_lower(value).like(pattern, escape="\\"), value.in_(by_display_name))
+            ),
         )
     return conditions
 
@@ -230,10 +232,22 @@ def _ordering(sort: InboxSort) -> list[ColumnElement]:
     return [c.updated_at.desc(), c.id.desc()]
 
 
+def _begin_read(session: Session) -> None:
+    """Open a read transaction, so every query this request makes sees one snapshot. Python's sqlite3 opens none
+    for a plain SELECT, so without it a write between the page and its counts would make them disagree. The
+    session's close ends it; nothing is written.
+    """
+    session.execute(text("BEGIN"))
+
+
+def _filtered_ordered(f: InboxFilters, conditions: dict[str, ColumnElement], *columns: ColumnElement):
+    """`select(*columns)` over the titles every filter keeps, in list order: the one place both live."""
+    return select(*columns).where(_matching(conditions)).order_by(*_ordering(f.sort))
+
+
 def _matching_ids(session: Session, f: InboxFilters) -> list[int]:
     conditions = _inbox_conditions(session, f)
-    query = select(RequestCandidate.id).where(_matching(conditions)).order_by(*_ordering(f.sort))
-    return list(session.scalars(query))
+    return list(session.scalars(_filtered_ordered(f, conditions, RequestCandidate.id)))
 
 
 def _facet_counts(session: Session, conditions: dict[str, ColumnElement], column: ColumnElement, leave_out: str):
@@ -288,15 +302,9 @@ def list_requests(
     """
     c = RequestCandidate
     with request.app.state.sessions() as session:
+        _begin_read(session)
         conditions = _inbox_conditions(session, filters)
-        page = (
-            session.query(c)
-            .filter(_matching(conditions))
-            .order_by(*_ordering(filters.sort))
-            .limit(limit)
-            .offset(offset)
-            .all()
-        )
+        page = session.scalars(_filtered_ordered(filters, conditions, c).limit(limit).offset(offset)).all()
         total = session.scalar(select(func.count()).where(_matching(conditions)))
         by_status = dict(_facet_counts(session, conditions, c.status, "status"))
         languages = _facet_counts(session, conditions, func.coalesce(c.language, ""), "language")
@@ -327,6 +335,7 @@ def list_request_ids(request: Request, filters: Annotated[InboxFilters, Depends(
     inbox act on a whole filtered tab, not just the page on screen.
     """
     with request.app.state.sessions() as session:
+        _begin_read(session)
         return _matching_ids(session, filters)
 
 
