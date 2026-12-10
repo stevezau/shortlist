@@ -1041,6 +1041,28 @@ describe("RequestsPage", () => {
     expect(await screen.findByText("Skipped Title 1: This title was already sent.")).toBeTruthy();
   });
 
+  it("keeps the skipped note of a send still running when the owner changes the list", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Title 1" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Title 2" }),
+    ]);
+    let finish: (value: Awaited<ReturnType<typeof sendRequests>>) => void = () => {};
+    sendRequests.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: /^2 waiting/ }));
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send/ }));
+
+    await userEvent.selectOptions(screen.getByLabelText("Sort"), "Top rated");
+    finish({
+      sent: 0,
+      dry_run: false,
+      outcomes: [{ id: 1, title: "Title 1", status: "skipped_claimed", detail: "This title was already sent." }],
+    });
+
+    expect(await screen.findByText("Skipped Title 1: This title was already sent.")).toBeTruthy();
+  });
+
   it("drops the skipped note when the owner next acts or changes the tab", async () => {
     listRequests.mockResolvedValue([
       candidate({ id: 1, tmdb_id: 1, title: "Title 1" }),
