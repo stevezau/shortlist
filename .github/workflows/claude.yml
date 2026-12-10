@@ -1,8 +1,10 @@
 name: Claude
 
-# The owner's agent on GitHub: comment "@claude <request>" on an issue or pull request. "@claude deliver" on an
-# issue runs the deliver-issue skill up to its plan; "@claude go" after the plan builds it and replies with a
-# link to open the PR, and opening it starts CI. "@claude review" on a pull request runs the review-pr skill.
+# The owner's agent on GitHub: comment "@claude <request>" on an issue or pull request. A run is read-only unless
+# the first line after the first "@claude" is just "go" (or "please go"). "@claude deliver" on an issue runs the
+# deliver-issue skill up to its plan; "@claude go" after the plan builds it and replies with a link to open the PR,
+# and opening it starts CI. "@claude review" on a pull request runs the review-pr skill. Anything else (a question,
+# "fix ...", "go ahead", a typo in the verb) reads and answers only.
 #
 # Only the repository owner can start it (author_association == OWNER), though the issue it reads may hold anyone's
 # text. It acts as the Claude GitHub App (comments show as claude[bot]), whose token the action gets through OIDC;
@@ -98,16 +100,19 @@ jobs:
       # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB runs Bash in a bubblewrap sandbox that needs socat. The action installs
       # both only for workflows that set allowed_non_write_users; without them every Bash call fails.
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap socat
-      # `@claude deliver` (the plan) and `@claude review` get no edit, commit, push or code-running tools (pnpm,
-      # python, ruff, `git --output`, the action's own git scripts, git on a .git/ or /dev/ path: `git diff /dev/null
-      # .git/config` goes --no-index by itself). That is best effort, since Bash can still run
-      # what the allow list permits; the prompt backs the plan gate too. Any other owner request may edit. Every run
-      # is denied reads of /proc and /sys, `pip install` and `git --no-index` (it reads .git/config); `python -m pip`
-      # is denied beside `pip install`, but other `python -m` stays open because build runs need `python -m pytest`.
-      # Only read-only runs are denied .git/config, the app's token: under the env-scrub sandbox a Read deny may
-      # leave git an empty config, which would break a build run's push, and read-only runs never push. That stops
-      # the casual read, not a run that executes code; the rulesets and the app's permissions are the real limit.
-      - name: Read-only for deliver and review
+      # Every request but "@claude go" gets no edit, commit, push or code-running tools (pnpm, python, ruff,
+      # `git --output`, the action's own git scripts, git on a .git/ or /dev/ path: `git diff /dev/null .git/config`
+      # goes --no-index by itself). That is best effort, since Bash can still run what the allow list permits; the
+      # prompt backs the plan gate too. The issue text a run reads is anyone's, so editing is opt-in. "go" counts only
+      # as the whole request: the text after the first "@claude", on its first line, must be "go" or "please go",
+      # optionally followed by punctuation. "go ahead", "@claude-go", a "go" quoted later or on the next line stay
+      # read-only. Every run is denied reads of /proc and /sys, `pip install` and `git --no-index` (it reads
+      # .git/config); `python -m pip` is denied beside `pip install`, but other `python -m` stays open because build
+      # runs need `python -m pytest`. Only read-only runs are denied .git/config, the app's token: under the
+      # env-scrub sandbox a Read deny may leave git an empty config, which would break a build run's push, and
+      # read-only runs never push. That stops the casual read, not a run that executes code; the rulesets and the
+      # app's permissions are the real limit.
+      - name: Read-only unless go
         id: mode
         env:
           BODY: ${{ github.event.comment.body || github.event.review.body }}
@@ -115,12 +120,15 @@ jobs:
           set -euo pipefail
           deny="Read(//proc/**),Read(//sys/**),Grep(//proc/**),Grep(//sys/**),Glob(//proc/**),Glob(//sys/**),Bash(pip install *),Bash(python -m pip *),Bash(git *--no-index*)"
           note=""
-          # A here-string, not `printf | grep -q`: under pipefail a long body makes printf die of SIGPIPE once grep
-          # stops at its first match, and the match would read as a miss.
-          if grep -qiE '@claude[[:space:][:punct:]]+(please[[:space:]]+)?(deliver|review)([^[:alnum:]_]|$)' <<<"$BODY"; then
+          lower="${BODY,,}"
+          rest="${lower#*@claude}"
+          first="${rest%%$'\n'*}"
+          if [[ "$lower" == *@claude* && "$first" =~ ^[[:space:],:]+(please[[:space:]]+)?go([.,!:\;]|[[:space:]]*$) ]]; then
+            :
+          else
             deny="$deny,Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,Bash(git commit *),Bash(git push *),Bash(git *.git/*),Bash(git */dev/*),Bash(pytest *),Bash(pnpm *),Bash(python *),Bash(ruff *),Bash(git *--output*),Read(./.git/config),Grep(./.git/config),Glob(./.git/config),Bash(*/scripts/git-commit.sh*),Bash(*/scripts/git-push.sh*),Bash(*/scripts/git-add.sh*),Bash(*/scripts/git-rm.sh*)"
-            echo "::notice::Read-only run: plan or review only."
-            note="This run is read-only: you have no edit, commit or test tools. Reply with the plan (deliver-issue, Gate 1) or the review, then end the run."
+            echo "::notice::Read-only run: comment @claude go to edit."
+            note="This run is read-only: you have no edit, commit or test tools. Reply with the plan (deliver-issue, Gate 1), the review or the answer, then end the run. If the owner asked for a change, tell them to comment '@claude go' to let you make changes."
           fi
           [ -z "$note" ] || echo "note=$note" >> "$GITHUB_OUTPUT"
           echo "deny=$deny" >> "$GITHUB_OUTPUT"

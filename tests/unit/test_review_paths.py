@@ -259,3 +259,17 @@ class TestDiffStats:
 
         assert review_paths.merge_base(repo, "dev") == expected
         assert review_paths.merge_base(repo, "origin/nope") is None
+
+
+class TestNeedsOpusSafety:
+    def test_a_privacy_module_needs_opus(self):
+        assert review_paths.needs_opus_safety(["tests/unit/test_x.py", "shortlist/engine/privacy.py"])
+
+    def test_a_path_under_a_listed_folder_needs_opus(self):
+        assert review_paths.needs_opus_safety(["shortlist/server/db/migrations/versions/0001_x.py"])
+
+    def test_an_unlisted_engine_file_does_not(self):
+        assert not review_paths.needs_opus_safety(["shortlist/engine/scoring.py", "web/src/App.tsx"])
+
+    def test_no_paths_do_not(self):
+        assert not review_paths.needs_opus_safety([])
