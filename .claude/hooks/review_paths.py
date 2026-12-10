@@ -1,4 +1,7 @@
-"""Which reviewers a diff needs: one set of rules for the stop gate and CI (stdlib only, Python 3.9+)."""
+"""Which reviewers a diff needs: one set of rules for CI and local use (stdlib only, Python 3.9+).
+
+Run `python3 .claude/hooks/review_paths.py [BASE]` to list what the current branch needs.
+"""
 
 from __future__ import annotations
 
@@ -6,6 +9,7 @@ import os
 import re
 import stat
 import subprocess
+import sys
 from pathlib import Path
 
 MODULES = ("shortlist/engine/", "shortlist/server/", "web/", "scripts/", ".github/")
@@ -130,6 +134,36 @@ def _is_docs(path: str) -> bool:
     return path.endswith(".md")
 
 
+# CI runs safety-review on Opus for a change under these prefixes. It approximates AGENTS.md's Opus triggers
+# (privacy, share filters, Plex and plex.tv writes, migrations, auth, secrets and tokens, watch history and
+# identity) and leans toward Opus when unsure.
+OPUS_SAFETY_PATHS = (
+    "shortlist/engine/privacy.py",
+    "shortlist/engine/delivery.py",
+    "shortlist/engine/pipeline.py",
+    "shortlist/engine/rows.py",
+    "shortlist/engine/requests_row.py",
+    "shortlist/engine/history.py",
+    "shortlist/engine/clients/",
+    "shortlist/server/db/",
+    "shortlist/server/auth.py",
+    "shortlist/server/assistant_auth/",
+    "shortlist/server/services/secrets.py",
+    "shortlist/server/settings_store.py",
+    "shortlist/server/services/privacy_status.py",
+    "shortlist/server/services/collection_reconcile.py",
+    "shortlist/server/api/privacy.py",
+    "shortlist/server/api/users.py",
+    "shortlist/server/api/user_rows.py",
+    "shortlist/server/api/collections.py",
+)
+
+
+def needs_opus_safety(paths: list[str]) -> bool:
+    """Whether any changed path is one the safety review should read on Opus."""
+    return any(path.startswith(OPUS_SAFETY_PATHS) for path in paths)
+
+
 def reviewers_for(stats: dict[str, int]) -> list[str]:
     """The reviewers the changed files need, ordered code, safety, docs, architecture.
 
@@ -149,3 +183,20 @@ def reviewers_for(stats: dict[str, int]) -> list[str]:
     if _needs_architecture_review(stats):
         needed.append("architecture-review")
     return needed
+
+
+def main(argv: list[str]) -> int:
+    """Print the reviewers the current branch's diff against argv[0] (default origin/dev) needs, one per line."""
+    base = argv[0] if argv else "origin/dev"
+    stats = diff_stats(Path.cwd(), base)
+    if stats is None:
+        print(f"Can't diff against {base}: run `git fetch origin`, or pass a base that exists.", file=sys.stderr)
+        return 1
+    opus = needs_opus_safety(list(stats))
+    for reviewer in reviewers_for(stats):
+        print("safety-review (opus)" if reviewer == "safety-review" and opus else reviewer)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

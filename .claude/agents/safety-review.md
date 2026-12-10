@@ -1,6 +1,6 @@
 ---
 name: safety-review
-description: Reviews a diff for privacy and production safety, whether any person's row or data could reach someone else, and whether Plex writes, migrations or concurrency could break the live server. Run on every engine or server diff; dispatch with model opus when an AGENTS.md trigger applies and for releases.
+description: Reviews a diff for privacy and production safety, whether any person's row or data could reach someone else, and whether Plex writes, migrations or concurrency could break the live server. Run when review_paths.py lists it; dispatch with model opus when it says so, when an AGENTS.md trigger applies and for releases.
 model: sonnet
 tools:
   - Read

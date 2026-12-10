@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -234,6 +235,16 @@ class TestDiffStats:
 
         assert review_paths.diff_stats(repo, "dev") == {"logo.png": 0}
 
+    def test_an_untracked_fifo_is_not_read(self, repo):
+        os.mkfifo(repo / "pipe.py")
+
+        assert review_paths._untracked_lines(repo, "pipe.py") == 0
+
+    def test_an_untracked_link_to_dev_zero_is_not_read(self, repo):
+        (repo / "zero.py").symlink_to("/dev/zero")
+
+        assert review_paths._untracked_lines(repo, "zero.py") == 0
+
     def test_an_ignored_untracked_file_is_not_counted(self, repo):
         (repo / ".gitignore").write_text("junk.py\n")
         (repo / "junk.py").write_text("x\n")
@@ -259,3 +270,82 @@ class TestDiffStats:
 
         assert review_paths.merge_base(repo, "dev") == expected
         assert review_paths.merge_base(repo, "origin/nope") is None
+
+
+class TestNeedsOpusSafety:
+    def test_a_privacy_module_needs_opus(self):
+        assert review_paths.needs_opus_safety(["tests/unit/test_x.py", "shortlist/engine/privacy.py"])
+
+    def test_a_path_under_a_listed_folder_needs_opus(self):
+        assert review_paths.needs_opus_safety(["shortlist/server/db/migrations/versions/0001_x.py"])
+
+    def test_an_unlisted_engine_file_does_not(self):
+        assert not review_paths.needs_opus_safety(["shortlist/engine/scoring.py", "web/src/App.tsx"])
+
+    def test_no_paths_do_not(self):
+        assert not review_paths.needs_opus_safety([])
+
+
+class TestCli:
+    @pytest.fixture
+    def repo(self, tmp_path: Path) -> Path:
+        def git(*args: str) -> None:
+            subprocess.run(["git", *args], cwd=tmp_path, check=True, capture_output=True)
+
+        git("init", "-q", "-b", "dev")
+        git("config", "user.email", "t@example.com")
+        git("config", "user.name", "t")
+        (tmp_path / "a.py").write_text("one\n")
+        git("add", ".")
+        git("commit", "-qm", "base")
+        git("switch", "-qc", "agent/x")
+        return tmp_path
+
+    def test_it_lists_the_reviewers_the_branch_needs_one_per_line(self, repo, monkeypatch, capsys):
+        (repo / "shortlist" / "engine").mkdir(parents=True)
+        (repo / "shortlist" / "engine" / "x.py").write_text("X = 1\n")
+        monkeypatch.chdir(repo)
+
+        assert review_paths.main(["dev"]) == 0
+
+        assert capsys.readouterr().out.splitlines() == ["code-review", "safety-review"]
+
+    def test_safety_review_is_marked_opus_when_a_risky_path_changed(self, repo, monkeypatch, capsys):
+        (repo / "shortlist" / "engine").mkdir(parents=True)
+        (repo / "shortlist" / "engine" / "privacy.py").write_text("X = 1\n")
+        monkeypatch.chdir(repo)
+
+        review_paths.main(["dev"])
+
+        assert capsys.readouterr().out.splitlines() == ["code-review", "safety-review (opus)"]
+
+    def test_the_default_base_is_origin_dev(self, repo, monkeypatch, capsys):
+        subprocess.run(["git", "update-ref", "refs/remotes/origin/dev", "dev"], cwd=repo, check=True)
+        (repo / "b.py").write_text("X = 1\n")
+        monkeypatch.chdir(repo)
+
+        assert review_paths.main([]) == 0
+
+        assert capsys.readouterr().out.splitlines() == ["code-review"]
+
+    def test_a_prose_only_diff_prints_only_docs_review(self, repo, monkeypatch, capsys):
+        (repo / "docs").mkdir()
+        (repo / "docs" / "x.md").write_text("words\n")
+        monkeypatch.chdir(repo)
+
+        assert review_paths.main(["dev"]) == 0
+
+        assert capsys.readouterr().out.splitlines() == ["docs-review"]
+
+    def test_a_diff_that_needs_no_reviewer_prints_nothing(self, repo, monkeypatch, capsys):
+        monkeypatch.chdir(repo)
+
+        assert review_paths.main(["dev"]) == 0
+
+        assert capsys.readouterr().out == ""
+
+    def test_an_unknown_base_fails(self, repo, monkeypatch, capsys):
+        monkeypatch.chdir(repo)
+
+        assert review_paths.main(["origin/nope"]) == 1
+        assert "origin/nope" in capsys.readouterr().err

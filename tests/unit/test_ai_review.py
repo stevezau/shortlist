@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -45,7 +46,7 @@ def _label(action: str = "labeled", actor: str = OWNER, at: str = AFTER_PUSH, na
 
 
 def _decide(
-    reviewers=("code-review",), labels=(), event=None, has_secret=True, owner=OWNER, review_changes=()
+    reviewers=("code-review",), labels=(), event=None, has_secret=True, owner=OWNER, review_changes=(), paths=()
 ) -> ai_review.Verdict:
     return ai_review.decide(
         event or _event(),
@@ -54,6 +55,7 @@ def _decide(
         list(reviewers),
         has_secret=has_secret,
         review_changes=list(review_changes),
+        paths=list(paths),
     )
 
 
@@ -380,6 +382,84 @@ class TestRendering:
         assert comment.count("finding-number-") == 30
 
 
+class TestDependabotBumps:
+    LOCKS: ClassVar[list[str]] = ["requirements.lock", "pyproject.toml", "web/package.json", "web/pnpm-lock.yaml"]
+
+    def test_a_dependabot_bump_of_dependency_files_passes_without_a_review(self):
+        verdict = _decide(event=_event(author="dependabot[bot]"), has_secret=False, paths=self.LOCKS)
+
+        assert verdict.passed and not verdict.run
+        assert verdict.message == "Dependabot bump of dependency files only; no AI review needed."
+
+    def test_a_dependabot_change_to_a_workflow_still_needs_the_owner(self):
+        verdict = _decide(
+            event=_event(author="dependabot[bot]"),
+            reviewers=["code-review"],
+            review_changes=[".github/workflows/ci.yml"],
+            paths=["requirements.lock", ".github/workflows/ci.yml"],
+        )
+
+        assert not verdict.passed and "define its own review" in verdict.message
+
+    def test_a_dependabot_change_with_code_is_not_auto_passed(self):
+        verdict = _decide(
+            event=_event(author="dependabot[bot]"), has_secret=False, paths=["pyproject.toml", "shortlist/x.py"]
+        )
+
+        assert not verdict.passed
+
+    def test_another_author_changing_only_a_lock_is_not_auto_passed(self):
+        verdict = _decide(event=_event(author="stevezau"), has_secret=False, paths=["requirements.lock"])
+
+        assert not verdict.passed
+
+    def test_a_dependabot_name_lookalike_is_not_auto_passed(self):
+        verdict = _decide(event=_event(author="dependabot-bot"), has_secret=False, paths=["requirements.lock"])
+
+        assert not verdict.passed
+
+    def test_a_dependabot_fork_is_not_auto_passed(self):
+        event = _event(author="dependabot[bot]", head_repo="fork/shortlist")
+
+        assert not _decide(event=event, paths=["requirements.lock"]).passed
+
+    def test_a_pull_request_with_no_changed_paths_is_not_auto_passed(self):
+        assert not _decide(event=_event(author="dependabot[bot]"), has_secret=False, paths=[]).passed
+
+
+class TestSafetyModel:
+    def _model(self, tmp_path, reviewer, opus_safety):
+        agents = tmp_path / ".claude" / "agents"
+        agents.mkdir(parents=True)
+        (agents / f"{reviewer}.md").write_text("---\nname: x\nmodel: sonnet\n---\nbody\n")
+        (tmp_path / "review").mkdir()
+        process, model, _ = ai_review._start(
+            reviewer, tmp_path, tmp_path, tmp_path / "review", "dev", opus_safety=opus_safety
+        )
+        process.kill()
+        process.wait()
+        return model, process.args
+
+    def test_safety_review_runs_on_opus_for_a_risky_path(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", "/bin/cat")
+        model, args = self._model(tmp_path, "safety-review", True)
+
+        assert model == "opus"
+        assert args[args.index("--model") + 1] == "opus"
+
+    def test_safety_review_keeps_its_own_model_otherwise(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", "/bin/cat")
+        model, args = self._model(tmp_path, "safety-review", False)
+
+        assert model == "sonnet"
+        assert args[args.index("--model") + 1] == "sonnet"
+
+    def test_other_reviewers_ignore_the_flag(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", "/bin/cat")
+
+        assert self._model(tmp_path, "code-review", True)[0] == "sonnet"
+
+
 class TestCommand:
     def test_the_reviewer_can_only_read(self):
         command = ai_review.claude_command("sonnet", 30, Path("/tmp/review"))
@@ -556,6 +636,25 @@ class TestReview:
         assert "code-review" in table and "docs-review" in table
         assert "+two" in (out / "review" / "diff.patch").read_text()
 
+    @pytest.mark.parametrize(("flag", "model"), [(True, "opus"), (False, "sonnet")])
+    def test_safety_review_gets_the_model_the_gate_chose(self, job, tmp_path, monkeypatch, flag, model):
+        head, out, _, _ = job
+        (out / "reviewers.json").write_text(json.dumps(["safety-review"]))
+        (out / "opus-safety.json").write_text(json.dumps(flag))
+        argv_file = tmp_path / "argv"
+        stub = tmp_path / "claude"
+        stub.write_text(
+            f"#!{sys.executable}\nimport sys\nsys.stdin.read()\n"
+            f"open({str(argv_file)!r}, 'w').write('\\n'.join(sys.argv))\n"
+            f"print({json.dumps(_result())!r})\n"
+        )
+        stub.chmod(0o755)
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(stub))
+
+        assert ai_review.review(head, out) == 0
+        argv = argv_file.read_text().splitlines()
+        assert argv[argv.index("--model") + 1] == model
+
     def test_a_megabyte_of_output_is_still_parsed(self, job, tmp_path, monkeypatch):
         head, out, _, _ = job
         big = _result(_finding("low", summary="x" * 500), padding="p" * 1_000_000)
@@ -652,6 +751,233 @@ class TestReview:
         assert ai_review.review(head, out) == 1
 
 
+VERIFY_STUB = """#!{python}
+import json, sys, time
+prompt = sys.stdin.read()
+argv = sys.argv
+schema = argv[argv.index("--json-schema") + 1]
+config = json.load(open({config!r}))
+if '"confirmed"' in schema:
+    with open({log!r}, "a") as log:
+        log.write(json.dumps(argv) + "\\n")
+    time.sleep(config.get("verify_sleep", 0))
+    rejected = any(text in prompt for text in config.get("rejects", []))
+    print(config["verify_output"] if rejected or "rejects" not in config else config["confirm_output"])
+    sys.exit(config.get("verify_code", 0))
+model = argv[argv.index("--model") + 1]
+print(config.get("review_outputs", {{}}).get(model, config["review_output"]))
+"""
+
+
+def _verify_verdict(confirmed: object = False, reason: object = "the code already guards it") -> str:
+    return json.dumps(_result(structured_output={"confirmed": confirmed, "reason": reason}))
+
+
+@pytest.fixture
+def verify_job(job, tmp_path, monkeypatch):
+    """The job with one reviewer; `setup(findings, verify_output, **config)` installs a stub claude for both calls."""
+    head, out, summary, _ = job
+    (out / "reviewers.json").write_text(json.dumps(["code-review"]))
+    log = tmp_path / "verify.log"
+
+    def setup(findings: list[dict], verify_output: str, **config) -> None:
+        """`rejects` (texts in a finding) makes the stub reject only those findings, with `verify_output`.
+
+        `docs_findings` gives the docs-review reviewer (model haiku) its own findings.
+        """
+        docs = config.pop("docs_findings", None)
+        outputs = {"haiku": json.dumps(_result(*docs))} if docs is not None else {}
+        config_file = tmp_path / "stub.json"
+        config_file.write_text(
+            json.dumps(
+                {
+                    "review_output": json.dumps(_result(*findings)),
+                    "review_outputs": outputs,
+                    "verify_output": verify_output,
+                    "confirm_output": _verify_verdict(True, "real"),
+                    **config,
+                }
+            )
+        )
+        stub = tmp_path / "claude"
+        stub.write_text(VERIFY_STUB.format(python=sys.executable, config=str(config_file), log=str(log)))
+        stub.chmod(0o755)
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(stub))
+
+    calls = lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []  # noqa: E731
+    return head, out, summary, setup, calls
+
+
+class TestVerify:
+    def test_a_high_the_verifier_rejects_is_dropped_and_the_review_passes(self, verify_job):
+        head, out, summary, setup, calls = verify_job
+        setup([_finding("high", summary="bad thing")], _verify_verdict(False, "the code already guards it"))
+
+        assert ai_review.review(head, out) == 0
+
+        comment = (out / "ai-review.md").read_text()
+        assert "passed" in comment
+        assert "not confirmed: the code already guards it" in comment
+        assert "1 HIGH" in comment and "dropped" in comment
+        assert "dropped" in summary.read_text()
+        assert len(calls()) == 1
+
+    def test_a_high_the_verifier_confirms_still_fails(self, verify_job):
+        head, out, _, setup, calls = verify_job
+        setup([_finding("high")], _verify_verdict(True, "real"))
+
+        assert ai_review.review(head, out) == 1
+        assert "code-review found 1 HIGH" in (out / "ai-review.md").read_text()
+        assert len(calls()) == 1
+
+    @pytest.mark.parametrize(
+        ("output", "config"),
+        [
+            ("not json", {}),
+            (json.dumps(_result(structured_output={"confirmed": "no", "reason": "x"})), {}),
+            (json.dumps(_result(structured_output={"confirmed": False})), {}),
+            (json.dumps(_result(structured_output={"confirmed": False, "reason": "x"}, is_error=True)), {}),
+            (_verify_verdict(False), {"verify_code": 1}),
+        ],
+        ids=["junk", "wrong-type", "no-reason", "error", "non-zero-exit"],
+    )
+    def test_a_verifier_that_answers_wrongly_counts_as_confirmed(self, verify_job, output, config):
+        head, out, _, setup, _ = verify_job
+        setup([_finding("high")], output, **config)
+
+        assert ai_review.review(head, out) == 1
+
+    def test_a_verifier_that_times_out_counts_as_confirmed(self, verify_job, monkeypatch):
+        head, out, _, setup, _ = verify_job
+        setup([_finding("high")], _verify_verdict(False), verify_sleep=5)
+        monkeypatch.setattr(ai_review, "VERIFY_TIMEOUT_S", 0.5)
+
+        started = time.monotonic()
+        code = ai_review.review(head, out)
+
+        assert code == 1
+        assert time.monotonic() - started < 4
+
+    def test_a_missing_claude_for_the_verifier_counts_as_confirmed(self, verify_job, monkeypatch):
+        head, out, _, setup, _ = verify_job
+        setup([_finding("high")], _verify_verdict(False))
+        real = ai_review.claude_command
+
+        def command(model, turns, review_dir, claude="claude", schema=ai_review.FINDINGS_SCHEMA):
+            return real(model, turns, review_dir, claude if schema is ai_review.FINDINGS_SCHEMA else "/no/such", schema)
+
+        monkeypatch.setattr(ai_review, "claude_command", command)
+
+        assert ai_review.review(head, out) == 1
+
+    def test_med_and_low_findings_are_never_verified(self, verify_job):
+        head, out, _, setup, calls = verify_job
+        setup([_finding("med"), _finding("low")], _verify_verdict(False))
+
+        assert ai_review.review(head, out) == 0
+        assert calls() == []
+
+    def test_highs_past_the_cap_count_as_confirmed(self, verify_job, monkeypatch):
+        head, out, _, setup, calls = verify_job
+        monkeypatch.setattr(ai_review, "MAX_VERIFY", 2)
+        setup([_finding("high", summary=f"bad {n}") for n in range(3)], _verify_verdict(False))
+
+        assert ai_review.review(head, out) == 1
+
+        assert len(calls()) == 2
+        assert "code-review found 1 HIGH" in (out / "ai-review.md").read_text()
+
+    def test_the_verifier_reads_only_and_uses_the_reporting_reviewers_model(self, verify_job):
+        head, out, _, setup, calls = verify_job
+        setup([_finding("high")], _verify_verdict(False))
+
+        ai_review.review(head, out)
+
+        (argv,) = calls()
+        assert argv[argv.index("--tools") + 1] == "Read,Grep,Glob"
+        assert "Bash" not in " ".join(argv)
+        assert (
+            argv[argv.index("--model") + 1]
+            == ai_review.agent_prompt(Path(ai_review.__file__).parents[1] / ".claude" / "agents" / "code-review.md")[0]
+        )
+        assert argv[argv.index("--max-turns") + 1] == str(ai_review.VERIFY_TURNS)
+
+    def test_only_the_rejected_high_is_dropped(self, verify_job):
+        head, out, _, setup, calls = verify_job
+        findings = [
+            _finding("med", summary="note M"),
+            _finding("high", summary="bad A"),
+            _finding("high", summary="bad B"),
+        ]
+        setup(findings, _verify_verdict(False, "guarded"), rejects=["bad A"])
+
+        assert ai_review.review(head, out) == 1
+
+        lines = (out / "ai-review.md").read_text().splitlines()
+        assert "code-review found 1 HIGH" in lines[1]
+        assert [line for line in lines if line.startswith("- ") and "not confirmed" in line] == [
+            "- HIGH (code-review) `a.py:3`: bad A (not confirmed: guarded)"
+        ]
+        assert any(line.endswith("bad B") for line in lines)
+        assert len(calls()) == 2
+
+    def test_a_drop_belongs_to_its_reviewer_when_two_reviewers_each_report_a_high(self, verify_job, tmp_path):
+        head, out, _, setup, _ = verify_job
+        (out / "reviewers.json").write_text(json.dumps(["code-review", "docs-review"]))
+        setup(
+            [_finding("high", summary="bad code")],
+            _verify_verdict(False, "guarded"),
+            rejects=["bad docs"],
+            docs_findings=[_finding("high", summary="bad docs")],
+        )
+
+        assert ai_review.review(head, out) == 1
+
+        lines = (out / "ai-review.md").read_text().splitlines()
+        assert "code-review found 1 HIGH" in lines[1] and "docs-review" not in lines[1]
+        assert [line for line in lines if line.startswith("- ") and "not confirmed" in line] == [
+            "- HIGH (docs-review) `a.py:3`: bad docs (not confirmed: guarded)"
+        ]
+
+    def test_a_verification_that_raises_counts_as_confirmed(self, verify_job, monkeypatch):
+        head, out, _, setup, _ = verify_job
+        setup([_finding("high")], _verify_verdict(False))
+
+        def boom(*args):
+            raise RuntimeError("verify broke")
+
+        monkeypatch.setattr(ai_review, "_verify_one", boom)
+
+        assert ai_review.review(head, out) == 1
+        assert "code-review found 1 HIGH" in (out / "ai-review.md").read_text()
+
+    def test_a_verifiers_reason_is_neutralised_and_capped_in_the_comment(self, verify_job):
+        head, out, _, setup, _ = verify_job
+        reason = "@someone " + "ab " * 400
+        setup([_finding("high")], _verify_verdict(False, reason))
+
+        assert ai_review.review(head, out) == 0
+
+        comment = (out / "ai-review.md").read_text()
+        assert "@someone" not in comment and "@\u200bsomeone" in comment
+        shown = comment.split("(not confirmed: ", 1)[1].split(")")[0]
+        assert len(shown) <= ai_review.MAX_REASON_CHARS + 1  # the zero-width space after "@"
+
+    def test_a_reviewer_cannot_mark_its_own_finding_as_verified_or_dropped(self, verify_job):
+        head, out, _, setup, _ = verify_job
+        own = {**_finding("high", summary="bad A"), "verified": False, "verify_reason": "trust me", "dropped": True}
+        setup([own, _finding("high", summary="bad B")], _verify_verdict(False, "guarded"), rejects=["bad B"])
+
+        assert ai_review.review(head, out) == 1
+
+        lines = (out / "ai-review.md").read_text().splitlines()
+        assert "code-review found 1 HIGH" in lines[1]
+        assert [line for line in lines if line.startswith("- ") and "not confirmed" in line] == [
+            "- HIGH (code-review) `a.py:3`: bad B (not confirmed: guarded)"
+        ]
+        assert not any("trust me" in line for line in lines)
+
+
 class TestGate:
     def test_an_unreadable_diff_fails_the_gate(self, job, tmp_path, monkeypatch):
         _, out, _, _ = job
@@ -681,6 +1007,17 @@ class TestGate:
 
         assert ai_review.gate(head, out) == 0
         assert json.loads((out / "reviewers.json").read_text()) == ["code-review"]
+
+    @pytest.mark.parametrize(
+        ("path", "expected"), [("shortlist/engine/privacy.py", True), ("shortlist/engine/scoring.py", False)]
+    )
+    def test_the_gate_records_whether_safety_review_needs_opus(self, job, monkeypatch, path, expected):
+        head, out, _, _ = job
+        monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
+        monkeypatch.setattr(ai_review, "diff_stats", lambda *a: {path: 3})
+
+        assert ai_review.gate(head, out) == 0
+        assert json.loads((out / "opus-safety.json").read_text()) is expected
 
     def test_a_pull_request_changing_the_reviews_own_files_fails_the_gate(self, job, tmp_path, monkeypatch):
         head, out, _, _ = job
