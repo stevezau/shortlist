@@ -1527,6 +1527,11 @@
               }
             ],
             "title": "Watched Pct"
+          },
+          "watchlist_row": {
+            "default": false,
+            "title": "Watchlist Row",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2328,6 +2333,10 @@
               }
             ],
             "title": "Watched Pct"
+          },
+          "watchlist_row": {
+            "title": "Watchlist Row",
+            "type": "boolean"
           }
         },
         "required": [
@@ -2358,6 +2367,7 @@
           "requests_window_days",
           "requests_tag_pattern",
           "requests_early_refresh",
+          "watchlist_row",
           "unstarted_only",
           "refresh_days",
           "idle_hold_days",

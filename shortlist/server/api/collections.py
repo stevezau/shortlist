@@ -84,6 +84,7 @@ from shortlist.server.services.row_editing import (
     validate_requests_row,
     validate_row,
     validate_theme,
+    validate_watchlist_row,
 )
 from shortlist.server.services.row_mutations import (
     apply_prevalidated_row_update_in_session,
@@ -205,6 +206,7 @@ class CollectionOut(PassthroughModel):
     requests_window_days: int
     requests_tag_pattern: str
     requests_early_refresh: bool
+    watchlist_row: bool
     unstarted_only: bool
     refresh_days: int | None
     idle_hold_days: int | None
@@ -449,7 +451,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
             raise HTTPException(
                 status_code=422, detail="The default row can't be an AI row. Add a new row from the AI template."
             )
-        if sent & {"theme_id", "build", "seasons", "rewatch", "requests_row"}:
+        if sent & {"theme_id", "build", "seasons", "rewatch", "requests_row", "watchlist_row"}:
             theme = validate_theme(
                 session,
                 merged_theme_id,
@@ -457,6 +459,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
                 seasons=merged_seasons,
                 rewatch=body.rewatch if "rewatch" in sent else bool(collection.rewatch),
                 requests_row=body.requests_row if "requests_row" in sent else bool(collection.requests_row),
+                watchlist_row=body.watchlist_row if "watchlist_row" in sent else bool(collection.watchlist_row),
             )
         # The theme the row will follow once this lands: it fills `{theme}` in every title check below.
         stored_theme = session.get(Theme, merged_theme_id) if merged_theme_id is not None else None
@@ -655,6 +658,14 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
             media=body.media if "media" in sent else collection.media,
         )
         validate_requests_row(
+            requests_row=body.requests_row if "requests_row" in sent else bool(collection.requests_row),
+            build=body.build if "build" in sent else collection.build,
+            rewatch=body.rewatch if "rewatch" in sent else bool(collection.rewatch),
+            seasons=body.seasons if "seasons" in sent else list(collection.seasons or []),
+            has_theme=merged_theme_id is not None,
+        )
+        validate_watchlist_row(
+            watchlist_row=body.watchlist_row if "watchlist_row" in sent else bool(collection.watchlist_row),
             requests_row=body.requests_row if "requests_row" in sent else bool(collection.requests_row),
             build=body.build if "build" in sent else collection.build,
             rewatch=body.rewatch if "rewatch" in sent else bool(collection.rewatch),

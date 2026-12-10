@@ -33,6 +33,7 @@ const LABELS: Partial<Record<Key, string>> = {
   build: "Row type",
   rewatch: "Row type",
   requests_row: "Row type",
+  watchlist_row: "Row type",
   seasons: "Seasons",
   season_lead_days: "Seasons",
   season_after_days: "Seasons",

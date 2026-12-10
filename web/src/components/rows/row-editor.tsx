@@ -455,17 +455,22 @@ export function RowEditor({
   };
 
   // Seasonal is filled the way the row on screen is: the owner makes what they see seasonal. A
-  // requests row can't be (the API refuses the pair), so from one Seasonal starts as Picked for You.
+  // requests or watchlist row can't be (the API refuses the pair), so from one Seasonal starts as Picked for You.
   const pickKind = (kind: RowKind) =>
     requestKind({
       kind,
-      fill: kind !== "seasonal" ? kind : current.fill === "requests" ? "picked" : current.fill,
+      fill: kind !== "seasonal" ? kind : current.fill === "requests" || current.fill === "watchlist" ? "picked" : current.fill,
     });
 
   const pickBuild = (build: CollectionInput["build"]) => {
     if (build === input.build) return;
     const remembered = lastPersonalFill.current ?? "picked";
-    const fill = build === "shared" ? "popular" : current.kind === "seasonal" && remembered === "requests" ? "picked" : remembered;
+    const fill =
+      build === "shared"
+        ? "popular"
+        : current.kind === "seasonal" && (remembered === "requests" || remembered === "watchlist")
+          ? "picked"
+          : remembered;
     requestKind({ kind: current.kind === "seasonal" ? "seasonal" : fill, fill });
   };
 
@@ -653,9 +658,10 @@ export function RowEditor({
     ...(aiRow ? [{ id: "try-it", label: "Try it" }] : []),
     { id: "schedule", label: "Schedule" },
     { id: "placement", label: "Placement" },
-    // A Your requests row never searches, so it has nothing to ask for and nothing to set here, and
-    // an empty section would only be somewhere to be wrong. An AI row is library-only and never asks either.
-    ...(input.requests_row || aiRow
+    // A Your requests or From your watchlist row never searches, so it has nothing to ask for and nothing to
+    // set here, and an empty section would only be somewhere to be wrong. An AI row is library-only and
+    // never asks either.
+    ...(input.requests_row || input.watchlist_row || aiRow
       ? []
       : [{ id: "requests", label: "Requests", hint: overridesHint(input, requestKeys) ?? "server default" }]),
     // A row being created has nothing on Plex to remove yet.
@@ -1286,7 +1292,7 @@ export function RowEditor({
             </details>
           </EditorSection>
 
-          {!input.requests_row && !aiRow && (
+          {!input.requests_row && !input.watchlist_row && !aiRow && (
             <EditorSection
               id="requests"
               title="Requests"

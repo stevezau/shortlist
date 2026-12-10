@@ -50,6 +50,7 @@ export function provenanceLabel(pick: Pick): string {
   if (sources.length === 0) return "";
   // Nothing suggested a requested title and there is no ranking to grade: they asked for it.
   if (sources.length === 1 && sources[0] === "requests") return "they asked for it";
+  if (sources.length === 1 && sources[0] === "watchlist") return "it's on their watchlist";
   // Both TMDB sources on one pick would read "TMDB (your genres) + TMDB", which looks like a bug.
   const both =
     sources.includes("tmdb_similar") && sources.includes("tmdb_discover");

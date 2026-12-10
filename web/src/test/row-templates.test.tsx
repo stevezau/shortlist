@@ -225,7 +225,7 @@ describe("row template kinds and grouping", () => {
     }
   });
 
-  it("groups templates into the five kinds, in order, with the right members", () => {
+  it("groups templates into the kinds, in order, with the right members", () => {
     const expected: {
       kind: string;
       heading: string;
@@ -265,6 +265,13 @@ describe("row template kinds and grouping", () => {
         description:
           "Titles they requested in Overseerr that are now on Plex.",
         ids: ["your-requests"],
+      },
+      {
+        kind: "watchlist",
+        heading: "From your watchlist",
+        description:
+          "Titles on their Plex watchlist that are now on Plex.",
+        ids: ["from-your-watchlist"],
       },
       {
         kind: "seasonal",

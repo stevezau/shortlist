@@ -66,6 +66,7 @@ from shortlist.engine.placeholders import fill_season, fill_theme, names_a_seed
 from shortlist.engine.requests_row import build_requests_picks
 from shortlist.engine.taste import HistoryMix, TastePrompt, history_mix, recent_taste
 from shortlist.engine.themes import theme_content_hash
+from shortlist.engine.watchlist_row import build_watchlist_picks
 from shortlist.engine.web_guidance import BUILTIN, Guidance, resolve_guidance
 
 #: Why a shared row with a theme is skipped. Stored on the run; the assistant matches it by text.
@@ -2134,9 +2135,9 @@ def _drop_cold_skipped_rows(
     """
     keep: list[RowSpec] = []
     for spec in specs:
-        if spec.requests_row:
-            # A requests row needs no history depth — it is built from what they asked for, not what
-            # they watched.
+        if spec.ledger_row:
+            # A requests or watchlist row needs no history depth — it is built from what they asked for or
+            # saved, not what they watched.
             keep.append(spec)
             continue
         if effective_cold_start(spec, cfg) != "skip":
@@ -2716,9 +2717,9 @@ class RowPolicy:
         return self.taste_cache[key]
 
     def gathered_specs(self) -> list[RowSpec]:
-        """The rows built from a candidate pool — every row of theirs except a requests row, which is
-        built from the request ledger and must never cost a seed derivation or a TMDB/LLM gather."""
-        return [spec for spec in self.specs if not spec.requests_row]
+        """The rows built from a candidate pool — every row of theirs except a requests or watchlist row,
+        which are built from a ledger and must never cost a seed derivation or a TMDB/LLM gather."""
+        return [spec for spec in self.specs if not spec.ledger_row]
 
     def pool_key(self, spec: RowSpec) -> tuple:
         # Sources alone is not enough. A row's media and its libraries both change which candidates
@@ -4173,9 +4174,9 @@ def _run_user(
 
     base_cold: list[Pick] = []
     try:
-        if all(spec.requests_row for spec in specs):
-            # A requests row is built from the ledger, not a pool: no seeds, no TMDB, no cold-start
-            # fallback. A person whose only rows are requests rows gathers nothing at all.
+        if all(spec.ledger_row for spec in specs):
+            # A requests or watchlist row is built from a ledger, not a pool: no seeds, no TMDB, no cold-start
+            # fallback. A person whose only rows are ledger rows gathers nothing at all.
             user_report.status = "cold_start" if cold else "ok"
         elif cold:
             base_cold = _cold_start(policy, library_of_watch, library_of_seed)
@@ -4294,41 +4295,24 @@ def _row_section_picks(
 ) -> dict[str, list[Pick]] | None:
     """The picks for each library one row targets, or None when there is nothing to build or deliver.
 
-    A requests row is built from the ledger (and removes its own collections where it has nothing to
-    show); every other row is curated from its own pool.
+    A requests or watchlist row is built from its ledger (and removes its own collections where it has
+    nothing to show); every other row is curated from its own pool.
     """
-    ctx, user, cfg = policy.ctx, policy.user, policy.cfg
-    user_report = policy.report
+    ctx, user = policy.ctx, policy.user
     if spec.requests_row:
         ledger = ctx.request_ledger
         if ledger is None:
             return None  # no source configured — the Rows page says so; nothing to build or remove
         section_picks = build_requests_picks(policy, spec, targets, k, ledger, now=datetime.now(UTC))
-        if ledger.complete:
-            # The one row kind that REMOVES its collection when it has nothing to show: leaving it
-            # would keep watched titles sitting in it. Only on a COMPLETE read — a source outage
-            # reads as "nothing requested" for everyone, and must never take everyone's row down.
-            diff = user_report.diff if user_report.diff is not None else CollectionDiff()
-            user_report.diff = diff
-            for section in targets:
-                if section_picks.get(section.key):
-                    continue
-                with ctx.write_lock:
-                    removed_in = remove_row(
-                        ctx.plex,
-                        user,
-                        cfg,
-                        spec,
-                        dry_run=cfg.dry_run,
-                        diff=diff,
-                        sections=[section],
-                        delivered_keys=_ledger_keys(ctx, user, spec),
-                        other_rows=_rows_as_seen_by(cfg, user),
-                    )
-                _forget(user_report, spec, removed_in)
-        if not any(section_picks.values()):
-            return None
-        return section_picks
+        return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=ledger.complete)
+    if spec.watchlist_row:
+        watchlist = ctx.watchlist_ledger
+        if watchlist is None:
+            return None  # Seerr is not configured — the Rows page says so; nothing to build or remove
+        section_picks = build_watchlist_picks(policy, spec, targets, k, watchlist)
+        return _picks_or_remove_empty(
+            policy, spec, targets, section_picks, complete=watchlist.complete_for(user.plex_account_id)
+        )
     groups = [(spec, targets)] if cold else policy.library_groups(spec, targets)
     built = [
         _pooled_section_picks(policy, group_spec, sections, k, cold=cold, base_cold=base_cold)
@@ -4337,6 +4321,41 @@ def _row_section_picks(
     if all(picks is None for picks in built):
         return None
     return {key: picks for section_picks in built if section_picks for key, picks in section_picks.items()}
+
+
+def _picks_or_remove_empty(
+    policy: RowPolicy, spec: RowSpec, targets: list, section_picks: dict[str, list[Pick]], *, complete: bool
+) -> dict[str, list[Pick]] | None:
+    """A ledger row's picks, removing its collection from each library where it has nothing to show.
+
+    The one kind of row that REMOVES its collection when it has nothing to show: leaving it would keep
+    watched titles sitting in it. Only on a COMPLETE read: a source outage reads as "nothing there" for
+    everyone, and must never take everyone's row down.
+    """
+    ctx, user, cfg = policy.ctx, policy.user, policy.cfg
+    user_report = policy.report
+    if complete:
+        diff = user_report.diff if user_report.diff is not None else CollectionDiff()
+        user_report.diff = diff
+        for section in targets:
+            if section_picks.get(section.key):
+                continue
+            with ctx.write_lock:
+                removed_in = remove_row(
+                    ctx.plex,
+                    user,
+                    cfg,
+                    spec,
+                    dry_run=cfg.dry_run,
+                    diff=diff,
+                    sections=[section],
+                    delivered_keys=_ledger_keys(ctx, user, spec),
+                    other_rows=_rows_as_seen_by(cfg, user),
+                )
+            _forget(user_report, spec, removed_in)
+    if not any(section_picks.values()):
+        return None
+    return section_picks
 
 
 def _pooled_section_picks(

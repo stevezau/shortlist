@@ -34,6 +34,7 @@ from shortlist.engine.themes import ThemeTitles
 if TYPE_CHECKING:
     from shortlist.engine.requests import AcquisitionGuard, Refusal
     from shortlist.engine.requests_row import RequestLedger
+    from shortlist.engine.watchlist_row import WatchlistLedger
 
 
 @dataclass
@@ -208,6 +209,8 @@ class EngineContext:
     cancelled: Callable[[], bool] = lambda: False
     # Built once per run by the pipeline when any row is a requests row; None otherwise.
     request_ledger: RequestLedger | None = None
+    # Built once per run when a watchlist row is due and Seerr is configured; None otherwise.
+    watchlist_ledger: WatchlistLedger | None = None
     #: Everyone who could own a tag — enabled or not — whatever `users` this run is scoped to. The
     #: request ledger resolves tags against THIS list: a tag two roster people render to is ambiguous
     #: whoever is in tonight's run, and resolving it against the run's own users would credit the one

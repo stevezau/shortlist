@@ -29,6 +29,7 @@ export function generatedRowInputDefaults(): CollectionInput {
   "requests_window_days": 90,
   "requests_tag_pattern": "",
   "requests_early_refresh": true,
+  "watchlist_row": false,
   "unstarted_only": false,
   "refresh_days": null,
   "idle_hold_days": null,
@@ -179,6 +180,23 @@ export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
       "requests_row": true,
       "requests_window_days": 90,
       "requests_early_refresh": true,
+      "size": 20
+    }
+  },
+  {
+    "id": "from-your-watchlist",
+    "kind": "watchlist",
+    "emoji": "🔖",
+    "title": "From your watchlist",
+    "summary": "Watchlist titles now on Plex",
+    "blurb": "Titles on a person's own Plex watchlist that are now in your library. Each title leaves the row when they have watched it.",
+    "highlights": [
+      "Rebuilt nightly"
+    ],
+    "values": {
+      "name": "🔖 {library_name} from your watchlist",
+      "build": "per_person",
+      "watchlist_row": true,
       "size": 20
     }
   },

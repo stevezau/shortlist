@@ -3932,6 +3932,11 @@ export interface components {
             unstarted_only: boolean;
             /** Watched Pct */
             watched_pct?: number | null;
+            /**
+             * Watchlist Row
+             * @default false
+             */
+            watchlist_row: boolean;
         };
         /**
          * CollectionOut
@@ -4216,6 +4221,8 @@ export interface components {
             unstarted_only: boolean;
             /** Watched Pct */
             watched_pct: number | null;
+            /** Watchlist Row */
+            watchlist_row: boolean;
         } & {
             [key: string]: unknown;
         };

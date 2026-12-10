@@ -356,6 +356,10 @@ class Collection(Base):
     requests_tag_pattern: Mapped[str] = mapped_column(String(128), default="", nullable=False, server_default="")
     # Rebuild this row early when one of its requests lands (#191); only meaningful with `requests_row`.
     requests_early_refresh: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="1")
+    # A "From your watchlist" row: each person's own Plex watchlist (read through Seerr) that is in the library
+    # and unwatched. Always per-person, never rewatch, never seasonal, never an AI row. No Python-side default,
+    # like `requests_early_refresh`: an insert at an older revision (migration tests) must not name the column.
+    watchlist_row: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="0")
     # The AI theme this row is built from; deleting the theme unlinks the row instead of deleting it.
     theme_id: Mapped[int | None] = mapped_column(
         ForeignKey("themes.id", ondelete="SET NULL", name="fk_collections_theme_id_themes"), nullable=True, default=None

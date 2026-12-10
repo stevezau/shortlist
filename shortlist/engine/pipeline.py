@@ -68,6 +68,7 @@ from shortlist.engine.privacy import (
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests_row import collect_requests
 from shortlist.engine.themes import ThemeSpec, load_theme
+from shortlist.engine.watchlist_row import collect_watchlists
 
 #: How many accounts of one type the filter-enforcement spot-check may try before giving up.
 _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
@@ -155,6 +156,7 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
     _load_season_titles(ctx, users, library_index)
     _load_theme_titles(ctx, users, library_index)
     _load_request_ledger(ctx, users)
+    _load_watchlist_ledger(ctx, users)
 
     # Deliver every per-person and shared row UNPROMOTED — nothing is on anyone's Home yet.
     to_promote, shared_to_promote = _deliver_phase(
@@ -566,6 +568,28 @@ def _load_request_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
     ctx.request_ledger = collect_requests(sources, ctx.roster or users, patterns=patterns)
     for problem in ctx.request_ledger.problems:
         logger.warning("requests row: {}", problem)
+
+
+def _load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
+    """Read each person's Plex watchlist from Seerr once per run, for the people a watchlist row is due for.
+
+    Built only when a watchlist row is DUE and Seerr is configured, and only for people in that row's
+    audience who have not muted it, so another row's scoped run reads nothing. Never fatal: a read that
+    fails leaves that person out of ``ledger.read``, which stops their row being REMOVED but not the rest of
+    the night. Accounts are resolved against the whole roster (``ctx.roster``), as the request ledger does.
+    """
+    watchlist_rows = [spec for spec in ctx.config.rows if spec.watchlist_row and ctx.config.should_build(spec)]
+    target = ctx.config.request_sources.overseerr if ctx.config.request_sources else None
+    if not watchlist_rows or target is None:
+        return
+    viewers = [
+        user
+        for user in users
+        if any(rows._in_audience(user, spec) and not rows._is_muted(user, spec) for spec in watchlist_rows)
+    ]
+    if not viewers:
+        return
+    ctx.watchlist_ledger = collect_watchlists(target, ctx.roster or users, viewers)
 
 
 def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:

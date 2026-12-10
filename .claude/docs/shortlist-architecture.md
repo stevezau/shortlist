@@ -45,6 +45,7 @@ shortlist/
 │   │   ├── seasons.py · season_preset_films.py · show_seasons.py · themes.py · over_time.py
 │   │   │                         # seasonal rows, AI-row themes, refresh share and repeat cooldown
 │   │   ├── requests.py · requests_row.py · request_*.py  # Radarr/Sonarr/Seerr requests and "Your requests"
+│   │   ├── watchlist_row.py  # "From your watchlist": each person's Seerr watchlist
 │   │   ├── curator/              # LLM providers behind a protocol: anthropic, openai, openai_compatible, google, null
 │   │   ├── delivery.py           # collection upsert, custom sort, label, poster, visibility promote
 │   │   ├── placeholders.py       # row-name placeholders ({user}, {top_seed}, {season}...)

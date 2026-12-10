@@ -161,6 +161,16 @@ class TestPoolClearsTheRowCeiling:
             assert ceiling == MAX_ROW_SIZE, f"{model.__name__}.{field} restates {ceiling}"
 
 
+def test_a_row_is_not_a_watchlist_row_by_default():
+    spec = RowSpec(slug="x", name_template="x", size=5)
+    assert spec.watchlist_row is False and spec.ledger_row is False
+
+
+def test_a_requests_row_and_a_watchlist_row_are_ledger_rows():
+    assert RowSpec(slug="x", name_template="x", size=5, requests_row=True).ledger_row
+    assert RowSpec(slug="x", name_template="x", size=5, watchlist_row=True).ledger_row
+
+
 def test_a_row_is_not_a_requests_row_by_default():
     spec = RowSpec(slug="r", name_template="n", size=5)
     assert (spec.requests_row, spec.requests_window_days, spec.requests_tag_pattern) == (False, 90, "")

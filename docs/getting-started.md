@@ -127,7 +127,7 @@ off the Recommended shelf, or watch on a Plex Home user and keep the admin accou
 
 - Sign in as somebody who isn't you and confirm they see their row and only theirs. The owner account
   sees everybody's.
-- Add another kind of row. There are eleven templates, including "Your requests" and the AI's
+- Add another kind of row. There are twelve templates, including "Your requests", "From your watchlist" and the AI's
   "Describe a row". See [Rows and templates](guides/rows.md).
 - Set how often rows change. Each row keeps its own schedule. See [Schedules](guides/schedules.md).
 - Let Shortlist ask Radarr or Sonarr for titles your people want but you don't have. See

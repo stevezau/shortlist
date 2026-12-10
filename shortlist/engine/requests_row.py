@@ -628,7 +628,7 @@ def build_requests_picks(
                 result = "not_on_plex"
             elif not t.seasons_landed:
                 result = "season_not_landed"
-            elif _watched(policy, t):
+            elif is_watched(policy, t.media_type, t.tmdb_id):
                 result = "watched"
             elif cutoff and t.landed_at and t.landed_at < cutoff:
                 result = "too_old"
@@ -691,10 +691,11 @@ def build_requests_picks(
     return out
 
 
-def _watched(policy: RowPolicy, t: RequestedTitle) -> bool:
-    if t.media_type is MediaType.MOVIE:
-        return t.tmdb_id in policy.watched_movies
-    viewed, total = policy.watched_shows.get(t.tmdb_id, (0, None))
+def is_watched(policy: RowPolicy, media_type: MediaType, tmdb_id: int) -> bool:
+    """Whether this person has watched the title: a movie once, a show to its last episode."""
+    if media_type is MediaType.MOVIE:
+        return tmdb_id in policy.watched_movies
+    viewed, total = policy.watched_shows.get(tmdb_id, (0, None))
     # `total > 0`: a show Plex holds zero episodes of is not finished — `0 >= 0` would drop it as watched.
     return total is not None and total > 0 and viewed >= total
 

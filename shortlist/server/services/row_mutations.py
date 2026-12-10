@@ -60,6 +60,7 @@ from shortlist.server.services.row_editing import (
     validate_requests_row,
     validate_row,
     validate_theme,
+    validate_watchlist_row,
 )
 
 
@@ -107,6 +108,7 @@ def validate_create_row_in_session(session: Session, secrets, body, *, trusted_t
         seasons=body.seasons,
         rewatch=body.rewatch,
         requests_row=body.requests_row,
+        watchlist_row=body.watchlist_row,
         trusted_theme=trusted_theme,
     )
     validate_explore(
@@ -160,6 +162,7 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         requests_window_days=body.requests_window_days,
         requests_tag_pattern=body.requests_tag_pattern.strip(),
         requests_early_refresh=body.requests_early_refresh and body.requests_row,
+        watchlist_row=body.watchlist_row,
         unstarted_only=body.unstarted_only,
         refresh_days=body.refresh_days,
         idle_hold_days=body.idle_hold_days,
@@ -256,6 +259,7 @@ def update_row_in_session(
         seasons=body.seasons,
         rewatch=body.rewatch,
         requests_row=body.requests_row,
+        watchlist_row=body.watchlist_row,
     )
     validate_explore(
         session,
@@ -318,6 +322,14 @@ def update_row_in_session(
         )
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
     validate_requests_row(
+        requests_row=body.requests_row,
+        build=body.build,
+        rewatch=body.rewatch,
+        seasons=body.seasons,
+        has_theme=merged_theme_id is not None,
+    )
+    validate_watchlist_row(
+        watchlist_row=body.watchlist_row,
         requests_row=body.requests_row,
         build=body.build,
         rewatch=body.rewatch,

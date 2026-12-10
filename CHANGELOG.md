@@ -6,6 +6,10 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- A **From your watchlist** row. Each person gets a private row of the titles on their own Plex watchlist that are now in your library and that they haven't watched. It reads each watchlist through Overseerr and rebuilds every night. Add it from **Rows**, **Add a row**.
+
 ### Changed
 
 - Runs finish sooner on servers where a row swaps many titles a night. Shortlist now takes a row's old titles out of Plex four at a time.

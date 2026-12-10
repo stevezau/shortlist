@@ -630,3 +630,70 @@ class TestRequestsRowFields:
         assert created.status_code == 201, created.text
         r = client.patch(f"/api/collections/{created.json()['id']}", json={"name": "n", **patch})
         assert r.status_code == 422 and msg in r.text, r.text
+
+
+class TestWatchlistRowFields:
+    """A "From your watchlist" row: the switch has to survive the POST, the serializer AND the spec build,
+    and the shapes such a row cannot take."""
+
+    def test_the_switch_round_trips_and_reaches_the_spec(self, client: TestClient):
+        from shortlist.server.services.context_builder import ContextBuilder
+        from shortlist.server.services.sse import EventBus
+
+        body = {"name": "From your watchlist", "build": "per_person", "watchlist_row": True, "size": 20}
+        r = client.post("/api/collections", json=body)
+        assert r.status_code == 201, r.text
+        out = r.json()
+        assert out["watchlist_row"] is True and out["requests_row"] is False
+        assert {row["id"]: row for row in client.get("/api/collections").json()}[out["id"]]["watchlist_row"] is True
+
+        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
+        with client.app.state.sessions() as session:
+            specs = builder._build_rows(
+                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
+            )
+        spec = next(s for s in specs if s.slug == out["slug"])
+        assert spec.watchlist_row is True and spec.requests_row is False
+
+    def test_a_new_row_is_not_a_watchlist_row(self, client: TestClient):
+        assert client.post("/api/collections", json={"name": "n"}).json()["watchlist_row"] is False
+
+    @pytest.mark.parametrize(
+        ("bad", "msg"),
+        [
+            ({"build": "shared"}, "one row per person"),
+            ({"rewatch": True}, "rewatch"),
+            ({"seasons": ["halloween"]}, "seasonal"),
+            ({"requests_row": True}, "requests row"),
+        ],
+    )
+    def test_a_watchlist_row_rejects_shapes_it_cannot_be(self, client: TestClient, bad: dict, msg: str):
+        body = {"name": "n", "build": "per_person", "watchlist_row": True, **bad}
+        r = client.post("/api/collections", json=body)
+        assert r.status_code == 422 and msg in r.text, r.text
+
+    def test_patch_can_turn_a_row_into_a_watchlist_row_and_back(self, client: TestClient):
+        created = client.post("/api/collections", json={"name": "n", "build": "per_person"}).json()
+        url = f"/api/collections/{created['id']}"
+        on = client.patch(url, json={"name": "n", "watchlist_row": True})
+        assert on.status_code == 200, on.text
+        assert on.json()["watchlist_row"] is True
+        off = client.patch(url, json={"name": "n", "watchlist_row": False})
+        assert off.json()["watchlist_row"] is False
+
+    @pytest.mark.parametrize(
+        ("existing", "patch", "msg"),
+        [
+            ({"rewatch": True}, {"watchlist_row": True}, "rewatch"),
+            ({"watchlist_row": True}, {"rewatch": True}, "rewatch"),
+            ({"watchlist_row": True}, {"build": "shared"}, "one row per person"),
+            ({"watchlist_row": True}, {"seasons": ["halloween"]}, "seasonal"),
+            ({"requests_row": True}, {"watchlist_row": True}, "requests row"),
+            ({"watchlist_row": True}, {"requests_row": True}, "requests row"),
+        ],
+    )
+    def test_a_patch_is_judged_against_the_merged_row(self, client: TestClient, existing: dict, patch: dict, msg: str):
+        created = client.post("/api/collections", json={"name": "n", "build": "per_person", **existing})
+        assert created.status_code == 201, created.text
+        r = client.patch(f"/api/collections/{created.json()['id']}", json={"name": "n", **patch})
+        assert r.status_code == 422 and msg in r.text, r.text

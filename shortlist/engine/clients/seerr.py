@@ -137,6 +137,9 @@ class SeerrClient:
     _PAGE_SIZE = 1000
     _MAX_PAGES = 500
     _RECENT_MAX_PAGES = 10
+    #: A watchlist is served 20 to a page and ``take`` is not honoured, so this is a count of pages, not rows.
+    #: 25 pages is 500 titles, far past anyone's real watchlist.
+    _WATCHLIST_MAX_PAGES = 25
 
     def __init__(
         self,
@@ -287,6 +290,34 @@ class SeerrClient:
         """
         rows = self._paged("/request", filter="all", sort="added", strict=True)
         return [r for r in rows if isinstance(r, dict)]
+
+    def user_watchlist(self, seerr_user_id: int) -> list[dict]:
+        """One account's Plex watchlist, in the order Seerr serves it.
+
+        Pages ``GET /user/{id}/watchlist?page=N`` up to ``totalPages``. An account whose watchlist Seerr
+        cannot read answers with an empty list, not an error. Each row carries ``mediaType`` (``movie`` or
+        ``tv``), ``tmdbId`` and ``title``.
+
+        Args:
+            seerr_user_id: The Seerr account's id.
+
+        Returns:
+            The watchlist rows. A list longer than the page cap is cut there and a warning logged.
+
+        Raises:
+            SeerrError: The instance is unreachable, refuses the key, or a page has the wrong shape.
+        """
+        path = f"/user/{seerr_user_id}/watchlist"
+        out: list[dict] = []
+        for page in range(1, self._WATCHLIST_MAX_PAGES + 1):
+            payload = self._get(path, permission=_MANAGE_USERS, page=page)
+            self._require_page(path, payload)
+            out.extend(payload["results"])
+            total = _int_or_none(payload.get("totalPages")) or 1
+            if page >= total:
+                return out
+        logger.warning("{}: a watchlist hit the {}-page cap", self.app_name, self._WATCHLIST_MAX_PAGES)
+        return out
 
     def recently_completed(self, since: datetime) -> list[dict]:
         """Completed requests modified at or after ``since``, newest first, as Seerr serialises them.

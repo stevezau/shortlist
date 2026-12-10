@@ -7,7 +7,7 @@
  * which module loads first.
  */
 
-export type RowKind = "picked" | "byw" | "again" | "requests" | "seasonal" | "popular";
+export type RowKind = "picked" | "byw" | "again" | "requests" | "watchlist" | "seasonal" | "popular";
 
 /** How a row is filled. A seasonal row has one of these too; every other row's fill is its kind. */
 export type RowFill = Exclude<RowKind, "seasonal">;
@@ -25,16 +25,18 @@ export interface KindMeta {
 }
 
 /** The picker's order. */
-export const ROW_KINDS: readonly RowKind[] = ["picked", "byw", "again", "requests", "seasonal", "popular"];
+export const ROW_KINDS: readonly RowKind[] = ["picked", "byw", "again", "requests", "watchlist", "seasonal", "popular"];
 
 /** Every fill, in the picker's order. */
-export const ROW_FILLS: readonly RowFill[] = ["picked", "byw", "again", "requests", "popular"];
+export const ROW_FILLS: readonly RowFill[] = ["picked", "byw", "again", "requests", "watchlist", "popular"];
 
 /**
- * The Seasonal block's "How it's filled" order. A requests row is never seasonal — a request lands
- * when it lands, and the API refuses the pair — so that one fill is left out.
+ * The Seasonal block's "How it's filled" order. A requests or watchlist row is never seasonal — a title
+ * lands when it lands, and the API refuses the pair — so those fills are left out.
  */
-export const SEASONAL_FILLS: readonly RowFill[] = ROW_FILLS.filter((fill) => fill !== "requests");
+export const SEASONAL_FILLS: readonly RowFill[] = ROW_FILLS.filter(
+  (fill) => fill !== "requests" && fill !== "watchlist",
+);
 
 export const KIND_META: Readonly<Record<RowKind, KindMeta>> = {
   picked: {
@@ -53,6 +55,10 @@ export const KIND_META: Readonly<Record<RowKind, KindMeta>> = {
     title: "Your requests",
     description: "Titles they requested in Overseerr that are now on Plex.",
   },
+  watchlist: {
+    title: "From your watchlist",
+    description: "Titles on their Plex watchlist that are now on Plex.",
+  },
   seasonal: {
     title: "Seasonal",
     description:
@@ -69,6 +75,7 @@ export const FILL_META: Readonly<Record<RowFill, KindMeta>> = {
   byw: KIND_META.byw,
   again: KIND_META.again,
   requests: KIND_META.requests,
+  watchlist: KIND_META.watchlist,
   popular: KIND_META.popular,
 };
 

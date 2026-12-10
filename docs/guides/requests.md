@@ -440,3 +440,22 @@ A requests row is private the same way every per-person row is. See
 [How rows stay private](../reference/concepts.md#how-rows-stay-private). A person's row is removed only
 on a night every request source was read in full. If Overseerr or an Arr is down, every row stays as
 it was.
+
+## From your watchlist rows
+
+Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
+person gets a private row of the titles on their own Plex watchlist that are now in your library and
+that they haven't watched, in the order their watchlist lists them. It is for "that thing I saved is
+here now". No ranking and no AI. A title leaves the row once they've watched it, and a person with
+nothing to show has no row, so theirs is taken off Plex.
+
+It reads each watchlist through Overseerr (Jellyseerr and Seerr too), so Overseerr needs its address and
+key under **Settings → Connections**, and each person needs an Overseerr account. A person is matched to
+their account the way a Your requests row does it: by their Plex sign-in, or by the account you chose
+for them on their page. Their watchlist is only read when the row is due, a few people at a time.
+
+The row is rebuilt on every run and is never held for people who have watched nothing lately, because a
+title arriving in your library is the point. A title their Plex restrictions hide from them stays out, and
+so does a trailer placeholder. A person's row is removed only on a night their own watchlist was read in
+full. If Overseerr is down, every row stays as it was. It is private the same way every per-person row
+is. See [How rows stay private](../reference/concepts.md#how-rows-stay-private).
