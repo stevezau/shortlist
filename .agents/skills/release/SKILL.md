@@ -1,6 +1,6 @@
 ---
 name: release
-description: Use when preparing a release, writing the CHANGELOG section for a version, or drafting the dev to master pull request. The owner does every push, merge and tag.
+description: Use when preparing a release, writing the CHANGELOG section for a version, or drafting the dev to master pull request. The owner merges; an agent opens the PRs and pushes the tag.
 ---
 
 # Cut a release
@@ -11,9 +11,9 @@ split by who does what.
 ## Who does what
 
 - Agents prepare: the CHANGELOG section, the version bump, generated files, checks, the `safety-review` and
-  the PR text. They commit only when asked.
-- The owner does every PR merge, the `v*` tag and the bypass tick. Agents never merge, never push `dev` or
-  `master` and never create tags. Rulesets reject them anyway.
+  the PR text. They commit only when asked, open the `dev` to `master` PR, and push the `v*` tag after the owner
+  merges it.
+- The owner does every PR merge and the bypass tick. Agents never merge and never push `dev` or `master`.
 - Only the owner decides to release.
 
 ## Agent steps
@@ -32,15 +32,21 @@ split by who does what.
    CI run, so its fixes land ahead of the one CI run. Fix HIGH findings first.
 7. Hand the owner: the diff to commit, and the PR text in a fenced code block (title `release: vX.Y.Z`, body from
    the CHANGELOG section, no tables, no hard-wrapped prose).
+8. After owner step 1, once the release commit's `dev` CI run is green, open the `dev` to `master` PR:
+   `gh pr create --base master --head dev`, with the same title and body.
+9. After owner step 2, run `git fetch origin && git diff --quiet origin/master origin/dev`. If the trees differ,
+   stop and tell the owner. Otherwise tag the `master` tip and push it over SSH:
+   `git tag -a vX.Y.Z -m vX.Y.Z origin/master && git push origin vX.Y.Z`. The owner's key passes the tag ruleset.
+   Watch the tag build to the end, then run the checks under Verify.
 
 ## Owner steps
 
 1. Merge the release commit into `dev` by pull request and wait for its CI run to go green.
-2. Open the `dev` to `master` PR. Its checks come from the `dev` tip, plus `ai-review (master)`. If the others show as
-   expected, not passed, run `gh workflow run ci.yml --ref dev`.
-3. Merge with the bypass tick. `master` allows only the admin to update it.
-4. Tag `vX.Y.Z` on `master`. Wait for the tag build to finish before merging anything into `dev`: the same SHA
-   shares its concurrency group and can displace it, so `:latest` never publishes.
+2. Merge the `dev` to `master` PR with the bypass tick. `master` allows only the admin to update it. Its checks come
+   from the `dev` tip, plus `ai-review (master)`. If the others show as expected, not passed, run
+   `gh workflow run ci.yml --ref dev`.
+3. Merge nothing into `dev` until the agent's tag build finishes: the same SHA shares its concurrency group and can
+   displace it, so `:latest` never publishes.
 
 ## What CI publishes
 
