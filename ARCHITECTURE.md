@@ -53,6 +53,8 @@ Engine, `shortlist/engine/`:
 - `ranking.py`, `picker.py`: scoring, and the pick plus its plain-English reason.
 - `rows.py`, `seasons.py`, `themes.py`, `over_time.py`: row kinds, seasonal rows, AI themes, refresh and cooldown.
 - `requests.py`, `requests_row.py`, `request_*.py`: Radarr, Sonarr and Seerr requests and the "Your requests" row.
+- `watchlist_row.py`: the "From your watchlist" row, read from each person's Seerr watchlist.
+- `ledger_rows.py`: what those two rows share, turning a person's eligible titles into one library's picks.
 - `delivery.py`: create or update the Plex collection, its sort order, label and poster.
 - `privacy.py`: parse, merge and apply share filters; snapshots and diffs.
 - `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,
@@ -143,10 +145,11 @@ exact rules are in [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md).
 
 ## Where AI agents fit
 
-The repo is built with a small team of Claude Code agents: a scout, planner, implementer, verifier and three
-reviewers (code, safety, docs). A person approves each plan before code is written and reads and merges every pull request.
+The repo is built with a small team of Claude Code agents: a scout, planner, implementer, verifier and four
+reviewers (code, safety, docs, architecture). A person approves each plan before code is written and reads and merges every pull request.
 Agents never merge, push `dev` or `master`, or touch a real Plex server. Rulesets reject their pushes to `dev`,
-`master` and tags, CI publishes an image only from the owner's push, and hooks enforce the coding rules. The map is in
+`master` and tags, a pull request merges into `dev` only after CI's `ai-review (dev)` ran the reviewers it needs, CI
+publishes an image only from the owner's push, and hooks enforce the coding rules. The map is in
 [.claude/README.md](.claude/README.md); the rules agents follow are in [AGENTS.md](AGENTS.md).
 
 ## Where to read next

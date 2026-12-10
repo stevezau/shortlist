@@ -116,6 +116,7 @@ export function isAiRow(input: Pick<CollectionInput, "theme_id">): boolean {
 function fillOf(input: CollectionInput, ctx: KindGlobals): RowFill {
   // First: a requests row is per person by validation, so the flag alone decides.
   if (input.requests_row) return "requests";
+  if (input.watchlist_row) return "watchlist";
   if (input.build === "shared") return "popular";
   if (input.rewatch) return "again";
   // The name before the count: a {top_seed} row blending 3 watches (row 2) is still "Because you
@@ -180,7 +181,7 @@ export function isNarrowGlobal(ctx: Pick<RowKindContext, "globalMaxSeeds">): boo
 }
 
 /** The fills whose rows have no watch to fill a {top_seed} name with (`renameFor`). */
-const REFUSES_SEED: ReadonlySet<RowKind> = new Set(["picked", "popular", "requests"]);
+const REFUSES_SEED: ReadonlySet<RowKind> = new Set(["picked", "popular", "requests", "watchlist"]);
 
 function targetFill(choice: RowKindChoice): RowFill {
   return choice.kind === "seasonal" ? choice.fill : choice.kind;
@@ -194,6 +195,7 @@ export const KIND_FIELDS = [
   "build",
   "rewatch",
   "requests_row",
+  "watchlist_row",
   "max_seeds",
   "seed_window",
   "unstarted_only",
@@ -272,24 +274,56 @@ function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): 
         build: "per_person",
         rewatch: false,
         requests_row: false,
+        watchlist_row: false,
         seed_window: 1,
         // Only a count of 1 or 2 reads back as Because you watched, so an owner's 3 or more stays.
         // Inheriting instead is only safe when the global itself is 3 or more.
         ...(takeTurnsEnabled(input, ctx) ? { max_seeds: isNarrowGlobal(ctx) ? 3 : null } : {}),
       };
     case "byw":
-      return { build: "per_person", rewatch: false, requests_row: false, max_seeds: namedRowSeeds(input.media) };
+      return {
+        build: "per_person",
+        rewatch: false,
+        requests_row: false,
+        watchlist_row: false,
+        max_seeds: namedRowSeeds(input.media),
+      };
     case "again":
       // The API refuses rewatch with unstarted_only. The already-watched cap is left alone: the kind
       // hides it and the engine ignores it on a rewatch row, so it only matters once the row leaves.
-      return { build: "per_person", rewatch: true, requests_row: false, unstarted_only: false, seed_window: 1 };
+      return {
+        build: "per_person",
+        rewatch: true,
+        requests_row: false,
+        watchlist_row: false,
+        unstarted_only: false,
+        seed_window: 1,
+      };
     case "requests":
-      // The API refuses a requests row that is shared, a rewatch row, or seasonal (`_validate_requests_row`).
+      // The API refuses a requests row that is shared, a rewatch row, or seasonal (`validate_ledger_row`).
       // Its titles are what they asked for, so there is no series filter and no watch to take turns on.
-      return { build: "per_person", rewatch: false, requests_row: true, unstarted_only: false, seed_window: 1 };
+      return {
+        build: "per_person",
+        rewatch: false,
+        requests_row: true,
+        watchlist_row: false,
+        unstarted_only: false,
+        seed_window: 1,
+      };
+    case "watchlist":
+      // The API refuses a watchlist row that is shared, a rewatch row, seasonal or also a requests row.
+      // Its titles are what they saved, so there is no series filter and no watch to take turns on.
+      return {
+        build: "per_person",
+        rewatch: false,
+        requests_row: false,
+        watchlist_row: true,
+        unstarted_only: false,
+        seed_window: 1,
+      };
     case "popular":
       // Shared rows never request, so a request tag on one is inert.
-      return { build: "shared", requests_row: false, request_tag: "" };
+      return { build: "shared", requests_row: false, watchlist_row: false, request_tag: "" };
   }
 }
 
@@ -446,6 +480,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   watched_pct: "watched_pct",
   rewatch_cooldown_days: "rewatch_cooldown_days",
   requests_row: "kind",
+  watchlist_row: "kind",
   requests_window_days: "requests_window_days",
   requests_tag_pattern: "requests_tag_pattern",
   requests_early_refresh: "requests_early_refresh",
@@ -586,6 +621,8 @@ const FILL_SETTINGS: Readonly<Record<RowFill, readonly RowSettingKey[]>> = {
   ],
   // Built from the request ledger, not from watches: no seeds, sources, cap or cadence apply.
   requests: ["requests_window_days", "requests_early_refresh", "requests_sources", "requests_tag_pattern"],
+  // Built from each person's Plex watchlist, not from watches: no seeds, sources, cap or cadence apply.
+  watchlist: [],
   popular: ["min_watchers"],
 };
 
@@ -628,7 +665,7 @@ export function visibleSettings(
   if (ctx.isDefault) shown.delete("size");
   if (kind === "seasonal") shown.add("seasons");
   // A requests row is newest arrival first, always: the engine never reads its pick order.
-  if (fill === "requests") shown.delete("pick_order");
+  if (fill === "requests" || fill === "watchlist") shown.delete("pick_order");
   if (input.pick_order === "rating" && shown.has("pick_order")) shown.add("rated_by");
   // The engine rotates the fill-up's seed list like any other (`history.py`), so Watch it again
   // offers rotation while its new picks match 1 or 2 watches.
@@ -675,8 +712,8 @@ export function hiddenButRead(
   input: CollectionInput,
   ctx: Pick<RowKindContext, "isDefault" | "globalMaxSeeds" | "defaultRowName" | "globalSources">,
 ): RowSettingKey[] {
-  // A requests row is built from the ledger, so it has no seed list to rotate either.
-  if (input.build === "shared" || input.requests_row || input.seed_window <= 1) return [];
+  // A requests or watchlist row is built from a ledger, so it has no seed list to rotate either.
+  if (input.build === "shared" || input.requests_row || input.watchlist_row || input.seed_window <= 1) return [];
   const usable = visibleSettings(input, ctx).has("seed_window") && takeTurnsEnabled(input, ctx);
   return usable ? [] : ["seed_window"];
 }
@@ -801,6 +838,7 @@ const FILL_TEMPLATE_ID: Readonly<Record<RowFill, string>> = {
   byw: "because-you-watched",
   again: "seen-it-already",
   requests: "your-requests",
+  watchlist: "from-your-watchlist",
   popular: "popular-here",
 };
 
@@ -882,6 +920,13 @@ function changeLines(
       after.requests_row
         ? "Fills the row with their requests that are now on Plex, newest first."
         : "Stops showing what they asked for, and fills the row with recommendations again.",
+    );
+  }
+  if (changed("watchlist_row")) {
+    lines.push(
+      after.watchlist_row
+        ? "Fills the row with the titles on their Plex watchlist that are now in your library."
+        : "Stops showing their watchlist, and fills the row with recommendations again.",
     );
   }
   if (changed("max_seeds")) lines.push(maxSeedsLine(after, fill, ctx));

@@ -66,9 +66,10 @@ function RowHeaderName({ group, libraries }: { group: RunRowGroup; libraries: st
   return (
     <>
       {group.libraries.map((library, i) => (
+        // The comma belongs to the name before it, so a wrap never starts a line with one.
         <span key={library}>
-          {i > 0 && <span className="mr-2 text-muted-foreground">·</span>}
           <RowName name={group.template} libraryName={library} plain />
+          {i < group.libraries.length - 1 && <span className="text-muted-foreground">, </span>}
         </span>
       ))}
     </>
@@ -299,7 +300,7 @@ function RowCard({
                   title={
                     shared
                       ? "How long this shared row took to build."
-                      : "Every person's time on this row, added up. People are built a few at a time, so this can be longer than the run itself. Time spent waiting for someone else's Plex write is not counted."
+                      : "Total across people. People are built a few at a time, so it can exceed the run's duration."
                   }
                 >
                   {` · ${formatDuration(time)}${shared ? "" : " in total"}`}

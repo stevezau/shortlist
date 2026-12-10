@@ -1107,9 +1107,12 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
   it("says what pausing really does: rows come off Home, nothing is deleted", async () => {
     // users.py: pausing queues `user.pause.hide`, which demotes the rows off every surface at once —
     // the collections stay. "Rows stay on Plex exactly as they are" would be wrong.
-    getUsers.mockResolvedValue([SARAH]);
+    getUsers.mockResolvedValue([{ ...SARAH, prefs: { paused: true } }]);
     renderPage();
 
-    expect(await screen.findByText(/come off Home and Recommended/)).toBeInTheDocument();
+    expect(await screen.findByTestId("user-state")).toHaveAttribute(
+      "title",
+      expect.stringMatching(/off Home and Recommended/),
+    );
   });
 });

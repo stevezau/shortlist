@@ -268,7 +268,7 @@ function AiHalf({
           placeholder="e.g. Films with a twist ending that make you want to watch them again"
         />
         <p id={briefHintId} className="text-sm text-muted-foreground">
-          Used once, to write the list. It isn’t shown on Plex.
+          Used once, to write the list with your AI provider. It isn’t shown on Plex.
         </p>
         <div className="flex flex-wrap items-center gap-3">
           <Button
@@ -280,7 +280,6 @@ function AiHalf({
           >
             {shown ? "Rewrite the list" : "Write the list"}
           </Button>
-          <p className="text-sm text-muted-foreground">Uses your AI provider once.</p>
         </div>
         {buildReason && <p className="text-sm text-warning">{buildReason}</p>}
       </div>
@@ -378,7 +377,7 @@ function AdjustList({
       </Button>
       {reason && <p className="text-sm text-warning">{reason}</p>}
       <p className="text-sm text-muted-foreground">
-        Tell the AI what to change. You see what would be added and removed before anything is kept.
+        You see what would be added and removed before anything is kept.
       </p>
     </div>
   );
@@ -469,11 +468,6 @@ function ListCard({
         <p className="text-sm text-muted-foreground">
           Checked running time for {counts.runtime_checked} of {counts.runtime_total} titles; the nightly run checks the
           rest.
-        </p>
-      )}
-      {counts?.ai_kept !== undefined && counts.ai_kept < counts.named && (
-        <p className="text-sm text-muted-foreground">
-          Titles that aren’t on your server, or that your limits rule out, are left out.
         </p>
       )}
       {rules.length > 0 && (

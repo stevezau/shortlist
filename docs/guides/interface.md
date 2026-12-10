@@ -24,8 +24,8 @@ last read them. Close it and it stays closed until the next release.
 - Below that is the impact report: what Shortlist delivered versus what people watched, for a window
   you choose (7, 30 or 90 days, or all time; 30 by default). **Watched from rows** shows its change
   against the previous equal period.
-- Beside the window selector, **Watch sync** says whether live watch tracking is running, and **Sync
-  now** refreshes the numbers.
+- Beside the window selector, **Sync now** refreshes the numbers. **Watch sync** appears there only
+  when live watch tracking is down or hasn't started.
 - Before the first run, a first-run panel replaces the report, with **Run now** and **Dry run first**.
   A dry run writes nothing to Plex.
 
@@ -128,11 +128,11 @@ it shows why no row was built and how many titles they have watched so far.
 ## Requests
 
 The approval inbox for titles your picks wanted but the library doesn't have. **Send** approves a
-title to Radarr or Sonarr, **Reject** stops it coming back, and **Delete** removes it. See
+title to Radarr or Sonarr, **Reject** stops it coming back, and **Dismiss** removes it for now. See
 [Requests](requests.md).
 
 <div class="preview-gallery">
-  <figure><a href="{{ '/images/preview-requests.webp' | relative_url }}"><img src="{{ '/images/preview-requests.webp' | relative_url }}" alt="Requests with direct Send, Delete and Reject actions" loading="lazy"></a></figure>
+  <figure><a href="{{ '/images/preview-requests.webp' | relative_url }}"><img src="{{ '/images/preview-requests.webp' | relative_url }}" alt="Requests with direct Send, Dismiss and Reject actions" loading="lazy"></a></figure>
 </div>
 
 ## Activity
@@ -248,8 +248,7 @@ Under the figure, a line says what became of the rest: "N gave up part-way" for 
 abandoned, and "N still going" for picks in progress. Each appears only when it isn't zero. Plex's
 watched flag can't tell an unopened pick from one abandoned after three minutes, so Shortlist tracks
 it live. A film counts as given up after 24 hours with no play, and the clock restarts if they come
-back. A series is never counted as given up. **Worth a look** at the bottom of the page lists them,
-and hides itself when there is nothing to show.
+back. A series is never counted as given up.
 
 Giving up counts only what Shortlist saw happen live, so it starts empty and fills in once watch
 tracking is running. Titles not played since then are in neither count.
@@ -257,7 +256,7 @@ tracking is running. Titles not played since then are in neither count.
 **People watching** is how many people watched at least one title from their rows in the window, out
 of everyone currently enabled. It counts people, where **Watched from rows** counts titles.
 
-**Time to watch** is the average days from a title first being recommended to first being watched,
+**Average time to watch** is the average days from a title first being recommended to first being watched,
 over titles first watched in the window. A dash means nothing has been watched yet.
 
 Each person counts from their first pick, so viewing from before they had a row is left out, and
@@ -273,9 +272,13 @@ row, say), expand the disclosure and choose **Delete their history**. That perma
 picks from every total that counts them, here and on each person's page, and can't be undone. Rows
 that still exist are never affected.
 
-**Requests** sits just above **Worth a look**. It shows on one line how many titles were sent to be
+**Requests** shows on one line how many titles were sent to be
 downloaded in the window, how many of those were watched since, and how many await approval, with
 links to **Review** and the **Send log**. A figure that is zero is left out.
+
+**Worth a look** at the bottom of the page lists what isn't working: people who got picks and watched
+none, rows that delivered 20 or more picks and landed nothing (one line per row, across libraries),
+and requested titles nobody has watched. It hides itself when there is nothing to show.
 
 **Most watched** is a shelf of posters: the titles with the most watchers in the window, each with its
 rank and the faces of a few people who watched it. Hover for the watcher count.

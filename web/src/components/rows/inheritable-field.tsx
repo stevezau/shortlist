@@ -24,7 +24,6 @@ export function InheritableField({
   globalValue,
   onToggle,
   toggleDisabledReason = null,
-  before,
   after,
   children,
 }: {
@@ -35,14 +34,12 @@ export function InheritableField({
    *  MaxSeedsField) already wire their own internal `<Label>`, so this heading stays a plain string. */
   labelFor?: string;
   /** Shown once the row overrides the setting, above its control. */
-  description: ReactNode;
+  description?: Exclude<ReactNode, number>;
   inheriting: boolean;
   globalValue: string | null;
   onToggle: (usesGlobal: boolean) => void;
   /** Why the row can't go back to the global; null when it can. */
   toggleDisabledReason?: string | null;
-  /** Extra content between the line and the control (the {top_seed} warning). */
-  before?: ReactNode;
   /** Extra content after the control, shown regardless of inheriting (the unstarted-only switch). */
   after?: ReactNode;
   /** The control shown once the row overrides the global. */
@@ -72,10 +69,9 @@ export function InheritableField({
         onChange={onToggle}
         disabledReason={toggleDisabledReason}
       />
-      {before}
       {!inheriting && (
         <>
-          <p className="text-sm text-muted-foreground">{description}</p>
+          {description && <p className="text-sm text-muted-foreground">{description}</p>}
           {children}
         </>
       )}

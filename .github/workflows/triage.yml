@@ -34,15 +34,15 @@ on:
 
 permissions: {}
 
-# One run per issue at a time, so label moves land in order. A queued run reads the labels afresh.
-concurrency:
-  group: triage-${{ github.event.issue.number || inputs.issue }}
-  cancel-in-progress: false
-
 jobs:
   classify:
     if: github.event_name == 'workflow_dispatch' || github.event.action == 'opened'
     runs-on: ubuntu-latest
+    # One run per issue at a time, so label moves land in order; a queued run reads the labels afresh. At job
+    # level, so a skipped run (a bot's comment) never takes the pending slot of a real one.
+    concurrency:
+      group: triage-classify-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
     timeout-minutes: 10
     permissions:
       contents: read
@@ -64,6 +64,10 @@ jobs:
           TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: |
           if [ -n "$TOKEN" ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "::notice::CLAUDE_CODE_OAUTH_TOKEN is not set; skipping the model."; fi
+          # Shape only, never the value: a paste that wrapped or picked up spaces fails here, not as a bare exit 1.
+          if [ -n "$TOKEN" ] && ! [[ "$TOKEN" =~ ^sk-ant-oat01-[A-Za-z0-9_-]+$ ]]; then
+            echo "::warning::CLAUDE_CODE_OAUTH_TOKEN doesn't look like a 'claude setup-token' token (${#TOKEN} characters). Set it again."
+          fi
       - if: steps.secret.outputs.present == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -126,7 +130,13 @@ jobs:
           cd "$(mktemp -d)"
           "$GITHUB_WORKSPACE/.github/issue-bot/node_modules/.bin/claude" -p --model sonnet --max-turns 3 --tools= --strict-mcp-config --setting-sources "" \
             --no-session-persistence --output-format json --json-schema "$(cat "$RUNNER_TEMP/bot/first.schema")" \
-            < "$RUNNER_TEMP/bot/first.txt" | jq -c '.structured_output // {}' > "$RUNNER_TEMP/bot/first.json"
+            < "$RUNNER_TEMP/bot/first.txt" > "$RUNNER_TEMP/bot/first.raw" || {
+            # The CLI reports its failure (auth, limits) in the JSON, which would otherwise go unseen.
+            jq -r 'select(.is_error) | "::error::Claude call failed: " + (.result | tostring | .[0:200])' \
+              "$RUNNER_TEMP/bot/first.raw" 2>/dev/null | tr -cd '[:print:]' || true
+            exit 1
+          }
+          jq -c '.structured_output // {}' "$RUNNER_TEMP/bot/first.raw" > "$RUNNER_TEMP/bot/first.json"
       - name: Write the reply (no tools)
         if: steps.gather.outputs.reply == 'true'
         env:
@@ -138,7 +148,13 @@ jobs:
           cd "$(mktemp -d)"
           "$GITHUB_WORKSPACE/.github/issue-bot/node_modules/.bin/claude" -p --model sonnet --max-turns 3 --tools= --strict-mcp-config --setting-sources "" \
             --no-session-persistence --output-format json --json-schema "$(cat "$RUNNER_TEMP/bot/second.schema")" \
-            < "$RUNNER_TEMP/bot/second.txt" | jq -c '.structured_output // {}' > "$RUNNER_TEMP/bot/second.json"
+            < "$RUNNER_TEMP/bot/second.txt" > "$RUNNER_TEMP/bot/second.raw" || {
+            # The CLI reports its failure (auth, limits) in the JSON, which would otherwise go unseen.
+            jq -r 'select(.is_error) | "::error::Claude call failed: " + (.result | tostring | .[0:200])' \
+              "$RUNNER_TEMP/bot/second.raw" 2>/dev/null | tr -cd '[:print:]' || true
+            exit 1
+          }
+          jq -c '.structured_output // {}' "$RUNNER_TEMP/bot/second.raw" > "$RUNNER_TEMP/bot/second.json"
       - id: answer
         if: steps.gather.outputs.model == 'true'
         run: |
@@ -156,6 +172,11 @@ jobs:
       always() && (github.event_name == 'workflow_dispatch' || github.event.action == 'opened') &&
       contains(fromJSON('["success","failure"]'), needs.classify.result)
     runs-on: ubuntu-latest
+    # One run per issue at a time, so label moves land in order; a queued run reads the labels afresh. At job
+    # level, so a skipped run (a bot's comment) never takes the pending slot of a real one.
+    concurrency:
+      group: triage-apply-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
     timeout-minutes: 3
     permissions:
       contents: read
@@ -196,6 +217,11 @@ jobs:
       github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
       github.event.issue.state == 'open' && github.event.comment.user.type != 'Bot'
     runs-on: ubuntu-latest
+    # One run per issue at a time, so label moves land in order; a queued run reads the labels afresh. At job
+    # level, so a skipped run (a bot's comment) never takes the pending slot of a real one.
+    concurrency:
+      group: triage-comment-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
     timeout-minutes: 3
     permissions:
       contents: read
@@ -229,6 +255,11 @@ jobs:
   closed:
     if: github.event_name == 'issues' && github.event.action == 'closed'
     runs-on: ubuntu-latest
+    # One run per issue at a time, so label moves land in order; a queued run reads the labels afresh. At job
+    # level, so a skipped run (a bot's comment) never takes the pending slot of a real one.
+    concurrency:
+      group: triage-closed-${{ github.event.issue.number || inputs.issue }}
+      cancel-in-progress: false
     timeout-minutes: 3
     permissions:
       contents: read

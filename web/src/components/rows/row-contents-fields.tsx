@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { useId } from "react";
 
-import { MAX_SEEDS_LABEL } from "@/components/max-seeds-field";
 import {
   RECENT_COUNT_LABEL,
   RecentCountField,
@@ -75,8 +74,7 @@ export function RowContentsFields({
           watched title, not seasonal, so nearly all it found would be filtered out. */}
       {isSeasonal && (
         <p className="text-sm text-muted-foreground">
-          AI web search is off on a seasonal row, which follows the season
-          instead of what people watched. The season’s own titles are added.
+          AI web search is off on a seasonal row. The season’s own titles are added.
         </p>
       )}
     </div>
@@ -86,7 +84,7 @@ export function RowContentsFields({
     <InheritableField
       setting="recent_count"
       label={RECENT_COUNT_LABEL}
-      description={`How many of their most recent watches AI web search looks up, out of the “${MAX_SEEDS_LABEL}” list. More watches means wider results and more searches.`}
+      description="How many of their most recent watches AI web search looks up. More means more searches."
       inheriting={input.recent_count === null}
       globalValue={recentCountGlobal(settings)}
       onToggle={(on) =>
@@ -173,7 +171,7 @@ export function RowContentsFields({
       setting="watched_pct"
       label="Already-watched titles"
       labelFor="row-watched-pct"
-      description="How much of this row can be titles they have already finished. At 0, all new."
+      description="At 0, every title is new to them."
       inheriting={input.watched_pct === null}
       globalValue={watchedPctGlobal(settings)}
       onToggle={(on) =>
@@ -196,7 +194,7 @@ export function RowContentsFields({
       setting="recency"
       label="Recent releases"
       labelFor="row-recency"
-      description="How much release date counts. Up favours new releases, down favours older films. No titles are excluded."
+      description="Higher favours newer releases. No titles are excluded."
       inheriting={input.recency === null}
       globalValue={recencyGlobal(settings)}
       onToggle={(on) => set({ recency: on ? null : recencySeed(settings) })}
@@ -214,9 +212,8 @@ export function RowContentsFields({
     // watched first. There is no search to configure, so there is nothing else to show here.
     return (
       <p className="text-sm text-muted-foreground">
-        A shared row is your server’s most-watched titles, most watched first.
-        Set how many people must have watched a title under &ldquo;What counts
-        as popular&rdquo;.
+        A shared row shows your server’s most-watched titles. Set how many
+        people must have watched one under &ldquo;What counts as popular&rdquo;.
       </p>
     );
   }
@@ -228,9 +225,6 @@ export function RowContentsFields({
           <h3 id={fillUpId} className="text-sm font-semibold">
             When their finished titles run out
           </h3>
-          <p className="text-sm text-muted-foreground">
-            The rest of the row is filled with new picks, found like this.
-          </p>
         </div>
         {shown.has("max_seeds") && (
           <RowMaxSeedsSetting input={input} set={set} settings={settings} />

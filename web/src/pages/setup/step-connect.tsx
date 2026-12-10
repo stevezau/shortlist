@@ -130,9 +130,6 @@ export function StepConnect({ data, update }: StepProps) {
           <Check className="h-5 w-5" aria-hidden="true" />
           Linked to {data.server_name ?? "your Plex server"}
         </p>
-        <p className="text-sm text-muted-foreground">
-          You can change the server URL later in Settings → Connections.
-        </p>
       </div>
     );
   }

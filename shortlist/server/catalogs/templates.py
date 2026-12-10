@@ -37,6 +37,7 @@ ROW_INPUT_DEFAULTS: dict[str, object] = {
     "requests_window_days": 90,
     "requests_tag_pattern": "",
     "requests_early_refresh": True,
+    "watchlist_row": False,
     "unstarted_only": False,
     "refresh_days": None,
     "idle_hold_days": None,
@@ -297,6 +298,27 @@ _TEMPLATES: tuple[dict[str, object], ...] = (
         },
         "required_services": ("Plex", "Overseerr or Radarr/Sonarr request tags"),
         "prerequisites": ("Requests need to be tied to a person, through Overseerr or request tags.",),
+        "audience_behavior": _ONE_ROW_EACH,
+    },
+    {
+        "id": "from-your-watchlist",
+        "kind": "watchlist",
+        "emoji": "🔖",
+        "title": "From your watchlist",
+        "summary": "Watchlist titles now in your library",
+        "description": (
+            "Titles on a person's own Plex watchlist that are now in your library. "
+            "Each title leaves the row when they have watched it."
+        ),
+        "highlights": ("Watchlist order",),
+        "values": {
+            "name": "🔖 {library_name} from your watchlist",
+            "build": "per_person",
+            "watchlist_row": True,
+            "size": 20,
+        },
+        "required_services": ("Plex", "Overseerr"),
+        "prerequisites": ("Each person must have signed in to Overseerr with Plex. Anyone who hasn't gets no row.",),
         "audience_behavior": _ONE_ROW_EACH,
     },
     {

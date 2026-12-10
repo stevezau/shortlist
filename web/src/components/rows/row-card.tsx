@@ -137,7 +137,7 @@ function scheduleWords(schedule: string | null): string {
   return describeCron(schedule) || "Custom schedule";
 }
 
-/** "Last built 02:30 today · 4 people", or what stands in for it when there is no build to name. */
+/** "Last built 02:30 today, 4 people", or what stands in for it when there is no build to name. */
 function builtLine(
   collection: Collection,
   reach: number | null,
@@ -146,13 +146,13 @@ function builtLine(
 ): { text: string; tone: "ok" | "off" | "none" } {
   const last = lastBuilt ? builtAt(lastBuilt) : null;
   if (!collection.enabled) {
-    return { text: `Off (not on Plex)${last ? ` · last built ${last}` : ""}`, tone: "off" };
+    return { text: `Off (not on Plex)${last ? `, last built ${last}` : ""}`, tone: "off" };
   }
   const people =
     reach === null ? null : collection.build === "shared" ? `one row for ${peopleCount(reach)}` : peopleCount(reach);
   const built = last ? `Last built ${last}` : lastBuilt === null ? "Not built yet" : null;
   const parts = [built, people].filter(Boolean);
-  return { text: parts.join(" · "), tone: last ? "ok" : "none" };
+  return { text: parts.join(", "), tone: last ? "ok" : "none" };
 }
 
 /**
@@ -184,6 +184,7 @@ export function RowCard({
   // backend ignores). Show the effective value so the card can't advertise a size no user gets.
   const globalSize = Number(settingString(settings.data ?? {}, "row.size"));
   const effectiveSize = isDefault && Number.isFinite(globalSize) && globalSize > 0 ? globalSize : collection.size;
+  const kindTitle = rowKindTitle(collection, settings.data);
   const built = builtLine(collection, rowReach(collection, users), history.data?.last_delivered_at);
 
   return (
@@ -224,8 +225,15 @@ export function RowCard({
               ))}
           </div>
           <p className="text-sm text-muted-foreground">
-            {rowKindTitle(collection, settings.data)} · {audienceSummary(collection, users)} · {effectiveSize} titles ·{" "}
-            {mediaLabel(collection.media)} · {scheduleWords(collection.schedule)}
+            {[
+              kindTitle && !cardName(collection).toLowerCase().includes(kindTitle.toLowerCase()) ? kindTitle : null,
+              audienceSummary(collection, users),
+              `${effectiveSize} titles`,
+              mediaLabel(collection.media),
+              scheduleWords(collection.schedule),
+            ]
+              .filter(Boolean)
+              .join(", ")}
           </p>
           {overrides.length > 0 && (
             <div className="flex flex-wrap gap-1 pt-0.5">

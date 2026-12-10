@@ -11,6 +11,9 @@ writes to a Plex server or plex.tv, and the `safety-review` agent blocks changes
 verifies privacy after a write (the old Privacy Check was removed), so the write ordering in rule 1 is the only
 thing standing between a row and the wrong viewer. The measurements, fixtures and history behind each rule are
 in `.claude/docs/plex-safety-evidence.md`; read a rule's section there before changing the code it governs.
+Before touching any handler that changes who can see what, follow the `privacy-change` skill: it walks
+`.claude/docs/jobs-and-runs-design.md` §12, the audit of whether each state change actually reaches Plex. That
+is where this codebase's recurring bug lives.
 
 1. **Leak-safe write ordering.** A person's row must never be visible to anyone else before the exclude that
    hides it exists. Every run: (a) sweeps rows Plex cannot hide (wrong type for their library) first, (b) delivers
@@ -28,6 +31,11 @@ in `.claude/docs/plex-safety-evidence.md`; read a rule's section there before ch
    - A "Your requests" row is removed from a library (`remove_row`, under the write lock) when the person has
      nothing ready there, and only when every request source was read in full (`RequestLedger.complete`). A
      source outage reads as "nothing requested" for everyone and must never take everyone's row down.
+   - A "From your watchlist" row is removed the same way, gated per person: only when that person's own
+     watchlist read finished (`WatchlistLedger.complete_for`). A read that never ran or raised never removes.
+     Seerr answers a failed plex.tv read with an empty watchlist, so a read where everyone came back empty and two
+     or more of them had a row is treated as incomplete (`distrust_an_all_empty_read`). A plex.tv failure for one
+     person still removes their row until the next run; that is accepted.
 
 2. **Snapshot first.** Before the first restriction mutation for a user, persist a `restriction_snapshots` row
    with their current filters. Uninstall restores from these.

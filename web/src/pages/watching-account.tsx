@@ -51,25 +51,16 @@ function OptionCard({
   title,
   body,
   action,
-  recommended,
 }: {
   title: string;
   body: React.ReactNode;
   action: React.ReactNode;
-  recommended?: boolean;
 }) {
   return (
-    <Card className={recommended ? "border-foreground/30" : undefined}>
+    <Card>
       <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
-          <p className="flex items-center gap-2 font-medium">
-            {title}
-            {recommended && (
-              <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-normal uppercase tracking-wide text-muted-foreground">
-                Recommended
-              </span>
-            )}
-          </p>
+          <p className="font-medium">{title}</p>
           <p className="text-sm text-muted-foreground">{body}</p>
         </div>
         <div className="shrink-0">{action}</div>
@@ -155,19 +146,14 @@ export function WatchingAccountPage() {
           Why the owner sees everyone’s rows
         </summary>
         <div className="pt-3">
-          <Step title="What's happening">
-            <p className="text-sm text-muted-foreground">
-              Shortlist hides each person&rsquo;s row from everyone else with a share filter on their account. You own this server, so you have no share and Plex has nothing to filter.
-            </p>
-            <p className="text-sm text-muted-foreground">
-              Your Home screen shows only your row, but the{" "}
-              <strong className="text-foreground">Recommended shelf</strong> inside Movies and TV
-              Shows shows you <strong className="text-foreground">everyone&rsquo;s row</strong>
-              {others.length > 0 &&
-                ` (${others.length} other ${others.length === 1 ? "person" : "people"} on this server)`}
-              . Everyone else sees only their own. Plex has no way to hide rows from the server owner.
-            </p>
-          </Step>
+          <p className="text-sm text-muted-foreground">
+            Plex has no way to hide rows from the server owner, so the{" "}
+            <strong className="text-foreground">Recommended shelf</strong> inside Movies and TV Shows shows you{" "}
+            <strong className="text-foreground">everyone&rsquo;s row</strong>
+            {others.length > 0 &&
+              ` (${others.length} other ${others.length === 1 ? "person" : "people"} on this server)`}
+            . Your Home screen shows only your row.
+          </p>
         </div>
       </details>
 
@@ -240,7 +226,6 @@ export function WatchingAccountPage() {
         />
 
         <OptionCard
-          recommended
           title="Use a watching account"
           body="Watch on a second Plex account and keep this one for administering. Shortlist can copy your watch history across."
           action={

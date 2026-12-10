@@ -216,7 +216,7 @@ off the Recommended shelf, or watch on a Plex Home user and keep the admin accou
 
 - Sign in as somebody who isn't you and confirm they see their row and only theirs. The owner account
   sees everybody's.
-- Add another kind of row. There are eleven templates, including "Your requests" and the AI's
+- Add another kind of row. There are twelve templates, including "Your requests", "From your watchlist" and the AI's
   "Describe a row". See [Rows and templates](https://shortlistapp.dev/guides/rows/).
 - Set how often rows change. Each row keeps its own schedule. See [Schedules](https://shortlistapp.dev/guides/schedules/).
 - Let Shortlist ask Radarr or Sonarr for titles your people want but you don't have. See
@@ -286,8 +286,8 @@ last read them. Close it and it stays closed until the next release.
 - Below that is the impact report: what Shortlist delivered versus what people watched, for a window
   you choose (7, 30 or 90 days, or all time; 30 by default). **Watched from rows** shows its change
   against the previous equal period.
-- Beside the window selector, **Watch sync** says whether live watch tracking is running, and **Sync
-  now** refreshes the numbers.
+- Beside the window selector, **Sync now** refreshes the numbers. **Watch sync** appears there only
+  when live watch tracking is down or hasn't started.
 - Before the first run, a first-run panel replaces the report, with **Run now** and **Dry run first**.
   A dry run writes nothing to Plex.
 
@@ -390,11 +390,11 @@ it shows why no row was built and how many titles they have watched so far.
 ## Requests
 
 The approval inbox for titles your picks wanted but the library doesn't have. **Send** approves a
-title to Radarr or Sonarr, **Reject** stops it coming back, and **Delete** removes it. See
+title to Radarr or Sonarr, **Reject** stops it coming back, and **Dismiss** removes it for now. See
 [Requests](https://shortlistapp.dev/guides/requests/).
 
 <div class="preview-gallery">
-  <figure><a href="https://shortlistapp.dev/images/preview-requests.webp"><img src="https://shortlistapp.dev/images/preview-requests.webp" alt="Requests with direct Send, Delete and Reject actions" loading="lazy"></a></figure>
+  <figure><a href="https://shortlistapp.dev/images/preview-requests.webp"><img src="https://shortlistapp.dev/images/preview-requests.webp" alt="Requests with direct Send, Dismiss and Reject actions" loading="lazy"></a></figure>
 </div>
 
 ## Activity
@@ -510,8 +510,7 @@ Under the figure, a line says what became of the rest: "N gave up part-way" for 
 abandoned, and "N still going" for picks in progress. Each appears only when it isn't zero. Plex's
 watched flag can't tell an unopened pick from one abandoned after three minutes, so Shortlist tracks
 it live. A film counts as given up after 24 hours with no play, and the clock restarts if they come
-back. A series is never counted as given up. **Worth a look** at the bottom of the page lists them,
-and hides itself when there is nothing to show.
+back. A series is never counted as given up.
 
 Giving up counts only what Shortlist saw happen live, so it starts empty and fills in once watch
 tracking is running. Titles not played since then are in neither count.
@@ -519,7 +518,7 @@ tracking is running. Titles not played since then are in neither count.
 **People watching** is how many people watched at least one title from their rows in the window, out
 of everyone currently enabled. It counts people, where **Watched from rows** counts titles.
 
-**Time to watch** is the average days from a title first being recommended to first being watched,
+**Average time to watch** is the average days from a title first being recommended to first being watched,
 over titles first watched in the window. A dash means nothing has been watched yet.
 
 Each person counts from their first pick, so viewing from before they had a row is left out, and
@@ -535,9 +534,13 @@ row, say), expand the disclosure and choose **Delete their history**. That perma
 picks from every total that counts them, here and on each person's page, and can't be undone. Rows
 that still exist are never affected.
 
-**Requests** sits just above **Worth a look**. It shows on one line how many titles were sent to be
+**Requests** shows on one line how many titles were sent to be
 downloaded in the window, how many of those were watched since, and how many await approval, with
 links to **Review** and the **Send log**. A figure that is zero is left out.
+
+**Worth a look** at the bottom of the page lists what isn't working: people who got picks and watched
+none, rows that delivered 20 or more picks and landed nothing (one line per row, across libraries),
+and requested titles nobody has watched. It hides itself when there is nothing to show.
 
 **Most watched** is a shelf of posters: the titles with the most watchers in the window, each with its
 rank and the faces of a few people who watched it. Hover for the watcher count.
@@ -559,7 +562,7 @@ The Users page in Shortlist, turning people on, off and paused, per-person setti
 
 <figure class="shot">
   <img src="https://shortlistapp.dev/images/user-detail.webp" width="1440" height="1400" loading="lazy"
-       alt="A person's page in Shortlist: sarah, 12 titles watched, with tabs for Rows, Runs, Settings and Watched, and her Picked for You row listing the reason for each pick">
+       alt="A person's page in Shortlist: sarah, with tabs for Rows, Runs, Settings and Watched, and her Picked for You row listing the reason for each pick">
   <figcaption>Open a person on the <strong>Users</strong> page for their history, their picks and their settings.</figcaption>
 </figure>
 
@@ -698,12 +701,13 @@ has more than one, name the row and choose who gets it. A preview shows what it 
 Plex. Press **Add row** to create it. Every field stays editable afterwards, and **Set every option
 yourself** opens the full editor instead.
 
-The eleven templates:
+The twelve templates:
 
 - _Picked for You_: titles they haven't seen, matched to what they like.
 - _Because you watched…_: more like one recent watch.
 - _Watch it again_: favourites they've finished.
 - _Your requests_: titles someone requested that are now ready on Plex.
+- _From your watchlist_: titles on someone's own Plex watchlist that are now in your library.
 - _Fresh finds_: refreshes every night, nothing they've watched.
 - _Seasonal_: a row that shows only around dates you pick.
 - _From the vault_: built once and never re-picked on a schedule. Only watched titles are replaced, and
@@ -761,6 +765,9 @@ row differently, and the settings below it change to match.
 - **Watch it again**: favourites they've already finished, ready to rewatch.
 - **Your requests**: what they asked for in Overseerr, once it's on Plex. Each title leaves once
   they've watched it. See [Your requests rows](https://shortlistapp.dev/guides/requests/#your-requests-rows).
+- **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
+  order. Each title leaves once they've watched it. It needs Overseerr connected (**Settings →
+  Connections**) and rebuilds on every run. See [From your watchlist rows](https://shortlistapp.dev/guides/requests/#from-your-watchlist-rows).
 - **Seasonal**: appears only around the holidays you pick, like Halloween or Christmas.
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 
@@ -769,7 +776,7 @@ this server. Pick it, choose the seasons, then choose **how it's filled**. The s
 show underneath as usual. In the editor, **Per person** offers the three personal fills under
 **What goes in → How it's filled**; choose **Shared** above **Row type** to fill a seasonal row with
 Popular on this server. Switching between these keeps the seasons and their timing. Your requests
-can't be seasonal. See [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/).
+and From your watchlist can't be seasonal. See [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/).
 
 The default row can't be Seasonal, and the picker shows it disabled with an explanation. If the
 default row's name (**Settings → Defaults → Row defaults**) uses `{top_seed}`, it is a Because you
@@ -873,7 +880,7 @@ already finished.
 
 <figure class="shot">
   <img src="https://shortlistapp.dev/images/user-detail-crop.webp" width="1453" height="1025" loading="lazy"
-       alt="Shortlist's page for one person, sarah: 12 titles watched, and her Picked for You row with each pick's reason, such as Fight Club, because you watched drama like GoodFellas.">
+       alt="Shortlist's page for one person, sarah: her Picked for You row with each pick's reason, such as Fight Club, because you watched drama like GoodFellas.">
   <figcaption><strong>Users → a person</strong> lists their picks with the reason behind each one.</figcaption>
 </figure>
 
@@ -1875,12 +1882,11 @@ cheapest first:
 
 To see where the tokens go, open a run (Runs → click a run) to see its **total AI tokens**, a
 per-person breakdown by what the AI did, and any **web searches**, which are counted separately
-because a search is billed or rate-limited per request. The runs list shows each run's token total, so
-you can spot which people cost the most.
+because a search is billed or rate-limited per request. Hover the AI tokens figure to see input and
+output apart, because output costs several times more.
 
-The token figure is input plus output as your provider reported it, which is what it bills on. The
-tile shows the two apart, because output costs several times more than input. With Claude every token
-sent and received counts. OpenAI and Gemini include input they served from their own prompt cache,
+The token figure is input plus output as your provider reported it, which is what it bills on. With
+Claude every token sent and received counts. OpenAI and Gemini include input they served from their own prompt cache,
 which they bill at a discount. The 7-day web-search cache saves searches, not tokens.
 
 ---
@@ -2020,16 +2026,20 @@ wanted**. The language choice lists only the languages on the current tab, and t
 language on record are under **Unknown**. Active filters show as removable chips beside **Clear
 filters**, and switching tabs clears them.
 
+Each tab shows one page at a time. **Per page** sets 10, 25, 50, 100 or 200 titles, and Shortlist remembers it in this browser. **Clear all** and **Allow all again** act on every title the filters match, on every page.
+
 Posters load from `image.tmdb.org`. A blocked host, or a title with no artwork, shows a placeholder
 tile.
 
-Each waiting title has **Send**, **Delete** and **Reject**. Tick several titles to use the same
-buttons on the action bar; **Clear selection** unticks them. For a title you're not sending:
+Each waiting title has **Send**, **Dismiss** and **Reject**. Tick several titles to use the same
+buttons on the action bar; **Clear selection** unticks them. Tick the **N waiting** box at the top to select the page, then choose **Select all N waiting titles** to select every waiting title the filters match. Sending more than 25 titles asks you to confirm, then goes 25 at a time. **Stop** ends it after the batch in progress, and the titles not yet sent stay in Waiting. A title that is still mid-send, was already sent, or whose last send needs checking is skipped with the reason shown, and the rest still go.
+
+For a title you're not sending:
 
 - **Reject** is a permanent "no". The title is never re-queued or auto-sent by a later run, and moves
   to the **Rejected** tab. **Allow again** (or **Allow all again**) on that tab moves it back to
   Waiting.
-- **Delete** is a "not right now". The title is removed from the list with no block, so if your
+- **Dismiss** is a "not right now". The title is removed from the list with no block, so if your
   people's taste turns it up again, it returns to Waiting.
 
 A title already in the library stops appearing on its own. A title already sent (still downloading,
@@ -2325,6 +2335,30 @@ A requests row is private the same way every per-person row is. See
 [How rows stay private](https://shortlistapp.dev/reference/concepts/#how-rows-stay-private). A person's row is removed only
 on a night every request source was read in full. If Overseerr or an Arr is down, every row stays as
 it was.
+
+## From your watchlist rows
+
+Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
+person gets a private row of the titles on their own Plex watchlist that are now in your library and
+that they haven't watched, in the order their watchlist lists them. Nothing is ranked or searched. A title
+leaves the row once they've watched it, and a person with nothing to show has no row, so theirs is taken
+off Plex.
+
+It reads each watchlist through Overseerr, so Overseerr needs its address and key under
+**Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once,
+because Overseerr reads the watchlist with that sign-in. Anyone who hasn't gets no row. Shortlist finds a
+person's Overseerr account the same way Your requests rows do. An account you chose for someone on their
+page is used only if it is a local Overseerr account or signed in with that person's own Plex account, so
+nobody's watchlist reaches another person.
+
+The row is rebuilt on every run, including for people who haven't watched anything lately. A title their
+Plex restrictions hide from them stays out, and so does a placeholder that plays a trailer instead of the
+film. A person's row is removed only on a run that read their own watchlist in full. If Overseerr is down,
+every row stays as it was. If every watchlist reads empty on the same run and two or more of those people
+had a row, every row also stays. If plex.tv fails for one person only, their watchlist reads empty and
+their row is removed until the next run. The
+row is private the same way every per-person row is. See
+[How rows stay private](https://shortlistapp.dev/reference/concepts/#how-rows-stay-private).
 
 ---
 
@@ -2953,10 +2987,10 @@ receiver needs a key, give a header name and value on the same card. See the
 
 Agregarr can add a trailer to Plex as a stand-in for a title the server doesn't have yet, labelled
 `trailer-placeholder`. Shortlist reads that label with nothing to set up. Playing a trailer doesn't
-count as watching the title. When a title has both the real copy and a trailer, rows point at the real
-copy. A title with only a trailer can still go in a row so people can ask for it, but a "Your requests"
-row never shows a trailer as the title someone asked for. A TV trailer stops counting once the show's
-real episodes are in Plex.
+count as watching the title. A watch from before Agregarr added the trailer still counts. When a title
+has both the real copy and a trailer, rows point at the real copy. A title with only a trailer can still
+go in a row so people can ask for it, but a "Your requests" row never shows a trailer as the title
+someone asked for. A TV trailer stops counting once the show's real episodes are in Plex.
 
 ## What Shortlist does not work with
 
@@ -3659,6 +3693,7 @@ Behaviour:
 - `unstarted_only` (bool, default false; accepted on any row that can hold shows) drops every series the person has started, however little. It only matters on a row whose `watched_pct` is above 0, which still admits a series someone is three episodes into. At `watched_pct` 0 the row already excludes started series (see [What "already watched" means for a show](https://shortlistapp.dev/reference/concepts/#what-already-watched-means-for-a-show)). The finished bar is fixed at 0.8.
 - Two combinations are refused (422): `rewatch` with `unstarted_only` (they ask for opposite things), and `unstarted_only` on a `media: "movie"` row, where any view is already a finish.
 - `requests_row` (bool, default false) makes a "Your requests" row: the titles this person asked for in Overseerr, or that carry their requester tag in Radarr or Sonarr, that are on Plex and unwatched, newest arrival first, with no candidates, curation or padding. Sources are whichever of Overseerr, Radarr and Sonarr have a URL and key in Settings → Connections, whatever `requests.*` says. Refused (422) with `build: "shared"`, `rewatch` or `seasons`. A person with nothing ready in a library has that collection removed, and only on a run where every source was read in full.
+- `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist, read through their Overseerr account, that are in the library and unwatched, in the order Overseerr lists them. It needs Overseerr connected in Settings → Connections. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. The idle hold does not apply to it. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
 - `requests_window_days` (int 0-3650, default 90) drops titles that arrived more than that many days ago. 0 keeps every title until watched.
 - `requests_tag_pattern` (string, max 128, default "") credits Radarr/Sonarr tags matching the pattern to the person it renders for. It must contain `{username}` (their Plex username) or `{name}` (their Shortlist display name). Matching is case-insensitive with spaces read as dashes. Overseerr's own `<user id>-<username>` tags are read regardless, and a tag two people render to credits neither.
 - `description` (string, max 2000, default "") is the collection's Plex summary, filled per collection with `{user}`, `{library_name}` and `{top_seed}`.
@@ -3841,7 +3876,8 @@ GET /api/catalogs/templates
 ## Requests
 
 ```
-GET  /api/requests?wanted_by=&wanted_by=
+GET  /api/requests?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=&limit=&offset=
+GET  /api/requests/ids?status=&sort=&wanted_by=&media_type=&min_rating=&min_votes=&language=&q=
 GET  /api/requests/status
 POST /api/requests/send {ids, dry_run?}
 POST /api/requests/reject {ids}
@@ -3854,9 +3890,22 @@ GET  /api/requests/tmdb-companies?q=
 GET  /api/requests/row-sources?pattern=
 ```
 
-- `GET /api/requests` is the inbox: pending first, then sent, then rejected, capped at 500 rows. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. It is applied before the cap, so picking a name searches the whole history. Omitted means everyone.
+- `GET /api/requests` returns one page of one inbox tab: `{items, total, counts, languages, people, media}`.
+  - `status` is `pending` (the default), `sent` or `rejected`. `sort` is `recent` (the default), `rating` or `demand`. `limit` is 1 to 200 (default 100) and `offset` starts at 0. An offset past the end returns no items and the true `total`.
+  - Every filter applies before paging. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. `media_type` is `movie` or `show`. `min_rating` and `min_votes` set floors. `language` is an ISO 639-1 code, and an empty value means titles with no language recorded. `q` (max 200) matches a title, a username or a display name. Omitted means no filter.
+  - `total` counts the titles every filter matches. `counts` gives `{pending, sent, rejected}` with every filter except `status`. `languages` (`[{code, count}]`), `people` (`[{username, count}]`) and `media` (`{movie, show}`) count the chosen tab with every filter except their own, so choosing one value still shows the others.
+  - Titles cleared from the Sent log are left out of everything.
+  - **Breaking change.** The response was a JSON list of up to 500 titles with every status mixed. Now it is one page of one tab:
+
+    ```
+    before: GET /api/requests            -> [{...}, {...}]
+    after:  GET /api/requests?status=sent -> {"items": [{...}], "total": 1539, "counts": {...}, ...}
+    ```
+
+    To migrate, call once per status with `status=`, page each with `limit` and `offset` until you have `total` rows, and read the rows from `items`.
+- `GET /api/requests/ids` takes the same filters and returns the ids of every matching title as a list, in the same order and with no paging. The inbox uses it for "select all". The action endpoints take at most 1000 ids each, so send a longer list in several calls.
 - `status` -> `{statuses: {request_id: "downloaded"|"downloading"|"queued"|"unmonitored"|null}, radarr: "ok"|"unreachable"|"off", sonarr: same}`. Live Sonarr and Radarr status for waiting and sent items. Rejected items are skipped. `null` means the app doesn't track it. `radarr` and `sonarr` report reachability separately. The list itself makes no Arr calls. The inbox polls it every 10s only while a title is downloading, and every 30s while an app is unreachable.
-- `reject` is permanent. `restore` un-rejects, moving titles back to Waiting. `delete` removes titles, which can re-surface. `clear` hides sent items from the log without un-sending them. The record stays, so the title isn't re-requested.
+- `reject` is permanent and changes only waiting titles. A sent or already rejected id is skipped and not counted. `restore` un-rejects, moving titles back to Waiting. `delete` removes titles, which can re-surface. `clear` hides sent items from the log without un-sending them. The record stays, so the title isn't re-requested.
 - `request-again` moves a sent title back to Waiting so it can be sent again. It requires the owner browser session and CSRF. It returns `404` for an unknown title and `409` when the title was not sent, or has a send Shortlist hasn't confirmed (resolve it under Sends we couldn't confirm first). Its finished sends are released, so the title can go out again. If auto-send is on, the next run may send it.
 - `hold-preview` -> `{checked, held[{tmdb_id, title, year, reason, story, companies[{id, name}]}], unread, excepted[{tmdb_id, title, year, reason, exception}]}`. Which waiting titles of `media_type` (`movie`, the default, or `show`) these TMDB genre ids and tag ids would hold back from automatic sending. `genres` are ids from that kind's own TMDB genre list. `excepted` lists the matches the draft exceptions send anyway. `companies` are a held title's production companies. It is the Requests tab's live check. It saves nothing and returns 503 without a TMDB key. `unread` counts titles TMDB could not answer for.
 - `tmdb-companies` -> `[{id, name, country, logo_path}]`. TMDB production companies matching `q`, for the studio exceptions: up to 20, an exact name first, then names starting with `q`. A `q` under 2 characters returns `[]` without asking anyone. It returns 503 without a TMDB key.

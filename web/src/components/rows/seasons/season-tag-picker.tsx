@@ -39,8 +39,7 @@ export function SeasonTagPicker({
           TMDB tags
         </h4>
         <p className="text-sm text-muted-foreground">
-          Words people tag films with on TMDB, like “thanksgiving” or “fireworks”. New films with a tag
-          join the season automatically.
+          TMDB tags such as “thanksgiving”. New films with a tag join the season automatically.
         </p>
       </div>
 

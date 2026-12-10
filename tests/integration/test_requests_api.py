@@ -124,6 +124,15 @@ class FakeTmdb:
         return f"synopsis for {tmdb_id}"  # must exist for the same reason poster_path must
 
 
+def _inbox(client: TestClient) -> list[dict]:
+    """Every visible title: the Waiting tab, then Sent, then Rejected, each in the list's own order."""
+    rows: list[dict] = []
+    for status in ("pending", "sent", "rejected"):
+        page = client.get("/api/requests", params={"status": status, "limit": 200}).json()
+        rows.extend(page["items"])
+    return rows
+
+
 def _fake_requests_ctx(cfg: RequestConfig | None):
     """Stand in for RunService.build_requests_context() -> (RequestConfig | None, TmdbClient)."""
     return (cfg, FakeTmdb())
@@ -145,7 +154,7 @@ class TestRequestsApi:
         assert client.post("/api/requests/reject", json={"ids": list(range(1000))}).status_code == 200
 
     def test_list_is_pending_first_then_most_wanted(self, client: TestClient):
-        rows = client.get("/api/requests").json()
+        rows = _inbox(client)
         # Pending before sent; within pending, higher demand first.
         assert [r["tmdb_id"] for r in rows] == [20, 10, 30]
         assert rows[-1]["status"] == "sent"
@@ -156,13 +165,13 @@ class TestRequestsApi:
         Storing a full URL would bake today's image host and size bucket into every row; a title with
         no artwork gets "" (never null), which is what lets the UI draw a placeholder tile.
         """
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["poster_path"] == "/wanted-film.jpg"
         assert rows[20]["poster_path"] == ""  # seeded without one — absent, not null
 
     def test_overview_is_served_and_is_empty_never_null_when_absent(self, client: TestClient):
         """The inbox omits the synopsis paragraph on "", and a null would break the typed client."""
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["overview"] == "Two people want this one."
         assert rows[20]["overview"] == ""  # a pre-0071 row, or a title TMDB has no synopsis for
 
@@ -172,8 +181,15 @@ class TestRequestsApi:
         # Each inbox action now declares a Pydantic response model, and a model missing its one key
         # would return `{}` with a 200 — the button would look like it worked and report nothing.
         assert set(body) == {"rejected"}
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["status"] == "rejected"
+
+    def test_reject_leaves_a_sent_title_sent_and_does_not_count_it(self, client: TestClient):
+        """A stale selection can still hold an id that was sent meanwhile; rejecting must not rewrite it."""
+        body = client.post("/api/requests/reject", json={"ids": [1, 3]}).json()
+        assert body["rejected"] == 1
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
+        assert rows[30]["status"] == "sent" and rows[10]["status"] == "rejected"
 
     def test_every_inbox_action_returns_its_own_count_and_nothing_else(self, client: TestClient):
         """One assertion per action, because each names its count differently and the UI reads the
@@ -185,7 +201,7 @@ class TestRequestsApi:
     def test_delete_removes_the_row_entirely_leaving_no_tombstone(self, client: TestClient):
         # Delete (unlike reject) removes the row outright, so a later run can re-surface the title.
         assert client.post("/api/requests/delete", json={"ids": [1]}).json()["deleted"] == 1
-        assert 10 not in {r["tmdb_id"] for r in client.get("/api/requests").json()}
+        assert 10 not in {r["tmdb_id"] for r in _inbox(client)}
         with client.app.state.sessions() as session:
             assert session.get(RequestCandidate, 1) is None
 
@@ -208,7 +224,7 @@ class TestRequestsApi:
         # hidden=True) so a still-downloading title can't be seen as missing and re-requested.
         assert client.post("/api/requests/clear", json={"ids": [3]}).json()["cleared"] == 1
         # Gone from the inbox list...
-        assert 30 not in {r["tmdb_id"] for r in client.get("/api/requests").json()}
+        assert 30 not in {r["tmdb_id"] for r in _inbox(client)}
         # ...but still on file as a sent tombstone.
         with client.app.state.sessions() as session:
             row = session.get(RequestCandidate, 3)
@@ -219,20 +235,20 @@ class TestRequestsApi:
     def test_clear_ignores_a_pending_row(self, client: TestClient):
         # Clear is for the send log only; a pending id (id 2) has Delete/Reject, so clear is a no-op.
         assert client.post("/api/requests/clear", json={"ids": [2]}).json()["cleared"] == 0
-        assert 20 in {r["tmdb_id"] for r in client.get("/api/requests").json()}
+        assert 20 in {r["tmdb_id"] for r in _inbox(client)}
 
     def test_restore_moves_a_rejected_title_back_to_pending(self, client: TestClient):
         # "Allow again": a rejected title returns to Waiting immediately, ready to send — not deleted.
         client.post("/api/requests/reject", json={"ids": [1]})
         assert client.post("/api/requests/restore", json={"ids": [1]}).json()["restored"] == 1
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["status"] == "pending"  # back in the waiting queue, metadata intact
 
     def test_restore_only_touches_rejected_rows(self, client: TestClient):
         # A pending row (id 2) and a sent row (id 3) must be left exactly as they are.
         body = client.post("/api/requests/restore", json={"ids": [2, 3]}).json()
         assert body["restored"] == 0
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[20]["status"] == "pending" and rows[30]["status"] == "sent"
 
     def test_send_without_requests_configured_returns_409(self, client: TestClient, monkeypatch):
@@ -240,12 +256,12 @@ class TestRequestsApi:
         assert client.post("/api/requests/send", json={"ids": [10]}).status_code == 409
 
     def test_list_surfaces_stored_tags(self, client: TestClient):
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["tags"] == ["kids", "sarah"]  # what the run recorded, round-tripped to the UI
         assert rows[20]["tags"] == []  # a title queued with no tags carries none
 
     def test_list_surfaces_who_wanted_each_title(self, client: TestClient):
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["wanters"] == ["Sarah", "Mike"]  # the "who" behind the demand count
         assert rows[20]["wanters"] == []  # a pre-wanters row (or none recorded) carries none
 
@@ -261,7 +277,7 @@ class TestRequestsApi:
         # set is asserted too — a response model that dropped `detail` would hide every skip reason.
         assert set(body) == {"sent", "dry_run", "outcomes"}
         assert [set(o) for o in body["outcomes"]] == [{"id", "title", "status", "detail"}]
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["status"] == "sent" and rows[10]["detail"] == "queued in Radarr"
         assert rows[10]["arr_slug"] == "movie-10"  # captured at send time -> the inbox deep-links to it
 
@@ -273,7 +289,7 @@ class TestRequestsApi:
         body = client.post("/api/requests/send", json={"ids": [1], "dry_run": True}).json()
         assert body["dry_run"] is True and fake.movie_calls == [(10, True)]
         assert set(body) == {"sent", "dry_run", "outcomes"}
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["status"] == "pending"  # a preview leaves the inbox untouched
 
 
@@ -596,14 +612,14 @@ class TestTheInboxNamesTheRowThatClaimedIt:
             session.query(RequestCandidate).filter_by(id=1).one().row_slug = "kids"
             session.commit()
 
-        row = next(r for r in client.get("/api/requests").json() if r["id"] == 1)
+        row = next(r for r in _inbox(client) if r["id"] == 1)
 
         assert row["row_slug"] == "kids"
 
     def test_a_pre_per_row_candidate_reports_null_rather_than_guessing(self, client: TestClient):
         """Null is the honest answer for anything queued before per-row settings — it falls back to
         the global config, and inventing a row here would name one that never claimed it."""
-        row = next(r for r in client.get("/api/requests").json() if r["id"] == 2)
+        row = next(r for r in _inbox(client) if r["id"] == 2)
 
         assert row["row_slug"] is None
 
@@ -639,7 +655,7 @@ class TestTheOverseerrRoute:
         assert body["sent"] == 1
         # The body the SUT is responsible for — not merely that a call happened.
         assert json.loads(post.calls[0].request.content) == {"mediaType": "movie", "mediaId": 10}
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["status"] == "sent"
         # No slug on this route: Overseerr addresses both media types by TMDB id, so none is captured.
         assert rows[10]["arr_slug"] is None
@@ -666,7 +682,7 @@ class TestTheOverseerrRoute:
             post = respx.post(f"{self._BASE}/request")
             body = client.post("/api/requests/send", json={"ids": [1], "dry_run": True}).json()
         assert not post.called and body["dry_run"] is True
-        rows = {r["tmdb_id"]: r for r in client.get("/api/requests").json()}
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["status"] == "pending"  # a preview never moves the row
 
     def test_the_status_endpoint_answers_both_media_types_from_one_walk(self, client: TestClient, monkeypatch):

@@ -27,7 +27,7 @@ export function RowMaxSeedsSetting({
     <InheritableField
       setting="max_seeds"
       label={MAX_SEEDS_LABEL}
-      description="More gives a broader mix of everything they like; fewer stays close to what they’ve watched lately."
+      description="More gives a broader mix; fewer stays close to what they’ve watched lately."
       inheriting={inheriting}
       globalValue={maxSeedsGlobal(settings)}
       // Only while the row has its own count: a row already following the global can always stop.

@@ -17,6 +17,7 @@ Fidelity notes (mirrors of real-Plex behavior the engine depends on):
 from __future__ import annotations
 
 import base64
+import contextlib
 import io
 import os
 import re
@@ -67,6 +68,8 @@ class FakeMovie:
     #: A movie EDITION ("Director's Cut", or Agregarr's "Trailer" stand-in). Each edition is its own
     #: Plex item carrying the film's own `tmdb://` guid; a real PMS serves `editionTitle` inline.
     edition_title: str = ""
+    #: Serve the item with no `addedAt` attribute at all.
+    omit_added_at: bool = False
 
 
 def share_filter_admits(raw: str, labels, content_rating: str) -> bool:
@@ -796,7 +799,6 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
         type=movie.media_type,
         title=movie.title,
         year=movie.year,
-        addedAt=movie.added_at,
         audienceRating=movie.audience_rating,
         # Artwork, in the shape a real PMS serves it — a server-relative path whose trailing segment
         # is the artwork's own stamp (recorded: `pms_play_history.xml.txt`,
@@ -807,6 +809,8 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
         # library's items would all claim to live in the first one.
         librarySectionID=section.key if section else state.section_id,
     )
+    if not movie.omit_added_at:
+        element.set("addedAt", str(movie.added_at))
     if movie.edition_title:
         element.set("editionTitle", movie.edition_title)
     if is_show and watched_by is None:
@@ -1376,7 +1380,10 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.delete("/library/metadata/{rating_key}/items/{item_key}")
     def collection_remove_item(rating_key: int, item_key: int) -> Response:
         collection = _collection(rating_key)
-        collection.item_keys = [k for k in collection.item_keys if k != item_key]
+        # In place, as one list operation: removals for a collection arrive in parallel, and a
+        # read-then-reassign here would let one request overwrite another's removal.
+        with contextlib.suppress(ValueError):
+            collection.item_keys.remove(item_key)
         return Response(status_code=200)
 
     @app.put("/library/collections/{rating_key}/items/{item_key}/move")

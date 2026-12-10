@@ -17,11 +17,9 @@ export function DangerZoneSection() {
             <div>
               <p className="font-medium">Full uninstall</p>
               <p className="text-sm text-muted-foreground">
-                Removes Shortlist from Plex:
-                <br />
-                deletes every Shortlist collection and label, puts everyone’s
-                share settings back the way they were, and turns off every row
-                so nothing rebuilds.
+                Removes Shortlist from Plex. It deletes every Shortlist
+                collection and label, puts everyone’s share settings back the
+                way they were, and turns off every row so nothing rebuilds.
                 <br />
                 Opens its own page with a preview and a live log of each step.
               </p>

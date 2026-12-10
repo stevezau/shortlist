@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -8,6 +9,7 @@ import {
 
 import { api } from "./api";
 import { dailyCronTime, describeCron } from "./cron";
+import { inChunks } from "./request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./run-format";
 import { loadCachedReport, saveCachedReport } from "./report-cache";
 import { needsSetup } from "./season-draft";
@@ -24,6 +26,7 @@ import type {
   SeasonInput,
   SeasonPreviewInput,
   HoldPreviewInput,
+  RequestListParams,
   Settings,
   User,
   UserPatch,
@@ -81,8 +84,6 @@ export const queryKeys = {
   // what each windowed query itself is keyed on.
   report: ["report"] as const,
   reportWindow: (window: ReportWindow) => ["report", window] as const,
-  engagement: (window: ReportWindow) =>
-    ["report", "engagement", window] as const,
   deletedRows: ["report", "deleted-rows"] as const,
   schedule: ["schedule"] as const,
   libraries: ["libraries"] as const,
@@ -898,23 +899,15 @@ export function useSetUserRowOverride(userId: number) {
 }
 
 /**
- * The approval inbox, optionally narrowed to the people named in `wantedBy`.
- *
- * The narrowing is the SERVER's, not this page's: `GET /api/requests` applies it before its 500-row
- * cap, so picking a name searches the whole history rather than the page that happened to load.
- *
- * No names keeps the exact key (and URL) the unfiltered inbox has always used, so the page's own
- * unfiltered read and a `useRequests([])` share one cache entry instead of fetching twice. Names are
- * sorted into the key so ticking Sarah-then-Mike and Mike-then-Sarah are the same query. Every
- * mutation invalidates `["requests"]`, which is a prefix of these keys, so filtered reads refresh
- * with the rest.
+ * One page of one inbox tab. The server filters, sorts and pages, so every control is part of the key and
+ * a change refetches. The previous page stays on screen while the next loads, so paging and typing do not
+ * flash a skeleton. Every mutation invalidates `["requests"]`, a prefix of this key.
  */
-export function useRequests(wantedBy: string[] = []) {
-  const names = [...wantedBy].sort();
+export function useRequestsPage(params: RequestListParams) {
   return useQuery({
-    queryKey:
-      names.length > 0 ? [...queryKeys.requests, names] : queryKeys.requests,
-    queryFn: () => api.listRequests(names),
+    queryKey: [...queryKeys.requests, params],
+    queryFn: () => api.listRequestsPage(params),
+    placeholderData: keepPreviousData,
   });
 }
 
@@ -1059,13 +1052,6 @@ export function useVersion() {
   });
 }
 
-export function useEngagement(window: ReportWindow = "30") {
-  return useQuery({
-    queryKey: queryKeys.engagement(window),
-    queryFn: () => api.getEngagement(window),
-  });
-}
-
 export function useReport(window: ReportWindow = "30") {
   return useQuery({
     queryKey: queryKeys.reportWindow(window),
@@ -1110,18 +1096,19 @@ export function useSyncWatched() {
   });
 }
 
+/** The lists a send changes: the inbox, and the Arr badges. Nothing else invalidated the badges before, so a
+ *  title you had just sent sat with none until the next poll came round. */
+export function invalidateAfterSend(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.requests });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.arrStatus });
+}
+
 export function useSendRequests() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ ids, dryRun }: { ids: number[]; dryRun?: boolean }) =>
       api.sendRequests(ids, dryRun ?? false),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests });
-      // The moment anything is worth asking the Arrs about is the moment you sent them something.
-      // Nothing invalidated this key at all before, so a title you had just sent sat with no badge
-      // until the next poll came round — or, with no poll, until a reload.
-      queryClient.invalidateQueries({ queryKey: queryKeys.arrStatus });
-    },
+    onSuccess: () => invalidateAfterSend(queryClient),
   });
 }
 
@@ -1149,7 +1136,7 @@ export function useReleaseAcquisitionClaim() {
 export function useRejectRequests() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (ids: number[]) => api.rejectRequests(ids),
+    mutationFn: (ids: number[]) => inChunks(ids, api.rejectRequests, "rejected"),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
   });
@@ -1158,7 +1145,7 @@ export function useRejectRequests() {
 export function useDeleteRequests() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (ids: number[]) => api.deleteRequests(ids),
+    mutationFn: (ids: number[]) => inChunks(ids, api.deleteRequests, "deleted"),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
   });
@@ -1167,7 +1154,7 @@ export function useDeleteRequests() {
 export function useRestoreRequests() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (ids: number[]) => api.restoreRequests(ids),
+    mutationFn: (ids: number[]) => inChunks(ids, api.restoreRequests, "restored"),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
   });
@@ -1176,9 +1163,17 @@ export function useRestoreRequests() {
 export function useClearRequests() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (ids: number[]) => api.clearRequests(ids),
+    mutationFn: (ids: number[]) => inChunks(ids, api.clearRequests, "cleared"),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.requests }),
+  });
+}
+
+/** Every id the given filters match, for "select every title". */
+export function useRequestIds() {
+  return useMutation({
+    mutationFn: (params: Omit<RequestListParams, "limit" | "offset">) =>
+      api.listRequestIds(params),
   });
 }
 

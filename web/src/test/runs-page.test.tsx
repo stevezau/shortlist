@@ -254,9 +254,9 @@ describe("RunsPage — the headline above the table", () => {
     expect(screen.getByText("3 failed")).toBeInTheDocument();
   });
 
-  it("labels the added / rotated-out figures the way the run's own page does", async () => {
+  it("labels the added / removed figures the way the run's own page does", async () => {
     // "3 ok · +60/−0" in the Users column had no legend, while run detail calls the same two
-    // figures "added" and "rotated out" — one fact, two vocabularies.
+    // figures "added" and "removed" — one fact, two vocabularies.
     getRunsSummary.mockResolvedValue({
       total: 1,
       ok: 1,
@@ -284,10 +284,10 @@ describe("RunsPage — the headline above the table", () => {
 
     expect(await screen.findByText(/60/)).toBeInTheDocument();
     expect(screen.getByText(/added/)).toBeInTheDocument();
-    expect(screen.getByText(/rotated out/)).toBeInTheDocument();
+    expect(screen.getByText(/removed/)).toBeInTheDocument();
   });
 
-  it("says nothing about titles rotated out when none were", async () => {
+  it("says nothing about titles removed when none were", async () => {
     // "−0" is not a fact anyone needs; it was only ever there to complete the "+N/−N" shape.
     getRunsSummary.mockResolvedValue({
       total: 1,
@@ -315,6 +315,6 @@ describe("RunsPage — the headline above the table", () => {
     renderPage();
 
     expect(await screen.findByText(/added/)).toBeInTheDocument();
-    expect(screen.queryByText(/rotated out/)).toBeNull();
+    expect(screen.queryByText(/removed/)).toBeNull();
   });
 });

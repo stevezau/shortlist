@@ -18,7 +18,8 @@ tools:
 
 **Goal:** settle one factual question about this repo, so the caller can act without reading the files.
 
-**Input:** a question, and how far to look ("this module", "the whole engine").
+**Input:** a question, and how far to look ("this module", "the whole engine"). To find where things live,
+start from `ARCHITECTURE.md` and `.claude/docs/shortlist-architecture.md`, then confirm every claim in the code.
 
 **Output:**
 - The direct answer, first sentence.

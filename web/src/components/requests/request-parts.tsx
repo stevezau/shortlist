@@ -50,12 +50,6 @@ import { cn } from "@/lib/utils";
  *  automatically", under the Requests section. The hash lands them on it (`use-hash-scroll.ts`). */
 export const SETTINGS_LINK = "/settings#requests";
 
-/** The server caps one inbox read at 500 rows (`api/requests.py` MAX_INBOX), sorted waiting → sent →
- *  rejected. The rating/vote/media refinements below narrow those 500; the "Wanted by" names do not
- *  — the server applies those BEFORE its cap, so a picked name reaches the whole history. Kept in
- *  step by hand: the count is only used to decide which of those two things to say. */
-export const MAX_LOADED = 500;
-
 export function RequestsSkeleton() {
   return (
     <div className="space-y-2">
@@ -286,9 +280,8 @@ export function RequestsOffBanner() {
     <div className="space-y-2 rounded-lg border border-dashed bg-muted/30 p-4">
       <p className="text-sm font-medium">Requests are off</p>
       <p className="text-sm text-muted-foreground">
-        These titles were found before you turned requests off. Nothing new is
-        added, and nothing here can be sent or rejected, until you turn them
-        back on.
+        These titles were found before you turned requests off. Nothing here
+        can be sent or rejected until you turn them back on.
       </p>
       <Button asChild variant="outline" size="sm">
         <Link to={SETTINGS_LINK}>Go to Settings &rarr; Requests</Link>
@@ -315,7 +308,7 @@ const ARR_STATUS_LABELS: Record<
   awaiting_approval: {
     label: "Waiting for approval",
     variant: "warning",
-    hint: "Shortlist filed this request and Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings › Requests.",
+    hint: "Overseerr is holding it for someone to approve. Approve it there and it goes to Radarr or Sonarr. To approve automatically, change the account requests go out as in Settings › Requests.",
   },
   // Amber, because nothing is coming and only a person can change that. It has two causes —
   // somebody unmonitored it by hand, or "How much of a show to grab" is set to None on purpose — so
@@ -367,7 +360,7 @@ function ArrStatusBadge({ view }: { view: ArrView }) {
           Can&rsquo;t reach {view.app}
         </Badge>
         <Why
-          text={`Shortlist couldn't reach ${view.app}, so it can't say what state this title is in there. Check ${view.app} is running and that its URL and API key are right in Settings → Requests.`}
+          text={`Shortlist couldn't reach ${view.app}. Check it is running and that its URL and API key are right in Settings → Requests.`}
         />
       </span>
     );
@@ -616,7 +609,6 @@ export function PendingRow({
             loading={sending}
             disabled={disabled || busy}
             onClick={() => onSend(item.id)}
-            title={`Add ${item.title} to ${app} and start searching for it now.`}
           >
             {!sending && <Send aria-hidden="true" />}
             Send to {app}
@@ -721,7 +713,7 @@ export function SentRow({
               size="sm"
               disabled={clearing}
               onClick={() => onClear(item.id)}
-              title={`Remove from the send log. ${item.title} stays in ${app}. This only clears the entry here, and it won't be re-requested.`}
+              title={`Removes this from the send log. ${item.title} stays in ${app} and won't be re-requested.`}
             >
               <X aria-hidden="true" />
               Clear
@@ -797,7 +789,6 @@ export function RejectedRow({
           size="sm"
           disabled={disabled}
           onClick={() => onAllowAgain(item.id)}
-          title="Move this back to Waiting so you can send it."
         >
           <RotateCcw aria-hidden="true" />
           Allow again
@@ -844,19 +835,20 @@ export const VOTES_OPTIONS: { value: string; label: string }[] = [
 export const ANY_LANGUAGE = "any";
 
 /**
- * The Language filter's choices for one tab: every original language a title on it carries, by name,
+ * The Language filter's choices for one tab: every original language the server found on it, by name,
  * then "Unknown" when some title has none recorded. Unknown is a choice of its own rather than a
  * title that silently matches nothing, so every title on the tab stays reachable through the menu.
  */
 export function languageOptions(
-  list: { language: string }[],
+  facets: { code: string }[],
 ): { value: string; label: string }[] {
-  const codes = new Set(list.map((r) => r.language));
-  const named = [...codes]
-    .filter((code) => code !== "")
-    .map((code) => ({ value: code, label: languageName(code) }))
+  const named = facets
+    .filter((facet) => facet.code !== "")
+    .map((facet) => ({ value: facet.code, label: languageName(facet.code) }))
     .sort((a, b) => a.label.localeCompare(b.label));
-  return codes.has("") ? [...named, { value: "", label: "Unknown" }] : named;
+  return facets.some((facet) => facet.code === "")
+    ? [...named, { value: "", label: "Unknown" }]
+    : named;
 }
 
 /**
@@ -938,7 +930,7 @@ export function RequestTabs({
             aria-selected={selected}
             aria-controls={`${idBase}-panel`}
             tabIndex={selected ? 0 : -1}
-            aria-label={tab.count ? `${tab.label} (${tab.count})` : tab.label}
+            aria-label={tab.count ? `${tab.label} (${tab.count.toLocaleString()})` : tab.label}
             onClick={() => onChange(tab.value)}
             onKeyDown={(e) => {
               const step = KEY_STEP[e.key];
@@ -961,7 +953,7 @@ export function RequestTabs({
                   selected ? "bg-raised text-foreground" : "bg-muted text-muted-foreground",
                 )}
               >
-                {tab.count}
+                {tab.count.toLocaleString()}
               </span>
             )}
           </button>
@@ -1007,26 +999,21 @@ type PersonOption = { name: string; label: string; count: number };
  * Everyone you could filter by: your whole Plex roster, plus anyone named on a title who is no
  * longer on it (someone since removed still explains why a title is in the inbox).
  *
- * Built from the users list rather than inferred from the titles on screen. Inferring it meant a
- * person whose requests were all older than the newest `MAX_LOADED` never appeared as an option —
- * and the server-side filter would have found their titles perfectly well if only you could pick
- * their name. The list you choose from must not be limited by the page you happen to be looking at.
+ * Built from the users list as well as the server's counts, so a person with nothing on this tab can
+ * still be picked. The counts are the server's, over the whole tab and every other filter, not the
+ * page on screen.
  *
  * Sorted by titles on this tab so the people you are most likely to want are at the top, then
- * alphabetically — which is also the order the whole roster falls into once counts run out.
+ * alphabetically, which is also the order the whole roster falls into once counts run out.
  */
 export function peopleOn(
-  list: RequestCandidate[],
+  facets: { username: string; count: number }[],
   nameOf: DisplayNameLookup,
   usernames: string[],
 ): PersonOption[] {
   const counts = new Map<string, number>();
   for (const name of usernames) counts.set(name, 0);
-  for (const item of list) {
-    for (const name of item.wanters ?? []) {
-      counts.set(name, (counts.get(name) ?? 0) + 1);
-    }
-  }
+  for (const facet of facets) counts.set(facet.username, facet.count);
   return [...counts]
     .map(([name, count]) => ({ name, label: nameOf(name), count }))
     .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label));
@@ -1092,8 +1079,8 @@ export function PeopleFilter({
 
   return (
     // One search for the two things people look for: a title by its name, or the titles someone
-    // wanted. Typing narrows the list at once (see `applyQuery`); picking a name from the list makes it
-    // a chip, which asks the SERVER for every title of theirs rather than only this loaded page.
+    // wanted. Typing narrows the list once you pause; picking a name from the list makes it
+    // a chip, which asks the server for every title of theirs.
     <div className="relative order-first w-full min-w-[12rem] sm:mr-auto sm:max-w-sm sm:flex-1">
       <span id={labelId} className="sr-only">
         Search titles, or pick who wanted them
@@ -1214,41 +1201,18 @@ export function PeopleFilter({
   );
 }
 
-/** Filtered down to nothing. A narrowed list must never read as an empty one, so this says how many
- *  are really on the tab and which control brings them back. Only reachable when a rating, vote,
- *  language or people filter is set — the Movies/Shows split only ever renders when both types are present, so
- *  it can never empty a list on its own — which is what makes "Clear filters" a safe thing to name. */
-export function NoMatches({ label, total }: { label: string; total: number }) {
+/** Filtered down to nothing. A narrowed list must never read as an empty one, so this names the control
+ *  that brings the titles back. Only reachable when a rating, vote, language, people or search filter is
+ *  set, since the Movies/Shows split only renders when both types are present and so can never empty a
+ *  list on its own, which is what makes "Clear filters" a safe thing to name. */
+export function NoMatches({ label }: { label: string }) {
   return (
     <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
-      No {label} title clears these filters. {total}{" "}
-      {total === 1 ? "is" : "are"} on this tab in total. Use{" "}
+      No {label} title clears these filters. Use{" "}
       <strong className="font-medium text-foreground">Clear filters</strong>{" "}
-      above to see {total === 1 ? "it" : "them"}.
+      above to see them.
     </p>
   );
-}
-
-/** Order a list by the chosen sort. `recent` = newest state change first, falling back to queue order
- *  (id) for items that were queued but never sent, so a sent log reads newest-first and a waiting
- *  queue keeps its arrival order. */
-export function sortRequests(
-  list: RequestCandidate[],
-  sort: RequestSort,
-): RequestCandidate[] {
-  const copy = [...list];
-  if (sort === "rating") {
-    copy.sort((a, b) => b.rating - a.rating || b.demand - a.demand);
-  } else if (sort === "demand") {
-    copy.sort((a, b) => b.demand - a.demand || b.rating - a.rating);
-  } else {
-    copy.sort((a, b) => {
-      const ta = a.updated_at ? Date.parse(a.updated_at) : 0;
-      const tb = b.updated_at ? Date.parse(b.updated_at) : 0;
-      return tb - ta || b.id - a.id;
-    });
-  }
-  return copy;
 }
 
 /**

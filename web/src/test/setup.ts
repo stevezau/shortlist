@@ -3,8 +3,8 @@ import { cleanup, configure } from "@testing-library/react";
 import { afterEach } from "vitest";
 
 // testing-library gives an async query ONE SECOND to find its element, and that budget is spent on
-// whatever else the machine is doing. The dashboard tests render a tree that waits on two queries
-// (`getReport` and `getEngagement`) before the assertion's text exists, and under contention that
+// whatever else the machine is doing. The dashboard tests render a tree that waits on a query
+// (`getReport`) before the assertion's text exists, and under contention that
 // exceeded 1s — intermittently, on a different assertion each time, so it read as "the suite is
 // flaky" rather than "one timeout is too tight".
 //

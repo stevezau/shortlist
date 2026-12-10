@@ -44,9 +44,11 @@ Run the whole suite once when you are done. While editing, run only the file you
 
 ## Branches
 
-Open PRs against `dev`. Every push to `dev` runs the full CI suite (lint, tests on Python 3.12, the web
-build and the Playwright e2e suite). Once it is green, CI publishes `ghcr.io/stevezau/shortlist:dev`.
+Open PRs against `dev`. A PR runs the full CI suite (lint, tests on Python 3.12, the web build and the
+Playwright e2e suite) and an AI review of its diff. Once the PR is merged, CI publishes `ghcr.io/stevezau/shortlist:dev`.
 `master` is the stable branch and moves only by a `dev` to `master` PR at release time.
+
+A pull request from a fork that needs a reviewer fails `ai-review (dev)`, because fork runs get no secrets. The owner comments `@claude review` for a read-only review, reads it, then adds the `ai-review-override` label and re-runs the job.
 
 ## Reporting bugs
 

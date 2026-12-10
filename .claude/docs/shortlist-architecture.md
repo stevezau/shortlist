@@ -45,6 +45,8 @@ shortlist/
 │   │   ├── seasons.py · season_preset_films.py · show_seasons.py · themes.py · over_time.py
 │   │   │                         # seasonal rows, AI-row themes, refresh share and repeat cooldown
 │   │   ├── requests.py · requests_row.py · request_*.py  # Radarr/Sonarr/Seerr requests and "Your requests"
+│   │   ├── watchlist_row.py  # "From your watchlist": each person's Seerr watchlist
+│   │   ├── ledger_rows.py  # shared by the requests and watchlist rows: eligible titles -> picks
 │   │   ├── curator/              # LLM providers behind a protocol: anthropic, openai, openai_compatible, google, null
 │   │   ├── delivery.py           # collection upsert, custom sort, label, poster, visibility promote
 │   │   ├── placeholders.py       # row-name placeholders ({user}, {top_seed}, {season}...)
@@ -285,11 +287,12 @@ What runs, by event:
 | `workflow_dispatch` on a branch  | every test job, `docker-smoke`                      | nothing                           |
 | push `dev`, commit already green | `already-green`, gates, `docker`                    | `:dev`                            |
 | push `dev`, otherwise            | every test job, `docker-smoke`, `docker`            | `:dev`                            |
-| pull request into `dev`          | every test job, `docker-smoke`                      | nothing                           |
+| pull request into `dev`          | every test job, `docker-smoke`, `ai-review (dev)`   | nothing                           |
+| pull request into `master`       | `ai-review (master)` (nothing else runs)            | nothing                           |
 | push tag `v*`                    | as a `dev` push, then `release`                     | `:latest` + `:<version>` + `:dev` |
 
-A push to `master` and a `dev` → `master` PR run nothing: the PR head is the `dev` tip, whose push run already
-carries `master`'s required checks.
+A push to `master` runs nothing, and a `dev` → `master` PR runs only `ai-review (master)` (`ai-review.yml`): the PR
+head is the `dev` tip, whose push run already carries `master`'s required checks.
 
 `docker` is gated on `github.event_name == 'push' && (ref == refs/heads/dev || ref starts with
 refs/tags/v)`. The ref half is load-bearing, not defensive: `master` is a push trigger so the stable
@@ -301,9 +304,10 @@ run in parallel. Only `docker` serialises, via its own job-level group — two o
 interleave a partial manifest push.
 
 Both branches are protected: force-pushes and deletions are blocked on each, and `master`
-additionally requires `lint`/`test-python`/`test-web`/`e2e` on the PR head commit, which the `dev` push run
-of that commit supplies. `dev` deliberately has no required checks — they would block the direct
-pushes that are the normal way to work on it.
+additionally requires `lint`/`test-python`/`test-web`/`e2e` on the PR head commit, and `ai-review (master)`
+once a release PR has run it green; the first four come from the `dev` push run of that commit. `dev` moves
+only by a pull request that passes the same four, and `ai-review (dev)` once the owner adds it after its first
+green run, with no bypass actor.
 
 Releases are cut by hand: promote `dev` → `master` via PR, then tag `vX.Y.Z` on `master`.
 

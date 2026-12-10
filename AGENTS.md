@@ -10,14 +10,8 @@ explains them in code, and writes a per-person Plex collection that share filter
 server runs the engine on its own nightly schedule (APScheduler). MCP assistant access
 (`shortlist/server/assistant*`) is off unless `SHORTLIST_MCP_URL` is set.
 
-Before feature work, read:
-
-- [.claude/docs/shortlist-design.md](.claude/docs/shortlist-design.md): product and UX (wizard, screens, engine, privacy).
-- [.claude/docs/shortlist-architecture.md](.claude/docs/shortlist-architecture.md): repo layout, DB schema, API surface, CI.
-- [.claude/docs/jobs-and-runs-design.md](.claude/docs/jobs-and-runs-design.md): runs vs. jobs, the durable queue, the delivery
-  ledger. Its §12 audits every state change for whether it actually reaches Plex; read it before touching any
-  handler that changes who can see what, because that is where this codebase's recurring bug lives.
-- The feature's own design record in `.claude/docs/`, if it has one.
+[ARCHITECTURE.md](ARCHITECTURE.md) is the ten-minute tour. Design records live in `.claude/docs/`; the planner
+and scout read the ones a task needs.
 
 Environment-specific notes live in the gitignored `CLAUDE.local.md` and `.claude/docs/local/`. Keep hostnames,
 IPs and personal paths out of everything committed.
@@ -69,8 +63,8 @@ Python 3.12 is the only interpreter the image ships and CI tests.
 
 - Write the test first, then run only that file or `-k <name>`; one file takes seconds.
 - The full suite runs on GitHub, never locally: push a branch, then `gh workflow run ci.yml --ref <branch>`.
-  A branch run publishes nothing. A green branch run is the bar before pushing `dev`, and the `dev` push of that
-  same commit then skips the tests and only publishes.
+  A branch run publishes nothing. A green branch run is the bar before opening a pull request into `dev`; when the
+  branch contains the `dev` tip, the push after the owner merges it skips the tests and only publishes.
 - One pytest at a time. Every run fans out to xdist workers, and overlapping runs from several sessions have
   swapped a host to a halt. `.claude/hooks/pytest-serialize.sh` denies a pytest while another is in flight;
   wait and retry.
@@ -118,17 +112,25 @@ is done. In tools that don't read that folder, follow the same split by hand.
 - `implementer`: writes tests first, then code, from an approved plan. One at a time.
 - `verifier`: runs tests, linters and builds; returns pass or fail and the failures only.
 - Reviewers, run in parallel once the code passes:
-  - `code-review`, every code diff: the simplest code that works, reuse of what the repo has, fit with the
-    architecture contract above, no one-offs, and tests that would fail if the code were wrong.
-  - `safety-review`, every engine or server diff: privacy, Plex writes, identity, migrations, races.
-  - `docs-review`, when UI text or docs change: accurate and follows the writing rules.
+  - `code-review`: the simplest code that works, reuse of what the repo has, fit with the architecture contract
+    above, no one-offs, and tests that would fail if the code were wrong.
+  - `safety-review`: privacy, Plex writes, identity, migrations, races.
+  - `docs-review`: accurate and follows the writing rules.
+  - `architecture-review`: structure, duplication, dead fallbacks, new coupling.
+
+  Which reviewers a diff needs, and when CI runs `safety-review` on Opus, comes from
+  `.claude/hooks/review_paths.py`; run `python3 .claude/hooks/review_paths.py` to list them for your branch.
+  CI's `ai-review (dev)` runs them on the pull request's final diff, so a pull request merges into `dev` only
+  with no HIGH finding open (a HIGH a verify pass can't confirm doesn't block; the owner's `ai-review-override` label passes one `dev` or `master` push; an agent using the owner's login can add it too, release pull requests included).
 
 Each agent file pins the cheapest model that does its job well. The planner is Opus, and `safety-review` is
 dispatched with `model: opus` on the triggers below. Never paste raw command output or whole files into the
-main session. Agents never merge, never push `dev` or `master`, and never touch a real Plex server.
+main session. Agents never merge pull requests or push to `dev`, `main` or `master`, and never touch a real Plex
+server. The owner merges in the GitHub UI. "Merge" in chat means "ready for me to merge".
 
 `safety-review` on Opus is expensive, so spend it where bugs are expensive. Run it before a change reaches `dev`,
-and fix its HIGH findings first, when the diff:
+and fix its HIGH findings first, when the diff (CI approximates this list with `OPUS_SAFETY_PATHS`, which cannot see
+non-path cases such as a release):
 
 - touches privacy, share filters, restrictions, or anything that writes to Plex or plex.tv;
 - adds or changes an Alembic migration;

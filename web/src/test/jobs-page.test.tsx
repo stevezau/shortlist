@@ -172,7 +172,7 @@ describe("JobsPage — sync users and watch history", () => {
     );
 
     expect(
-      await screen.findByText(/synced 7 users: 2 added, 5 updated/i),
+      await screen.findByText(/synced 7 people: 2 added, 5 updated/i),
     ).toBeInTheDocument();
   });
 
@@ -187,7 +187,7 @@ describe("JobsPage — sync users and watch history", () => {
     );
 
     expect(
-      await screen.findByText(/all 7 users are already up to date/i),
+      await screen.findByText(/all 7 people are already up to date/i),
     ).toBeInTheDocument();
   });
 
@@ -206,14 +206,14 @@ describe("JobsPage — sync users and watch history", () => {
       name: /syncing watch history/i,
     });
     expect(bar).toHaveAttribute("aria-valuenow", "50");
-    expect(screen.getByText(/syncing 2 of 4 users/i)).toBeInTheDocument();
+    expect(screen.getByText(/syncing 2 of 4 people/i)).toBeInTheDocument();
 
     // sync.finished clears the bar and reports the real count — not a "started in background" line.
     emitSse("sync.finished", { kind: "watched", ok: true, count: 4 });
     expect(
       screen.queryByRole("progressbar", { name: /syncing watch history/i }),
     ).not.toBeInTheDocument();
-    expect(await screen.findByText(/synced 4 users/i)).toBeInTheDocument();
+    expect(await screen.findByText(/synced 4 people/i)).toBeInTheDocument();
   });
 
   it("surfaces a watch-history sync failure reported on the bus", async () => {
@@ -263,7 +263,7 @@ describe("JobsPage — sync users and watch history", () => {
     // fetch phase: indeterminate (no aria-valuenow) with a "contacting" line.
     emitSse("sync.progress", { kind: "users", phase: "fetch" });
     const bar = await screen.findByRole("progressbar", {
-      name: /syncing users/i,
+      name: /syncing people/i,
     });
     expect(bar).not.toHaveAttribute("aria-valuenow");
     expect(screen.getByText(/contacting plex\.tv/i)).toBeInTheDocument();
@@ -276,13 +276,13 @@ describe("JobsPage — sync users and watch history", () => {
       total: 6,
     });
     expect(bar).toHaveAttribute("aria-valuenow", "50");
-    expect(screen.getByText(/saving 3 of 6 users/i)).toBeInTheDocument();
+    expect(screen.getByText(/saving 3 of 6 people/i)).toBeInTheDocument();
 
     await act(async () => {
       resolve({ added: 1, updated: 5, total: 6 });
     });
     expect(
-      await screen.findByText(/synced 6 users: 1 added, 5 updated/i),
+      await screen.findByText(/synced 6 people: 1 added, 5 updated/i),
     ).toBeInTheDocument();
   });
 });

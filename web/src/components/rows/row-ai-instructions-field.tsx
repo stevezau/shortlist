@@ -18,13 +18,8 @@ const LINK_CLASS = "underline underline-offset-2 hover:text-foreground";
 
 const PLACEHOLDERS_HINT = "You can use {count}, {year} and {last_year}.";
 
-/** What the server adds after the system prompt, by search backend (`curator/base.py`'s user prompts). */
-const PREVIEW_FOOTNOTES: Record<string, string> = {
-  native: "Then the person's 20 most recent watches are added.",
-  exa: "Then the person's 20 most recent watches and the titles Exa found are added.",
-  searxng: "Then the person's 20 most recent watches and excerpts from the articles found are added.",
-  keenable: "Then the person's 20 most recent watches and excerpts from the articles found are added.",
-};
+/** What the server adds after the system prompt, whichever search backend is used. */
+const PREVIEW_FOOTNOTE = "Then the person's 20 most recent watches and what the search found are added.";
 
 /** Native search also ends its user message by asking for recent releases, unless guidance replaces the default. */
 const RECENCY_LINE = " It ends by asking for titles released in the last two years.";
@@ -34,7 +29,7 @@ const SOURCE_GLOSS: Record<string, string> = {
   "TMDB discover": "TMDB discover (popular titles in their favourite genres)",
 };
 
-/** What the search backend lets the instructions steer; null when there is nothing to add (native). */
+/** Why nothing reads the instructions; null when the AI does, which needs no words. */
 function backendNote(backend: string, inert: AiInstructionsInert): string | null {
   // With no AI provider nothing reads the instructions: Exa's titles are kept as found
   // (`candidates._titles_as_proposals`) and native and SearXNG search do not run at all.
@@ -45,15 +40,6 @@ function backendNote(backend: string, inert: AiInstructionsInert): string | null
   }
   if (inert === "no_native_search") {
     return "Your AI provider can't search the web itself, so these instructions have no effect. Choose Exa, SearXNG or Keenable in Settings → Connections.";
-  }
-  if (backend === "exa") {
-    return "You search with Exa. Its searches start from each person's recent watches and are shared between people, so these instructions decide which of Exa's titles the AI keeps.";
-  }
-  if (backend === "searxng") {
-    return "You search with SearXNG. Its results start from each person's recent watches; these instructions decide which titles the AI picks.";
-  }
-  if (backend === "keenable") {
-    return "You search with Keenable, a hosted web-search API. Its results start from each person's recent watches; these instructions decide which titles the AI picks from them.";
   }
   return null;
 }
@@ -102,9 +88,8 @@ export function RowAiInstructionsField({
           <div className="space-y-1 rounded-md border border-dashed p-3">
             <p className="text-sm font-medium">Shortlist always adds these</p>
             <p className="text-sm text-muted-foreground">
-              Today&apos;s year and an instruction to search the web for titles. The title
-              and release year for every pick, so it can be found in your library. A rule to pick only
-              titles already out. The reply format.
+              Today&apos;s year, an instruction to search the web, each pick&apos;s title and release
+              year, a rule to pick only released titles, and the reply format.
             </p>
           </div>
         }
@@ -168,7 +153,7 @@ function DefaultInstructions({ backend }: { backend: string }) {
     <div className="space-y-2">
       {body}
       <p className="text-sm text-muted-foreground">
-        The default every row starts with. Change it in{" "}
+        Change the default in{" "}
         <Link to={DEFAULTS_HREF} className={LINK_CLASS}>
           Settings → Defaults → Title sources
         </Link>
@@ -201,7 +186,7 @@ function PromptPreview({ value, backend }: { value: AiInstructions; backend: str
     <div className="space-y-2">
       <pre className={PROMPT_CLASS}>{preview.data.system}</pre>
       <p className="text-sm text-muted-foreground">
-        {PREVIEW_FOOTNOTES[preview.data.backend] ?? PREVIEW_FOOTNOTES.native}
+        {PREVIEW_FOOTNOTE}
         {sendsRecency && <span>{RECENCY_LINE}</span>}
       </p>
     </div>

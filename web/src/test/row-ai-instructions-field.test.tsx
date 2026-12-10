@@ -186,15 +186,8 @@ describe("RowAiInstructionsField", () => {
     expect(screen.queryByText(/needs an AI provider/)).toBeNull();
   });
 
-  it("explains what the instructions steer on Exa and SearXNG, and says nothing extra on native", () => {
-    renderField({ value: { mode: "add", text: "x" }, backend: "exa" });
-    expect(screen.getByText(/You search with Exa\./)).toBeInTheDocument();
-    expect(screen.getByText(/these instructions decide which of Exa's titles the AI keeps/)).toBeInTheDocument();
-    cleanup();
-    renderField({ value: { mode: "add", text: "x" }, backend: "searxng" });
-    expect(screen.getByText(/You search with SearXNG\./)).toBeInTheDocument();
-    cleanup();
-    renderField({ value: { mode: "add", text: "x" }, backend: "native" });
+  it.each(["exa", "searxng", "keenable", "native"])("says nothing extra when the AI reads the instructions on %s", (backend) => {
+    renderField({ value: { mode: "add", text: "x" }, backend });
     expect(screen.queryByText(/You search with/)).toBeNull();
     expect(screen.queryByText(/have no effect/)).toBeNull();
   });
@@ -206,7 +199,7 @@ describe("RowAiInstructionsField", () => {
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText(/SYSTEM TEXT/)).toBeInTheDocument();
     expect(previewWebPrompt).toHaveBeenCalledWith({ ai_instructions: { mode: "add", text: "x" } });
-    expect(screen.getByText("Then the person's 20 most recent watches are added.")).toBeInTheDocument();
+    expect(screen.getByText(/Then the person's 20 most recent watches and what the search found are added/)).toBeInTheDocument();
   });
 
   it.each([
@@ -231,10 +224,8 @@ describe("RowAiInstructionsField", () => {
     expect(screen.queryByText(/asking for titles released/)).toBeNull();
   });
 
-  it.each([
-    ["exa", "Then the person's 20 most recent watches and the titles Exa found are added."],
-    ["searxng", "Then the person's 20 most recent watches and excerpts from the articles found are added."],
-  ])("says what else is sent on %s", async (backend, footnote) => {
+  it.each(["exa", "searxng", "keenable"])("says what else is sent on %s", async (backend) => {
+    const footnote = "Then the person's 20 most recent watches and what the search found are added.";
     previewWebPrompt.mockResolvedValue({ backend, system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
     renderField({ value: { mode: "add", text: "x" }, backend });
     await userEvent.click(screen.getByText("What's sent"));

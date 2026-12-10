@@ -67,17 +67,6 @@ export function ColdStartFields({
           // Turning the toggle OFF seeds "skip", not the global: the only reason to reach for this
           // control is to differ from the global, and the global is one flip away again.
           onToggle={(on) => set({ cold_start: on ? null : "skip" })}
-          // A row named after one watch is the case this exists for — it has no favourite to
-          // name itself after, so it silently renders as the plain default title instead.
-          before={
-            namesASeed &&
-            input.cold_start !== "skip" && (
-              <p className="rounded-md bg-muted/60 p-3 text-sm text-muted-foreground">
-                The name needs a watch. With too little history the row uses a
-                plain name, so consider skipping new people.
-              </p>
-            )
-          }
         >
           <select
             id="row-cold-start"
@@ -117,13 +106,9 @@ export function ColdStartFields({
           <p className="text-sm text-muted-foreground">
             {namesASeed ? (
               <>
-                The name needs a watch, and someone new has none, so{" "}
-                <code>{TOP_SEED}</code> has nothing to fill in.{" "}
+                <code>{TOP_SEED}</code> needs a watch, and someone new has none.{" "}
                 {input.fallback_name.trim() ? (
-                  <>
-                    They get this row under the name above, filled with the
-                    highest-rated titles on your server.
-                  </>
+                  <>They get this row under the name above, filled with the highest-rated titles on your server.</>
                 ) : (
                   <>
                     <strong className="text-foreground">
@@ -136,8 +121,7 @@ export function ColdStartFields({
             ) : (
               <>
                 Only used while the row&rsquo;s name follows a watch with{" "}
-                <code>{TOP_SEED}</code>: someone new has no watch to name it
-                after.
+                <code>{TOP_SEED}</code>.
               </>
             )}
           </p>

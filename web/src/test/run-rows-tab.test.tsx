@@ -141,6 +141,7 @@ describe("RunRowsTab", () => {
     const header = screen.getByRole("button", { name: /Picked for You/ });
     expect(within(header).getByText("✨ Movies Picked for You")).toBeInTheDocument();
     expect(within(header).getByText("✨ TV Shows Picked for You")).toBeInTheDocument();
+    expect(header.textContent).toContain("✨ Movies Picked for You, ✨ TV Shows Picked for You");
     expect(within(header).queryByText("library name")).toBeNull();
     expect(within(header).queryByText(/\{library_name\}/)).toBeNull();
   });

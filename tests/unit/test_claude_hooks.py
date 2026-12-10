@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -18,6 +19,8 @@ FROZEN_FILE = "0029_run_user_reason.py"
 
 BIN_DIR = str(Path(sys.executable).parent)
 RUFF = shutil.which("ruff", path=os.pathsep.join([BIN_DIR, os.environ.get("PATH", "")]))
+sys.path.insert(0, str(HOOKS))
+
 needs_ruff = pytest.mark.skipif(RUFF is None, reason="ruff is not installed")
 
 
@@ -410,74 +413,336 @@ class TestStopGate:
         assert "ruff format --check failed" in result.stderr
 
 
-REVIEW_ENV = {**GATE_ENV, "SHORTLIST_REQUIRE_REVIEWERS": "1", "SHORTLIST_STOP_GATE_BASE": "dev"}
-
-
-class TestStopGateReviewers:
-    """On GitHub (SHORTLIST_REQUIRE_REVIEWERS=1) a run may not finish a code change its reviewers never saw."""
+class TestNoMergeGuard:
+    """Agents don't merge, label past the review gate, or push a protected branch (a guard, not a security boundary)."""
 
     @pytest.fixture
-    def repo(self, project: Path) -> Path:
+    def cwd(self, project: Path) -> Path:
         def git(*args: str) -> None:
             subprocess.run(["git", *args], cwd=project, check=True, capture_output=True)
 
         git("init", "-q", "-b", "dev")
         git("config", "user.email", "t@example.com")
         git("config", "user.name", "t")
-        (project / "README.md").write_text("base\n")
-        git("add", ".")
-        git("commit", "-qm", "base")
-        git("switch", "-qc", "agent/issue-1")
+        git("commit", "-q", "--allow-empty", "-m", "base")
         return project
 
-    def commit(self, repo: Path, relative: str, text: str) -> None:
-        path = repo / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text)
-        subprocess.run(["git", "add", relative], cwd=repo, check=True)
-        subprocess.run(["git", "commit", "-qm", "change"], cwd=repo, check=True)
+    def run(self, cwd: Path, tmp_path: Path, command: str, branch: str):
+        subprocess.run(["git", "switch", "-qC", branch], cwd=cwd, check=True, capture_output=True)
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)}
+        return run_hook("no_merge_guard", payload, cwd, tmp_path)
 
-    def stop(self, repo: Path, tmp_path: Path, *agents: str, env: dict[str, str] | None = None):
-        lines = [{"type": "user", "message": {"role": "user", "content": "go"}}]
-        for agent in agents:
-            block = {"type": "tool_use", "name": "Agent", "input": {"description": "review", "subagent_type": agent}}
-            lines.append({"type": "assistant", "message": {"role": "assistant", "content": [block]}})
-        transcript = tmp_path / "transcript.jsonl"
-        transcript.write_text("\n".join(json.dumps(line) for line in lines) + "\n")
-        payload = {"session_id": "r1", "transcript_path": str(transcript), "hook_event_name": "Stop"}
-        return run_hook("stop_gate", payload, repo, tmp_path, **(env or REVIEW_ENV))
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "gh pr merge 5",
+            "gh pr merge",
+            "cd x && gh pr merge --squash 5",
+            'echo "gh pr merge"',
+            "gh api repos/o/r/pulls/5/merge -X PUT",
+            "gh api -X POST repos/o/r/merges",
+            "gh pr edit 5 --add-label ai-review-override",
+            "gh issue edit 5 --add-label=ai-review-override",
+            "gh -R o/r pr merge 3",
+            "gh --repo x pr merge 3",
+            "gh pr --repo x merge 3",
+            "gh -R o/r pr review 3 --approve",
+            "bash -c 'gh -R o/r pr merge 9'",
+            "gh -R o/r pr edit 5 --add-label ai-review-override",
+            "gh pr edit 5 --add-label bug,ai-review-override",
+            'gh pr edit 5 --add-label "ai-review-override"',
+            "gh pr edit 5 --add-label AI-Review-Override",
+            "git push origin dev",
+            "git push origin HEAD:dev",
+            "git -C . push origin HEAD:dev",
+            "git -c a=b push origin dev",
+            "/usr/bin/git push origin main",
+            "sh -c 'git push origin master'",
+            "git push origin +HEAD:dev",
+            "git push origin refs/heads/dev",
+            "git push origin HEAD:refs/heads/master",
+            "git push origin :dev",
+            "git push origin --delete dev",
+            "git push -d origin dev",
+            "git push origin --delete agent/x dev",
+            "git push origin :refs/heads/dev",
+            "git push --delete agent/x",
+            "git push -d origin",
+            "git push origin --delete HEAD",
+            "git push origin --delete refs/heads/dev",
+            "git push origin --delete agent/*",
+            "git push origin HEAD:heads/dev",
+            "git push --prune origin refs/heads/*:refs/heads/*",
+            "git push --prune origin agent/x",
+            "git push origin --delete refs/tags/agent/x",
+            "git push origin refs/heads/*:refs/heads/*",
+            "git push -fd origin agent/x",
+            "git push --force origin agent/x",
+            "git push -f",
+            "git push --force-with-lease origin agent/x",
+            "git push origin +agent/x",
+            "git push --all origin",
+            "git push --mirror origin",
+            "git fetch && git push origin dev",
+            'git commit -m "never git push origin dev"',
+            # A backslash-newline continues the command, so the push still names dev.
+            "git push origin \\\n  HEAD:dev",
+            "git push \\\n origin dev",
+            "git push origin dev\\\n",
+            # --repo supplies the remote, so the first positional is already a refspec.
+            "git push --repo=origin dev",
+            "git push --repo origin HEAD:dev",
+            # After a directory change the branch can't be known from the cwd.
+            "cd ../x && git push",
+            "(cd ../x; git push)",
+            "pushd ../x && git push origin HEAD",
+            "cd ../x && git push origin",
+            # Any one-letter global option still leads to push.
+            "git -p push origin dev",
+            "git -P push origin dev",
+            # An empty quote pair splits a command name without changing what the shell runs.
+            "g''h pr merge 5",
+            'gi""t push origin dev',
+            "gh pr mer''ge 5",
+            # Quoting or escaping a word doesn't change the word the shell builds.
+            'git push origin "de"v',
+            'git "push" origin dev',
+            "git 'push' origin dev",
+            'gh "pr" merge 5',
+            "gh pr 'merge' 5",
+            "git push origin d\\ev",
+            # A branch switch earlier in the command moves the checkout the cwd branch was read from.
+            "git checkout dev && git push",
+            "git switch dev && git push origin HEAD",
+            "cd&&git push origin HEAD",
+            "bash -lc 'cd ../x && git push'",
+            # A shell keyword or wrapper before the move doesn't hide it.
+            "if true; then cd x; git push origin HEAD; fi",
+            "while true; do cd x; git push origin HEAD; done",
+            "! cd x && git push origin HEAD",
+            "time cd x; git push",
+            "if true; then git checkout dev; git push; fi",
+            "env -C x git push",
+            # Only a new agent/ branch is exempt from the move rule.
+            "git checkout -b feature/x && git push",
+            "git switch -c dev && git push -u origin HEAD",
+            "git checkout dev && git push",
+            "git checkout -b dev && git push",
+            "git checkout -f dev && git push",
+        ],
+    )
+    def test_denied(self, cwd, tmp_path, command):
+        result = self.run(cwd, tmp_path, command, "agent/x")
 
-    def test_an_engine_change_without_reviewers_blocks(self, repo, tmp_path):
-        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+        assert result.returncode == 2, command
+        assert result.stderr.strip() and "\n" not in result.stderr.strip()
 
-        result = self.stop(repo, tmp_path)
+    @pytest.mark.parametrize(
+        "command",
+        ["git push", "git push origin", "git push -u origin", "git push origin HEAD", "git push -o ci.skip origin"],
+    )
+    def test_a_push_with_no_named_branch_is_denied_on_a_protected_branch(self, cwd, tmp_path, command):
+        assert self.run(cwd, tmp_path, command, "dev").returncode == 2, command
+
+    @pytest.mark.parametrize(
+        "command",
+        [
+            "git push origin agent/dev-tools",
+            "git push origin dev-fixes",
+            "git push -u origin agent/issue-1",
+            "git push",
+            "git push origin HEAD",
+            "git push origin v1.2.3",
+            "git push origin --delete agent/codeql-skip-tests",
+            "git push -d origin agent/x",
+            "git push origin --delete agent/a agent/b",
+            "git push origin --delete feature/y",
+            "git push origin :feature/y",
+            "git push origin --delete agent/x stevezau/fix-y",
+            "git push origin --delete dependabot/github_actions/x",
+            "git push origin :agent/x",
+            "git push origin :refs/heads/agent/x",
+            "cd ../x && git push origin agent/x",
+            "git -p push origin agent/x",
+            "git push --repo=origin agent/x",
+            "git push origin \\\n  agent/x",
+            "git push --repo origin agent/x",
+            'git commit -m "cd into it" && git push origin agent/x',
+            'git commit -m "run cd x" && git push',
+            'git commit -m "git checkout dev" && git push',
+            'git commit -m "fix; cd x" && git push',
+            """git commit -m "don't cd; git checkout x" && git push""",
+            "git commit -F - <<'EOF' && git push\nfix it\ncd into the dir first\nEOF\n",
+            "git commit -m \"$(cat <<'EOF'\nfix it\ncd into the dir first\nEOF\n)\" && git push",
+            # A reset moves the branch's commit, never the branch; a path checkout or an agent/ switch stays on agent/.
+            "git reset --soft HEAD~1 && git commit -m x && git push",
+            "git -C . reset --hard origin/dev && git push",
+            "git checkout -- f && git push",
+            "git checkout -f -- f && git push",
+            "git checkout agent/x && git push",
+            "git switch agent/y && git push",
+            # Creating an agent branch puts the checkout on it, so a push after is the agent's own.
+            "git checkout -b agent/x && git push",
+            "git checkout -b agent/x && git push -u origin HEAD",
+            "git switch -c agent/x && git push -u origin HEAD",
+            "git checkout -b agent/x origin/dev && git push -u origin HEAD",
+            "gh pr create --base dev --draft",
+            'gh pr create --draft --base dev --title "feat: enforce the review lifecycle" --body-file b.md',
+            'gh pr create --title "fix: merge two helpers"',
+            "gh pr view 5 --json reviews",
+            'gh pr list --search "review-requested:@me"',
+            "gh pr checks 5",
+            "gh pr edit 5 --add-label bug --body ai-review-override",
+            "gh pr view 5",
+            "gh pr edit 5 --add-label bug",
+            "gh issue list --search ai-review-override",
+            "gh workflow run ci.yml --ref agent/x",
+            'git commit -m "docs: say how dev moves"',
+        ],
+    )
+    def test_allowed(self, cwd, tmp_path, command):
+        result = self.run(cwd, tmp_path, command, "agent/x")
+
+        assert result.returncode == 0, result.stderr
+
+    @pytest.mark.parametrize("command", ["git -C {other} push origin HEAD", "git -C {other} push"])
+    def test_a_push_through_dash_c_is_judged_on_that_directory_branch(self, cwd, tmp_path, command):
+        other = tmp_path / "other"
+        other.mkdir()
+        for args in (["init", "-q", "-b", "dev"], ["commit", "-q", "--allow-empty", "-m", "base"]):
+            subprocess.run(
+                ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+                cwd=other,
+                check=True,
+                capture_output=True,
+            )
+
+        result = self.run(cwd, tmp_path, command.format(other=other), "agent/x")
+
+        assert result.returncode == 2, command
+
+    @pytest.mark.parametrize("command", ["git push origin --delete v1.2.3", "git push origin :v1.2.3"])
+    def test_deleting_a_tag_by_its_short_name_is_blocked(self, cwd: Path, tmp_path: Path, command: str):
+        subprocess.run(["git", "tag", "v1.2.3"], cwd=cwd, check=True, capture_output=True)
+        result = self.run(cwd, tmp_path, command, "agent/x")
+        assert result.returncode == 2
+        assert "tag" in result.stderr
+
+    def test_a_tag_delete_through_dash_c_is_judged_on_that_directory_tags(self, cwd: Path, tmp_path: Path):
+        other = tmp_path / "other"
+        other.mkdir()
+        for args in (["init", "-q", "-b", "dev"], ["commit", "-q", "--allow-empty", "-m", "base"], ["tag", "v1.2.3"]):
+            subprocess.run(
+                ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+                cwd=other,
+                check=True,
+                capture_output=True,
+            )
+
+        result = self.run(cwd, tmp_path, f"git -C {other} push origin --delete v1.2.3", "agent/x")
 
         assert result.returncode == 2
-        assert "code-review" in result.stderr
-        assert "safety-review" in result.stderr
+        assert "tag" in result.stderr
 
-    def test_an_engine_change_with_its_reviewers_stops(self, repo, tmp_path):
-        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+    def test_a_branch_delete_is_refused_when_git_cannot_say_whether_it_is_a_tag(self, cwd: Path, tmp_path: Path):
+        no_git = tmp_path / "no-git"
+        no_git.mkdir()
+        payload = {
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push origin --delete feature/y"},
+            "cwd": str(cwd),
+        }
 
-        assert self.stop(repo, tmp_path, "code-review", "safety-review").returncode == 0
+        result = run_hook("no_merge_guard", payload, cwd, tmp_path, PATH=str(no_git))
 
-    def test_a_docs_change_needs_only_docs_review(self, repo, tmp_path):
-        self.commit(repo, "docs/guide.md", "words\n")
+        assert result.returncode == 2
+        assert "tag" in result.stderr
 
-        blocked = self.stop(repo, tmp_path)
+    def run_mcp(self, cwd: Path, tmp_path: Path, tool: str, tool_input: dict):
+        payload = {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)}
+        return run_hook("no_merge_guard", payload, cwd, tmp_path)
 
-        assert blocked.returncode == 2
-        assert "docs-review" in blocked.stderr
-        assert "code-review" not in blocked.stderr
-        assert self.stop(repo, tmp_path, "docs-review").returncode == 0
+    @pytest.mark.parametrize(
+        ("tool", "tool_input"),
+        [
+            # A plugin-installed GitHub server has another prefix, so the settings deny list never sees it.
+            ("mcp__plugin_github_github__merge_pull_request", {"pullNumber": 5}),
+            ("mcp__plugin_github_github__pull_request_review_write", {"method": "create", "event": "APPROVE"}),
+            ("mcp__plugin_github_github__push_files", {"branch": "dev"}),
+            ("mcp__github__issue_write", {"method": "update", "labels": ["bug", "ai-review-override"]}),
+            # GitHub label names ignore case, so this applies the real label.
+            ("mcp__github__issue_write", {"method": "update", "labels": ["AI-Review-Override"]}),
+            ("mcp__plugin_github_github__issue_write", {"issue": {"labels": "ai-review-override"}}),
+            ("mcp__github__issue_write", {"labels": [{"name": "ai-review-override", "color": "B60205"}]}),
+            ("mcp__github__issue_write", {"labels": [" ai-review-override "]}),
+            ("mcp__github__issue_write", {"labels": "bug,ai-review-override"}),
+            ("mcp__plugin_github_github__create_or_update_file", {"path": "x", "branch": "dev"}),
+            ("mcp__plugin_github_github__delete_file", {"path": "x", "branch": "dev"}),
+            # The server name is the user's choice; matchers are case-sensitive.
+            ("mcp__GitHub__merge_pull_request", {"pullNumber": 5}),
+            ("mcp__gh__issue_write", {"labels": ["ai-review-override"]}),
+            ("mcp__GitHub__push_files", {"branch": "dev"}),
+            ("mcp__github__delete_repository", {"repo": "x"}),
+            ("mcp__plugin_github_github__delete_repository", {"repo": "x"}),
+            ("mcp__gh__delete_repository", {"repo": "x"}),
+            # The merge and review names are GitHub's alone, so any server is refused them.
+            ("mcp__fs__merge_pull_request", {"pullNumber": 5}),
+            ("mcp__forge__pull_request_review_write", {"method": "create"}),
+            # The label is refused under any tool, since a server's name says nothing of what it reaches.
+            ("mcp__context7__query-docs", {"labels": ["ai-review-override"]}),
+        ],
+    )
+    def test_github_mcp_merges_writes_and_the_override_label_are_denied(self, cwd, tmp_path, tool, tool_input):
+        result = self.run_mcp(cwd, tmp_path, tool, tool_input)
 
-    def test_a_run_with_no_changes_stops(self, repo, tmp_path):
-        assert self.stop(repo, tmp_path).returncode == 0
+        assert result.returncode == 2, tool
+        assert result.stderr.strip() and "\n" not in result.stderr.strip()
 
-    def test_without_the_switch_nothing_is_required(self, repo, tmp_path):
-        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+    @pytest.mark.parametrize(
+        ("tool", "tool_input"),
+        [
+            ("mcp__github__issue_write", {"method": "update", "labels": ["bug"], "body": "add ai-review-override"}),
+            ("mcp__github__update_pull_request", {"pullNumber": 5, "body": "the ai-review-override label"}),
+            ("mcp__github__pull_request_read", {"method": "get", "pullNumber": 5}),
+            ("mcp__context7__query-docs", {"labels": ["bug"]}),
+            # File writes are common tool names; only a server named for GitHub is refused them.
+            ("mcp__fs__delete_file", {"path": "x"}),
+            ("mcp__fs__delete_repository", {"path": "x"}),
+        ],
+    )
+    def test_other_mcp_calls_are_allowed(self, cwd, tmp_path, tool, tool_input):
+        assert self.run_mcp(cwd, tmp_path, tool, tool_input).returncode == 0
 
-        assert self.stop(repo, tmp_path, env=GATE_ENV).returncode == 0
+    def test_settings_register_the_guard_on_every_mcp_server(self):
+        pre = json.loads((REPO / ".claude" / "settings.json").read_text())["hooks"]["PreToolUse"]
+
+        for tool in (
+            "mcp__github__issue_write",
+            "mcp__plugin_github_github__merge_pull_request",
+            "mcp__GitHub__x",
+            "mcp__gh__x",
+        ):
+            commands = [h["command"] for entry in pre if re.fullmatch(entry["matcher"], tool) for h in entry["hooks"]]
+            assert any("no_merge_guard.py" in command for command in commands), tool
+
+    def test_settings_deny_merge_review_and_api(self):
+        deny = json.loads((REPO / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+
+        for rule in ("Bash(gh pr merge)", "Bash(gh pr merge *)", "Bash(gh pr review *)", "Bash(gh api *)"):
+            assert rule in deny
+
+    def test_settings_deny_github_mcp_merge_review_and_writes(self):
+        deny = json.loads((REPO / ".claude" / "settings.json").read_text())["permissions"]["deny"]
+
+        for tool in ("merge_pull_request", "pull_request_review_write", "push_files", "create_or_update_file"):
+            assert f"mcp__github__{tool}" in deny
+        assert "mcp__github__delete_file" in deny
+
+    def test_settings_register_the_guard_on_bash(self):
+        pre = json.loads((REPO / ".claude" / "settings.json").read_text())["hooks"]["PreToolUse"]
+
+        commands = [h["command"] for entry in pre if entry["matcher"] == "Bash" for h in entry["hooks"]]
+        assert any("no_merge_guard.py" in command for command in commands)
 
 
 class TestPytestSerialize:

@@ -40,7 +40,7 @@ export function SeasonPicksPicker({
           Picked by hand
         </h4>
         <p className="text-sm text-muted-foreground">
-          Search your libraries and add films one by one. Hand-picked films are always used.
+          Hand-picked films are always used.
         </p>
       </div>
 

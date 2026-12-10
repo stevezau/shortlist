@@ -86,7 +86,7 @@ jobs:
       # Workflow security and syntax lint, as steps here and not new jobs, for the same reason as the
       # migration check above. --offline: the online audits need a token and only cross-check action refs.
       - name: Workflow security lint
-        run: pip install zizmor==1.33.1 && zizmor --offline --min-severity medium .github/workflows
+        run: pip install zizmor==1.33.1 && zizmor --offline --min-severity medium .github
       - name: Workflow syntax lint
         run: pip install actionlint-py==1.7.12.25 && actionlint
       # A ratchet: .basedpyright/baseline.json holds the errors that existed when this was added, so only a
@@ -108,7 +108,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+      - uses: ruby/setup-ruby@dded702b094698505298fa97dd589e6cd7f0db38 # v1 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           ruby-version: "3.3"
           bundler-cache: true

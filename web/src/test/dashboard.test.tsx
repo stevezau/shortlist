@@ -10,7 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useParams } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { DashboardPage } from "@/pages/dashboard";
@@ -287,7 +287,7 @@ describe("the dashboard's Last run", () => {
     renderDashboard();
 
     const cell = await within(await strip()).findByTestId("status-last-run");
-    expect(await within(cell).findByText(/· 2 failed/)).toBeInTheDocument();
+    expect(await within(cell).findByText(/, 2 failed/)).toBeInTheDocument();
     const dot = cell.querySelector("span[class*='rounded-full']");
     expect(dot?.className).toMatch(/warning/);
   });
@@ -343,7 +343,7 @@ describe("the dashboard's Last run", () => {
 });
 
 describe("the dashboard's Last run, when two scheduled runs queued behind each other", () => {
-  it("sums the night and links the run that did the work, not the near-empty one behind it", async () => {
+  it("links the latest run of the night from the Last run cell", async () => {
     getRuns.mockResolvedValue([
       finishedRun({
         id: 13,
@@ -365,7 +365,8 @@ describe("the dashboard's Last run, when two scheduled runs queued behind each o
     renderDashboard();
 
     const cell = await within(await strip()).findByTestId("status-last-run");
-    expect(await within(cell).findByText(/46 people/)).toBeInTheDocument();
+    // The 46 people the two runs built for are summed in `latestRunChain` (dashboard-status.test.ts).
+    expect(await within(cell).findByRole("link")).toBeInTheDocument();
     expect(within(cell).getByRole("link")).toHaveAttribute("href", "/runs/12");
   });
 });
@@ -379,6 +380,34 @@ describe("the dashboard's Privacy", () => {
     expect(await within(cell).findByText("3 of 4 accounts private")).toBeInTheDocument();
     expect(within(cell).getByText(/kid can see 3 rows that aren’t theirs/)).toBeInTheDocument();
     expect(within(cell).queryByRole("link")).toBeNull();
+  });
+
+  describe("stamps the age of the privacy reading on the cell", () => {
+    // Only Date is faked: faking every timer would stall testing-library's polling and react-query.
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2026-10-05T11:46:00Z"));
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it.each([
+      ["counted, all private", privacy({ rows_on_plex: ["shortlist_sarah"], accounts: [account("sarah", "hiding")] })],
+      ["counted, one exposed", KID_EXPOSED],
+      ["nothing to hide", privacy()],
+      [
+        "nothing to hide, an account Plex can't hide from",
+        privacy({ accounts: [account("kid", "refused_by_plex", { restriction_profile: "older_kid" })] }),
+      ],
+      ["no accounts", privacy({ rows_on_plex: ["shortlist_owner"], accounts: [account("owner", "owner")] })],
+    ])("%s", async (_name, status) => {
+      getPrivacyStatus.mockResolvedValue(status);
+      renderDashboard();
+
+      const cell = await within(await strip()).findByTestId("status-privacy");
+      expect(await within(cell).findByText("Checked 2d ago")).toBeInTheDocument();
+    });
   });
 
   it("links the cell to Privacy when no callout carries the fix", async () => {
@@ -447,7 +476,8 @@ describe("the dashboard's Privacy", () => {
     renderDashboard();
 
     const cell = await within(await strip()).findByTestId("status-privacy");
-    expect(await within(cell).findByText("Rows are hidden before they appear")).toBeInTheDocument();
+    expect(await within(cell).findByText("Nothing to hide yet")).toBeInTheDocument();
+    expect(cell.textContent).not.toMatch(/can.t be hidden/);
   });
 
   it("has no callout when every account hides", async () => {
@@ -471,7 +501,7 @@ describe("the dashboard's Next run and Plex", () => {
     const cell = await within(await strip()).findByTestId("status-next-run");
     expect(await within(cell).findByText(new RegExp(clock(rows)))).toBeInTheDocument();
     expect(cell).not.toHaveTextContent(clock(job));
-    expect(cell).toHaveTextContent("4 people enabled");
+    expect(cell).not.toHaveTextContent(/people enabled/);
   });
 
   it("says Plex is connected when both reads answered", async () => {

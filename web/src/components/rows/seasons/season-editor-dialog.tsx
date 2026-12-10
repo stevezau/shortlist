@@ -270,8 +270,7 @@ export function SeasonEditorDialog({
                 </p>
               )}
               <p id={ids.nameHint} className="text-sm text-muted-foreground">
-                Row names show it where they say <code>{"{season}"}</code>, e.g. “
-                {`${draft.emoji.trim()} ${draft.name.trim() || "Thanksgiving"} picks`.trim()}”.
+                Row names show it where they say <code>{"{season}"}</code>.
               </p>
             </section>
 

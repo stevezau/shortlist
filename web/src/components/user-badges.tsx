@@ -1,5 +1,5 @@
 import { Badge } from "@/components/ui/badge";
-import { profileName } from "@/lib/user-profile";
+import { profileName, restrictedTitle } from "@/lib/user-profile";
 import type { User } from "@/lib/types";
 
 /**
@@ -51,7 +51,7 @@ function RestrictedBadge({ user }: { user: User }) {
     <Badge
       variant="outline"
       className="text-muted-foreground"
-      title={`Plex Restriction Profile: ${profileName(user)}. Plex refuses share filters for profiled accounts, so no row is built. Set the Restriction Profile to None in Plex to enable recommendations.`}
+      title={restrictedTitle(user)}
     >
       Restriction: {profileName(user)}
     </Badge>

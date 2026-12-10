@@ -15,6 +15,12 @@ from tests.integration.test_requests_api import _RADARR, FakeArr, _fake_requests
 pytestmark = pytest.mark.integration
 
 
+def _assert_skipped_claimed(response) -> None:
+    assert response.status_code == 200
+    body = response.json()
+    assert body["sent"] == 0 and [o["status"] for o in body["outcomes"]] == ["skipped_claimed"]
+
+
 def test_owner_send_has_claim_before_vendor_and_blocks_automatic(client, monkeypatch):
     cfg = RequestConfig(enabled=True, radarr=_RADARR)
     monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
@@ -51,7 +57,7 @@ def test_automatic_checkpoint_blocks_owner_send(client, monkeypatch):
         tmdb_id=10, media_type=MediaType.MOVIE, title="Wanted Film", year=2024, rating=8, vote_count=1000
     )
     with AutomaticRequestGuard(client.app.state.sessions)("movies", title, cfg) as record:
-        assert client.post("/api/requests/send", json={"ids": [1]}).status_code == 409
+        _assert_skipped_claimed(client.post("/api/requests/send", json={"ids": [1]}))
         record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
 
 
@@ -67,10 +73,65 @@ def test_owner_unknown_outcome_cannot_be_sent_again(client, monkeypatch):
 
     monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *args, **kwargs: UncertainArr())
     assert client.post("/api/requests/send", json={"ids": [1]}).json()["sent"] == 0
-    assert client.post("/api/requests/send", json={"ids": [1]}).status_code == 409
+    _assert_skipped_claimed(client.post("/api/requests/send", json={"ids": [1]}))
     assert calls == [10]
     with client.app.state.sessions() as session:
         assert session.scalars(select(AssistantRequestDispatch)).one().status == "outcome_unknown"
+
+
+def test_send_skips_a_claimed_title_and_sends_the_rest(client, monkeypatch):
+    with client.app.state.sessions() as session:
+        session.add(RequestCandidate(id=4, tmdb_id=40, media_type="movie", title="Other Film", rating=7.0))
+        session.commit()
+    _seed_claim(client, "outcome_unknown", tmdb_id=10, candidate_id=1)
+    cfg = RequestConfig(enabled=True, radarr=_RADARR)
+    monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
+    fake = FakeArr()
+    monkeypatch.setattr("shortlist.engine.requests.RadarrClient", lambda *args, **kwargs: fake)
+
+    response = client.post("/api/requests/send", json={"ids": [1, 4]})
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["sent"] == 1 and fake.movie_calls == [(40, False)]
+    by_id = {o["id"]: o for o in body["outcomes"]}
+    assert by_id[4]["status"] == "requested"
+    assert by_id[1]["status"] == "skipped_claimed" and "Allow retry" in by_id[1]["detail"]
+    with client.app.state.sessions() as session:
+        assert session.get(RequestCandidate, 1).status == "pending"
+        assert session.get(RequestCandidate, 4).status == "sent"
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("outcome_unknown", "Allow retry"),
+        ("succeeded", "already sent"),
+        ("reserved", "still running"),
+        ("external_started", "still running"),
+    ],
+)
+def test_skipped_claimed_detail_follows_the_claim_status(client, monkeypatch, status, expected):
+    _seed_claim(client, status, tmdb_id=10, candidate_id=1)
+    cfg = RequestConfig(enabled=True, radarr=_RADARR)
+    monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
+    monkeypatch.setattr(
+        "shortlist.engine.requests.RadarrClient", lambda *a, **k: pytest.fail("a claimed title was dispatched")
+    )
+    outcome = client.post("/api/requests/send", json={"ids": [1]}).json()["outcomes"][0]
+    assert outcome["status"] == "skipped_claimed" and expected in outcome["detail"]
+    assert ("Allow retry" in outcome["detail"]) == (status == "outcome_unknown")
+
+
+def test_send_of_only_claimed_titles_reports_them_all_skipped(client, monkeypatch):
+    _seed_claim(client, "reserved", tmdb_id=10, candidate_id=1)
+    cfg = RequestConfig(enabled=True, radarr=_RADARR)
+    monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
+    monkeypatch.setattr(
+        "shortlist.engine.requests.RadarrClient", lambda *a, **k: pytest.fail("a claimed title was dispatched")
+    )
+    body = client.post("/api/requests/send", json={"ids": [1]}).json()
+    assert body["sent"] == 0 and [o["status"] for o in body["outcomes"]] == ["skipped_claimed"]
 
 
 def test_owner_recovery_requires_exact_review_and_releases_only_terminal_claim(client):
@@ -157,7 +218,7 @@ def test_a_succeeded_claim_is_not_listed_and_still_blocks_a_second_send(client, 
         session.commit()
 
     assert client.get("/api/requests/acquisition-claims").json()["items"] == []
-    assert client.post("/api/requests/send", json={"ids": [1]}).status_code == 409
+    _assert_skipped_claimed(client.post("/api/requests/send", json={"ids": [1]}))
 
 
 def _mark_sent(client, candidate_id: int = 1) -> None:

@@ -12,8 +12,8 @@ split by who does what.
 
 - Agents prepare: the CHANGELOG section, the version bump, generated files, checks, the `safety-review` and
   the PR text. They commit only when asked.
-- The owner does every push to `dev` or `master`, the PR merge, the `v*` tag and the bypass tick. Agents never
-  push `dev` or `master` and never create tags. Rulesets reject them anyway.
+- The owner does every PR merge, the `v*` tag and the bypass tick. Agents never merge, never push `dev` or
+  `master` and never create tags. Rulesets reject them anyway.
 - Only the owner decides to release.
 
 ## Agent steps
@@ -35,13 +35,12 @@ split by who does what.
 
 ## Owner steps
 
-1. Push `dev` and wait for its CI run to go green.
-2. Open the `dev` to `master` PR. Its checks come from the `dev` tip. If they show as expected, not passed, run
-   `gh workflow run ci.yml --ref dev`.
+1. Merge the release commit into `dev` by pull request and wait for its CI run to go green.
+2. Open the `dev` to `master` PR. Its checks come from the `dev` tip, plus `ai-review (master)`. If the others show as
+   expected, not passed, run `gh workflow run ci.yml --ref dev`.
 3. Merge with the bypass tick. `master` allows only the admin to update it.
-4. Tag `vX.Y.Z` on `master`. Wait for the tag build to finish before pushing anything to `dev`: the same SHA
+4. Tag `vX.Y.Z` on `master`. Wait for the tag build to finish before merging anything into `dev`: the same SHA
    shares its concurrency group and can displace it, so `:latest` never publishes.
-5. `git push origin master:dev`, so the merge commit is on both branches.
 
 ## What CI publishes
 

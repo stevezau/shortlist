@@ -10,7 +10,7 @@ already finished.
 
 <figure class="shot">
   <img src="{{ '/images/user-detail-crop.webp' | relative_url }}" width="1453" height="1025" loading="lazy"
-       alt="Shortlist's page for one person, sarah: 12 titles watched, and her Picked for You row with each pick's reason, such as Fight Club, because you watched drama like GoodFellas.">
+       alt="Shortlist's page for one person, sarah: her Picked for You row with each pick's reason, such as Fight Club, because you watched drama like GoodFellas.">
   <figcaption><strong>Users → a person</strong> lists their picks with the reason behind each one.</figcaption>
 </figure>
 

@@ -70,24 +70,10 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
             <ArrowUpDown className="h-3.5 w-3.5 text-accent-foreground" aria-hidden="true" />
             Moves other tools’ rows on the shelf.
           </p>
+          {/* The Agregarr warning stays on screen: its notification only fires while ordering is on. */}
           <p className="max-w-prose text-sm text-muted-foreground">
-            Their order relative to each other is kept. Turn it{" "}
-            <strong className="text-foreground">off</strong> if another tool
-            (Kometa, Agregarr) orders that shelf.
-          </p>
-          {/* One clause and a link: a fork recommendation, a GitHub URL and a Docker image name
-              do not belong on a settings screen for a tool most owners do not run.
-
-              The WARNING is kept, because it is the half that matters and it is not in the
-              guides: an unmaintained Agregarr re-promotes collections with Plex's
-              defaults, which puts other people's rows on the owner's own Home. Hedged —
-              Shortlist clears that every run, so it is a gap between runs.
-
-              This line stays on screen at all rather than being left to the "something is
-              reordering your shelf" notification, because that one only fires while this
-              switch is ON — and turning it off is the fix it recommends. */}
-          <p className="max-w-prose text-sm text-muted-foreground">
-            Running one of those? An out-of-date{" "}
+            Turn it <strong className="text-foreground">off</strong> if another tool
+            (Kometa, Agregarr) orders that shelf. An out-of-date{" "}
             <strong className="text-foreground">Agregarr</strong> can put
             other people’s rows on <em>your</em> Home screen between runs.{" "}
             <a
@@ -101,9 +87,7 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
             .
           </p>
           {!manageOrder && (
-            <p className="text-sm text-muted-foreground">
-              Shelf ordering is off. Plex adds new rows at the end of the shelf.
-            </p>
+            <p className="text-sm text-muted-foreground">Plex adds new rows at the end of the shelf.</p>
           )}
         </SettingRow>
         {/* Only while ordering is on: with it off, Shortlist places nothing, so a row's own spot

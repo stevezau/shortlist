@@ -409,6 +409,7 @@ describe("the kind picker", () => {
       "Because you watched",
       "Watch it again",
       "Your requests",
+      "From your watchlist",
       "Seasonal",
     ];
     const radios = within(group).getAllByRole("radio");
@@ -737,6 +738,14 @@ describe("wording", () => {
     expect(screen.getByText(/Global setting; saves immediately/)).toBeInTheDocument();
   });
 
+  it("hides a kind's heading when every setting under it moved to the server-defaults list", () => {
+    renderEditor(row());
+    const section = screen.getByRole("region", { name: "How picks are chosen" });
+    // Its inheritable settings render in the defaults list, so only the heading is left in place.
+    expect(section.querySelector("[data-setting]")).toBeNull();
+    expect(section.className).toContain("[&:not(:has(h3+*))]:hidden");
+  });
+
   it("groups a Watch it again row's fill-up settings under their own heading", () => {
     renderEditor(row({ rewatch: true, watched_pct: 1 }));
     const fillUp = screen.getByRole("region", { name: "When their finished titles run out" });
@@ -818,7 +827,7 @@ describe("switching kind is reversible, and only the last switch counts", () => 
 
     kindRadio("Picked for You").focus();
     // Down through the personal kinds to Seasonal.
-    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
+    await userEvent.keyboard("{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}{ArrowDown}");
     expect(kindRadio("Seasonal")).toBeChecked();
     await save();
 
@@ -957,8 +966,8 @@ describe("the default row named after a watch in Settings", () => {
     renderEditor(row({ slug: "picked", name: BYW_NAME }));
     await waitFor(() => expect(kindRadio("Picked for You")).toBeDisabled());
 
-    // Your requests has no watch to fill a {top_seed} name with either.
-    for (const kind of ["Picked for You", "Your requests"]) {
+    // Your requests and From your watchlist have no watch to fill a {top_seed} name with either.
+    for (const kind of ["Picked for You", "Your requests", "From your watchlist"]) {
       expect(kindRadio(kind), kind).toBeDisabled();
       expect(kindRadio(kind), kind).toHaveAccessibleDescription(
         /This row's name \(set in Settings\) follows one watch\. Change it in Settings first\./,
@@ -967,7 +976,7 @@ describe("the default row named after a watch in Settings", () => {
     expect(kindRadio("Watch it again")).toBeEnabled();
     expect(kindRadio("Because you watched")).toBeChecked();
     const links = within(screen.getByRole("radiogroup", { name: "What kind of row is this?" })).getAllByRole("link");
-    expect(links).toHaveLength(2);
+    expect(links).toHaveLength(3);
     for (const link of links) expect(link).toHaveAttribute("href", "/settings#defaults");
   });
 

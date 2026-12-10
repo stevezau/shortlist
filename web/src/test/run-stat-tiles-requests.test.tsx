@@ -42,15 +42,15 @@ describe("the REQUESTED tile", () => {
     expect(screen.queryByText(/40 wanted/)).not.toBeInTheDocument();
   });
 
-  it("goes back to the plain hint once something was sent", () => {
+  it("drops the explanation once something was sent", () => {
     renderTiles({
       titles_requested: 3,
       requests_pool: 40,
       requests_examined: 40,
     });
-    // App-neutral wording: the same run can route to Radarr/Sonarr or to Overseerr, and this tile
-    // has no access to which — naming one of them was wrong half the time.
-    expect(screen.getByText(/sent to be downloaded/)).toBeInTheDocument();
+    expect(screen.queryByText(/rated all/)).toBeNull();
+    expect(screen.queryByText(/nothing cleared/)).toBeNull();
+    expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 3");
   });
 
   it("still prefers a real config warning over the explanation", () => {
@@ -91,16 +91,15 @@ describe("the REQUESTED tile when titles are waiting", () => {
       requests_pool: 100,
       requests_examined: 88,
     });
-    expect(
-      screen.getByText(/5 waiting for approval in Requests/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/5 awaiting approval/)).toBeInTheDocument();
     expect(screen.queryByText(/none good enough/)).toBeNull();
   });
 
   it("does not claim titles wait when they were already requested or in the library", () => {
     renderTiles({ requests_queued: 32, requests_waiting: 0, requests_pool: 100, requests_examined: 100 });
-    expect(screen.getByText(/none are waiting/)).toBeInTheDocument();
-    expect(screen.queryByText(/waiting for approval/)).toBeNull();
+    expect(screen.queryByText(/awaiting approval/)).toBeNull();
+    expect(screen.queryByText(/none good enough/)).toBeNull();
+    expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
   });
 
   it("still blames the gate when nothing qualified at all", () => {
@@ -140,9 +139,8 @@ describe("a run recorded before the queued count existed", () => {
     } as unknown as RunDetail;
     render(<RunStatTiles run={run} />);
     expect(screen.queryByText(/none good enough/)).toBeNull();
-    expect(
-      screen.getByText(/see Requests for anything waiting/),
-    ).toBeInTheDocument();
+    expect(screen.queryByText(/awaiting approval/)).toBeNull();
+    expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
   });
 });
 
@@ -174,11 +172,13 @@ describe("a run with nothing missing is not a floors problem", () => {
     render(<RunStatTiles run={run} />);
   }
 
-  it("says nothing NEW was missing rather than blaming the floors", () => {
+  it("says nothing, rather than blaming the floors", () => {
     // "new" because `wanted` is net of handled: a run whose whole inbox was rejected lands here too,
     // and those titles are still missing — just already dealt with.
     renderTiles({ requests_wanted: 0, requests_pool: 0 });
-    expect(screen.getByText(/nothing new was missing/)).toBeInTheDocument();
+    expect(screen.queryByText(/nothing cleared the demand or year limits/)).toBeNull();
+    expect(screen.queryByText(/nothing new was missing/)).toBeNull();
+    expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
   });
 
   it("still blames the floors when titles were wanted and none got through", () => {

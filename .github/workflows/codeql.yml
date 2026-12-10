@@ -29,6 +29,13 @@ jobs:
           languages: ${{ matrix.language }}
           build-mode: none
           queries: security-extended
+          # Tests assert on URLs with `in` and regexes, which the URL-sanitisation queries flag as unsafe validation.
+          config: |
+            paths-ignore:
+              - tests
+              - web/src/test
+              - "**/*.test.ts"
+              - "**/*.test.tsx"
       - uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           category: /language:${{ matrix.language }}

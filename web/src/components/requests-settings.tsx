@@ -636,10 +636,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
             <p className="font-medium">Fill in the gaps automatically</p>
             <p className="text-sm text-muted-foreground">
               Requests good picks that aren&rsquo;t in your library, through
-              Radarr and Sonarr or Overseerr. You choose which go out on
-              their own and which wait in{" "}
-              <strong className="font-medium text-foreground">Requests</strong>{" "}
-              for a yes or no.
+              Radarr and Sonarr or Overseerr.
             </p>
           </div>
           <Switch
@@ -859,9 +856,6 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                           {form.autoMinDemand === 1 ? "person" : "people"}
                         </span>
                       </div>
-                      <p className="text-sm text-muted-foreground">
-                        Below this, titles wait for your approval.
-                      </p>
                     </div>
                     <div className="space-y-2">
                       <Label htmlFor={autoRatingId}>
@@ -886,10 +880,10 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                           or higher on {ratingLabel}
                         </span>
                       </div>
-                      <p className="text-sm text-muted-foreground">
-                        Below this, titles wait for your approval.
-                      </p>
                     </div>
+                    <p className="text-sm text-muted-foreground sm:col-span-2">
+                      Below either number, titles wait for your approval.
+                    </p>
                     {/* Weaker than "everything will be sent", on purpose: this fires when EITHER bar
                         is below its guardrail, and one low bar only means that bar never holds a
                         title back. */}
@@ -921,8 +915,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     {/* "per run", not "per night": `max_per_run` is counted once per run, and rows
                         carry their own schedules, so a server can run more than once a night. */}
                     <p className="text-sm text-muted-foreground">
-                      Maximum titles one run sends automatically, across both apps.
-                      Titles you approve by hand aren&rsquo;t capped.
+                      Counted across both apps. Titles you approve by hand aren&rsquo;t capped.
                     </p>
                   </div>
                 </>
@@ -944,8 +937,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
             <fieldset className="space-y-4">
               <legend className="w-full border-t pt-5 font-medium">Guardrails</legend>
               <p className="text-sm text-muted-foreground">
-                The minimum a title must clear before Shortlist requests it, whether
-                it goes out automatically or waits in your inbox.
+                The minimum a title must clear to be requested at all.
               </p>
 
               <div className="space-y-2">
@@ -961,11 +953,6 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                   ]}
                   onChange={(ratingSource) => set({ ratingSource })}
                 />
-                <p className="text-sm text-muted-foreground">
-                  {form.ratingSource === "tmdb"
-                    ? "Uses TMDB scores. No extra setup needed."
-                    : `Uses ${RATING_LABELS[form.ratingSource]} scores from MDBList, cached a week. 0-10 scale.`}
-                </p>
                 {form.ratingSource !== "tmdb" &&
                   (mdblistConnected ? (
                     <p className="text-sm text-muted-foreground">
@@ -1099,7 +1086,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     className="w-28"
                   />
                   <p className="text-sm text-muted-foreground">
-                    Out of 10. A title must score at least this to be requested.
+                    0-10. A title must score at least this to be requested.
                   </p>
                 </div>
                 {form.languageMode === "prefer" && (

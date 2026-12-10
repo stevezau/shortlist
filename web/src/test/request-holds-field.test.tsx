@@ -160,7 +160,7 @@ describe("RequestHoldsField", () => {
     // Reality is a TV genre only; Music is a movie genre only.
     expect(panel("Shows").queryByRole("button", { name: "Music" })).toBeNull();
     expect(panel("Movies").queryByRole("button", { name: "Reality" })).toBeNull();
-    expect(panel("Shows").getByText(/Reality, Talk, Kids and News exist only for shows/i)).toBeInTheDocument();
+    expect(panel("Shows").getByText("Genres are broad. A tag is usually the better pick.")).toBeInTheDocument();
 
     await userEvent.click(panel("Shows").getByRole("button", { name: "Reality" }));
     await waitFor(() => expect(asked("show").at(-1)).toMatchObject({ genres: [10764], tags: [] }));
@@ -175,6 +175,7 @@ describe("RequestHoldsField", () => {
     await userEvent.click(panel("Shows").getByRole("button", { name: "Add tag anime" }));
     expect(latest.shows.tags).toEqual([{ id: 210024, name: "anime" }]);
     expect(latest.movies.tags).toEqual([]);
+    expect(panel("Shows").getByText("Words TMDB tags shows with, such as “anime”.")).toBeInTheDocument();
     // The movie panel's own suggestion of the same tag is untouched.
     expect(panel("Movies").getByRole("button", { name: "Add tag stand-up comedy" })).toBeInTheDocument();
     expect(panel("Shows").getByRole("button", { name: "Remove tag anime" })).toBeInTheDocument();

@@ -84,8 +84,8 @@ const TARGETS: RowKindChoice[] = [
 ];
 
 describe("kind metadata", () => {
-  it("lists the six kinds in the picker's order with the design's copy", () => {
-    expect(ROW_KINDS).toEqual(["picked", "byw", "again", "requests", "seasonal", "popular"]);
+  it("lists the seven kinds in the picker's order with the design's copy", () => {
+    expect(ROW_KINDS).toEqual(["picked", "byw", "again", "requests", "watchlist", "seasonal", "popular"]);
     expect(KIND_META).toEqual({
       picked: {
         title: "Picked for You",
@@ -104,6 +104,10 @@ describe("kind metadata", () => {
         title: "Your requests",
         description: "Titles they requested in Overseerr that are now on Plex.",
       },
+      watchlist: {
+        title: "From your watchlist",
+        description: "Titles on their Plex watchlist that are now in your library.",
+      },
       seasonal: {
         title: "Seasonal",
         description:
@@ -117,11 +121,11 @@ describe("kind metadata", () => {
   });
 
   it("offers every kind but Seasonal as a fill, titled as the kind is", () => {
-    expect(ROW_FILLS).toEqual(["picked", "byw", "again", "requests", "popular"]);
+    expect(ROW_FILLS).toEqual(["picked", "byw", "again", "requests", "watchlist", "popular"]);
     for (const fill of ROW_FILLS) expect(FILL_META[fill]).toEqual(KIND_META[fill]);
   });
 
-  it("never offers a requests fill to a seasonal row: a request lands when it lands", () => {
+  it("never offers a requests or watchlist fill to a seasonal row: a title lands when it lands", () => {
     expect(SEASONAL_FILLS).toEqual(["picked", "byw", "again", "popular"]);
   });
 });
@@ -710,11 +714,12 @@ describe("applyRowKind", () => {
 
   describe("touches nothing outside its documented patch", () => {
     const FILL_FIELDS: Record<RowFill, (keyof CollectionInput)[]> = {
-      picked: ["build", "rewatch", "requests_row", "seed_window", "max_seeds"],
-      byw: ["build", "rewatch", "requests_row", "max_seeds"],
-      again: ["build", "rewatch", "requests_row", "unstarted_only", "seed_window"],
-      popular: ["build", "requests_row", "request_tag"],
-      requests: ["build", "rewatch", "requests_row", "unstarted_only", "seed_window"],
+      picked: ["build", "rewatch", "requests_row", "watchlist_row", "seed_window", "max_seeds"],
+      byw: ["build", "rewatch", "requests_row", "watchlist_row", "max_seeds"],
+      again: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window"],
+      popular: ["build", "requests_row", "watchlist_row", "request_tag"],
+      requests: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window"],
+      watchlist: ["build", "rewatch", "requests_row", "watchlist_row", "unstarted_only", "seed_window"],
     };
     const froms = Object.entries(FIXTURES).flatMap(([name, input]) =>
       MEDIA.flatMap((media) => {

@@ -175,7 +175,7 @@ describe("AiRowSection with no list yet", () => {
     renderSection();
 
     await screen.findByLabelText("What should this row be?");
-    expect(screen.getByText("Used once, to write the list. It isn’t shown on Plex.")).toBeInTheDocument();
+    expect(screen.getByText("Used once, to write the list with your AI provider. It isn’t shown on Plex.")).toBeInTheDocument();
     expect(screen.queryByText(/once per theme/i)).not.toBeInTheDocument();
   });
 });
@@ -203,7 +203,7 @@ describe("AiRowSection building", () => {
     expect(card.getByText("You")).toBeInTheDocument();
     // Was "10 titles the AI named aren't on your server" (resolved minus in_library, which counts tag matches too).
     expect(card.getByText("12 of the AI’s 60 titles are on your server.")).toBeInTheDocument();
-    expect(screen.getByText("Uses your AI provider once.")).toBeInTheDocument();
+    expect(screen.getByText("Used once, to write the list with your AI provider. It isn’t shown on Plex.")).toBeInTheDocument();
     expect(spent).toHaveBeenCalledWith(321);
     expect(changed).toHaveBeenCalledWith(expect.objectContaining({ origin: "ai", draft: expect.objectContaining({ name: "Twist endings" }) }));
   });

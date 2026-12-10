@@ -77,7 +77,7 @@ function RunLine({ run, userSlug }: { run: UserRun; userSlug: string }) {
         <p className="mt-1 text-xs text-muted-foreground">{run.reason}</p>
       ) : (
         <p className="mt-1 text-xs text-muted-foreground">
-          +{added} new · −{removed} rotated out · {run.picks.length} picks
+          +{added} new · −{removed} removed · {run.picks.length} picks
         </p>
       )}
     </li>

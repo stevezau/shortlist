@@ -24,12 +24,13 @@ has more than one, name the row and choose who gets it. A preview shows what it 
 Plex. Press **Add row** to create it. Every field stays editable afterwards, and **Set every option
 yourself** opens the full editor instead.
 
-The eleven templates:
+The twelve templates:
 
 - _Picked for You_: titles they haven't seen, matched to what they like.
 - _Because you watched…_: more like one recent watch.
 - _Watch it again_: favourites they've finished.
 - _Your requests_: titles someone requested that are now ready on Plex.
+- _From your watchlist_: titles on someone's own Plex watchlist that are now in your library.
 - _Fresh finds_: refreshes every night, nothing they've watched.
 - _Seasonal_: a row that shows only around dates you pick.
 - _From the vault_: built once and never re-picked on a schedule. Only watched titles are replaced, and
@@ -87,6 +88,9 @@ row differently, and the settings below it change to match.
 - **Watch it again**: favourites they've already finished, ready to rewatch.
 - **Your requests**: what they asked for in Overseerr, once it's on Plex. Each title leaves once
   they've watched it. See [Your requests rows](requests.md#your-requests-rows).
+- **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
+  order. Each title leaves once they've watched it. It needs Overseerr connected (**Settings →
+  Connections**) and rebuilds on every run. See [From your watchlist rows](requests.md#from-your-watchlist-rows).
 - **Seasonal**: appears only around the holidays you pick, like Halloween or Christmas.
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 
@@ -95,7 +99,7 @@ this server. Pick it, choose the seasons, then choose **how it's filled**. The s
 show underneath as usual. In the editor, **Per person** offers the three personal fills under
 **What goes in → How it's filled**; choose **Shared** above **Row type** to fill a seasonal row with
 Popular on this server. Switching between these keeps the seasons and their timing. Your requests
-can't be seasonal. See [Seasonal rows](rows/seasonal.md).
+and From your watchlist can't be seasonal. See [Seasonal rows](rows/seasonal.md).
 
 The default row can't be Seasonal, and the picker shows it disabled with an explanation. If the
 default row's name (**Settings → Defaults → Row defaults**) uses `{top_seed}`, it is a Because you

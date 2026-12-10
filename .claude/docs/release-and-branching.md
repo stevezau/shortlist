@@ -2,41 +2,61 @@
 
 Read before pushing to `master`, cutting a release, or touching branch protection or required CI checks.
 
-- **Branch model**: `dev` is the default/working branch; commit and push here, and every green `dev` push
-  publishes `ghcr.io/stevezau/shortlist:dev`. `master` advances only by a `dev` → `master` PR at release time;
+- **Branch model**: `dev` is the default branch; it moves only when the owner merges a pull request, and every
+  green `dev` push publishes `ghcr.io/stevezau/shortlist:dev`. `master` advances only by a `dev` → `master` PR at release time;
   release tags `vX.Y.Z` go on `master` (CI builds `:latest` + `:X.Y.Z` + `:dev`).
 - **One full CI run per tree.** The suite runs on the branch run that comes before a `dev` push. A release's
   merge commit has dev's tree, so the tag build is the same code that already passed. A push (dev or tag) whose
   tree already has a green push or `workflow_dispatch` run (matched on `head_commit.tree_id`) skips the tests and only
   publishes (`already-green` job in `ci.yml`, which runs `scripts/ci_already_green.sh`); a tree that never passed
   runs everything, and so does any doubt (an API error, a rate limit, unexpected output). A `master` push runs
-  nothing, and `dev` → `master` PRs run nothing: `master`'s required checks are read from the PR head commit,
-  which is the `dev` tip and already carries them. If a release PR ever shows those checks as "expected"
+  nothing, and a `dev` → `master` PR runs only `ai-review (master)`: `master`'s other required checks are read from
+  the PR head commit, which is the `dev` tip and already carries them. The PR branch is normally the `dev` tip
+  itself, so its tree has a green run and the merge's `dev` push skips the tests. If a release PR ever shows those checks as "expected"
   instead of passed, run `gh workflow run ci.yml --ref dev` and say so to the owner.
-- **Branch protection.** Force-pushes and deletions are blocked on both branches. `master` requires
-  `lint`/`test-python`/`test-web`/`e2e`. `test-python` and `e2e` are gate jobs that assert their `*-shard` matrix
-  legs passed, so the shard count can change without touching branch protection. Never rename a required
-  context: sharding under the old names blocked the v1.7.0 release PR with every check green, because the
-  required contexts no longer existed and nothing noticed. `dev` requires no checks, so direct pushes work. Three rulesets
-  keep agents from deploying. "Only the owner updates release branches" lets only the repository admin update or
-  delete `master`, and "Only the owner creates release tags" does the same for `v*` tags. "Only the owner pushes
-  dev directly" requires a pull request (no approvals) for `dev`, with the admin bypassing it for direct pushes.
-  A direct push from any other actor, including the Actions token (triage) and the Claude app (`@claude`), is
-  rejected with GH013. `dev` used to carry the same "restrict updates" rule as `master`, but that showed
-  "Merging is blocked: Cannot update this protected ref" on every pull request into `dev`, with a bypass tick
-  per merge. The cost of the swap: a token with write access (the Claude app's) could merge a pull request into
-  `dev` through the API, and GitHub no longer rejects that. So CI's `docker` job publishes only when the push's
-  actor is the owner, and `owner-pushes-only` fails the run for anyone else's push to `dev` or a tag. A release PR into `master` still needs the bypass tick. CI's `gh release create` publishes to a tag that already exists, so the tag
-  ruleset doesn't block it.
+- **Branch protection.** Force-pushes and deletions are blocked on both branches. `dev` requires
+  `lint`/`test-python`/`test-web`/`e2e`, and `ai-review (dev)` once the owner adds it after its first green run;
+  `master` requires the same four and `ai-review (master)` once a release PR has run it green. Both go through a
+  pull request, with no bypass actor. `test-python` and `e2e` are gate jobs that assert
+  their `*-shard` matrix legs passed, so the shard count can change without touching branch protection. Never
+  rename a required context: sharding under the old names blocked the v1.7.0 release PR with every check green,
+  because the required contexts no longer existed and nothing noticed. Add `ai-review (dev)` to the `dev` ruleset
+  only after its first green run on a real pull request, and `ai-review (master)` to the `master` ruleset only
+  after a release PR carrying `scripts/ai_review.py` has run it green (`master` has no script until then). The
+  job is named for its base branch, so a result for one can't satisfy the other.
+  Two more rulesets keep agents from deploying. "Only the owner updates release branches" lets only the
+  repository admin update or delete `master` (a release PR needs the bypass tick, and the checks of the no-bypass
+  `master` ruleset still bind it), and "Only the owner creates release tags" does the same for `v*` tags. Nobody
+  pushes `dev` directly, the owner included: a pull request is the only way in, so an agent holding a write token
+  can't deploy by pushing. CI's `docker` job still publishes only when the push's actor is the owner, which is who
+  merges, and `owner-pushes-only` fails the run for anyone else's push to `dev` or a tag. CI's `gh release create`
+  publishes to a tag that already exists, so the tag ruleset doesn't block it.
   `enforce_admins` is off on both for emergencies.
 
-  Required checks do not require a pull request. Commit the release on `dev` and promote it. A commit that
+  `ai-review (dev)` (`.github/workflows/ai-review.yml`) runs every reviewer the changed paths need on a `dev` PR's final
+  diff and fails on a HIGH finding. On a `dev` → `master` PR it runs one architecture review of the whole release
+  and fails on a HIGH. The owner passes one `dev` or `master` push with the `ai-review-override` label, added after that push,
+  then "Re-run failed jobs". It can't stop an agent that holds the owner's GitHub login from adding the
+  label (release pull requests included) or merging; the guard hook and deny rules block only the usual forms.
+  Retargeting a pull request's base starts no run: close and reopen it. The Dependabot pip lock commit
+  (`dependabot-lock.yml`, pushed with `GITHUB_TOKEN`) starts no `pull_request` run either, so `ai-review (dev)` has no
+  result on that head; the owner closes and reopens the PR to run it. Dependabot runs see only Dependabot
+  secrets, so the owner adds `CLAUDE_CODE_OAUTH_TOKEN` there too, or reads the change and adds the override label.
+  A pull request that changes the files defining the review or instructing agents (`.github/workflows/`,
+  `.github/issue-bot/`, `.github/copilot-instructions.md`, `.github/instructions/`, `.claude/` except `.claude/docs/`,
+  `.agents/`, `.mcp.json`, `.pre-commit-config.yaml`,
+  `scripts/ai_review.py`, and `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` in any folder; the list is
+  `REVIEW_PATHS`) fails `ai-review (dev)` until the owner reads them and adds the override label. That stops a change
+  to the review or to what later sessions load
+  from merging on the old review's say-so. It can't stop a hostile one: GitHub runs a pull request's own copy of its
+  workflows, so a PR can replace `ai-review.yml` with a job that passes. The owner reads every workflow change.
+
+  Commit the release to `dev` through a pull request and promote it. A commit that
   lands on `master` alone diverges the branches, and the next `dev` → `master` PR reverts it silently.
 
-  After a release, fast-forward `dev` to `master` (`git push origin master:dev`): the merge commit then
-  lives on both branches and GitHub's "ahead/behind" counter reads 0/0. Until then it reads "`master` is N
-  commits ahead of `dev`", which is cosmetic (every PR merge mints a merge commit on the base branch). The
-  real drift check is content: `git fetch origin && git diff --quiet origin/master origin/dev`.
+  After a release, GitHub's "ahead/behind" counter reads "`master` is N commits ahead of `dev`". That is
+  cosmetic (every PR merge mints a merge commit on the base branch), and nobody can fast-forward `dev` by push.
+  The real drift check is content: `git fetch origin && git diff --quiet origin/master origin/dev`.
 
 ## Cutting a release
 
@@ -48,8 +68,7 @@ Only the owner decides to release. The checklist, in order:
 3. Regenerate `web/openapi.snapshot.json` (command in `tests/unit/test_openapi_snapshot.py`) and the two
    generated website files, `python scripts/build_feed.py` and `python scripts/build_llms_full.py`.
 4. Run `safety-review` on Opus on the release diff (`git diff origin/master...dev`; a release always gets one)
-   BEFORE the release commit's branch run, so its fixes land ahead of the one CI run. Then push `dev`, open the
-   `dev` → `master` PR, and merge once its checks show green.
+   BEFORE the release commit's branch run, so its fixes land ahead of the one CI run. Merge the release commit into
+   `dev` by pull request, open the `dev` → `master` PR, and merge once its checks show green.
 5. Tag `vX.Y.Z` on `master`, and wait for the tag build to finish before pushing anything to `dev`: a push of the
    same SHA shares the tag build's concurrency group and can displace it, so `:latest` never publishes.
-6. Fast-forward `dev` to `master`.

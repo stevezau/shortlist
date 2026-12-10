@@ -59,14 +59,13 @@ export function CronInput({
           </p>
         ) : (
           <p className="text-xs text-destructive-text">
-            Unrecognised schedule. It won’t be saved.
+            Can’t read that schedule. It isn’t saved.
           </p>
         ))}
       {/* Always visible, never state-dependent: the box normally opens with a cron already in it,
           so a hint that only showed when empty was a hint nobody ever saw. */}
       <p className="text-xs text-muted-foreground">
-        Type plain English (“every 30 minutes”, “mondays at 9pm”) or a cron
-        expression.
+        Try “every 30 minutes” or “mondays at 9pm”. Cron works too.
       </p>
     </div>
   );

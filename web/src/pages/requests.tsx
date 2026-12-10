@@ -1,5 +1,5 @@
 import { ArrowUpDown, SlidersHorizontal } from "lucide-react";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { PageHeader } from "@/components/page-header";
@@ -16,7 +16,6 @@ import {
   ANY_LANGUAGE,
   FilterChip,
   FilterSelect,
-  MAX_LOADED,
   PeopleFilter,
   RATING_OPTIONS,
   RequestTabs,
@@ -27,13 +26,15 @@ import {
   arrViewFor,
   languageOptions,
   peopleOn,
-  sortRequests,
   type ArrView,
   type MediaFilter,
   type RequestSort,
   type RequestView,
 } from "@/components/requests/request-parts";
+import { RequestPager } from "@/components/requests/request-pager";
+import { readPageSize, savePageSize } from "@/lib/request-page-size";
 import { Button } from "@/components/ui/button";
+import { apiErrorMessage } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
 import { languageName } from "@/lib/request-language";
 import {
@@ -42,17 +43,23 @@ import {
   useRequestAgain,
   useDeleteRequests,
   useRejectRequests,
-  useRequests,
+  useRequestIds,
+  useRequestsPage,
   useRestoreRequests,
   useSendRequests,
   useSettings,
   useUsers,
 } from "@/lib/queries";
-import type { RequestCandidate } from "@/lib/types";
+import { useBatchedSend } from "@/lib/use-batched-send";
+import type { RequestCandidate, RequestListParams } from "@/lib/types";
 import { displayNameLookup } from "@/lib/user-names";
 
+/** How long typing pauses before the search goes to the server. */
+const SEARCH_DELAY_MS = 300;
+
+const TAB_STATUS = { waiting: "pending", sent: "sent", rejected: "rejected" } as const;
+
 export function RequestsPage() {
-  const requestsQuery = useRequests();
   const settingsQuery = useSettings();
   const arrStatusQuery = useArrStatus();
   // `isPending` is the FIRST load only — a background refetch keeps the last answer on screen, so a
@@ -64,12 +71,13 @@ export function RequestsPage() {
   // name resolves to itself, which is exactly what this page showed before.
   const usersQuery = useUsers();
   const send = useSendRequests();
+  const batch = useBatchedSend();
   const reject = useRejectRequests();
   const del = useDeleteRequests();
   const restore = useRestoreRequests();
   const clear = useClearRequests();
   const again = useRequestAgain();
-  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const idsQuery = useRequestIds();
   // Opens on Waiting, but a `?tab=sent` deep-link (e.g. the dashboard's "View the full send log")
   // lands straight on that view. `?tab=dismissed` is an accepted alias for the renamed Rejected tab.
   const [searchParams] = useSearchParams();
@@ -89,13 +97,50 @@ export function RequestsPage() {
   const [language, setLanguage] = useState(ANY_LANGUAGE);
   // Whose requests to show. Empty = everyone's, so the page opens unfiltered.
   const [people, setPeople] = useState<Set<string>>(new Set());
-  // Free text from the search: narrows the list to titles, or wanters, containing it.
+  // Free text from the search: narrows the list to titles, or wanters, containing it. `query` is what is
+  // typed; `searchText` is what the server is asked, once typing pauses.
   const [query, setQuery] = useState("");
+  const [searchText, setSearchText] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchText(query.trim()), SEARCH_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const [pageSize, setPageSizeState] = useState(readPageSize);
   // The rating, vote and language filters live behind one Filters button rather than as always-on
   // dropdowns.
   const [filtersOpen, setFiltersOpen] = useState(false);
   const filtersId = useId();
   const tabsId = useId();
+
+  // Which list this is: any change of tab, filter or sort starts again from the first page with nothing
+  // ticked. Page and selection are stored with the key they were made under, so a stale one reads as empty
+  // without an effect to reset it.
+  const listParams: Omit<RequestListParams, "limit" | "offset"> = {
+    status: TAB_STATUS[view],
+    sort,
+    wanted_by: [...people].sort(),
+    media_type: media === "all" ? undefined : media,
+    min_rating: Number(minRating) || undefined,
+    min_votes: Number(minVotes) || undefined,
+    language: language === ANY_LANGUAGE ? undefined : language,
+    q: searchText || undefined,
+  };
+  const listKey = JSON.stringify(listParams);
+  const pageKey = `${listKey}|${pageSize}`;
+  const [pageAt, setPageAt] = useState({ key: "", page: 0 });
+  const page = pageAt.key === pageKey ? pageAt.page : 0;
+  const setPage = (next: number) => setPageAt({ key: pageKey, page: next });
+  const [ticked, setTicked] = useState<{ key: string; ids: Set<number> }>({ key: "", ids: new Set() });
+  const selected = useMemo(() => (ticked.key === listKey ? ticked.ids : new Set<number>()), [ticked, listKey]);
+  const setSelected = (update: (prev: Set<number>) => Set<number>) =>
+    setTicked({ key: listKey, ids: update(selected) });
+
+  const params: RequestListParams = { ...listParams, limit: pageSize, offset: page * pageSize };
+  const requestsQuery = useRequestsPage(params);
+  const data = requestsQuery.data;
+  // What the controls were built from is only trustworthy once the answer is for THIS request; while the
+  // previous page is still showing, leave the self-healing below alone.
+  const fresh = data !== undefined && !requestsQuery.isPlaceholderData;
 
   const togglePerson = (name: string) =>
     setPeople((prev) => {
@@ -111,6 +156,7 @@ export function RequestsPage() {
     setLanguage(ANY_LANGUAGE);
     setPeople(new Set());
     setQuery("");
+    setSearchText("");
   };
 
   const toggle = (id: number) =>
@@ -126,146 +172,74 @@ export function RequestsPage() {
     [usersQuery.data],
   );
 
-  // `?? []` inline would be a fresh array every render, so both memos below would recompute on
-  // every render (and eslint says so).
-  const rows = useMemo(() => requestsQuery.data ?? [], [requestsQuery.data]);
-  const pending = useMemo(
-    () => rows.filter((r) => r.status === "pending"),
-    [rows],
-  );
-  const sent = useMemo(() => rows.filter((r) => r.status === "sent"), [rows]);
-  const rejected = useMemo(
-    () => rows.filter((r) => r.status === "rejected"),
-    [rows],
-  );
+  const items = useMemo(() => data?.items ?? [], [data]);
+  const total = data?.total ?? 0;
+  const counts = data?.counts;
+
+  // Whether anything is hiding titles right now — drives the "Clear filters" control and the
+  // "nothing clears these filters" note. The media split is excluded on purpose: it only renders
+  // when both types are present, so it can never be the reason a list is empty.
+  const refinements = {
+    rating: minRating !== "0",
+    votes: minVotes !== "0",
+    language: language !== ANY_LANGUAGE,
+    people: people.size > 0,
+    media: media !== "all",
+    search: searchText !== "",
+  };
+  // Whether any refinement other than `skip` is set: it can be what hides a facet value the controls miss.
+  const narrowedExcept = (skip: keyof typeof refinements) =>
+    Object.entries(refinements).some(([name, on]) => on && name !== skip);
+  const filtered = narrowedExcept("media");
 
   // Which tab is really on screen. Waiting and Sent are always offered; Rejected only exists once
   // something has been rejected, so a stale `?tab=rejected` — or the last rejected title being
   // allowed again while you look at it — falls back to Waiting rather than leaving the view blank.
-  const active: RequestView =
-    view === "rejected" && rejected.length === 0 ? "waiting" : view;
-  const activeFull =
-    active === "waiting" ? pending : active === "sent" ? sent : rejected;
+  const rejectedGone = view === "rejected" && fresh && !filtered && counts?.rejected === 0;
+  if (rejectedGone) setView("waiting");
+  const active: RequestView = rejectedGone ? "waiting" : view;
 
-  // Everyone on the server is offered; the counts beside them describe the tab you're on. Offering
-  // only the names found on the page meant somebody whose requests were all older than the 500 this
-  // page loads could never be picked — see `peopleOn`.
+  // Everyone on the server is offered; the counts beside them describe the tab you're on.
   const usernames = useMemo(
     () => (usersQuery.data ?? []).map((u) => u.username).filter(Boolean),
     [usersQuery.data],
   );
   const peopleOptions = useMemo(
-    () => peopleOn(activeFull, nameOf, usernames),
-    [activeFull, nameOf, usernames],
+    () => peopleOn(data?.people ?? [], nameOf, usernames),
+    [data, nameOf, usernames],
   );
-  // A name whose titles have all been sent since you ticked it is no longer offered — filtering on
-  // it would empty the list with no visible chip to un-tick. Dropping it is the same self-healing
-  // the stale media filter does below.
-  const activePeople = useMemo(() => {
-    const offered = new Set(peopleOptions.map((p) => p.name));
-    return new Set([...people].filter((name) => offered.has(name)));
-  }, [people, peopleOptions]);
+  // A name nobody on the server carries any more is dropped rather than left filtering: filtering on it
+  // would empty the list with no visible chip to un-tick. While another filter is set, a name can be
+  // missing only because that filter hides their titles, so it stays.
+  if (
+    fresh &&
+    !narrowedExcept("people") &&
+    [...people].some((name) => !peopleOptions.some((p) => p.name === name))
+  ) {
+    setPeople(new Set([...people].filter((name) => peopleOptions.some((p) => p.name === name))));
+  }
 
-  // The names go to the SERVER, which applies them before its 500-row cap — so picking someone
-  // reaches titles the read above never loaded, which is the whole point of the filter ("what does
-  // this new person still need?"). With nobody picked this is the same query key as `requestsQuery`,
-  // so the page still makes one request, not two.
-  const filteredQuery = useRequests([...activePeople]);
-  // What the lists on screen are built from. Until that answer lands — and if it fails — this stays
-  // the loaded page, which `applyPeople` below narrows client-side exactly as it did before, so a
-  // chip never blanks the list while it waits and never leaks someone else's titles into it.
-  const listRows = filteredQuery.data ?? rows;
+  // A language nothing on the tab is in any more (its last title was just sent) is dropped rather than
+  // left filtering, the same self-healing the media filter does. The facet leaves out the language filter
+  // itself, but not the others: while one of them is set, a language can be missing only because that
+  // filter hides its titles, and it stays so its chip can be removed.
+  const offeredLanguages = languageOptions(data?.languages ?? []);
+  const languageChoices =
+    language === ANY_LANGUAGE || offeredLanguages.some((o) => o.value === language)
+      ? offeredLanguages
+      : [...offeredLanguages, { value: language, label: language ? languageName(language) : "Unknown" }];
+  const activeLanguage =
+    !fresh || narrowedExcept("language") || offeredLanguages.some((o) => o.value === language)
+      ? language
+      : ANY_LANGUAGE;
+  if (activeLanguage !== language) setLanguage(activeLanguage);
 
-  const applyPeople = <T extends { wanters: string[] }>(list: T[]): T[] =>
-    activePeople.size === 0
-      ? list
-      : list.filter((r) => (r.wanters ?? []).some((w) => activePeople.has(w)));
+  // The Movies/Shows split, scoped to the active tab and only offered when the tab mixes both types
+  // (splitting an all-movies queue helps no one). A stale choice falls back to "all" once one type is gone,
+  // unless another filter is what hid the other type.
+  const showMediaFilter = (data?.media.movie ?? 0) > 0 && (data?.media.show ?? 0) > 0;
+  if (fresh && !narrowedExcept("media") && !showMediaFilter && media !== "all") setMedia("all");
 
-  // The media filter (Movies/Shows) narrows whichever list is on screen — and select-all/counts
-  // follow what's visible, not the whole queue. It only applies to a list that actually mixes both
-  // types: once a list is single-type its filter control is hidden, so a stale "Shows" (e.g. after
-  // the shows were all sent) must fall back to "all" rather than strand the remaining movies.
-  const applyMedia = <T extends { media_type: string }>(list: T[]): T[] => {
-    if (media === "all") return list;
-    const mixed =
-      list.some((r) => r.media_type === "movie") &&
-      list.some((r) => r.media_type === "show");
-    return mixed ? list.filter((r) => r.media_type === media) : list;
-  };
-  // The rating and vote floors hide weaker titles; like the media filter they narrow what's on
-  // screen (and so what select-all/counts act on).
-  const ratingFloor = Number(minRating) || 0;
-  const votesFloor = Number(minVotes) || 0;
-  const applyThresholds = <T extends { rating: number; vote_count: number }>(
-    list: T[],
-  ): T[] =>
-    list.filter((r) => r.rating >= ratingFloor && r.vote_count >= votesFloor);
-  // Narrows the same way, to one original language. A title with none recorded is in no named
-  // language, so it only shows under Any or Unknown.
-  const applyLanguage = (list: RequestCandidate[]): RequestCandidate[] =>
-    activeLanguage === ANY_LANGUAGE
-      ? list
-      : list.filter((r) => r.language === activeLanguage);
-  // The search's free text. Matches the title, and the people who wanted it by username or by the name
-  // the Users page shows — so "sarah" finds her titles before she is picked as a chip.
-  const needle = query.trim().toLowerCase();
-  const applyQuery = (list: RequestCandidate[]): RequestCandidate[] =>
-    !needle
-      ? list
-      : list.filter(
-          (r) =>
-            r.title.toLowerCase().includes(needle) ||
-            (r.wanters ?? []).some(
-              (w) => w.toLowerCase().includes(needle) || nameOf(w).toLowerCase().includes(needle),
-            ),
-        );
-  const narrow = (list: RequestCandidate[]) =>
-    sortRequests(applyQuery(applyLanguage(applyThresholds(applyPeople(applyMedia(list))))), sort);
-  // Built from the server's answer, not from `pending`/`sent`/`rejected` — those stay the loaded
-  // page, because the tab counts and the "Wanted by" roster have to keep describing the whole inbox
-  // rather than the slice a picked name narrowed it to.
-  const pendingRows = listRows.filter((r) => r.status === "pending");
-  const sentRows = listRows.filter((r) => r.status === "sent");
-  const rejectedRows = listRows.filter((r) => r.status === "rejected");
-  const activeShown =
-    active === "waiting"
-      ? pendingRows
-      : active === "sent"
-        ? sentRows
-        : rejectedRows;
-  // The languages offered describe the tab you're on: the loaded page, plus the server's answer once a
-  // name is picked, which can reach titles the page never loaded. A language nothing on the tab is in
-  // any more (its last title was just sent) is dropped rather than left filtering — the same
-  // self-healing the people filter does.
-  const languageChoices = languageOptions([...activeFull, ...activeShown]);
-  const activeLanguage = languageChoices.some((o) => o.value === language)
-    ? language
-    : ANY_LANGUAGE;
-  const pendingShown = narrow(pendingRows);
-  // Only the tab on screen reads these two, so the others are not filtered and sorted every render.
-  const sentShown = active === "sent" ? narrow(sentRows) : [];
-  const rejectedShown = active === "rejected" ? narrow(rejectedRows) : [];
-
-  // The count beside a PICKED name is re-read from the server's answer, which isn't capped to this
-  // page — otherwise the chip could say "(12)" beside a list of forty of that person's titles.
-  // Unpicked names keep the loaded page's count; nothing better exists until they're picked.
-  const exactCounts = new Map(
-    peopleOn(activeShown, nameOf, usernames).map((p) => [p.name, p.count]),
-  );
-  const peopleChips = peopleOptions.map((p) =>
-    activePeople.has(p.name)
-      ? { ...p, count: exactCounts.get(p.name) ?? p.count }
-      : p,
-  );
-  // Whether anything is hiding titles right now — drives the "Clear filters" control and the
-  // "nothing clears these filters" note. The media split is excluded on purpose: it only renders
-  // when both types are present, so it can never be the reason a list is empty.
-  const filtered =
-    minRating !== "0" ||
-    minVotes !== "0" ||
-    activeLanguage !== ANY_LANGUAGE ||
-    activePeople.size > 0 ||
-    needle !== "";
   // How many of the Filters menu's own choices are set, for the count on its button.
   const menuFiltersSet =
     (minRating !== "0" ? 1 : 0) +
@@ -273,29 +247,56 @@ export function RequestsPage() {
     (activeLanguage !== ANY_LANGUAGE ? 1 : 0);
   const languageLabel = activeLanguage ? languageName(activeLanguage) : "Unknown language";
 
-  // Only visible pending rows are selectable, so an id lingering in the set after a send/reject or a
-  // filter change is harmless, but scoping to what's shown keeps the count honest.
-  const selectedPending = pendingShown
-    .filter((r) => selected.has(r.id))
-    .map((r) => r.id);
-  const allChecked =
-    pendingShown.length > 0 && selectedPending.length === pendingShown.length;
+  // An action can empty the last page; land on the new last one instead of an empty page.
+  const lastPage = Math.max(0, Math.ceil(total / pageSize) - 1);
+  if (fresh && page > lastPage) setPageAt({ key: pageKey, page: lastPage });
+
+  // Selection spans pages: it is the ticked ids, wherever they are. The header checkbox ticks the page.
+  const selectedPending = [...selected];
+  const allChecked = items.length > 0 && items.every((r) => selected.has(r.id));
   const busy =
     send.isPending ||
+    batch.progress?.running === true ||
     reject.isPending ||
     del.isPending ||
     restore.isPending ||
     clear.isPending ||
-    again.isPending;
+    again.isPending ||
+    idsQuery.isPending;
 
   const toggleAll = () =>
-    setSelected(
-      allChecked ? new Set() : new Set(pendingShown.map((r) => r.id)),
-    );
+    setSelected((prev) => {
+      const next = new Set(prev);
+      for (const r of items) {
+        if (allChecked) next.delete(r.id);
+        else next.add(r.id);
+      }
+      return next;
+    });
+
+  // Every title the filters match, on any page. Waiting is the only tab with a selection, but the same
+  // answer serves "Clear all" and "Allow all again".
+  const matchingIds = async (): Promise<number[]> =>
+    total <= items.length ? items.map((r) => r.id) : idsQuery.mutateAsync(listParams);
+
+  const selectAllMatching = () =>
+    idsQuery.mutate(listParams, {
+      onSuccess: (ids) => setSelected(() => new Set(ids)),
+    });
+
+  // The "Skipped ..." notes describe the last send, so they go as soon as the owner acts again or changes the
+  // list. A batch still running keeps its progress.
+  const clearSendNotes = () => {
+    if (!send.isPending) send.reset();
+    if (batch.progress?.running !== true) batch.dismiss();
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of list should clear them
+  useEffect(clearSendNotes, [listKey]);
 
   const act = (mutate: () => void) => {
+    clearSendNotes();
     mutate();
-    setSelected(new Set());
+    setSelected(() => new Set());
   };
 
   // A per-row decision keeps the batch someone is assembling, but must still drop the title it just
@@ -304,6 +305,7 @@ export function RequestsPage() {
   // pending, so leaving its id in `selected` lets the toolbar's Reject land on a title that was just
   // sent (unlike /delete, /reject doesn't exclude sent rows), stamping it rejected with a sent_at.
   const decide = (id: number, mutate: () => void) => {
+    clearSendNotes();
     mutate();
     setSelected((prev) => {
       const next = new Set(prev);
@@ -365,7 +367,9 @@ export function RequestsPage() {
             <QueryBoundary
               query={requestsQuery}
               skeleton={<RequestsSkeleton />}
-              isEmpty={(data) => data.length === 0}
+              isEmpty={(page) =>
+                !filtered && page.counts.pending + page.counts.sent + page.counts.rejected === 0
+              }
               empty={
                 <RequestsEmptyState requestsEnabled={requestsEnabled} autoSend={autoSend} />
               }
@@ -375,39 +379,12 @@ export function RequestsPage() {
                 // fold and read as missing. Waiting + Sent are always offered; Rejected appears
                 // only once something's been rejected.
                 const tabs: { value: RequestView; label: string; count: number }[] = [
-                  { value: "waiting", label: "Waiting", count: pending.length },
-                  { value: "sent", label: "Sent", count: sent.length },
+                  { value: "waiting", label: "Waiting", count: counts?.pending ?? 0 },
+                  { value: "sent", label: "Sent", count: counts?.sent ?? 0 },
                 ];
-                if (rejected.length > 0) {
-                  tabs.push({ value: "rejected", label: "Rejected", count: rejected.length });
+                if ((counts?.rejected ?? 0) > 0 || active === "rejected") {
+                  tabs.push({ value: "rejected", label: "Rejected", count: counts?.rejected ?? 0 });
                 }
-
-                // The Movies/Shows split, scoped to the active tab's list — only offered when that list
-                // actually mixes both types (splitting an all-movies queue helps no one).
-                const movieCount = activeFull.filter(
-                  (r) => r.media_type === "movie",
-                ).length;
-                const showCount = activeFull.length - movieCount;
-                const showMediaFilter = movieCount > 0 && showCount > 0;
-
-                // The page limit says one of two different things, and must not say the wrong one.
-                // Unpicked, the read really is capped and some history is off the page. Once a name
-                // is picked the server re-reads the whole history for those people BEFORE capping,
-                // so the limit no longer describes what's on screen — unless their own titles fill
-                // it. Until that answer arrives (or if it failed) the list is still the loaded page
-                // narrowed here, so the unfiltered note stands.
-                const namesServed =
-                  activePeople.size > 0 && filteredQuery.data !== undefined;
-                const picked =
-                  activePeople.size === 1 ? "the name" : "the names";
-                const capNote =
-                  rows.length < MAX_LOADED
-                    ? null
-                    : !namesServed
-                      ? `This page loads the first ${MAX_LOADED} titles: waiting first, then sent, then rejected. Some sent or rejected titles may be missing. Pick a name under “Wanted by” to see every title for that person.`
-                      : listRows.length >= MAX_LOADED
-                        ? `Showing the first ${MAX_LOADED} titles for ${picked} you picked.`
-                        : `Showing every title on file for ${picked} you picked, beyond the ${MAX_LOADED} this page loads.`;
 
                 return (
                   <div className="space-y-6">
@@ -437,16 +414,16 @@ export function RequestsPage() {
                         aria-labelledby={`${tabsId}-${active}`}
                         className="space-y-3"
                       >
-                      {(showMediaFilter || activeFull.length > 1) && (
+                      {(showMediaFilter || total > 1 || filtered) && (
                         <div className="flex flex-wrap items-center gap-2">
-                          {showMediaFilter && (
-                            <select aria-label="Filter by library" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="h-9 rounded-md border bg-background px-3 text-xs"><option value="all">All types ({activeFull.length})</option><option value="movie">Movies ({movieCount})</option><option value="show">Shows ({showCount})</option></select>
+                          {(showMediaFilter || media !== "all") && (
+                            <select aria-label="Filter by library" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="h-9 rounded-md border bg-background px-3 text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></select>
                           )}
-                          {activeFull.length > 1 && (
+                          {(total > 1 || filtered) && (
                             <>
                               <PeopleFilter
-                                people={peopleChips}
-                                selected={activePeople}
+                                people={peopleOptions}
+                                selected={people}
                                 onToggle={togglePerson}
                                 query={query}
                                 onQuery={setQuery}
@@ -492,7 +469,7 @@ export function RequestsPage() {
                           )}
                         </div>
                       )}
-                      {filtersOpen && activeFull.length > 1 && (
+                      {filtersOpen && (total > 1 || filtered) && (
                         <div
                           id={filtersId}
                           className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-md border bg-card px-3 py-2"
@@ -525,15 +502,18 @@ export function RequestsPage() {
                           left to undo it pointed at a "Clear filters" that did not exist. */}
                       {filtered && (
                         <div className="flex flex-wrap items-center gap-2">
-                          {needle && (
+                          {searchText && (
                             <FilterChip
-                              label={`“${query.trim()}”`}
+                              label={`“${searchText}”`}
                               removeLabel="Clear the search"
-                              onRemove={() => setQuery("")}
+                              onRemove={() => {
+                                setQuery("");
+                                setSearchText("");
+                              }}
                             />
                           )}
-                          {peopleChips
-                            .filter((person) => activePeople.has(person.name))
+                          {peopleOptions
+                            .filter((person) => people.has(person.name))
                             .map((person) => (
                               <FilterChip
                                 key={person.name}
@@ -572,18 +552,11 @@ export function RequestsPage() {
                           </button>
                         </div>
                       )}
-                      {/* Only when the cap is actually in play — otherwise it is a note about a
-                          limit nobody has hit. Wording decided above. */}
-                      {capNote && (
-                        <p className="text-xs text-muted-foreground">
-                          {capNote}
-                        </p>
-                      )}
-
                     {active === "waiting" && (
                       <WaitingSection
-                        pending={pending}
-                        pendingShown={pendingShown}
+                        items={items}
+                        total={total}
+                        filtered={filtered}
                         selected={selected}
                         selectedPending={selectedPending}
                         allChecked={allChecked}
@@ -596,20 +569,26 @@ export function RequestsPage() {
                         arrView={arrView}
                         nameOf={nameOf}
                         send={send}
+                        batch={batch}
                         reject={reject}
                         del={del}
                         toggle={toggle}
                         toggleAll={toggleAll}
+                        selectAllMatching={selectAllMatching}
+                        selectingAll={idsQuery.isPending}
+                        selectAllError={idsQuery.error}
                         act={act}
                         decide={decide}
-                        clearSelection={() => setSelected(new Set())}
+                        clearSelection={() => setSelected(() => new Set())}
                       />
                     )}
 
                     {active === "sent" && (
                       <SentSection
-                        sent={sent}
-                        sentShown={sentShown}
+                        items={items}
+                        total={total}
+                        filtered={filtered}
+                        onClearAll={() => void matchingIds().then((ids) => clear.mutate(ids), () => undefined)}
                         viaSeerr={viaSeerr}
                         radarrUrl={radarrUrl}
                         sonarrUrl={sonarrUrl}
@@ -622,15 +601,38 @@ export function RequestsPage() {
                       />
                     )}
 
-                    {active === "rejected" && rejected.length > 0 && (
+                    {active === "rejected" && (
                       <RejectedSection
-                        rejected={rejected}
-                        rejectedShown={rejectedShown}
+                        items={items}
+                        total={total}
+                        onAllowAll={() => void matchingIds().then((ids) => restore.mutate(ids), () => undefined)}
                         restore={restore}
                         busy={busy}
                         nameOf={nameOf}
                       />
                     )}
+
+                    {active !== "waiting" && idsQuery.isError && (
+                      <p role="alert" className="text-sm text-destructive-text">
+                        {apiErrorMessage(
+                          idsQuery.error,
+                          "That didn't go through. Check the server log and try again.",
+                        )}
+                      </p>
+                    )}
+
+                    <RequestPager
+                      total={total}
+                      offset={page * pageSize}
+                      shown={items.length}
+                      pageSize={pageSize}
+                      onPrevious={() => setPage(Math.max(0, page - 1))}
+                      onNext={() => setPage(page + 1)}
+                      onPageSize={(size) => {
+                        savePageSize(size);
+                        setPageSizeState(size);
+                      }}
+                    />
                       </div>
                     </div>
                   </div>

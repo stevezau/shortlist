@@ -64,8 +64,10 @@ type KindBlockProps = {
 
 function KindBlock({ title, children }: { title: string; children: ReactNode }) {
   const headingId = useId();
+  // Children decide for themselves whether to render (a setting the row inherits renders null), so only
+  // the DOM knows whether anything follows the heading: hide the block when nothing does.
   return (
-    <section aria-labelledby={headingId} className="space-y-4 border-t pt-4">
+    <section aria-labelledby={headingId} className="space-y-4 border-t pt-4 [&:not(:has(h3+*))]:hidden">
       <h3 id={headingId} className="text-sm font-semibold">
         {title}
       </h3>
@@ -501,6 +503,17 @@ export function YourRequestsBlock(props: KindBlockProps) {
   );
 }
 
+/** The "From your watchlist" row has nothing to set: what it shows is each person's own Plex watchlist. */
+function WatchlistBlock() {
+  return (
+    <KindBlock title="What shows up">
+      <p className="text-sm text-muted-foreground">
+        Titles on each person's Plex watchlist that are in your library and that they haven't watched.
+      </p>
+    </KindBlock>
+  );
+}
+
 function PopularBlock(props: KindBlockProps) {
   return (
     <KindBlock title="What counts as popular">
@@ -526,6 +539,8 @@ function FillBlock({ fill, ...props }: KindBlockProps & { fill: RowFill }) {
       return <WatchItAgainBlock {...props} />;
     case "requests":
       return <YourRequestsBlock {...props} />;
+    case "watchlist":
+      return <WatchlistBlock />;
     case "popular":
       return <PopularBlock {...props} />;
   }

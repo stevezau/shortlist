@@ -27,6 +27,8 @@ SARAH = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SH
 REAL_FILM = 120  # seeded, and nobody has watched it
 TRAILER = 6001
 PLACEHOLDER_FILM, PLACEHOLDER_SHOW, ARRIVING_SHOW = 6002, 6003, 6004
+# Past on purpose: a watch dated after a future `addedAt` would be rejected as a future stamp and read as undated.
+PLACEHOLDER_ADDED = 1_750_000_000
 
 
 def _trailer_of(rating_key: int, film: FakeMovie) -> FakeMovie:
@@ -48,7 +50,7 @@ def _show(state: FakePlexState, rating_key: int, tmdb_id: int, *, seasons: dict[
         rating_key=rating_key,
         title=f"Show {rating_key}",
         year=2026,
-        added_at=1_800_000_000,
+        added_at=PLACEHOLDER_ADDED,
         tmdb_id=tmdb_id,
         audience_rating=7.0,
         media_type="show",
@@ -60,7 +62,7 @@ def _show(state: FakePlexState, rating_key: int, tmdb_id: int, *, seasons: dict[
             rating_key=rating_key * 100 + offset,
             title=f"S{season:02}E{n:02}",
             year=2026,
-            added_at=1_800_000_000,
+            added_at=PLACEHOLDER_ADDED,
             tmdb_id=tmdb_id * 100 + offset,
             audience_rating=0.0,
             media_type="episode",
@@ -79,7 +81,7 @@ def state() -> FakePlexState:
         rating_key=PLACEHOLDER_FILM,
         title="Not Here Yet",
         year=2026,
-        added_at=1_800_000_000,
+        added_at=PLACEHOLDER_ADDED,
         tmdb_id=99_001,
         audience_rating=7.0,
         labels=[PLACEHOLDER_LABEL],
@@ -108,11 +110,15 @@ def _section(plex: PlexClient, kind: MediaType):
     return plex.sections_by_type()[kind]
 
 
-def _watch(state: FakePlexState, *keys: int) -> None:
+def _watch(state: FakePlexState, *keys: int, viewed_at: int = 1_760_000_000) -> None:
     for key in keys:
-        state.history.append(
-            FakeHistoryEntry(account_id=SARAH.plex_account_id, rating_key=key, viewed_at=1_760_000_000)
-        )
+        state.history.append(FakeHistoryEntry(account_id=SARAH.plex_account_id, rating_key=key, viewed_at=viewed_at))
+
+
+def _after(state: FakePlexState, key: int) -> int:
+    """A moment after one item was added: a trailer play can only be dated then (#226)."""
+    item = state.movies.get(key) or state.shows[key]
+    return item.added_at + 100
 
 
 def _source(plex: PlexClient, state: FakePlexState) -> ShareTokenWatchSource:
@@ -160,13 +166,13 @@ class TestPlaceholderKeys:
 
         key = _section(plex, MediaType.MOVIE).key
         calls: list[str] = []
-        real = plex._read_placeholder_keys
+        real = plex._read_placeholders
 
         def counted(section_key, media_type):
             calls.append(section_key)
             return real(section_key, media_type)
 
-        plex._read_placeholder_keys = counted
+        plex._read_placeholders = counted
         with ThreadPoolExecutor(8) as pool:
             answers = set(pool.map(lambda _: plex.placeholder_keys(key, MediaType.MOVIE), range(8)))
         assert calls == [str(key)] and answers == {frozenset({TRAILER, PLACEHOLDER_FILM})}
@@ -180,7 +186,7 @@ class TestPlaceholderKeys:
 
 class TestWatchedRead:
     def test_playing_the_trailer_is_not_watching_the_film(self, plex: PlexClient, state: FakePlexState):
-        _watch(state, TRAILER)
+        _watch(state, TRAILER, viewed_at=_after(state, TRAILER))
         assert (state.movies[REAL_FILM].tmdb_id, MediaType.MOVIE) not in _watched(plex, state)
 
     def test_watching_the_real_copy_still_counts_beside_an_unwatched_trailer(
@@ -201,7 +207,8 @@ class TestWatchedRead:
 
     def test_the_cache_sync_read_drops_trailer_plays_too(self, plex: PlexClient, state: FakePlexState):
         """`fetch_section` is what the server's watch cache syncs from; `fetch` is the run's own read."""
-        _watch(state, TRAILER, REAL_FILM + 1)
+        _watch(state, TRAILER, viewed_at=_after(state, TRAILER))
+        _watch(state, REAL_FILM + 1)
         read = _source(plex, state).fetch_section(SARAH, _section(plex, MediaType.MOVIE), MediaType.MOVIE)
         tmdb_ids = {w.tmdb_id for w in read.items}
         assert state.movies[REAL_FILM].tmdb_id not in tmdb_ids
@@ -212,6 +219,61 @@ class TestWatchedRead:
         state.ignores_label_filter = True
         _watch(state, TRAILER)
         assert (state.movies[REAL_FILM].tmdb_id, MediaType.MOVIE) in _watched(plex, state)
+
+
+class TestWatchBeforeThePlaceholder:
+    """Plex keeps watch state per title, so a placeholder added after a real watch reads with that
+    watch's old date (#226). A trailer play can only be dated at or after the placeholder exists."""
+
+    def test_a_film_watched_before_its_placeholder_was_added_counts(self, plex: PlexClient, state: FakePlexState):
+        _watch(state, PLACEHOLDER_FILM, viewed_at=1_700_000_000)
+        assert (99_001, MediaType.MOVIE) in _watched(plex, state)
+
+    def test_a_show_watched_before_its_placeholder_was_added_counts_as_started_only(
+        self, plex: PlexClient, state: FakePlexState
+    ):
+        _watch(state, PLACEHOLDER_SHOW, viewed_at=1_700_000_000)
+        state.remove_watched_episodes(SARAH.plex_account_id, PLACEHOLDER_SHOW)
+        items = {w.tmdb_id: w for w in _source(plex, state).fetch(SARAH, min_completion=0.9)}
+        assert items[99_002].only_played_earlier
+
+    @pytest.mark.parametrize(("key", "tmdb_id"), [(PLACEHOLDER_FILM, 99_001), (PLACEHOLDER_SHOW, 99_002)])
+    def test_a_play_dated_exactly_when_the_placeholder_was_added_is_a_trailer_play(
+        self, plex: PlexClient, state: FakePlexState, key: int, tmdb_id: int
+    ):
+        _watch(state, key, viewed_at=(state.movies.get(key) or state.shows[key]).added_at)
+        assert tmdb_id not in {w.tmdb_id for w in _source(plex, state).fetch(SARAH, min_completion=0.9)}
+
+    def test_the_cache_sync_read_keeps_the_earlier_watch_and_stays_complete(
+        self, plex: PlexClient, state: FakePlexState
+    ):
+        _watch(state, PLACEHOLDER_FILM, viewed_at=1_700_000_000)
+        read = _source(plex, state).fetch_section(SARAH, _section(plex, MediaType.MOVIE), MediaType.MOVIE)
+        assert 99_001 in {w.tmdb_id for w in read.items}
+        assert read.covers_window
+
+    def test_a_placeholder_with_no_added_date_drops_its_plays(self, plex: PlexClient, state: FakePlexState):
+        state.movies[PLACEHOLDER_FILM].omit_added_at = True
+        _watch(state, PLACEHOLDER_FILM, viewed_at=1_700_000_000)
+        assert (99_001, MediaType.MOVIE) not in _watched(plex, state)
+
+
+class TestPlaceholderAddedAt:
+    def test_each_placeholder_carries_its_added_date(self, plex: PlexClient, state: FakePlexState):
+        added = plex.placeholder_added_at(_section(plex, MediaType.MOVIE).key, MediaType.MOVIE)
+        assert added is not None
+        assert {key: int(when.timestamp()) for key, when in added.items()} == {
+            TRAILER: state.movies[TRAILER].added_at,
+            PLACEHOLDER_FILM: state.movies[PLACEHOLDER_FILM].added_at,
+        }
+
+    def test_a_show_with_real_episodes_is_left_out(self, plex: PlexClient):
+        added = plex.placeholder_added_at(_section(plex, MediaType.SHOW).key, MediaType.SHOW)
+        assert added is not None and set(added) == {PLACEHOLDER_SHOW}
+
+    def test_an_ignored_label_filter_is_unknown(self, plex: PlexClient, state: FakePlexState):
+        state.ignores_label_filter = True
+        assert plex.placeholder_added_at(_section(plex, MediaType.MOVIE).key, MediaType.MOVIE) is None
 
 
 class TestLibraryIndex:

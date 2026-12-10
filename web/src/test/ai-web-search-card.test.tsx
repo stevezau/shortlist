@@ -83,27 +83,28 @@ describe("AiWebSearchCard", () => {
     expect(screen.queryByText(/search\.formats/)).not.toBeInTheDocument();
   });
 
-  it("shows Exa's billing note only for Exa", () => {
+  it("ends the backend name with a full stop, no space before it", () => {
     renderCard({ ...OLLAMA, ...EXA, "llm_web.search_provider": "exa" });
-    expect(screen.getByText(/free tier/i)).toBeInTheDocument();
+    const line = screen.getByText("Exa").closest("p");
+    expect(line?.textContent).toBe("Searching with Exa. Change it in Connections.");
   });
 
-  it("says SearXNG searches are free", () => {
-    renderCard({ ...OLLAMA, ...SEARX, "llm_web.search_provider": "searxng" });
-    expect(screen.getByText(/searches are free/i)).toBeInTheDocument();
+  it("leaves vendor billing and limits out of the card", () => {
+    renderCard({ ...OLLAMA, ...EXA, "llm_web.search_provider": "exa" });
+    expect(screen.queryByText(/free tier/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/one search per recent watch/)).toBeInTheDocument();
   });
 
   it("does not describe per-watch searching on the provider's own backend", () => {
-    // That paragraph (one search per recent watch, capped, cached 14 days, shared server-wide) is
-    // only true of the external path. `native` is the DEFAULT now, so it is what most owners read.
+    // That line (one search per recent watch, capped) is only true of the external path. `native` is the DEFAULT now, so it is what most owners read.
     renderCard({ ...CLAUDE, "llm_web.search_provider": "native" });
-    expect(screen.queryByText(/one search per recent/)).not.toBeInTheDocument();
-    expect(screen.getByText(/no separate search to count/)).toBeInTheDocument();
+    expect(screen.queryByText(/one search per recent watch/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/AI tokens/)).not.toBeInTheDocument();
   });
 
   it("does describe it on an external backend, where it is true", () => {
     renderCard({ ...OLLAMA, ...SEARX, "llm_web.search_provider": "searxng" });
-    expect(screen.getByText(/one search per recent/)).toBeInTheDocument();
+    expect(screen.getByText(/one search per recent watch/)).toBeInTheDocument();
   });
 
   it("shows none of the detail while the source is switched off", () => {
@@ -112,7 +113,8 @@ describe("AiWebSearchCard", () => {
       false,
     );
     expect(screen.queryByText(/Searching with/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/How much it searches/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/one search per recent watch/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/The cost shows up as AI tokens/)).not.toBeInTheDocument();
   });
 
   it("treats a stored 'auto' as the default rather than showing a retired backend", () => {
@@ -123,10 +125,10 @@ describe("AiWebSearchCard", () => {
     ).toBeInTheDocument();
   });
 
-  it("names Keenable and says what it logs, and needs no key to be ready", () => {
+  it("names Keenable, needs no key to be ready, and leaves what it logs to Connections", () => {
     renderCard({ ...CLAUDE, "llm_web.search_provider": "keenable" });
     expect(screen.getByText("Keenable")).toBeInTheDocument();
-    expect(screen.getByText(/logs along with the IP address/i)).toBeInTheDocument();
+    expect(screen.queryByText(/logs/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/No Keenable/i)).not.toBeInTheDocument();
   });
 

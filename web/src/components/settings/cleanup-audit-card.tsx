@@ -43,7 +43,7 @@ export function CleanupAuditCard() {
           <div>
             <p className="font-medium">Plex audit</p>
             <p className="text-sm text-muted-foreground">
-              Rows on Plex that Shortlist created, read by label. Flags leftovers. A full uninstall removes these.
+              Lists every Shortlist row on Plex and flags leftovers.
             </p>
           </div>
           <Button
@@ -61,14 +61,14 @@ export function CleanupAuditCard() {
         {audit.isError && (
           <MutationAlert
             error={audit.error}
-            fallback="Couldn’t read your collections from Plex. Check the connection and try again."
+            fallback="Couldn’t read your rows from Plex. Check the connection and try again."
           />
         )}
 
         {audit.data &&
           (audit.data.total === 0 ? (
             <p className="text-sm text-muted-foreground">
-              Shortlist has no collections on your Plex right now.
+              Shortlist has no rows on your Plex right now.
             </p>
           ) : (
             <div className="space-y-3">

@@ -57,6 +57,7 @@ EXPECTED_IDS = {
     "because-you-watched",
     "seen-it-already",
     "your-requests",
+    "from-your-watchlist",
     "fresh-finds",
     "from-the-vault",
     "popular-here",
@@ -386,6 +387,41 @@ class TestEveryTemplateDelivers:
         assert delivered == [20, 10], f"newest arrival first, only what landed inside the window, got {delivered}"
         engine_ctx.tmdb.suggestions.assert_not_called()
         assert all(p.sources == ["requests"] for p in report.users[0].picks)
+
+    def test_from_your_watchlist_delivers_only_their_saved_titles_in_the_library_in_order(
+        self, engine_ctx, mock_plextv
+    ):
+        """Claims: "Titles on a person's own Plex watchlist that are now in your library" and "Rebuilt nightly".
+
+        Built from the watchlist ledger the run reads once; handed in directly, as the requests proof does.
+        A recommendation pool is offered too, and the idle hold is on, so "only their saved titles" and
+        "rebuilt nightly" each have something real to refuse.
+        """
+        import shortlist.engine.pipeline as pipeline_mod
+        from shortlist.engine.watchlist_row import WatchlistLedger, WatchlistTitle
+
+        spec = _spec("from-your-watchlist")
+        assert spec.watchlist_row, "the tile is a watchlist row"
+
+        def saved(tmdb_id: int) -> WatchlistTitle:
+            return WatchlistTitle(tmdb_id=tmdb_id, media_type=MediaType.MOVIE, title=f"t{tmdb_id}")
+
+        engine_ctx.watchlist_ledger = WatchlistLedger(
+            titles={100: [saved(20), saved(555), saved(10)]},  # 555 is saved but not in the library
+            read={100},
+        )
+        engine_ctx.history_source.fetch.return_value = _mixed_history()
+        engine_ctx.tmdb.suggestions.return_value = _movies(10, 20, 30)
+        engine_ctx.config.idle_hold_days = 90
+        engine_ctx.config.rows = [spec]
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        report = pipeline_mod.run(engine_ctx, [make_profile("sarah", account_id=100)])
+
+        delivered = [p.tmdb_id for p in _picks_by_row(report)["from_your_watchlist"]]
+        assert delivered == [20, 10], f"their saved titles that are in the library, in watchlist order, got {delivered}"
+        engine_ctx.tmdb.suggestions.assert_not_called()
+        assert all(p.sources == ["watchlist"] for p in report.users[0].picks)
 
     def test_fresh_finds_delivers_nothing_already_watched_and_rebuilds_nightly(self, engine_ctx, mock_plextv):
         """Claims: "Rebuilds nightly" and "Nothing already watched"."""

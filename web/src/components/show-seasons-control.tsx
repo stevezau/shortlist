@@ -137,12 +137,11 @@ export function ShowSeasonsControl({
       )}
       {target === "overseerr" ? (
         <p className="text-sm text-muted-foreground">
-          Seasons that air later follow Overseerr’s own “Monitor New Seasons”
-          option on its Sonarr server (All, by default).
+          Later seasons follow Overseerr’s “Monitor New Seasons” option.
         </p>
       ) : (
         <p className="text-sm text-muted-foreground">
-          Seasons that air later are picked up only with Every season.
+          Later seasons are picked up only with Every season.
         </p>
       )}
     </div>

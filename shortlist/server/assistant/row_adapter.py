@@ -376,6 +376,7 @@ class RowAdapter:
             "requests_window_days",
             "requests_tag_pattern",
             "requests_early_refresh",
+            "watchlist_row",
             "request_tag",
             "pick_order",
         }

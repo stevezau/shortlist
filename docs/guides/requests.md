@@ -135,16 +135,20 @@ wanted**. The language choice lists only the languages on the current tab, and t
 language on record are under **Unknown**. Active filters show as removable chips beside **Clear
 filters**, and switching tabs clears them.
 
+Each tab shows one page at a time. **Per page** sets 10, 25, 50, 100 or 200 titles, and Shortlist remembers it in this browser. **Clear all** and **Allow all again** act on every title the filters match, on every page.
+
 Posters load from `image.tmdb.org`. A blocked host, or a title with no artwork, shows a placeholder
 tile.
 
-Each waiting title has **Send**, **Delete** and **Reject**. Tick several titles to use the same
-buttons on the action bar; **Clear selection** unticks them. For a title you're not sending:
+Each waiting title has **Send**, **Dismiss** and **Reject**. Tick several titles to use the same
+buttons on the action bar; **Clear selection** unticks them. Tick the **N waiting** box at the top to select the page, then choose **Select all N waiting titles** to select every waiting title the filters match. Sending more than 25 titles asks you to confirm, then goes 25 at a time. **Stop** ends it after the batch in progress, and the titles not yet sent stay in Waiting. A title that is still mid-send, was already sent, or whose last send needs checking is skipped with the reason shown, and the rest still go.
+
+For a title you're not sending:
 
 - **Reject** is a permanent "no". The title is never re-queued or auto-sent by a later run, and moves
   to the **Rejected** tab. **Allow again** (or **Allow all again**) on that tab moves it back to
   Waiting.
-- **Delete** is a "not right now". The title is removed from the list with no block, so if your
+- **Dismiss** is a "not right now". The title is removed from the list with no block, so if your
   people's taste turns it up again, it returns to Waiting.
 
 A title already in the library stops appearing on its own. A title already sent (still downloading,
@@ -440,3 +444,27 @@ A requests row is private the same way every per-person row is. See
 [How rows stay private](../reference/concepts.md#how-rows-stay-private). A person's row is removed only
 on a night every request source was read in full. If Overseerr or an Arr is down, every row stays as
 it was.
+
+## From your watchlist rows
+
+Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
+person gets a private row of the titles on their own Plex watchlist that are now in your library and
+that they haven't watched, in the order their watchlist lists them. Nothing is ranked or searched. A title
+leaves the row once they've watched it, and a person with nothing to show has no row, so theirs is taken
+off Plex.
+
+It reads each watchlist through Overseerr, so Overseerr needs its address and key under
+**Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once,
+because Overseerr reads the watchlist with that sign-in. Anyone who hasn't gets no row. Shortlist finds a
+person's Overseerr account the same way Your requests rows do. An account you chose for someone on their
+page is used only if it is a local Overseerr account or signed in with that person's own Plex account, so
+nobody's watchlist reaches another person.
+
+The row is rebuilt on every run, including for people who haven't watched anything lately. A title their
+Plex restrictions hide from them stays out, and so does a placeholder that plays a trailer instead of the
+film. A person's row is removed only on a run that read their own watchlist in full. If Overseerr is down,
+every row stays as it was. If every watchlist reads empty on the same run and two or more of those people
+had a row, every row also stays. If plex.tv fails for one person only, their watchlist reads empty and
+their row is removed until the next run. The
+row is private the same way every per-person row is. See
+[How rows stay private](../reference/concepts.md#how-rows-stay-private).

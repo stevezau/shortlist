@@ -2,24 +2,28 @@
 
 from __future__ import annotations
 
+import json
+import xml.etree.ElementTree as ET
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from itertools import pairwise
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.clients.plex_pms import WatchedRead
+from shortlist.engine.clients.plex_pms import PlexClient, WatchedRead, _added_at
 from shortlist.engine.history import (
     NoWatchToken,
     ShareTokenWatchSource,
+    _is_trailer_play,
     derive_seeds,
     disliked_seed_keys,
     distinct_recent,
     ratings_are_trustworthy,
 )
-from shortlist.engine.models import MediaType, UserType
+from shortlist.engine.models import MediaType, UserType, WatchedItem
 from tests.conftest import NOW, make_profile, make_watched
 
 
@@ -710,3 +714,57 @@ class TestTheTmdbNamespaceCollision:
         kept = {(s.tmdb_id, s.media_type) for s in seeds}
         assert (1399, MediaType.SHOW) in kept, "the show was never rated — it must still seed"
         assert (1399, MediaType.MOVIE) not in kept, "the film they rated 1 star must not seed"
+
+
+class TestIsTrailerPlay:
+    ADDED = datetime(2026, 6, 1, tzinfo=UTC)
+
+    @pytest.mark.parametrize(
+        ("watched_at", "added_at", "is_play"),
+        [
+            (ADDED - timedelta(days=1), ADDED, False),
+            (ADDED, ADDED, True),
+            (ADDED + timedelta(days=1), ADDED, True),
+            (datetime.fromtimestamp(0, UTC), ADDED, True),
+            (ADDED - timedelta(days=1), None, True),
+        ],
+        ids=["before", "equal", "after", "undated", "no-added-date"],
+    )
+    def test_only_a_dated_watch_before_the_trailer_was_added_counts(self, watched_at, added_at, is_play):
+        item = WatchedItem(tmdb_id=1, media_type=MediaType.MOVIE, title="T", watched_at=watched_at)
+        assert _is_trailer_play(item, added_at) is is_play
+
+
+class TestAddedAt:
+    @pytest.mark.parametrize("raw", [None, "", "abc"])
+    def test_a_missing_or_unreadable_date_is_none(self, raw):
+        assert _added_at(raw) is None
+
+    def test_epoch_seconds_read_as_utc(self):
+        assert _added_at("1796581602") == datetime.fromtimestamp(1796581602, UTC)
+
+
+class TestWatchStampsRecordedFromARealServer:
+    """`pms_placeholder_watch_stamps.json`: a title's watch date can be older than the item's own `addedAt`."""
+
+    @staticmethod
+    def _item(kind: str):
+        recorded = json.loads(
+            (Path(__file__).parents[1] / "fixtures" / "pms_placeholder_watch_stamps.json").read_text()
+        )
+        attrs = dict(recorded[kind])
+        el = ET.Element("Directory" if kind == "show" else "Video", {**attrs, "title": "T"})
+        ET.SubElement(el, "Guid", {"id": "tmdb://603"})
+        media_type = MediaType.SHOW if kind == "show" else MediaType.MOVIE
+        added = datetime.fromtimestamp(int(attrs["addedAt"]), UTC)
+        return PlexClient._watched_item(el, media_type), added
+
+    @pytest.mark.parametrize("kind", ["movie", "show", "recreated_movie"])
+    def test_the_watch_predates_the_item_and_is_not_a_trailer_play(self, kind: str):
+        item, added = self._item(kind)
+        assert item is not None and item.watched_at < added
+        assert not _is_trailer_play(item, added)
+
+    def test_the_show_reads_as_only_played_earlier(self):
+        item, _ = self._item("show")
+        assert item is not None and item.only_played_earlier

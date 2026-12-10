@@ -92,8 +92,7 @@ export function SharingPage() {
       {/* Shortlist's own record, so it stays true when plex.tv cannot be read. */}
       {query.data && (
         <p className="text-sm text-muted-foreground">
-          {query.data.snapshots_kept} {query.data.snapshots_kept === 1 ? "snapshot" : "snapshots"} kept
-          &middot; restored on uninstall
+          {`${query.data.snapshots_kept} ${query.data.snapshots_kept === 1 ? "snapshot" : "snapshots"} kept, restored on uninstall`}
         </p>
       )}
     </div>
@@ -450,7 +449,7 @@ function AccountsGrid({ data }: { data: PrivacyStatus }) {
         <CardTitle role="heading" aria-level={2}>
           Who sees what
         </CardTitle>
-        <CardDescription>One line per Plex account, problems first. Read from plex.tv {readAt}.</CardDescription>
+        <CardDescription>Read from plex.tv {readAt}.</CardDescription>
       </CardHeader>
       <ul aria-label="Plex accounts">
         {[...problems, ...rest].map((account) => (
@@ -640,8 +639,7 @@ function EnforcementPanel({ data }: { data: PrivacyStatus }) {
             {measured && !ignored && (
               <p className="text-sm text-muted-foreground">
                 Checked in run #{run_id}
-                {measured_at ? ` on ${formatDate(measured_at)}` : ""}: Plex was applying the
-                share filters on the accounts checked.
+                {measured_at ? ` on ${formatDate(measured_at)}` : ""}.
               </p>
             )}
             {ignored && (

@@ -101,8 +101,7 @@ function RequestLibraries({
     <div className="space-y-3 border-t pt-4 first:border-t-0 first:pt-0">
       <p className="font-medium">Which libraries get requests</p>
       <p className="text-sm text-muted-foreground">
-        Turn a library off and this row stops asking for its titles. Nothing new
-        for it reaches your inbox.
+        Turn a library off and this row stops asking for its titles.
       </p>
       <ul className="space-y-2">
         {libraries.map((library) => {
@@ -159,7 +158,7 @@ function RequestField({
 }: {
   label: string;
   labelFor?: string;
-  description: ReactNode;
+  description?: ReactNode;
   inheriting: boolean;
   globalValue: string | null;
   onToggle: (usesGlobal: boolean) => void;
@@ -184,7 +183,7 @@ function RequestField({
         globalValue={globalValue}
         onChange={onToggle}
       />
-      <p className="text-sm text-muted-foreground">{description}</p>
+      {description && <p className="text-sm text-muted-foreground">{description}</p>}
       {!inheriting && children}
       {after}
     </div>
@@ -281,8 +280,8 @@ export function RowRequestSettings({
         labelFor="row-req-max"
         description={
           <>
-            Rows share the run&rsquo;s limit evenly. A lower number here holds
-            this row back; it can never take more than the run allows.
+            A lower number holds this row back. It can&rsquo;t take more than the
+            run allows.
           </>
         }
         inheriting={input.req_max_per_row === null}
@@ -326,7 +325,6 @@ export function RowRequestSettings({
       <RequestField
         label="Minimum rating"
         labelFor="row-req-rating"
-        description="How well-reviewed a title must be before this row will ask for it."
         inheriting={input.req_min_rating === null}
         globalValue={requestRatingGlobal(settings)}
         onToggle={(on) => set({ req_min_rating: on ? null : 7 })}
@@ -371,7 +369,7 @@ export function RowRequestSettings({
 
       <RequestField
         label="Release years"
-        description="Only ask for titles released in this range. Leave a box at 0 for no limit at that end."
+        description="A box left at 0 has no limit at that end."
         inheriting={input.req_min_year === null && input.req_max_year === null}
         globalValue={requestYearGlobal(settings)}
         onToggle={(on) =>
@@ -406,7 +404,7 @@ export function RowRequestSettings({
       <RequestField
         label="Language for this row"
         labelFor="row-req-language-mode"
-        description="Set a language policy for this row only, such as English for a kids row."
+        description="For this row only, such as English for a kids row."
         inheriting={input.req_language_mode === null}
         globalValue={requestLanguageGlobal(settings)}
         onToggle={(on) =>
@@ -517,7 +515,7 @@ export function RowRequestSettings({
             className="max-w-xs"
           />
           <p className="text-sm text-muted-foreground">
-            An extra Radarr/Sonarr tag on requests from this row.
+            An extra tag on requests from this row.
           </p>
         </div>
       )}
@@ -639,7 +637,6 @@ export function RowRequestSettings({
       {!hideShowSeasons && (
         <RequestField
           label="How much of a show this row grabs"
-          description="How many seasons of a show this row requests."
           inheriting={input.req_sonarr_monitor === null}
           globalValue={requestSonarrMonitorGlobal(settings)}
           onToggle={(on) =>

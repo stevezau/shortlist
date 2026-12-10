@@ -6,6 +6,25 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.17.0] - 2026-12-10
+
+### Added
+
+- A **From your watchlist** row: each person's own Plex watchlist titles that are in your library and unwatched. Needs Overseerr connected under **Settings → Connections**, and each person must have signed in to Overseerr with Plex at least once; anyone who hasn't gets no row. ([#244](https://github.com/stevezau/shortlist/pull/244))
+
+### Changed
+
+- The Requests page shows a page at a time, 10 to 200 titles as you choose, so Sent and Rejected list every title however many are waiting. You can select every title across all pages, and sending a long selection goes 25 at a time with a Stop button. ([#241](https://github.com/stevezau/shortlist/issues/241))
+- `GET /api/requests` now returns one page of one tab as `{items, total, counts, languages, people, media}` instead of a plain list. Filters are query parameters, and `GET /api/requests/ids` lists every matching id. Breaking for scripts that call the API; see the API reference for how to migrate. ([#241](https://github.com/stevezau/shortlist/issues/241))
+- Requests search matches accented letters in any case, so "élite" finds "Élite". ([#241](https://github.com/stevezau/shortlist/issues/241))
+- A `%` or `_` typed in the Requests search is matched as itself. ([#241](https://github.com/stevezau/shortlist/issues/241))
+- Runs finish sooner on servers where a row swaps many titles a night. Shortlist now takes a row's old titles out of Plex four at a time.
+- The dashboard, run, rows, requests, users, privacy, settings and setup pages drop repeated and filler text. Every fact you act on, including the privacy notes, stays.
+
+### Fixed
+
+- A film or show you watched before Agregarr added a trailer for it now still counts as watched. Before, the trailer hid your real watch and the title could come back as a pick. ([#226](https://github.com/stevezau/shortlist/issues/226))
+
 ## [1.16.3] - 2026-12-06
 
 ### Added

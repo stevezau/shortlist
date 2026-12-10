@@ -50,7 +50,7 @@ export function SeasonCollectionPicker({
           From your library
         </h4>
         <p className="text-sm text-muted-foreground">
-          A collection you already have in Plex, Kometa’s included. Shortlist only reads it.
+          A Plex collection you already have. Shortlist only reads it.
         </p>
       </div>
 

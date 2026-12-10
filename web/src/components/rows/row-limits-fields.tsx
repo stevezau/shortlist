@@ -101,8 +101,7 @@ export function RowLimitsFields({
   return (
     <div data-setting="limits" className="space-y-4 border-t pt-4">
       <p className="text-sm text-muted-foreground">
-        Optional limits on what can be in this row. Leaving a box blank means no
-        limit.
+        Leave a box blank for no limit.
       </p>
       <div className="space-y-1.5">
         <Label htmlFor={runtimeId}>Longest it can run (minutes)</Label>
@@ -114,9 +113,6 @@ export function RowLimitsFields({
           min={1}
           max={600}
         />
-        <p className="text-sm text-muted-foreground">
-          Leaves out films longer than this, and shows whose episodes run longer.
-        </p>
       </div>
       <div className="space-y-1.5" role="group" aria-labelledby={yearsId}>
         <Label id={yearsId}>Released between</Label>
@@ -159,9 +155,6 @@ export function RowLimitsFields({
           step={0.1}
           whole={false}
         />
-        <p className="text-sm text-muted-foreground">
-          Leaves out titles rated below this.
-        </p>
       </div>
     </div>
   );

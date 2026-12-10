@@ -12,8 +12,8 @@ issue ─► scout (facts) ─► planner (plan) ─► owner approves ─► im
 ```
 
 The main session runs these steps by following [deliver-issue](../.agents/skills/deliver-issue/SKILL.md). A person
-approves the plan before any code, and reads and merges every PR. Agents never merge, never push `dev` or
-`master`, and never touch a real Plex server.
+approves the plan before any code, and reads and merges every PR. Agents never merge a PR, never push `dev`, `main`
+or `master`, and never touch a real Plex server. "Merge" in chat means "ready for me to merge".
 
 ## The team
 
@@ -26,6 +26,7 @@ approves the plan before any code, and reads and merges every PR. Agents never m
 | [code-review](agents/code-review.md) | Sonnet | Simplest code, reuse, fits the architecture, no one-offs, tests with teeth. |
 | [safety-review](agents/safety-review.md) | Sonnet; Opus for risky changes | Privacy, Plex writes, identity, migrations, races. |
 | [docs-review](agents/docs-review.md) | Haiku | Are the user-facing words right? |
+| [architecture-review](agents/architecture-review.md) | Sonnet | Large or cross-module diffs: structure, duplication, dead fallbacks, coupling. |
 
 Each agent uses the cheapest model that does its job well.
 
@@ -48,8 +49,14 @@ Each agent uses the cheapest model that does its job well.
 - An edit to a migration that has already shipped is refused.
 - Only one test run at a time on a machine.
 - A session can't finish while the Python it changed fails ruff or its tests.
-- On GitHub, `@claude` can't finish a change until its reviewers have run: code-review for code,
-  safety-review for the engine or server, docs-review for docs and user text.
+- A Bash command or MCP call that merges or approves a PR, adds the override label (in any letter case), calls the GitHub API, pushes `dev`, `main` or
+  `master`, force-pushes, deletes a tag it can see (`refs/tags/…` or a tag fetched locally), or deletes a repository over MCP is refused, including a push continued over lines, split by empty quotes or run after `cd` without a named branch (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
+  `no_merge_guard.py` is a tripwire for honest mistakes, not a security boundary. Fix a common phrasing it misses or
+  a false positive; don't extend it to chase deliberate bypasses; the GitHub rulesets are the boundary.
+- CI's `ai-review (dev)` runs the reviewers a diff needs on every PR's final diff, and a PR merges into `dev` only with no HIGH
+  finding open. A HIGH a verify pass can't confirm doesn't block. A PR that changes the review's own files or agent instructions (workflows, `.claude/` except `docs/`, `.agents/`, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
+  fails it until the owner reads them. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.
+  A fork PR fails it too, since fork runs get no secrets: the owner comments `@claude review` (`claude.yml` posts a read-only review on a fork), reads it, adds the label and re-runs the job. Draft PRs are skipped until they leave draft. Which reviewers a diff needs, and when `safety-review` runs on Opus, is in `hooks/review_paths.py` (`python3 .claude/hooks/review_paths.py` lists them). A Dependabot PR that touches only dependency files passes without a review, since Dependabot runs get no token.
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
 
@@ -62,19 +69,20 @@ Each agent uses the cheapest model that does its job well.
   has Issues access and nothing else; each run gets a one-hour token for this repo only.
 - **Who's waiting:** `needs reply` means someone is waiting on the owner; `waiting response` means the bot asked
   the author for details. Unanswered requests close after three weeks.
-- **`@claude`:** the owner can comment `@claude` on any issue or PR to plan, build or fix it on a fresh runner.
-  Nobody else's comment starts it ([claude.yml](../.github/workflows/claude.yml)).
+- **`@claude`:** the owner can comment `@claude` on any issue or PR to plan or build it on a fresh runner.
+  A run is read-only unless the comment starts with `go`. Nobody else's comment starts it ([claude.yml](../.github/workflows/claude.yml)).
 
 ### What keeps the bots safe
 
 - The issue bot's AI has no tools. Code fetches what it reads and checks what it writes: known labels only,
   links only to this repo and its docs, no mentions, commands or hidden characters. The tests in
   `tests/unit/test_issue_bot.py` hold one case per attack tried.
-- `@claude` answers only the owner, can't push `dev`, `master` or tags, can't edit `.claude/`, and has secrets
+- `@claude` answers only the owner, can't push `dev`, `master` or tags (a PR is the only way into `dev`), can't edit `.claude/`, and has secrets
   scrubbed from what it runs.
 - Every bot job can reach only GitHub, Anthropic and the package registries it needs.
 - Still open: plain-English misdirection in a reply (every reply says it's an automatic first look), and a
-  hijacked `@claude` could still merge a PR into `dev`. CI then refuses to publish and its `owner-pushes-only`
-  job fails as the alarm, but the commit stays until the owner reverts it.
+  hijacked `@claude`, or an agent holding the owner's GitHub login, could still merge a PR or add the override
+  label. CI then refuses to publish an image for anyone but the owner's push and its `owner-pushes-only` job
+  fails as the alarm, but the commit stays until the owner reverts it.
 
 Contributing with your own AI tools? See [AI_POLICY.md](../AI_POLICY.md).

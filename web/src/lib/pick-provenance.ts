@@ -50,6 +50,7 @@ export function provenanceLabel(pick: Pick): string {
   if (sources.length === 0) return "";
   // Nothing suggested a requested title and there is no ranking to grade: they asked for it.
   if (sources.length === 1 && sources[0] === "requests") return "they asked for it";
+  if (sources.length === 1 && sources[0] === "watchlist") return "it's on their watchlist";
   // Both TMDB sources on one pick would read "TMDB (your genres) + TMDB", which looks like a bug.
   const both =
     sources.includes("tmdb_similar") && sources.includes("tmdb_discover");
@@ -67,5 +68,5 @@ export function provenanceLabel(pick: Pick): string {
   // existed, never `undefined`. Testing only for `undefined` stamped "loosely related" on every one
   // of those, because `null >= 0.5` is false.
   if (!ranked || pick.affinity == null) return `suggested by ${names}`;
-  return `suggested by ${names} · ${STRENGTH_LABELS[matchStrength(pick.affinity)]}`;
+  return `suggested by ${names}, ${STRENGTH_LABELS[matchStrength(pick.affinity)]}`;
 }

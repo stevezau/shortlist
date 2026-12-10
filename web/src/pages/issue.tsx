@@ -99,7 +99,7 @@ const CHECKS: Check[] = [
     id: "row-schedule",
     label: "Next refresh of each row",
     blurb:
-      "A setting change does nothing until the row's titles refresh. This says when that is.",
+      "When each row's titles next refresh, which is when a setting change takes effect.",
     needs: "nothing",
     run: () => api.supportRowSchedule(),
   },
@@ -239,7 +239,7 @@ const CHECKS: Check[] = [
     id: "config",
     label: "Where settings came from",
     blurb:
-      "Environment variables seed the database once, then stop mattering. This says which won.",
+      "Whether each setting came from the database or an environment variable.",
     needs: "nothing",
     run: () => api.supportConfig(),
   },
@@ -554,7 +554,7 @@ function ModeBanner({
           <p className="text-xs text-muted-foreground">
             {enabled
               ? `They switch themselves off in ${hours}h ${minutes}m. You can switch them off sooner.`
-              : "They stay off until you ask for them, and switch themselves off again after 24 hours."}
+              : "They switch themselves off again after 24 hours."}
           </p>
         </div>
         <Button
@@ -1117,10 +1117,7 @@ function ReportSection({
             <code className="font-mono">http://&lt;host&gt;:32400</code>). Logs are free text, so masking may miss something.
           </p>
           <p>
-            It includes library names, titles and Plex usernames.
-          </p>
-          <p>
-            On a busy server the summary is tens of kilobytes. Attach it as a file if a paste gets cut off. The download adds the full logs and takes a few seconds to build.
+            It includes library names, titles and Plex usernames. Attach it as a file if a paste gets cut off. The download adds the full logs.
           </p>
         </div>
       )}

@@ -95,7 +95,7 @@ export function AiWebSearchCard({
               Searching with{" "}
               <strong className="text-foreground">
                 {BACKEND_LABELS[backend] ?? backend}
-              </strong>{" "}
+              </strong>
               .{" "}
               <a href="#connections" className="font-medium underline">
                 Change it in Connections
@@ -123,50 +123,16 @@ export function AiWebSearchCard({
               </p>
             )}
 
-            {/* Usage & limits, so the cost of turning this on is never a surprise (the MDBList card
-                does the same for its lookups). The last line is backend-specific. */}
-            <div className="space-y-1.5 rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
-              <p className="font-medium text-foreground">
-                How much it searches
+            {/* Native search's cost is said on Connections; only the external backends add searches. */}
+            {backend !== "native" && (
+              <p className="text-xs text-muted-foreground">
+                On a row&rsquo;s refresh night it runs one search per recent watch, as many as{" "}
+                <a href="#recent-count" className="font-medium underline">
+                  {RECENT_COUNT_LABEL}
+                </a>{" "}
+                allows (default 10).
               </p>
-              {backend === "native" ? (
-                <p>
-                  Your AI provider searches as part of one call per person, so
-                  there is no separate search to count, cap or cache. The cost
-                  shows up as AI tokens.
-                </p>
-              ) : (
-                <p>
-                  On a row&rsquo;s refresh night it runs one search per recent
-                  watch, as many as{" "}
-                  <a href="#recent-count" className="font-medium underline">
-                    {RECENT_COUNT_LABEL}
-                  </a>{" "}
-                  allows (default 10). Results are cached for 7 days and
-                  shared across everyone, so a popular title is searched once
-                  for the whole server.
-                </p>
-              )}
-              {backend === "exa" && (
-                <p>
-                  Exa&rsquo;s free tier covers roughly 1,000 searches a month, enough
-                  for a small server. A large server may need a paid plan.
-                </p>
-              )}
-              {backend === "keenable" && (
-                <p>
-                  Keenable works without a key but is rate limited per IP, and a
-                  key lifts that limit. Each search sends a query built from a
-                  recent watch, which Keenable logs along with the IP address,
-                  with or without a key.
-                </p>
-              )}
-              {backend === "searxng" && (
-                <p>
-                  SearXNG searches are free; your own instance sets the limit.
-                </p>
-              )}
-            </div>
+            )}
           </div>
         )}
     </div>

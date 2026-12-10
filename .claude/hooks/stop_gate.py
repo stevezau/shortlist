@@ -7,9 +7,7 @@ so a check Claude cannot fix never traps it. Only one pytest may run on the host
 run is in flight the gate waits for it (up to BUSY_WAIT_S); if it is still running, the stop is blocked and
 counts toward the same limit, so a run that never ends can't trap the session either.
 
-On GitHub, the @claude workflow sets SHORTLIST_REQUIRE_REVIEWERS=1: the run may not finish while the branch's
-diff from SHORTLIST_STOP_GATE_BASE (origin/dev) needs a reviewer the transcript never dispatched. The skill asks
-for them; this makes it a check (#213's builds skipped them twice).
+Reviewers are not checked here: CI's required ai-review runs the ones a diff needs (rules in review_paths.py).
 
 Opt out with SHORTLIST_STOP_GATE=0. SHORTLIST_STOP_GATE_PYTEST_ARGS adds pytest arguments and
 SHORTLIST_STOP_GATE_BUSY_WAIT_S overrides the wait (tests use both).
@@ -25,91 +23,48 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 from _hooklib import find_ruff, read_payload, relative_to_repo, repo_root, trim
 
 MAX_BLOCKS = 3
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
-AGENT_TOOLS = {"Agent", "Task"}
 PYTEST_TIMEOUT_S = 540
 BUSY_WAIT_S = 240  # the test run gets what is left of PYTEST_TIMEOUT_S, so both fit the 600s hook timeout
+
+
+def tool_uses(transcript_path: str) -> Iterator[tuple[str, dict]]:
+    """Every (tool name, input) the session's transcript shows, in order; nothing when it can't be read."""
+    try:
+        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError):
+        return
+    for line in lines:
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        message = entry.get("message") if isinstance(entry, dict) else None
+        content = message.get("content") if isinstance(message, dict) else None
+        if not isinstance(content, list):
+            continue
+        for block in content:
+            if isinstance(block, dict) and block.get("type") == "tool_use" and isinstance(block.get("name"), str):
+                tool_input = block.get("input")
+                yield block["name"], tool_input if isinstance(tool_input, dict) else {}
 
 
 def edited_python_files(transcript_path: str, repo: Path) -> list[Path]:
     """Existing .py files inside the repo that the session's Edit/Write/MultiEdit calls touched."""
     found: dict[Path, None] = {}
-    try:
-        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        return []
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except ValueError:
+    for name, tool_input in tool_uses(transcript_path):
+        file_path = tool_input.get("file_path")
+        if name not in EDIT_TOOLS or not isinstance(file_path, str) or not file_path.endswith(".py"):
             continue
-        message = entry.get("message") if isinstance(entry, dict) else None
-        content = message.get("content") if isinstance(message, dict) else None
-        if not isinstance(content, list):
-            continue
-        for block in content:
-            if not isinstance(block, dict) or block.get("type") != "tool_use" or block.get("name") not in EDIT_TOOLS:
-                continue
-            file_path = (block.get("input") or {}).get("file_path")
-            if not isinstance(file_path, str) or not file_path.endswith(".py"):
-                continue
-            if relative_to_repo(file_path, repo) is not None and Path(file_path).is_file():
-                found[Path(file_path).resolve()] = None
+        if relative_to_repo(file_path, repo) is not None and Path(file_path).is_file():
+            found[Path(file_path).resolve()] = None
     return list(found)
-
-
-def dispatched_agents(transcript_path: str) -> set[str]:
-    """The subagent types the session's Agent (formerly Task) calls dispatched."""
-    found: set[str] = set()
-    try:
-        lines = Path(transcript_path).read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        return found
-    for line in lines:
-        try:
-            entry = json.loads(line)
-        except ValueError:
-            continue
-        message = entry.get("message") if isinstance(entry, dict) else None
-        content = message.get("content") if isinstance(message, dict) else None
-        if not isinstance(content, list):
-            continue
-        for block in content:
-            if isinstance(block, dict) and block.get("type") == "tool_use" and block.get("name") in AGENT_TOOLS:
-                agent = (block.get("input") or {}).get("subagent_type")
-                if isinstance(agent, str):
-                    found.add(agent)
-    return found
-
-
-def required_reviewers(repo: Path, base: str) -> list[str]:
-    """The reviewers deliver-issue requires for the branch's diff from `base`; none when git can't say."""
-    code, merge_base = run(["git", "merge-base", "HEAD", base], repo)
-    if code != 0:
-        return []
-    code, listing = run(["git", "diff", "--name-only", merge_base.strip()], repo)
-    if code != 0:
-        return []
-    changed = listing.split()
-    needed = []
-    if any(path.endswith(".py") or path.startswith("web/src/") for path in changed):
-        needed.append("code-review")
-    if any(path.startswith(("shortlist/engine/", "shortlist/server/")) for path in changed):
-        needed.append("safety-review")
-    if any(path.startswith(("docs/", "web/src/")) or path in ("CHANGELOG.md", "README.md") for path in changed):
-        needed.append("docs-review")
-    return needed
-
-
-def missing_reviewers(transcript_path: str, repo: Path) -> list[str]:
-    base = os.environ.get("SHORTLIST_STOP_GATE_BASE", "origin/dev")
-    dispatched = dispatched_agents(transcript_path)
-    return [agent for agent in required_reviewers(repo, base) if agent not in dispatched]
 
 
 def is_test_file(relative: Path) -> bool:
@@ -191,8 +146,8 @@ def run(command: list[str], repo: Path, timeout: int = 120) -> tuple[int, str]:
 
 def ruff_failures(files: list[Path], repo: Path) -> list[str]:
     ruff = find_ruff(repo)
-    if ruff is None:
-        return []
+    if ruff is None or not files:
+        return []  # ruff with no paths checks the whole repo
     names = [str(f) for f in files]
     failures = []
     for label, command in (
@@ -236,14 +191,8 @@ def main() -> int:
     is_subagent = payload.get("hook_event_name") == "SubagentStop"
     transcript = payload.get("agent_transcript_path" if is_subagent else "transcript_path") or ""
     files = edited_python_files(transcript, repo)
-    failures = []
-    reviewers_required = os.environ.get("SHORTLIST_REQUIRE_REVIEWERS") == "1" and not is_subagent
-    if reviewers_required and (missing := missing_reviewers(transcript, repo)):
-        failures.append(
-            f"Reviewers not run: {', '.join(missing)}. On GitHub they are not optional (deliver-issue, On "
-            "GitHub): dispatch them in parallel on this branch's diff, act on their findings, then stop."
-        )
-    if not files and not failures:
+    failures: list[str] = []
+    if not files:
         return 0
 
     key = str(payload.get("session_id") or "")
