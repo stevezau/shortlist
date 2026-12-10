@@ -3,7 +3,8 @@ name: Claude
 # The owner's agent on GitHub: comment "@claude <request>" on an issue or pull request. A run is read-only unless
 # the first line after the first "@claude" is just "go" (or "please go"). "@claude deliver" on an issue runs the
 # deliver-issue skill up to its plan; "@claude go" after the plan builds it and replies with a link to open the PR,
-# and opening it starts CI. "@claude review" on a pull request runs the review-pr skill. Anything else (a question,
+# and opening it starts CI. "@claude review" on a pull request runs the review-pr skill (and, on a fork's pull
+# request, ai-review.yml's required review of its head commit). Anything else (a question,
 # "fix ...", "go ahead", a typo in the verb) reads and answers only.
 #
 # Only the repository owner can start it (author_association == OWNER), though the issue it reads may hold anyone's

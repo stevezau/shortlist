@@ -18,11 +18,18 @@ the same text could already talk the reviewer out of reporting it, so this adds 
 `safety-review` runs on Opus when a changed path is in `OPUS_SAFETY_PATHS`; a Dependabot pull request that changes
 only dependency files passes without a review, since Dependabot runs get no token.
 
+A pull request from a fork gets no secrets, so its own run can't review it. The owner's `@claude review` comment on
+it starts a run in this repository instead: `resolve` pins the pull request's head commit and writes an event for it,
+the same gate and reviewers run on that commit, and the workflow writes the required check onto it. A later push
+starts a normal run on the new commit, which fails again until the owner asks again.
+
 Usage (from the workflow):
+    ai_review.py resolve          --out DIR   (an `@claude review` comment: pin the fork's pull request)
     ai_review.py gate   --head DIR --out DIR
     ai_review.py review --head DIR --out DIR
-Environment: GITHUB_EVENT_PATH, GITHUB_REPOSITORY, REPO_OWNER, HAS_SECRET, GH_TOKEN, GITHUB_OUTPUT,
-GITHUB_STEP_SUMMARY; for `review` also AI_REVIEW_CLAUDE (the CLI path) and optionally AI_REVIEW_MAX_TURNS.
+Environment: GITHUB_EVENT_PATH (or AI_REVIEW_EVENT, the event `resolve` wrote), GITHUB_REPOSITORY, REPO_OWNER,
+HAS_SECRET, GH_TOKEN, GITHUB_OUTPUT, GITHUB_STEP_SUMMARY; for `review` also AI_REVIEW_CLAUDE (the CLI path) and
+optionally AI_REVIEW_MAX_TURNS.
 
 Standard library only, so the workflow needs no install step before it.
 """
@@ -169,6 +176,67 @@ def override_valid(event: dict, label_events: list[dict], owner: str) -> bool:
     return _parse_time(last["created_at"]) > _parse_time(event["pull_request"]["updated_at"])
 
 
+def load_event() -> dict:
+    """The pull request event to judge: the one `resolve` wrote for a comment run, else the workflow's own.
+
+    GitHub won't let a step override GITHUB_EVENT_PATH, hence the second variable.
+    """
+    path = os.environ.get("AI_REVIEW_EVENT") or os.environ["GITHUB_EVENT_PATH"]
+    return json.loads(Path(path).read_text(encoding="utf-8"))
+
+
+def requested_sha(body: str) -> str | None:
+    """The commit an `@claude review <sha>` comment names, lower-cased, or None when its first line names nothing.
+
+    The full 40 characters: the fork's author picks both commits, so any shorter prefix is a birthday match they can
+    prepare before opening the pull request and push in the seconds before the run. Anything else on that line, or a
+    lone commit-like value on the next one, raises ValueError, so a pin the owner meant is never dropped.
+    """
+    lines = body.splitlines() or [""]
+    rest = lines[0].removeprefix("@claude review").strip().strip("`")
+    if not rest:
+        if len(lines) > 1 and re.fullmatch(r"[0-9a-fA-F]{7,40}", lines[1].strip().strip("`")):
+            raise ValueError("the commit belongs on the first line")
+        return None
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", rest):
+        raise ValueError(rest[:40])
+    return rest.lower()
+
+
+def comment_event(pr: dict, repository: str, expected_sha: str | None = None) -> tuple[dict | None, str]:
+    """A `pull_request`-shaped event for the owner's `@claude review` on a fork's pull request, or why there is none.
+
+    `pr` is `gh pr view --json number,headRefOid,baseRefName,isCrossRepository,isDraft,author,headRepository,
+    headRepositoryOwner,updatedAt`. The event is pinned to the head commit read here; `owner_requested` lets the
+    gate run the reviewers on a fork, which only this function sets. `expected_sha` is the commit the comment named:
+    a push between the owner reading the pull request and this run would otherwise be reviewed in its place.
+    """
+    if not pr.get("isCrossRepository"):
+        return None, "This pull request's branch is in this repository, so its own run reviews it."
+    if pr.get("isDraft"):
+        return None, "This pull request is a draft. Mark it ready, then comment again."
+    if pr.get("baseRefName") != "dev":
+        return None, "Only a pull request into dev can be reviewed on request."
+    sha = str(pr.get("headRefOid") or "")
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        return None, "The pull request's head commit could not be read."
+    if expected_sha and not sha.startswith(expected_sha):
+        return None, f"The pull request is at {sha[:12]}, not {expected_sha}. Read it again, then comment again."
+    owner = (pr.get("headRepositoryOwner") or {}).get("login")
+    name = (pr.get("headRepository") or {}).get("name")
+    return {
+        "owner_requested": True,
+        "repository": {"full_name": repository},
+        "pull_request": {
+            "number": pr["number"],
+            "updated_at": pr.get("updatedAt") or "",
+            "user": {"login": (pr.get("author") or {}).get("login") or ""},
+            "base": {"ref": "dev"},
+            "head": {"sha": sha, "repo": {"full_name": f"{owner}/{name}"} if owner and name else None},
+        },
+    }, ""
+
+
 def _is_fork(event: dict) -> bool:
     head_repo = event["pull_request"]["head"].get("repo")
     return head_repo is None or head_repo["full_name"] != event["repository"]["full_name"]
@@ -231,13 +299,13 @@ def decide(
         )
     elif not reviewers:
         return Verdict(True, [], "No reviewer is needed for the changed paths.")
-    if _is_fork(event):
+    if _is_fork(event) and not event.get("owner_requested"):
         return Verdict(
             False,
             reviewers,
             f"This pull request comes from a fork and needs {', '.join(reviewers)}, but fork runs get no secrets. "
-            f"Owner: push the branch into this repository and open a same-repository pull request, or read the diff "
-            f"and add the {OVERRIDE_LABEL} label, then re-run this job.",
+            "Owner: comment `@claude review` on it to run the reviewers on this commit, or read the diff and add the "
+            f"{OVERRIDE_LABEL} label, then re-run this job.",
         )
     if not has_secret:
         return Verdict(
@@ -273,6 +341,15 @@ def max_turns(reviewer: str, env: dict[str, str]) -> int:
     return min(limit, asked) if asked > 0 else limit
 
 
+# The CLI refuses a Read outside its folders in -p mode (checked 2026-12-10 on 2.1.341: a denial is recorded). These
+# rules hold even if that default changes: a pull request's text could ask a reviewer to read /proc/self/environ,
+# where the token is. A `--settings` deny applies with `--setting-sources ""` (checked on the same version).
+DENY_PATHS = ("proc", "sys", "etc", "root", "run", "var")
+REVIEWER_SETTINGS = json.dumps(
+    {"permissions": {"deny": [f"{tool}(//{path}/**)" for tool in TOOLS.split(",") for path in DENY_PATHS]}}
+)
+
+
 def claude_command(
     model: str, turns: int, review_dir: Path, claude: str = "claude", schema: dict = FINDINGS_SCHEMA
 ) -> list[str]:
@@ -289,6 +366,8 @@ def claude_command(
         "--strict-mcp-config",
         "--setting-sources",
         "",
+        "--settings",
+        REVIEWER_SETTINGS,
         "--no-session-persistence",
         "--output-format",
         "json",
@@ -426,7 +505,7 @@ def _write_comment(
 
 
 def gate(head: Path, out: Path) -> int:
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    event = load_event()
     pull = event["pull_request"]
     out.mkdir(parents=True, exist_ok=True)
     reviewers: list[str] = []
@@ -442,7 +521,8 @@ def gate(head: Path, out: Path) -> int:
     if pull["base"]["ref"] == RELEASE_BRANCH or stats is not None:
         verdict = decide(
             event,
-            _label_events(os.environ["GITHUB_REPOSITORY"], pull["number"]),
+            # A comment run judges the commit it pinned; the override label belongs to the pull request's own run.
+            [] if event.get("owner_requested") else _label_events(os.environ["GITHUB_REPOSITORY"], pull["number"]),
             os.environ["REPO_OWNER"],
             reviewers,
             has_secret=os.environ.get("HAS_SECRET") == "true",
@@ -619,7 +699,7 @@ def verify_highs(
 
 
 def review(head: Path, out: Path) -> int:
-    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    event = load_event()
     base = event["pull_request"]["base"]["ref"]
     reviewers = json.loads((out / "reviewers.json").read_text(encoding="utf-8"))
     root = Path(__file__).resolve().parents[1]
@@ -665,12 +745,75 @@ def review(head: Path, out: Path) -> int:
     return 0
 
 
+_PR_FIELDS = ",".join(
+    (
+        "number",
+        "headRefOid",
+        "baseRefName",
+        "isCrossRepository",
+        "isDraft",
+        "author",
+        "headRepository",
+        "headRepositoryOwner",
+        "updatedAt",
+    )
+)
+
+
+def resolve(out: Path) -> int:
+    """For the owner's `@claude review` comment: pin the fork's pull request and write the event the gate reads.
+
+    Sets the step outputs `skip` (true when there is nothing to review), `head_sha` and `event` (the file to pass
+    as AI_REVIEW_EVENT). Not a fork, a draft or not into dev is a notice, not a failure.
+    """
+    comment = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+    repository = os.environ["GITHUB_REPOSITORY"]
+    number = int(comment["issue"]["number"])
+    expected, reason = None, ""
+    try:
+        expected = requested_sha(str((comment.get("comment") or {}).get("body") or ""))
+    except ValueError:
+        reason = "Comment `@claude review`, or `@claude review <commit>` with the full 40-character commit ID."
+    if int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1) > 1:
+        reason = "A re-run would review whatever the pull request holds now, not what was asked. Comment again."
+    if reason:
+        print(f"::notice::{reason}")
+        _append("GITHUB_STEP_SUMMARY", f"### {CHECK}\n\n{reason}\n")
+        _append("GITHUB_OUTPUT", "skip=true\n")
+        return 0
+    done = subprocess.run(
+        ["gh", "pr", "view", str(number), "--repo", repository, "--json", _PR_FIELDS],
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode != 0:
+        print(f"::error::could not read pull request #{number}: {done.stderr.strip()[:200]}")
+        return 1
+    event, reason = comment_event(json.loads(done.stdout), repository, expected_sha=expected)
+    if event is None:
+        print(f"::notice::{reason}")
+        _append("GITHUB_STEP_SUMMARY", f"### {CHECK}\n\n{reason}\n")
+        _append("GITHUB_OUTPUT", "skip=true\n")
+        return 0
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / "event.json"
+    path.write_text(json.dumps(event), encoding="utf-8")
+    sha = event["pull_request"]["head"]["sha"]
+    print(f"Reviewing pull request #{number} at {sha}.")
+    _append("GITHUB_OUTPUT", f"skip=false\nhead_sha={sha}\nevent={path}\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["gate", "review"])
-    parser.add_argument("--head", type=Path, required=True)
+    parser.add_argument("command", choices=["resolve", "gate", "review"])
+    parser.add_argument("--head", type=Path)
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args(argv)
+    if args.command == "resolve":
+        return resolve(args.out)
+    if args.head is None:
+        parser.error(f"{args.command} needs --head")
     handler = gate if args.command == "gate" else review
     return handler(args.head, args.out)
 
