@@ -6,11 +6,11 @@ name: Claude
 #
 # Only the repository owner can start it (author_association == OWNER), though the issue it reads may hold anyone's
 # text. It acts as the Claude GitHub App (comments show as claude[bot]), whose token the action gets through OIDC;
-# the job's own GITHUB_TOKEN only checks out. Subprocesses get no secrets (CLAUDE_CODE_SUBPROCESS_ENV_SCRUB), and
+# the job's own GITHUB_TOKEN only checks out. CLAUDE_CODE_SUBPROCESS_ENV_SCRUB strips the other secrets from subprocesses, and
 # the action's git wrapper pushes only the agent/ branch it created, which starts no workflow. Rulesets reject a
 # push from the app to master, to v* tags and to dev (a pull request with passing checks and no bypass actor is the
-# only way into dev). A pull request into dev must pass `ai-review (dev)` (ai-review.yml), but the app's token sits in
-# .git/config during the run, so a hijacked run could still merge a passing one. CI publishes only the owner's
+# only way into dev). A pull request into dev must pass `ai-review (dev)` (ai-review.yml), but the app's token is in
+# .git/config and the action's GitHub tokens are in the run's environment, so a hijacked run could still merge a passing one. CI publishes only the owner's
 # pushes and fails loudly on anyone else's (ci.yml `owner-pushes-only`). It runs on the owner's Claude subscription
 # (CLAUDE_CODE_OAUTH_TOKEN).
 
@@ -44,12 +44,18 @@ jobs:
       id-token: write # the action trades it for the Claude app's token
     env:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+      DISABLE_TELEMETRY: "1"
+      DISABLE_ERROR_REPORTING: "1"
       # The stop gate refuses to finish a code change until its reviewers have run (.claude/hooks/stop_gate.py).
       # .claude/settings.json sets it for local sessions too; it stays here so the run doesn't depend on that file.
       SHORTLIST_REQUIRE_REVIEWERS: "1"
+      # Headless, the CLI kills background helper agents still running once a wait limit passes after Claude's own
+      # turn ends, so their work is never committed or reported (#241's build run). With background tasks off,
+      # Claude waits for each helper.
+      CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: "1"
     steps:
       # Only these hosts, from an audit run on 2026-12-06: apt, PyPI, npm, uv, GitHub, and Anthropic (API, CLI
-      # download, OIDC token exchange, telemetry). A new dependency source needs adding here.
+      # download, OIDC token exchange). A new dependency source needs adding here.
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
         with:
           egress-policy: block
@@ -62,7 +68,6 @@ jobs:
             esm.ubuntu.com:443
             files.pythonhosted.org:443
             github.com:443
-            http-intake.logs.us5.datadoghq.com:443
             packages.microsoft.com:443
             pypi.org:443
             registry.npmjs.org:443
@@ -93,13 +98,51 @@ jobs:
       # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB runs Bash in a bubblewrap sandbox that needs socat. The action installs
       # both only for workflows that set allowed_non_write_users; without them every Bash call fails.
       - run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends bubblewrap socat
+      # `@claude deliver` (the plan) and `@claude review` get no edit, commit, push or code-running tools (pnpm,
+      # python, ruff, `git --output`, the action's own git scripts, git on a .git/ or /dev/ path: `git diff /dev/null
+      # .git/config` goes --no-index by itself). That is best effort, since Bash can still run
+      # what the allow list permits; the prompt backs the plan gate too. Any other owner request may edit. Every run
+      # is denied reads of /proc and /sys, `pip install` and `git --no-index` (it reads .git/config); `python -m pip`
+      # is denied beside `pip install`, but other `python -m` stays open because build runs need `python -m pytest`.
+      # Only read-only runs are denied .git/config, the app's token: under the env-scrub sandbox a Read deny may
+      # leave git an empty config, which would break a build run's push, and read-only runs never push. That stops
+      # the casual read, not a run that executes code; the rulesets and the app's permissions are the real limit.
+      - name: Read-only for deliver and review
+        id: mode
+        env:
+          BODY: ${{ github.event.comment.body || github.event.review.body }}
+        run: |
+          set -euo pipefail
+          deny="Read(//proc/**),Read(//sys/**),Grep(//proc/**),Grep(//sys/**),Glob(//proc/**),Glob(//sys/**),Bash(pip install *),Bash(python -m pip *),Bash(git *--no-index*)"
+          note=""
+          # A here-string, not `printf | grep -q`: under pipefail a long body makes printf die of SIGPIPE once grep
+          # stops at its first match, and the match would read as a miss.
+          if grep -qiE '@claude[[:space:][:punct:]]+(please[[:space:]]+)?(deliver|review)([^[:alnum:]_]|$)' <<<"$BODY"; then
+            deny="$deny,Edit,Write,MultiEdit,NotebookEdit,mcp__github_file_ops__commit_files,mcp__github_file_ops__delete_files,Bash(git commit *),Bash(git push *),Bash(git *.git/*),Bash(git */dev/*),Bash(pytest *),Bash(pnpm *),Bash(python *),Bash(ruff *),Bash(git *--output*),Read(./.git/config),Grep(./.git/config),Glob(./.git/config),Bash(*/scripts/git-commit.sh*),Bash(*/scripts/git-push.sh*),Bash(*/scripts/git-add.sh*),Bash(*/scripts/git-rm.sh*)"
+            echo "::notice::Read-only run: plan or review only."
+            note="This run is read-only: you have no edit, commit or test tools. Reply with the plan (deliver-issue, Gate 1) or the review, then end the run."
+          fi
+          [ -z "$note" ] || echo "note=$note" >> "$GITHUB_OUTPUT"
+          echo "deny=$deny" >> "$GITHUB_OUTPUT"
       - uses: anthropics/claude-code-action@8691f69327002595490e21392d8cf8d0308763df # v1.0.294
+        id: claude
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           branch_prefix: agent/
           claude_args: >-
             --model sonnet
-            --allowedTools "Bash(pnpm -C web *),Bash(pytest *),Bash(python -m pytest *),Bash(python scripts/*),Bash(ruff *),Bash(gh issue view *),Bash(gh pr view *),Bash(gh run view *),Bash(git diff *),Bash(git log *),Bash(git status*)"
+            --disallowedTools "${{ steps.mode.outputs.deny }}"
+            --allowedTools "Bash(pnpm -C web *),Bash(pytest *),Bash(python -m pytest *),Bash(python scripts/*),Bash(ruff *),Bash(gh issue view *),Bash(gh pr view *),Bash(gh pr diff *),Bash(gh run view *),Bash(git diff *),Bash(git log *),Bash(git status*),Bash(git show *)"
             --append-system-prompt "You are running in GitHub Actions for the repository owner. To build or fix
             an issue, use the deliver-issue skill and its On GitHub section. To review a pull request, use the
-            review-pr skill and its On GitHub section."
+            review-pr skill and its On GitHub section. ${{ steps.mode.outputs.note }}"
+      # The action logs only how many tool calls were refused. List them, so a run that did nothing says why.
+      - name: List refused tool calls
+        if: always() && steps.claude.outputs.execution_file != ''
+        continue-on-error: true
+        env:
+          EXECUTION_FILE: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '.[] | select(.type == "result") | .permission_denials[]?
+            | "\(.tool_name): \(.tool_input.command // .tool_input.file_path // (.tool_input | tostring) | .[0:200] | @json)"' \
+            "$EXECUTION_FILE"
