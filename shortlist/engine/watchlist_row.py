@@ -7,9 +7,10 @@ watchlist only ever lands in the private row of the person whose account it is.
 
 Read once per run, only for the people whose row is due, a few at a time. Whether each person's read finished
 is recorded, because an empty row removes its collection and a Seerr outage must not look like an empty
-watchlist. A plex.tv failure behind Seerr still does: Seerr reports it as an empty watchlist (see
-``SeerrClient.user_watchlist``), so that person's row is removed that night and rebuilt on the next good read.
-Accepted: it leaks nothing, and Seerr gives no other signal to hold the row on.
+watchlist. A plex.tv failure behind Seerr is harder: Seerr reports it as an empty watchlist (see
+``SeerrClient.user_watchlist``). When it hits everyone at once, ``distrust_an_all_empty_read`` catches it. When
+it hits one person, their row is removed that night and rebuilt on the next good read; Seerr gives no signal to
+hold it on, and it leaks nothing.
 """
 
 from __future__ import annotations
@@ -21,9 +22,10 @@ from typing import TYPE_CHECKING
 
 from loguru import logger
 
-from shortlist.engine.clients.seerr import SeerrClient, _int_or_none
+from shortlist.engine.clients.seerr import SeerrClient, int_or_none
+from shortlist.engine.ledger_rows import is_watched, ledger_picks, section_lookup
 from shortlist.engine.models import MediaType, Pick, RowSpec, SeerrTarget, UserProfile
-from shortlist.engine.requests_row import is_watched, ledger_picks, section_lookup, seerr_identity, verify_chosen
+from shortlist.engine.requests_row import seerr_identity, verify_chosen
 
 if TYPE_CHECKING:
     # rows.py imports this module; a runtime import here would close the cycle.
@@ -32,6 +34,9 @@ if TYPE_CHECKING:
 _SEERR_MEDIA_TYPES = {"movie": MediaType.MOVIE, "tv": MediaType.SHOW}
 # Seerr proxies each read to plex.tv, so a few at a time is plenty and keeps a large roster polite.
 _CONCURRENCY = 4
+# How many people who had a watchlist row must all read empty, with nobody reading anything, before it is taken
+# for plex.tv failing behind Seerr. One person emptying their own watchlist must still remove their row.
+_OUTAGE_HOLDERS = 2
 
 
 @dataclass(frozen=True)
@@ -130,6 +135,30 @@ def collect_watchlists(
     return ledger
 
 
+def distrust_an_all_empty_read(ledger: WatchlistLedger, holders: set[int]) -> bool:
+    """Mark every read incomplete when everyone's watchlist came back empty and two or more of them had a row.
+
+    Seerr answers a failed plex.tv read with an empty watchlist, so one plex.tv blip during the read would
+    otherwise remove every watchlist row on the server. Several people emptying their watchlists on the same
+    night, with nobody else's holding anything, is not a real night. Then no row is removed, and each stays as
+    it was until a read returns something.
+
+    Args:
+        ledger: This run's reads, changed in place when it is distrusted.
+        holders: Plex account ids of the people whose watchlist row was delivered on the last run.
+
+    Returns:
+        Whether the reads were distrusted.
+    """
+    if len(holders & ledger.read) < _OUTAGE_HOLDERS or any(ledger.titles.get(p) for p in ledger.read):
+        return False
+    ledger.read.clear()
+    problem = "Every watchlist came back empty, so plex.tv is taken to be failing behind Overseerr; no row is removed"
+    ledger.problems.append(problem)
+    logger.warning("watchlist row: {}", problem)
+    return True
+
+
 def _read_viewer(client: SeerrClient, seerr_user_ids: list[int]) -> list[WatchlistTitle]:
     """One person's watchlist across their Seerr accounts, each title once, in Seerr's order."""
     seen: set[tuple[MediaType, int]] = set()
@@ -137,7 +166,7 @@ def _read_viewer(client: SeerrClient, seerr_user_ids: list[int]) -> list[Watchli
     for uid in seerr_user_ids:
         for row in client.user_watchlist(uid):
             media_type = _SEERR_MEDIA_TYPES.get(str(row.get("mediaType") or ""))
-            tmdb_id = _int_or_none(row.get("tmdbId"))
+            tmdb_id = int_or_none(row.get("tmdbId"))
             if media_type is None or tmdb_id is None or (media_type, tmdb_id) in seen:
                 continue
             seen.add((media_type, tmdb_id))
@@ -172,19 +201,19 @@ def build_watchlist_picks(
         keep: list[tuple[WatchlistTitle, int]] = []
         for t in (x for x in mine if x.media_type is kind):
             key = sec_idx.get(t.tmdb_id)
-            result = "in_row"
             if key is None or key in trailers:
                 result = "not_on_plex"
             elif is_watched(policy, t.media_type, t.tmdb_id):
                 result = "watched"
+            else:
+                result = "in_row"
+                keep.append((t, key))
             rows[t.tmdb_id] = {
                 "tmdb_id": t.tmdb_id,
                 "media_type": t.media_type.value,
                 "title": t.title,
                 "result": result,
             }
-            if result == "in_row" and key is not None:
-                keep.append((t, key))
         picks = ledger_picks(policy, kind, keep, rows, k, reason=lambda _t: "On your watchlist", source="watchlist")
         out[section.key] = picks
         policy.report.trace.setdefault("selection", []).append(

@@ -15,6 +15,7 @@ from shortlist.engine.watchlist_row import (
     WatchlistTitle,
     build_watchlist_picks,
     collect_watchlists,
+    distrust_an_all_empty_read,
 )
 
 TARGET = SeerrTarget(url="http://overseerr.test", api_key="SEERR-KEY-CANARY")
@@ -322,3 +323,36 @@ class TestBuildWatchlistPicks:
 class TestTheLedgerGuard:
     def test_a_person_never_read_is_incomplete(self):
         assert not WatchlistLedger().complete_for(100001)
+
+
+class TestAnAllEmptyRead:
+    """Seerr answers a failed plex.tv read with an empty watchlist, so everyone empty at once is distrusted."""
+
+    @staticmethod
+    def _ledger(titles: dict[int, list[WatchlistTitle]], read: set[int] | None = None) -> WatchlistLedger:
+        return WatchlistLedger(titles=titles, read=set(titles) if read is None else read)
+
+    def test_two_people_who_had_a_row_both_reading_empty_is_distrusted(self):
+        ledger = self._ledger({100: [], 101: [], 102: []})
+
+        assert distrust_an_all_empty_read(ledger, {100, 101})
+        assert not ledger.complete_for(100) and not ledger.complete_for(102)
+        assert ledger.problems
+
+    def test_anyone_reading_a_title_means_plextv_answered(self):
+        ledger = self._ledger({100: [], 101: [], 102: [WatchlistTitle(tmdb_id=1, media_type=MediaType.MOVIE)]})
+
+        assert not distrust_an_all_empty_read(ledger, {100, 101})
+        assert ledger.complete_for(100)
+
+    def test_one_person_who_had_a_row_reading_empty_is_believed(self):
+        ledger = self._ledger({100: [], 101: []})
+
+        assert not distrust_an_all_empty_read(ledger, {100})
+        assert ledger.complete_for(100)
+
+    def test_a_failed_read_is_not_counted_as_an_empty_one(self):
+        ledger = self._ledger({100: [], 101: []}, read={100})
+
+        assert not distrust_an_all_empty_read(ledger, {100, 101})
+        assert ledger.complete_for(100)

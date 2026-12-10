@@ -54,6 +54,7 @@ Engine, `shortlist/engine/`:
 - `rows.py`, `seasons.py`, `themes.py`, `over_time.py`: row kinds, seasonal rows, AI themes, refresh and cooldown.
 - `requests.py`, `requests_row.py`, `request_*.py`: Radarr, Sonarr and Seerr requests and the "Your requests" row.
 - `watchlist_row.py`: the "From your watchlist" row, read from each person's Seerr watchlist.
+- `ledger_rows.py`: what those two rows share, turning a person's eligible titles into one library's picks.
 - `delivery.py`: create or update the Plex collection, its sort order, label and poster.
 - `privacy.py`: parse, merge and apply share filters; snapshots and diffs.
 - `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,

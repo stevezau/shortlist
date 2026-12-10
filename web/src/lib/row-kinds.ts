@@ -300,7 +300,7 @@ function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): 
         seed_window: 1,
       };
     case "requests":
-      // The API refuses a requests row that is shared, a rewatch row, or seasonal (`_validate_requests_row`).
+      // The API refuses a requests row that is shared, a rewatch row, or seasonal (`validate_ledger_row`).
       // Its titles are what they asked for, so there is no series filter and no watch to take turns on.
       return {
         build: "per_person",

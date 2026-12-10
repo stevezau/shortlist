@@ -2340,17 +2340,18 @@ that they haven't watched, in the order their watchlist lists them. Nothing is r
 leaves the row once they've watched it, and a person with nothing to show has no row, so theirs is taken
 off Plex.
 
-It reads each watchlist through Overseerr (Jellyseerr and Seerr too), so Overseerr needs its address and
-key under **Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once,
+It reads each watchlist through Overseerr, so Overseerr needs its address and key under
+**Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once,
 because Overseerr reads the watchlist with that sign-in. Anyone who hasn't gets no row. Shortlist finds a
 person's Overseerr account the same way Your requests rows do. An account you chose for someone on their
 page is used only if it is a local Overseerr account or signed in with that person's own Plex account, so
 nobody's watchlist reaches another person.
 
 The row is rebuilt on every run, including for people who haven't watched anything lately. A title their
-Plex restrictions hide from them stays out, and so does a trailer placeholder. A person's row is removed
-only on a run that read their own watchlist in full. If Overseerr is down, every row stays as it was. If
-plex.tv can't be reached, Overseerr reports an empty watchlist and the row is removed for that run. The
+Plex restrictions hide from them stays out, and so does a placeholder that plays a trailer instead of the
+film. A person's row is removed only on a run that read their own watchlist in full. If Overseerr is down,
+or every watchlist comes back empty at once, every row stays as it was. If plex.tv fails for one person
+only, Overseerr reports their watchlist as empty and their row is removed until the next run. The
 row is private the same way every per-person row is. See
 [How rows stay private](https://shortlistapp.dev/reference/concepts/#how-rows-stay-private).
 
@@ -3687,7 +3688,7 @@ Behaviour:
 - `unstarted_only` (bool, default false; accepted on any row that can hold shows) drops every series the person has started, however little. It only matters on a row whose `watched_pct` is above 0, which still admits a series someone is three episodes into. At `watched_pct` 0 the row already excludes started series (see [What "already watched" means for a show](https://shortlistapp.dev/reference/concepts/#what-already-watched-means-for-a-show)). The finished bar is fixed at 0.8.
 - Two combinations are refused (422): `rewatch` with `unstarted_only` (they ask for opposite things), and `unstarted_only` on a `media: "movie"` row, where any view is already a finish.
 - `requests_row` (bool, default false) makes a "Your requests" row: the titles this person asked for in Overseerr, or that carry their requester tag in Radarr or Sonarr, that are on Plex and unwatched, newest arrival first, with no candidates, curation or padding. Sources are whichever of Overseerr, Radarr and Sonarr have a URL and key in Settings → Connections, whatever `requests.*` says. Refused (422) with `build: "shared"`, `rewatch` or `seasons`. A person with nothing ready in a library has that collection removed, and only on a run where every source was read in full.
-- `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist, read through their Overseerr account, that are in the library and unwatched, in the order Overseerr lists them. It needs Overseerr connected in Settings → Connections. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. It rebuilds on every run, including for people who haven't watched anything lately. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
+- `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist, read through their Overseerr account, that are in the library and unwatched, in the order Overseerr lists them. It needs Overseerr connected in Settings → Connections. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. The idle hold does not apply to it. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
 - `requests_window_days` (int 0-3650, default 90) drops titles that arrived more than that many days ago. 0 keeps every title until watched.
 - `requests_tag_pattern` (string, max 128, default "") credits Radarr/Sonarr tags matching the pattern to the person it renders for. It must contain `{username}` (their Plex username) or `{name}` (their Shortlist display name). Matching is case-insensitive with spaces read as dashes. Overseerr's own `<user id>-<username>` tags are read regardless, and a tag two people render to credits neither.
 - `description` (string, max 2000, default "") is the collection's Plex summary, filled per collection with `{user}`, `{library_name}` and `{top_seed}`.

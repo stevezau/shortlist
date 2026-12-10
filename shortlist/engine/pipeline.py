@@ -68,7 +68,7 @@ from shortlist.engine.privacy import (
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests_row import collect_requests
 from shortlist.engine.themes import ThemeSpec, load_theme
-from shortlist.engine.watchlist_row import collect_watchlists
+from shortlist.engine.watchlist_row import collect_watchlists, distrust_an_all_empty_read
 
 #: How many accounts of one type the filter-enforcement spot-check may try before giving up.
 _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
@@ -576,20 +576,21 @@ def _load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None
     Built only when a watchlist row is DUE and Seerr is configured, and only for people in that row's
     audience who have not muted it, so another row's scoped run reads nothing. Never fatal: a read that
     fails leaves that person out of ``ledger.read``, which stops their row being REMOVED but not the rest of
-    the night. Accounts are resolved against the whole roster (``ctx.roster``), as the request ledger does.
+    the night. So does a read where everyone came back empty (``distrust_an_all_empty_read``). Accounts are
+    resolved against the whole roster (``ctx.roster``), as the request ledger does.
     """
     watchlist_rows = [spec for spec in ctx.config.rows if spec.watchlist_row and ctx.config.should_build(spec)]
     target = ctx.config.request_sources.overseerr if ctx.config.request_sources else None
     if not watchlist_rows or target is None:
         return
-    viewers = [
-        user
-        for user in users
-        if any(rows._in_audience(user, spec) and not rows._is_muted(user, spec) for spec in watchlist_rows)
-    ]
+    viewers = [user for user in users if any(rows.wants_row(user, spec) for spec in watchlist_rows)]
     if not viewers:
         return
-    ctx.watchlist_ledger = collect_watchlists(target, ctx.roster or users, viewers)
+    ledger = collect_watchlists(target, ctx.roster or users, viewers)
+    slugs = {spec.slug for spec in watchlist_rows}
+    delivered = {person for (person, row, _library), picks in ctx.previous_picks.items() if row in slugs and picks}
+    distrust_an_all_empty_read(ledger, {user.plex_account_id for user in viewers if user.slug in delivered})
+    ctx.watchlist_ledger = ledger
 
 
 def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:

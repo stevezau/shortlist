@@ -1859,6 +1859,11 @@ def _is_muted(user: UserProfile, spec: RowSpec) -> bool:
     return bool(override and override.muted)
 
 
+def wants_row(user: UserProfile, spec: RowSpec) -> bool:
+    """Whether this person gets this row at all: in its audience and not muted. Scope and season are separate."""
+    return _in_audience(user, spec) and not _is_muted(user, spec)
+
+
 def builds_anything_for(user: UserProfile, cfg: EngineConfig) -> bool:
     """Whether this run will build any per-person row for this person.
 
@@ -1871,10 +1876,7 @@ def builds_anything_for(user: UserProfile, cfg: EngineConfig) -> bool:
     Shared rows are excluded on purpose: they are built once for the server, not per person, so
     nobody's history is read on their account.
     """
-    return any(
-        _in_audience(user, spec) and not _is_muted(user, spec) and cfg.should_build(spec) and not spec.dormant
-        for spec in cfg.per_person_rows()
-    )
+    return any(wants_row(user, spec) and cfg.should_build(spec) and not spec.dormant for spec in cfg.per_person_rows())
 
 
 def _why_no_rows(user: UserProfile, cfg: EngineConfig) -> str:

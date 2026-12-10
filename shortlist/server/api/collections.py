@@ -80,11 +80,10 @@ from shortlist.server.services.row_editing import (
     validate_anchor_rows,
     validate_audience_ids,
     validate_explore,
+    validate_ledger_row,
     validate_pairing,
-    validate_requests_row,
     validate_row,
     validate_theme,
-    validate_watchlist_row,
 )
 from shortlist.server.services.row_mutations import (
     apply_prevalidated_row_update_in_session,
@@ -657,16 +656,9 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
             unstarted_only=body.unstarted_only if "unstarted_only" in sent else bool(collection.unstarted_only),
             media=body.media if "media" in sent else collection.media,
         )
-        validate_requests_row(
+        validate_ledger_row(
             requests_row=body.requests_row if "requests_row" in sent else bool(collection.requests_row),
-            build=body.build if "build" in sent else collection.build,
-            rewatch=body.rewatch if "rewatch" in sent else bool(collection.rewatch),
-            seasons=body.seasons if "seasons" in sent else list(collection.seasons or []),
-            has_theme=merged_theme_id is not None,
-        )
-        validate_watchlist_row(
             watchlist_row=body.watchlist_row if "watchlist_row" in sent else bool(collection.watchlist_row),
-            requests_row=body.requests_row if "requests_row" in sent else bool(collection.requests_row),
             build=body.build if "build" in sent else collection.build,
             rewatch=body.rewatch if "rewatch" in sent else bool(collection.rewatch),
             seasons=body.seasons if "seasons" in sent else list(collection.seasons or []),

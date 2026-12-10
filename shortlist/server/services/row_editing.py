@@ -513,16 +513,9 @@ def validate_row(body: CollectionIn) -> None:
     pattern = body.requests_tag_pattern.strip()
     if pattern and "{username}" not in pattern and "{name}" not in pattern:
         raise HTTPException(status_code=422, detail="Tag pattern needs {username} or {name} in it")
-    validate_requests_row(
+    validate_ledger_row(
         requests_row=body.requests_row,
-        build=body.build,
-        rewatch=body.rewatch,
-        seasons=body.seasons,
-        has_theme=body.theme_id is not None,
-    )
-    validate_watchlist_row(
         watchlist_row=body.watchlist_row,
-        requests_row=body.requests_row,
         build=body.build,
         rewatch=body.rewatch,
         seasons=body.seasons,
@@ -530,56 +523,33 @@ def validate_row(body: CollectionIn) -> None:
     )
 
 
-def validate_requests_row(
-    *, requests_row: bool, build: str, rewatch: bool, seasons: list[str], has_theme: bool = False
+def validate_ledger_row(
+    *, requests_row: bool, watchlist_row: bool, build: str, rewatch: bool, seasons: list[str], has_theme: bool = False
 ) -> None:
-    """The shapes a "Your requests" row cannot take. A person's requests are theirs alone, so the row is
-    always per-person; it holds titles they have NOT seen, so it cannot lead with finished ones; and a
-    request lands when it lands, so no season decides whether the row shows.
+    """The shapes a "Your requests" or "From your watchlist" row cannot take. What a person asked for or saved
+    is theirs alone, so the row is always per-person; it holds titles they have NOT seen, so it cannot lead
+    with finished ones; a title arrives when it arrives, so no season decides whether the row shows; and it
+    has one source, so it is neither the other ledger kind nor an AI row.
 
-    Keyword-only like `validate_pairing`, and for the same reason: a PATCH judges the MERGED row, so
-    flipping `rewatch` on a requests row is refused as surely as flipping `requests_row` on a rewatch row.
+    Keyword-only like `validate_pairing`, and for the same reason: a PATCH judges the MERGED row, so flipping
+    `rewatch` on a requests row is refused as surely as flipping `requests_row` on a rewatch row.
     """
-    if not requests_row:
-        return
-    if build != "per_person":
-        raise HTTPException(status_code=422, detail="A requests row is always one row per person")
-    if rewatch:
-        raise HTTPException(status_code=422, detail="A requests row can't also be a rewatch row")
-    if seasons:
-        raise HTTPException(
-            status_code=422,
-            detail="A requests row can't be seasonal. It shows what they asked for whenever it lands.",
-        )
-    if has_theme:
-        raise HTTPException(status_code=422, detail="A requests row can't also be an AI row")
-
-
-def validate_watchlist_row(
-    *, watchlist_row: bool, requests_row: bool, build: str, rewatch: bool, seasons: list[str], has_theme: bool = False
-) -> None:
-    """The shapes a "From your watchlist" row cannot take. A watchlist is one person's own, so the row is
-    always per-person; it holds titles they have NOT seen, so it cannot lead with finished ones; a title
-    arrives when it arrives, so no season decides whether the row shows; and it has one source, so it is
-    neither a requests row nor an AI row.
-
-    Keyword-only like `validate_requests_row`, and for the same reason: a PATCH judges the MERGED row.
-    """
-    if not watchlist_row:
-        return
-    if build != "per_person":
-        raise HTTPException(status_code=422, detail="A watchlist row is always one row per person")
-    if rewatch:
-        raise HTTPException(status_code=422, detail="A watchlist row can't also be a rewatch row")
-    if seasons:
-        raise HTTPException(
-            status_code=422,
-            detail="A watchlist row can't be seasonal. It shows what they saved whenever it arrives.",
-        )
-    if has_theme:
-        raise HTTPException(status_code=422, detail="A watchlist row can't also be an AI row")
-    if requests_row:
+    if requests_row and watchlist_row:
         raise HTTPException(status_code=422, detail="A watchlist row can't also be a requests row")
+    if requests_row:
+        kind, whenever = "requests", "what they asked for whenever it lands"
+    elif watchlist_row:
+        kind, whenever = "watchlist", "what they saved whenever it arrives"
+    else:
+        return
+    if build != "per_person":
+        raise HTTPException(status_code=422, detail=f"A {kind} row is always one row per person")
+    if rewatch:
+        raise HTTPException(status_code=422, detail=f"A {kind} row can't also be a rewatch row")
+    if seasons:
+        raise HTTPException(status_code=422, detail=f"A {kind} row can't be seasonal. It shows {whenever}.")
+    if has_theme:
+        raise HTTPException(status_code=422, detail=f"A {kind} row can't also be an AI row")
 
 
 def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str) -> None:
@@ -952,7 +922,7 @@ def validate_theme(
 ) -> Theme | None:
     """The theme an AI row follows, or None for an ordinary row; 422 for a row a theme cannot drive.
 
-    Keyword-only on what the row will be, like `validate_requests_row`: a PATCH judges the MERGED row.
+    Keyword-only on what the row will be, like `validate_ledger_row`: a PATCH judges the MERGED row.
     AI rows are per-person in v1, and a theme has no calendar, so a season is refused too.
     """
     if trusted_theme is not None:

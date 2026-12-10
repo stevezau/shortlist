@@ -239,7 +239,7 @@ class SeerrClient:
         except SeerrError as e:
             logger.debug("{}: could not identify the API key's own account ({})", self.app_name, e)
             return None
-        return _int_or_none(me.get("id")) if isinstance(me, dict) else None
+        return int_or_none(me.get("id")) if isinstance(me, dict) else None
 
     def ping(self) -> str:
         """A tiny AUTHENTICATED call for the settings 'Test' button; returns a friendly line.
@@ -257,7 +257,7 @@ class SeerrClient:
         for row in self._paged("/user", permission=_MANAGE_USERS):
             if not isinstance(row, dict) or row.get("id") is None:
                 continue
-            perms = _int_or_none(row.get("permissions")) or 0
+            perms = int_or_none(row.get("permissions")) or 0
             out.append(
                 {
                     "id": int(row["id"]),
@@ -275,9 +275,9 @@ class SeerrClient:
                     # "person", because that is the cautious side. The picker offers only NON-people,
                     # so defaulting the unknown to "not a person" would put every real account on the
                     # server back in the dropdown and take the explanation away with them.
-                    "is_plex_user": _int_or_none(row.get("userType")) != _USER_TYPE_LOCAL,
+                    "is_plex_user": int_or_none(row.get("userType")) != _USER_TYPE_LOCAL,
                     # The Plex account this one signs in as; the people picker names who that is (#181).
-                    "plex_id": _int_or_none(row.get("plexId")),
+                    "plex_id": int_or_none(row.get("plexId")),
                 }
             )
         return out
@@ -320,7 +320,7 @@ class SeerrClient:
             if not isinstance(payload, dict):  # _require_page has refused anything else; this tells the checker
                 raise SeerrError(f"{self.app_name}: {path} is not a page")
             out.extend(payload["results"])
-            total = _int_or_none(payload.get("totalPages")) or 1
+            total = int_or_none(payload.get("totalPages")) or 1
             if page >= total:
                 return out
         logger.warning("{}: a watchlist hit the {}-page cap", self.app_name, self._WATCHLIST_MAX_PAGES)
@@ -370,12 +370,12 @@ class SeerrClient:
         """
         out: dict[int, dict] = {}
         for row in self._paged("/user", permission=_MANAGE_USERS, strict=True):
-            if not isinstance(row, dict) or _int_or_none(row.get("id")) is None:
+            if not isinstance(row, dict) or int_or_none(row.get("id")) is None:
                 continue
             created = row.get("createdAt")
             out[int(row["id"])] = {
                 "created_at": created if isinstance(created, str) else None,
-                "plex_id": _int_or_none(row.get("plexId")),
+                "plex_id": int_or_none(row.get("plexId")),
             }
         return out
 
@@ -414,17 +414,20 @@ class SeerrClient:
         rows = self._paged("/media")
         dropped = 0
         for row in rows:
-            kind = row.get("mediaType") if isinstance(row, dict) else None
-            tmdb_id = _int_or_none(row.get("tmdbId")) if isinstance(row, dict) else None
+            if not isinstance(row, dict):
+                dropped += 1
+                continue
+            kind = row.get("mediaType")
+            tmdb_id = int_or_none(row.get("tmdbId"))
             if kind not in ("movie", "tv") or tmdb_id is None:
                 dropped += 1
                 continue
             out[(kind, tmdb_id)] = {
                 "mediaAddedAt": row.get("mediaAddedAt"),
                 "lastSeasonChange": row.get("lastSeasonChange"),
-                "tvdbId": _int_or_none(row.get("tvdbId")),
-                "status": _int_or_none(row.get("status")),
-                "status4k": _int_or_none(row.get("status4k")),
+                "tvdbId": int_or_none(row.get("tvdbId")),
+                "status": int_or_none(row.get("status")),
+                "status4k": int_or_none(row.get("status4k")),
             }
         if dropped:
             logger.debug(
@@ -467,14 +470,14 @@ class SeerrClient:
                 continue
             rows += 1
             kind = _media_type_of(row)
-            tmdb_id = _int_or_none(row.get("tmdbId"))
+            tmdb_id = int_or_none(row.get("tmdbId"))
             if kind is None or tmdb_id is None:
                 continue
             typed += 1
             if row.get("downloadStatus"):
                 state[(kind, tmdb_id)] = _DOWNLOADING
                 continue
-            status = _STATUS_BY_CODE.get(_int_or_none(row.get("status")) or 0)
+            status = _STATUS_BY_CODE.get(int_or_none(row.get("status")) or 0)
             if status is not None:
                 state[(kind, tmdb_id)] = status
         if typed < rows:
@@ -522,7 +525,7 @@ class SeerrClient:
             batch = results if isinstance(results, list) else []
             info = payload.get("pageInfo") if isinstance(payload, dict) else None
             if isinstance(info, dict) and expected is None:
-                expected = _int_or_none(info.get("results"))
+                expected = int_or_none(info.get("results"))
             out.extend(batch)
             if not batch:
                 break
@@ -589,7 +592,7 @@ class SeerrClient:
             for row in rows:
                 if not isinstance(row, dict):
                     continue
-                tmdb_id = _int_or_none(row.get("tmdbId"))
+                tmdb_id = int_or_none(row.get("tmdbId"))
                 if tmdb_id is None:
                     continue
                 # The row names its own type; the nested MediaInfo is the fallback. Reading ONLY the
@@ -698,7 +701,8 @@ def _media_type_of(row: dict) -> str | None:
     return None
 
 
-def _int_or_none(value: object) -> int | None:
+def int_or_none(value: object) -> int | None:
+    """``value`` as an int, or None when it is missing or not a number (Seerr serialises ids loosely)."""
     try:
         return int(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):

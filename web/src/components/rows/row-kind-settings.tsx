@@ -508,8 +508,7 @@ function WatchlistBlock() {
   return (
     <KindBlock title="What shows up">
       <p className="text-sm text-muted-foreground">
-        Titles on each person's Plex watchlist that are in your library and that they haven't watched. Each person
-        must have signed in to Overseerr with Plex. Anyone who hasn't gets no row.
+        Titles on each person's Plex watchlist that are in your library and that they haven't watched.
       </p>
     </KindBlock>
   );

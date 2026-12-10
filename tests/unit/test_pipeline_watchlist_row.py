@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import date, timedelta
 from unittest.mock import MagicMock
 
 import pytest
@@ -12,9 +13,9 @@ import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import rows as rows_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import MediaType, RequestSources, RowSpec, SeerrTarget, UserRunReport
+from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, SeerrTarget, UserRunReport
 from shortlist.engine.watchlist_row import WatchlistLedger, WatchlistTitle
-from tests.conftest import fake_media_item, make_profile, plextv_user
+from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.pipeline_support import ctx  # noqa: F401
 
 SEERR = RequestSources(overseerr=SeerrTarget(url="http://s", api_key="k"))
@@ -32,6 +33,20 @@ def _spec(slug: str = "saved", **kw) -> RowSpec:
 def _ledger(*tmdb_ids: int, person: int = 100, complete: bool = True) -> WatchlistLedger:
     titles = [WatchlistTitle(tmdb_id=t, media_type=MediaType.MOVIE, title=f"t{t}") for t in tmdb_ids]
     return WatchlistLedger(titles={person: titles}, read={person} if complete else set())
+
+
+def _prior_pick(tmdb_id: int, *, built_at=None) -> Pick:
+    return Pick(
+        tmdb_id=tmdb_id,
+        rating_key=0,
+        title=f"t{tmdb_id}",
+        rank=1,
+        reason="On your watchlist",
+        media_type=MediaType.MOVIE,
+        collection_slug="saved",
+        section_key="1",
+        built_at=built_at,
+    )
 
 
 def _seed_server(ctx: EngineContext) -> object:
@@ -113,9 +128,17 @@ class TestWatchlistRow:
         ctx.plex.delete_owned_collection.assert_not_called()
         assert report.diff.deleted == ["From your watchlist"]
 
-    def test_the_idle_hold_never_applies(self, ctx: EngineContext, mock_plextv, monkeypatch):
-        monkeypatch.setattr(rows_mod, "_held_for_idle", lambda *a, **kw: pytest.fail("a watchlist row was held"))
-        ctx.config = replace(ctx.config, rows=[_spec(idle_hold_days=14)], rows_defined=True, idle_hold_days=14)
+    def test_an_idle_person_still_gets_tonights_watchlist(self, ctx: EngineContext, mock_plextv):
+        # Every condition the idle hold needs on a pooled row: a hold ceiling, a refresh night, a row built 5
+        # days ago and nothing watched for 30. A held row would redeliver last night's pick.
+        ctx.config = replace(
+            ctx.config, rows=[_spec(refresh_days=1)], rows_defined=True, idle_hold_days=28, min_history=1
+        )
+        ctx.run_day = date(2026, 6, 15).toordinal()
+        ctx.run_at = NOW
+        ctx.history_source.fetch.return_value = [make_watched("Fargo", days_ago=30, rating_key=999)]
+        ctx.previous_picks = {("sarah", "saved", "1"): [_prior_pick(20, built_at=NOW - timedelta(days=5))]}
+        ctx.previous_recipes = {}
         ctx.watchlist_ledger = _ledger(10)
 
         report = _run_one(ctx, mock_plextv, make_profile("sarah", account_id=100))
@@ -231,3 +254,30 @@ class TestTheLedgerLoad:
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         ctx.plex.delete_owned_collection.assert_not_called()
+
+    def _blank_night(self, ctx: EngineContext, mock_plextv, monkeypatch, *, holders: list[str]) -> None:
+        """Sarah and Mike both read empty and complete; ``holders`` had a watchlist row on the last run."""
+        _seed_server(ctx)
+        monkeypatch.setattr(
+            pipeline_mod,
+            "collect_watchlists",
+            lambda *a, **kw: WatchlistLedger(titles={100: [], 101: []}, read={100, 101}),
+        )
+        ctx.config = replace(ctx.config, rows=[_spec()], rows_defined=True, request_sources=SEERR)
+        ctx.previous_picks = {(slug, "saved", "1"): [_prior_pick(10)] for slug in holders}
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(101, "mike")]
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=101)])
+
+    def test_everyone_reading_empty_removes_no_row(self, ctx: EngineContext, mock_plextv, monkeypatch):
+        self._blank_night(ctx, mock_plextv, monkeypatch, holders=["sarah", "mike"])
+
+        ctx.plex.delete_owned_collection.assert_not_called()
+        assert ctx.watchlist_ledger is not None
+        assert ctx.watchlist_ledger.read == set()
+
+    def test_one_person_emptying_their_watchlist_still_loses_their_row(
+        self, ctx: EngineContext, mock_plextv, monkeypatch
+    ):
+        self._blank_night(ctx, mock_plextv, monkeypatch, holders=["sarah"])
+
+        ctx.plex.delete_owned_collection.assert_called_once()

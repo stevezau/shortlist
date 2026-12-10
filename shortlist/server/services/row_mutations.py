@@ -56,11 +56,10 @@ from shortlist.server.services.row_editing import (
     validate_anchor_rows,
     validate_audience_ids,
     validate_explore,
+    validate_ledger_row,
     validate_pairing,
-    validate_requests_row,
     validate_row,
     validate_theme,
-    validate_watchlist_row,
 )
 
 
@@ -321,16 +320,9 @@ def update_row_in_session(
             theme=merged_spec,
         )
     validate_pairing(rewatch=body.rewatch, unstarted_only=body.unstarted_only, media=body.media)
-    validate_requests_row(
+    validate_ledger_row(
         requests_row=body.requests_row,
-        build=body.build,
-        rewatch=body.rewatch,
-        seasons=body.seasons,
-        has_theme=merged_theme_id is not None,
-    )
-    validate_watchlist_row(
         watchlist_row=body.watchlist_row,
-        requests_row=body.requests_row,
         build=body.build,
         rewatch=body.rewatch,
         seasons=body.seasons,
