@@ -273,6 +273,15 @@ def max_turns(reviewer: str, env: dict[str, str]) -> int:
     return min(limit, asked) if asked > 0 else limit
 
 
+# The CLI refuses a Read outside its folders in -p mode (checked 2026-12-10 on 2.1.341: a denial is recorded). These
+# rules hold even if that default changes: a pull request's text could ask a reviewer to read /proc/self/environ,
+# where the token is. A `--settings` deny applies with `--setting-sources ""` (checked on the same version).
+DENY_PATHS = ("proc", "sys", "etc", "root", "run", "var")
+REVIEWER_SETTINGS = json.dumps(
+    {"permissions": {"deny": [f"{tool}(//{path}/**)" for tool in TOOLS.split(",") for path in DENY_PATHS]}}
+)
+
+
 def claude_command(
     model: str, turns: int, review_dir: Path, claude: str = "claude", schema: dict = FINDINGS_SCHEMA
 ) -> list[str]:
@@ -289,6 +298,8 @@ def claude_command(
         "--strict-mcp-config",
         "--setting-sources",
         "",
+        "--settings",
+        REVIEWER_SETTINGS,
         "--no-session-persistence",
         "--output-format",
         "json",

@@ -474,6 +474,13 @@ class TestCommand:
         assert command[command.index("--max-turns") + 1] == "30"
         assert command[command.index("--model") + 1] == "sonnet"
 
+    def test_the_reviewer_is_denied_the_systems_files(self):
+        # The CLI already refuses reads outside its folders in -p mode; this holds even if that default changes.
+        command = ai_review.claude_command("sonnet", 30, Path("/tmp/review"))
+        deny = set(json.loads(command[command.index("--settings") + 1])["permissions"]["deny"])
+
+        assert {"Read(//proc/**)", "Grep(//proc/**)", "Glob(//proc/**)", "Read(//etc/**)"} <= deny
+
     def test_the_model_comes_from_the_agent_file(self, tmp_path):
         agent = tmp_path / "docs-review.md"
         agent.write_text("---\nname: docs-review\nmodel: haiku\ntools:\n  - Read\n---\n\n# Docs review\n\nBody.\n")

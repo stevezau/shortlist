@@ -698,13 +698,16 @@ GOOD_SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
 def _run_fork_step(
-    head, event, body, files, exit_code, fork_output, tmp_path, sha=GOOD_SHA, changed=None
+    head, event, body, files, exit_code, fork_output, tmp_path, sha=GOOD_SHA, changed=None, diff=""
 ) -> subprocess.CompletedProcess:
-    """Run the fork step with a fake `gh` that answers the head lookup, the sha and count, and the files listing."""
+    """Run the fork step with a fake `gh` that answers the head lookup, the sha and count, the files listing and the
+    diff."""
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
     listing = tmp_path / "files.txt"
     listing.write_text(files + "\n")
+    patch = tmp_path / "diff.txt"
+    patch.write_text(diff)
     gh = fake_bin / "gh"
     gh.write_text(
         "#!/bin/sh\n"
@@ -712,6 +715,7 @@ def _run_fork_step(
         '  *--paginate*) cat "$FAKE_FILES_PATH" ;;\n'
         '  *.head.repo.full_name*) echo "$FAKE_HEAD" ;;\n'
         '  *changed_files*) echo "$FAKE_SHA $FAKE_CHANGED" ;;\n'
+        '  "pr diff 7 --repo owner/repo") cat "$FAKE_DIFF_PATH" ;;\n'
         '  *) echo "unexpected gh call: $*" >&2; exit 2 ;;\n'
         "esac\n"
     )
@@ -726,6 +730,7 @@ def _run_fork_step(
             "PATH": f"{fake_bin}:{os.environ['PATH']}",
             "FAKE_HEAD": head,
             "FAKE_FILES_PATH": str(listing),
+            "FAKE_DIFF_PATH": str(patch),
             "FAKE_SHA": sha,
             "FAKE_CHANGED": str(len(files.splitlines()) if changed is None else changed),
             "REPO": "owner/repo",
@@ -768,6 +773,27 @@ def test_a_fork_pull_request_with_too_many_files_to_check_is_refused(changed, ex
 @pytest.mark.parametrize("sha", ["unknown", "0123456789ABCDEF0123456789ABCDEF01234567", "abc123", ""])
 def test_a_fork_step_that_cannot_read_the_head_commit_refuses(sha, tmp_path):
     _run_fork_step("someone/repo", "issue_comment", "@claude review", "a.py", 1, False, tmp_path, sha=sha)
+
+
+@pytest.mark.parametrize("path", ["sitecustomize.py", "lib/usercustomize.py", "x.pth", "deep/dir/Evil.PTH"])
+def test_a_fork_adding_a_python_startup_file_is_refused(path, tmp_path):
+    # The hooks run python3 in the fork's checkout; Python imports these at startup from any folder on its path.
+    _run_fork_step("someone/repo", "issue_comment", "@claude review", f"a.py\n{path}", 1, False, tmp_path)
+
+
+@pytest.mark.parametrize("header", ["new file mode 120000", "new mode 120000"])
+def test_a_fork_adding_a_symlink_is_refused(header, tmp_path):
+    diff = f"diff --git a/docs/x.md b/docs/x.md\n{header}\n--- /dev/null\n+++ b/docs/x.md\n+/proc/self/environ\n"
+    _run_fork_step("someone/repo", "issue_comment", "@claude review", "docs/x.md", 1, False, tmp_path, diff=diff)
+
+
+def test_a_fork_run_installs_nothing():
+    # An editable install links the workspace, which the action fills with the fork's head.
+    installs = [s for s in _claude_job()["steps"] if re.match(r"(uv pip|pnpm -C web) install", str(s.get("run", "")))]
+
+    assert installs
+    for step in installs:
+        assert step["if"] == "steps.fork.outputs.fork != 'true'", step["run"]
 
 
 def test_an_instruction_file_in_a_non_ascii_folder_is_refused(tmp_path):
