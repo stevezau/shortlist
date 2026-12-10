@@ -50,7 +50,7 @@ Each agent uses the cheapest model that does its job well.
 - Only one test run at a time on a machine.
 - A session can't finish while the Python it changed fails ruff or its tests.
 - A Bash command or MCP call that merges or approves a PR, adds the override label (in any letter case), calls the GitHub API, pushes `dev`, `main` or
-  `master`, force-pushes, deletes a remote branch other than an `agent/` one, or deletes a repository over MCP is refused, including a push continued over lines, split by empty quotes or run after `cd` without a named branch (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
+  `master`, force-pushes, deletes a tag, or deletes a repository over MCP is refused, including a push continued over lines, split by empty quotes or run after `cd` without a named branch (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
   `no_merge_guard.py` is a tripwire for honest mistakes, not a security boundary. Fix a common phrasing it misses or
   a false positive; don't extend it to chase deliberate bypasses; the GitHub rulesets are the boundary.
 - CI's `ai-review (dev)` runs the reviewers a diff needs on every PR's final diff, and a PR merges into `dev` only with no HIGH

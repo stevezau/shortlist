@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """PreToolUse (Bash and GitHub MCP): agents don't merge, label past the review gate or push a protected branch.
 
-Agents may delete their own `agent/` branches on the remote, to clean up after a merge; any other delete is refused.
+Agents may delete any remote branch except `dev`, `main` and `master`, to clean up after a merge; deleting a tag
+or `HEAD` is refused.
 
 The command is normalised before matching: a backslash-newline becomes a space, and quotes and backslash escapes
 vanish, so `g''h pr merge`, `git "push"` and a push continued over two lines are read as the shell reads them. A
-push is refused when it forces, deletes a branch that isn't an agent's own, mirrors, prunes, uses a wildcard
+push is refused when it forces, deletes a tag or `HEAD`, mirrors, prunes, uses a wildcard
 refspec, names a protected branch as its destination, or names no branch (or `HEAD`) while the current branch is
 protected. `--repo` supplies the remote, so with it every positional is a refspec. After a `cd`, `pushd`,
 `checkout` or `switch` in the same command the branch can't be known from the cwd, so a bare push or a
@@ -85,9 +86,8 @@ QUOTED_TEXT = re.compile(
 SHELL_ESCAPES = re.compile(r"\\(.)", re.DOTALL)
 QUOTES = re.compile(r"[\"']")
 FORCE_OR_BULK_FLAG = re.compile(r"^(--force\S*|--delete|--mirror|--all|--prune|-[A-Za-z]*[fd][A-Za-z]*)$")
-# A delete passes only when every branch it names is an agent's own; anything combined with it (-fd) stays refused.
+# A delete passes only when it names unprotected branches; anything combined with it (-fd) stays refused.
 DELETE_FLAGS = {"--delete", "-d"}
-AGENT_PREFIX = "agent/"
 OPTIONS_WITH_A_VALUE = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 
 
@@ -100,6 +100,19 @@ def current_branch(directory: Path) -> str:
     except (OSError, subprocess.SubprocessError):
         return ""
     return done.stdout.strip() if done.returncode == 0 else ""
+
+
+def is_tag(directory: Path, name: str) -> bool:
+    """Whether `name` is a tag here, so a delete by short name can't take a release tag."""
+    try:
+        done = subprocess.run(
+            ["git", "-C", str(directory), "rev-parse", "--verify", "-q", f"refs/tags/{name}"],
+            capture_output=True,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return True  # can't tell, so refuse
+    return done.returncode == 0
 
 
 def push_directory(global_options: str, cwd: Path) -> Path:
@@ -140,8 +153,10 @@ def push_denial(global_options: str, arguments: str, cwd: Path, moved: bool = Fa
         target = target.removeprefix("refs/").removeprefix("heads/")
         if target in PROTECTED:
             return f"Pushing or deleting {target} is blocked: the owner merges pull requests into it."
-        if (deleting or refspec.startswith(":")) and not target.startswith(AGENT_PREFIX):
-            return f"Deleting {target or refspec} is blocked: agents delete only their own {AGENT_PREFIX} branches."
+        if (deleting or refspec.startswith(":")) and (
+            target in ("", "HEAD") or target.startswith("tags/") or is_tag(push_directory(global_options, cwd), target)
+        ):
+            return f"Deleting {target or refspec} is blocked: agents delete branches by name, never a tag or HEAD."
     if moved and (not refspecs or "HEAD" in refspecs):
         return "A push of the current branch after cd, checkout or switch is blocked: name the branch."
     if not refspecs or "HEAD" in refspecs:
