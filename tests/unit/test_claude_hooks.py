@@ -465,16 +465,11 @@ class TestNoMergeGuard:
             "git push origin --delete dev",
             "git push -d origin dev",
             "git push origin --delete agent/x dev",
-            "git push origin --delete feature/y",
-            "git push origin :feature/y",
             "git push origin :refs/heads/dev",
             "git push --delete agent/x",
             "git push -d origin",
-            "git push origin --delete agent/x feature/y",
             "git push origin --delete HEAD",
             "git push origin --delete refs/heads/dev",
-            "git push origin --delete agentx/y",
-            "git push origin --delete agent-y",
             "git push origin --delete agent/*",
             "git push origin HEAD:heads/dev",
             "git push --prune origin refs/heads/*:refs/heads/*",
@@ -561,6 +556,10 @@ class TestNoMergeGuard:
             "git push origin --delete agent/codeql-skip-tests",
             "git push -d origin agent/x",
             "git push origin --delete agent/a agent/b",
+            "git push origin --delete feature/y",
+            "git push origin :feature/y",
+            "git push origin --delete agent/x stevezau/fix-y",
+            "git push origin --delete dependabot/github_actions/x",
             "git push origin :agent/x",
             "git push origin :refs/heads/agent/x",
             "cd ../x && git push origin agent/x",
@@ -621,6 +620,43 @@ class TestNoMergeGuard:
         result = self.run(cwd, tmp_path, command.format(other=other), "agent/x")
 
         assert result.returncode == 2, command
+
+    @pytest.mark.parametrize("command", ["git push origin --delete v1.2.3", "git push origin :v1.2.3"])
+    def test_deleting_a_tag_by_its_short_name_is_blocked(self, cwd: Path, tmp_path: Path, command: str):
+        subprocess.run(["git", "tag", "v1.2.3"], cwd=cwd, check=True, capture_output=True)
+        result = self.run(cwd, tmp_path, command, "agent/x")
+        assert result.returncode == 2
+        assert "tag" in result.stderr
+
+    def test_a_tag_delete_through_dash_c_is_judged_on_that_directory_tags(self, cwd: Path, tmp_path: Path):
+        other = tmp_path / "other"
+        other.mkdir()
+        for args in (["init", "-q", "-b", "dev"], ["commit", "-q", "--allow-empty", "-m", "base"], ["tag", "v1.2.3"]):
+            subprocess.run(
+                ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+                cwd=other,
+                check=True,
+                capture_output=True,
+            )
+
+        result = self.run(cwd, tmp_path, f"git -C {other} push origin --delete v1.2.3", "agent/x")
+
+        assert result.returncode == 2
+        assert "tag" in result.stderr
+
+    def test_a_branch_delete_is_refused_when_git_cannot_say_whether_it_is_a_tag(self, cwd: Path, tmp_path: Path):
+        no_git = tmp_path / "no-git"
+        no_git.mkdir()
+        payload = {
+            "tool_name": "Bash",
+            "tool_input": {"command": "git push origin --delete feature/y"},
+            "cwd": str(cwd),
+        }
+
+        result = run_hook("no_merge_guard", payload, cwd, tmp_path, PATH=str(no_git))
+
+        assert result.returncode == 2
+        assert "tag" in result.stderr
 
     def run_mcp(self, cwd: Path, tmp_path: Path, tool: str, tool_input: dict):
         payload = {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)}
