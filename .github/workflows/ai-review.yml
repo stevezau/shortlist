@@ -10,20 +10,14 @@ name: AI review
 # The job runs the BASE branch's script and agent prompts on the pull request's checkout, so a pull request can't
 # rewrite its own review. The workflow file itself still comes from the pull request. Reviewers run the `claude` CLI
 # with Read, Grep and Glob only, on the owner's subscription (secret CLAUDE_CODE_OAUTH_TOKEN). A fork gets no
-# secrets, so a fork pull request that needs a review fails with instructions for the owner.
+# secrets, so its pull request fails this job until the owner comments `@claude review` (claude.yml posts a
+# read-only review), reads it and the diff, adds `ai-review-override` and re-runs the job.
 #
-# The owner's `@claude review` comment on a fork's pull request into `dev` runs the same job in this repository,
-# where the secret is: `ai_review.py resolve` pins the pull request's head commit, the gate and reviewers run on
-# that commit exactly as above, and the job writes an `ai-review (dev)` check run onto it with the verdict. A later
-# push gets a normal run on the new commit, which fails until the owner asks again. `@claude review <sha>` (all 40
-# characters) reviews only if the pull request is still at that commit, which closes the gap between reading it and commenting; a re-run of a
-# comment run is refused, since it would review whatever the pull request holds by then. A fork that changes the review's
-# own files still fails, as above. Nothing from the pull request is executed: the script and prompts are the default
-# branch's, and the diff base is this repository's `dev`, not the fork's.
+# A check written by another workflow can't stand in for this one: GitHub counts only the newest check suite of each
+# workflow on a commit, and a job's token can't change another job's check (HTTP 403).
 #
-# A fork's own copy of the workflows also reports as GitHub Actions, so a job it names `ai-review (dev)` would satisfy
-# the ruleset by itself. Fork workflow runs must wait for the owner's approval: Settings, Actions, General, "Require
-# approval for all external contributors".
+# A fork's own copy of these workflows also reports as GitHub Actions, so fork runs must wait for the owner's
+# approval (Settings, Actions, General, "Require approval for all external contributors").
 #
 # A draft pull request is skipped (its jobs report Success, but a draft can't merge); leaving draft starts the
 # review through `ready_for_review`.
@@ -33,36 +27,23 @@ on:
   pull_request:
     branches: [dev, master]
     types: [opened, synchronize, reopened, ready_for_review]
-  issue_comment: # zizmor: ignore[dangerous-triggers] the job runs only for the owner's "@claude review" on a pull request, with the default branch's script, and executes nothing from the pull request
-    types: [created]
 
 permissions: {}
 
 concurrency:
-  # A push cancels its pull request's running review. An owner's "@claude review" has its own group per pull
-  # request, so it never cancels a push's review; every other comment gets a group of its own and cancels nothing.
-  group: >-
-    ${{ github.event_name == 'pull_request' && format('ai-review-{0}', github.event.pull_request.number)
-    || (github.event.comment.author_association == 'OWNER' && startsWith(github.event.comment.body, '@claude review')
-        && format('ai-review-comment-{0}', github.event.issue.number))
-    || format('ai-review-other-{0}', github.run_id) }}
+  group: ai-review-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   ai-review:
-    if: >-
-      (github.event_name == 'pull_request' && github.event.pull_request.draft == false)
-      || (github.event_name == 'issue_comment' && github.event.issue.pull_request
-          && github.event.comment.author_association == 'OWNER'
-          && startsWith(github.event.comment.body, '@claude review'))
-    name: ai-review (${{ github.event.pull_request.base.ref || 'on request' }})
+    if: github.event.pull_request.draft == false
+    name: ai-review (${{ github.event.pull_request.base.ref }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
       contents: read
       pull-requests: read
       issues: read
-      checks: write # a comment run writes `ai-review (dev)` onto the commit it reviewed
     steps:
       # The model job reaches only GitHub, npm (the locked CLI) and the Anthropic API.
       - uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
@@ -76,52 +57,31 @@ jobs:
             results-receiver.actions.githubusercontent.com:443
             *.blob.core.windows.net:443
       # The base branch's script, agent prompts and path rules judge the pull request, so it can't rewrite them.
-      # A comment run takes the default branch, `dev`, which is the only base it accepts.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          ref: ${{ github.event.pull_request.base.sha }}
           path: base
           persist-credentials: false
           sparse-checkout: |
             scripts
             .claude
             .github/issue-bot
-      - id: pr
-        if: github.event_name == 'issue_comment'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 base/scripts/ai_review.py resolve --out "$RUNNER_TEMP/review"
-      # From this repository, never the fork, so `origin/dev` (the diff base) is ours.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        if: github.event_name == 'pull_request' || steps.pr.outputs.skip == 'false'
         with:
-          ref: ${{ github.event.pull_request.head.sha || format('refs/pull/{0}/head', github.event.issue.number) }}
+          ref: ${{ github.event.pull_request.head.sha }}
           path: head
           fetch-depth: 0
           persist-credentials: false
-      - name: Check the pull request is still at the pinned commit
-        if: steps.pr.outputs.skip == 'false'
-        env:
-          PINNED: ${{ steps.pr.outputs.head_sha }}
-        run: |
-          actual=$(git -C head rev-parse HEAD)
-          if [ "$actual" != "$PINNED" ]; then
-            echo "::error::The pull request moved to $actual as this run started. Comment @claude review again."
-            exit 1
-          fi
       - id: gate
-        if: github.event_name == 'pull_request' || steps.pr.outputs.skip == 'false'
         env:
           GH_TOKEN: ${{ github.token }}
           REPO_OWNER: ${{ github.repository_owner }}
           HAS_SECRET: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
-          AI_REVIEW_EVENT: ${{ steps.pr.outputs.event }}
         run: python3 base/scripts/ai_review.py gate --head head --out "$RUNNER_TEMP/review"
       # A committed link (to /proc/self/environ, say) would let a reviewer's Read reach the token. The repo's own
       # links (.claude/skills) go too; reviewers don't need them. After the gate, because the gate diffs the working
       # tree and would count each removed link as a change.
       - name: Remove the pull request's symlinks
-        if: github.event_name == 'pull_request' || steps.pr.outputs.skip == 'false'
         run: find head -type l -print -delete
       - name: Install the Claude Code CLI (no secret in this step)
         if: steps.gate.outputs.run == 'true'
@@ -132,39 +92,13 @@ jobs:
           node base/.github/issue-bot/node_modules/@anthropic-ai/claude-code/install.cjs
           base/.github/issue-bot/node_modules/.bin/claude --version
       - name: Run the reviewers (read-only tools)
-        id: review
         if: steps.gate.outputs.run == 'true'
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
           AI_REVIEW_CLAUDE: ${{ github.workspace }}/base/.github/issue-bot/node_modules/.bin/claude
-          AI_REVIEW_EVENT: ${{ steps.pr.outputs.event }}
         run: python3 base/scripts/ai_review.py review --head head --out "$RUNNER_TEMP/review"
-      # A comment run's own job result lands on the default branch's commit, which no rule reads, so it writes the
-      # required check onto the commit it reviewed. It passes only when the reviewers ran and passed, or the gate
-      # passed needing none; a review that was needed but never ran (a failed install, a cancel) fails.
-      - name: Write the required check onto the reviewed commit
-        if: always() && steps.pr.outputs.skip == 'false'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          SHA: ${{ steps.pr.outputs.head_sha }}
-          PASSED: ${{ steps.gate.outcome == 'success' && (steps.review.outcome == 'success' || (steps.gate.outputs.run == 'false' && steps.review.outcome == 'skipped')) }}
-          SUMMARY: ${{ runner.temp }}/review/ai-review.md
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          set -euo pipefail
-          conclusion=failure
-          title="Requested by the owner: failed"
-          if [ "$PASSED" = "true" ]; then conclusion=success; title="Requested by the owner: passed"; fi
-          if [ ! -f "$SUMMARY" ]; then printf 'The review left no result. Open the run: %s\n' "$RUN_URL" > "$SUMMARY"; fi
-          jq -n --arg sha "$SHA" --arg conclusion "$conclusion" --arg title "$title" --arg url "$RUN_URL" \
-            --rawfile summary "$SUMMARY" \
-            '{name: "ai-review (dev)", head_sha: $sha, status: "completed", conclusion: $conclusion,
-              details_url: $url, output: {title: $title, summary: $summary}}' \
-            | gh api -X POST "repos/$REPO/check-runs" --input - > /dev/null
-          echo "Wrote ai-review (dev): $conclusion on $SHA"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -175,9 +109,7 @@ jobs:
 
   comment:
     needs: [ai-review]
-    if: >-
-      always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false
-      && github.event.pull_request.head.repo.full_name == github.repository
+    if: always() && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

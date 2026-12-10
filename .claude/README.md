@@ -56,9 +56,7 @@ Each agent uses the cheapest model that does its job well.
 - CI's `ai-review (dev)` runs the reviewers a diff needs on every PR's final diff, and a PR merges into `dev` only with no HIGH
   finding open. A HIGH a verify pass can't confirm doesn't block. A PR that changes the review's own files or agent instructions (workflows, `.claude/` except `docs/`, `.agents/`, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
   fails it until the owner reads them. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.
-  A fork's PR gets no secrets, so it fails until the owner comments `@claude review`, which reviews its head commit and writes the check onto it (`@claude review <full sha>` insists on the commit you read).
-  A fork's own copy of the workflow could report `ai-review (dev)` too, so fork workflow runs must wait for the owner's approval (Settings, Actions, General, "Require approval for all external contributors").
-  Draft PRs are skipped until they leave draft. Which reviewers a diff needs, and when `safety-review` runs on Opus, is in `hooks/review_paths.py` (`python3 .claude/hooks/review_paths.py` lists them). A Dependabot PR that touches only dependency files passes without a review, since Dependabot runs get no token.
+  A fork PR fails it too, since fork runs get no secrets: the owner comments `@claude review` (`claude.yml` posts a read-only review on a fork), reads it, adds the label and re-runs the job. Draft PRs are skipped until they leave draft. Which reviewers a diff needs, and when `safety-review` runs on Opus, is in `hooks/review_paths.py` (`python3 .claude/hooks/review_paths.py` lists them). A Dependabot PR that touches only dependency files passes without a review, since Dependabot runs get no token.
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
 

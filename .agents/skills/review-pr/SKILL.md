@@ -48,6 +48,7 @@ approves the run. "Only the scoped tests" and "only ruff" are still running it.
 
 ## On GitHub
 
-`@claude review` works on pull requests from branches in this repo. The action skips fork pull requests, so
-review those locally. The run is read-only. The action has already checked out the branch: skip steps 1 and 3,
+`@claude review` works on pull requests from branches in this repo and from forks. On a fork the run has no
+skills, git or python, and a fork that changes a CLAUDE.md or AGENTS.md, or adds a symlink or a Python startup
+file, is reviewed locally. The run is read-only. The action has already checked out the branch: skip steps 1 and 3,
 read files in place, and still run none of them. Reply with the report.
