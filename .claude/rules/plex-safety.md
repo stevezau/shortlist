@@ -31,6 +31,9 @@ is where this codebase's recurring bug lives.
    - A "Your requests" row is removed from a library (`remove_row`, under the write lock) when the person has
      nothing ready there, and only when every request source was read in full (`RequestLedger.complete`). A
      source outage reads as "nothing requested" for everyone and must never take everyone's row down.
+   - A "From your watchlist" row is removed the same way, gated per person: only when that person's own
+     watchlist read finished (`WatchlistLedger.complete_for`). A read that never ran or raised never removes.
+     Seerr answers a failed plex.tv read with an empty watchlist; that one night's removal is accepted.
 
 2. **Snapshot first.** Before the first restriction mutation for a user, persist a `restriction_snapshots` row
    with their current filters. Uninstall restores from these.

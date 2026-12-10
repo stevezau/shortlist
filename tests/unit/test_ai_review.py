@@ -127,6 +127,23 @@ class TestDecide:
 
         assert not verdict.passed and not verdict.run
         assert "fork" in verdict.message and ai_review.OVERRIDE_LABEL in verdict.message
+        assert "@claude review" in verdict.message
+
+    def test_a_fork_the_owner_asked_to_review_runs_the_reviewers(self):
+        event = _event(head_repo="fork/shortlist")
+        event["owner_requested"] = True
+
+        verdict = _decide(event=event)
+
+        assert verdict.run and verdict.reviewers == ["code-review"]
+
+    def test_an_owner_requested_fork_that_changes_review_files_still_fails(self):
+        event = _event(head_repo="fork/shortlist")
+        event["owner_requested"] = True
+
+        verdict = _decide(event=event, review_changes=[".github/workflows/ai-review.yml"])
+
+        assert not verdict.passed and not verdict.run
 
     def test_a_deleted_fork_counts_as_a_fork(self):
         event = _event()
@@ -191,7 +208,6 @@ class TestReviewFiles:
             ".claude/agents/code-review.md",
             ".claude/rules/plex-safety.md",
             ".agents/skills/write-migration/SKILL.md",
-            "ARCHITECTURE.md",
             "AGENTS.override.md",
             "GEMINI.md",
             "docs/CLAUDE.md",
@@ -217,7 +233,8 @@ class TestReviewFiles:
         assert ai_review.review_files([path, "shortlist/engine/x.py"]) == [path]
 
     @pytest.mark.parametrize(
-        "path", ["scripts/devrun.sh", ".github/dependabot.yml", ".claude/docs/x.md", "docs/agents-guide.md"]
+        "path",
+        ["scripts/devrun.sh", ".github/dependabot.yml", ".claude/docs/x.md", "docs/agents-guide.md", "ARCHITECTURE.md"],
     )
     def test_other_files_are_not(self, path):
         assert ai_review.review_files([path]) == []
@@ -472,6 +489,13 @@ class TestCommand:
         assert command[command.index("--add-dir") + 1] == "/tmp/review"
         assert command[command.index("--max-turns") + 1] == "30"
         assert command[command.index("--model") + 1] == "sonnet"
+
+    def test_the_reviewer_is_denied_the_systems_files(self):
+        # The CLI already refuses reads outside its folders in -p mode; this holds even if that default changes.
+        command = ai_review.claude_command("sonnet", 30, Path("/tmp/review"))
+        deny = set(json.loads(command[command.index("--settings") + 1])["permissions"]["deny"])
+
+        assert {"Read(//proc/**)", "Grep(//proc/**)", "Glob(//proc/**)", "Read(//etc/**)"} <= deny
 
     def test_the_model_comes_from_the_agent_file(self, tmp_path):
         agent = tmp_path / "docs-review.md"
@@ -1001,6 +1025,17 @@ class TestGate:
         assert json.loads((out / "reviewers.json").read_text()) == ["architecture-review"]
         assert "run=true" in (tmp_path / "output").read_text()
 
+    def test_a_comment_run_judges_its_own_event_and_ignores_the_override_label(self, job, tmp_path, monkeypatch):
+        head, out, _, _ = job
+        resolved = tmp_path / "resolved.json"
+        resolved.write_text(json.dumps(ai_review.comment_event(_pr(), "stevezau/shortlist")[0]))
+        monkeypatch.setenv("AI_REVIEW_EVENT", str(resolved))
+        monkeypatch.setattr(ai_review, "_label_events", lambda *a: pytest.fail("a comment run reads no labels"))
+
+        assert ai_review.gate(head, out) == 0
+        assert json.loads((out / "reviewers.json").read_text()) == ["code-review"]
+        assert "run=true" in (tmp_path / "output").read_text()
+
     def test_a_pull_request_into_dev_gets_the_reviewers_its_paths_need(self, job, monkeypatch):
         head, out, _, _ = job
         monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
@@ -1027,3 +1062,179 @@ class TestGate:
         assert ai_review.gate(head, out) == 1
         assert "run=false" in (tmp_path / "output").read_text()
         assert ".github/workflows/ci.yml" in (out / "ai-review.md").read_text()
+
+
+def _pr(**over) -> dict:
+    """`gh pr view --json` for a fork's pull request into dev."""
+    pr = {
+        "number": 7,
+        "headRefOid": "a" * 40,
+        "baseRefName": "dev",
+        "isCrossRepository": True,
+        "isDraft": False,
+        "author": {"login": "contributor"},
+        "headRepository": {"name": "shortlist"},
+        "headRepositoryOwner": {"login": "contributor"},
+        "updatedAt": PUSHED,
+    }
+    return {**pr, **over}
+
+
+class TestCommentEvent:
+    def test_a_fork_pull_request_becomes_an_owner_requested_event_pinned_to_its_head(self):
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist")
+
+        assert reason == ""
+        assert event["owner_requested"] is True
+        pull = event["pull_request"]
+        assert pull["number"] == 7 and pull["base"]["ref"] == "dev"
+        assert pull["head"]["sha"] == "a" * 40
+        assert pull["head"]["repo"]["full_name"] == "contributor/shortlist"
+        assert pull["user"]["login"] == "contributor"
+        assert ai_review._is_fork(event)
+
+    @pytest.mark.parametrize(
+        ("over", "why"),
+        [
+            ({"isCrossRepository": False}, "this repository"),
+            ({"isDraft": True}, "draft"),
+            ({"baseRefName": "master"}, "dev"),
+            ({"headRefOid": "not-a-sha"}, "commit"),
+        ],
+    )
+    def test_anything_but_a_ready_fork_pull_request_into_dev_is_not_run(self, over, why):
+        event, reason = ai_review.comment_event(_pr(**over), "stevezau/shortlist")
+
+        assert event is None and why in reason
+
+    def test_a_named_commit_that_is_the_head_is_reviewed(self):
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="a" * 40)
+
+        assert event is not None and reason == ""
+
+    def test_a_named_commit_that_is_not_the_head_is_refused(self):
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="b" * 40)
+
+        assert event is None and "b" * 12 in reason
+
+    @pytest.mark.parametrize(
+        ("body", "sha"),
+        [
+            ("@claude review", None),
+            ("@claude review  ", None),
+            ("@claude review\nplease look at the tests", None),
+            ("@claude review " + "F" * 40, "f" * 40),
+            ("@claude review `" + "0" * 40 + "`", "0" * 40),
+            ("@claude review " + "0" * 40 + "\r\nthanks", "0" * 40),
+        ],
+    )
+    def test_the_comment_may_name_the_commit_to_review(self, body, sha):
+        assert ai_review.requested_sha(body) == sha
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            # A short prefix is a birthday match the fork's author can prepare before opening the pull request.
+            "@claude review abc1234",
+            "@claude review 0123456789ab",
+            "@claude review " + "0" * 40 + ".",
+            "@claude review\n" + "0" * 40,
+            "@claude review\n`abc1234`",
+            "@claude review sha 0123456789ab",
+            "@claude review the tests",
+            "@claude review " + "f" * 41,
+        ],
+    )
+    def test_anything_else_after_the_command_is_refused_not_ignored(self, body):
+        with pytest.raises(ValueError):
+            ai_review.requested_sha(body)
+
+    def test_a_deleted_fork_is_still_a_fork(self):
+        event, _ = ai_review.comment_event(_pr(headRepository=None, headRepositoryOwner=None), "stevezau/shortlist")
+
+        assert event is not None and ai_review._is_fork(event)
+
+
+class TestEventSource:
+    def test_the_resolved_event_file_wins_over_the_workflow_event(self, tmp_path, monkeypatch):
+        mine, theirs = tmp_path / "mine.json", tmp_path / "theirs.json"
+        mine.write_text(json.dumps({"which": "resolved"}))
+        theirs.write_text(json.dumps({"which": "workflow"}))
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(theirs))
+        monkeypatch.setenv("AI_REVIEW_EVENT", str(mine))
+
+        assert ai_review.load_event()["which"] == "resolved"
+
+    def test_without_one_the_workflow_event_is_read(self, tmp_path, monkeypatch):
+        theirs = tmp_path / "theirs.json"
+        theirs.write_text(json.dumps({"which": "workflow"}))
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(theirs))
+        monkeypatch.delenv("AI_REVIEW_EVENT", raising=False)
+
+        assert ai_review.load_event()["which"] == "workflow"
+
+
+class TestResolve:
+    def _run(self, tmp_path, monkeypatch, pr: dict):
+        comment = tmp_path / "comment.json"
+        payload = {"issue": {"number": 7, "pull_request": {}}, "comment": {"body": "@claude review"}}
+        comment.write_text(json.dumps(payload))
+        outputs = tmp_path / "outputs"
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(comment))
+        monkeypatch.setenv("GITHUB_REPOSITORY", "stevezau/shortlist")
+        monkeypatch.setenv("GITHUB_OUTPUT", str(outputs))
+        calls = []
+
+        def fake_run(cmd, **_kw):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(pr), stderr="")
+
+        monkeypatch.setattr(ai_review.subprocess, "run", fake_run)
+        code = ai_review.resolve(tmp_path / "out")
+        return code, outputs.read_text() if outputs.exists() else "", calls
+
+    def test_a_fork_pull_request_is_pinned_and_its_event_written(self, tmp_path, monkeypatch):
+        code, outputs, calls = self._run(tmp_path, monkeypatch, _pr())
+
+        assert code == 0
+        assert calls[0][:4] == ["gh", "pr", "view", "7"] and "stevezau/shortlist" in calls[0]
+        assert "skip=false" in outputs and f"head_sha={'a' * 40}" in outputs
+        event = json.loads((tmp_path / "out" / "event.json").read_text())
+        assert event["owner_requested"] and event["pull_request"]["head"]["sha"] == "a" * 40
+
+    def test_an_unreadable_pull_request_fails_and_sets_no_outputs(self, tmp_path, monkeypatch):
+        comment = tmp_path / "comment.json"
+        comment.write_text(json.dumps({"issue": {"number": 7, "pull_request": {}}}))
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(comment))
+        monkeypatch.setenv("GITHUB_REPOSITORY", "stevezau/shortlist")
+        monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "outputs"))
+        monkeypatch.setattr(
+            ai_review.subprocess, "run", lambda cmd, **_kw: subprocess.CompletedProcess(cmd, 1, "", "HTTP 502")
+        )
+
+        assert ai_review.resolve(tmp_path / "out") == 1
+        assert not (tmp_path / "outputs").exists()
+
+    def test_a_re_run_is_refused_because_the_comment_approved_an_earlier_commit(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
+        code, outputs, calls = self._run(tmp_path, monkeypatch, _pr())
+
+        assert code == 0 and "skip=true" in outputs and calls == []
+
+    def test_a_comment_naming_an_unreadable_commit_is_refused(self, tmp_path, monkeypatch):
+        comment = tmp_path / "comment.json"
+        payload = {"issue": {"number": 7, "pull_request": {}}, "comment": {"body": "@claude review abc1234."}}
+        comment.write_text(json.dumps(payload))
+        monkeypatch.setenv("GITHUB_EVENT_PATH", str(comment))
+        monkeypatch.setenv("GITHUB_REPOSITORY", "stevezau/shortlist")
+        monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "outputs"))
+        monkeypatch.setattr(ai_review.subprocess, "run", lambda *a, **k: pytest.fail("refused before any read"))
+
+        assert ai_review.resolve(tmp_path / "out") == 0
+        assert "skip=true" in (tmp_path / "outputs").read_text()
+
+    def test_a_same_repository_pull_request_is_skipped(self, tmp_path, monkeypatch):
+        code, outputs, _ = self._run(tmp_path, monkeypatch, _pr(isCrossRepository=False))
+
+        assert code == 0 and "skip=true" in outputs
+        assert not (tmp_path / "out" / "event.json").exists()

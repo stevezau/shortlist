@@ -173,27 +173,55 @@ def _ai_review_jobs() -> dict:
 
 def test_the_review_check_skips_only_drafts_and_is_named_for_its_base_branch():
     # The name makes the check context `ai-review (dev)` or `ai-review (master)`, so a result for one base can't
-    # satisfy the other. A draft pull request can't merge, and leaving draft starts the review.
+    # satisfy the other. A draft pull request can't merge, and leaving draft starts the review. The only other way
+    # in is the owner's "@claude review" comment on a pull request; the whole condition, so `||` can't widen it.
     jobs = _ai_review_jobs()
 
-    assert jobs["ai-review"]["if"] == "github.event.pull_request.draft == false"
-    assert jobs["ai-review"]["name"] == "ai-review (${{ github.event.pull_request.base.ref }})"
+    assert " ".join(jobs["ai-review"]["if"].split()) == (
+        "(github.event_name == 'pull_request' && github.event.pull_request.draft == false)"
+        " || (github.event_name == 'issue_comment' && github.event.issue.pull_request"
+        " && github.event.comment.author_association == 'OWNER'"
+        " && startsWith(github.event.comment.body, '@claude review'))"
+    )
+    assert jobs["ai-review"]["name"] == "ai-review (${{ github.event.pull_request.base.ref || 'on request' }})"
     assert set(jobs) == {"ai-review", "comment"}
 
 
 def test_ai_review_is_not_started_by_a_label_event():
     # A label event would cancel a real review through the per-PR concurrency group.
-    triggers = _load(ROOT / ".github" / "workflows" / "ai-review.yml")["on"]
+    workflow = _load(ROOT / ".github" / "workflows" / "ai-review.yml")
+    triggers = workflow["on"]
 
-    assert set(triggers) == {"pull_request"}
+    assert set(triggers) == {"pull_request", "issue_comment"}
     assert "labeled" not in triggers["pull_request"]["types"]
     assert triggers["pull_request"]["branches"] == ["dev", "master"]
+    assert triggers["issue_comment"]["types"] == ["created"]
+
+
+def test_a_comment_cancels_no_push_review():
+    # Concurrency applies before the job's `if`, so a comment sharing the pull request's group would cancel a real
+    # review. Only the owner's "@claude review" gets a per-PR group, and a different one from a push's.
+    group = " ".join(_load(ROOT / ".github" / "workflows" / "ai-review.yml")["concurrency"]["group"].split())
+
+    assert group == (
+        "${{ github.event_name == 'pull_request' && format('ai-review-{0}', github.event.pull_request.number)"
+        " || (github.event.comment.author_association == 'OWNER'"
+        " && startsWith(github.event.comment.body, '@claude review')"
+        " && format('ai-review-comment-{0}', github.event.issue.number))"
+        " || format('ai-review-other-{0}', github.run_id) }}"
+    )
 
 
 def test_the_review_job_only_reads_and_only_the_comment_job_writes_without_a_checkout():
     jobs = _ai_review_jobs()
 
-    assert set(jobs["ai-review"]["permissions"].values()) == {"read"}
+    # Checks are the one write: a comment run records its verdict on the commit it reviewed.
+    assert jobs["ai-review"]["permissions"] == {
+        "contents": "read",
+        "pull-requests": "read",
+        "issues": "read",
+        "checks": "write",
+    }
     comment = jobs["comment"]
     assert comment["permissions"]["pull-requests"] == "write"
     assert not any("actions/checkout" in str(step.get("uses", "")) for step in comment["steps"])
@@ -204,7 +232,7 @@ def test_the_comment_job_skips_fork_pull_requests():
 
     # The whole condition, not substrings: `||` in place of `&&` would keep every substring.
     assert " ".join(comment["if"].split()) == (
-        "always() && github.event.pull_request.draft == false"
+        "always() && github.event_name == 'pull_request' && github.event.pull_request.draft == false"
         " && github.event.pull_request.head.repo.full_name == github.repository"
     )
 
@@ -215,6 +243,8 @@ def test_the_review_runs_the_base_branchs_script_and_reviewer_prompts():
     base, head = checkouts
     assert base["with"]["path"] == "base" and "base.sha" in base["with"]["ref"]
     assert head["with"]["path"] == "head" and head["with"]["persist-credentials"] is False
+    # Always this repository: a fork's own `dev` would be the diff base, and it controls that.
+    assert "repository" not in head["with"]
     scripts = " ".join(str(s.get("run", "")) for s in steps)
     assert "base/scripts/ai_review.py" in scripts
     assert "head/scripts/ai_review.py" not in scripts
@@ -229,7 +259,9 @@ def test_the_pull_requests_symlinks_are_gone_before_the_model_runs():
     gate = next(i for i, s in enumerate(steps) if s.get("id") == "gate")
 
     assert gate < removal < model
-    assert "if" not in steps[removal]
+    # The removal runs whenever the gate does, and the model only after the gate said to.
+    assert steps[removal].get("if") == steps[gate].get("if")
+    assert steps[model]["if"] == "steps.gate.outputs.run == 'true'"
 
 
 def test_the_comment_job_posts_this_attempts_result():
@@ -596,3 +628,25 @@ def test_a_read_only_run_cannot_reach_the_actions_commit_and_push_scripts(tmp_pa
     for script in ("git-commit.sh", "git-push.sh", "git-add.sh", "git-rm.sh"):
         assert fnmatch.fnmatchcase(f"{path}/{script} -m x", f"*/scripts/{script}*")
         assert f"Bash(*/scripts/{script}*)" in denied
+
+
+def test_a_comment_run_reviews_the_pinned_commit_and_writes_only_its_check():
+    steps = _ai_review_jobs()["ai-review"]["steps"]
+    names = [s.get("name", "") for s in steps]
+    pin = steps[names.index("Check the pull request is still at the pinned commit")]
+    write = steps[names.index("Write the required check onto the reviewed commit")]
+    resolve = next(s for s in steps if s.get("id") == "pr")
+
+    assert resolve["if"] == "github.event_name == 'issue_comment'"
+    assert "base/scripts/ai_review.py resolve" in resolve["run"]
+    assert pin["if"] == write["if"].removeprefix("always() && ") == "steps.pr.outputs.skip == 'false'"
+    assert names.index("Check the pull request is still at the pinned commit") < next(
+        i for i, s in enumerate(steps) if s.get("id") == "gate"
+    )
+    assert '"ai-review (dev)"' in write["run"] and "$SHA" in write["run"]
+    assert write["env"]["SHA"] == "${{ steps.pr.outputs.head_sha }}"
+    # `skipped` passes only with the gate's own "no reviewer needed"; a needed review that never ran must fail.
+    assert write["env"]["PASSED"] == (
+        "${{ steps.gate.outcome == 'success' && (steps.review.outcome == 'success'"
+        " || (steps.gate.outputs.run == 'false' && steps.review.outcome == 'skipped')) }}"
+    )
