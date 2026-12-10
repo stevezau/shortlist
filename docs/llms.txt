@@ -67,7 +67,7 @@ Every page below, concatenated into one file, is at [llms-full.txt]({{ '/llms-fu
 - [Guides]({{ '/guides' | absolute_url }}): index of the guide pages
 - [A tour of the web interface]({{ '/guides/interface' | absolute_url }}): every page and every dashboard number
 - [People and sharing]({{ '/guides/people-and-sharing' | absolute_url }}): the Users page, turning people on, off and paused, per-person settings, leaving one account's sharing alone, people who leave, accounts Plex restricts
-- [Rows and templates]({{ '/guides/rows' | absolute_url }}): eleven templates, six row kinds, editing a row, naming
+- [Rows and templates]({{ '/guides/rows' | absolute_url }}): twelve templates, seven row kinds, editing a row, naming
 - [How a row is filled]({{ '/guides/rows/what-goes-in' | absolute_url }}): Because you watched and Watch it again rows, people with too little history, the order titles appear in
 - [Seasonal rows]({{ '/guides/rows/seasonal' | absolute_url }}): three built-in seasons, twenty ready-made holidays, film days and spotlights, and custom dates, hidden between seasons
 - [Where a row shows]({{ '/guides/rows/placement' | absolute_url }}): Home and the Recommended shelf, placement next to other collections, posters, descriptions and sort titles

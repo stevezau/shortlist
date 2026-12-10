@@ -187,7 +187,7 @@ class TestCollectFromSeerr:
         assert "Overseerr" in ledger.unreadable
 
     def test_a_plex_id_serialised_as_a_string_still_maps(self):
-        """`requestedBy.plexId` is read like `user_plex_ids` reads it — through `_int_or_none` — so a
+        """`requestedBy.plexId` is read like `user_plex_ids` reads it — through `int_or_none` — so a
         server that serialises it as a string does not silently drop every request."""
         req = dict(REQS["results"][0])
         req["requestedBy"] = {**req["requestedBy"], "plexId": str(req["requestedBy"]["plexId"])}

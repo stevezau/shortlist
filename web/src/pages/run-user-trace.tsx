@@ -556,6 +556,8 @@ function cadenceLine(entry: TraceSelection): string {
         : "Too little watch history, so it was filled from the server's top-rated titles.";
     case "requests":
       return "Their own requests that have landed, newest first. Nothing is searched for or ranked. “What they asked for” above lists every one.";
+    case "watchlist":
+      return "Built from their own Plex watchlist, in the order Overseerr lists it. Only titles in the library that they haven't watched. Nothing is searched for or ranked.";
     default:
       return "Built fresh.";
   }

@@ -444,3 +444,27 @@ A requests row is private the same way every per-person row is. See
 [How rows stay private](../reference/concepts.md#how-rows-stay-private). A person's row is removed only
 on a night every request source was read in full. If Overseerr or an Arr is down, every row stays as
 it was.
+
+## From your watchlist rows
+
+Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
+person gets a private row of the titles on their own Plex watchlist that are now in your library and
+that they haven't watched, in the order their watchlist lists them. Nothing is ranked or searched. A title
+leaves the row once they've watched it, and a person with nothing to show has no row, so theirs is taken
+off Plex.
+
+It reads each watchlist through Overseerr, so Overseerr needs its address and key under
+**Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once,
+because Overseerr reads the watchlist with that sign-in. Anyone who hasn't gets no row. Shortlist finds a
+person's Overseerr account the same way Your requests rows do. An account you chose for someone on their
+page is used only if it is a local Overseerr account or signed in with that person's own Plex account, so
+nobody's watchlist reaches another person.
+
+The row is rebuilt on every run, including for people who haven't watched anything lately. A title their
+Plex restrictions hide from them stays out, and so does a placeholder that plays a trailer instead of the
+film. A person's row is removed only on a run that read their own watchlist in full. If Overseerr is down,
+every row stays as it was. Rows also stay when every watchlist comes back empty at once and two or more
+of those people had a row. Otherwise an empty watchlist removes the row, so if plex.tv fails for one
+person, their row is removed until the next run. The
+row is private the same way every per-person row is. See
+[How rows stay private](../reference/concepts.md#how-rows-stay-private).

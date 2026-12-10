@@ -984,7 +984,8 @@ export interface TraceSelection {
     | "seed_moved"
     | "held_idle"
     | "cold_start"
-    | "requests";
+    | "requests"
+    | "watchlist";
   size: number;
   delivered: number;
   candidates?: number;

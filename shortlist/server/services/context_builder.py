@@ -1381,6 +1381,7 @@ class ContextBuilder:
                         collection.requests_window_days if collection.requests_window_days is not None else 90
                     ),
                     requests_tag_pattern=(collection.requests_tag_pattern or "").strip(),
+                    watchlist_row=bool(collection.watchlist_row),
                 )
             )
         return specs

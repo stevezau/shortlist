@@ -503,6 +503,17 @@ export function YourRequestsBlock(props: KindBlockProps) {
   );
 }
 
+/** The "From your watchlist" row has nothing to set: what it shows is each person's own Plex watchlist. */
+function WatchlistBlock() {
+  return (
+    <KindBlock title="What shows up">
+      <p className="text-sm text-muted-foreground">
+        Titles on each person's Plex watchlist that are in your library and that they haven't watched.
+      </p>
+    </KindBlock>
+  );
+}
+
 function PopularBlock(props: KindBlockProps) {
   return (
     <KindBlock title="What counts as popular">
@@ -528,6 +539,8 @@ function FillBlock({ fill, ...props }: KindBlockProps & { fill: RowFill }) {
       return <WatchItAgainBlock {...props} />;
     case "requests":
       return <YourRequestsBlock {...props} />;
+    case "watchlist":
+      return <WatchlistBlock />;
     case "popular":
       return <PopularBlock {...props} />;
   }

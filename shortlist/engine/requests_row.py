@@ -24,8 +24,8 @@ from typing import TYPE_CHECKING
 from loguru import logger
 
 from shortlist.engine.clients.arr import RadarrClient, SonarrClient
-from shortlist.engine.clients.seerr import SeerrClient, _int_or_none
-from shortlist.engine.delivery import section_kind
+from shortlist.engine.clients.seerr import SeerrClient, int_or_none
+from shortlist.engine.ledger_rows import is_watched, ledger_picks, section_lookup
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, UserProfile
 
 if TYPE_CHECKING:
@@ -412,14 +412,15 @@ def seerr_request_title(
     by_plex: dict[int, UserProfile],
     exclude_uid: int,
 ) -> RequestedTitle | None:
-    who = r.get("requestedBy") if isinstance(r.get("requestedBy"), dict) else {}
+    requested_by = r.get("requestedBy")
+    who: dict = requested_by if isinstance(requested_by, dict) else {}
     uid = who.get("id")
     if uid is None or (exclude_uid and uid == exclude_uid):
         return None
     if r.get("status") not in (_REQ_APPROVED, _REQ_COMPLETED):
         return None
     # A chosen account is the owner's word and beats the account's own Plex link, even when it names nobody.
-    plex_id = seerr_plex.get(uid) if uid in chosen else seerr_plex.get(uid) or _int_or_none(who.get("plexId"))
+    plex_id = seerr_plex.get(uid) if uid in chosen else seerr_plex.get(uid) or int_or_none(who.get("plexId"))
     if plex_id not in by_plex:
         return None
     media = r.get("media") if isinstance(r.get("media"), dict) else {}
@@ -605,16 +606,12 @@ def build_requests_picks(
     Returns:
         ``{section.key: picks}`` for every target section, ranked newest arrival first.
     """
-    ctx, user = policy.ctx, policy.user
+    user = policy.user
     mine = [t for t in ledger.for_person(user.plex_account_id) if t.pattern in ("", spec.requests_tag_pattern)]
     cutoff = now - timedelta(days=spec.requests_window_days) if spec.requests_window_days > 0 else None
     out: dict[str, list[Pick]] = {}
     for section in targets:
-        kind = section_kind(section)
-        sec_idx = ctx.section_index.get(section.key, {})
-        # The index keeps an Agregarr trailer for a title Plex has nothing else of (#151) — on a request
-        # row that would hand them the trailer as the film they asked for.
-        trailers = ctx.plex.placeholder_keys(section.key, kind) or frozenset()
+        kind, sec_idx, trailers = section_lookup(policy, section)
         # One trace row per title, keyed by tmdb_id: `mine` holds a title once (a second copy carries
         # another row's pattern), and a section holds one media type, so the key is unique within a section.
         rows: dict[int, dict] = {}
@@ -628,7 +625,7 @@ def build_requests_picks(
                 result = "not_on_plex"
             elif not t.seasons_landed:
                 result = "season_not_landed"
-            elif _watched(policy, t):
+            elif is_watched(policy, t.media_type, t.tmdb_id):
                 result = "watched"
             elif cutoff and t.landed_at and t.landed_at < cutoff:
                 result = "too_old"
@@ -643,36 +640,8 @@ def build_requests_picks(
             }
             if result == "in_row":
                 keep.append((t, key))
-        seen = policy.visible([key for _, key in keep]) if keep else None
-        if seen is not None:
-            for t, key in keep:
-                if key not in seen:
-                    rows[t.tmdb_id]["result"] = "hidden"
-            keep = [(t, key) for t, key in keep if key in seen]
         keep.sort(key=lambda tk: tk[0].landed_at or datetime(1, 1, 1, tzinfo=UTC), reverse=True)
-        for t, _key in keep[k:]:
-            rows[t.tmdb_id]["result"] = "over_size"
-        keep = keep[:k]
-        items, _missing = ctx.plex.fetch_items([key for _, key in keep]) if keep else ([], [])
-        by_key = {int(getattr(i, "ratingKey", 0)): i for i in items}
-        picks: list[Pick] = []
-        for t, key in keep:
-            item = by_key.get(key)
-            if item is None:
-                rows[t.tmdb_id]["result"] = "not_on_plex"
-                continue
-            picks.append(
-                Pick(
-                    tmdb_id=t.tmdb_id,
-                    rating_key=key,
-                    title=str(getattr(item, "title", "") or t.title),
-                    rank=len(picks) + 1,
-                    reason=_reason(t),
-                    media_type=kind,
-                    sources=["requests"],
-                    year=getattr(item, "year", None),
-                )
-            )
+        picks = ledger_picks(policy, kind, keep, rows, k, reason=_reason, source="requests")
         out[section.key] = picks
         policy.report.trace.setdefault("selection", []).append(
             {
@@ -689,14 +658,6 @@ def build_requests_picks(
             }
         )
     return out
-
-
-def _watched(policy: RowPolicy, t: RequestedTitle) -> bool:
-    if t.media_type is MediaType.MOVIE:
-        return t.tmdb_id in policy.watched_movies
-    viewed, total = policy.watched_shows.get(t.tmdb_id, (0, None))
-    # `total > 0`: a show Plex holds zero episodes of is not finished — `0 >= 0` would drop it as watched.
-    return total is not None and total > 0 and viewed >= total
 
 
 def _reason(t: RequestedTitle) -> str:

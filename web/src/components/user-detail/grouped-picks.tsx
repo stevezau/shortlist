@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 function pickReason(pick: Pick): string | null {
   if (pick.sources?.includes("history")) return "Worth another watch";
   if (pick.sources?.length === 1 && pick.sources[0] === "requests") return "They asked for these";
+  if (pick.sources?.length === 1 && pick.sources[0] === "watchlist") return "On their watchlist";
   if (pick.seed_title) return `Because you watched ${pick.seed_title}`;
   return null;
 }

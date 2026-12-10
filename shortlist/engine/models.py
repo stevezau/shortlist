@@ -750,6 +750,9 @@ class RowSpec:
     requests_window_days: int = 90
     # Owner's own tag format for hand-managed Radarr/Sonarr setups, e.g. "req-{username}". "" = off.
     requests_tag_pattern: str = ""
+    # A "From your watchlist" row: the titles on the person's own Plex watchlist (read through Seerr) that are
+    # in the library and unwatched. Built from the watchlist ledger, never from the candidate pool.
+    watchlist_row: bool = False
     # Owner-written instructions for AI web search on this row (#138); None = use the server's.
     ai_instructions: AiInstructions | None = None
     # An AI row (#138): its titles are a theme's, read once per run and ranked per person in code. None on
@@ -771,6 +774,11 @@ class RowSpec:
 
     def limits(self) -> RowLimits:
         return RowLimits(self.max_runtime, self.min_year, self.max_year, self.min_rating)
+
+    @property
+    def ledger_row(self) -> bool:
+        """A requests or watchlist row: built from a per-person ledger read once a run, never from a pool."""
+        return self.requests_row or self.watchlist_row
 
     @property
     def dormant(self) -> bool:

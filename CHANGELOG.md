@@ -6,6 +6,10 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- A **From your watchlist** row: each person's own Plex watchlist titles that are in your library and unwatched. Needs Overseerr connected under **Settings → Connections**. ([#244](https://github.com/stevezau/shortlist/pull/244))
+
 ### Changed
 
 - The Requests page shows a page at a time, 10 to 200 titles as you choose, so Sent and Rejected list every title however many are waiting. You can select every title across all pages, and sending a long selection goes 25 at a time with a Stop button. ([#241](https://github.com/stevezau/shortlist/issues/241))

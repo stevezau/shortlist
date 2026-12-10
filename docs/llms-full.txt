@@ -216,7 +216,7 @@ off the Recommended shelf, or watch on a Plex Home user and keep the admin accou
 
 - Sign in as somebody who isn't you and confirm they see their row and only theirs. The owner account
   sees everybody's.
-- Add another kind of row. There are eleven templates, including "Your requests" and the AI's
+- Add another kind of row. There are twelve templates, including "Your requests", "From your watchlist" and the AI's
   "Describe a row". See [Rows and templates](https://shortlistapp.dev/guides/rows/).
 - Set how often rows change. Each row keeps its own schedule. See [Schedules](https://shortlistapp.dev/guides/schedules/).
 - Let Shortlist ask Radarr or Sonarr for titles your people want but you don't have. See
@@ -701,12 +701,13 @@ has more than one, name the row and choose who gets it. A preview shows what it 
 Plex. Press **Add row** to create it. Every field stays editable afterwards, and **Set every option
 yourself** opens the full editor instead.
 
-The eleven templates:
+The twelve templates:
 
 - _Picked for You_: titles they haven't seen, matched to what they like.
 - _Because you watched…_: more like one recent watch.
 - _Watch it again_: favourites they've finished.
 - _Your requests_: titles someone requested that are now ready on Plex.
+- _From your watchlist_: titles on someone's own Plex watchlist that are now in your library.
 - _Fresh finds_: refreshes every night, nothing they've watched.
 - _Seasonal_: a row that shows only around dates you pick.
 - _From the vault_: built once and never re-picked on a schedule. Only watched titles are replaced, and
@@ -764,6 +765,9 @@ row differently, and the settings below it change to match.
 - **Watch it again**: favourites they've already finished, ready to rewatch.
 - **Your requests**: what they asked for in Overseerr, once it's on Plex. Each title leaves once
   they've watched it. See [Your requests rows](https://shortlistapp.dev/guides/requests/#your-requests-rows).
+- **From your watchlist**: what's on their own Plex watchlist and is now in your library, in watchlist
+  order. Each title leaves once they've watched it. It needs Overseerr connected (**Settings →
+  Connections**) and rebuilds on every run. See [From your watchlist rows](https://shortlistapp.dev/guides/requests/#from-your-watchlist-rows).
 - **Seasonal**: appears only around the holidays you pick, like Halloween or Christmas.
 - **Popular on this server**: what many people here are watching. Everyone sees the same row.
 
@@ -772,7 +776,7 @@ this server. Pick it, choose the seasons, then choose **how it's filled**. The s
 show underneath as usual. In the editor, **Per person** offers the three personal fills under
 **What goes in → How it's filled**; choose **Shared** above **Row type** to fill a seasonal row with
 Popular on this server. Switching between these keeps the seasons and their timing. Your requests
-can't be seasonal. See [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/).
+and From your watchlist can't be seasonal. See [Seasonal rows](https://shortlistapp.dev/guides/rows/seasonal/).
 
 The default row can't be Seasonal, and the picker shows it disabled with an explanation. If the
 default row's name (**Settings → Defaults → Row defaults**) uses `{top_seed}`, it is a Because you
@@ -2332,6 +2336,30 @@ A requests row is private the same way every per-person row is. See
 on a night every request source was read in full. If Overseerr or an Arr is down, every row stays as
 it was.
 
+## From your watchlist rows
+
+Choose **From your watchlist** as a row's kind, or start from the _From your watchlist_ template. Each
+person gets a private row of the titles on their own Plex watchlist that are now in your library and
+that they haven't watched, in the order their watchlist lists them. Nothing is ranked or searched. A title
+leaves the row once they've watched it, and a person with nothing to show has no row, so theirs is taken
+off Plex.
+
+It reads each watchlist through Overseerr, so Overseerr needs its address and key under
+**Settings → Connections**. Each person must have signed in to Overseerr with Plex at least once,
+because Overseerr reads the watchlist with that sign-in. Anyone who hasn't gets no row. Shortlist finds a
+person's Overseerr account the same way Your requests rows do. An account you chose for someone on their
+page is used only if it is a local Overseerr account or signed in with that person's own Plex account, so
+nobody's watchlist reaches another person.
+
+The row is rebuilt on every run, including for people who haven't watched anything lately. A title their
+Plex restrictions hide from them stays out, and so does a placeholder that plays a trailer instead of the
+film. A person's row is removed only on a run that read their own watchlist in full. If Overseerr is down,
+every row stays as it was. Rows also stay when every watchlist comes back empty at once and two or more
+of those people had a row. Otherwise an empty watchlist removes the row, so if plex.tv fails for one
+person, their row is removed until the next run. The
+row is private the same way every per-person row is. See
+[How rows stay private](https://shortlistapp.dev/reference/concepts/#how-rows-stay-private).
+
 ---
 
 # Troubleshooting and backups
@@ -3665,6 +3693,7 @@ Behaviour:
 - `unstarted_only` (bool, default false; accepted on any row that can hold shows) drops every series the person has started, however little. It only matters on a row whose `watched_pct` is above 0, which still admits a series someone is three episodes into. At `watched_pct` 0 the row already excludes started series (see [What "already watched" means for a show](https://shortlistapp.dev/reference/concepts/#what-already-watched-means-for-a-show)). The finished bar is fixed at 0.8.
 - Two combinations are refused (422): `rewatch` with `unstarted_only` (they ask for opposite things), and `unstarted_only` on a `media: "movie"` row, where any view is already a finish.
 - `requests_row` (bool, default false) makes a "Your requests" row: the titles this person asked for in Overseerr, or that carry their requester tag in Radarr or Sonarr, that are on Plex and unwatched, newest arrival first, with no candidates, curation or padding. Sources are whichever of Overseerr, Radarr and Sonarr have a URL and key in Settings → Connections, whatever `requests.*` says. Refused (422) with `build: "shared"`, `rewatch` or `seasons`. A person with nothing ready in a library has that collection removed, and only on a run where every source was read in full.
+- `watchlist_row` (bool, default false) makes a "From your watchlist" row: the titles on this person's own Plex watchlist, read through their Overseerr account, that are in the library and unwatched, in the order Overseerr lists them. It needs Overseerr connected in Settings → Connections. Refused (422) with `build: "shared"`, `rewatch`, `seasons`, `requests_row` or a theme. The idle hold does not apply to it. A person with nothing to show in a library has that collection removed, and only on a run where that person's watchlist was read in full.
 - `requests_window_days` (int 0-3650, default 90) drops titles that arrived more than that many days ago. 0 keeps every title until watched.
 - `requests_tag_pattern` (string, max 128, default "") credits Radarr/Sonarr tags matching the pattern to the person it renders for. It must contain `{username}` (their Plex username) or `{name}` (their Shortlist display name). Matching is case-insensitive with spaces read as dashes. Overseerr's own `<user id>-<username>` tags are read regardless, and a tag two people render to credits neither.
 - `description` (string, max 2000, default "") is the collection's Plex summary, filled per collection with `{user}`, `{library_name}` and `{top_seed}`.

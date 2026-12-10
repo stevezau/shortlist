@@ -80,7 +80,7 @@ nobody sees anyone else's.
 
 ## Features
 
-- Six kinds of row, from Picked for You to seasonal and themed rows, each with its own audience and
+- Seven kinds of row, from Picked for You to seasonal and themed rows, each with its own audience and
   schedule.
 - Works without AI. Add a key for [web search](https://shortlistapp.dev/guides/ai/) that finds new
   releases, and for themed rows you describe in a sentence.
