@@ -463,8 +463,8 @@ nobody's watchlist reaches another person.
 The row is rebuilt on every run, including for people who haven't watched anything lately. A title their
 Plex restrictions hide from them stays out, and so does a placeholder that plays a trailer instead of the
 film. A person's row is removed only on a run that read their own watchlist in full. If Overseerr is down,
-every row stays as it was. Rows also stay when every watchlist comes back empty at once and two or more
-of those people had a row. Otherwise an empty watchlist removes the row, so if plex.tv fails for one
-person, their row is removed until the next run. The
+every row stays as it was. If every watchlist reads empty on the same run and two or more of those people
+had a row, every row also stays. If plex.tv fails for one person only, their watchlist reads empty and
+their row is removed until the next run. The
 row is private the same way every per-person row is. See
 [How rows stay private](../reference/concepts.md#how-rows-stay-private).
