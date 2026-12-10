@@ -191,7 +191,6 @@ class TestReviewFiles:
             ".claude/agents/code-review.md",
             ".claude/rules/plex-safety.md",
             ".agents/skills/write-migration/SKILL.md",
-            "ARCHITECTURE.md",
             "AGENTS.override.md",
             "GEMINI.md",
             "docs/CLAUDE.md",
@@ -217,7 +216,8 @@ class TestReviewFiles:
         assert ai_review.review_files([path, "shortlist/engine/x.py"]) == [path]
 
     @pytest.mark.parametrize(
-        "path", ["scripts/devrun.sh", ".github/dependabot.yml", ".claude/docs/x.md", "docs/agents-guide.md"]
+        "path",
+        ["scripts/devrun.sh", ".github/dependabot.yml", ".claude/docs/x.md", "docs/agents-guide.md", "ARCHITECTURE.md"],
     )
     def test_other_files_are_not(self, path):
         assert ai_review.review_files([path]) == []

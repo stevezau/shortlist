@@ -45,7 +45,7 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
   A pull request that changes the files defining the review or instructing agents (`.github/workflows/`,
   `.github/issue-bot/`, `.github/copilot-instructions.md`, `.github/instructions/`, `.claude/` except `.claude/docs/`,
   `.agents/`, `.mcp.json`, `.pre-commit-config.yaml`,
-  `ARCHITECTURE.md`, `scripts/ai_review.py`, and `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` in any folder; the list is
+  `scripts/ai_review.py`, and `AGENTS.md`, `CLAUDE.md` or `GEMINI.md` in any folder; the list is
   `REVIEW_PATHS`) fails `ai-review (dev)` until the owner reads them and adds the override label. That stops a change
   to the review or to what later sessions load
   from merging on the old review's say-so. It can't stop a hostile one: GitHub runs a pull request's own copy of its

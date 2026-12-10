@@ -74,8 +74,9 @@ SEVERITIES = ("high", "med", "low")
 # Files that define this review or instruct agents. GitHub runs a pull request's own copy of its workflows, the
 # reviewers read their rubric from the pull request's tree, and every later session loads .claude/ and .agents/
 # (hooks, settings, skills, the skills symlink), so a PR changing these could forge or loosen the check that judges
-# it, or the next one: only the owner, having read them, can pass it. Design records in .claude/docs/ are read on
-# request only. Agent-instruction files (AGENTS.md, CLAUDE.md...) count in any folder: see review_files.
+# it, or the next one: only the owner, having read them, can pass it. Design records in .claude/docs/ and
+# ARCHITECTURE.md are read on request only: scout's prompt names them, no reviewer's does.
+# Agent-instruction files (AGENTS.md, CLAUDE.md...) count in any folder: see review_files.
 REVIEW_PATHS = (
     ".github/workflows/",
     ".github/issue-bot/",
@@ -85,7 +86,6 @@ REVIEW_PATHS = (
     ".agents/",
     ".mcp.json",
     ".pre-commit-config.yaml",  # runs its commands on every later commit
-    "ARCHITECTURE.md",
     "scripts/ai_review.py",
 )
 NOT_REVIEW_PATHS = (".claude/docs/",)
