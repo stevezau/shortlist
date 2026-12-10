@@ -1,9 +1,10 @@
-"""API contract tests: the request inbox size cap, and the "wanted by" name filter that must
-reach past it."""
+"""API contract tests: the paged request inbox (every tab reachable however many titles wait) and the
+filters that must apply before paging."""
 
 from __future__ import annotations
 
 import json
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -11,160 +12,379 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from shortlist.server.db.models import Collection, User
+from shortlist.server.db.models import Collection, RequestCandidate, User
 from shortlist.server.settings_store import SettingsStore
 
 pytestmark = pytest.mark.integration
 
-
-class TestRequestInboxIsBounded:
-    """The sent log only grows — every run that wants a missing title adds a row — so an unbounded
-    read is a query that gets slower for ever and eventually times out the page."""
-
-    def test_the_inbox_is_capped_and_keeps_pending_first(self, client: TestClient):
-        from shortlist.server.api.requests import MAX_INBOX
-        from shortlist.server.db.models import RequestCandidate
-
-        with client.app.state.sessions() as session:
-            # More sent history than the cap, plus a handful of pending the owner must still see.
-            for i in range(MAX_INBOX + 25):
-                session.add(
-                    RequestCandidate(
-                        tmdb_id=1000 + i,
-                        media_type="movie",
-                        title=f"Sent {i}",
-                        status="sent",
-                        demand=1,
-                        rating=5.0,
-                    )
-                )
-            for i in range(5):
-                session.add(
-                    RequestCandidate(
-                        tmdb_id=1 + i,  # (tmdb_id, media_type) is unique
-                        media_type="movie",
-                        title=f"Pending {i}",
-                        status="pending",
-                        demand=9,
-                        rating=9.0,
-                    )
-                )
-            session.commit()
-
-        rows = client.get("/api/requests").json()
-
-        assert len(rows) == MAX_INBOX, "the read must be bounded"
-        # The cap can only ever truncate the OLDEST history — never the things awaiting a decision.
-        assert [r["title"] for r in rows[:5]] == [f"Pending {i}" for i in range(5)]
+_EPOCH = datetime(2026, 1, 1, tzinfo=UTC)
 
 
-def _seed_buried_titles(client: TestClient, owner: str, buried: int = 3) -> None:
-    """Fill the inbox past :data:`MAX_INBOX` with titles nobody is recorded as wanting, then add
-    ``buried`` titles for ``owner`` that sort BELOW the cut (lowest demand, lowest rating).
-
-    That is the shape the filter has to survive: everything ``owner`` wants is past the cap, so a
-    filter applied to the response can only ever return an empty list.
-    """
-    from shortlist.server.api.requests import MAX_INBOX
-    from shortlist.server.db.models import RequestCandidate
-
+def _seed(client: TestClient, rows: list[dict]) -> None:
+    """Insert candidates. Each dict overrides the defaults; `tmdb_id` defaults to a running number
+    ((tmdb_id, media_type) is unique), and `n` makes `updated_at` distinct and increasing."""
     with client.app.state.sessions() as session:
-        for i in range(MAX_INBOX):
-            session.add(
-                RequestCandidate(
-                    tmdb_id=1000 + i,
-                    media_type="movie",
-                    title=f"Filler {i}",
-                    status="sent",
-                    demand=5,
-                    rating=8.0,
-                    wanters=[],
-                )
-            )
-        for i in range(buried):
-            session.add(
-                RequestCandidate(
-                    tmdb_id=1 + i,  # (tmdb_id, media_type) is unique
-                    media_type="movie",
-                    title=f"{owner} Buried {i}",
-                    status="sent",
-                    demand=1,
-                    rating=1.0,
-                    wanters=[owner, "mike"] if i == 0 else [owner],
-                )
-            )
+        existing = session.query(RequestCandidate).count()
+        for i, spec in enumerate(rows):
+            fields = {
+                "tmdb_id": 100000 + existing + i,
+                "media_type": "movie",
+                "title": f"Title {existing + i}",
+                "status": "pending",
+                "demand": 1,
+                "rating": 5.0,
+                "vote_count": 100,
+                "language": "en",
+                "wanters": [],
+                "updated_at": _EPOCH + timedelta(minutes=existing + i),
+            }
+            fields.update(spec)
+            session.add(RequestCandidate(**fields))
         session.commit()
 
 
+def _get(client: TestClient, **params: object) -> dict:
+    response = client.get("/api/requests", params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _walk(client: TestClient, limit: int, **params: object) -> list[int]:
+    """Every id the paged list returns for these filters, page after page."""
+    ids: list[int] = []
+    offset = 0
+    while True:
+        page = _get(client, limit=limit, offset=offset, **params)
+        ids.extend(item["id"] for item in page["items"])
+        offset += limit
+        if offset >= page["total"]:
+            return ids
+
+
+class TestEveryTabIsReachable:
+    """The inbox used to be one list capped at 500 rows, pending first, so a long Waiting queue left Sent
+    and Rejected empty."""
+
+    def test_sent_and_rejected_survive_a_waiting_queue_past_the_old_cap(self, client: TestClient):
+        _seed(client, [{"status": "pending"} for _ in range(1539)])
+        _seed(client, [{"status": "sent"} for _ in range(28)])
+        _seed(client, [{"status": "rejected"} for _ in range(2)])
+
+        sent = _get(client, status="sent", limit=200)
+        rejected = _get(client, status="rejected", limit=200)
+
+        assert len(sent["items"]) == 28 and sent["total"] == 28
+        assert {item["status"] for item in sent["items"]} == {"sent"}
+        assert len(rejected["items"]) == 2 and rejected["total"] == 2
+        assert sent["counts"] == {"pending": 1539, "sent": 28, "rejected": 2}
+
+    def test_the_default_tab_is_pending_and_the_default_page_is_a_hundred(self, client: TestClient):
+        _seed(client, [{"status": "pending"} for _ in range(120)] + [{"status": "sent"}])
+
+        page = _get(client)
+
+        assert len(page["items"]) == 100
+        assert page["total"] == 120
+        assert {item["status"] for item in page["items"]} == {"pending"}
+
+    def test_an_offset_past_the_end_is_an_empty_page_with_the_true_total(self, client: TestClient):
+        _seed(client, [{} for _ in range(5)])
+
+        page = _get(client, limit=10, offset=50)
+
+        assert page["items"] == [] and page["total"] == 5
+
+    def test_the_page_size_is_bounded(self, client: TestClient):
+        assert client.get("/api/requests", params={"limit": 201}).status_code == 422
+        assert client.get("/api/requests", params={"limit": 0}).status_code == 422
+        assert client.get("/api/requests", params={"offset": -1}).status_code == 422
+
+
+class TestPagingNeverRepeatsOrSkips:
+    @pytest.mark.parametrize("sort", ["recent", "rating", "demand"])
+    def test_a_walk_returns_every_id_exactly_once(self, client: TestClient, sort: str):
+        # Few distinct demand and rating values, so almost every row ties and only the id decides.
+        _seed(client, [{"demand": i % 3, "rating": float(i % 4), "updated_at": _EPOCH} for i in range(330)])
+
+        walked = _walk(client, limit=100, sort=sort)
+
+        assert len(walked) == 330
+        assert len(set(walked)) == 330
+
+    def test_each_sort_orders_as_the_page_always_did(self, client: TestClient):
+        _seed(
+            client,
+            [
+                {"title": "low", "demand": 1, "rating": 9.0, "updated_at": _EPOCH},
+                {"title": "wanted", "demand": 5, "rating": 6.0, "updated_at": _EPOCH + timedelta(days=1)},
+                {"title": "tie-rated", "demand": 3, "rating": 9.0, "updated_at": _EPOCH + timedelta(days=2)},
+            ],
+        )
+
+        def titles(sort: str) -> list[str]:
+            return [item["title"] for item in _get(client, sort=sort)["items"]]
+
+        assert titles("recent") == ["tie-rated", "wanted", "low"]
+        assert titles("rating") == ["tie-rated", "low", "wanted"]  # rating, then demand
+        assert titles("demand") == ["wanted", "tie-rated", "low"]  # demand, then rating
+
+    def test_an_unknown_sort_or_status_is_refused(self, client: TestClient):
+        assert client.get("/api/requests", params={"sort": "newest"}).status_code == 422
+        assert client.get("/api/requests", params={"status": "all"}).status_code == 422
+
+
+class TestFiltersApplyBeforePaging:
+    def test_a_match_beyond_the_first_page_is_still_found(self, client: TestClient):
+        _seed(client, [{"demand": 9, "rating": 9.0} for _ in range(150)])
+        _seed(client, [{"title": "Buried", "demand": 1, "rating": 1.0, "language": "it", "media_type": "show"}])
+
+        by_language = _get(client, language="it", sort="demand")
+        by_media = _get(client, media_type="show")
+
+        assert [i["title"] for i in by_language["items"]] == ["Buried"]
+        assert by_language["total"] == 1
+        assert [i["title"] for i in by_media["items"]] == ["Buried"]
+
+    def test_rating_and_vote_floors(self, client: TestClient):
+        _seed(
+            client,
+            [
+                {"title": "weak", "rating": 6.0, "vote_count": 5000},
+                {"title": "few votes", "rating": 9.0, "vote_count": 10},
+                {"title": "good", "rating": 8.0, "vote_count": 800},
+            ],
+        )
+
+        assert [i["title"] for i in _get(client, min_rating=7.5, min_votes=500)["items"]] == ["good"]
+        assert {i["title"] for i in _get(client, min_rating=7.5)["items"]} == {"few votes", "good"}
+        assert {i["title"] for i in _get(client, min_votes=500)["items"]} == {"weak", "good"}
+
+    def test_an_empty_language_means_the_titles_with_none_recorded(self, client: TestClient):
+        _seed(client, [{"title": "none", "language": ""}, {"title": "en", "language": "en"}])
+
+        assert [i["title"] for i in _get(client, language="")["items"]] == ["none"]
+        assert {i["title"] for i in _get(client)["items"]} == {"none", "en"}
+
+    def test_the_search_matches_a_title_a_username_or_a_display_name(self, client: TestClient):
+        with client.app.state.sessions() as session:
+            session.query(User).filter_by(username="sarah").one().nickname = "Sazza"
+            session.commit()
+        _seed(
+            client,
+            [
+                {"title": "Casablanca", "wanters": []},
+                {"title": "By name", "wanters": ["sarah"]},
+                {"title": "By mike", "wanters": ["mike"]},
+            ],
+        )
+
+        assert [i["title"] for i in _get(client, q="CASAB")["items"]] == ["Casablanca"]
+        assert [i["title"] for i in _get(client, q="sazza")["items"]] == ["By name"]  # the display name
+        assert [i["title"] for i in _get(client, q="MIK")["items"]] == ["By mike"]  # the username
+        assert _get(client, q="nobody-here")["items"] == []
+
+    def test_the_media_type_alone_narrows_the_list_and_its_total(self, client: TestClient):
+        _seed(client, [{"title": "Film", "media_type": "movie"}, {"title": "Show", "media_type": "show"}])
+
+        page = _get(client, media_type="movie")
+
+        assert [i["title"] for i in page["items"]] == ["Film"]
+        assert page["total"] == 1
+        assert page["counts"]["pending"] == 1
+
+    def test_the_search_is_bounded(self, client: TestClient):
+        assert client.get("/api/requests", params={"q": "x" * 201}).status_code == 422
+
+
+class TestFacets:
+    """Each facet is counted with every filter applied except its own, so the controls keep describing what
+    the owner could switch to."""
+
+    def test_tab_counts_ignore_the_status_but_follow_the_other_filters(self, client: TestClient):
+        _seed(
+            client,
+            [
+                {"status": "pending", "media_type": "show"},
+                {"status": "pending", "media_type": "movie"},
+                {"status": "sent", "media_type": "show"},
+                {"status": "rejected", "media_type": "movie"},
+            ],
+        )
+
+        page = _get(client, status="sent", media_type="show")
+
+        assert page["counts"] == {"pending": 1, "sent": 1, "rejected": 0}
+
+    def test_languages_still_list_the_other_languages_when_one_is_picked(self, client: TestClient):
+        _seed(
+            client,
+            [
+                {"language": "en"},
+                {"language": "en"},
+                {"language": "it"},
+                {"language": ""},
+                {"language": "fr", "status": "sent"},
+            ],
+        )
+
+        page = _get(client, language="it")
+
+        assert [i["language"] for i in page["items"]] == ["it"]
+        assert {(f["code"], f["count"]) for f in page["languages"]} == {("en", 2), ("it", 1), ("", 1)}
+
+    def test_languages_follow_the_other_filters(self, client: TestClient):
+        _seed(client, [{"language": "en", "rating": 9.0}, {"language": "it", "rating": 3.0}])
+
+        page = _get(client, min_rating=8)
+
+        assert {f["code"] for f in page["languages"]} == {"en"}
+
+    def test_people_still_list_everyone_when_one_is_picked(self, client: TestClient):
+        _seed(client, [{"wanters": ["sarah", "mike"]}, {"wanters": ["sarah"]}, {"wanters": [], "status": "sent"}])
+
+        page = _get(client, wanted_by="mike")
+
+        assert len(page["items"]) == 1
+        assert {(p["username"], p["count"]) for p in page["people"]} == {("sarah", 2), ("mike", 1)}
+
+    def test_media_counts_still_show_both_types_when_one_is_picked(self, client: TestClient):
+        _seed(client, [{"media_type": "movie"}, {"media_type": "movie"}, {"media_type": "show"}])
+
+        page = _get(client, media_type="show")
+
+        assert len(page["items"]) == 1
+        assert page["media"] == {"movie": 2, "show": 1}
+
+
+class TestIdsEndpoint:
+    @pytest.mark.parametrize("sort", ["recent", "rating", "demand"])
+    def test_ids_are_exactly_what_the_paged_walk_returns_in_the_same_order(self, client: TestClient, sort: str):
+        _seed(
+            client, [{"demand": i % 3, "rating": float(i % 5), "language": "it" if i % 2 else "en"} for i in range(260)]
+        )
+        _seed(client, [{"status": "sent"} for _ in range(5)])
+
+        response = client.get("/api/requests/ids", params={"sort": sort, "language": "it"})
+
+        assert response.status_code == 200
+        assert response.json() == _walk(client, limit=25, sort=sort, language="it")
+        assert len(response.json()) == 130
+
+    def test_ids_with_a_search_match_the_paged_walk(self, client: TestClient):
+        with client.app.state.sessions() as session:
+            session.query(User).filter_by(username="sarah").one().nickname = "Sazza"
+            session.commit()
+        _seed(client, [{"title": f"Film {i}", "wanters": ["sarah"] if i % 3 == 0 else []} for i in range(60)])
+
+        response = client.get("/api/requests/ids", params={"q": "sazza"})
+
+        assert response.json() == _walk(client, limit=7, q="sazza")
+        assert len(response.json()) == 20
+
+    def test_ids_are_not_limited_to_a_page(self, client: TestClient):
+        _seed(client, [{} for _ in range(1100)])
+
+        assert len(client.get("/api/requests/ids").json()) == 1100
+
+    def test_ids_require_the_owner(self, client: TestClient):
+        from shortlist.server.auth import SESSION_COOKIE
+
+        client.cookies.delete(SESSION_COOKIE)
+
+        assert client.get("/api/requests/ids").status_code == 401
+
+
+class TestClearedRowsAreInvisible:
+    def test_a_hidden_sent_row_is_in_no_list_count_facet_or_id_list(self, client: TestClient):
+        _seed(client, [{"status": "sent", "language": "fr", "wanters": ["sarah"], "hidden": True}])
+        _seed(client, [{"status": "sent", "language": "en", "wanters": ["sarah"]}])
+
+        page = _get(client, status="sent")
+
+        assert page["total"] == 1 and len(page["items"]) == 1
+        assert page["counts"]["sent"] == 1
+        assert {f["code"] for f in page["languages"]} == {"en"}
+        assert {p["username"]: p["count"] for p in page["people"]}["sarah"] == 1
+        assert page["media"]["movie"] == 1
+        assert client.get("/api/requests/ids", params={"status": "sent"}).json() == [page["items"][0]["id"]]
+
+
+def _seed_buried_titles(client: TestClient, owner: str, buried: int = 3) -> None:
+    """Fill the Sent tab past two pages with titles nobody is recorded as wanting, then add ``buried``
+    titles for ``owner`` that sort last (lowest demand, lowest rating)."""
+    _seed(client, [{"status": "sent", "demand": 5, "rating": 8.0, "wanters": []} for _ in range(250)])
+    _seed(
+        client,
+        [
+            {
+                "status": "sent",
+                "title": f"{owner} Buried {i}",
+                "demand": 1,
+                "rating": 1.0,
+                "wanters": [owner, "mike"] if i == 0 else [owner],
+            }
+            for i in range(buried)
+        ],
+    )
+
+
 class TestWantedByFilter:
-    """ "Wanted by" narrows the inbox to the people named, SERVER-side — the whole point being to
-    answer "what does this new person still need?" across the whole history, not just the most
-    recent :data:`MAX_INBOX` rows the page happened to load."""
+    """ "Wanted by" narrows the inbox to the people named, SERVER-side: the point is to answer "what does
+    this new person still need?" across the whole history, however far down the list it sits."""
 
-    def test_the_filter_reaches_past_the_cap(self, client: TestClient):
-        from shortlist.server.api.requests import MAX_INBOX
-
+    def test_the_filter_reaches_the_whole_history(self, client: TestClient):
         _seed_buried_titles(client, "sarah")
 
-        unfiltered = client.get("/api/requests").json()
-        filtered = client.get("/api/requests", params={"wanted_by": "sarah"}).json()
+        unfiltered = _get(client, status="sent", sort="demand", limit=100)
+        filtered = _get(client, status="sent", sort="demand", wanted_by="sarah")
 
-        # Sarah's titles are nowhere on the unfiltered page — the cap ate them.
-        assert len(unfiltered) == MAX_INBOX
-        assert not [r for r in unfiltered if "sarah" in r["wanters"]]
+        # Sarah's titles are nowhere on the first page of the unfiltered list...
+        assert not [r for r in unfiltered["items"] if "sarah" in r["wanters"]]
         # ...and every one of them comes back when she is named, because the filter runs first.
-        assert [r["title"] for r in filtered] == [f"sarah Buried {i}" for i in range(3)]
+        assert sorted(r["title"] for r in filtered["items"]) == [f"sarah Buried {i}" for i in range(3)]
 
     def test_several_names_are_a_union(self, client: TestClient):
         _seed_buried_titles(client, "sarah")
 
-        filtered = client.get("/api/requests", params={"wanted_by": ["sarah", "mike"]}).json()
+        filtered = _get(client, status="sent", sort="demand", wanted_by=["sarah", "mike"])
 
         # Mike wanted only the first title, and it is listed once, not twice.
-        assert [r["title"] for r in filtered] == [f"sarah Buried {i}" for i in range(3)]
+        assert sorted(r["title"] for r in filtered["items"]) == [f"sarah Buried {i}" for i in range(3)]
 
-        mike_only = client.get("/api/requests", params={"wanted_by": "mike"}).json()
-        assert [r["title"] for r in mike_only] == ["sarah Buried 0"]
+        mike_only = _get(client, status="sent", wanted_by="mike")
+        assert [r["title"] for r in mike_only["items"]] == ["sarah Buried 0"]
 
     def test_a_name_nobody_carries_returns_nothing(self, client: TestClient):
         """A filter, not a hint: an unmatched name must empty the list rather than fall back to all."""
         _seed_buried_titles(client, "sarah")
 
-        assert client.get("/api/requests", params={"wanted_by": "nobody"}).json() == []
+        page = _get(client, status="sent", wanted_by="nobody")
+
+        assert page["items"] == [] and page["total"] == 0
 
     def test_no_name_is_the_whole_inbox_unchanged(self, client: TestClient):
         """The default must mean exactly what it meant before the parameter existed."""
-        from shortlist.server.api.requests import MAX_INBOX
-
         _seed_buried_titles(client, "sarah")
 
-        # An empty repeated parameter is the same as omitting it — the SPA sends no `wanted_by` at
-        # all when no name is picked, but a blank one must not empty the inbox either.
-        assert len(client.get("/api/requests").json()) == MAX_INBOX
-        assert len(client.get("/api/requests", params={"wanted_by": ""}).json()) == MAX_INBOX
+        # An empty repeated parameter is the same as omitting it: the SPA sends no `wanted_by` at all
+        # when no name is picked, but a blank one must not empty the inbox either.
+        assert _get(client, status="sent")["total"] == 253
+        assert _get(client, status="sent", wanted_by="")["total"] == 253
 
-    def test_the_status_order_survives_the_filter(self, client: TestClient):
-        """Filtering must not reorder the inbox: pending is still the owner's to-do list, on top."""
-        from shortlist.server.db.models import RequestCandidate
+    def test_each_status_stays_on_its_own_tab_under_a_filter(self, client: TestClient):
+        """Each status has its own tab, and the filter must not move a title to another."""
+        _seed(
+            client,
+            [
+                {"status": status, "title": f"Sarah {status}", "wanters": ["sarah"]}
+                for status in ("rejected", "sent", "pending")
+            ],
+        )
 
-        with client.app.state.sessions() as session:
-            for i, status in enumerate(("rejected", "sent", "pending")):
-                session.add(
-                    RequestCandidate(
-                        tmdb_id=10 + i,
-                        media_type="movie",
-                        title=f"Sarah {status}",
-                        status=status,
-                        demand=1,
-                        rating=5.0,
-                        wanters=["sarah"],
-                    )
-                )
-            session.commit()
-
-        rows = client.get("/api/requests", params={"wanted_by": "sarah"}).json()
-
-        assert [r["status"] for r in rows] == ["pending", "sent", "rejected"]
+        for status in ("pending", "sent", "rejected"):
+            page = _get(client, status=status, wanted_by="sarah")
+            assert [r["status"] for r in page["items"]] == [status]
+        assert _get(client, wanted_by="sarah")["counts"] == {"pending": 1, "sent": 1, "rejected": 1}
 
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"

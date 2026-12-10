@@ -1,0 +1,27 @@
+/** The inbox actions refuse more than this many ids in one request. */
+export const ACTION_CHUNK = 1000;
+
+/** How many titles one send request carries, so a long send reports progress and can be stopped. */
+export const SEND_BATCH = 25;
+
+export function chunk<T>(items: T[], size: number): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Runs an inbox action over any number of ids. The server takes at most `ACTION_CHUNK` per request, so
+ * a long list goes as several requests one after another, and the lists refresh once, after the last.
+ */
+export async function inChunks<K extends string>(
+  ids: number[],
+  action: (ids: number[]) => Promise<Record<K, number>>,
+  countKey: K,
+): Promise<Record<K, number>> {
+  let count = 0;
+  for (const part of chunk(ids, ACTION_CHUNK)) {
+    count += (await action(part))[countKey];
+  }
+  return { [countKey]: count } as Record<K, number>;
+}

@@ -732,12 +732,16 @@ export interface paths {
         };
         /**
          * List Requests
-         * @description The whole inbox: pending first (most wanted and best rated on top), then sent, then rejected, capped at
-         *     500 rows. Rows the owner cleared from the Sent log are excluded.
+         * @description One tab of the inbox, one page at a time. Rows the owner cleared from the Sent log are excluded.
          *
-         *     `wanted_by` is a repeated query parameter (`?wanted_by=sarah&wanted_by=mike`) naming people by Plex
-         *     username. A title is kept if any named person wanted it. Omitted or empty means everyone. The filter
-         *     applies before the cap.
+         *     `status` picks the tab (default `pending`) and `sort` the order. Every filter applies before paging, so
+         *     `total` and the page describe the same titles. An `offset` past the end returns no items and the true
+         *     `total`. `wanted_by` is repeated (`?wanted_by=sarah&wanted_by=mike`), names people by Plex username, and
+         *     keeps a title if any of them wanted it. `language` set to an empty value means titles with no language
+         *     recorded.
+         *
+         *     `counts`, `languages`, `people` and `media` are for the filter controls. Each is counted with every
+         *     filter applied except its own, so choosing one value still shows the others.
          */
         get: operations["list_requests_api_requests_get"];
         put?: never;
@@ -859,6 +863,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/requests/ids": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Request Ids
+         * @description The ids of every title the same filters match, in list order and with no page limit. It lets the
+         *     inbox act on a whole filtered tab, not just the page on screen.
+         */
+        get: operations["list_request_ids_api_requests_ids_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/requests/reject": {
         parameters: {
             query?: never;
@@ -870,7 +895,8 @@ export interface paths {
         put?: never;
         /**
          * Reject Requests
-         * @description Permanently dismiss the given titles.
+         * @description Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
+         *     covers only the titles changed.
          *
          *     A rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use
          *     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
@@ -5164,6 +5190,15 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /** LanguageFacet */
+        LanguageFacet: {
+            /** Code */
+            code: string;
+            /** Count */
+            count: number;
+        } & {
+            [key: string]: unknown;
+        };
         /**
          * LibraryCollectionOut
          * @description A candidate anchor: its title, and whether it has a position on a Plex shelf, which decides whether it
@@ -5303,6 +5338,21 @@ export interface components {
             total_matched: number;
             /** Truncated */
             truncated: boolean;
+        } & {
+            [key: string]: unknown;
+        };
+        /** MediaCounts */
+        MediaCounts: {
+            /**
+             * Movie
+             * @default 0
+             */
+            movie: number;
+            /**
+             * Show
+             * @default 0
+             */
+            show: number;
         } & {
             [key: string]: unknown;
         };
@@ -5511,6 +5561,15 @@ export interface components {
             username: string;
             /** Watched */
             watched: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /** PersonFacet */
+        PersonFacet: {
+            /** Count */
+            count: number;
+            /** Username */
+            username: string;
         } & {
             [key: string]: unknown;
         };
@@ -6135,6 +6194,21 @@ export interface components {
             why: components["schemas"]["RequestWhyOut"][];
             /** Year */
             year: number | null;
+        } & {
+            [key: string]: unknown;
+        };
+        /** RequestPageOut */
+        RequestPageOut: {
+            counts: components["schemas"]["StatusCounts"];
+            /** Items */
+            items: components["schemas"]["RequestCandidateOut"][];
+            /** Languages */
+            languages: components["schemas"]["LanguageFacet"][];
+            media: components["schemas"]["MediaCounts"];
+            /** People */
+            people: components["schemas"]["PersonFacet"][];
+            /** Total */
+            total: number;
         } & {
             [key: string]: unknown;
         };
@@ -7284,6 +7358,26 @@ export interface components {
             user_id: number;
             /** Username */
             username: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** StatusCounts */
+        StatusCounts: {
+            /**
+             * Pending
+             * @default 0
+             */
+            pending: number;
+            /**
+             * Rejected
+             * @default 0
+             */
+            rejected: number;
+            /**
+             * Sent
+             * @default 0
+             */
+            sent: number;
         } & {
             [key: string]: unknown;
         };
@@ -9528,8 +9622,24 @@ export interface operations {
     list_requests_api_requests_get: {
         parameters: {
             query?: {
+                limit?: number;
+                offset?: number;
+                /** @description Which tab: waiting, sent or rejected. */
+                status?: "pending" | "sent" | "rejected";
+                /** @description Newest change, best rated, or most wanted first. */
+                sort?: "recent" | "rating" | "demand";
                 /** @description Only titles at least one of these people wanted (the `wanters` usernames). */
                 wanted_by?: string[] | null;
+                /** @description Omitted means both. */
+                media_type?: ("movie" | "show") | null;
+                /** @description Hide titles rated below this. */
+                min_rating?: number;
+                /** @description Hide titles with fewer votes than this. */
+                min_votes?: number;
+                /** @description Original language (ISO 639-1). Empty means no language recorded. Omitted means any. */
+                language?: string | null;
+                /** @description Free text, matched against the title and the names of the people who wanted it. */
+                q?: string;
             };
             header?: never;
             path?: never;
@@ -9543,7 +9653,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["RequestCandidateOut"][];
+                    "application/json": components["schemas"]["RequestPageOut"];
                 };
             };
             /** @description Validation Error */
@@ -9714,6 +9824,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HoldPreviewOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_request_ids_api_requests_ids_get: {
+        parameters: {
+            query?: {
+                /** @description Which tab: waiting, sent or rejected. */
+                status?: "pending" | "sent" | "rejected";
+                /** @description Newest change, best rated, or most wanted first. */
+                sort?: "recent" | "rating" | "demand";
+                /** @description Only titles at least one of these people wanted (the `wanters` usernames). */
+                wanted_by?: string[] | null;
+                /** @description Omitted means both. */
+                media_type?: ("movie" | "show") | null;
+                /** @description Hide titles rated below this. */
+                min_rating?: number;
+                /** @description Hide titles with fewer votes than this. */
+                min_votes?: number;
+                /** @description Original language (ISO 639-1). Empty means no language recorded. Omitted means any. */
+                language?: string | null;
+                /** @description Free text, matched against the title and the names of the people who wanted it. */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": number[];
                 };
             };
             /** @description Validation Error */

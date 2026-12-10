@@ -9,7 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Literal
 
@@ -17,7 +19,8 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from pydantic import BaseModel, Field
-from sqlalchemy import and_, func, or_, text
+from sqlalchemy import Row, and_, func, or_, text
+from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import HoldFilter, MediaType
@@ -27,14 +30,11 @@ from shortlist.engine.requests import RequestBatch, request_titles_by_row
 from shortlist.server.api.seasons import off_loop
 from shortlist.server.assistant_auth.routes import BrowserOwnerDep
 from shortlist.server.auth import require_owner
-from shortlist.server.db.models import Collection, Event, RequestCandidate, iso_utc
+from shortlist.server.db.models import Collection, Event, RequestCandidate, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.context_builder import row_request_overrides
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
-
-# Pending first (the owner's to-do list), then sent, then rejected — so the inbox opens on what needs a decision.
-_STATUS_ORDER = {"pending": 0, "sent": 1, "rejected": 2}
 
 
 class RequestWhyOut(PassthroughModel):
@@ -85,63 +85,255 @@ class RequestAction(BaseModel):
     dry_run: bool = False
 
 
-#: Hard ceiling on one inbox read. The sent log only grows — every run that wants a title the library
-#: lacks adds a row — so an unbounded read is a query that gets slower for ever and eventually times
-#: out the page. Pending is what the owner acts on and is self-limiting (you clear it); the tail is
-#: history, and the sort puts pending first, so a cap can only ever truncate the oldest history.
-MAX_INBOX = 500
+InboxStatus = Literal["pending", "sent", "rejected"]
+InboxSort = Literal["recent", "rating", "demand"]
+
+# `/send`, `/reject` and the other actions take at most 1000 ids; the page size stays well under that.
+MAX_PAGE = 200
+DEFAULT_PAGE = 100
+MAX_SEARCH = 200
 
 
-@router.get("")
-def list_requests(
-    request: Request,
+@dataclass
+class InboxFilters:
+    """What the owner has narrowed the inbox to. Shared by the paged list and the id list so "select every
+    title" acts on exactly the titles the list shows."""
+
+    status: InboxStatus
+    sort: InboxSort
+    wanted_by: set[str]
+    media_type: str | None
+    min_rating: float
+    min_votes: int
+    language: str | None  # None = any; "" = the titles with no language recorded
+    q: str
+
+
+def inbox_filters(
+    status: Annotated[InboxStatus, Query(description="Which tab: waiting, sent or rejected.")] = "pending",
+    sort: Annotated[InboxSort, Query(description="Newest change, best rated, or most wanted first.")] = "recent",
     wanted_by: Annotated[
         list[str] | None,
         Query(description="Only titles at least one of these people wanted (the `wanters` usernames)."),
     ] = None,
-) -> list[RequestCandidateOut]:
-    """The whole inbox: pending first (most wanted and best rated on top), then sent, then rejected, capped at
-    500 rows. Rows the owner cleared from the Sent log are excluded.
+    media_type: Annotated[Literal["movie", "show"] | None, Query(description="Omitted means both.")] = None,
+    min_rating: Annotated[float, Query(ge=0, description="Hide titles rated below this.")] = 0,
+    min_votes: Annotated[int, Query(ge=0, description="Hide titles with fewer votes than this.")] = 0,
+    language: Annotated[
+        str | None,
+        Query(
+            max_length=16,
+            description="Original language (ISO 639-1). Empty means no language recorded. Omitted means any.",
+        ),
+    ] = None,
+    q: Annotated[
+        str,
+        Query(
+            max_length=MAX_SEARCH,
+            description="Free text, matched against the title and the names of the people who wanted it.",
+        ),
+    ] = "",
+) -> InboxFilters:
+    return InboxFilters(
+        status=status,
+        sort=sort,
+        wanted_by={name for name in (wanted_by or []) if name},
+        media_type=media_type,
+        min_rating=min_rating,
+        min_votes=min_votes,
+        language=language,
+        q=q.strip().lower(),
+    )
 
-    `wanted_by` is a repeated query parameter (`?wanted_by=sarah&wanted_by=mike`) naming people by Plex
-    username. A title is kept if any named person wanted it. Omitted or empty means everyone. The filter
-    applies before the cap.
+
+class LanguageFacet(PassthroughModel):
+    code: str  # "" = no language recorded
+    count: int
+
+
+class PersonFacet(PassthroughModel):
+    username: str
+    count: int
+
+
+class StatusCounts(PassthroughModel):
+    pending: int = 0
+    sent: int = 0
+    rejected: int = 0
+
+
+class MediaCounts(PassthroughModel):
+    movie: int = 0
+    show: int = 0
+
+
+class RequestPageOut(PassthroughModel):
+    items: list[RequestCandidateOut]
+    total: int  # titles matching every filter, across all pages
+    counts: StatusCounts  # per tab, with every filter except `status`
+    languages: list[LanguageFacet]  # on this tab, with every filter except `language`
+    people: list[PersonFacet]  # on this tab, with every filter except `wanted_by`
+    media: MediaCounts  # on this tab, with every filter except `media_type`
+
+
+# Only the columns a filter, sort or facet reads. `why` and `overview` are heavy, so they are loaded for the
+# page's rows alone.
+_SCAN_COLUMNS = (
+    RequestCandidate.id,
+    RequestCandidate.status,
+    RequestCandidate.media_type,
+    RequestCandidate.rating,
+    RequestCandidate.vote_count,
+    RequestCandidate.language,
+    RequestCandidate.demand,
+    RequestCandidate.updated_at,
+    RequestCandidate.title,
+    RequestCandidate.wanters,
+)
+
+
+def _failed_filters(row: Row, f: InboxFilters, display_names: dict[str, str]) -> set[str]:
+    """Names of the filters this row does not satisfy. A facet counts the rows whose failures are at most
+    its own filter."""
+    failed: set[str] = set()
+    wanters = row.wanters or []
+    if row.status != f.status:
+        failed.add("status")
+    if f.media_type and row.media_type != f.media_type:
+        failed.add("media_type")
+    if row.rating < f.min_rating or row.vote_count < f.min_votes:
+        failed.add("thresholds")
+    if f.language is not None and (row.language or "") != f.language:
+        failed.add("language")
+    if f.wanted_by and not f.wanted_by.intersection(wanters):
+        failed.add("wanted_by")
+    if f.q and not (
+        f.q in row.title.lower() or any(f.q in w.lower() or f.q in display_names.get(w, "").lower() for w in wanters)
+    ):
+        failed.add("q")
+    return failed
+
+
+def _sort_key(row: Row, sort: InboxSort) -> tuple:
+    """Sorted with `reverse=True`. Each key ends in `id`, so offset paging never repeats or skips a row that
+    ties on the rest.
     """
-    # The cap is applied after the status sort, in Python, because a SQL LIMIT before the sort would cut arbitrary
-    # rows. The name filter runs in Python to avoid depending on SQLite JSON1 json_each.
-    wanted = {name for name in (wanted_by or []) if name}
+    if sort == "rating":
+        return (row.rating, row.demand, row.id)
+    if sort == "demand":
+        return (row.demand, row.rating, row.id)
+    return (row.updated_at, row.id)
+
+
+@dataclass
+class _Scan:
+    ids: list[int]  # matching every filter, in the requested order
+    counts: StatusCounts
+    languages: list[LanguageFacet]
+    people: list[PersonFacet]
+    media: MediaCounts
+
+
+def _scan_inbox(session: Session, f: InboxFilters) -> _Scan:
+    # Filtered in Python, not SQL: `wanters` is a JSON list, and matching it in SQL would depend on SQLite JSON1.
+    display_names = {u.username: u.display_name for u in session.query(User).all()} if f.q else {}
+    rows = session.query(*_SCAN_COLUMNS).filter(~RequestCandidate.hidden).all()
+    matched: list[Row] = []
+    status_counts: Counter[str] = Counter()
+    languages: Counter[str] = Counter()
+    people: Counter[str] = Counter()
+    media: Counter[str] = Counter()
+    for row in rows:
+        failed = _failed_filters(row, f, display_names)
+        if failed <= {"status"}:
+            status_counts[row.status] += 1
+        if "status" in failed:
+            continue
+        if not failed:
+            matched.append(row)
+        if failed <= {"language"}:
+            languages[row.language or ""] += 1
+        if failed <= {"wanted_by"}:
+            people.update(set(row.wanters or []))
+        if failed <= {"media_type"}:
+            media[row.media_type] += 1
+    matched.sort(key=lambda r: _sort_key(r, f.sort), reverse=True)
+    return _Scan(
+        ids=[r.id for r in matched],
+        counts=StatusCounts(
+            pending=status_counts["pending"], sent=status_counts["sent"], rejected=status_counts["rejected"]
+        ),
+        languages=[LanguageFacet(code=c, count=n) for c, n in sorted(languages.items())],
+        people=[PersonFacet(username=u, count=n) for u, n in sorted(people.items(), key=lambda kv: (-kv[1], kv[0]))],
+        media=MediaCounts(movie=media["movie"], show=media["show"]),
+    )
+
+
+def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
+    return RequestCandidateOut(
+        id=r.id,
+        tmdb_id=r.tmdb_id,
+        media_type=r.media_type,
+        title=r.title,
+        year=r.year,
+        imdb_id=r.imdb_id or "",
+        poster_path=r.poster_path or "",
+        overview=r.overview or "",
+        rating=r.rating,
+        vote_count=r.vote_count,
+        language=r.language or "",
+        demand=r.demand,
+        tags=list(r.tags or []),
+        wanters=list(r.wanters or []),
+        why=[RequestWhyOut(**w) for w in (r.why or [])],
+        status=r.status,
+        detail=r.detail,
+        excluded=bool(r.excluded),
+        arr_slug=r.arr_slug,
+        row_slug=r.row_slug,
+        updated_at=iso_utc(r.updated_at),
+    )
+
+
+@router.get("", response_model=RequestPageOut)
+def list_requests(
+    request: Request,
+    filters: Annotated[InboxFilters, Depends(inbox_filters)],
+    limit: Annotated[int, Query(ge=1, le=MAX_PAGE)] = DEFAULT_PAGE,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> RequestPageOut:
+    """One tab of the inbox, one page at a time. Rows the owner cleared from the Sent log are excluded.
+
+    `status` picks the tab (default `pending`) and `sort` the order. Every filter applies before paging, so
+    `total` and the page describe the same titles. An `offset` past the end returns no items and the true
+    `total`. `wanted_by` is repeated (`?wanted_by=sarah&wanted_by=mike`), names people by Plex username, and
+    keeps a title if any of them wanted it. `language` set to an empty value means titles with no language
+    recorded.
+
+    `counts`, `languages`, `people` and `media` are for the filter controls. Each is counted with every
+    filter applied except its own, so choosing one value still shows the others.
+    """
     with request.app.state.sessions() as session:
-        rows = session.query(RequestCandidate).filter(~RequestCandidate.hidden).all()
-    if wanted:
-        rows = [r for r in rows if wanted.intersection(r.wanters or ())]
-    rows.sort(key=lambda r: (_STATUS_ORDER.get(r.status, 9), -r.demand, -r.rating))
-    rows = rows[:MAX_INBOX]
-    return [
-        RequestCandidateOut(
-            id=r.id,
-            tmdb_id=r.tmdb_id,
-            media_type=r.media_type,
-            title=r.title,
-            year=r.year,
-            imdb_id=r.imdb_id or "",
-            poster_path=r.poster_path or "",
-            overview=r.overview or "",
-            rating=r.rating,
-            vote_count=r.vote_count,
-            language=r.language or "",
-            demand=r.demand,
-            tags=list(r.tags or []),
-            wanters=list(r.wanters or []),
-            why=[RequestWhyOut(**w) for w in (r.why or [])],
-            status=r.status,
-            detail=r.detail,
-            excluded=bool(r.excluded),
-            arr_slug=r.arr_slug,
-            row_slug=r.row_slug,
-            updated_at=iso_utc(r.updated_at),
-        )
-        for r in rows
-    ]
+        scan = _scan_inbox(session, filters)
+        page_ids = scan.ids[offset : offset + limit]
+        by_id = {r.id: r for r in session.query(RequestCandidate).filter(RequestCandidate.id.in_(page_ids)).all()}
+    return RequestPageOut(
+        items=[_candidate_out(by_id[i]) for i in page_ids if i in by_id],
+        total=len(scan.ids),
+        counts=scan.counts,
+        languages=scan.languages,
+        people=scan.people,
+        media=scan.media,
+    )
+
+
+@router.get("/ids", response_model=list[int])
+def list_request_ids(request: Request, filters: Annotated[InboxFilters, Depends(inbox_filters)]) -> list[int]:
+    """The ids of every title the same filters match, in list order and with no page limit. It lets the
+    inbox act on a whole filtered tab, not just the page on screen.
+    """
+    with request.app.state.sessions() as session:
+        return _scan_inbox(session, filters).ids
 
 
 class RejectedOut(PassthroughModel):
@@ -157,14 +349,19 @@ class RejectedOut(PassthroughModel):
 
 @router.post("/reject", response_model=RejectedOut)
 def reject_requests(body: RequestAction, request: Request) -> dict:
-    """Permanently dismiss the given titles.
+    """Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
+    covers only the titles changed.
 
     A rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use
     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
     again.
     """
     with request.app.state.sessions() as session:
-        rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids)).all()
+        rows = (
+            session.query(RequestCandidate)
+            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
+            .all()
+        )
         for row in rows:
             row.status = "rejected"
         session.add(Event(scope="requests.reject", level="info", message={"ids": body.ids, "count": len(rows)}))
@@ -721,6 +918,17 @@ class SendOutcomeOut(PassthroughModel):
     detail: str
 
 
+_CLAIMED_DETAIL = {
+    "outcome_unknown": (
+        "A previous send of this title needs checking. Check the app you sent it to, "
+        "then use Allow retry under \u201cSends we couldn\u2019t confirm\u201d."
+    ),
+    "succeeded": "This title was already sent.",
+    "reserved": "A send of this title is still running.",
+    "external_started": "A send of this title is still running.",
+}
+
+
 class SendOut(PassthroughModel):
     sent: int  # counts "would_request" too, so a dry run still reports what it would have done
     dry_run: bool
@@ -750,6 +958,7 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
         from shortlist.server.services.request_actions import (
             finish_request_dispatch,
             missing_title,
+            request_entry_claim_statuses,
             request_send_entry,
             reserve_request_dispatches,
             start_manual_request_dispatch,
@@ -763,6 +972,22 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
                 .all()
             )
             entries = [request_send_entry(session, row, cfg) for row in rows]
+            # One claimed title must not stall the batch: report it and send the rest.
+            claimed = {
+                entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)
+            }
+            skipped = [
+                {
+                    "id": entry["candidate_id"],
+                    "title": entry["title"]["title"],
+                    "status": "skipped_claimed",
+                    "detail": _CLAIMED_DETAIL[claimed[entry["candidate_id"]]],
+                }
+                for entry in entries
+                if entry["candidate_id"] in claimed
+            ]
+            rows = [row for row in rows if row.id not in claimed]
+            entries = [entry for entry in entries if entry["candidate_id"] not in claimed]
             overrides = {
                 c.slug: row_request_overrides(c) for c in session.query(Collection).all() if c.build != "shared"
             }
@@ -779,7 +1004,7 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
         # Individual durable checkpoints share one invocation-local client cache and server clock.
         # No database transaction remains open during metadata reads or acquisition calls.
         batch = RequestBatch()
-        outcomes = []
+        outcomes = list(skipped)
         for entry in entries:
             dispatch_id = dispatch_ids.get(entry["candidate_id"])
             if dispatch_id is not None:

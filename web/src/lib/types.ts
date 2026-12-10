@@ -369,6 +369,14 @@ export type RunUserTraceResponse = {
 /** GET /api/requests — one wanted-but-missing title in the Sonarr/Radarr approval inbox. */
 export type RequestCandidate = Schemas["RequestCandidateOut"];
 
+/** GET /api/requests: one page of one tab, plus the counts the filter controls need. */
+export type RequestPage = Schemas["RequestPageOut"];
+
+/** GET /api/requests and /api/requests/ids query parameters, as the server names them. */
+export type RequestListParams = NonNullable<
+  paths["/api/requests"]["get"]["parameters"]["query"]
+>;
+
 /** POST /api/requests/send response. */
 export type RequestSendResult = Schemas["SendOut"];
 

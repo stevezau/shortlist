@@ -128,11 +128,11 @@ it shows why no row was built and how many titles they have watched so far.
 ## Requests
 
 The approval inbox for titles your picks wanted but the library doesn't have. **Send** approves a
-title to Radarr or Sonarr, **Reject** stops it coming back, and **Delete** removes it. See
+title to Radarr or Sonarr, **Reject** stops it coming back, and **Dismiss** removes it for now. See
 [Requests](requests.md).
 
 <div class="preview-gallery">
-  <figure><a href="{{ '/images/preview-requests.webp' | relative_url }}"><img src="{{ '/images/preview-requests.webp' | relative_url }}" alt="Requests with direct Send, Delete and Reject actions" loading="lazy"></a></figure>
+  <figure><a href="{{ '/images/preview-requests.webp' | relative_url }}"><img src="{{ '/images/preview-requests.webp' | relative_url }}" alt="Requests with direct Send, Dismiss and Reject actions" loading="lazy"></a></figure>
 </div>
 
 ## Activity

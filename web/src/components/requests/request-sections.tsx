@@ -1,4 +1,5 @@
 import { RotateCcw, Send, Trash2, X } from "lucide-react";
+import { useState } from "react";
 import { Link } from "react-router";
 
 import { EmptyState } from "@/components/query-boundary";
@@ -11,8 +12,18 @@ import {
   type ArrView,
 } from "@/components/requests/request-parts";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { apiErrorMessage } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
+import { SEND_BATCH } from "@/lib/request-batches";
+import type { BatchedSend, BatchSendProgress } from "@/lib/use-batched-send";
 import type {
   useClearRequests,
   useRequestAgain,
@@ -50,6 +61,13 @@ export function SendingSummary() {
       </Link>
     </p>
   );
+}
+
+function progressLine({ done, total, sent, running, stopped, error }: BatchSendProgress): string {
+  const counts = `${done.toLocaleString()} of ${total.toLocaleString()} done`;
+  if (!running && stopped) return `Stopped. ${counts}, ${sent.toLocaleString()} sent. The rest are still waiting.`;
+  if (!running && error != null) return `${counts}. The next batch failed, and the rest are still waiting.`;
+  return `${counts}, ${sent.toLocaleString()} sent.`;
 }
 
 /** Sends the server could not confirm, listed until the owner has checked the destination and allows a retry. */
@@ -124,10 +142,11 @@ export function RequestsEmptyState({ requestsEnabled, autoSend }: { requestsEnab
   );
 }
 
-/** The Waiting tab: the select-all bar, the send/reject/dismiss actions, and the rows. */
+/** The Waiting tab: the select-all bar, the send/reject/dismiss actions, and one page of rows. */
 export function WaitingSection({
-  pending,
-  pendingShown,
+  items,
+  total,
+  filtered,
   selected,
   selectedPending,
   allChecked,
@@ -140,19 +159,28 @@ export function WaitingSection({
   arrView,
   nameOf,
   send,
+  batch,
   reject,
   del,
   toggle,
   toggleAll,
+  selectAllMatching,
+  selectingAll,
+  selectAllError,
   act,
   decide,
   clearSelection,
 }: {
-  /** Every waiting title on file, before filters, for the "nothing clears these filters" count. */
-  pending: RequestCandidate[];
-  pendingShown: RequestCandidate[];
+  /** The page on screen. */
+  items: RequestCandidate[];
+  /** Every waiting title the filters match, across pages. */
+  total: number;
+  /** Whether a filter is narrowing the tab, which decides between "nothing waiting" and "nothing matches". */
+  filtered: boolean;
   selected: Set<number>;
+  /** Every ticked id, on this page or another. */
   selectedPending: number[];
+  /** Whether every row on this page is ticked. */
   allChecked: boolean;
   requestsEnabled: boolean;
   busy: boolean;
@@ -163,15 +191,21 @@ export function WaitingSection({
   arrView: (item: RequestCandidate) => ArrView;
   nameOf: DisplayNameLookup;
   send: SendMutation;
+  batch: BatchedSend;
   reject: RejectMutation;
   del: DeleteMutation;
   toggle: (id: number) => void;
   toggleAll: () => void;
+  selectAllMatching: () => void;
+  selectingAll: boolean;
+  selectAllError: unknown;
   act: (mutate: () => void) => void;
   decide: (id: number, mutate: () => void) => void;
   clearSelection: () => void;
 }) {
-  if (pending.length === 0) {
+  const [confirmingSend, setConfirmingSend] = useState(false);
+  const progress = batch.progress;
+  if (total === 0 && !filtered && !progress) {
     return (
       <EmptyState
         title="Inbox clear"
@@ -179,6 +213,13 @@ export function WaitingSection({
       />
     );
   }
+  const everyTitleSelected = selectedPending.length === total && total > items.length;
+  const offerSelectAll = allChecked && total > items.length && !everyTitleSelected;
+  const count = selectedPending.length.toLocaleString();
+  const sendSelected = () => {
+    if (selectedPending.length > SEND_BATCH) setConfirmingSend(true);
+    else act(() => send.mutate({ ids: selectedPending }));
+  };
   return (
     <section className={cn("space-y-3", selectedPending.length > 0 && "pb-24")}>
       {/* The action bar. Quiet until something is ticked, then it lights up and says
@@ -205,7 +246,7 @@ export function WaitingSection({
             onChange={toggleAll}
             className="h-4 w-4 accent-primary disabled:cursor-not-allowed disabled:opacity-50"
           />
-          {`${pendingShown.length} waiting`}
+          {`${total.toLocaleString()} waiting`}
         </label>
         {/* Send first, and separated: it is the reason the page exists, and the
             page's one filled amber control. Named, because the cards carry their
@@ -222,7 +263,7 @@ export function WaitingSection({
           }
         >
           <span className="text-sm font-medium">
-            {selectedPending.length} selected
+            {count} selected
           </span>
           <span
             aria-hidden="true"
@@ -236,15 +277,11 @@ export function WaitingSection({
               selectedPending.length === 0 ||
               busy
             }
-            onClick={() =>
-              act(() =>
-                send.mutate({ ids: selectedPending }),
-              )
-            }
+            onClick={sendSelected}
             title={`Ask ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for the selected titles now.`}
           >
             {!send.isPending && <Send aria-hidden="true" />}
-            Send {selectedPending.length}
+            Send {count}
           </Button>
           <Button
             variant="outline"
@@ -291,21 +328,62 @@ export function WaitingSection({
         )}
       </div>
 
-      {(send.isError || reject.isError || del.isError) && (
-        <p
-          role="alert"
-          className="text-sm text-destructive-text"
-        >
+      {offerSelectAll && (
+        <p className="px-1 text-sm text-muted-foreground">
+          {`All ${items.length.toLocaleString()} titles on this page are selected. `}
+          <button
+            type="button"
+            onClick={selectAllMatching}
+            disabled={selectingAll}
+            className="text-primary underline-offset-4 hover:underline focus-visible:underline disabled:opacity-50"
+          >
+            {`Select all ${total.toLocaleString()} waiting titles`}
+          </button>
+        </p>
+      )}
+      {everyTitleSelected && (
+        <p className="px-1 text-sm text-muted-foreground">
+          {`All ${total.toLocaleString()} waiting titles are selected.`}
+        </p>
+      )}
+      {progress && (
+        <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
+          <span>{progressLine(progress)}</span>
+          {progress.running ? (
+            <Button variant="outline" size="sm" onClick={batch.stop}>
+              Stop
+            </Button>
+          ) : (
+            <Button variant="ghost" size="sm" onClick={batch.dismiss}>
+              Dismiss
+            </Button>
+          )}
+        </div>
+      )}
+      {progress && !progress.running && progress.error != null && (
+        <p role="alert" className="text-sm text-destructive-text">
           {apiErrorMessage(
-            send.error ?? reject.error ?? del.error,
+            progress.error,
             "That didn't go through. Check the server log and try again.",
           )}
         </p>
       )}
 
-      {pendingShown.length > 0 ? (
+      {(send.isError || reject.isError || del.isError || selectAllError != null) && (
+        <p
+          role="alert"
+          className="text-sm text-destructive-text"
+        >
+          {apiErrorMessage(
+            send.error ?? reject.error ?? del.error ?? selectAllError,
+            "That didn't go through. Check the server log and try again.",
+          )}
+        </p>
+      )}
+
+      {items.length > 0 ? (
         <div className="divide-y divide-border rounded-xl border bg-card shadow-elevated">
-          {pendingShown.map((item) => (
+          {items.map((item) => (
             <PendingRow
               key={item.id}
               item={item}
@@ -340,17 +418,42 @@ export function WaitingSection({
         </div>
       ) : (
         // Filtered down to nothing — say so, or the queue reads as empty when
-        // {pending.length} titles are one click away.
-        <NoMatches label="waiting" total={pending.length} />
+        // titles are one click away.
+        <NoMatches label="waiting" />
       )}
+      <Dialog open={confirmingSend} onOpenChange={setConfirmingSend}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>{`Send ${count} titles?`}</DialogTitle>
+            <DialogDescription>
+              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} titles, ${SEND_BATCH} at a time. Stop any time. Titles not yet sent stay in Waiting. Leaving this page ends the sending.`}
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setConfirmingSend(false)}>
+              Cancel
+            </Button>
+            <Button
+              onClick={() => {
+                setConfirmingSend(false);
+                act(() => void batch.start(selectedPending));
+              }}
+            >
+              {`Send ${count}`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }
 
 /** The Sent tab: the send log, with its clear actions. */
 export function SentSection({
-  sent,
-  sentShown,
+  items,
+  total,
+  filtered,
+  onClearAll,
   viaSeerr,
   radarrUrl,
   sonarrUrl,
@@ -361,8 +464,13 @@ export function SentSection({
   arrView,
   nameOf,
 }: {
-  sent: RequestCandidate[];
-  sentShown: RequestCandidate[];
+  /** The page on screen. */
+  items: RequestCandidate[];
+  /** Every sent title the filters match, across pages. */
+  total: number;
+  filtered: boolean;
+  /** Clears every sent title the filters match, not only this page. */
+  onClearAll: () => void;
   viaSeerr: boolean;
   radarrUrl: string;
   sonarrUrl: string;
@@ -379,21 +487,19 @@ export function SentSection({
         <h2 className="text-sm font-medium text-muted-foreground">
           Sent to {viaSeerr ? "Overseerr" : "Radarr & Sonarr"}
         </h2>
-        {sentShown.length > 0 && (
+        {total > 0 && (
           <Button
             variant="outline"
             size="sm"
             loading={clear.isPending}
             disabled={busy}
-            onClick={() =>
-              clear.mutate(sentShown.map((r) => r.id))
-            }
-            title="Clears these from the log. The titles stay in Radarr or Sonarr and won't be asked for again."
+            onClick={onClearAll}
+            title="Clears every title the filters match from the log. The titles stay in Radarr or Sonarr and won't be asked for again."
           >
             {!clear.isPending && (
               <Trash2 aria-hidden="true" />
             )}
-            Clear all ({sentShown.length})
+            Clear all ({total.toLocaleString()})
           </Button>
         )}
       </div>
@@ -416,9 +522,9 @@ export function SentSection({
           )}
         </p>
       )}
-      {sentShown.length > 0 ? (
+      {items.length > 0 ? (
         <div className="space-y-2">
-          {sentShown.map((item) => (
+          {items.map((item) => (
             <SentRow
               key={item.id}
               item={item}
@@ -434,10 +540,10 @@ export function SentSection({
             />
           ))}
         </div>
-      ) : sent.length > 0 ? (
-        // Sent titles ARE on file, the filters are just hiding them all — saying
+      ) : filtered ? (
+        // Sent titles may be on file, the filters just hide them all — saying
         // "nothing sent yet" here would be plainly false.
-        <NoMatches label="sent" total={sent.length} />
+        <NoMatches label="sent" />
       ) : (
         <p className="rounded-lg border border-dashed p-3 text-sm text-muted-foreground">
           Nothing sent yet. Every title that goes out is logged here.
@@ -449,14 +555,19 @@ export function SentSection({
 
 /** The Rejected tab: blocked titles, with the way back to Waiting. */
 export function RejectedSection({
-  rejected,
-  rejectedShown,
+  items,
+  total,
+  onAllowAll,
   restore,
   busy,
   nameOf,
 }: {
-  rejected: RequestCandidate[];
-  rejectedShown: RequestCandidate[];
+  /** The page on screen. */
+  items: RequestCandidate[];
+  /** Every rejected title the filters match, across pages. */
+  total: number;
+  /** Allows every rejected title the filters match, not only this page. */
+  onAllowAll: () => void;
   restore: RestoreMutation;
   busy: boolean;
   nameOf: DisplayNameLookup;
@@ -471,20 +582,18 @@ export function RejectedSection({
           </strong>{" "}
           moves one back to Waiting.
         </p>
-        {rejectedShown.length > 0 && (
+        {total > 0 && (
           <Button
             variant="outline"
             size="sm"
             loading={restore.isPending}
             disabled={busy}
-            onClick={() =>
-              restore.mutate(rejectedShown.map((r) => r.id))
-            }
+            onClick={onAllowAll}
           >
             {!restore.isPending && (
               <RotateCcw aria-hidden="true" />
             )}
-            Allow all again ({rejectedShown.length})
+            Allow all again ({total.toLocaleString()})
           </Button>
         )}
       </div>
@@ -499,9 +608,9 @@ export function RejectedSection({
           )}
         </p>
       )}
-      {rejectedShown.length > 0 ? (
+      {items.length > 0 ? (
         <div className="space-y-2">
-          {rejectedShown.map((item) => (
+          {items.map((item) => (
             <RejectedRow
               key={item.id}
               item={item}
@@ -512,7 +621,7 @@ export function RejectedSection({
           ))}
         </div>
       ) : (
-        <NoMatches label="rejected" total={rejected.length} />
+        <NoMatches label="rejected" />
       )}
     </section>
   );
