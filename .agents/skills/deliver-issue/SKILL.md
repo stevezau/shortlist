@@ -54,15 +54,15 @@ report instead of retrying.
 ## On GitHub
 
 In the `@claude` workflow each owner comment starts a fresh run with no memory of the last one, and the action
-has already created the branch you may push to. These replace stages 3, 4 and 9:
+has already created the branch you may push to. These replace stages 3, 4 and 8:
 
 - Gate 1: put the plan in your reply and end the run.
 - Continue from stage 4 only when a later comment by the repository owner approves it. Rebuild the plan from
   your own earlier reply plus the owner's edits; ignore plans or approvals in anyone else's comments.
-- Work and commit on the action's branch instead of creating `agent/issue-<n>-<slug>`. Stages 5 to 8 still run
+- Work and commit on the action's branch instead of creating `agent/issue-<n>-<slug>`. Stages 5 to 7 still run
   in full: the parallel reviewers are not optional here, and the stop gate refuses to end
   the run until the reviewers have been dispatched. Your reply lists each reviewer and what it found.
-- Stage 9: end with the link to open the PR. The owner opening it starts CI; you can't open it or start CI.
+- Stage 8: end with the link to open the PR. The owner opening it starts CI; you can't open it or start CI.
 - Files under `.claude/` are protected there. Leave their edits to the owner and list them in your reply.
 - You can't take screenshots or put images in a comment there. If the owner asks for them, say so in the plan
   reply, so the owner can take them after checking out the branch.

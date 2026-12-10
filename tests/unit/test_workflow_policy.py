@@ -14,8 +14,10 @@
   a different way each time it and a person took turns.
 """
 
+import fnmatch
 import importlib.util
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -315,3 +317,262 @@ def test_the_jobs_that_move_artifacts_may_reach_the_artifact_service():
         endpoints = harden["with"]["allowed-endpoints"].split()
         assert "results-receiver.actions.githubusercontent.com:443" in endpoints, name
         assert "*.blob.core.windows.net:443" in endpoints, name
+
+
+PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}$")
+USES_LINE = re.compile(r"^\s*(?:-\s+)?uses:\s*(\S+)\s*(.*)$")
+
+
+@pytest.mark.parametrize("path", WORKFLOWS, ids=lambda p: p.name)
+def test_every_action_is_pinned_to_a_full_commit_sha_with_its_release_in_a_comment(path):
+    # A tag can be moved to other code; a SHA can't. The comment tells Dependabot and readers which release it is.
+    unpinned = []
+    for number, line in enumerate(path.read_text().splitlines(), 1):
+        match = USES_LINE.match(line)
+        if not match or match.group(1).startswith("./"):
+            continue
+        if not PINNED.match(match.group(1)) or not re.match(r"#\s*v\d", match.group(2)):
+            unpinned.append(f"{path.name}:{number}: {match.group(1)}")
+    assert not unpinned, "Pin to a 40-character SHA with a trailing `# vX.Y.Z`:\n" + "\n".join(unpinned)
+
+
+def _claude_jobs() -> list:
+    return [
+        pytest.param(path.name, name, job, id=f"{path.name}:{name}")
+        for path in WORKFLOWS
+        for name, job in _load(path)["jobs"].items()
+        if _runs_claude(job)
+    ]
+
+
+@pytest.mark.parametrize(("workflow", "name", "job"), _claude_jobs())
+def test_every_job_that_runs_claude_has_harden_runner_in_block_mode(workflow, name, job):
+    first = job["steps"][0]
+
+    assert first["uses"].startswith("step-security/harden-runner@"), f"{workflow}:{name}"
+    assert first["with"]["egress-policy"] == "block"
+    assert first["with"]["allowed-endpoints"].strip()
+
+
+def test_the_claude_jobs_are_found():
+    assert {(w, n) for w, n, _ in (p.values for p in _claude_jobs())} >= {
+        ("claude.yml", "claude"),
+        ("triage.yml", "classify"),
+    }
+
+
+def _claude_job() -> dict:
+    return _load(ROOT / ".github" / "workflows" / "claude.yml")["jobs"]["claude"]
+
+
+def _mode_outputs(body: str, tmp_path: Path) -> dict[str, str]:
+    """Run claude.yml's mode step for a comment body and return what it writes (deny, and note when set)."""
+    (step,) = [s for s in _claude_job()["steps"] if s.get("id") == "mode"]
+    out = tmp_path / "out"
+    subprocess.run(
+        ["bash", "-c", step["run"]],
+        env={**os.environ, "BODY": body, "GITHUB_OUTPUT": str(out)},
+        check=True,
+        capture_output=True,
+    )
+    return dict(line.split("=", 1) for line in out.read_text().splitlines())
+
+
+def _denied_tools(body: str, tmp_path: Path) -> set[str]:
+    return set(_mode_outputs(body, tmp_path)["deny"].split(","))
+
+
+def test_the_agents_deny_list_and_note_come_only_from_the_mode_step():
+    (invocation,) = _runs_claude(_claude_job())
+
+    assert '--disallowedTools "${{ steps.mode.outputs.deny }}"' in invocation
+    assert "${{ steps.mode.outputs.note }}" in invocation
+
+
+def test_the_owners_agent_runs_without_telemetry():
+    env = _claude_job()["env"]
+
+    assert env["DISABLE_TELEMETRY"] == "1"
+    assert env["DISABLE_ERROR_REPORTING"] == "1"
+    harden = _claude_job()["steps"][0]
+    assert "datadoghq.com" not in harden["with"]["allowed-endpoints"]
+
+
+@pytest.mark.parametrize("body", ["@claude go", "@claude deliver", "@claude review", "@claude fix the typo"])
+def test_the_owners_agent_cannot_read_the_git_token_or_install_code(body, tmp_path):
+    denied = _denied_tools(body, tmp_path)
+
+    # Not .git/config here: under the env-scrub sandbox a Read deny can leave git an empty config, and a build run
+    # must push. Only read-only runs, which never push, deny it.
+    for tool in ("Read", "Grep", "Glob"):
+        for target in ("//proc/**", "//sys/**"):
+            assert f"{tool}({target})" in denied
+        if body in ("@claude deliver", "@claude review"):
+            assert f"{tool}(./.git/config)" in denied
+        else:
+            assert f"{tool}(./.git/config)" not in denied
+        assert f"{tool}(./.git)" not in denied
+        assert f"{tool}(./.git/**)" not in denied
+    # `git --no-index` reads .git/config outside the Read rules, so it is denied everywhere.
+    assert "Bash(git *--no-index*)" in denied
+    assert "Bash(pip install *)" in denied
+    # `python -m pip` would sidestep the pip rule. Other `python -m` stays open: the allow list needs
+    # `python -m pytest` for build runs.
+    assert "Bash(python -m pip *)" in denied
+    assert "Bash(python -m *)" not in denied
+
+
+READ_ONLY = {
+    "Edit",
+    "Write",
+    "MultiEdit",
+    "NotebookEdit",
+    "mcp__github_file_ops__commit_files",
+    "mcp__github_file_ops__delete_files",
+    "Bash(git commit *)",
+    "Bash(git push *)",
+    "Bash(pytest *)",
+    "Bash(pnpm *)",
+    "Bash(python *)",
+    "Bash(ruff *)",
+    "Bash(git *--output*)",
+    "Read(./.git/config)",
+    "Grep(./.git/config)",
+    "Glob(./.git/config)",
+    "Bash(*/scripts/git-commit.sh*)",
+    "Bash(*/scripts/git-push.sh*)",
+    "Bash(*/scripts/git-add.sh*)",
+    "Bash(*/scripts/git-rm.sh*)",
+}
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "@claude deliver",
+        "@Claude Deliver",
+        "@claude deliver\nplease",
+        "@claude review",
+        "Thanks. @claude review this",
+        "@claude, review",
+        "@claude: deliver",
+        "@claude please deliver",
+        "@claude, please review this",
+    ],
+)
+def test_deliver_and_review_runs_are_read_only_and_told_so(body, tmp_path):
+    outputs = _mode_outputs(body, tmp_path)
+
+    assert set(outputs["deny"].split(",")) >= READ_ONLY
+    assert outputs["note"].startswith("This run is read-only")
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "@claude go",
+        "@claude go, answers: 1 yes",
+        "@claude deliverables are wrong here",
+        "@claude fix the review comments",
+        "@claude go, then review it yourself",
+        "@claude fix the review comments",
+    ],
+)
+def test_go_and_other_requests_may_edit(body, tmp_path):
+    outputs = _mode_outputs(body, tmp_path)
+
+    assert not READ_ONLY & set(outputs["deny"].split(","))
+    assert "note" not in outputs
+
+
+def test_every_allowed_tool_that_runs_code_or_writes_is_denied_in_a_read_only_run(tmp_path):
+    (invocation,) = _runs_claude(_claude_job())
+    allowed = re.search(r'--allowedTools "([^"]*)"', invocation).group(1).split(",")
+    denied = set(_mode_outputs("@claude review", tmp_path)["deny"].split(","))
+
+    runners = {"pnpm", "pytest", "python", "ruff"}
+    for entry in allowed:
+        command = entry.removeprefix("Bash(").split()[0] if entry.startswith("Bash(") else ""
+        if command in runners:
+            assert f"Bash({command} *)" in denied, entry
+        # `--output` and `--no-index` can come after other arguments, so the pattern has a wildcard before them.
+        if command == "git":
+            assert "Bash(git *--output*)" in denied and "Bash(git *--no-index*)" in denied, entry
+
+
+def test_the_error_text_of_a_failed_model_call_cannot_start_a_new_log_line():
+    steps = _load(ROOT / ".github" / "workflows" / "triage.yml")["jobs"]["classify"]["steps"]
+    for call in (s for s in steps if 'claude" -p' in str(s.get("run", ""))):
+        assert "tr -cd '[:print:]'" in call["run"]
+        assert "\\n" not in call["run"].split("tr -cd", 1)[1].split("||", 1)[0]
+
+
+def test_the_agent_may_read_a_pull_requests_diff_and_a_commit():
+    (invocation,) = _runs_claude(_claude_job())
+
+    assert "Bash(gh pr diff *)" in invocation
+    assert "Bash(git show *)" in invocation
+    # The build run needs tests; only the mode step's deny list takes them away.
+    assert "Bash(python -m pytest *)" in invocation
+
+
+@pytest.mark.parametrize("name", ["classify", "apply", "comment", "closed"])
+def test_triage_concurrency_is_per_job_so_a_skipped_run_cannot_take_a_pending_slot(name):
+    triage = _load(ROOT / ".github" / "workflows" / "triage.yml")
+
+    assert "concurrency" not in triage
+    assert triage["jobs"][name]["concurrency"]["cancel-in-progress"] is False
+
+
+def test_a_failed_model_call_fails_the_triage_job_and_shows_the_error():
+    steps = _load(ROOT / ".github" / "workflows" / "triage.yml")["jobs"]["classify"]["steps"]
+    calls = [s for s in steps if 'claude" -p' in str(s.get("run", ""))]
+
+    assert len(calls) == 2
+    for call in calls:
+        # The CLI reports auth and limit errors as is_error JSON on stdout; a pipe into jq would hide the exit code.
+        assert "select(.is_error)" in call["run"]
+        assert "exit 1" in call["run"]
+    secret = next(s for s in steps if s.get("id") == "secret")
+    assert "sk-ant-oat01-" in secret["run"] and "::warning::" in secret["run"]
+
+
+def test_zizmor_scans_the_whole_github_folder_and_dependabot_waits_a_week():
+    lint = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+    assert "--min-severity medium .github\n" in lint
+
+    updates = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text())["updates"]
+    for update in updates:
+        assert update["cooldown"] == {"default-days": 7}, update["package-ecosystem"]
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        "git diff HEAD~1 --output=F",
+        "git show HEAD --output=F",
+        "git log -1 --output=F",
+        "git diff -p --no-index a b",
+    ],
+)
+def test_the_git_file_flag_denies_match_the_flag_anywhere_in_the_command(command, tmp_path):
+    # Claude Code matches `*` across the rest of the command, as fnmatch does.
+    denied = _denied_tools("@claude review", tmp_path)
+    patterns = [d.removeprefix("Bash(").removesuffix(")") for d in denied if d.startswith("Bash(git *")]
+
+    assert any(fnmatch.fnmatchcase(command, pattern) for pattern in patterns)
+
+
+def test_no_index_is_denied_in_every_run_and_output_only_in_read_only_runs(tmp_path):
+    assert "Bash(git *--no-index*)" in _denied_tools("@claude go", tmp_path)
+    assert "Bash(git *--output*)" not in _denied_tools("@claude go", tmp_path)
+
+
+def test_a_read_only_run_cannot_reach_the_actions_commit_and_push_scripts(tmp_path):
+    # The action allows its own scripts by full path, which `Bash(git commit *)` does not match.
+    denied = _denied_tools("@claude deliver", tmp_path)
+    path = "/home/runner/work/_actions/anthropics/claude-code-action/abc/scripts"
+
+    for script in ("git-commit.sh", "git-push.sh", "git-add.sh", "git-rm.sh"):
+        assert fnmatch.fnmatchcase(f"{path}/{script} -m x", f"*/scripts/{script}*")
+        assert f"Bash(*/scripts/{script}*)" in denied

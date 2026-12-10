@@ -86,7 +86,7 @@ jobs:
       # Workflow security and syntax lint, as steps here and not new jobs, for the same reason as the
       # migration check above. --offline: the online audits need a token and only cross-check action refs.
       - name: Workflow security lint
-        run: pip install zizmor==1.33.1 && zizmor --offline --min-severity medium .github/workflows
+        run: pip install zizmor==1.33.1 && zizmor --offline --min-severity medium .github
       - name: Workflow syntax lint
         run: pip install actionlint-py==1.7.12.25 && actionlint
       # A ratchet: .basedpyright/baseline.json holds the errors that existed when this was added, so only a
