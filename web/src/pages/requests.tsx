@@ -287,7 +287,7 @@ export function RequestsPage() {
   // The "Skipped ..." notes describe the last send, so they go as soon as the owner acts again or changes the
   // list. A batch still running keeps its progress.
   const clearSendNotes = () => {
-    send.reset();
+    if (!send.isPending) send.reset();
     if (batch.progress?.running !== true) batch.dismiss();
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of list should clear them

@@ -324,32 +324,26 @@ class TestIdsEndpoint:
 
 
 class TestClearedRowsAreInvisible:
-    def test_a_hidden_sent_row_is_in_no_list_count_facet_or_id_list(self, client: TestClient):
-        _seed(client, [{"status": "sent", "language": "fr", "wanters": ["sarah"], "hidden": True}])
-        _seed(client, [{"status": "sent", "language": "en", "wanters": ["sarah"]}])
-
-        page = _get(client, status="sent")
-
-        assert page["total"] == 1 and len(page["items"]) == 1
-        assert page["counts"]["sent"] == 1
-        assert {f["code"] for f in page["languages"]} == {"en"}
-        assert {p["username"]: p["count"] for p in page["people"]}["sarah"] == 1
-        assert page["media"]["movie"] == 1
-        assert client.get("/api/requests/ids", params={"status": "sent"}).json() == [page["items"][0]["id"]]
-
-
-class TestClearingASentRow:
-    def test_a_row_cleared_through_the_api_is_in_no_list_count_facet_or_id_list(self, client: TestClient):
+    @pytest.mark.parametrize("how", ["seeded_hidden", "cleared_through_the_api"])
+    def test_a_cleared_sent_row_is_in_no_list_count_facet_or_id_list(self, client: TestClient, how: str):
         _seed(
             client,
             [
-                {"status": "sent", "language": "fr", "media_type": "show", "wanters": ["mike"], "title": "gone"},
+                {
+                    "status": "sent",
+                    "language": "fr",
+                    "media_type": "show",
+                    "wanters": ["mike"],
+                    "title": "gone",
+                    "hidden": how == "seeded_hidden",
+                },
                 {"status": "sent", "language": "en", "wanters": ["sarah"], "title": "kept"},
             ],
         )
-        gone = next(i["id"] for i in _get(client, status="sent")["items"] if i["title"] == "gone")
+        if how == "cleared_through_the_api":
+            gone = next(i["id"] for i in _get(client, status="sent")["items"] if i["title"] == "gone")
+            assert client.post("/api/requests/clear", json={"ids": [gone]}).json() == {"cleared": 1}
 
-        assert client.post("/api/requests/clear", json={"ids": [gone]}).json() == {"cleared": 1}
         page = _get(client, status="sent")
 
         assert [i["title"] for i in page["items"]] == ["kept"]
@@ -359,6 +353,28 @@ class TestClearingASentRow:
         assert {p["username"] for p in page["people"]} == {"sarah"}
         assert page["media"] == {"movie": 1, "show": 0}
         assert client.get("/api/requests/ids", params={"status": "sent"}).json() == [page["items"][0]["id"]]
+
+
+class TestOneSnapshotPerRead:
+    def test_a_write_between_the_page_and_its_counts_changes_neither(self, client: TestClient, monkeypatch):
+        from shortlist.server.api import requests as api
+
+        _seed(client, [{"title": f"Film {i}"} for i in range(3)])
+        real_facet_counts = api._facet_counts
+
+        def write_then_count(*args, **kwargs):
+            # A separate connection sends one waiting title after the page and total were read.
+            with client.app.state.sessions() as other:
+                other.query(RequestCandidate).filter_by(title="Film 0").one().status = "sent"
+                other.commit()
+            return real_facet_counts(*args, **kwargs)
+
+        monkeypatch.setattr(api, "_facet_counts", write_then_count)
+
+        page = _get(client)
+
+        assert page["total"] == 3 and len(page["items"]) == 3
+        assert page["counts"]["pending"] == 3 and page["counts"]["sent"] == 0
 
 
 def _seed_buried_titles(client: TestClient, owner: str, buried: int = 3) -> None:
