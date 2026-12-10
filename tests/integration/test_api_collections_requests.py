@@ -9,6 +9,7 @@ from shortlist.server.db.models import User
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_support import _plex_jobs
+from tests.integration.test_api_collections_ai_row import make_theme
 
 pytestmark = pytest.mark.integration
 
@@ -671,6 +672,24 @@ class TestWatchlistRowFields:
         body = {"name": "n", "build": "per_person", "watchlist_row": True, **bad}
         r = client.post("/api/collections", json=body)
         assert r.status_code == 422 and msg in r.text, r.text
+
+    def test_a_watchlist_row_cannot_also_be_an_ai_row(self, client: TestClient):
+        theme_id = make_theme(client)
+        body = {"name": "n", "build": "per_person", "watchlist_row": True, "theme_id": theme_id}
+        r = client.post("/api/collections", json=body)
+        assert r.status_code == 422 and "AI row" in r.text, r.text
+
+    def test_a_patch_cannot_put_a_theme_and_a_watchlist_together(self, client: TestClient):
+        theme_id = make_theme(client)
+        watchlist = client.post("/api/collections", json={"name": "w", "build": "per_person", "watchlist_row": True})
+        ai = client.post("/api/collections", json={"name": "a", "build": "per_person", "theme_id": theme_id})
+        assert watchlist.status_code == 201 and ai.status_code == 201, (watchlist.text, ai.text)
+
+        add_theme = client.patch(f"/api/collections/{watchlist.json()['id']}", json={"name": "w", "theme_id": theme_id})
+        add_watchlist = client.patch(f"/api/collections/{ai.json()['id']}", json={"name": "a", "watchlist_row": True})
+
+        assert add_theme.status_code == 422 and "AI row" in add_theme.text, add_theme.text
+        assert add_watchlist.status_code == 422 and "AI row" in add_watchlist.text, add_watchlist.text
 
     def test_patch_can_turn_a_row_into_a_watchlist_row_and_back(self, client: TestClient):
         created = client.post("/api/collections", json={"name": "n", "build": "per_person"}).json()
