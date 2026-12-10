@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -181,16 +182,15 @@ def _like_pattern(needle: str) -> str:
     return f"%{escaped}%"
 
 
-def _wanters_exist(*conditions: ColumnElement) -> ColumnElement:
-    """True when some entry of the row's `wanters` list satisfies `conditions` (written on `value`)."""
-    entries = func.json_each(RequestCandidate.wanters).table_valued("value")
-    return (
-        select(1)
-        .select_from(entries)
-        .where(*(c(entries.c.value) for c in conditions))
-        .correlate(RequestCandidate)
-        .exists()
-    )
+def _wanter_entries(wanters: ColumnElement):
+    """One row per entry of a `wanters` list, the entry in column `value`."""
+    return func.json_each(wanters).table_valued("value")
+
+
+def _wanters_exist(condition: Callable[[ColumnElement], ColumnElement]) -> ColumnElement:
+    """True when some entry of the row's `wanters` list satisfies `condition` (called on the entry)."""
+    entries = _wanter_entries(RequestCandidate.wanters)
+    return select(1).select_from(entries).where(condition(entries.c.value)).correlate(RequestCandidate).exists()
 
 
 def _inbox_conditions(session: Session, f: InboxFilters) -> dict[str, ColumnElement]:
@@ -309,7 +309,7 @@ def list_requests(
         by_status = dict(_facet_counts(session, conditions, c.status, "status"))
         languages = _facet_counts(session, conditions, func.coalesce(c.language, ""), "language")
         by_media = dict(_facet_counts(session, conditions, c.media_type, "media_type"))
-        entries = func.json_each(c.wanters).table_valued("value")
+        entries = _wanter_entries(c.wanters)
         people = session.execute(
             select(entries.c.value, func.count(c.id.distinct()))
             .select_from(c)

@@ -363,8 +363,7 @@ class TestOneSnapshotPerRead:
         real_facet_counts = api._facet_counts
 
         def write_then_count(*args, **kwargs):
-            # The first _facet_counts call is the first read after the page and total, so the write lands in that gap.
-            # A separate connection sends one waiting title after the page and total were read.
+            # The first _facet_counts call follows the page and total, so this write lands between them.
             with client.app.state.sessions() as other:
                 other.query(RequestCandidate).filter_by(title="Film 0").one().status = "sent"
                 other.commit()
