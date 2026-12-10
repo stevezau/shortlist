@@ -188,14 +188,17 @@ def load_event() -> dict:
 def requested_sha(body: str) -> str | None:
     """The commit an `@claude review <sha>` comment names, lower-cased, or None when its first line names nothing.
 
-    At least 12 hex characters: a 7-character prefix can be ground ahead of time and pushed in the seconds between the
-    comment and the run. Anything else on that line raises ValueError, so a pin the owner meant is never dropped.
+    The full 40 characters: the fork's author picks both commits, so any shorter prefix is a birthday match they can
+    prepare before opening the pull request and push in the seconds before the run. Anything else on that line, or a
+    lone commit-like value on the next one, raises ValueError, so a pin the owner meant is never dropped.
     """
-    first = body.splitlines()[0] if body else ""
-    rest = first.removeprefix("@claude review").strip().strip("`")
+    lines = body.splitlines() or [""]
+    rest = lines[0].removeprefix("@claude review").strip().strip("`")
     if not rest:
+        if len(lines) > 1 and re.fullmatch(r"[0-9a-fA-F]{7,40}", lines[1].strip().strip("`")):
+            raise ValueError("the commit belongs on the first line")
         return None
-    if not re.fullmatch(r"[0-9a-fA-F]{12,40}", rest):
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", rest):
         raise ValueError(rest[:40])
     return rest.lower()
 
@@ -770,7 +773,7 @@ def resolve(out: Path) -> int:
     try:
         expected = requested_sha(str((comment.get("comment") or {}).get("body") or ""))
     except ValueError:
-        reason = "Comment `@claude review`, or `@claude review <commit>` with 12 to 40 characters of the commit."
+        reason = "Comment `@claude review`, or `@claude review <commit>` with the full 40-character commit ID."
     if int(os.environ.get("GITHUB_RUN_ATTEMPT") or 1) > 1:
         reason = "A re-run would review whatever the pull request holds now, not what was asked. Comment again."
     if reason:

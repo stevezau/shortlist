@@ -1108,12 +1108,12 @@ class TestCommentEvent:
         assert event is None and why in reason
 
     def test_a_named_commit_that_is_the_head_is_reviewed(self):
-        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="a" * 12)
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="a" * 40)
 
         assert event is not None and reason == ""
 
     def test_a_named_commit_that_is_not_the_head_is_refused(self):
-        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="b" * 12)
+        event, reason = ai_review.comment_event(_pr(), "stevezau/shortlist", expected_sha="b" * 40)
 
         assert event is None and "b" * 12 in reason
 
@@ -1123,10 +1123,9 @@ class TestCommentEvent:
             ("@claude review", None),
             ("@claude review  ", None),
             ("@claude review\nplease look at the tests", None),
-            ("@claude review 0123456789ab", "0123456789ab"),
             ("@claude review " + "F" * 40, "f" * 40),
-            ("@claude review `0123456789ab`", "0123456789ab"),
-            ("@claude review 0123456789ab\r\nthanks", "0123456789ab"),
+            ("@claude review `" + "0" * 40 + "`", "0" * 40),
+            ("@claude review " + "0" * 40 + "\r\nthanks", "0" * 40),
         ],
     )
     def test_the_comment_may_name_the_commit_to_review(self, body, sha):
@@ -1135,8 +1134,12 @@ class TestCommentEvent:
     @pytest.mark.parametrize(
         "body",
         [
-            "@claude review abc1234",  # 7 characters can be ground in the seconds of the race
-            "@claude review 0123456789ab.",
+            # A short prefix is a birthday match the fork's author can prepare before opening the pull request.
+            "@claude review abc1234",
+            "@claude review 0123456789ab",
+            "@claude review " + "0" * 40 + ".",
+            "@claude review\n" + "0" * 40,
+            "@claude review\n`abc1234`",
             "@claude review sha 0123456789ab",
             "@claude review the tests",
             "@claude review " + "f" * 41,
