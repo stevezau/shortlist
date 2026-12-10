@@ -10,12 +10,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AcquisitionClaim, RequestCandidate, User } from "@/lib/types";
+import type { AcquisitionClaim, RequestCandidate, RequestListParams, RequestPage, User } from "@/lib/types";
 import { RequestsPage } from "@/pages/requests";
 import { makeUser } from "@/test/user-fixtures";
 
 const {
   listRequests,
+  listRequestsPage,
+  listRequestIds,
   sendRequests,
   rejectRequests,
   deleteRequests,
@@ -28,7 +30,12 @@ const {
   listAcquisitionClaims,
   releaseAcquisitionClaim,
 } = vi.hoisted(() => ({
+  // `listRequests` is the inbox's contents (what the tests seed). The page asks the server for one filtered
+  // page at a time, so `serveInbox` below answers those requests from it. The two spies record the
+  // parameters the page sent.
   listRequests: vi.fn(),
+  listRequestsPage: vi.fn((_params: RequestListParams) => undefined),
+  listRequestIds: vi.fn((_params: RequestListParams) => undefined),
   getUsers: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
   sendRequests: vi.fn((_ids: number[], _dryRun?: boolean) =>
     Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }),
@@ -55,9 +62,15 @@ const {
 vi.mock("@/lib/api", () => ({
   apiErrorMessage: (_error: unknown, fallback: string) => fallback,
   api: {
-    // The names go through: the "Wanted by" filter is the SERVER's, applied before its 500-row cap,
-    // so a test that swallowed the argument could not tell it apart from filtering the loaded page.
-    listRequests: (wantedBy?: string[]) => listRequests(wantedBy),
+    listRequestsPage: async (params: RequestListParams) => {
+      listRequestsPage(params);
+      return serveInbox(await listRequests(), params, await getUsers());
+    },
+    listRequestIds: async (params: RequestListParams) => {
+      listRequestIds(params);
+      const all = serveInbox(await listRequests(), { ...params, limit: 200, offset: 0 }, await getUsers());
+      return all.ids;
+    },
     sendRequests: (ids: number[], dryRun?: boolean) =>
       sendRequests(ids, dryRun),
     rejectRequests: (ids: number[]) => rejectRequests(ids),
@@ -72,6 +85,64 @@ vi.mock("@/lib/api", () => ({
     releaseAcquisitionClaim: (id: number, token: string, status: string) => releaseAcquisitionClaim(id, token, status),
   },
 }));
+
+type Served = RequestPage & { ids: number[] };
+
+/** A stand-in for the server's filtering, sorting, paging and facets, so the page can be driven by what it
+ *  sends. The real thing is tested in `tests/integration/test_api_requests.py`. */
+function serveInbox(
+  rows: RequestCandidate[],
+  params: RequestListParams,
+  users: unknown[],
+): Served {
+  const names = new Map(
+    (users as User[]).map((u) => [u.username, u.display_name ?? u.username]),
+  );
+  const q = (params.q ?? "").toLowerCase();
+  const wantedBy = (params.wanted_by ?? []).filter(Boolean);
+  const passes = (r: RequestCandidate, skip: string): boolean =>
+    (skip === "media_type" || !params.media_type || r.media_type === params.media_type) &&
+    (r.rating >= (params.min_rating ?? 0) && r.vote_count >= (params.min_votes ?? 0)) &&
+    (skip === "language" || params.language === undefined || params.language === null || r.language === params.language) &&
+    (skip === "wanted_by" || wantedBy.length === 0 || r.wanters.some((w) => wantedBy.includes(w))) &&
+    (!q ||
+      r.title.toLowerCase().includes(q) ||
+      r.wanters.some((w) => w.toLowerCase().includes(q) || (names.get(w) ?? "").toLowerCase().includes(q)));
+  const status = params.status ?? "pending";
+  const onTab = rows.filter((r) => r.status === status);
+  const count = (s: string) => rows.filter((r) => r.status === s && passes(r, "")).length;
+  const sort = params.sort ?? "recent";
+  const matched = onTab
+    .filter((r) => passes(r, ""))
+    .sort((a, b) =>
+      sort === "rating"
+        ? b.rating - a.rating || b.demand - a.demand || b.id - a.id
+        : sort === "demand"
+          ? b.demand - a.demand || b.rating - a.rating || b.id - a.id
+          : Date.parse(b.updated_at ?? "1970-01-01") - Date.parse(a.updated_at ?? "1970-01-01") || b.id - a.id,
+    );
+  const tally = (keys: string[]) => {
+    const out = new Map<string, number>();
+    for (const k of keys) out.set(k, (out.get(k) ?? 0) + 1);
+    return out;
+  };
+  const offset = params.offset ?? 0;
+  const limit = params.limit ?? 100;
+  const media = tally(onTab.filter((r) => passes(r, "media_type")).map((r) => r.media_type));
+  return {
+    items: matched.slice(offset, offset + limit),
+    ids: matched.map((r) => r.id),
+    total: matched.length,
+    counts: { pending: count("pending"), sent: count("sent"), rejected: count("rejected") },
+    languages: [...tally(onTab.filter((r) => passes(r, "language")).map((r) => r.language)).entries()].map(
+      ([code, n]) => ({ code, count: n }),
+    ),
+    people: [
+      ...tally(onTab.filter((r) => passes(r, "wanted_by")).flatMap((r) => [...new Set(r.wanters)])).entries(),
+    ].map(([username, n]) => ({ username, count: n })),
+    media: { movie: media.get("movie") ?? 0, show: media.get("show") ?? 0 },
+  };
+}
 
 /** A users-list row, for the username → display-name resolution the inbox does client-side. */
 function person(username: string, displayName: string): User {
@@ -158,6 +229,8 @@ function rowActions(title: string) {
 describe("RequestsPage", () => {
   beforeEach(() => {
     listRequests.mockReset();
+    listRequestsPage.mockClear();
+    listRequestIds.mockClear();
     sendRequests.mockClear();
     rejectRequests.mockClear();
     deleteRequests.mockClear();
@@ -625,90 +698,314 @@ describe("RequestsPage", () => {
     expect(screen.queryByText("Mike Pick")).toBeNull();
   });
 
-  it("asks the server for the picked names instead of filtering the loaded page", async () => {
-    const loaded = [
-      candidate({
-        id: 1,
-        tmdb_id: 100,
-        title: "Sarah Pick",
-        wanters: ["Sarah"],
-      }),
+  it("sends the picked names to the server and counts them from its answer", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 100, title: "Sarah Pick", wanters: ["Sarah"] }),
       candidate({ id: 2, tmdb_id: 200, title: "Mike Pick", wanters: ["Mike"] }),
-    ];
-    // The server's answer for Sarah carries a title the first read never returned — the shape the
-    // 500-row cap creates, and the one thing filtering the loaded page could never produce.
-    listRequests.mockImplementation((wantedBy?: string[]) =>
-      Promise.resolve(
-        wantedBy?.length
-          ? [
-              loaded[0],
-              candidate({
-                id: 3,
-                tmdb_id: 300,
-                title: "Buried Sarah Pick",
-                wanters: ["Sarah"],
-              }),
-            ]
-          : loaded,
-      ),
-    );
+      candidate({ id: 3, tmdb_id: 300, title: "Both Pick", wanters: ["Sarah", "Mike"] }),
+    ]);
     renderPage();
     await screen.findByText("Sarah Pick");
     await pickPerson("Sarah");
 
-    expect(await screen.findByText("Buried Sarah Pick")).toBeTruthy();
-    expect(listRequests).toHaveBeenCalledWith(["Sarah"]);
-    expect(screen.queryByText("Mike Pick")).toBeNull();
-    // Her chip is re-counted from that answer — "(1)" beside two of her titles would be a lie.
+    await waitFor(() => expect(screen.queryByText("Mike Pick")).toBeNull());
+    expect(listRequestsPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ wanted_by: ["Sarah"], status: "pending", offset: 0 }),
+    );
+    // Her chip is counted by the server over the whole tab.
     expect(screen.getByText("Sarah (2)")).toBeTruthy();
   });
 
-  it("says the page limit applies until a name is picked, then that it doesn't", async () => {
-    // 498 rejected titles the Waiting tab never draws, plus two waiting ones: enough rows for the
-    // server's 500-row cap to be in play without jsdom rendering five hundred cards.
-    const filler = Array.from({ length: 498 }, (_, i) =>
-      candidate({
-        id: 1000 + i,
-        tmdb_id: 1000 + i,
-        title: `Old ${i}`,
-        status: "rejected",
-      }),
-    );
-    const waiting = [
-      candidate({ id: 1, tmdb_id: 1, title: "Sarah Pick", wanters: ["Sarah"] }),
-      candidate({ id: 2, tmdb_id: 2, title: "Mike Pick", wanters: ["Mike"] }),
-    ];
-    listRequests.mockImplementation((wantedBy?: string[]) =>
-      Promise.resolve(
-        wantedBy?.length
-          ? [
-              waiting[0],
-              candidate({
-                id: 3,
-                tmdb_id: 3,
-                title: "Buried Sarah Pick",
-                wanters: ["Sarah"],
-              }),
-            ]
-          : [...waiting, ...filler],
+  it("opens on the first hundred titles and moves between pages with Next and Previous", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 230 }, (_, i) =>
+        candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${String(i + 1).padStart(3, "0")}` }),
       ),
     );
     renderPage();
-    await screen.findByText("Sarah Pick");
-    expect(
-      screen.getByText(/This page loads the first 500 titles/),
-    ).toBeTruthy();
+    await screen.findByText("1 to 100 of 230");
+    expect(listRequestsPage).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 100, offset: 0 }));
+    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
 
-    await pickPerson("Sarah");
-    await screen.findByText("Buried Sarah Pick");
-    // The limit described the unfiltered read. It does not describe this one, so it must stop
-    // being shown — that disclosure is what this change exists to retire.
-    expect(
-      screen.queryByText(/This page loads the first 500 titles/),
-    ).toBeNull();
-    expect(
-      screen.getByText(/Showing every title on file for the name you picked/),
-    ).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("101 to 200 of 230");
+    expect(listRequestsPage).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 100, offset: 100 }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("201 to 230 of 230");
+    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Previous" }));
+    await screen.findByText("101 to 200 of 230");
+    expect(listRequestsPage).toHaveBeenLastCalledWith(expect.objectContaining({ offset: 100 }));
+  });
+
+  it("goes back to the first page when the page size changes, and remembers the size", async () => {
+    localStorage.removeItem("shortlist.requests.page-size");
+    listRequests.mockResolvedValue(
+      Array.from({ length: 120 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    renderPage();
+    await screen.findByText("1 to 100 of 120");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("101 to 120 of 120");
+
+    await userEvent.selectOptions(screen.getByLabelText("Per page"), "25");
+
+    await screen.findByText("1 to 25 of 120");
+    expect(listRequestsPage).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 25, offset: 0 }));
+    expect(localStorage.getItem("shortlist.requests.page-size")).toBe("25");
+  });
+
+  it("opens with the page size chosen last time", async () => {
+    localStorage.setItem("shortlist.requests.page-size", "10");
+    listRequests.mockResolvedValue(
+      Array.from({ length: 30 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    renderPage();
+
+    await screen.findByText("1 to 10 of 30");
+    expect(listRequestsPage).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 10 }));
+    localStorage.removeItem("shortlist.requests.page-size");
+  });
+
+  it("shows no pager while everything fits on the smallest page", async () => {
+    listRequests.mockResolvedValue([candidate({ id: 1, title: "Dune" })]);
+    renderPage();
+    await screen.findByText("Dune");
+
+    expect(screen.queryByRole("navigation", { name: "Pages" })).toBeNull();
+  });
+
+  it("goes back to the first page when a filter changes", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 150 }, (_, i) =>
+        candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}`, language: i % 2 ? "ko" : "en" }),
+      ),
+    );
+    renderPage();
+    await screen.findByText("1 to 100 of 150");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await screen.findByText("101 to 150 of 150");
+
+    await userEvent.selectOptions(screen.getByLabelText("Sort"), "Top rated");
+
+    await screen.findByText("1 to 100 of 150");
+    expect(listRequestsPage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sort: "rating", offset: 0 }),
+    );
+  });
+
+  it("asks for the Sent tab itself, so a long Waiting queue cannot hide it", async () => {
+    listRequests.mockResolvedValue([
+      ...Array.from({ length: 1539 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Waiting ${i + 1}` })),
+      candidate({ id: 5000, tmdb_id: 5000, title: "Already Sent", status: "sent" }),
+      candidate({ id: 5001, tmdb_id: 5001, title: "Turned Down", status: "rejected" }),
+    ]);
+    renderPage();
+    await screen.findByRole("tab", { name: "Sent (1)" });
+    expect(screen.getByRole("tab", { name: "Waiting (1539)" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Rejected (1)" })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("tab", { name: "Sent (1)" }));
+
+    expect(await screen.findByText("Already Sent")).toBeTruthy();
+    expect(listRequestsPage).toHaveBeenLastCalledWith(expect.objectContaining({ status: "sent" }));
+  });
+
+  it("sends the search and the filters as query parameters", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Dune", language: "en", media_type: "movie", rating: 8.5 }),
+      candidate({ id: 2, tmdb_id: 2, title: "Shogun", language: "ja", media_type: "show", rating: 8.9 }),
+      candidate({ id: 3, tmdb_id: 3, title: "Akira", language: "ja", media_type: "movie", rating: 8.2 }),
+    ]);
+    renderPage();
+    await screen.findByText("Dune");
+    await openFilters();
+    await userEvent.selectOptions(screen.getByLabelText("Rating"), "8+");
+    await userEvent.selectOptions(screen.getByLabelText("Votes"), "1k+");
+    await userEvent.selectOptions(screen.getByLabelText("Language"), "Japanese");
+    await userEvent.selectOptions(screen.getByLabelText("Filter by library"), "Shows (1)");
+    await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "sho");
+
+    await waitFor(() =>
+      expect(listRequestsPage).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          status: "pending",
+          min_rating: 8,
+          min_votes: 1000,
+          language: "ja",
+          media_type: "show",
+          q: "sho",
+        }),
+      ),
+    );
+  });
+
+  it("asks for titles with no recorded language with an empty language", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Dune", language: "en" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Legacy Title", language: "" }),
+    ]);
+    renderPage();
+    await screen.findByText("Dune");
+    await openFilters();
+    await userEvent.selectOptions(screen.getByLabelText("Language"), "Unknown");
+
+    await waitFor(() => expect(listRequestsPage).toHaveBeenLastCalledWith(expect.objectContaining({ language: "" })));
+  });
+
+  it("waits for typing to pause before it asks the server", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Dune" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Arrival" }),
+    ]);
+    renderPage();
+    await screen.findByText("Dune");
+    listRequestsPage.mockClear();
+
+    await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "arri", { delay: 10 });
+
+    await waitFor(() => expect(listRequestsPage).toHaveBeenCalled());
+    // One request for the finished word, not one per letter.
+    expect(listRequestsPage).toHaveBeenCalledTimes(1);
+    expect(listRequestsPage).toHaveBeenLastCalledWith(expect.objectContaining({ q: "arri" }));
+  });
+
+  it("selects every title the filters match across pages, then acts on them 1000 ids at a time", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 2300 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    renderPage();
+    await screen.findByText("1 to 100 of 2,300");
+    await userEvent.click(screen.getByRole("checkbox", { name: /^2,300 waiting/ }));
+    expect(toolbar().getByText("100 selected")).toBeTruthy();
+
+    await userEvent.click(screen.getByRole("button", { name: "Select all 2,300 waiting titles" }));
+
+    expect(await toolbar().findByText("2,300 selected")).toBeTruthy();
+    expect(screen.getByText("All 2,300 waiting titles are selected.")).toBeTruthy();
+    expect(listRequestIds).toHaveBeenCalledWith(expect.objectContaining({ status: "pending" }));
+
+    await userEvent.click(toolbar().getByRole("button", { name: /^Reject/ }));
+
+    await waitFor(() => expect(rejectRequests).toHaveBeenCalledTimes(3));
+    const sizes = rejectRequests.mock.calls.map(([ids]) => ids.length);
+    expect(sizes).toEqual([1000, 1000, 300]);
+    const everyId = rejectRequests.mock.calls.flatMap(([ids]) => ids);
+    expect(new Set(everyId).size).toBe(2300);
+  });
+
+  it("offers to select every page only once the whole page is ticked, and clears the selection on a filter change", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 150 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    renderPage();
+    await screen.findByText("1 to 100 of 150");
+    expect(screen.queryByRole("button", { name: /^Select all 150/ })).toBeNull();
+
+    await userEvent.click(screen.getByRole("checkbox", { name: /^150 waiting/ }));
+    expect(screen.getByRole("button", { name: "Select all 150 waiting titles" })).toBeTruthy();
+
+    await userEvent.selectOptions(screen.getByLabelText("Sort"), "Top rated");
+    await screen.findByText("1 to 100 of 150");
+    expect(screen.queryByRole("group", { name: "Actions for the selected titles" })).toBeTruthy();
+    expect(screen.queryByText(/100 selected/)).toBeNull();
+  });
+
+  it("asks before sending more than 25 titles, then sends them 25 at a time with progress", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    let release: () => void = () => undefined;
+    sendRequests.mockImplementation((ids: number[]) =>
+      new Promise((resolve) => {
+        release = () => resolve({ sent: ids.length, dry_run: false, outcomes: [] });
+      }),
+    );
+    renderPage();
+    await screen.findByText("1 to 60 of 60".replace("1 to 60 of 60", "Title 1"));
+    await userEvent.click(screen.getByRole("checkbox", { name: /^60 waiting/ }));
+
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send 60/ }));
+
+    // Nothing is sent until the owner agrees.
+    expect(sendRequests).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Send 60 titles?")).toBeTruthy();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Send 60" }));
+
+    await waitFor(() => expect(sendRequests).toHaveBeenCalledTimes(1));
+    expect(sendRequests.mock.calls[0]?.[0]).toHaveLength(25);
+    expect(await screen.findByText("Sent 0 of 60")).toBeTruthy();
+    release();
+    expect(await screen.findByText("Sent 25 of 60")).toBeTruthy();
+    await waitFor(() => expect(sendRequests).toHaveBeenCalledTimes(2));
+    release();
+    await screen.findByText("Sent 50 of 60");
+    await waitFor(() => expect(sendRequests).toHaveBeenCalledTimes(3));
+    expect(sendRequests.mock.calls[2]?.[0]).toHaveLength(10);
+    release();
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
+    expect(screen.getByText("Sent 60 of 60")).toBeTruthy();
+    const everyId = sendRequests.mock.calls.flatMap(([ids]) => ids);
+    expect(new Set(everyId).size).toBe(60);
+    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
+  });
+
+  it("stops after the batch in flight when Stop is pressed, leaving the rest waiting", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    let release: () => void = () => undefined;
+    sendRequests.mockImplementation((ids: number[]) =>
+      new Promise((resolve) => {
+        release = () => resolve({ sent: ids.length, dry_run: false, outcomes: [] });
+      }),
+    );
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: /^60 waiting/ }));
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send 60/ }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send 60" }));
+    await waitFor(() => expect(sendRequests).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    release();
+
+    expect(await screen.findByText(/Stopped after 25 of 60/)).toBeTruthy();
+    expect(sendRequests).toHaveBeenCalledTimes(1);
+    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
+  });
+
+  it("sends 25 or fewer straight away, without asking", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 25 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: /^25 waiting/ }));
+
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send 25/ }));
+
+    await waitFor(() => expect(sendRequests).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sendRequests.mock.calls[0]?.[0]).toHaveLength(25);
+  });
+
+  it("clears every sent title the filters match, not only the page on screen", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 130 }, (_, i) =>
+        candidate({ id: i + 1, tmdb_id: i + 1, title: `Sent ${i + 1}`, status: "sent" }),
+      ),
+    );
+    renderPage("/requests?tab=sent");
+    await screen.findByText("1 to 100 of 130");
+
+    await userEvent.click(screen.getByRole("button", { name: /^Clear all \(130\)/ }));
+
+    await waitFor(() => expect(clearRequests).toHaveBeenCalled());
+    expect(clearRequests.mock.calls.flatMap(([ids]) => ids)).toHaveLength(130);
   });
 
   it("takes several people at once, showing anything any of them wanted", async () => {
@@ -814,7 +1111,6 @@ describe("RequestsPage", () => {
     expect(
       screen.getByText(/No sent title clears these filters/i),
     ).toBeTruthy();
-    expect(screen.getByText(/2 are on this tab in total/i)).toBeTruthy();
   });
 
   it("offers no 'Wanted by' filter when a single person wanted everything", async () => {
@@ -1555,8 +1851,9 @@ describe("RequestsPage — the header", () => {
 
     await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "accl");
 
+    // The search goes to the server once typing pauses.
+    await waitFor(() => expect(screen.queryByText("Middling")).toBeNull());
     expect(screen.getByText("Acclaimed")).toBeTruthy();
-    expect(screen.queryByText("Middling")).toBeNull();
   });
 
   it("finds titles by who wanted them in the same search", async () => {
@@ -1566,8 +1863,8 @@ describe("RequestsPage — the header", () => {
 
     await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "mike");
 
+    await waitFor(() => expect(screen.queryByText("Acclaimed")).toBeNull());
     expect(screen.getByText("Middling")).toBeTruthy();
-    expect(screen.queryByText("Acclaimed")).toBeNull();
   });
 
   it("keeps rating and votes behind one Filters button, and shows an active floor as a removable chip", async () => {
@@ -1585,9 +1882,9 @@ describe("RequestsPage — the header", () => {
     expect(screen.getByText("Middling")).toBeTruthy();
   });
 
-  it("shows the typed search as a chip, so it can be cleared even once the search box is gone", async () => {
-    // Search "dune", send Dune, and Arrival is the only title left: with one title the toolbar is not
-    // drawn, but the text still filtered — an empty list pointing at a "Clear filters" that did not exist.
+  it("shows the typed search as a chip, so it can be cleared once nothing matches it", async () => {
+    // Search "dune", send Dune, and Arrival is the only title left: the text still filters, and the chip
+    // is what takes it off.
     listRequests.mockResolvedValue([
       candidate({ id: 1, tmdb_id: 100, title: "Dune" }),
       candidate({ id: 2, tmdb_id: 200, title: "Arrival" }),
@@ -1595,13 +1892,14 @@ describe("RequestsPage — the header", () => {
     renderPage();
     await screen.findByText("Arrival");
     await userEvent.type(screen.getByRole("combobox", { name: /who wanted them/i }), "dune");
-    expect(screen.getByText("“dune”")).toBeTruthy();
+    expect(await screen.findByText("“dune”")).toBeTruthy();
 
     listRequests.mockResolvedValue([candidate({ id: 2, tmdb_id: 200, title: "Arrival" })]);
     await userEvent.click(screen.getByRole("checkbox", { name: "Select Dune" }));
     await userEvent.click(toolbar().getByRole("button", { name: /^Dismiss/i }));
 
-    await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+    // Nothing matches "dune" any more, and the chip is still there to take the search off.
+    expect(await screen.findByText(/No waiting title clears these filters/i)).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Clear the search" }));
     expect(await screen.findByText("Arrival")).toBeTruthy();
   });
@@ -1744,12 +2042,13 @@ describe("RequestsPage — the language filter", () => {
 
     await pickLanguage("Korean");
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    expect(screen.getByText("Dune")).toBeTruthy();
+    expect(await screen.findByText("Dune")).toBeTruthy();
     expect(screen.getByLabelText("Language")).toHaveDisplayValue("Any");
     expect(screen.queryByRole("button", { name: "Remove the Korean language filter" })).toBeNull();
 
     await pickLanguage("Korean");
-    await userEvent.click(screen.getByRole("tab", { name: "Sent (2)" }));
+    // The tab badges follow the filters, so only Oldboy is Korean.
+    await userEvent.click(screen.getByRole("tab", { name: "Sent (1)" }));
     // Shogun is Japanese: a Korean filter carried across would hide it.
     expect(await screen.findByText("Shogun")).toBeTruthy();
     expect(screen.getByText("Oldboy")).toBeTruthy();
@@ -1784,7 +2083,6 @@ describe("RequestsPage — the language filter", () => {
     await userEvent.selectOptions(screen.getByLabelText("Rating"), "8+");
 
     expect(screen.getByText(/No waiting title clears these filters/i)).toBeTruthy();
-    expect(screen.getByText(/2 are on this tab in total/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Remove the Korean language filter" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByText("Parasite")).toBeTruthy();

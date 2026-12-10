@@ -8,6 +8,8 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
+- The Requests page shows a page at a time, 10 to 200 titles as you choose, so Sent and Rejected list every title however many are waiting. You can select every title across all pages, and sending a long selection goes 25 at a time with a Stop button. ([#241](https://github.com/stevezau/shortlist/issues/241))
+- `GET /api/requests` now returns one page of one tab as `{items, total, counts, languages, people, media}` instead of a plain list. Filters are query parameters, and `GET /api/requests/ids` lists every matching id. ([#241](https://github.com/stevezau/shortlist/issues/241))
 - Runs finish sooner on servers where a row swaps many titles a night. Shortlist now takes a row's old titles out of Plex four at a time.
 
 ### Fixed

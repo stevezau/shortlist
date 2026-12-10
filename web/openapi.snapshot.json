@@ -4734,6 +4734,24 @@
         "title": "LandingOut",
         "type": "object"
       },
+      "LanguageFacet": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "code",
+          "count"
+        ],
+        "title": "LanguageFacet",
+        "type": "object"
+      },
       "LibraryCollectionOut": {
         "additionalProperties": true,
         "description": "A candidate anchor: its title, and whether it has a position on a Plex shelf, which decides whether it\ncan anchor anything.",
@@ -5016,6 +5034,22 @@
           "file"
         ],
         "title": "LogsOut",
+        "type": "object"
+      },
+      "MediaCounts": {
+        "properties": {
+          "movie": {
+            "default": 0,
+            "title": "Movie",
+            "type": "integer"
+          },
+          "show": {
+            "default": 0,
+            "title": "Show",
+            "type": "integer"
+          }
+        },
+        "title": "MediaCounts",
         "type": "object"
       },
       "NotificationOut": {
@@ -5513,6 +5547,24 @@
           "finished"
         ],
         "title": "PerUserOut",
+        "type": "object"
+      },
+      "PersonFacet": {
+        "properties": {
+          "count": {
+            "title": "Count",
+            "type": "integer"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "username",
+          "count"
+        ],
+        "title": "PersonFacet",
         "type": "object"
       },
       "PersonReadyOut": {
@@ -6977,6 +7029,52 @@
           "updated_at"
         ],
         "title": "RequestCandidateOut",
+        "type": "object"
+      },
+      "RequestPageOut": {
+        "additionalProperties": true,
+        "properties": {
+          "counts": {
+            "$ref": "#/components/schemas/StatusCounts"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/RequestCandidateOut"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "languages": {
+            "items": {
+              "$ref": "#/components/schemas/LanguageFacet"
+            },
+            "title": "Languages",
+            "type": "array"
+          },
+          "media": {
+            "$ref": "#/components/schemas/MediaCounts"
+          },
+          "people": {
+            "items": {
+              "$ref": "#/components/schemas/PersonFacet"
+            },
+            "title": "People",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "counts",
+          "languages",
+          "people",
+          "media"
+        ],
+        "title": "RequestPageOut",
         "type": "object"
       },
       "RequestWhyOut": {
@@ -9931,6 +10029,27 @@
           "complete"
         ],
         "title": "SnapshotOut",
+        "type": "object"
+      },
+      "StatusCounts": {
+        "properties": {
+          "pending": {
+            "default": 0,
+            "title": "Pending",
+            "type": "integer"
+          },
+          "rejected": {
+            "default": 0,
+            "title": "Rejected",
+            "type": "integer"
+          },
+          "sent": {
+            "default": 0,
+            "title": "Sent",
+            "type": "integer"
+          }
+        },
+        "title": "StatusCounts",
         "type": "object"
       },
       "StatusOut": {
@@ -14386,9 +14505,66 @@
     },
     "/api/requests": {
       "get": {
-        "description": "The whole inbox: pending first (most wanted and best rated on top), then sent, then rejected, capped at\n500 rows. Rows the owner cleared from the Sent log are excluded.\n\n`wanted_by` is a repeated query parameter (`?wanted_by=sarah&wanted_by=mike`) naming people by Plex\nusername. A title is kept if any named person wanted it. Omitted or empty means everyone. The filter\napplies before the cap.",
+        "description": "One tab of the inbox, one page at a time. Rows the owner cleared from the Sent log are excluded.\n\n`status` picks the tab (default `pending`) and `sort` the order. Every filter applies before paging, so\n`total` and the page describe the same titles. An `offset` past the end returns no items and the true\n`total`. `wanted_by` is repeated (`?wanted_by=sarah&wanted_by=mike`), names people by Plex username, and\nkeeps a title if any of them wanted it. `language` set to an empty value means titles with no language\nrecorded.\n\n`counts`, `languages`, `people` and `media` are for the filter controls. Each is counted with every\nfilter applied except its own, so choosing one value still shows the others.",
         "operationId": "list_requests_api_requests_get",
         "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Which tab: waiting, sent or rejected.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "description": "Which tab: waiting, sent or rejected.",
+              "enum": [
+                "pending",
+                "sent",
+                "rejected"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Newest change, best rated, or most wanted first.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "recent",
+              "description": "Newest change, best rated, or most wanted first.",
+              "enum": [
+                "recent",
+                "rating",
+                "demand"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
           {
             "description": "Only titles at least one of these people wanted (the `wanters` usernames).",
             "in": "query",
@@ -14409,6 +14585,86 @@
               "description": "Only titles at least one of these people wanted (the `wanters` usernames).",
               "title": "Wanted By"
             }
+          },
+          {
+            "description": "Omitted means both.",
+            "in": "query",
+            "name": "media_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Omitted means both.",
+              "title": "Media Type"
+            }
+          },
+          {
+            "description": "Hide titles rated below this.",
+            "in": "query",
+            "name": "min_rating",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Hide titles rated below this.",
+              "minimum": 0,
+              "title": "Min Rating",
+              "type": "number"
+            }
+          },
+          {
+            "description": "Hide titles with fewer votes than this.",
+            "in": "query",
+            "name": "min_votes",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Hide titles with fewer votes than this.",
+              "minimum": 0,
+              "title": "Min Votes",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Original language (ISO 639-1). Empty means no language recorded. Omitted means any.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Original language (ISO 639-1). Empty means no language recorded. Omitted means any.",
+              "title": "Language"
+            }
+          },
+          {
+            "description": "Free text, matched against the title and the names of the people who wanted it.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Free text, matched against the title and the names of the people who wanted it.",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -14416,11 +14672,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/RequestCandidateOut"
-                  },
-                  "title": "Response List Requests Api Requests Get",
-                  "type": "array"
+                  "$ref": "#/components/schemas/RequestPageOut"
                 }
               }
             },
@@ -14679,6 +14931,179 @@
           }
         },
         "summary": "Hold Preview",
+        "tags": [
+          "requests"
+        ]
+      }
+    },
+    "/api/requests/ids": {
+      "get": {
+        "description": "The ids of every title the same filters match, in list order and with no page limit. It lets the\ninbox act on a whole filtered tab, not just the page on screen.",
+        "operationId": "list_request_ids_api_requests_ids_get",
+        "parameters": [
+          {
+            "description": "Which tab: waiting, sent or rejected.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "default": "pending",
+              "description": "Which tab: waiting, sent or rejected.",
+              "enum": [
+                "pending",
+                "sent",
+                "rejected"
+              ],
+              "title": "Status",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Newest change, best rated, or most wanted first.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "default": "recent",
+              "description": "Newest change, best rated, or most wanted first.",
+              "enum": [
+                "recent",
+                "rating",
+                "demand"
+              ],
+              "title": "Sort",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only titles at least one of these people wanted (the `wanters` usernames).",
+            "in": "query",
+            "name": "wanted_by",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only titles at least one of these people wanted (the `wanters` usernames).",
+              "title": "Wanted By"
+            }
+          },
+          {
+            "description": "Omitted means both.",
+            "in": "query",
+            "name": "media_type",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "movie",
+                    "show"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Omitted means both.",
+              "title": "Media Type"
+            }
+          },
+          {
+            "description": "Hide titles rated below this.",
+            "in": "query",
+            "name": "min_rating",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Hide titles rated below this.",
+              "minimum": 0,
+              "title": "Min Rating",
+              "type": "number"
+            }
+          },
+          {
+            "description": "Hide titles with fewer votes than this.",
+            "in": "query",
+            "name": "min_votes",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "description": "Hide titles with fewer votes than this.",
+              "minimum": 0,
+              "title": "Min Votes",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Original language (ISO 639-1). Empty means no language recorded. Omitted means any.",
+            "in": "query",
+            "name": "language",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 16,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Original language (ISO 639-1). Empty means no language recorded. Omitted means any.",
+              "title": "Language"
+            }
+          },
+          {
+            "description": "Free text, matched against the title and the names of the people who wanted it.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "default": "",
+              "description": "Free text, matched against the title and the names of the people who wanted it.",
+              "maxLength": 200,
+              "title": "Q",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "type": "integer"
+                  },
+                  "title": "Response List Request Ids Api Requests Ids Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Request Ids",
         "tags": [
           "requests"
         ]

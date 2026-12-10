@@ -1,0 +1,72 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
+
+import { api } from "./api";
+import { queryKeys } from "./queries";
+import { chunk, SEND_BATCH } from "./request-batches";
+
+export type BatchSendProgress = {
+  /** Titles handed to the server so far. */
+  done: number;
+  total: number;
+  /** Titles the server actually asked for, which can be fewer than `done`. */
+  sent: number;
+  running: boolean;
+  stopped: boolean;
+  /** Set when a batch failed; the batches before it went through. */
+  error: unknown;
+};
+
+/**
+ * Sends a long selection in batches of `SEND_BATCH`, one request after another, so the page can show
+ * "Sent 150 of 1,539" and stop between batches. Closing the tab ends the loop and leaves the rest
+ * waiting. Lists refresh once, when the loop ends.
+ */
+export function useBatchedSend() {
+  const queryClient = useQueryClient();
+  const [progress, setProgress] = useState<BatchSendProgress | null>(null);
+  const stopRequested = useRef(false);
+
+  const start = async (ids: number[], dryRun = false) => {
+    stopRequested.current = false;
+    let done = 0;
+    let sent = 0;
+    let error: unknown = null;
+    const snapshot = (running: boolean): BatchSendProgress => ({
+      done,
+      total: ids.length,
+      sent,
+      running,
+      stopped: stopRequested.current,
+      error,
+    });
+    setProgress(snapshot(true));
+    try {
+      for (const batch of chunk(ids, SEND_BATCH)) {
+        if (stopRequested.current) break;
+        const result = await api.sendRequests(batch, dryRun);
+        done += batch.length;
+        sent += result.sent;
+        setProgress(snapshot(true));
+      }
+    } catch (caught) {
+      error = caught;
+    } finally {
+      setProgress(snapshot(false));
+      void queryClient.invalidateQueries({ queryKey: queryKeys.requests });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.arrStatus });
+    }
+  };
+
+  return {
+    progress,
+    start,
+    /** Lets the batch in flight finish, then sends no more. */
+    stop: () => {
+      stopRequested.current = true;
+    },
+    dismiss: () => setProgress(null),
+  };
+}
+
+export type BatchedSend = ReturnType<typeof useBatchedSend>;

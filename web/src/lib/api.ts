@@ -21,6 +21,8 @@ import type {
   WhatsNew,
   ArrOptions,
   RowSources,
+  RequestListParams,
+  RequestPage,
   SeerrOptions,
   Backup,
   PendingRestore,
@@ -65,7 +67,6 @@ import type {
   ProbeRequest,
   ProbeResult,
   ArrStatus,
-  RequestCandidate,
   RequestSendResult,
   AcquisitionClaimsPage,
   Run,
@@ -226,6 +227,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       "The server returned a response Shortlist could not read.",
     );
   }
+}
+
+/** `?a=1&b=2` for the inbox endpoints. An array repeats its key; an unset value is left out, and an empty
+ *  string is kept because `language=` means "no language recorded". */
+function requestQuery(params: RequestListParams): string {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null) continue;
+    for (const item of Array.isArray(value) ? value : [value]) {
+      query.append(key, String(item));
+    }
+  }
+  const text = query.toString();
+  return text ? `?${text}` : "";
 }
 
 export const api = {
@@ -895,15 +910,15 @@ export const api = {
   },
 
   // --- Requests (Sonarr/Radarr approval inbox) ---
-  /** The approval inbox. `wantedBy` names the people to keep (bare Plex usernames, as stored in
-   *  `wanters`); the server applies it BEFORE its 500-row cap, so a name reaches the whole history
-   *  rather than the page. Empty/omitted = everyone, the unfiltered inbox. */
-  listRequests: (wantedBy: string[] = []): Promise<RequestCandidate[]> => {
-    const params = new URLSearchParams();
-    for (const name of wantedBy) params.append("wanted_by", name);
-    const query = params.toString();
-    return request(query ? `/api/requests?${query}` : "/api/requests");
-  },
+  /** One page of one inbox tab. Every filter is applied by the server before it pages. */
+  listRequestsPage: (params: RequestListParams): Promise<RequestPage> =>
+    request(`/api/requests${requestQuery(params)}`),
+
+  /** Every id the same filters match, for "select every title". Paging params are ignored. */
+  listRequestIds: (params: RequestListParams): Promise<number[]> =>
+    request(
+      `/api/requests/ids${requestQuery({ ...params, limit: undefined, offset: undefined })}`,
+    ),
 
   sendRequests: (ids: number[], dryRun = false): Promise<RequestSendResult> =>
     request("/api/requests/send", {
