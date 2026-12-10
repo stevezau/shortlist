@@ -24,11 +24,17 @@ def db_url(config_dir: Path) -> str:
     return f"sqlite:///{config_dir / 'shortlist.db'}"
 
 
+def _fold(value: str | None) -> str | None:
+    """Python's lowercase, for SQL: SQLite's own `lower()` folds ASCII only, so "Élite" would not match "élite"."""
+    return None if value is None else str(value).lower()
+
+
 def make_engine(config_dir: Path):
     engine = create_engine(db_url(config_dir), connect_args={"check_same_thread": False})
 
     @event.listens_for(engine, "connect")
     def _pragmas(dbapi_conn, _record):
+        dbapi_conn.create_function("py_lower", 1, _fold, deterministic=True)
         cursor = dbapi_conn.cursor()
         cursor.execute("PRAGMA journal_mode=WAL")
         cursor.execute("PRAGMA foreign_keys=ON")

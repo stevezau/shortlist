@@ -1,4 +1,4 @@
-/** The inbox actions refuse more than this many ids in one request. */
+/** The inbox actions refuse more than this many ids in one request. A test holds it equal to the server's limit. */
 export const ACTION_CHUNK = 1000;
 
 /** How many titles one send request carries, so a long send reports progress and can be stopped. */
@@ -24,4 +24,12 @@ export async function inChunks<K extends string>(
     count += (await action(part))[countKey];
   }
   return { [countKey]: count } as Record<K, number>;
+}
+
+/** One line for each title the server left out of a send because an earlier send of it is unfinished or
+ *  needs checking. Other outcomes say nothing here. */
+export function skippedLines(outcomes: { title: string; status: string; detail: string }[] | undefined): string[] {
+  return (outcomes ?? [])
+    .filter((o) => o.status === "skipped_claimed")
+    .map((o) => `Skipped ${o.title}: ${o.detail}`);
 }

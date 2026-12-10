@@ -284,7 +284,17 @@ export function RequestsPage() {
       onSuccess: (ids) => setSelected(() => new Set(ids)),
     });
 
+  // The "Skipped ..." notes describe the last send, so they go as soon as the owner acts again or changes the
+  // list. A batch still running keeps its progress.
+  const clearSendNotes = () => {
+    if (!send.isPending) send.reset();
+    if (batch.progress?.running !== true) batch.dismiss();
+  };
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- only a change of list should clear them
+  useEffect(clearSendNotes, [listKey]);
+
   const act = (mutate: () => void) => {
+    clearSendNotes();
     mutate();
     setSelected(() => new Set());
   };
@@ -295,6 +305,7 @@ export function RequestsPage() {
   // pending, so leaving its id in `selected` lets the toolbar's Reject land on a title that was just
   // sent (unlike /delete, /reject doesn't exclude sent rows), stamping it rejected with a sent_at.
   const decide = (id: number, mutate: () => void) => {
+    clearSendNotes();
     mutate();
     setSelected((prev) => {
       const next = new Set(prev);

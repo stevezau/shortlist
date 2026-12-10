@@ -1,5 +1,6 @@
 import {
   keepPreviousData,
+  type QueryClient,
   useInfiniteQuery,
   useMutation,
   useQuery,
@@ -1095,18 +1096,19 @@ export function useSyncWatched() {
   });
 }
 
+/** The lists a send changes: the inbox, and the Arr badges. Nothing else invalidated the badges before, so a
+ *  title you had just sent sat with none until the next poll came round. */
+export function invalidateAfterSend(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: queryKeys.requests });
+  void queryClient.invalidateQueries({ queryKey: queryKeys.arrStatus });
+}
+
 export function useSendRequests() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: ({ ids, dryRun }: { ids: number[]; dryRun?: boolean }) =>
       api.sendRequests(ids, dryRun ?? false),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.requests });
-      // The moment anything is worth asking the Arrs about is the moment you sent them something.
-      // Nothing invalidated this key at all before, so a title you had just sent sat with no badge
-      // until the next poll came round — or, with no poll, until a reload.
-      queryClient.invalidateQueries({ queryKey: queryKeys.arrStatus });
-    },
+    onSuccess: () => invalidateAfterSend(queryClient),
   });
 }
 

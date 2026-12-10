@@ -273,3 +273,20 @@ def test_a_claim_without_a_candidate_flags_only_its_own_title(request_env):
         session.commit()
         other, same = entry(None, 2), entry(None, 1)
         assert [e for e, _ in request_entry_claim_statuses(session, [other, same])] == [same]
+
+
+def test_a_title_with_several_claims_reports_the_one_the_owner_can_act_on(request_env):
+    entry = {"candidate_id": None, "title": {"tmdb_id": 1, "media_type": "movie"}}
+    with request_env.state.sessions() as session:
+        for status in ("succeeded", "outcome_unknown", "reserved"):
+            session.add(
+                AssistantRequestDispatch(
+                    origin="automatic",
+                    candidate_id=None,
+                    destination="http://radarr",
+                    status=status,
+                    request_body={"title": {"tmdb_id": 1, "media_type": "movie", "title": "A"}},
+                )
+            )
+        session.commit()
+        assert request_entry_claim_statuses(session, [entry]) == [(entry, "outcome_unknown")]

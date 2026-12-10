@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/dialog";
 import { apiErrorMessage } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
-import { SEND_BATCH } from "@/lib/request-batches";
+import { SEND_BATCH, skippedLines } from "@/lib/request-batches";
 import type { BatchedSend, BatchSendProgress } from "@/lib/use-batched-send";
 import type {
   useClearRequests,
@@ -65,8 +65,8 @@ export function SendingSummary() {
 
 function progressLine({ done, total, sent, running, stopped, error }: BatchSendProgress): string {
   const counts = `${done.toLocaleString()} of ${total.toLocaleString()} done`;
-  if (!running && stopped) return `Stopped. ${counts}, ${sent.toLocaleString()} sent. The rest are still waiting.`;
-  if (!running && error != null) return `${counts}. The next batch failed, and the rest are still waiting.`;
+  if (!running && stopped) return `Stopped. ${counts}, ${sent.toLocaleString()} sent. The rest are still in Waiting.`;
+  if (!running && error != null) return `${counts}. The next batch failed. The rest are still in Waiting, so you can send them from there.`;
   return `${counts}, ${sent.toLocaleString()} sent.`;
 }
 
@@ -205,6 +205,7 @@ export function WaitingSection({
 }) {
   const [confirmingSend, setConfirmingSend] = useState(false);
   const progress = batch.progress;
+  const skippedNotes = [...new Set([...skippedLines(send.data?.outcomes), ...(progress?.skipped ?? [])])];
   if (total === 0 && !filtered && !progress) {
     return (
       <EmptyState
@@ -355,10 +356,17 @@ export function WaitingSection({
             </Button>
           ) : (
             <Button variant="ghost" size="sm" onClick={batch.dismiss}>
-              Dismiss
+              Hide
             </Button>
           )}
         </div>
+      )}
+      {skippedNotes.length > 0 && (
+        <ul role="status" className="space-y-1 px-1 text-sm text-muted-foreground">
+          {skippedNotes.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
       )}
       {progress && !progress.running && progress.error != null && (
         <p role="alert" className="text-sm text-destructive-text">
@@ -426,7 +434,7 @@ export function WaitingSection({
           <DialogHeader>
             <DialogTitle>{`Send ${count} titles?`}</DialogTitle>
             <DialogDescription>
-              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} titles, ${SEND_BATCH} at a time. Stop any time. Titles not yet sent stay in Waiting. Leaving this page ends the sending.`}
+              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} titles, ${SEND_BATCH} at a time. Stop ends it after the batch in progress. Titles not yet sent stay in Waiting. Leaving this page ends the sending.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

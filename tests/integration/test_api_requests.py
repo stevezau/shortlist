@@ -183,6 +183,35 @@ class TestFiltersApplyBeforePaging:
         assert [i["title"] for i in _get(client, q="MIK")["items"]] == ["By mike"]  # the username
         assert _get(client, q="nobody-here")["items"] == []
 
+    def test_the_search_folds_non_ascii_case_in_a_title_and_a_username(self, client: TestClient):
+        _seed(
+            client,
+            [
+                {"title": "Élite", "wanters": []},
+                {"title": "By wanter", "wanters": ["Ünal"]},
+                {"title": "Other", "wanters": []},
+            ],
+        )
+
+        assert [i["title"] for i in _get(client, q="élite")["items"]] == ["Élite"]
+        assert [i["title"] for i in _get(client, q="ünal")["items"]] == ["By wanter"]
+
+    def test_the_search_treats_percent_underscore_and_backslash_as_plain_text(self, client: TestClient):
+        _seed(
+            client,
+            [
+                {"title": "100% Wolf"},
+                {"title": "Wolf Of Wall Street"},
+                {"title": "a_b"},
+                {"title": "axb"},
+                {"title": "back\\slash"},
+            ],
+        )
+
+        assert [i["title"] for i in _get(client, q="%")["items"]] == ["100% Wolf"]
+        assert [i["title"] for i in _get(client, q="a_b")["items"]] == ["a_b"]
+        assert [i["title"] for i in _get(client, q="k\\s")["items"]] == ["back\\slash"]
+
     def test_the_media_type_alone_narrows_the_list_and_its_total(self, client: TestClient):
         _seed(client, [{"title": "Film", "media_type": "movie"}, {"title": "Show", "media_type": "show"}])
 
@@ -295,18 +324,57 @@ class TestIdsEndpoint:
 
 
 class TestClearedRowsAreInvisible:
-    def test_a_hidden_sent_row_is_in_no_list_count_facet_or_id_list(self, client: TestClient):
-        _seed(client, [{"status": "sent", "language": "fr", "wanters": ["sarah"], "hidden": True}])
-        _seed(client, [{"status": "sent", "language": "en", "wanters": ["sarah"]}])
+    @pytest.mark.parametrize("how", ["seeded_hidden", "cleared_through_the_api"])
+    def test_a_cleared_sent_row_is_in_no_list_count_facet_or_id_list(self, client: TestClient, how: str):
+        _seed(
+            client,
+            [
+                {
+                    "status": "sent",
+                    "language": "fr",
+                    "media_type": "show",
+                    "wanters": ["mike"],
+                    "title": "gone",
+                    "hidden": how == "seeded_hidden",
+                },
+                {"status": "sent", "language": "en", "wanters": ["sarah"], "title": "kept"},
+            ],
+        )
+        if how == "cleared_through_the_api":
+            gone = next(i["id"] for i in _get(client, status="sent")["items"] if i["title"] == "gone")
+            assert client.post("/api/requests/clear", json={"ids": [gone]}).json() == {"cleared": 1}
 
         page = _get(client, status="sent")
 
-        assert page["total"] == 1 and len(page["items"]) == 1
+        assert [i["title"] for i in page["items"]] == ["kept"]
+        assert page["total"] == 1
         assert page["counts"]["sent"] == 1
         assert {f["code"] for f in page["languages"]} == {"en"}
-        assert {p["username"]: p["count"] for p in page["people"]}["sarah"] == 1
-        assert page["media"]["movie"] == 1
+        assert {p["username"] for p in page["people"]} == {"sarah"}
+        assert page["media"] == {"movie": 1, "show": 0}
         assert client.get("/api/requests/ids", params={"status": "sent"}).json() == [page["items"][0]["id"]]
+
+
+class TestOneSnapshotPerRead:
+    def test_a_write_between_the_page_and_its_counts_changes_neither(self, client: TestClient, monkeypatch):
+        from shortlist.server.api import requests as api
+
+        _seed(client, [{"title": f"Film {i}"} for i in range(3)])
+        real_facet_counts = api._facet_counts
+
+        def write_then_count(*args, **kwargs):
+            # The first _facet_counts call follows the page and total, so this write lands between them.
+            with client.app.state.sessions() as other:
+                other.query(RequestCandidate).filter_by(title="Film 0").one().status = "sent"
+                other.commit()
+            return real_facet_counts(*args, **kwargs)
+
+        monkeypatch.setattr(api, "_facet_counts", write_then_count)
+
+        page = _get(client)
+
+        assert page["total"] == 3 and len(page["items"]) == 3
+        assert page["counts"]["pending"] == 3 and page["counts"]["sent"] == 0
 
 
 def _seed_buried_titles(client: TestClient, owner: str, buried: int = 3) -> None:
