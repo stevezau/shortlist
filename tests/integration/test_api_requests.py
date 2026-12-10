@@ -183,6 +183,22 @@ class TestFiltersApplyBeforePaging:
         assert [i["title"] for i in _get(client, q="MIK")["items"]] == ["By mike"]  # the username
         assert _get(client, q="nobody-here")["items"] == []
 
+    def test_the_search_treats_percent_underscore_and_backslash_as_plain_text(self, client: TestClient):
+        _seed(
+            client,
+            [
+                {"title": "100% Wolf"},
+                {"title": "Wolf Of Wall Street"},
+                {"title": "a_b"},
+                {"title": "axb"},
+                {"title": "back\\slash"},
+            ],
+        )
+
+        assert [i["title"] for i in _get(client, q="%")["items"]] == ["100% Wolf"]
+        assert [i["title"] for i in _get(client, q="a_b")["items"]] == ["a_b"]
+        assert [i["title"] for i in _get(client, q="k\\s")["items"]] == ["back\\slash"]
+
     def test_the_media_type_alone_narrows_the_list_and_its_total(self, client: TestClient):
         _seed(client, [{"title": "Film", "media_type": "movie"}, {"title": "Show", "media_type": "show"}])
 

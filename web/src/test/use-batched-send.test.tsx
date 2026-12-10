@@ -41,4 +41,22 @@ describe("useBatchedSend", () => {
 
     expect(sendRequests).toHaveBeenCalledTimes(1);
   });
+
+  it("collects a line for each skipped title and ignores other outcomes", async () => {
+    sendRequests.mockReset();
+    sendRequests.mockResolvedValue({
+      sent: 1,
+      outcomes: [
+        { id: 1, title: "Held", status: "skipped_claimed", detail: "A send of this title is still running." },
+        { id: 2, title: "Fine", status: "requested", detail: "" },
+      ],
+    });
+    const { result } = renderHook(() => useBatchedSend(), { wrapper });
+    await act(async () => {
+      await result.current.start([1, 2]);
+    });
+    expect(result.current.progress?.skipped).toEqual([
+      "Skipped Held: A send of this title is still running.",
+    ]);
+  });
 });

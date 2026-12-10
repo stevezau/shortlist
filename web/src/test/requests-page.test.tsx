@@ -1001,6 +1001,46 @@ describe("RequestsPage", () => {
     sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
   });
 
+  it("names each title the server skipped after a batched send, with the reason", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    sendRequests.mockImplementation((ids: number[]) =>
+      Promise.resolve({
+        sent: ids.length - 1,
+        dry_run: false,
+        outcomes: [
+          { id: ids[0] ?? 0, title: `Held ${ids[0]}`, status: "skipped_claimed", detail: "A send of this title is still running." },
+        ],
+      }),
+    );
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: /^60 waiting/ }));
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send 60/ }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send 60" }));
+
+    await screen.findByText("60 of 60 done, 57 sent.");
+    expect(screen.getAllByText(/^Skipped Held \d+: A send of this title is still running\.$/)).toHaveLength(3);
+    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
+  });
+
+  it("names the title the server skipped on a single send, and says nothing when none were skipped", async () => {
+    listRequests.mockResolvedValue([candidate({ id: 1, tmdb_id: 1, title: "Title 1" })]);
+    sendRequests.mockResolvedValueOnce({
+      sent: 0,
+      dry_run: false,
+      outcomes: [{ id: 1, title: "Title 1", status: "skipped_claimed", detail: "This title was already sent." }],
+    });
+    renderPage();
+    await screen.findByText("Title 1");
+    expect(screen.queryByText(/^Skipped /)).toBeNull();
+    await userEvent.click(screen.getByRole("checkbox", { name: /^1 waiting/ }));
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send/ }));
+
+    expect(await screen.findByText("Skipped Title 1: This title was already sent.")).toBeTruthy();
+  });
+
   it("says the next batch failed and the rest are still waiting", async () => {
     listRequests.mockResolvedValue(
       Array.from({ length: 60 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
@@ -1015,7 +1055,7 @@ describe("RequestsPage", () => {
     await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send 60" }));
 
     expect(
-      await screen.findByText("25 of 60 done. The next batch failed, and the rest are still waiting."),
+      await screen.findByText("25 of 60 done. The next batch failed. The rest are still in Waiting, so you can send them from there."),
     ).toBeTruthy();
     sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
   });
@@ -2506,5 +2546,116 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
       await renderWith("prefer", "");
       expect(chips()).toHaveLength(0);
     });
+  });
+});
+
+describe("RequestsPage — filters that drop themselves", () => {
+  // A picked language or person, or the Rejected tab, is dropped once nothing is left behind it. While
+  // another filter is set the same absence can be that filter's doing, so the pick has to stay.
+  beforeEach(() => {
+    listRequests.mockReset();
+    restoreRequests.mockClear();
+    getSettings.mockResolvedValue({ "requests.enabled": true });
+    getUsers.mockResolvedValue([]);
+    getArrStatus.mockResolvedValue({ statuses: {}, radarr: "off", sonarr: "off" });
+  });
+
+  const pickLanguage = async (name: string) => {
+    await openFilters();
+    await userEvent.selectOptions(screen.getByLabelText("Language"), name);
+  };
+
+  it("drops a picked language once no title on the tab is in it", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Parasite", language: "ko" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Dune", language: "en" }),
+    ]);
+    renderPage();
+    await screen.findByText("Parasite");
+    await pickLanguage("Korean");
+    expect(screen.queryByText("Dune")).toBeNull();
+
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Parasite", language: "ko", status: "sent" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Dune", language: "en" }),
+    ]);
+    await userEvent.click(screen.getByRole("checkbox", { name: /Parasite/i }));
+    await userEvent.click(toolbar().getByRole("button", { name: /^Dismiss/i }));
+
+    expect(await screen.findByText("Dune")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Remove the Korean language filter" })).toBeNull();
+  });
+
+  it("keeps a picked language that another filter is hiding, so its chip can still be removed", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Parasite", language: "ko", rating: 7.0 }),
+      candidate({ id: 2, tmdb_id: 2, title: "Dune", language: "en", rating: 8.3 }),
+    ]);
+    renderPage();
+    await screen.findByText("Parasite");
+    await pickLanguage("Korean");
+
+    await userEvent.selectOptions(screen.getByLabelText("Rating"), "8+");
+
+    // No Korean title clears 8+, so the language is missing from the menu, yet the pick stays.
+    expect(await screen.findByText(/No waiting title clears these filters/i)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Remove the Korean language filter" })).toBeTruthy();
+  });
+
+  it("keeps a picked person that another filter is hiding", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 100, title: "Sarah Pick", wanters: ["Sarah"], rating: 5.0 }),
+      candidate({ id: 2, tmdb_id: 200, title: "Mike Pick", wanters: ["Mike"], rating: 8.5 }),
+    ]);
+    renderPage();
+    await screen.findByText("Sarah Pick");
+    await pickPerson("Sarah");
+    await openFilters();
+
+    await userEvent.selectOptions(screen.getByLabelText("Rating"), "8+");
+
+    expect(await screen.findByText(/No waiting title clears these filters/i)).toBeTruthy();
+
+    // Sarah is still picked: lifting the rating floor brings back her title alone.
+    await userEvent.selectOptions(screen.getByLabelText("Rating"), "Any");
+    expect(await screen.findByText("Sarah Pick")).toBeTruthy();
+    expect(screen.queryByText("Mike Pick")).toBeNull();
+    expect(screen.getByRole("button", { name: "Stop filtering by Sarah" })).toBeTruthy();
+  });
+
+  it("returns to Waiting when the last rejected title is allowed again", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Dune", status: "pending" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Blocked Show", status: "rejected" }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Rejected (1)" }));
+    expect(screen.queryByText("Dune")).toBeNull();
+
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Dune", status: "pending" }),
+      candidate({ id: 2, tmdb_id: 2, title: "Blocked Show", status: "pending" }),
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: /Allow again/i }));
+
+    expect(await screen.findByText("Dune")).toBeTruthy();
+    expect(screen.queryByRole("tab", { name: /^Rejected/ })).toBeNull();
+  });
+
+  it("stays on Rejected when a filter, not an empty tab, hides the rejected titles", async () => {
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 1, title: "Dune", status: "pending", rating: 8.5 }),
+      candidate({ id: 2, tmdb_id: 2, title: "Blocked Show", status: "rejected", rating: 5.0 }),
+      candidate({ id: 3, tmdb_id: 3, title: "Blocked Too", status: "rejected", rating: 5.5 }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Rejected (2)" }));
+    await openFilters();
+
+    await userEvent.selectOptions(screen.getByLabelText("Rating"), "8+");
+
+    await waitFor(() => expect(screen.queryByText("Blocked Show")).toBeNull());
+    expect(screen.queryByText("Dune")).toBeNull();
+    expect(screen.getByRole("tab", { name: /^Rejected/ }).getAttribute("aria-selected")).toBe("true");
   });
 });

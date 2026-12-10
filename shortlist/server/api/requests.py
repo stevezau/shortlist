@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -19,7 +18,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from pydantic import BaseModel, Field
-from sqlalchemy import Row, and_, func, or_, text
+from sqlalchemy import ColumnElement, and_, func, or_, select, text, true
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
@@ -88,10 +87,10 @@ class RequestAction(BaseModel):
 InboxStatus = Literal["pending", "sent", "rejected"]
 InboxSort = Literal["recent", "rating", "demand"]
 
-# `/send`, `/reject` and the other actions take at most 1000 ids; the page size stays well under that.
+# Largest page the inbox list returns.
 MAX_PAGE = 200
 DEFAULT_PAGE = 100
-MAX_SEARCH = 200
+MAX_INBOX_SEARCH = 200
 
 
 @dataclass
@@ -129,7 +128,7 @@ def inbox_filters(
     q: Annotated[
         str,
         Query(
-            max_length=MAX_SEARCH,
+            max_length=MAX_INBOX_SEARCH,
             description="Free text, matched against the title and the names of the people who wanted it.",
         ),
     ] = "",
@@ -176,97 +175,71 @@ class RequestPageOut(PassthroughModel):
     media: MediaCounts  # on this tab, with every filter except `media_type`
 
 
-# Only the columns a filter, sort or facet reads. `why` and `overview` are heavy, so they are loaded for the
-# page's rows alone.
-_SCAN_COLUMNS = (
-    RequestCandidate.id,
-    RequestCandidate.status,
-    RequestCandidate.media_type,
-    RequestCandidate.rating,
-    RequestCandidate.vote_count,
-    RequestCandidate.language,
-    RequestCandidate.demand,
-    RequestCandidate.updated_at,
-    RequestCandidate.title,
-    RequestCandidate.wanters,
-)
+def _like_pattern(needle: str) -> str:
+    """`needle` as a contains-pattern for `LIKE ... ESCAPE '\\'`, so a typed `%` or `_` matches itself."""
+    escaped = needle.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
 
 
-def _failed_filters(row: Row, f: InboxFilters, display_names: dict[str, str]) -> set[str]:
-    """Names of the filters this row does not satisfy. A facet counts the rows whose failures are at most
-    its own filter."""
-    failed: set[str] = set()
-    wanters = row.wanters or []
-    if row.status != f.status:
-        failed.add("status")
-    if f.media_type and row.media_type != f.media_type:
-        failed.add("media_type")
-    if row.rating < f.min_rating or row.vote_count < f.min_votes:
-        failed.add("thresholds")
-    if f.language is not None and (row.language or "") != f.language:
-        failed.add("language")
-    if f.wanted_by and not f.wanted_by.intersection(wanters):
-        failed.add("wanted_by")
-    if f.q and not (
-        f.q in row.title.lower() or any(f.q in w.lower() or f.q in display_names.get(w, "").lower() for w in wanters)
-    ):
-        failed.add("q")
-    return failed
-
-
-def _sort_key(row: Row, sort: InboxSort) -> tuple:
-    """Sorted with `reverse=True`. Each key ends in `id`, so offset paging never repeats or skips a row that
-    ties on the rest.
-    """
-    if sort == "rating":
-        return (row.rating, row.demand, row.id)
-    if sort == "demand":
-        return (row.demand, row.rating, row.id)
-    return (row.updated_at, row.id)
-
-
-@dataclass
-class _Scan:
-    ids: list[int]  # matching every filter, in the requested order
-    counts: StatusCounts
-    languages: list[LanguageFacet]
-    people: list[PersonFacet]
-    media: MediaCounts
-
-
-def _scan_inbox(session: Session, f: InboxFilters) -> _Scan:
-    # Filtered in Python, not SQL: `wanters` is a JSON list, and matching it in SQL would depend on SQLite JSON1.
-    display_names = {u.username: u.display_name for u in session.query(User).all()} if f.q else {}
-    rows = session.query(*_SCAN_COLUMNS).filter(~RequestCandidate.hidden).all()
-    matched: list[Row] = []
-    status_counts: Counter[str] = Counter()
-    languages: Counter[str] = Counter()
-    people: Counter[str] = Counter()
-    media: Counter[str] = Counter()
-    for row in rows:
-        failed = _failed_filters(row, f, display_names)
-        if failed <= {"status"}:
-            status_counts[row.status] += 1
-        if "status" in failed:
-            continue
-        if not failed:
-            matched.append(row)
-        if failed <= {"language"}:
-            languages[row.language or ""] += 1
-        if failed <= {"wanted_by"}:
-            people.update(set(row.wanters or []))
-        if failed <= {"media_type"}:
-            media[row.media_type] += 1
-    matched.sort(key=lambda r: _sort_key(r, f.sort), reverse=True)
-    return _Scan(
-        ids=[r.id for r in matched],
-        counts=StatusCounts(
-            pending=status_counts["pending"], sent=status_counts["sent"], rejected=status_counts["rejected"]
-        ),
-        languages=[LanguageFacet(code=c, count=n) for c, n in sorted(languages.items())],
-        people=[PersonFacet(username=u, count=n) for u, n in sorted(people.items(), key=lambda kv: (-kv[1], kv[0]))],
-        media=MediaCounts(movie=media["movie"], show=media["show"]),
+def _wanters_exist(*conditions: ColumnElement) -> ColumnElement:
+    """True when some entry of the row's `wanters` list satisfies `conditions` (written on `value`)."""
+    entries = func.json_each(RequestCandidate.wanters).table_valued("value")
+    return (
+        select(1)
+        .select_from(entries)
+        .where(*(c(entries.c.value) for c in conditions))
+        .correlate(RequestCandidate)
+        .exists()
     )
+
+
+def _inbox_conditions(session: Session, f: InboxFilters) -> dict[str, ColumnElement]:
+    """One condition per filter, by name, so a facet can leave out its own."""
+    conditions: dict[str, ColumnElement] = {
+        "hidden": ~RequestCandidate.hidden,
+        "status": RequestCandidate.status == f.status,
+        "thresholds": and_(RequestCandidate.rating >= f.min_rating, RequestCandidate.vote_count >= f.min_votes),
+    }
+    if f.media_type:
+        conditions["media_type"] = RequestCandidate.media_type == f.media_type
+    if f.language is not None:
+        conditions["language"] = func.coalesce(RequestCandidate.language, "") == f.language
+    if f.wanted_by:
+        conditions["wanted_by"] = _wanters_exist(lambda value: value.in_(f.wanted_by))
+    if f.q:
+        pattern = _like_pattern(f.q)
+        by_display_name = [u.username for u in session.query(User).all() if f.q in (u.display_name or "").lower()]
+        conditions["q"] = or_(
+            func.lower(RequestCandidate.title).like(pattern, escape="\\"),
+            _wanters_exist(lambda value: or_(func.lower(value).like(pattern, escape="\\"), value.in_(by_display_name))),
+        )
+    return conditions
+
+
+def _matching(conditions: dict[str, ColumnElement], *leave_out: str) -> ColumnElement:
+    return and_(*(c for name, c in conditions.items() if name not in leave_out))
+
+
+def _ordering(sort: InboxSort) -> list[ColumnElement]:
+    """Every order ends in `id`, so offset paging never repeats or skips a row that ties on the rest."""
+    c = RequestCandidate
+    if sort == "rating":
+        return [c.rating.desc(), c.demand.desc(), c.id.desc()]
+    if sort == "demand":
+        return [c.demand.desc(), c.rating.desc(), c.id.desc()]
+    return [c.updated_at.desc(), c.id.desc()]
+
+
+def _matching_ids(session: Session, f: InboxFilters) -> list[int]:
+    conditions = _inbox_conditions(session, f)
+    query = select(RequestCandidate.id).where(_matching(conditions)).order_by(*_ordering(f.sort))
+    return list(session.scalars(query))
+
+
+def _facet_counts(session: Session, conditions: dict[str, ColumnElement], column: ColumnElement, leave_out: str):
+    """`(value, rows)` for each value of `column`, over the rows every filter but `leave_out` keeps."""
+    query = select(column, func.count()).where(_matching(conditions, leave_out)).group_by(column)
+    return session.execute(query).all()
 
 
 def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
@@ -313,17 +286,38 @@ def list_requests(
     `counts`, `languages`, `people` and `media` are for the filter controls. Each is counted with every
     filter applied except its own, so choosing one value still shows the others.
     """
+    c = RequestCandidate
     with request.app.state.sessions() as session:
-        scan = _scan_inbox(session, filters)
-        page_ids = scan.ids[offset : offset + limit]
-        by_id = {r.id: r for r in session.query(RequestCandidate).filter(RequestCandidate.id.in_(page_ids)).all()}
+        conditions = _inbox_conditions(session, filters)
+        page = (
+            session.query(c)
+            .filter(_matching(conditions))
+            .order_by(*_ordering(filters.sort))
+            .limit(limit)
+            .offset(offset)
+            .all()
+        )
+        total = session.scalar(select(func.count()).where(_matching(conditions)))
+        by_status = dict(_facet_counts(session, conditions, c.status, "status"))
+        languages = _facet_counts(session, conditions, func.coalesce(c.language, ""), "language")
+        by_media = dict(_facet_counts(session, conditions, c.media_type, "media_type"))
+        entries = func.json_each(c.wanters).table_valued("value")
+        people = session.execute(
+            select(entries.c.value, func.count(c.id.distinct()))
+            .select_from(c)
+            .join(entries, true())
+            .where(_matching(conditions, "wanted_by"))
+            .group_by(entries.c.value)
+        ).all()
     return RequestPageOut(
-        items=[_candidate_out(by_id[i]) for i in page_ids if i in by_id],
-        total=len(scan.ids),
-        counts=scan.counts,
-        languages=scan.languages,
-        people=scan.people,
-        media=scan.media,
+        items=[_candidate_out(r) for r in page],
+        total=total or 0,
+        counts=StatusCounts(
+            pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)
+        ),
+        languages=[LanguageFacet(code=code, count=n) for code, n in sorted(languages)],
+        people=[PersonFacet(username=u, count=n) for u, n in sorted(people, key=lambda kv: (-kv[1], kv[0]))],
+        media=MediaCounts(movie=by_media.get("movie", 0), show=by_media.get("show", 0)),
     )
 
 
@@ -333,7 +327,7 @@ def list_request_ids(request: Request, filters: Annotated[InboxFilters, Depends(
     inbox act on a whole filtered tab, not just the page on screen.
     """
     with request.app.state.sessions() as session:
-        return _scan_inbox(session, filters).ids
+        return _matching_ids(session, filters)
 
 
 class RejectedOut(PassthroughModel):
@@ -642,7 +636,7 @@ _HOLD_PREVIEW_WORKERS = 8
 #: As the season editor's searches: one letter matches half of TMDB.
 _MIN_SEARCH = 2
 #: No company name is longer, and the text goes to TMDB as typed.
-_MAX_SEARCH = 100
+_MAX_COMPANY_SEARCH = 100
 
 
 class HoldPreviewIn(BaseModel):
@@ -789,7 +783,7 @@ class CompanyOut(PassthroughModel):
 @router.get("/tmdb-companies", response_model=list[CompanyOut])
 async def tmdb_companies(
     request: Request,
-    q: Annotated[str, Query(max_length=_MAX_SEARCH)] = "",
+    q: Annotated[str, Query(max_length=_MAX_COMPANY_SEARCH)] = "",
 ) -> list[dict]:
     """TMDB production companies whose name matches ``q``, best first, for the holds' "From a studio" exception.
 

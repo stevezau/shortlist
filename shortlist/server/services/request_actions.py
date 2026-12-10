@@ -165,10 +165,7 @@ def ensure_request_claims_available(session: Session, rows: list[RequestCandidat
     ensure_request_entries_available(session, entries)
 
 
-_BLOCKING_CLAIM_STATUSES = ("reserved", "external_started", "outcome_unknown", "succeeded")
-
-
-# When one title has several claims, the one the owner can act on comes first.
+# The statuses that block a fresh send. When one title has several claims, the one the owner can act on comes first.
 _CLAIM_STATUS_PRIORITY = ("outcome_unknown", "reserved", "external_started", "succeeded")
 
 
@@ -197,7 +194,7 @@ def request_entry_claim_statuses(session: Session, entries: list[dict]) -> list[
             AssistantRequestDispatch.request_body["title"]["tmdb_id"].as_integer(),
             AssistantRequestDispatch.request_body["title"]["media_type"].as_string(),
             AssistantRequestDispatch.status,
-        ).where(AssistantRequestDispatch.status.in_(_BLOCKING_CLAIM_STATUSES), or_(*conditions))
+        ).where(AssistantRequestDispatch.status.in_(_CLAIM_STATUS_PRIORITY), or_(*conditions))
     ).all()
     blocked = []
     for entry in entries:
