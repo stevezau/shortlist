@@ -1,6 +1,20 @@
 #!/usr/bin/env python3
 """PreToolUse (Bash and GitHub MCP): agents don't merge, label past the review gate or push a protected branch.
 
+Agents may delete their own `agent/` branches on the remote, to clean up after a merge; any other delete is refused.
+
+The command is normalised before matching: a backslash-newline becomes a space, and quotes and backslash escapes
+vanish, so `g''h pr merge`, `git "push"` and a push continued over two lines are read as the shell reads them. A
+push is refused when it forces, deletes a branch that isn't an agent's own, mirrors, prunes, uses a wildcard
+refspec, names a protected branch as its destination, or names no branch (or `HEAD`) while the current branch is
+protected. `--repo` supplies the remote, so with it every positional is a refspec. After a `cd`, `pushd`,
+`checkout` or `switch` in the same command the branch can't be known from the cwd, so a bare push or a
+`HEAD` push is refused there. A keyword such as `then` or `time`, or `env`, may precede the move, and `env -C`
+counts; quoted text and heredoc bodies don't; a switch to or creation of an `agent/` branch, and a path
+checkout (`--`), aren't moves. Any one-letter git option may precede
+`push`. The MCP check refuses the merge and review tools on any server, and the file-write tools and
+`delete_repository` on a server named for GitHub (or `gh`).
+
 The owner merges pull requests in the GitHub UI, and a `dev` push is a production deploy. A denial exits 2 with
 one line on stderr. This is a guard against the usual command forms, not a security boundary: a shell variable, an
 alias or a script can get past a regex, and a command that only mentions a forbidden one in a string (an echo, a
@@ -36,13 +50,44 @@ GH_ADD_OVERRIDE_LABEL = re.compile(
 )
 # The GitHub MCP tools that merge, approve or write files. settings.json denies them for the `github` server; this
 # catches them under any other server name (a plugin's `mcp__plugin_github_github__`, `GitHub`, `gh`). The merge and
-# review names are GitHub's alone, so any server; the file-write names are common, so only a server named for GitHub.
+# review names are GitHub's alone, so any server; the file-write and delete names are common, so only a server
+# named for GitHub (or `gh`).
 MCP_MERGE_OR_REVIEW = {"merge_pull_request", "pull_request_review_write"}
-GITHUB_MCP_FILE_WRITES = {"push_files", "create_or_update_file", "delete_file"}
+GITHUB_MCP_FILE_WRITES = {"push_files", "create_or_update_file", "delete_file", "delete_repository"}
 GH_API = re.compile(r"\bgh\s+api\b")
-# `git`, then global options (-C dir, -c k=v, --flag), then `push` and its arguments up to the next command.
-GIT_PUSH = re.compile(r"\bgit\b((?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?))*)\s+push\b([^;&|\n]*)")
-FORCE_OR_BULK_FLAG = re.compile(r"^(--force\S*|--delete|--mirror|--all|-[A-Za-z]*[fd][A-Za-z]*)$")
+# `git`, then global options (-C dir, -c k=v, any one-letter flag, --git-dir dir, --flag), then `push` and its
+# arguments up to the next command.
+GIT_PUSH = re.compile(
+    r"\bgit\b((?:\s+(?:-[Cc]\s+\S+|-[A-Za-z]\b|--(?:git-dir|work-tree|namespace)\s+\S+|--[\w-]+(?:=\S+)?))*)"
+    r"\s+push\b([^;&|\n()`]*)"
+)
+# `cd x && git push origin HEAD` pushes whatever branch x has, which the cwd can't tell; so does a checkout or switch
+# earlier in the command, or `env -C x`. Matched only where a command starts (the start, after
+# `; & | ( { newline` or `sh -c`, and after a keyword or wrapper such as `then`, `time` or `env`), so a commit message
+# that says "cd x" doesn't count. A switch to or creation of an agent/ branch, or a path
+# checkout (`--`), isn't a move; a reset never changes the branch.
+COMMAND_PREFIX = r"(?:(?:then|do|else|elif|time|!|exec|command|builtin|env(?:\s+-\S+(?:\s+\S+)?)*)\s+)*"
+GIT_GLOBALS = r"git(?:\s+(?:-[Cc]\s+\S+|-[A-Za-z]\b|--[\w-]+(?:=\S+)?))*"
+NEW_AGENT_BRANCH = r"(?!\s+(?:-\S+\s+)*(?:agent/|--(?:\s|$)))"
+BRANCH_MOVE = re.compile(
+    r"(?:^|[;&|({\n]|\s-\w*c\s)\s*" + COMMAND_PREFIX + r"(?:(?:cd|pushd)(?![\w./-])"
+    r"|env\s+(?:-\S+\s+)*?-C(?:\s|=)"
+    r"|" + GIT_GLOBALS + r"\s+(?:checkout|switch)\b" + NEW_AGENT_BRANCH + r")"
+)
+# Text that only quotes: heredoc bodies and quoted strings with a space in them. A `sh -c "..."` payload runs, so
+# it stays.
+HEREDOC = re.compile(r"(<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n).*?(\n[ \t]*\2(?=\s|$))", re.DOTALL)
+QUOTED_TEXT = re.compile(
+    r"(\s-\w*c\s+)(?:\"(?:\\.|[^\"\\])*\"|'[^']*')|\"(?:\\.|[^\"\\])*\s(?:\\.|[^\"\\])*\"|'[^'\s]*\s[^']*'",
+    re.DOTALL,
+)
+# What the shell does to a word: a backslash before any character is dropped, and so are quotes.
+SHELL_ESCAPES = re.compile(r"\\(.)", re.DOTALL)
+QUOTES = re.compile(r"[\"']")
+FORCE_OR_BULK_FLAG = re.compile(r"^(--force\S*|--delete|--mirror|--all|--prune|-[A-Za-z]*[fd][A-Za-z]*)$")
+# A delete passes only when every branch it names is an agent's own; anything combined with it (-fd) stays refused.
+DELETE_FLAGS = {"--delete", "-d"}
+AGENT_PREFIX = "agent/"
 OPTIONS_WITH_A_VALUE = {"-o", "--push-option", "--repo", "--receive-pack", "--exec"}
 
 
@@ -62,27 +107,43 @@ def push_directory(global_options: str, cwd: Path) -> Path:
     return cwd / match.group(1) if match else cwd
 
 
-def push_denial(global_options: str, arguments: str, cwd: Path) -> str | None:
+def push_denial(global_options: str, arguments: str, cwd: Path, moved: bool = False) -> str | None:
     tokens = arguments.replace("'", " ").replace('"', " ").split()
     positional = []
     skip_next = False
+    deleting = False
+    remote_given = False
     for token in tokens:
         if skip_next:
             skip_next = False
+        elif token == "--repo" or token.startswith("--repo="):
+            remote_given = True  # --repo supplies the remote, so every positional is a refspec
+            skip_next = token == "--repo"
         elif token in OPTIONS_WITH_A_VALUE:
             skip_next = True
+        elif token in DELETE_FLAGS:
+            deleting = True
         elif FORCE_OR_BULK_FLAG.match(token):
             return f"git push {token} is blocked: agents do not force-push, delete or push every branch."
         elif not token.startswith("-"):
             positional.append(token)
-    refspecs = positional[1:]  # the first positional is the remote
+    refspecs = positional if remote_given else positional[1:]  # else the first positional is the remote
+    if deleting and not refspecs:
+        return "A delete with no remote and branch named is blocked: name both, as in `origin agent/x`."
     for refspec in refspecs:
         if refspec.startswith("+"):
             return "A forced push (+ref) is blocked: agents do not rewrite remote branches."
+        if "*" in refspec:
+            return "A wildcard refspec is blocked: it can push or delete branches nobody named."
         target = refspec.split(":", 1)[1] if ":" in refspec else refspec
-        target = target.removeprefix("refs/heads/")
-        if target in PROTECTED or refspec.startswith(":"):
-            return f"Pushing or deleting {target or refspec} is blocked: the owner merges pull requests into it."
+        # git resolves a short `heads/dev` destination to refs/heads/dev too.
+        target = target.removeprefix("refs/").removeprefix("heads/")
+        if target in PROTECTED:
+            return f"Pushing or deleting {target} is blocked: the owner merges pull requests into it."
+        if (deleting or refspec.startswith(":")) and not target.startswith(AGENT_PREFIX):
+            return f"Deleting {target or refspec} is blocked: agents delete only their own {AGENT_PREFIX} branches."
+    if moved and (not refspecs or "HEAD" in refspecs):
+        return "A push of the current branch after cd, checkout or switch is blocked: name the branch."
     if not refspecs or "HEAD" in refspecs:
         branch = current_branch(push_directory(global_options, cwd))
         if branch in PROTECTED:
@@ -90,8 +151,18 @@ def push_denial(global_options: str, arguments: str, cwd: Path) -> str | None:
     return None
 
 
+def unquote(text: str) -> str:
+    """The words the shell builds: backslash escapes and quotes removed."""
+    return QUOTES.sub("", SHELL_ESCAPES.sub(r"\1", text))
+
+
 def denial(command: str, cwd: Path) -> str | None:
     """One line saying why `command` is refused, or None when it may run."""
+    command = command.replace("\\\n", " ")
+    shell_text = HEREDOC.sub(r"\1\3", command)
+    shell_text = QUOTED_TEXT.sub(lambda m: m.group(0) if m.group(1) else " ", shell_text)
+    moved = bool(BRANCH_MOVE.search(unquote(shell_text)))
+    command = unquote(command)
     if GH_MERGE_OR_REVIEW.search(command):
         return "gh pr merge and gh pr review are blocked: the owner merges in the GitHub UI."
     if GH_API.search(command):
@@ -99,7 +170,7 @@ def denial(command: str, cwd: Path) -> str | None:
     if GH_ADD_OVERRIDE_LABEL.search(command):
         return f"The {OVERRIDE_LABEL} label is the owner's to add."
     for match in GIT_PUSH.finditer(command):
-        if reason := push_denial(match.group(1), match.group(2), cwd):
+        if reason := push_denial(match.group(1), match.group(2), cwd, moved):
             return reason
     return None
 
@@ -116,7 +187,9 @@ def _label_values(value: object, under_label: bool = False) -> list[str]:
 def mcp_denial(tool: str, tool_input: object) -> str | None:
     """Why an MCP call is refused, or None. A label is matched only as a label value, never in a body."""
     name = tool.rsplit("__", 1)[-1]
-    if name in MCP_MERGE_OR_REVIEW or (name in GITHUB_MCP_FILE_WRITES and "github" in tool.casefold()):
+    server = tool.split("__")[1].casefold() if tool.count("__") >= 2 else ""
+    github = "github" in tool.casefold() or server == "gh"
+    if name in MCP_MERGE_OR_REVIEW or (name in GITHUB_MCP_FILE_WRITES and github):
         return f"{tool} is blocked: the owner merges and approves in the GitHub UI, and agents push with git."
     labels = (part.strip().casefold() for value in _label_values(tool_input) for part in value.split(","))
     if OVERRIDE_LABEL in labels:

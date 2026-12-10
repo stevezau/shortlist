@@ -8,7 +8,7 @@ run is in flight the gate waits for it (up to BUSY_WAIT_S); if it is still runni
 counts toward the same limit, so a run that never ends can't trap the session either.
 
 .claude/settings.json (and the @claude workflow) sets SHORTLIST_REQUIRE_REVIEWERS=1: a session that edited a
-file, ran `git commit` or dispatched the implementer may not finish while the branch's diff from
+file in this checkout, ran `git commit` or dispatched the implementer may not finish while the branch's diff from
 SHORTLIST_STOP_GATE_BASE (origin/dev) needs a reviewer the transcript never dispatched. A chat-only or
 review-only session is not gated. The rules for which reviewer a diff needs are in review_paths.py, shared with
 CI's ai-review. A stale origin/dev widens the diff; fetch first. The settings env overrides the shell, so opt out
@@ -82,18 +82,49 @@ def dispatched_agents(transcript_path: str) -> set[str]:
     return {agent for agent in agents if isinstance(agent, str)}
 
 
-def session_changed_branch(transcript_path: str) -> bool:
-    """True when the session edited a file, ran `git commit` or dispatched the implementer.
+def other_worktrees(repo: Path) -> list[Path]:
+    """The repo's other git worktrees, resolved; empty when git can't list them."""
+    code, listing = run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], repo, 5)
+    if code != 0:
+        return []  # no list means every edit and commit counts, the safe side
+    paths = (
+        Path(line.removeprefix("worktree ")).resolve() for line in listing.splitlines() if line.startswith("worktree ")
+    )
+    # A worktree that contains the repo (the main one, when the repo is nested in it) is never 'other'.
+    return [path for path in paths if not repo.is_relative_to(path)]
 
-    A chat-only or review-only session isn't gated.
+
+def edits_this_checkout(file_path: str, repo: Path, others: list[Path]) -> bool:
+    """True when the file is inside the repo and not inside one of its other worktrees (which may be nested in it)."""
+    if relative_to_repo(file_path, repo) is None:
+        return False
+    return not any(relative_to_repo(file_path, other) is not None for other in others)
+
+
+def names_a_path(text: str, paths: list[Path]) -> bool:
+    return any(re.search(re.escape(str(path)) + r"(?![\w-]|\.\w)", text) for path in paths)
+
+
+def session_changed_branch(transcript_path: str, repo: Path) -> bool:
+    """True when the session edited a file, ran `git commit` or dispatched the implementer in this checkout.
+
+    Work in another worktree of the repo doesn't count: an edit inside one, a `git commit` whose command names
+    one, or an implementer dispatch whose prompt names one belongs to that worktree's branch. An edit outside the
+    repo doesn't count either. A chat-only or review-only session isn't gated.
     """
+    others = other_worktrees(repo)
     for name, tool_input in tool_uses(transcript_path):
-        command = tool_input.get("command")
         if name in CHANGE_TOOLS:
+            file_path = tool_input.get("file_path") or tool_input.get("notebook_path")
+            if isinstance(file_path, str) and edits_this_checkout(file_path, repo, others):
+                return True
+            continue
+        command = tool_input.get("command")
+        is_commit = name == "Bash" and isinstance(command, str) and GIT_COMMIT.search(command)
+        if is_commit and not names_a_path(command, others):
             return True
-        if name == "Bash" and isinstance(command, str) and GIT_COMMIT.search(command):
-            return True
-        if name in AGENT_TOOLS and tool_input.get("subagent_type") == "implementer":
+        is_implementer = name in AGENT_TOOLS and tool_input.get("subagent_type") == "implementer"
+        if is_implementer and not names_a_path(str(tool_input.get("prompt") or ""), others):
             return True
     return False
 
@@ -186,8 +217,8 @@ def run(command: list[str], repo: Path, timeout: int = 120) -> tuple[int, str]:
 
 def ruff_failures(files: list[Path], repo: Path) -> list[str]:
     ruff = find_ruff(repo)
-    if ruff is None:
-        return []
+    if ruff is None or not files:
+        return []  # ruff with no paths checks the whole repo
     names = [str(f) for f in files]
     failures = []
     for label, command in (
@@ -233,7 +264,9 @@ def main() -> int:
     files = edited_python_files(transcript, repo)
     failures = []
     reviewers_required = (
-        os.environ.get("SHORTLIST_REQUIRE_REVIEWERS") == "1" and not is_subagent and session_changed_branch(transcript)
+        os.environ.get("SHORTLIST_REQUIRE_REVIEWERS") == "1"
+        and not is_subagent
+        and session_changed_branch(transcript, repo)
     )
     if reviewers_required:
         base = os.environ.get("SHORTLIST_STOP_GATE_BASE", "origin/dev")

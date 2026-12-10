@@ -49,12 +49,12 @@ Each agent uses the cheapest model that does its job well.
 - An edit to a migration that has already shipped is refused.
 - Only one test run at a time on a machine.
 - A session can't finish while the Python it changed fails ruff or its tests.
-- A session that changed the branch can't finish until its reviewers have run: code-review for every path but prose,
+- A session that changed the branch (an edit inside this checkout and outside its other worktrees, a `git commit` or an implementer dispatch there) can't finish until its reviewers have run: code-review for every path but prose,
   safety-review for the engine or server, docs-review when Markdown outside `.claude/` and `.agents/`, except AGENTS.md and CLAUDE.md files, or `web/src/`, changes, architecture-review for about 500
   changed lines outside tests, docs and generated files, or three modules. `@claude` on GitHub has the same gate. Which reviewer a diff needs is in
   `hooks/review_paths.py`.
-- A Bash command or MCP call that merges or approves a PR, adds the override label (in any letter case), calls the GitHub API or pushes `dev`, `main` or
-  `master` is refused (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
+- A Bash command or MCP call that merges or approves a PR, adds the override label (in any letter case), calls the GitHub API, pushes `dev`, `main` or
+  `master`, force-pushes, deletes a remote branch other than an `agent/` one, or deletes a repository over MCP is refused, including a push continued over lines, split by empty quotes or run after `cd` without a named branch (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
 - CI's `ai-review (dev)` runs the same reviewers on every PR's final diff, and a PR merges into `dev` only with no HIGH
   finding open. A PR that changes the review's own files or agent instructions (workflows, `.claude/` except `docs/`, `.agents/`, `ARCHITECTURE.md`, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
   fails it until the owner reads them. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.

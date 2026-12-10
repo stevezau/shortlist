@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import os
 import re
+import stat
 import subprocess
 from pathlib import Path
 
 MODULES = ("shortlist/engine/", "shortlist/server/", "web/", "scripts/", ".github/")
 ARCHITECTURE_LINES = 500
 ARCHITECTURE_MODULES = 3
+UNTRACKED_CHUNK = 1 << 16
+UNTRACKED_MAX_BYTES = 1 << 26  # past 64 MiB an untracked file is counted by what was read
 
 # Not counted toward the architecture review: tests, prose and files a tool generates.
 UNCOUNTED_PREFIXES = ("tests/", "docs/")
@@ -31,14 +35,31 @@ def merge_base(repo: Path, base: str) -> str | None:
 
 
 def _untracked_lines(repo: Path, path: str) -> int:
-    """Lines in an untracked file; a binary or unreadable file counts as 0."""
+    """Lines in an untracked regular file; a link, FIFO, device, binary or unreadable file counts as 0.
+
+    The file is read in chunks up to UNTRACKED_MAX_BYTES, so a huge file can't stall the gate. O_NOFOLLOW and
+    O_NONBLOCK mean a link swapped in after the lstat isn't followed and a FIFO can't block the open.
+    """
+    full = repo / path
     try:
-        data = (repo / path).read_bytes()
+        if not stat.S_ISREG(os.lstat(full).st_mode):
+            return 0
+        fd = os.open(full, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
         return 0
-    if b"\0" in data:
+    lines = read = 0
+    last = b"\n"
+    try:
+        with os.fdopen(fd, "rb") as handle:
+            while read < UNTRACKED_MAX_BYTES and (chunk := handle.read(UNTRACKED_CHUNK)):
+                if b"\0" in chunk:
+                    return 0
+                read += len(chunk)
+                lines += chunk.count(b"\n")
+                last = chunk[-1:]
+    except OSError:
         return 0
-    return data.count(b"\n") + (0 if not data or data.endswith(b"\n") else 1)
+    return lines + (last != b"\n")
 
 
 def diff_stats(repo: Path, base: str) -> dict[str, int] | None:

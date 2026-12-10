@@ -19,6 +19,9 @@ FROZEN_FILE = "0029_run_user_reason.py"
 
 BIN_DIR = str(Path(sys.executable).parent)
 RUFF = shutil.which("ruff", path=os.pathsep.join([BIN_DIR, os.environ.get("PATH", "")]))
+sys.path.insert(0, str(HOOKS))
+from review_paths import _untracked_lines as untracked_lines  # noqa: E402
+
 needs_ruff = pytest.mark.skipif(RUFF is None, reason="ruff is not installed")
 
 
@@ -493,6 +496,63 @@ class TestStopGateReviewers:
 
         assert self.stop(repo, tmp_path, work=work).returncode == 2
 
+    @needs_ruff
+    def test_a_reviewer_block_does_not_run_ruff_on_the_whole_repo(self, repo, tmp_path):
+        (repo / "stray.py").write_text("X   =  1\n")
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+
+        result = self.stop(repo, tmp_path)
+
+        assert result.returncode == 2
+        assert "Reviewers not run" in result.stderr
+        assert "ruff" not in result.stderr
+
+    def test_an_edit_outside_the_checkout_is_not_work_on_this_branch(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+        elsewhere = tmp_path / "elsewhere" / "a.py"
+        work = {"type": "tool_use", "name": "Write", "input": {"file_path": str(elsewhere), "content": "x"}}
+
+        assert self.stop(repo, tmp_path, work=work).returncode == 0
+
+    def add_worktree(self, repo: Path) -> Path:
+        other = repo / "wt"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "agent/other", str(other)], cwd=repo, check=True)
+        return other
+
+    def test_an_edit_in_another_worktree_is_not_work_on_this_branch(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+        other = self.add_worktree(repo)
+        work = {"type": "tool_use", "name": "Edit", "input": {"file_path": str(other / "README.md")}}
+
+        assert self.stop(repo, tmp_path, work=work).returncode == 0
+
+    def test_a_commit_naming_another_worktree_is_not_work_on_this_branch(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+        other = self.add_worktree(repo)
+        work = {"type": "tool_use", "name": "Bash", "input": {"command": f"git -C {other} commit -m x"}}
+
+        assert self.stop(repo, tmp_path, work=work).returncode == 0
+
+    def test_an_untracked_fifo_does_not_hang_the_gate(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+        os.mkfifo(repo / "pipe.py")
+        assert untracked_lines(repo, "pipe.py") == 0
+
+        result = self.stop(repo, tmp_path)
+
+        assert result.returncode == 2
+        assert "Reviewers not run" in result.stderr
+
+    def test_an_untracked_link_to_dev_zero_is_not_read(self, repo, tmp_path):
+        self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
+        (repo / "zero.py").symlink_to("/dev/zero")
+        assert untracked_lines(repo, "zero.py") == 0
+
+        result = self.stop(repo, tmp_path)
+
+        assert result.returncode == 2
+        assert "Reviewers not run" in result.stderr
+
     def test_git_status_alone_is_not_a_change(self, repo, tmp_path):
         self.commit(repo, "shortlist/engine/x.py", "X = 1\n")
         work = {"type": "tool_use", "name": "Bash", "input": {"command": "git status && echo commit"}}
@@ -617,6 +677,25 @@ class TestNoMergeGuard:
             "git push origin HEAD:refs/heads/master",
             "git push origin :dev",
             "git push origin --delete dev",
+            "git push -d origin dev",
+            "git push origin --delete agent/x dev",
+            "git push origin --delete feature/y",
+            "git push origin :feature/y",
+            "git push origin :refs/heads/dev",
+            "git push --delete agent/x",
+            "git push -d origin",
+            "git push origin --delete agent/x feature/y",
+            "git push origin --delete HEAD",
+            "git push origin --delete refs/heads/dev",
+            "git push origin --delete agentx/y",
+            "git push origin --delete agent-y",
+            "git push origin --delete agent/*",
+            "git push origin HEAD:heads/dev",
+            "git push --prune origin refs/heads/*:refs/heads/*",
+            "git push --prune origin agent/x",
+            "git push origin --delete refs/tags/agent/x",
+            "git push origin refs/heads/*:refs/heads/*",
+            "git push -fd origin agent/x",
             "git push --force origin agent/x",
             "git push -f",
             "git push --force-with-lease origin agent/x",
@@ -625,6 +704,50 @@ class TestNoMergeGuard:
             "git push --mirror origin",
             "git fetch && git push origin dev",
             'git commit -m "never git push origin dev"',
+            # A backslash-newline continues the command, so the push still names dev.
+            "git push origin \\\n  HEAD:dev",
+            "git push \\\n origin dev",
+            "git push origin dev\\\n",
+            # --repo supplies the remote, so the first positional is already a refspec.
+            "git push --repo=origin dev",
+            "git push --repo origin HEAD:dev",
+            # After a directory change the branch can't be known from the cwd.
+            "cd ../x && git push",
+            "(cd ../x; git push)",
+            "pushd ../x && git push origin HEAD",
+            "cd ../x && git push origin",
+            # Any one-letter global option still leads to push.
+            "git -p push origin dev",
+            "git -P push origin dev",
+            # An empty quote pair splits a command name without changing what the shell runs.
+            "g''h pr merge 5",
+            'gi""t push origin dev',
+            "gh pr mer''ge 5",
+            # Quoting or escaping a word doesn't change the word the shell builds.
+            'git push origin "de"v',
+            'git "push" origin dev',
+            "git 'push' origin dev",
+            'gh "pr" merge 5',
+            "gh pr 'merge' 5",
+            "git push origin d\\ev",
+            # A branch switch earlier in the command moves the checkout the cwd branch was read from.
+            "git checkout dev && git push",
+            "git switch dev && git push origin HEAD",
+            "cd&&git push origin HEAD",
+            "bash -lc 'cd ../x && git push'",
+            # A shell keyword or wrapper before the move doesn't hide it.
+            "if true; then cd x; git push origin HEAD; fi",
+            "while true; do cd x; git push origin HEAD; done",
+            "! cd x && git push origin HEAD",
+            "time cd x; git push",
+            "if true; then git checkout dev; git push; fi",
+            "env -C x git push",
+            # Only a new agent/ branch is exempt from the move rule.
+            "git checkout -b feature/x && git push",
+            "git switch -c dev && git push -u origin HEAD",
+            "git checkout dev && git push",
+            "git checkout -b dev && git push",
+            "git checkout -f dev && git push",
         ],
     )
     def test_denied(self, cwd, tmp_path, command):
@@ -649,6 +772,35 @@ class TestNoMergeGuard:
             "git push",
             "git push origin HEAD",
             "git push origin v1.2.3",
+            "git push origin --delete agent/codeql-skip-tests",
+            "git push -d origin agent/x",
+            "git push origin --delete agent/a agent/b",
+            "git push origin :agent/x",
+            "git push origin :refs/heads/agent/x",
+            "cd ../x && git push origin agent/x",
+            "git -p push origin agent/x",
+            "git push --repo=origin agent/x",
+            "git push origin \\\n  agent/x",
+            "git push --repo origin agent/x",
+            'git commit -m "cd into it" && git push origin agent/x',
+            'git commit -m "run cd x" && git push',
+            'git commit -m "git checkout dev" && git push',
+            'git commit -m "fix; cd x" && git push',
+            """git commit -m "don't cd; git checkout x" && git push""",
+            "git commit -F - <<'EOF' && git push\nfix it\ncd into the dir first\nEOF\n",
+            "git commit -m \"$(cat <<'EOF'\nfix it\ncd into the dir first\nEOF\n)\" && git push",
+            # A reset moves the branch's commit, never the branch; a path checkout or an agent/ switch stays on agent/.
+            "git reset --soft HEAD~1 && git commit -m x && git push",
+            "git -C . reset --hard origin/dev && git push",
+            "git checkout -- f && git push",
+            "git checkout -f -- f && git push",
+            "git checkout agent/x && git push",
+            "git switch agent/y && git push",
+            # Creating an agent branch puts the checkout on it, so a push after is the agent's own.
+            "git checkout -b agent/x && git push",
+            "git checkout -b agent/x && git push -u origin HEAD",
+            "git switch -c agent/x && git push -u origin HEAD",
+            "git checkout -b agent/x origin/dev && git push -u origin HEAD",
             "gh pr create --base dev --draft",
             'gh pr create --draft --base dev --title "feat: enforce the review lifecycle" --body-file b.md',
             'gh pr create --title "fix: merge two helpers"',
@@ -667,6 +819,22 @@ class TestNoMergeGuard:
         result = self.run(cwd, tmp_path, command, "agent/x")
 
         assert result.returncode == 0, result.stderr
+
+    @pytest.mark.parametrize("command", ["git -C {other} push origin HEAD", "git -C {other} push"])
+    def test_a_push_through_dash_c_is_judged_on_that_directory_branch(self, cwd, tmp_path, command):
+        other = tmp_path / "other"
+        other.mkdir()
+        for args in (["init", "-q", "-b", "dev"], ["commit", "-q", "--allow-empty", "-m", "base"]):
+            subprocess.run(
+                ["git", "-c", "user.email=t@example.com", "-c", "user.name=t", *args],
+                cwd=other,
+                check=True,
+                capture_output=True,
+            )
+
+        result = self.run(cwd, tmp_path, command.format(other=other), "agent/x")
+
+        assert result.returncode == 2, command
 
     def run_mcp(self, cwd: Path, tmp_path: Path, tool: str, tool_input: dict):
         payload = {"tool_name": tool, "tool_input": tool_input, "cwd": str(cwd)}
@@ -692,6 +860,12 @@ class TestNoMergeGuard:
             ("mcp__GitHub__merge_pull_request", {"pullNumber": 5}),
             ("mcp__gh__issue_write", {"labels": ["ai-review-override"]}),
             ("mcp__GitHub__push_files", {"branch": "dev"}),
+            ("mcp__github__delete_repository", {"repo": "x"}),
+            ("mcp__plugin_github_github__delete_repository", {"repo": "x"}),
+            ("mcp__gh__delete_repository", {"repo": "x"}),
+            # The merge and review names are GitHub's alone, so any server is refused them.
+            ("mcp__fs__merge_pull_request", {"pullNumber": 5}),
+            ("mcp__forge__pull_request_review_write", {"method": "create"}),
             # The label is refused under any tool, since a server's name says nothing of what it reaches.
             ("mcp__context7__query-docs", {"labels": ["ai-review-override"]}),
         ],
@@ -711,6 +885,7 @@ class TestNoMergeGuard:
             ("mcp__context7__query-docs", {"labels": ["bug"]}),
             # File writes are common tool names; only a server named for GitHub is refused them.
             ("mcp__fs__delete_file", {"path": "x"}),
+            ("mcp__fs__delete_repository", {"path": "x"}),
         ],
     )
     def test_other_mcp_calls_are_allowed(self, cwd, tmp_path, tool, tool_input):
