@@ -19,6 +19,10 @@ name: AI review
 # own files still fails, as above. Nothing from the pull request is executed: the script and prompts are the default
 # branch's, and the diff base is this repository's `dev`, not the fork's.
 #
+# A fork's own copy of the workflows also reports as GitHub Actions, so a job it names `ai-review (dev)` would satisfy
+# the ruleset by itself. Fork workflow runs must wait for the owner's approval: Settings, Actions, General, "Require
+# approval for all external contributors".
+#
 # A draft pull request is skipped (its jobs report Success, but a draft can't merge); leaving draft starts the
 # review through `ready_for_review`.
 # There is no `labeled` trigger either, since a label event would cancel a running review.
