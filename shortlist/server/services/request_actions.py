@@ -168,8 +168,13 @@ def ensure_request_claims_available(session: Session, rows: list[RequestCandidat
 _BLOCKING_CLAIM_STATUSES = ("reserved", "external_started", "outcome_unknown", "succeeded")
 
 
-def claimed_request_entries(session: Session, entries: list[dict]) -> list[dict]:
-    """The entries whose candidate or title identity has an outstanding, uncertain or completed acquisition.
+# When one title has several claims, the one the owner can act on comes first.
+_CLAIM_STATUS_PRIORITY = ("outcome_unknown", "reserved", "external_started", "succeeded")
+
+
+def request_entry_claim_statuses(session: Session, entries: list[dict]) -> list[tuple[dict, str]]:
+    """Each entry whose candidate or title identity has an outstanding, uncertain or completed acquisition,
+    with the status of the claim that blocks it.
 
     Compares immutable title identities, so a claim still matches after the inbox candidate was archived.
     """
@@ -191,16 +196,26 @@ def claimed_request_entries(session: Session, entries: list[dict]) -> list[dict]
             AssistantRequestDispatch.candidate_id,
             AssistantRequestDispatch.request_body["title"]["tmdb_id"].as_integer(),
             AssistantRequestDispatch.request_body["title"]["media_type"].as_string(),
+            AssistantRequestDispatch.status,
         ).where(AssistantRequestDispatch.status.in_(_BLOCKING_CLAIM_STATUSES), or_(*conditions))
     ).all()
-    claimed_candidates = {candidate_id for candidate_id, _, _ in claims}
-    claimed_titles = {(tmdb_id, media_type) for _, tmdb_id, media_type in claims}
-    return [
-        entry
-        for entry in entries
-        if entry.get("candidate_id") in claimed_candidates
-        or (entry["title"]["tmdb_id"], entry["title"]["media_type"]) in claimed_titles
-    ]
+    blocked = []
+    for entry in entries:
+        title = (entry["title"]["tmdb_id"], entry["title"]["media_type"])
+        statuses = {
+            status
+            for candidate_id, tmdb_id, media_type, status in claims
+            if (candidate_id is not None and candidate_id == entry.get("candidate_id"))
+            or (tmdb_id, media_type) == title
+        }
+        if statuses:
+            blocked.append((entry, min(statuses, key=_CLAIM_STATUS_PRIORITY.index)))
+    return blocked
+
+
+def claimed_request_entries(session: Session, entries: list[dict]) -> list[dict]:
+    """The entries that already have a blocking acquisition claim."""
+    return [entry for entry, _ in request_entry_claim_statuses(session, entries)]
 
 
 def ensure_request_entries_available(session: Session, entries: list[dict]) -> None:

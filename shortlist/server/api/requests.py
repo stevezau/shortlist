@@ -917,10 +917,15 @@ class SendOutcomeOut(PassthroughModel):
     detail: str
 
 
-_CLAIMED_DETAIL = (
-    "A previous send of this title has not finished or needs checking. Check Radarr or Sonarr, "
-    "then use Allow retry under \u201cSends we couldn\u2019t confirm\u201d."
-)
+_CLAIMED_DETAIL = {
+    "outcome_unknown": (
+        "A previous send of this title needs checking. Check Radarr or Sonarr, "
+        "then use Allow retry under \u201cSends we couldn\u2019t confirm\u201d."
+    ),
+    "succeeded": "This title was already sent.",
+    "reserved": "A send of this title is still running.",
+    "external_started": "A send of this title is still running.",
+}
 
 
 class SendOut(PassthroughModel):
@@ -950,9 +955,9 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
         from types import SimpleNamespace
 
         from shortlist.server.services.request_actions import (
-            claimed_request_entries,
             finish_request_dispatch,
             missing_title,
+            request_entry_claim_statuses,
             request_send_entry,
             reserve_request_dispatches,
             start_manual_request_dispatch,
@@ -967,19 +972,21 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
             )
             entries = [request_send_entry(session, row, cfg) for row in rows]
             # One claimed title must not stall the batch: report it and send the rest.
-            claimed_ids = {entry["candidate_id"] for entry in claimed_request_entries(session, entries)}
+            claimed = {
+                entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)
+            }
             skipped = [
                 {
                     "id": entry["candidate_id"],
                     "title": entry["title"]["title"],
                     "status": "skipped_claimed",
-                    "detail": _CLAIMED_DETAIL,
+                    "detail": _CLAIMED_DETAIL[claimed[entry["candidate_id"]]],
                 }
                 for entry in entries
-                if entry["candidate_id"] in claimed_ids
+                if entry["candidate_id"] in claimed
             ]
-            rows = [row for row in rows if row.id not in claimed_ids]
-            entries = [entry for entry in entries if entry["candidate_id"] not in claimed_ids]
+            rows = [row for row in rows if row.id not in claimed]
+            entries = [entry for entry in entries if entry["candidate_id"] not in claimed]
             overrides = {
                 c.slug: row_request_overrides(c) for c in session.query(Collection).all() if c.build != "shared"
             }

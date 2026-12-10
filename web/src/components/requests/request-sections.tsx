@@ -63,7 +63,6 @@ export function SendingSummary() {
   );
 }
 
-/** Sends the server could not confirm, listed until the owner has checked the destination and allows a retry. */
 function progressLine({ done, total, sent, running, stopped, error }: BatchSendProgress): string {
   const counts = `${done.toLocaleString()} of ${total.toLocaleString()} done`;
   if (!running && stopped) return `Stopped. ${counts}, ${sent.toLocaleString()} sent. The rest are still waiting.`;
@@ -71,6 +70,7 @@ function progressLine({ done, total, sent, running, stopped, error }: BatchSendP
   return `${counts}, ${sent.toLocaleString()} sent.`;
 }
 
+/** Sends the server could not confirm, listed until the owner has checked the destination and allows a retry. */
 export function AcquisitionClaims() {
   const claimsQuery = useAcquisitionClaims();
   const releaseClaim = useReleaseAcquisitionClaim();

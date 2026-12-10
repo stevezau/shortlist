@@ -2027,15 +2027,15 @@ Each tab shows one page at a time. **Per page** sets 10, 25, 50, 100 or 200 titl
 Posters load from `image.tmdb.org`. A blocked host, or a title with no artwork, shows a placeholder
 tile.
 
-Each waiting title has **Send**, **Delete** and **Reject**. Tick several titles to use the same
-buttons on the action bar; **Clear selection** unticks them. Tick the box at the top to select the page, then choose **Select all N waiting titles** to select every waiting title the filters match. Sending more than 25 titles asks you to confirm, then goes 25 at a time. **Stop** ends it between batches, and the titles not yet sent stay in Waiting.
+Each waiting title has **Send**, **Dismiss** and **Reject**. Tick several titles to use the same
+buttons on the action bar; **Clear selection** unticks them. Tick the **N waiting** box at the top to select the page, then choose **Select all N waiting titles** to select every waiting title the filters match. Sending more than 25 titles asks you to confirm, then goes 25 at a time. **Stop** ends it between batches, and the titles not yet sent stay in Waiting.
 
 For a title you're not sending:
 
 - **Reject** is a permanent "no". The title is never re-queued or auto-sent by a later run, and moves
   to the **Rejected** tab. **Allow again** (or **Allow all again**) on that tab moves it back to
   Waiting.
-- **Delete** is a "not right now". The title is removed from the list with no block, so if your
+- **Dismiss** is a "not right now". The title is removed from the list with no block, so if your
   people's taste turns it up again, it returns to Waiting.
 
 A title already in the library stops appearing on its own. A title already sent (still downloading,

@@ -11,6 +11,7 @@ from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 from shortlist.server.db.models import RequestCandidate
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
+    claimed_request_entries,
     durable_handled_requests,
     recently_refused_requests,
     request_send_entry,
@@ -253,3 +254,22 @@ class TestARefusalThatWillRepeatSitsOutAWhile:
         with AutomaticRequestGuard(request_env.state.sessions)("movies", automatic_title(), config()) as record:
             record(SimpleNamespace(status="requested", detail="accepted", arr_slug=None))
         assert self._refused(request_env) == {}
+
+
+def test_a_claim_without_a_candidate_flags_only_its_own_title(request_env):
+    def entry(candidate_id, tmdb_id):
+        return {"candidate_id": candidate_id, "title": {"tmdb_id": tmdb_id, "media_type": "movie"}}
+
+    with request_env.state.sessions() as session:
+        session.add(
+            AssistantRequestDispatch(
+                origin="automatic",
+                candidate_id=None,
+                destination="http://radarr",
+                status="outcome_unknown",
+                request_body={"title": {"tmdb_id": 1, "media_type": "movie", "title": "A"}},
+            )
+        )
+        session.commit()
+        other, same = entry(None, 2), entry(None, 1)
+        assert claimed_request_entries(session, [other, same]) == [same]

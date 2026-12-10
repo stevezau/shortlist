@@ -102,6 +102,27 @@ def test_send_skips_a_claimed_title_and_sends_the_rest(client, monkeypatch):
         assert session.get(RequestCandidate, 4).status == "sent"
 
 
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("outcome_unknown", "Allow retry"),
+        ("succeeded", "already sent"),
+        ("reserved", "still running"),
+        ("external_started", "still running"),
+    ],
+)
+def test_skipped_claimed_detail_follows_the_claim_status(client, monkeypatch, status, expected):
+    _seed_claim(client, status, tmdb_id=10, candidate_id=1)
+    cfg = RequestConfig(enabled=True, radarr=_RADARR)
+    monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: _fake_requests_ctx(cfg))
+    monkeypatch.setattr(
+        "shortlist.engine.requests.RadarrClient", lambda *a, **k: pytest.fail("a claimed title was dispatched")
+    )
+    outcome = client.post("/api/requests/send", json={"ids": [1]}).json()["outcomes"][0]
+    assert outcome["status"] == "skipped_claimed" and expected in outcome["detail"]
+    assert ("Allow retry" in outcome["detail"]) == (status == "outcome_unknown")
+
+
 def test_send_of_only_claimed_titles_reports_them_all_skipped(client, monkeypatch):
     _seed_claim(client, "reserved", tmdb_id=10, candidate_id=1)
     cfg = RequestConfig(enabled=True, radarr=_RADARR)
