@@ -5,8 +5,30 @@
   <link href="https://shortlistapp.dev/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://shortlistapp.dev/" rel="alternate" type="text/html"/>
   <id>https://shortlistapp.dev/feed.xml</id>
-  <updated>2026-12-06T00:00:00Z</updated>
+  <updated>2026-12-10T00:00:00Z</updated>
   <author><name>Steven Adams</name></author>
+  <entry>
+    <title>Shortlist 1.17.0</title>
+    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.17.0" rel="alternate" type="text/html"/>
+    <id>https://github.com/stevezau/shortlist/releases/tag/v1.17.0</id>
+    <updated>2026-12-10T00:00:00Z</updated>
+    <content type="text">### Added
+
+- A **From your watchlist** row: each person's own Plex watchlist titles that are in your library and unwatched. Needs Overseerr connected under **Settings → Connections**, and each person must have signed in to Overseerr with Plex at least once; anyone who hasn't gets no row. ([#244](https://github.com/stevezau/shortlist/pull/244))
+
+### Changed
+
+- The Requests page shows a page at a time, 10 to 200 titles as you choose, so Sent and Rejected list every title however many are waiting. You can select every title across all pages, and sending a long selection goes 25 at a time with a Stop button. ([#241](https://github.com/stevezau/shortlist/issues/241))
+- `GET /api/requests` now returns one page of one tab as `{items, total, counts, languages, people, media}` instead of a plain list. Filters are query parameters, and `GET /api/requests/ids` lists every matching id. Breaking for scripts that call the API; see the API reference for how to migrate. ([#241](https://github.com/stevezau/shortlist/issues/241))
+- Requests search matches accented letters in any case, so "élite" finds "Élite". ([#241](https://github.com/stevezau/shortlist/issues/241))
+- A `%` or `_` typed in the Requests search is matched as itself. ([#241](https://github.com/stevezau/shortlist/issues/241))
+- Runs finish sooner on servers where a row swaps many titles a night. Shortlist now takes a row's old titles out of Plex four at a time.
+- The dashboard, run, rows, requests, users, privacy, settings and setup pages drop repeated and filler text. Every fact you act on, including the privacy notes, stays.
+
+### Fixed
+
+- A film or show you watched before Agregarr added a trailer for it now still counts as watched. Before, the trailer hid your real watch and the title could come back as a pick. ([#226](https://github.com/stevezau/shortlist/issues/226))</content>
+  </entry>
   <entry>
     <title>Shortlist 1.16.3</title>
     <link href="https://github.com/stevezau/shortlist/releases/tag/v1.16.3" rel="alternate" type="text/html"/>
@@ -428,29 +450,5 @@
     <content type="text">### Added
 
 - You can leave one person's Plex sharing settings alone. Open the person, go to **Settings &gt; Plex sharing** and turn off **Manage their Plex sharing settings**. Shortlist removes the exclusions it added and never touches that account again. The Users list shows **Sharing untouched** and Support &gt; Sharing lists them separately. That account can then see other people's rows, unless its own Plex restrictions (an allow-only list, for example) already keep it away. Everyone else still hides that person's row. A shared row limited to certain people stays hidden from the others. Later changes to who a shared row is for don't reach a left-alone account. ([#92](https://github.com/stevezau/shortlist/discussions/92))</content>
-  </entry>
-  <entry>
-    <title>Shortlist 1.6.0</title>
-    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.6.0" rel="alternate" type="text/html"/>
-    <id>https://github.com/stevezau/shortlist/releases/tag/v1.6.0</id>
-    <updated>2026-08-17T00:00:00Z</updated>
-    <content type="text">### Added
-
-- Every waiting title in the Requests inbox shows its synopsis, and every card has its own Send, Delete and Reject. Rows already waiting fill in on the next run that surfaces them. ([#87](https://github.com/stevezau/shortlist/discussions/87))
-- Breakdowns now read "N watched · M finished". Plex marks a series watched after its first finished episode, so one episode of a long show used to count like a whole film.
-
-### Changed
-
-- Layout fixes on every screen: the dashboard no longer scrolls sideways at 1280px, row names are no longer squeezed, tables on a phone keep their columns and switches inside their cards, and the logs page opens at the top. Checked from 320 to 1536 wide.
-- About a third less explanatory text in front of the controls. Text that prevents a real mistake stayed.
-
-### Fixed
-
-- Renaming a row onto a title that already exists in the library no longer fails one person's whole night. The row keeps its old title that night and still gets its titles.
-- The recent-watches feed says "started" or "finished" for series, and "watched" only for films.
-- The "N failed" badge on the Jobs page now leads to those jobs. The Failed tab used to say nothing had failed.
-- A failed run now shows why. Failures are named and grouped by cause.
-- The run header no longer says "Finishing up" for the whole per-person stretch.
-- A local AI server can be a hosted one that needs a key.</content>
   </entry>
 </feed>
