@@ -137,17 +137,20 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] owner-only trigger; this job publishes nothing
+      - if: steps.fork.outputs.fork != 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] owner-only trigger; this job publishes nothing
         with:
           enable-cache: true
           cache-dependency-glob: requirements.lock
       # The Stop gate runs ruff and the edited files' tests before Claude may finish, so they must be installed.
       - if: steps.fork.outputs.fork != 'true'
         run: uv pip install --system -r requirements.lock && uv pip install --system -e ".[dev]"
-      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: steps.fork.outputs.fork != 'true'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 # zizmor: ignore[cache-poisoning] owner-only trigger; this job publishes nothing
+      - if: steps.fork.outputs.fork != 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 # zizmor: ignore[cache-poisoning] owner-only trigger; this job publishes nothing
         with:
           node-version: 22
           cache: pnpm

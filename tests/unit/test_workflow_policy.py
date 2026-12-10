@@ -791,9 +791,15 @@ def test_a_fork_run_installs_nothing():
     # An editable install links the workspace, which the action fills with the fork's head.
     installs = [s for s in _claude_job()["steps"] if re.match(r"(uv pip|pnpm -C web) install", str(s.get("run", "")))]
 
-    assert installs
-    for step in installs:
-        assert step["if"] == "steps.fork.outputs.fork != 'true'", step["run"]
+    setups = [
+        s
+        for s in _claude_job()["steps"]
+        if str(s.get("uses", "")).startswith(("astral-sh/setup-uv@", "pnpm/action-setup@", "actions/setup-node@"))
+    ]
+
+    assert installs and len(setups) == 3
+    for step in installs + setups:
+        assert step["if"] == "steps.fork.outputs.fork != 'true'", step
 
 
 def test_an_instruction_file_in_a_non_ascii_folder_is_refused(tmp_path):
