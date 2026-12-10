@@ -112,16 +112,16 @@ is done. In tools that don't read that folder, follow the same split by hand.
 - `implementer`: writes tests first, then code, from an approved plan. One at a time.
 - `verifier`: runs tests, linters and builds; returns pass or fail and the failures only.
 - Reviewers, run in parallel once the code passes:
-  - `code-review`, whenever the diff has a path other than prose (`docs/` Markdown and Markdown outside `.claude/` and `.agents/`, except AGENTS.md and CLAUDE.md): the simplest code that works, reuse of what the repo has, fit with the
-    architecture contract above, no one-offs, and tests that would fail if the code were wrong.
-  - `safety-review`, every engine or server diff: privacy, Plex writes, identity, migrations, races.
-  - `docs-review`, when Markdown outside `.claude/` and `.agents/`, except AGENTS.md and CLAUDE.md files, or `web/src/`, changes: accurate and follows the writing rules.
-  - `architecture-review`, when the diff is about 500 changed lines outside tests, docs and generated files, or
-    touches three of `shortlist/engine/`, `shortlist/server/`, `web/`, `scripts/` and `.github/`: structure,
-    duplication, dead fallbacks, new coupling.
-    `.claude/hooks/review_paths.py` holds which reviewer a diff needs. The stop gate checks the session ran them,
-    and CI's `ai-review (dev)` runs them on the pull request's final diff, so a pull request merges into `dev` only
-    with no HIGH finding open (the owner's `ai-review-override` label passes one `dev` or `master` push; an agent using the owner's login can add it too, release pull requests included).
+  - `code-review`: the simplest code that works, reuse of what the repo has, fit with the architecture contract
+    above, no one-offs, and tests that would fail if the code were wrong.
+  - `safety-review`: privacy, Plex writes, identity, migrations, races.
+  - `docs-review`: accurate and follows the writing rules.
+  - `architecture-review`: structure, duplication, dead fallbacks, new coupling.
+
+  Which reviewers a diff needs, and when CI runs `safety-review` on Opus, comes from
+  `.claude/hooks/review_paths.py`; run `python3 .claude/hooks/review_paths.py` to list them for your branch.
+  CI's `ai-review (dev)` runs them on the pull request's final diff, so a pull request merges into `dev` only
+  with no HIGH finding open (a HIGH a verify pass can't confirm doesn't block; the owner's `ai-review-override` label passes one `dev` or `master` push; an agent using the owner's login can add it too, release pull requests included).
 
 Each agent file pins the cheapest model that does its job well. The planner is Opus, and `safety-review` is
 dispatched with `model: opus` on the triggers below. Never paste raw command output or whole files into the
@@ -129,7 +129,8 @@ main session. Agents never merge pull requests or push to `dev`, `main` or `mast
 server. The owner merges in the GitHub UI. "Merge" in chat means "ready for me to merge".
 
 `safety-review` on Opus is expensive, so spend it where bugs are expensive. Run it before a change reaches `dev`,
-and fix its HIGH findings first, when the diff:
+and fix its HIGH findings first, when the diff (CI approximates this list with `OPUS_SAFETY_PATHS`, which cannot see
+non-path cases such as a release):
 
 - touches privacy, share filters, restrictions, or anything that writes to Plex or plex.tv;
 - adds or changes an Alembic migration;

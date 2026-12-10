@@ -48,9 +48,6 @@ jobs:
       CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
       DISABLE_TELEMETRY: "1"
       DISABLE_ERROR_REPORTING: "1"
-      # The stop gate refuses to finish a code change until its reviewers have run (.claude/hooks/stop_gate.py).
-      # .claude/settings.json sets it for local sessions too; it stays here so the run doesn't depend on that file.
-      SHORTLIST_REQUIRE_REVIEWERS: "1"
       # Headless, the CLI kills background helper agents still running once a wait limit passes after Claude's own
       # turn ends, so their work is never committed or reported (#241's build run). With background tasks off,
       # Claude waits for each helper.

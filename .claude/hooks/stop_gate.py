@@ -7,12 +7,7 @@ so a check Claude cannot fix never traps it. Only one pytest may run on the host
 run is in flight the gate waits for it (up to BUSY_WAIT_S); if it is still running, the stop is blocked and
 counts toward the same limit, so a run that never ends can't trap the session either.
 
-.claude/settings.json (and the @claude workflow) sets SHORTLIST_REQUIRE_REVIEWERS=1: a session that edited a
-file in this checkout, ran `git commit` or dispatched the implementer may not finish while the branch's diff from
-SHORTLIST_STOP_GATE_BASE (origin/dev) needs a reviewer the transcript never dispatched. A chat-only or
-review-only session is not gated. The rules for which reviewer a diff needs are in review_paths.py, shared with
-CI's ai-review. A stale origin/dev widens the diff; fetch first. The settings env overrides the shell, so opt out
-with .claude/settings.local.json (gitignored): {"env": {"SHORTLIST_REQUIRE_REVIEWERS": "0"}}.
+Reviewers are not checked here: CI's required ai-review runs the ones a diff needs (rules in review_paths.py).
 
 Opt out with SHORTLIST_STOP_GATE=0. SHORTLIST_STOP_GATE_PYTEST_ARGS adds pytest arguments and
 SHORTLIST_STOP_GATE_BUSY_WAIT_S overrides the wait (tests use both).
@@ -32,13 +27,9 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from _hooklib import find_ruff, read_payload, relative_to_repo, repo_root, trim
-from review_paths import diff_stats, reviewers_for
 
 MAX_BLOCKS = 3
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
-CHANGE_TOOLS = EDIT_TOOLS | {"NotebookEdit"}
-GIT_COMMIT = re.compile(r"\bgit\b[^;&|\n]*\scommit\b")
-AGENT_TOOLS = {"Agent", "Task"}
 PYTEST_TIMEOUT_S = 540
 BUSY_WAIT_S = 240  # the test run gets what is left of PYTEST_TIMEOUT_S, so both fit the 600s hook timeout
 
@@ -74,68 +65,6 @@ def edited_python_files(transcript_path: str, repo: Path) -> list[Path]:
         if relative_to_repo(file_path, repo) is not None and Path(file_path).is_file():
             found[Path(file_path).resolve()] = None
     return list(found)
-
-
-def dispatched_agents(transcript_path: str) -> set[str]:
-    """The subagent types the session's Agent (formerly Task) calls dispatched."""
-    agents = (tool_input.get("subagent_type") for name, tool_input in tool_uses(transcript_path) if name in AGENT_TOOLS)
-    return {agent for agent in agents if isinstance(agent, str)}
-
-
-def other_worktrees(repo: Path) -> list[Path]:
-    """The repo's other git worktrees, resolved; empty when git can't list them."""
-    code, listing = run(["git", "-C", str(repo), "worktree", "list", "--porcelain"], repo, 5)
-    if code != 0:
-        return []  # no list means every edit and commit counts, the safe side
-    paths = (
-        Path(line.removeprefix("worktree ")).resolve() for line in listing.splitlines() if line.startswith("worktree ")
-    )
-    # A worktree that contains the repo (the main one, when the repo is nested in it) is never 'other'.
-    return [path for path in paths if not repo.is_relative_to(path)]
-
-
-def edits_this_checkout(file_path: str, repo: Path, others: list[Path]) -> bool:
-    """True when the file is inside the repo and not inside one of its other worktrees (which may be nested in it)."""
-    if relative_to_repo(file_path, repo) is None:
-        return False
-    return not any(relative_to_repo(file_path, other) is not None for other in others)
-
-
-def names_a_path(text: str, paths: list[Path]) -> bool:
-    return any(re.search(re.escape(str(path)) + r"(?![\w-]|\.\w)", text) for path in paths)
-
-
-def session_changed_branch(transcript_path: str, repo: Path) -> bool:
-    """True when the session edited a file, ran `git commit` or dispatched the implementer in this checkout.
-
-    Work in another worktree of the repo doesn't count: an edit inside one, a `git commit` whose command names
-    one, or an implementer dispatch whose prompt names one belongs to that worktree's branch. An edit outside the
-    repo doesn't count either. A chat-only or review-only session isn't gated.
-    """
-    others = other_worktrees(repo)
-    for name, tool_input in tool_uses(transcript_path):
-        if name in CHANGE_TOOLS:
-            file_path = tool_input.get("file_path") or tool_input.get("notebook_path")
-            if isinstance(file_path, str) and edits_this_checkout(file_path, repo, others):
-                return True
-            continue
-        command = tool_input.get("command")
-        is_commit = name == "Bash" and isinstance(command, str) and GIT_COMMIT.search(command)
-        if is_commit and not names_a_path(command, others):
-            return True
-        is_implementer = name in AGENT_TOOLS and tool_input.get("subagent_type") == "implementer"
-        if is_implementer and not names_a_path(str(tool_input.get("prompt") or ""), others):
-            return True
-    return False
-
-
-def missing_reviewers(transcript_path: str, repo: Path, base: str) -> list[str] | None:
-    """The reviewers the diff from `base` needs that the session never dispatched; None when git can't diff."""
-    stats = diff_stats(repo, base)
-    if stats is None:
-        return None
-    dispatched = dispatched_agents(transcript_path)
-    return [agent for agent in reviewers_for(stats) if agent not in dispatched]
 
 
 def is_test_file(relative: Path) -> bool:
@@ -262,26 +191,8 @@ def main() -> int:
     is_subagent = payload.get("hook_event_name") == "SubagentStop"
     transcript = payload.get("agent_transcript_path" if is_subagent else "transcript_path") or ""
     files = edited_python_files(transcript, repo)
-    failures = []
-    reviewers_required = (
-        os.environ.get("SHORTLIST_REQUIRE_REVIEWERS") == "1"
-        and not is_subagent
-        and session_changed_branch(transcript, repo)
-    )
-    if reviewers_required:
-        base = os.environ.get("SHORTLIST_STOP_GATE_BASE", "origin/dev")
-        missing = missing_reviewers(transcript, repo, base)
-        if missing is None:
-            failures.append(
-                f"Can't diff against {base}, so the reviewers this branch needs are unknown: run `git fetch origin` "
-                "(or set SHORTLIST_STOP_GATE_BASE to a branch that exists), then stop again."
-            )
-        elif missing:
-            failures.append(
-                f"Reviewers not run: {', '.join(missing)}. This branch's changes need them (deliver-issue, stage 6): "
-                f"dispatch them in parallel on this branch's diff from {base}, act on their findings, then stop."
-            )
-    if not files and not failures:
+    failures: list[str] = []
+    if not files:
         return 0
 
     key = str(payload.get("session_id") or "")
