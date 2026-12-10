@@ -294,9 +294,14 @@ class SeerrClient:
     def user_watchlist(self, seerr_user_id: int) -> list[dict]:
         """One account's Plex watchlist, in the order Seerr serves it.
 
-        Pages ``GET /user/{id}/watchlist?page=N`` up to ``totalPages``. An account whose watchlist Seerr
-        cannot read answers with an empty list, not an error. Each row carries ``mediaType`` (``movie`` or
-        ``tv``), ``tmdbId`` and ``title``.
+        Pages ``GET /user/{id}/watchlist?page=N`` up to ``totalPages``. Each row carries ``mediaType``
+        (``movie`` or ``tv``), ``tmdbId`` and ``title``.
+
+        Seerr answers 200 with an empty list, never an error, when the account has no stored Plex token
+        (it never signed in to Seerr with Plex) and when its plex.tv read fails: ``PlexTvAPI.getWatchlist``
+        catches the error (seerr-team/seerr ``server/api/plextv.ts``). And when the account has entries on
+        Seerr's own watchlist, the route serves those instead of the Plex watchlist
+        (``server/routes/user/index.ts``).
 
         Args:
             seerr_user_id: The Seerr account's id.
@@ -310,7 +315,7 @@ class SeerrClient:
         path = f"/user/{seerr_user_id}/watchlist"
         out: list[dict] = []
         for page in range(1, self._WATCHLIST_MAX_PAGES + 1):
-            payload = self._get(path, permission=_MANAGE_USERS, page=page)
+            payload = self._get(path, page=page)
             self._require_page(path, payload)
             if not isinstance(payload, dict):  # _require_page has refused anything else; this tells the checker
                 raise SeerrError(f"{self.app_name}: {path} is not a page")

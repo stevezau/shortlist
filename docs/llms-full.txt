@@ -2341,14 +2341,18 @@ here now". No ranking and no AI. A title leaves the row once they've watched it,
 nothing to show has no row, so theirs is taken off Plex.
 
 It reads each watchlist through Overseerr (Jellyseerr and Seerr too), so Overseerr needs its address and
-key under **Settings → Connections**, and each person needs an Overseerr account. A person is matched to
-their account the way a Your requests row does it: by their Plex sign-in, or by the account you chose
-for them on their page. Their watchlist is only read when the row is due, a few people at a time.
+key under **Settings → Connections**, and each person must have signed in to Overseerr with Plex at least
+once. Overseerr reads the watchlist with that sign-in, so a person who never signed in, or who uses a local
+Overseerr account, gets no row. A person is matched to their account the way a Your requests row does
+it: by their Plex sign-in, or by the account you chose for them on their page. Their watchlist is only read
+when the row is due, a few people at a time.
 
 The row is rebuilt on every run and is never held for people who have watched nothing lately, because a
 title arriving in your library is the point. A title their Plex restrictions hide from them stays out, and
 so does a trailer placeholder. A person's row is removed only on a night their own watchlist was read in
-full. If Overseerr is down, every row stays as it was. It is private the same way every per-person row
+full. If Overseerr is down, every row stays as it was. If Overseerr is up but can't reach plex.tv for
+someone, it reports their watchlist as empty, so their row is removed that night and comes back on the next
+run. It is private the same way every per-person row
 is. See [How rows stay private](https://shortlistapp.dev/reference/concepts/#how-rows-stay-private).
 
 ---

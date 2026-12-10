@@ -7,7 +7,9 @@ watchlist only ever lands in the private row of the person whose account it is.
 
 Read once per run, only for the people whose row is due, a few at a time. Whether each person's read finished
 is recorded, because an empty row removes its collection and a Seerr outage must not look like an empty
-watchlist.
+watchlist. A plex.tv failure behind Seerr still does: Seerr reports it as an empty watchlist (see
+``SeerrClient.user_watchlist``), so that person's row is removed that night and rebuilt on the next good read.
+Accepted: it leaks nothing, and Seerr gives no other signal to hold the row on.
 """
 
 from __future__ import annotations
@@ -56,7 +58,10 @@ class WatchlistLedger:
         return self.titles.get(plex_account_id, [])
 
     def complete_for(self, plex_account_id: int) -> bool:
-        """Whether this person's whole watchlist was read, so an empty one can be believed."""
+        """Whether Seerr answered for this person's whole watchlist, so an empty one is believed.
+
+        Seerr answers "empty" for a failed plex.tv read too, so this cannot tell that from a real empty list.
+        """
         return plex_account_id in self.read
 
 

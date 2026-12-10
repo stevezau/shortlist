@@ -82,6 +82,13 @@ class TestUserWatchlist:
         assert "CANARY" not in str(raised.value)
         assert "SEERR-KEY-CANARY" not in str(raised.value)
 
+    def test_a_refusal_names_the_permission_seerr_asks_for(self):
+        # Seerr lets an account read another's watchlist with Manage Requests or Watchlist View.
+        with respx.mock() as seerr:
+            seerr.get(f"{BASE}/user/7/watchlist").mock(return_value=httpx.Response(403))
+            with pytest.raises(SeerrError, match="Manage Requests"):
+                SeerrClient(TARGET).user_watchlist(7)
+
     def test_the_api_key_goes_in_the_header_not_the_url(self):
         with respx.mock() as seerr:
             route = seerr.get(f"{BASE}/user/7/watchlist").mock(return_value=httpx.Response(200, json=_page([])))
