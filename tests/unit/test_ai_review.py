@@ -127,6 +127,7 @@ class TestDecide:
 
         assert not verdict.passed and not verdict.run
         assert "fork" in verdict.message and ai_review.OVERRIDE_LABEL in verdict.message
+        assert "@claude review" in verdict.message
 
     def test_a_deleted_fork_counts_as_a_fork(self):
         event = _event()

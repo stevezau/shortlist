@@ -10,7 +10,14 @@ name: AI review
 # The job runs the BASE branch's script and agent prompts on the pull request's checkout, so a pull request can't
 # rewrite its own review. The workflow file itself still comes from the pull request. Reviewers run the `claude` CLI
 # with Read, Grep and Glob only, on the owner's subscription (secret CLAUDE_CODE_OAUTH_TOKEN). A fork gets no
-# secrets, so a fork pull request that needs a review fails with instructions for the owner.
+# secrets, so its pull request fails this job until the owner comments `@claude review` (claude.yml posts a
+# read-only review), reads it and the diff, adds `ai-review-override` and re-runs the job.
+#
+# A check written by another workflow can't stand in for this one: GitHub counts only the newest check suite of each
+# workflow on a commit, and a job's token can't change another job's check (HTTP 403).
+#
+# A fork's own copy of these workflows also reports as GitHub Actions, so fork runs must wait for the owner's
+# approval (Settings, Actions, General, "Require approval for all external contributors").
 #
 # A draft pull request is skipped (its jobs report Success, but a draft can't merge); leaving draft starts the
 # review through `ready_for_review`.

@@ -236,8 +236,8 @@ def decide(
             False,
             reviewers,
             f"This pull request comes from a fork and needs {', '.join(reviewers)}, but fork runs get no secrets. "
-            f"Owner: push the branch into this repository and open a same-repository pull request, or read the diff "
-            f"and add the {OVERRIDE_LABEL} label, then re-run this job.",
+            "Owner: comment `@claude review` on it for a read-only review, read that and the diff, then add the "
+            f"{OVERRIDE_LABEL} label and re-run this job.",
         )
     if not has_secret:
         return Verdict(
