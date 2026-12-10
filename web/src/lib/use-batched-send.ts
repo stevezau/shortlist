@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "./api";
 import { queryKeys } from "./queries";
@@ -20,12 +20,21 @@ export type BatchSendProgress = {
 /**
  * Sends a long selection in batches of `SEND_BATCH`, one request after another, so the page can show
  * "150 of 1,539 done, 140 sent" and stop between batches. Closing the tab ends the loop and leaves the rest
- * waiting. Lists refresh once, when the loop ends.
+ * waiting. Leaving the page does the same: the batch in flight finishes, then no more start. Lists refresh once,
+ * when the loop ends.
  */
 export function useBatchedSend() {
   const queryClient = useQueryClient();
   const [progress, setProgress] = useState<BatchSendProgress | null>(null);
   const stopRequested = useRef(false);
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const start = async (ids: number[]) => {
     stopRequested.current = false;
@@ -40,19 +49,22 @@ export function useBatchedSend() {
       stopped: stopRequested.current,
       error,
     });
-    setProgress(snapshot(true));
+    const show = (running: boolean) => {
+      if (mounted.current) setProgress(snapshot(running));
+    };
+    show(true);
     try {
       for (const batch of chunk(ids, SEND_BATCH)) {
-        if (stopRequested.current) break;
+        if (stopRequested.current || !mounted.current) break;
         const result = await api.sendRequests(batch);
         done += batch.length;
         sent += result.sent;
-        setProgress(snapshot(true));
+        show(true);
       }
     } catch (caught) {
       error = caught;
     } finally {
-      setProgress(snapshot(false));
+      show(false);
       void queryClient.invalidateQueries({ queryKey: queryKeys.requests });
       void queryClient.invalidateQueries({ queryKey: queryKeys.arrStatus });
     }

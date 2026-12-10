@@ -146,23 +146,23 @@ def inbox_filters(
     )
 
 
-class LanguageFacet(BaseModel):
+class LanguageFacet(PassthroughModel):
     code: str  # "" = no language recorded
     count: int
 
 
-class PersonFacet(BaseModel):
+class PersonFacet(PassthroughModel):
     username: str
     count: int
 
 
-class StatusCounts(BaseModel):
+class StatusCounts(PassthroughModel):
     pending: int = 0
     sent: int = 0
     rejected: int = 0
 
 
-class MediaCounts(BaseModel):
+class MediaCounts(PassthroughModel):
     movie: int = 0
     show: int = 0
 
@@ -222,8 +222,7 @@ def _sort_key(row: Row, sort: InboxSort) -> tuple:
         return (row.rating, row.demand, row.id)
     if sort == "demand":
         return (row.demand, row.rating, row.id)
-    # A title with no clock is last when reversed.
-    return (row.updated_at is not None, row.updated_at or datetime.min, row.id)
+    return (row.updated_at, row.id)
 
 
 @dataclass
@@ -261,10 +260,12 @@ def _scan_inbox(session: Session, f: InboxFilters) -> _Scan:
     matched.sort(key=lambda r: _sort_key(r, f.sort), reverse=True)
     return _Scan(
         ids=[r.id for r in matched],
-        counts=StatusCounts(**{k: v for k, v in status_counts.items() if k in StatusCounts.model_fields}),
+        counts=StatusCounts(
+            pending=status_counts["pending"], sent=status_counts["sent"], rejected=status_counts["rejected"]
+        ),
         languages=[LanguageFacet(code=c, count=n) for c, n in sorted(languages.items())],
         people=[PersonFacet(username=u, count=n) for u, n in sorted(people.items(), key=lambda kv: (-kv[1], kv[0]))],
-        media=MediaCounts(**{k: v for k, v in media.items() if k in MediaCounts.model_fields}),
+        media=MediaCounts(movie=media["movie"], show=media["show"]),
     )
 
 
@@ -919,7 +920,7 @@ class SendOutcomeOut(PassthroughModel):
 
 _CLAIMED_DETAIL = {
     "outcome_unknown": (
-        "A previous send of this title needs checking. Check Radarr or Sonarr, "
+        "A previous send of this title needs checking. Check the app you sent it to, "
         "then use Allow retry under \u201cSends we couldn\u2019t confirm\u201d."
     ),
     "succeeded": "This title was already sent.",

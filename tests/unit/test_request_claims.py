@@ -11,9 +11,9 @@ from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 from shortlist.server.db.models import RequestCandidate
 from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
-    claimed_request_entries,
     durable_handled_requests,
     recently_refused_requests,
+    request_entry_claim_statuses,
     request_send_entry,
     reserve_request_dispatches,
 )
@@ -272,4 +272,4 @@ def test_a_claim_without_a_candidate_flags_only_its_own_title(request_env):
         )
         session.commit()
         other, same = entry(None, 2), entry(None, 1)
-        assert claimed_request_entries(session, [other, same]) == [same]
+        assert [e for e, _ in request_entry_claim_statuses(session, [other, same])] == [same]

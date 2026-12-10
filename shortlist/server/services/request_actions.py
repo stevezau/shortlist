@@ -213,14 +213,9 @@ def request_entry_claim_statuses(session: Session, entries: list[dict]) -> list[
     return blocked
 
 
-def claimed_request_entries(session: Session, entries: list[dict]) -> list[dict]:
-    """The entries that already have a blocking acquisition claim."""
-    return [entry for entry, _ in request_entry_claim_statuses(session, entries)]
-
-
 def ensure_request_entries_available(session: Session, entries: list[dict]) -> None:
     """Refuse the whole operation when any entry already has a blocking acquisition claim."""
-    if claimed_request_entries(session, entries):
+    if request_entry_claim_statuses(session, entries):
         raise ValueError(
             "A selected title already has a reserved, completed or uncertain acquisition. "
             "Review its operation before retrying."

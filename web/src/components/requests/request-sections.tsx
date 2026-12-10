@@ -494,7 +494,7 @@ export function SentSection({
             loading={clear.isPending}
             disabled={busy}
             onClick={onClearAll}
-            title="Clears these from the log. The titles stay in Radarr or Sonarr and won't be asked for again."
+            title="Clears every title the filters match from the log. The titles stay in Radarr or Sonarr and won't be asked for again."
           >
             {!clear.isPending && (
               <Trash2 aria-hidden="true" />

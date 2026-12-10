@@ -390,11 +390,11 @@ it shows why no row was built and how many titles they have watched so far.
 ## Requests
 
 The approval inbox for titles your picks wanted but the library doesn't have. **Send** approves a
-title to Radarr or Sonarr, **Reject** stops it coming back, and **Delete** removes it. See
+title to Radarr or Sonarr, **Reject** stops it coming back, and **Dismiss** removes it for now. See
 [Requests](https://shortlistapp.dev/guides/requests/).
 
 <div class="preview-gallery">
-  <figure><a href="https://shortlistapp.dev/images/preview-requests.webp"><img src="https://shortlistapp.dev/images/preview-requests.webp" alt="Requests with direct Send, Delete and Reject actions" loading="lazy"></a></figure>
+  <figure><a href="https://shortlistapp.dev/images/preview-requests.webp"><img src="https://shortlistapp.dev/images/preview-requests.webp" alt="Requests with direct Send, Dismiss and Reject actions" loading="lazy"></a></figure>
 </div>
 
 ## Activity
@@ -3866,6 +3866,14 @@ GET  /api/requests/row-sources?pattern=
   - Every filter applies before paging. `wanted_by` repeats one `wanters` username per value and keeps a title any of them wanted. `media_type` is `movie` or `show`. `min_rating` and `min_votes` set floors. `language` is an ISO 639-1 code, and an empty value means titles with no language recorded. `q` (max 200) matches a title, a username or a display name. Omitted means no filter.
   - `total` counts the titles every filter matches. `counts` gives `{pending, sent, rejected}` with every filter except `status`. `languages` (`[{code, count}]`), `people` (`[{username, count}]`) and `media` (`{movie, show}`) count the chosen tab with every filter except their own, so choosing one value still shows the others.
   - Titles cleared from the Sent log are left out of everything.
+  - **Breaking change.** The response was a JSON list of up to 500 titles with every status mixed. Now it is one page of one tab:
+
+    ```
+    before: GET /api/requests            -> [{...}, {...}]
+    after:  GET /api/requests?status=sent -> {"items": [{...}], "total": 1539, "counts": {...}, ...}
+    ```
+
+    To migrate, call once per status with `status=`, page each with `limit` and `offset` until you have `total` rows, and read the rows from `items`.
 - `GET /api/requests/ids` takes the same filters and returns the ids of every matching title as a list, in the same order and with no paging. The inbox uses it for "select all". The action endpoints take at most 1000 ids each, so send a longer list in several calls.
 - `status` -> `{statuses: {request_id: "downloaded"|"downloading"|"queued"|"unmonitored"|null}, radarr: "ok"|"unreachable"|"off", sonarr: same}`. Live Sonarr and Radarr status for waiting and sent items. Rejected items are skipped. `null` means the app doesn't track it. `radarr` and `sonarr` report reachability separately. The list itself makes no Arr calls. The inbox polls it every 10s only while a title is downloading, and every 30s while an app is unreachable.
 - `reject` is permanent and changes only waiting titles. A sent or already rejected id is skipped and not counted. `restore` un-rejects, moving titles back to Waiting. `delete` removes titles, which can re-surface. `clear` hides sent items from the log without un-sending them. The record stays, so the title isn't re-requested.

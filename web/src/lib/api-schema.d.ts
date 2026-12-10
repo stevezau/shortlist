@@ -5196,6 +5196,8 @@ export interface components {
             code: string;
             /** Count */
             count: number;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * LibraryCollectionOut
@@ -5351,6 +5353,8 @@ export interface components {
              * @default 0
              */
             show: number;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * NotificationOut
@@ -5566,6 +5570,8 @@ export interface components {
             count: number;
             /** Username */
             username: string;
+        } & {
+            [key: string]: unknown;
         };
         /** PersonReadyOut */
         PersonReadyOut: {
@@ -7372,6 +7378,8 @@ export interface components {
              * @default 0
              */
             sent: number;
+        } & {
+            [key: string]: unknown;
         };
         /** StatusOut */
         StatusOut: {

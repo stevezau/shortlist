@@ -6,14 +6,12 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from types import SimpleNamespace
 
 import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from shortlist.server.api.requests import _sort_key
 from shortlist.server.db.models import Collection, RequestCandidate, User
 from shortlist.server.settings_store import SettingsStore
 
@@ -129,18 +127,6 @@ class TestPagingNeverRepeatsOrSkips:
         assert titles("recent") == ["tie-rated", "wanted", "low"]
         assert titles("rating") == ["tie-rated", "low", "wanted"]  # rating, then demand
         assert titles("demand") == ["wanted", "tie-rated", "low"]  # demand, then rating
-
-    def test_recent_puts_an_undated_row_after_every_dated_one(self):
-        # The column is NOT NULL, so a stored row never lacks a clock; the sort key still must not crash on one.
-        rows = [
-            SimpleNamespace(id=1, updated_at=None),
-            SimpleNamespace(id=2, updated_at=_EPOCH),
-            SimpleNamespace(id=3, updated_at=_EPOCH + timedelta(days=1)),
-        ]
-
-        ordered = sorted(rows, key=lambda row: _sort_key(row, "recent"), reverse=True)
-
-        assert [row.id for row in ordered] == [3, 2, 1]
 
     def test_an_unknown_sort_or_status_is_refused(self, client: TestClient):
         assert client.get("/api/requests", params={"sort": "newest"}).status_code == 422
@@ -385,7 +371,7 @@ class TestWantedByFilter:
         assert _get(client, status="sent")["total"] == 253
         assert _get(client, status="sent", wanted_by="")["total"] == 253
 
-    def test_the_status_order_survives_the_filter(self, client: TestClient):
+    def test_each_status_stays_on_its_own_tab_under_a_filter(self, client: TestClient):
         """Each status has its own tab, and the filter must not move a title to another."""
         _seed(
             client,

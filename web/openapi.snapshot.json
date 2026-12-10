@@ -4735,6 +4735,7 @@
         "type": "object"
       },
       "LanguageFacet": {
+        "additionalProperties": true,
         "properties": {
           "code": {
             "title": "Code",
@@ -5037,6 +5038,7 @@
         "type": "object"
       },
       "MediaCounts": {
+        "additionalProperties": true,
         "properties": {
           "movie": {
             "default": 0,
@@ -5550,6 +5552,7 @@
         "type": "object"
       },
       "PersonFacet": {
+        "additionalProperties": true,
         "properties": {
           "count": {
             "title": "Count",
@@ -10032,6 +10035,7 @@
         "type": "object"
       },
       "StatusCounts": {
+        "additionalProperties": true,
         "properties": {
           "pending": {
             "default": 0,
