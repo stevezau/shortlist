@@ -15111,7 +15111,7 @@
     },
     "/api/requests/reject": {
       "post": {
-        "description": "Permanently dismiss the given titles.\n\nA rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use\n`/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it\nagain.",
+        "description": "Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count\ncovers only the titles changed.\n\nA rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use\n`/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it\nagain.",
         "operationId": "reject_requests_api_requests_reject_post",
         "requestBody": {
           "content": {

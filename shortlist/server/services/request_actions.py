@@ -165,12 +165,18 @@ def ensure_request_claims_available(session: Session, rows: list[RequestCandidat
     ensure_request_entries_available(session, entries)
 
 
-def ensure_request_entries_available(session: Session, entries: list[dict]) -> None:
-    """Compare immutable title identities even after the inbox candidate was archived."""
+_BLOCKING_CLAIM_STATUSES = ("reserved", "external_started", "outcome_unknown", "succeeded")
+
+
+def claimed_request_entries(session: Session, entries: list[dict]) -> list[dict]:
+    """The entries whose candidate or title identity has an outstanding, uncertain or completed acquisition.
+
+    Compares immutable title identities, so a claim still matches after the inbox candidate was archived.
+    """
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 
     if not entries:
-        return
+        return []
     ids = [entry["candidate_id"] for entry in entries if entry.get("candidate_id") is not None]
     conditions = [AssistantRequestDispatch.candidate_id.in_(ids)] if ids else []
     conditions.extend(
@@ -180,15 +186,26 @@ def ensure_request_entries_available(session: Session, entries: list[dict]) -> N
         )
         for entry in entries
     )
-    exists = session.scalar(
-        select(AssistantRequestDispatch.id)
-        .where(
-            AssistantRequestDispatch.status.in_(("reserved", "external_started", "outcome_unknown", "succeeded")),
-            or_(*conditions),
-        )
-        .limit(1)
-    )
-    if exists is not None:
+    claims = session.execute(
+        select(
+            AssistantRequestDispatch.candidate_id,
+            AssistantRequestDispatch.request_body["title"]["tmdb_id"].as_integer(),
+            AssistantRequestDispatch.request_body["title"]["media_type"].as_string(),
+        ).where(AssistantRequestDispatch.status.in_(_BLOCKING_CLAIM_STATUSES), or_(*conditions))
+    ).all()
+    claimed_candidates = {candidate_id for candidate_id, _, _ in claims}
+    claimed_titles = {(tmdb_id, media_type) for _, tmdb_id, media_type in claims}
+    return [
+        entry
+        for entry in entries
+        if entry.get("candidate_id") in claimed_candidates
+        or (entry["title"]["tmdb_id"], entry["title"]["media_type"]) in claimed_titles
+    ]
+
+
+def ensure_request_entries_available(session: Session, entries: list[dict]) -> None:
+    """Refuse the whole operation when any entry already has a blocking acquisition claim."""
+    if claimed_request_entries(session, entries):
         raise ValueError(
             "A selected title already has a reserved, completed or uncertain acquisition. "
             "Review its operation before retrying."

@@ -183,6 +183,15 @@ class TestFiltersApplyBeforePaging:
         assert [i["title"] for i in _get(client, q="MIK")["items"]] == ["By mike"]  # the username
         assert _get(client, q="nobody-here")["items"] == []
 
+    def test_the_media_type_alone_narrows_the_list_and_its_total(self, client: TestClient):
+        _seed(client, [{"title": "Film", "media_type": "movie"}, {"title": "Show", "media_type": "show"}])
+
+        page = _get(client, media_type="movie")
+
+        assert [i["title"] for i in page["items"]] == ["Film"]
+        assert page["total"] == 1
+        assert page["counts"]["pending"] == 1
+
     def test_the_search_is_bounded(self, client: TestClient):
         assert client.get("/api/requests", params={"q": "x" * 201}).status_code == 422
 
@@ -260,6 +269,17 @@ class TestIdsEndpoint:
         assert response.status_code == 200
         assert response.json() == _walk(client, limit=25, sort=sort, language="it")
         assert len(response.json()) == 130
+
+    def test_ids_with_a_search_match_the_paged_walk(self, client: TestClient):
+        with client.app.state.sessions() as session:
+            session.query(User).filter_by(username="sarah").one().nickname = "Sazza"
+            session.commit()
+        _seed(client, [{"title": f"Film {i}", "wanters": ["sarah"] if i % 3 == 0 else []} for i in range(60)])
+
+        response = client.get("/api/requests/ids", params={"q": "sazza"})
+
+        assert response.json() == _walk(client, limit=7, q="sazza")
+        assert len(response.json()) == 20
 
     def test_ids_are_not_limited_to_a_page(self, client: TestClient):
         _seed(client, [{} for _ in range(1100)])

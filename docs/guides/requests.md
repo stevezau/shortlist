@@ -135,11 +135,15 @@ wanted**. The language choice lists only the languages on the current tab, and t
 language on record are under **Unknown**. Active filters show as removable chips beside **Clear
 filters**, and switching tabs clears them.
 
+Each tab shows one page at a time. **Per page** sets 10, 25, 50, 100 or 200 titles, and Shortlist remembers it in this browser. **Clear all** and **Allow all again** act on every title the filters match, on every page.
+
 Posters load from `image.tmdb.org`. A blocked host, or a title with no artwork, shows a placeholder
 tile.
 
 Each waiting title has **Send**, **Delete** and **Reject**. Tick several titles to use the same
-buttons on the action bar; **Clear selection** unticks them. For a title you're not sending:
+buttons on the action bar; **Clear selection** unticks them. Tick the box at the top to select the page, then choose **Select all N waiting titles** to select every waiting title the filters match. Sending more than 25 titles asks you to confirm, then goes 25 at a time. **Stop** ends it between batches, and the titles not yet sent stay in Waiting.
+
+For a title you're not sending:
 
 - **Reject** is a permanent "no". The title is never re-queued or auto-sent by a later run, and moves
   to the **Rejected** tab. **Allow again** (or **Allow all again**) on that tab moves it back to

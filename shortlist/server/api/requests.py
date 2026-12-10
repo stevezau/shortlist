@@ -215,14 +215,15 @@ def _failed_filters(row: Row, f: InboxFilters, display_names: dict[str, str]) ->
 
 
 def _sort_key(row: Row, sort: InboxSort) -> tuple:
-    # Each ends in `id desc`, so offset paging never repeats or skips a row that ties on the rest.
+    """Sorted with `reverse=True`. Each key ends in `id`, so offset paging never repeats or skips a row that
+    ties on the rest.
+    """
     if sort == "rating":
-        return (-row.rating, -row.demand, -row.id)
+        return (row.rating, row.demand, row.id)
     if sort == "demand":
-        return (-row.demand, -row.rating, -row.id)
-    # No clock sorts last.
-    stamp = row.updated_at.timestamp() if row.updated_at else float("-inf")
-    return (-stamp, -row.id)
+        return (row.demand, row.rating, row.id)
+    # A title with no clock is last when reversed.
+    return (row.updated_at is not None, row.updated_at or datetime.min, row.id)
 
 
 @dataclass
@@ -257,7 +258,7 @@ def _scan_inbox(session: Session, f: InboxFilters) -> _Scan:
             people.update(set(row.wanters or []))
         if failed <= {"media_type"}:
             media[row.media_type] += 1
-    matched.sort(key=lambda r: _sort_key(r, f.sort))
+    matched.sort(key=lambda r: _sort_key(r, f.sort), reverse=True)
     return _Scan(
         ids=[r.id for r in matched],
         counts=StatusCounts(**{k: v for k, v in status_counts.items() if k in StatusCounts.model_fields}),
@@ -347,14 +348,19 @@ class RejectedOut(PassthroughModel):
 
 @router.post("/reject", response_model=RejectedOut)
 def reject_requests(body: RequestAction, request: Request) -> dict:
-    """Permanently dismiss the given titles.
+    """Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
+    covers only the titles changed.
 
     A rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use
     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
     again.
     """
     with request.app.state.sessions() as session:
-        rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids)).all()
+        rows = (
+            session.query(RequestCandidate)
+            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
+            .all()
+        )
         for row in rows:
             row.status = "rejected"
         session.add(Event(scope="requests.reject", level="info", message={"ids": body.ids, "count": len(rows)}))
@@ -911,6 +917,12 @@ class SendOutcomeOut(PassthroughModel):
     detail: str
 
 
+_CLAIMED_DETAIL = (
+    "A previous send of this title has not finished or needs checking. Check Radarr or Sonarr, "
+    "then use Allow retry under \u201cSends we couldn\u2019t confirm\u201d."
+)
+
+
 class SendOut(PassthroughModel):
     sent: int  # counts "would_request" too, so a dry run still reports what it would have done
     dry_run: bool
@@ -938,6 +950,7 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
         from types import SimpleNamespace
 
         from shortlist.server.services.request_actions import (
+            claimed_request_entries,
             finish_request_dispatch,
             missing_title,
             request_send_entry,
@@ -953,6 +966,20 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
                 .all()
             )
             entries = [request_send_entry(session, row, cfg) for row in rows]
+            # One claimed title must not stall the batch: report it and send the rest.
+            claimed_ids = {entry["candidate_id"] for entry in claimed_request_entries(session, entries)}
+            skipped = [
+                {
+                    "id": entry["candidate_id"],
+                    "title": entry["title"]["title"],
+                    "status": "skipped_claimed",
+                    "detail": _CLAIMED_DETAIL,
+                }
+                for entry in entries
+                if entry["candidate_id"] in claimed_ids
+            ]
+            rows = [row for row in rows if row.id not in claimed_ids]
+            entries = [entry for entry in entries if entry["candidate_id"] not in claimed_ids]
             overrides = {
                 c.slug: row_request_overrides(c) for c in session.query(Collection).all() if c.build != "shared"
             }
@@ -969,7 +996,7 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
         # Individual durable checkpoints share one invocation-local client cache and server clock.
         # No database transaction remains open during metadata reads or acquisition calls.
         batch = RequestBatch()
-        outcomes = []
+        outcomes = list(skipped)
         for entry in entries:
             dispatch_id = dispatch_ids.get(entry["candidate_id"])
             if dispatch_id is not None:

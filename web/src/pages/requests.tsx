@@ -31,7 +31,8 @@ import {
   type RequestSort,
   type RequestView,
 } from "@/components/requests/request-parts";
-import { RequestPager, readPageSize, savePageSize } from "@/components/requests/request-pager";
+import { RequestPager } from "@/components/requests/request-pager";
+import { readPageSize, savePageSize } from "@/lib/request-page-size";
 import { Button } from "@/components/ui/button";
 import { apiErrorMessage } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
@@ -114,7 +115,17 @@ export function RequestsPage() {
   // Which list this is: any change of tab, filter or sort starts again from the first page with nothing
   // ticked. Page and selection are stored with the key they were made under, so a stale one reads as empty
   // without an effect to reset it.
-  const listKey = JSON.stringify([view, sort, media, minRating, minVotes, language, [...people].sort(), searchText]);
+  const listParams: Omit<RequestListParams, "limit" | "offset"> = {
+    status: TAB_STATUS[view],
+    sort,
+    wanted_by: [...people].sort(),
+    media_type: media === "all" ? undefined : media,
+    min_rating: Number(minRating) || undefined,
+    min_votes: Number(minVotes) || undefined,
+    language: language === ANY_LANGUAGE ? undefined : language,
+    q: searchText || undefined,
+  };
+  const listKey = JSON.stringify(listParams);
   const pageKey = `${listKey}|${pageSize}`;
   const [pageAt, setPageAt] = useState({ key: "", page: 0 });
   const page = pageAt.key === pageKey ? pageAt.page : 0;
@@ -124,18 +135,7 @@ export function RequestsPage() {
   const setSelected = (update: (prev: Set<number>) => Set<number>) =>
     setTicked({ key: listKey, ids: update(selected) });
 
-  const params: RequestListParams = {
-    status: TAB_STATUS[view],
-    sort,
-    wanted_by: [...people].sort(),
-    media_type: media === "all" ? undefined : media,
-    min_rating: Number(minRating) || undefined,
-    min_votes: Number(minVotes) || undefined,
-    language: language === ANY_LANGUAGE ? undefined : language,
-    q: searchText || undefined,
-    limit: pageSize,
-    offset: page * pageSize,
-  };
+  const params: RequestListParams = { ...listParams, limit: pageSize, offset: page * pageSize };
   const requestsQuery = useRequestsPage(params);
   const data = requestsQuery.data;
   // What the controls were built from is only trustworthy once the answer is for THIS request; while the
@@ -179,12 +179,18 @@ export function RequestsPage() {
   // Whether anything is hiding titles right now — drives the "Clear filters" control and the
   // "nothing clears these filters" note. The media split is excluded on purpose: it only renders
   // when both types are present, so it can never be the reason a list is empty.
-  const filtered =
-    minRating !== "0" ||
-    minVotes !== "0" ||
-    language !== ANY_LANGUAGE ||
-    people.size > 0 ||
-    searchText !== "";
+  const refinements = {
+    rating: minRating !== "0",
+    votes: minVotes !== "0",
+    language: language !== ANY_LANGUAGE,
+    people: people.size > 0,
+    media: media !== "all",
+    search: searchText !== "",
+  };
+  // Whether any refinement other than `skip` is set: it can be what hides a facet value the controls miss.
+  const narrowedExcept = (skip: keyof typeof refinements) =>
+    Object.entries(refinements).some(([name, on]) => on && name !== skip);
+  const filtered = narrowedExcept("media");
 
   // Which tab is really on screen. Waiting and Sent are always offered; Rejected only exists once
   // something has been rejected, so a stale `?tab=rejected` — or the last rejected title being
@@ -202,16 +208,12 @@ export function RequestsPage() {
     () => peopleOn(data?.people ?? [], nameOf, usernames),
     [data, nameOf, usernames],
   );
-  const peopleChips = peopleOptions;
-  const activePeople = people;
   // A name nobody on the server carries any more is dropped rather than left filtering: filtering on it
   // would empty the list with no visible chip to un-tick. While another filter is set, a name can be
   // missing only because that filter hides their titles, so it stays.
-  const narrowedBesidesPeople =
-    minRating !== "0" || minVotes !== "0" || language !== ANY_LANGUAGE || media !== "all" || searchText !== "";
   if (
     fresh &&
-    !narrowedBesidesPeople &&
+    !narrowedExcept("people") &&
     [...people].some((name) => !peopleOptions.some((p) => p.name === name))
   ) {
     setPeople(new Set([...people].filter((name) => peopleOptions.some((p) => p.name === name))));
@@ -221,15 +223,13 @@ export function RequestsPage() {
   // left filtering, the same self-healing the media filter does. The facet leaves out the language filter
   // itself, but not the others: while one of them is set, a language can be missing only because that
   // filter hides its titles, and it stays so its chip can be removed.
-  const narrowedBesidesLanguage =
-    minRating !== "0" || minVotes !== "0" || people.size > 0 || media !== "all" || searchText !== "";
   const offeredLanguages = languageOptions(data?.languages ?? []);
   const languageChoices =
     language === ANY_LANGUAGE || offeredLanguages.some((o) => o.value === language)
       ? offeredLanguages
       : [...offeredLanguages, { value: language, label: language ? languageName(language) : "Unknown" }];
   const activeLanguage =
-    !fresh || narrowedBesidesLanguage || offeredLanguages.some((o) => o.value === language)
+    !fresh || narrowedExcept("language") || offeredLanguages.some((o) => o.value === language)
       ? language
       : ANY_LANGUAGE;
   if (activeLanguage !== language) setLanguage(activeLanguage);
@@ -238,9 +238,7 @@ export function RequestsPage() {
   // (splitting an all-movies queue helps no one). A stale choice falls back to "all" once one type is gone,
   // unless another filter is what hid the other type.
   const showMediaFilter = (data?.media.movie ?? 0) > 0 && (data?.media.show ?? 0) > 0;
-  const narrowedBesidesMedia =
-    minRating !== "0" || minVotes !== "0" || language !== ANY_LANGUAGE || people.size > 0 || searchText !== "";
-  if (fresh && !narrowedBesidesMedia && !showMediaFilter && media !== "all") setMedia("all");
+  if (fresh && !narrowedExcept("media") && !showMediaFilter && media !== "all") setMedia("all");
 
   // How many of the Filters menu's own choices are set, for the count on its button.
   const menuFiltersSet =
@@ -279,10 +277,10 @@ export function RequestsPage() {
   // Every title the filters match, on any page. Waiting is the only tab with a selection, but the same
   // answer serves "Clear all" and "Allow all again".
   const matchingIds = async (): Promise<number[]> =>
-    total <= items.length ? items.map((r) => r.id) : idsQuery.mutateAsync(params);
+    total <= items.length ? items.map((r) => r.id) : idsQuery.mutateAsync(listParams);
 
   const selectAllMatching = () =>
-    idsQuery.mutate(params, {
+    idsQuery.mutate(listParams, {
       onSuccess: (ids) => setSelected(() => new Set(ids)),
     });
 
@@ -408,13 +406,13 @@ export function RequestsPage() {
                       {(showMediaFilter || total > 1 || filtered) && (
                         <div className="flex flex-wrap items-center gap-2">
                           {(showMediaFilter || media !== "all") && (
-                            <select aria-label="Filter by library" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="h-9 rounded-md border bg-background px-3 text-xs"><option value="all">All types ({(data?.media.movie ?? 0) + (data?.media.show ?? 0)})</option><option value="movie">Movies ({data?.media.movie ?? 0})</option><option value="show">Shows ({data?.media.show ?? 0})</option></select>
+                            <select aria-label="Filter by library" value={media} onChange={(event) => setMedia(event.target.value as MediaFilter)} className="h-9 rounded-md border bg-background px-3 text-xs"><option value="all">All types ({((data?.media.movie ?? 0) + (data?.media.show ?? 0)).toLocaleString()})</option><option value="movie">Movies ({(data?.media.movie ?? 0).toLocaleString()})</option><option value="show">Shows ({(data?.media.show ?? 0).toLocaleString()})</option></select>
                           )}
                           {(total > 1 || filtered) && (
                             <>
                               <PeopleFilter
-                                people={peopleChips}
-                                selected={activePeople}
+                                people={peopleOptions}
+                                selected={people}
                                 onToggle={togglePerson}
                                 query={query}
                                 onQuery={setQuery}
@@ -503,8 +501,8 @@ export function RequestsPage() {
                               }}
                             />
                           )}
-                          {peopleChips
-                            .filter((person) => activePeople.has(person.name))
+                          {peopleOptions
+                            .filter((person) => people.has(person.name))
                             .map((person) => (
                               <FilterChip
                                 key={person.name}

@@ -184,6 +184,13 @@ class TestRequestsApi:
         rows = {r["tmdb_id"]: r for r in _inbox(client)}
         assert rows[10]["status"] == "rejected"
 
+    def test_reject_leaves_a_sent_title_sent_and_does_not_count_it(self, client: TestClient):
+        """A stale selection can still hold an id that was sent meanwhile; rejecting must not rewrite it."""
+        body = client.post("/api/requests/reject", json={"ids": [1, 3]}).json()
+        assert body["rejected"] == 1
+        rows = {r["tmdb_id"]: r for r in _inbox(client)}
+        assert rows[30]["status"] == "sent" and rows[10]["status"] == "rejected"
+
     def test_every_inbox_action_returns_its_own_count_and_nothing_else(self, client: TestClient):
         """One assertion per action, because each names its count differently and the UI reads the
         name — `deleted` arriving where `cleared` was expected is a silent no-op in the inbox."""

@@ -895,7 +895,8 @@ export interface paths {
         put?: never;
         /**
          * Reject Requests
-         * @description Permanently dismiss the given titles.
+         * @description Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
+         *     covers only the titles changed.
          *
          *     A rejected title stays on file, leaves the pending list, and later runs do not queue it again. Use
          *     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it

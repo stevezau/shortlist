@@ -23,7 +23,7 @@ import {
 import { apiErrorMessage } from "@/lib/api";
 import { settingBool, settingString } from "@/lib/format";
 import { SEND_BATCH } from "@/lib/request-batches";
-import type { BatchedSend } from "@/lib/use-batched-send";
+import type { BatchedSend, BatchSendProgress } from "@/lib/use-batched-send";
 import type {
   useClearRequests,
   useRequestAgain,
@@ -64,6 +64,13 @@ export function SendingSummary() {
 }
 
 /** Sends the server could not confirm, listed until the owner has checked the destination and allows a retry. */
+function progressLine({ done, total, sent, running, stopped, error }: BatchSendProgress): string {
+  const counts = `${done.toLocaleString()} of ${total.toLocaleString()} done`;
+  if (!running && stopped) return `Stopped. ${counts}, ${sent.toLocaleString()} sent. The rest are still waiting.`;
+  if (!running && error != null) return `${counts}. The next batch failed, and the rest are still waiting.`;
+  return `${counts}, ${sent.toLocaleString()} sent.`;
+}
+
 export function AcquisitionClaims() {
   const claimsQuery = useAcquisitionClaims();
   const releaseClaim = useReleaseAcquisitionClaim();
@@ -323,7 +330,7 @@ export function WaitingSection({
 
       {offerSelectAll && (
         <p className="px-1 text-sm text-muted-foreground">
-          {`All ${items.length.toLocaleString()} on this page are selected. `}
+          {`All ${items.length.toLocaleString()} titles on this page are selected. `}
           <button
             type="button"
             onClick={selectAllMatching}
@@ -341,15 +348,7 @@ export function WaitingSection({
       )}
       {progress && (
         <div role="status" className="flex flex-wrap items-center gap-3 rounded-lg border bg-card px-3 py-2 text-sm">
-          <span>
-            {progress.running
-              ? `Sent ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`
-              : progress.stopped
-                ? `Stopped after ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}. The rest are still waiting.`
-                : progress.error
-                  ? `Sent ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}, then a request failed. The rest are still waiting.`
-                  : `Sent ${progress.done.toLocaleString()} of ${progress.total.toLocaleString()}`}
-          </span>
+          <span>{progressLine(progress)}</span>
           {progress.running ? (
             <Button variant="outline" size="sm" onClick={batch.stop}>
               Stop
@@ -427,7 +426,7 @@ export function WaitingSection({
           <DialogHeader>
             <DialogTitle>{`Send ${count} titles?`}</DialogTitle>
             <DialogDescription>
-              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} titles, ${SEND_BATCH} at a time. You can stop part way. Keep this page open until it finishes.`}
+              {`This asks ${viaSeerr ? "Overseerr" : "Radarr or Sonarr"} for ${count} titles, ${SEND_BATCH} at a time. Stop any time. Titles not yet sent stay in Waiting. Leaving this page ends the sending.`}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

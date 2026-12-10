@@ -6,10 +6,10 @@ import { queryKeys } from "./queries";
 import { chunk, SEND_BATCH } from "./request-batches";
 
 export type BatchSendProgress = {
-  /** Titles handed to the server so far. */
+  /** Titles whose batch the server has answered, whether or not each was sent. */
   done: number;
   total: number;
-  /** Titles the server actually asked for, which can be fewer than `done`. */
+  /** Titles the server asked Radarr or Sonarr for, which can be fewer than `done`. */
   sent: number;
   running: boolean;
   stopped: boolean;
@@ -19,7 +19,7 @@ export type BatchSendProgress = {
 
 /**
  * Sends a long selection in batches of `SEND_BATCH`, one request after another, so the page can show
- * "Sent 150 of 1,539" and stop between batches. Closing the tab ends the loop and leaves the rest
+ * "150 of 1,539 done, 140 sent" and stop between batches. Closing the tab ends the loop and leaves the rest
  * waiting. Lists refresh once, when the loop ends.
  */
 export function useBatchedSend() {
@@ -27,7 +27,7 @@ export function useBatchedSend() {
   const [progress, setProgress] = useState<BatchSendProgress | null>(null);
   const stopRequested = useRef(false);
 
-  const start = async (ids: number[], dryRun = false) => {
+  const start = async (ids: number[]) => {
     stopRequested.current = false;
     let done = 0;
     let sent = 0;
@@ -44,7 +44,7 @@ export function useBatchedSend() {
     try {
       for (const batch of chunk(ids, SEND_BATCH)) {
         if (stopRequested.current) break;
-        const result = await api.sendRequests(batch, dryRun);
+        const result = await api.sendRequests(batch);
         done += batch.length;
         sent += result.sent;
         setProgress(snapshot(true));

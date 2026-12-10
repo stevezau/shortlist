@@ -10,7 +10,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { AcquisitionClaim, RequestCandidate, RequestListParams, RequestPage, User } from "@/lib/types";
+import type { AcquisitionClaim, RequestCandidate, RequestListParams, RequestPage, RequestSendResult, User } from "@/lib/types";
 import { RequestsPage } from "@/pages/requests";
 import { makeUser } from "@/test/user-fixtures";
 
@@ -37,8 +37,9 @@ const {
   listRequestsPage: vi.fn((_params: RequestListParams) => undefined),
   listRequestIds: vi.fn((_params: RequestListParams) => undefined),
   getUsers: vi.fn((): Promise<unknown[]> => Promise.resolve([])),
-  sendRequests: vi.fn((_ids: number[], _dryRun?: boolean) =>
-    Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }),
+  sendRequests: vi.fn(
+    (_ids: number[], _dryRun?: boolean): Promise<RequestSendResult> =>
+      Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }),
   ),
   rejectRequests: vi.fn((_ids: number[]) => Promise.resolve({ rejected: 1 })),
   deleteRequests: vi.fn((_ids: number[]) => Promise.resolve({ deleted: 1 })),
@@ -804,7 +805,7 @@ describe("RequestsPage", () => {
     ]);
     renderPage();
     await screen.findByRole("tab", { name: "Sent (1)" });
-    expect(screen.getByRole("tab", { name: "Waiting (1539)" })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Waiting (1,539)" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Rejected (1)" })).toBeTruthy();
 
     await userEvent.click(screen.getByRole("tab", { name: "Sent (1)" }));
@@ -924,7 +925,7 @@ describe("RequestsPage", () => {
       }),
     );
     renderPage();
-    await screen.findByText("1 to 60 of 60".replace("1 to 60 of 60", "Title 1"));
+    await screen.findByText("Title 1");
     await userEvent.click(screen.getByRole("checkbox", { name: /^60 waiting/ }));
 
     await userEvent.click(toolbar().getByRole("button", { name: /^Send 60/ }));
@@ -937,17 +938,17 @@ describe("RequestsPage", () => {
 
     await waitFor(() => expect(sendRequests).toHaveBeenCalledTimes(1));
     expect(sendRequests.mock.calls[0]?.[0]).toHaveLength(25);
-    expect(await screen.findByText("Sent 0 of 60")).toBeTruthy();
+    expect(await screen.findByText("0 of 60 done, 0 sent.")).toBeTruthy();
     release();
-    expect(await screen.findByText("Sent 25 of 60")).toBeTruthy();
+    expect(await screen.findByText("25 of 60 done, 25 sent.")).toBeTruthy();
     await waitFor(() => expect(sendRequests).toHaveBeenCalledTimes(2));
     release();
-    await screen.findByText("Sent 50 of 60");
+    await screen.findByText("50 of 60 done, 50 sent.");
     await waitFor(() => expect(sendRequests).toHaveBeenCalledTimes(3));
     expect(sendRequests.mock.calls[2]?.[0]).toHaveLength(10);
     release();
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
-    expect(screen.getByText("Sent 60 of 60")).toBeTruthy();
+    expect(screen.getByText("60 of 60 done, 60 sent.")).toBeTruthy();
     const everyId = sendRequests.mock.calls.flatMap(([ids]) => ids);
     expect(new Set(everyId).size).toBe(60);
     sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
@@ -973,8 +974,49 @@ describe("RequestsPage", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Stop" }));
     release();
 
-    expect(await screen.findByText(/Stopped after 25 of 60/)).toBeTruthy();
+    expect(await screen.findByText(/Stopped\. 25 of 60 done, 25 sent\./)).toBeTruthy();
     expect(sendRequests).toHaveBeenCalledTimes(1);
+    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
+  });
+
+  it("keeps going past a title the server skipped, and counts only the titles sent", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    sendRequests.mockImplementation((ids: number[]) =>
+      Promise.resolve({
+        sent: ids.length - 1,
+        dry_run: false,
+        outcomes: [{ id: ids[0] ?? 0, title: "Held", status: "skipped_claimed", detail: "A previous send is unfinished." }],
+      }),
+    );
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: /^60 waiting/ }));
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send 60/ }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send 60" }));
+
+    expect(await screen.findByText("60 of 60 done, 57 sent.")).toBeTruthy();
+    expect(sendRequests).toHaveBeenCalledTimes(3);
+    sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
+  });
+
+  it("says the next batch failed and the rest are still waiting", async () => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: 60 }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    sendRequests
+      .mockImplementationOnce((ids: number[]) => Promise.resolve({ sent: ids.length, dry_run: false, outcomes: [] }))
+      .mockImplementationOnce(() => Promise.reject(new Error("offline")));
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: /^60 waiting/ }));
+    await userEvent.click(toolbar().getByRole("button", { name: /^Send 60/ }));
+    await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Send 60" }));
+
+    expect(
+      await screen.findByText("25 of 60 done. The next batch failed, and the rest are still waiting."),
+    ).toBeTruthy();
     sendRequests.mockImplementation(() => Promise.resolve({ sent: 1, dry_run: false, outcomes: [] }));
   });
 

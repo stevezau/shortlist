@@ -8,7 +8,7 @@ import {
 
 import { api } from "./api";
 import { dailyCronTime, describeCron } from "./cron";
-import { ACTION_CHUNK, chunk } from "./request-batches";
+import { inChunks } from "./request-batches";
 import { runRefetchIntervalMs, runsListRefetchIntervalMs } from "./run-format";
 import { loadCachedReport, saveCachedReport } from "./report-cache";
 import { needsSetup } from "./season-draft";
@@ -1131,22 +1131,6 @@ export function useReleaseAcquisitionClaim() {
   });
 }
 
-/**
- * Runs an inbox action over any number of ids. The server takes at most `ACTION_CHUNK` per request, so
- * a long list goes as several requests one after another, and the lists refresh once, after the last.
- */
-async function inChunks<K extends string>(
-  ids: number[],
-  action: (ids: number[]) => Promise<Record<K, number>>,
-  countKey: K,
-): Promise<Record<K, number>> {
-  let count = 0;
-  for (const part of chunk(ids, ACTION_CHUNK)) {
-    count += (await action(part))[countKey];
-  }
-  return { [countKey]: count } as Record<K, number>;
-}
-
 export function useRejectRequests() {
   const queryClient = useQueryClient();
   return useMutation({
@@ -1186,7 +1170,8 @@ export function useClearRequests() {
 /** Every id the given filters match, for "select every title". */
 export function useRequestIds() {
   return useMutation({
-    mutationFn: (params: RequestListParams) => api.listRequestIds(params),
+    mutationFn: (params: Omit<RequestListParams, "limit" | "offset">) =>
+      api.listRequestIds(params),
   });
 }
 

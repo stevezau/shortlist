@@ -930,7 +930,7 @@ export function RequestTabs({
             aria-selected={selected}
             aria-controls={`${idBase}-panel`}
             tabIndex={selected ? 0 : -1}
-            aria-label={tab.count ? `${tab.label} (${tab.count})` : tab.label}
+            aria-label={tab.count ? `${tab.label} (${tab.count.toLocaleString()})` : tab.label}
             onClick={() => onChange(tab.value)}
             onKeyDown={(e) => {
               const step = KEY_STEP[e.key];
@@ -953,7 +953,7 @@ export function RequestTabs({
                   selected ? "bg-raised text-foreground" : "bg-muted text-muted-foreground",
                 )}
               >
-                {tab.count}
+                {tab.count.toLocaleString()}
               </span>
             )}
           </button>

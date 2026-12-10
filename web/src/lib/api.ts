@@ -914,11 +914,10 @@ export const api = {
   listRequestsPage: (params: RequestListParams): Promise<RequestPage> =>
     request(`/api/requests${requestQuery(params)}`),
 
-  /** Every id the same filters match, for "select every title". Paging params are ignored. */
-  listRequestIds: (params: RequestListParams): Promise<number[]> =>
-    request(
-      `/api/requests/ids${requestQuery({ ...params, limit: undefined, offset: undefined })}`,
-    ),
+  /** Every id the same filters match, for "select every title". */
+  listRequestIds: (
+    params: Omit<RequestListParams, "limit" | "offset">,
+  ): Promise<number[]> => request(`/api/requests/ids${requestQuery(params)}`),
 
   sendRequests: (ids: number[], dryRun = false): Promise<RequestSendResult> =>
     request("/api/requests/send", {
