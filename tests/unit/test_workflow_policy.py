@@ -177,12 +177,12 @@ def _ai_review_jobs() -> dict:
     return _load(ROOT / ".github" / "workflows" / "ai-review.yml")["jobs"]
 
 
-def test_the_review_check_has_no_if_and_is_named_for_its_base_branch():
-    # A job skipped by its own `if` reports Success to a required check. The name makes the check context
-    # `ai-review (dev)` or `ai-review (master)`, so a result for one base can't satisfy the other.
+def test_the_review_check_skips_only_drafts_and_is_named_for_its_base_branch():
+    # The name makes the check context `ai-review (dev)` or `ai-review (master)`, so a result for one base can't
+    # satisfy the other. A draft pull request can't merge, and leaving draft starts the review.
     jobs = _ai_review_jobs()
 
-    assert "if" not in jobs["ai-review"]
+    assert jobs["ai-review"]["if"] == "github.event.pull_request.draft == false"
     assert jobs["ai-review"]["name"] == "ai-review (${{ github.event.pull_request.base.ref }})"
     assert set(jobs) == {"ai-review", "comment"}
 
@@ -208,8 +208,11 @@ def test_the_review_job_only_reads_and_only_the_comment_job_writes_without_a_che
 def test_the_comment_job_skips_fork_pull_requests():
     comment = _ai_review_jobs()["comment"]
 
-    assert "always()" in comment["if"]
-    assert "github.event.pull_request.head.repo.full_name == github.repository" in comment["if"]
+    # The whole condition, not substrings: `||` in place of `&&` would keep every substring.
+    assert " ".join(comment["if"].split()) == (
+        "always() && github.event.pull_request.draft == false"
+        " && github.event.pull_request.head.repo.full_name == github.repository"
+    )
 
 
 def test_the_review_runs_the_base_branchs_script_and_reviewer_prompts():
@@ -398,7 +401,9 @@ def test_the_owners_agent_runs_without_telemetry():
     assert "datadoghq.com" not in harden["with"]["allowed-endpoints"]
 
 
-@pytest.mark.parametrize("body", ["@claude go", "@claude deliver", "@claude review", "@claude fix the typo"])
+@pytest.mark.parametrize(
+    "body", ["@claude go", "@claude please go", "@claude deliver", "@claude fix the typo", "@claude what is this"]
+)
 def test_the_owners_agent_cannot_read_the_git_token_or_install_code(body, tmp_path):
     denied = _denied_tools(body, tmp_path)
 
@@ -407,7 +412,7 @@ def test_the_owners_agent_cannot_read_the_git_token_or_install_code(body, tmp_pa
     for tool in ("Read", "Grep", "Glob"):
         for target in ("//proc/**", "//sys/**"):
             assert f"{tool}({target})" in denied
-        if body in ("@claude deliver", "@claude review"):
+        if body not in ("@claude go", "@claude please go"):
             assert f"{tool}(./.git/config)" in denied
         else:
             assert f"{tool}(./.git/config)" not in denied
@@ -455,6 +460,17 @@ READ_ONLY = {
         "@Claude Deliver",
         "@claude deliver\nplease",
         "@claude review",
+        "@claude what does X do",
+        "@claude goals",
+        "@claude fixture",
+        "@claude fix the typo",
+        "@claude fix x",
+        "@claude go through the logs",
+        "@claude go ahead",
+        "@claude-go",
+        '@claude deliver. I\'ll reply "@claude go" later',
+        "@claude review then go",
+        "@claude\ngo",
         "Thanks. @claude review this",
         "@claude, review",
         "@claude: deliver",
@@ -462,25 +478,30 @@ READ_ONLY = {
         "@claude, please review this",
     ],
 )
-def test_deliver_and_review_runs_are_read_only_and_told_so(body, tmp_path):
+def test_every_request_but_go_is_read_only_and_told_so(body, tmp_path):
     outputs = _mode_outputs(body, tmp_path)
 
     assert set(outputs["deny"].split(",")) >= READ_ONLY
     assert outputs["note"].startswith("This run is read-only")
+    assert "@claude go" in outputs["note"]
 
 
 @pytest.mark.parametrize(
     "body",
     [
         "@claude go",
+        "@Claude GO",
         "@claude go, answers: 1 yes",
-        "@claude deliverables are wrong here",
-        "@claude fix the review comments",
         "@claude go, then review it yourself",
-        "@claude fix the review comments",
+        "@claude please go",
+        "@claude, go",
+        "@claude go.",
+        "@claude go!",
+        "@claude go\nthen the details on the next line",
+        "thanks @claude go",
     ],
 )
-def test_go_and_other_requests_may_edit(body, tmp_path):
+def test_go_runs_may_edit(body, tmp_path):
     outputs = _mode_outputs(body, tmp_path)
 
     assert not READ_ONLY & set(outputs["deny"].split(","))

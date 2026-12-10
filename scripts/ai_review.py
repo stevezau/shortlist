@@ -9,6 +9,9 @@ The reviewers read a diff written by someone else, so they get only Read, Grep a
 findings list counts as a failure. The workflow runs this script from the BASE branch, with the base branch's agent
 prompts and path rules, so a pull request cannot loosen the review of itself.
 
+`safety-review` runs on Opus when a changed path is in `OPUS_SAFETY_PATHS`; a Dependabot pull request that changes
+only dependency files passes without a review, since Dependabot runs get no token.
+
 Usage (from the workflow):
     ai_review.py gate   --head DIR --out DIR
     ai_review.py review --head DIR --out DIR
@@ -36,7 +39,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / ".claude" / "hooks"))
 from _hooklib import OVERRIDE_LABEL
-from review_paths import AGENT_INSTRUCTIONS, IGNORE_ATTRIBUTES, diff_stats, merge_base, reviewers_for
+from review_paths import (
+    AGENT_INSTRUCTIONS,
+    IGNORE_ATTRIBUTES,
+    diff_stats,
+    merge_base,
+    needs_opus_safety,
+    reviewers_for,
+)
 
 CHECK = "ai-review"
 COMMENT_MARKER = f"<!-- {CHECK} -->"
@@ -136,6 +146,19 @@ def _is_fork(event: dict) -> bool:
     return head_repo is None or head_repo["full_name"] != event["repository"]["full_name"]
 
 
+DEPENDENCY_FILES = ("pyproject.toml", "requirements.lock", "web/package.json", "web/pnpm-lock.yaml")
+
+
+# Checks file paths only, not their contents.
+def _dependency_bump(event: dict, paths: list[str]) -> bool:
+    return (
+        event["pull_request"]["user"]["login"] == "dependabot[bot]"
+        and not _is_fork(event)
+        and bool(paths)
+        and all(path in DEPENDENCY_FILES for path in paths)
+    )
+
+
 def review_files(paths: list[str]) -> list[str]:
     """The changed paths that define this review: REVIEW_PATHS, and AGENTS.md or CLAUDE.md in any folder, which hold
     the architecture contract the reviewers read and which Claude Code loads for files below them."""
@@ -155,11 +178,12 @@ def decide(
     *,
     has_secret: bool,
     review_changes: list[str],
+    paths: list[str],
 ) -> Verdict:
     """Whether the pull request passes now, fails now, or needs `reviewers` to run first.
 
-    `reviewers` are the ones the path rules need and `review_changes` the changed files that define this review; a
-    release ignores both, since everything it carries already passed into `dev`.
+    `reviewers` are the ones the path rules need, `review_changes` the changed files that define this review and
+    `paths` every changed file; a release ignores all three, since everything it carries already passed into `dev`.
     """
     pull = event["pull_request"]
     if override_valid(event, label_events, owner):
@@ -167,6 +191,8 @@ def decide(
         return Verdict(True, [], f"Passed by the {OVERRIDE_LABEL} label, added by {owner} at {when}.")
     if pull["base"]["ref"] == RELEASE_BRANCH:
         reviewers = list(RELEASE_REVIEWERS)
+    elif _dependency_bump(event, paths):
+        return Verdict(True, [], "Dependabot bump of dependency files only; no AI review needed.")
     elif review_changes:
         return Verdict(
             False,
@@ -377,8 +403,10 @@ def gate(head: Path, out: Path) -> int:
             reviewers,
             has_secret=os.environ.get("HAS_SECRET") == "true",
             review_changes=review_files(list(stats or {})),
+            paths=list(stats or {}),
         )
     (out / "reviewers.json").write_text(json.dumps(verdict.reviewers), encoding="utf-8")
+    (out / "opus-safety.json").write_text(json.dumps(needs_opus_safety(list(stats or {}))), encoding="utf-8")
     _append("GITHUB_OUTPUT", f"run={'true' if verdict.run else 'false'}\n")
     print(verdict.message)
     _append("GITHUB_STEP_SUMMARY", f"### {CHECK}\n\n{verdict.message}\n")
@@ -415,8 +443,12 @@ def _prompt(body: str, review_dir: Path, base: str) -> str:
     )
 
 
-def _start(reviewer: str, root: Path, head: Path, review_dir: Path, base: str) -> tuple[subprocess.Popen, str, str]:
+def _start(
+    reviewer: str, root: Path, head: Path, review_dir: Path, base: str, opus_safety: bool = False
+) -> tuple[subprocess.Popen, str, str]:
     model, body = agent_prompt(root / ".claude" / "agents" / f"{reviewer}.md")
+    if reviewer == "safety-review" and opus_safety:
+        model = "opus"
     command = claude_command(
         model, max_turns(reviewer, os.environ), review_dir, os.environ.get("AI_REVIEW_CLAUDE", "claude")
     )
@@ -467,6 +499,8 @@ def review(head: Path, out: Path) -> int:
     root = Path(__file__).resolve().parents[1]
     review_dir = out / "review"
     review_dir.mkdir(parents=True, exist_ok=True)
+    opus_file = out / "opus-safety.json"
+    opus_safety = opus_file.exists() and json.loads(opus_file.read_text(encoding="utf-8")) is True
     write_diff(head, f"origin/{base}", review_dir)
     deadline = time.monotonic() + REVIEW_TIMEOUT_S
 
@@ -474,7 +508,7 @@ def review(head: Path, out: Path) -> int:
     models: dict[str, str] = {}
     for reviewer in reviewers:
         try:
-            started[reviewer] = _start(reviewer, root, head, review_dir, base)
+            started[reviewer] = _start(reviewer, root, head, review_dir, base, opus_safety)
             models[reviewer] = started[reviewer][1]
         except Exception as error:
             print(f"::warning::{reviewer} could not start: {type(error).__name__}: {str(error)[:200]}")

@@ -12,7 +12,8 @@ name: AI review
 # with Read, Grep and Glob only, on the owner's subscription (secret CLAUDE_CODE_OAUTH_TOKEN). A fork gets no
 # secrets, so a fork pull request that needs a review fails with instructions for the owner.
 #
-# The check job has no `if`: a job skipped by its own `if` reports Success to a required check.
+# A draft pull request is skipped (its jobs report Success, but a draft can't merge); leaving draft starts the
+# review through `ready_for_review`.
 # There is no `labeled` trigger either, since a label event would cancel a running review.
 
 on:
@@ -28,6 +29,7 @@ concurrency:
 
 jobs:
   ai-review:
+    if: github.event.pull_request.draft == false
     name: ai-review (${{ github.event.pull_request.base.ref }})
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -100,7 +102,7 @@ jobs:
 
   comment:
     needs: [ai-review]
-    if: always() && github.event.pull_request.head.repo.full_name == github.repository
+    if: always() && github.event.pull_request.draft == false && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:

@@ -55,9 +55,12 @@ Each agent uses the cheapest model that does its job well.
   `hooks/review_paths.py`.
 - A Bash command or MCP call that merges or approves a PR, adds the override label (in any letter case), calls the GitHub API, pushes `dev`, `main` or
   `master`, force-pushes, deletes a remote branch other than an `agent/` one, or deletes a repository over MCP is refused, including a push continued over lines, split by empty quotes or run after `cd` without a named branch (`hooks/no_merge_guard.py`; a guard against the usual forms, not a security boundary).
+  `no_merge_guard.py` is a tripwire for honest mistakes, not a security boundary. Fix a common phrasing it misses or
+  a false positive; don't extend it to chase deliberate bypasses; the GitHub rulesets are the boundary.
 - CI's `ai-review (dev)` runs the same reviewers on every PR's final diff, and a PR merges into `dev` only with no HIGH
   finding open. A PR that changes the review's own files or agent instructions (workflows, `.claude/` except `docs/`, `.agents/`, `ARCHITECTURE.md`, `scripts/ai_review.py`, any `AGENTS.md` or `CLAUDE.md`)
   fails it until the owner reads them. The owner's `ai-review-override` label, added after the last push, passes one `dev` or `master` push; the owner's login, and so an agent using it, can add the label, release pull requests included.
+  Draft PRs are skipped until they leave draft. CI runs `safety-review` on Opus when a path matches `OPUS_SAFETY_PATHS` in `hooks/review_paths.py`. A Dependabot PR that touches only dependency files passes without a review, since Dependabot runs get no token.
 - CI checks the workflows (zizmor, actionlint, and a test of the rules for any job that runs Claude),
   type-checks the engine and runs CodeQL. Only the owner's push publishes an image.
 
@@ -70,8 +73,8 @@ Each agent uses the cheapest model that does its job well.
   has Issues access and nothing else; each run gets a one-hour token for this repo only.
 - **Who's waiting:** `needs reply` means someone is waiting on the owner; `waiting response` means the bot asked
   the author for details. Unanswered requests close after three weeks.
-- **`@claude`:** the owner can comment `@claude` on any issue or PR to plan, build or fix it on a fresh runner.
-  Nobody else's comment starts it ([claude.yml](../.github/workflows/claude.yml)).
+- **`@claude`:** the owner can comment `@claude` on any issue or PR to plan or build it on a fresh runner.
+  A run is read-only unless the comment starts with `go`. Nobody else's comment starts it ([claude.yml](../.github/workflows/claude.yml)).
 
 ### What keeps the bots safe
 

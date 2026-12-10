@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import ClassVar
 
 import pytest
 
@@ -45,7 +46,7 @@ def _label(action: str = "labeled", actor: str = OWNER, at: str = AFTER_PUSH, na
 
 
 def _decide(
-    reviewers=("code-review",), labels=(), event=None, has_secret=True, owner=OWNER, review_changes=()
+    reviewers=("code-review",), labels=(), event=None, has_secret=True, owner=OWNER, review_changes=(), paths=()
 ) -> ai_review.Verdict:
     return ai_review.decide(
         event or _event(),
@@ -54,6 +55,7 @@ def _decide(
         list(reviewers),
         has_secret=has_secret,
         review_changes=list(review_changes),
+        paths=list(paths),
     )
 
 
@@ -380,6 +382,84 @@ class TestRendering:
         assert comment.count("finding-number-") == 30
 
 
+class TestDependabotBumps:
+    LOCKS: ClassVar[list[str]] = ["requirements.lock", "pyproject.toml", "web/package.json", "web/pnpm-lock.yaml"]
+
+    def test_a_dependabot_bump_of_dependency_files_passes_without_a_review(self):
+        verdict = _decide(event=_event(author="dependabot[bot]"), has_secret=False, paths=self.LOCKS)
+
+        assert verdict.passed and not verdict.run
+        assert verdict.message == "Dependabot bump of dependency files only; no AI review needed."
+
+    def test_a_dependabot_change_to_a_workflow_still_needs_the_owner(self):
+        verdict = _decide(
+            event=_event(author="dependabot[bot]"),
+            reviewers=["code-review"],
+            review_changes=[".github/workflows/ci.yml"],
+            paths=["requirements.lock", ".github/workflows/ci.yml"],
+        )
+
+        assert not verdict.passed and "define its own review" in verdict.message
+
+    def test_a_dependabot_change_with_code_is_not_auto_passed(self):
+        verdict = _decide(
+            event=_event(author="dependabot[bot]"), has_secret=False, paths=["pyproject.toml", "shortlist/x.py"]
+        )
+
+        assert not verdict.passed
+
+    def test_another_author_changing_only_a_lock_is_not_auto_passed(self):
+        verdict = _decide(event=_event(author="stevezau"), has_secret=False, paths=["requirements.lock"])
+
+        assert not verdict.passed
+
+    def test_a_dependabot_name_lookalike_is_not_auto_passed(self):
+        verdict = _decide(event=_event(author="dependabot-bot"), has_secret=False, paths=["requirements.lock"])
+
+        assert not verdict.passed
+
+    def test_a_dependabot_fork_is_not_auto_passed(self):
+        event = _event(author="dependabot[bot]", head_repo="fork/shortlist")
+
+        assert not _decide(event=event, paths=["requirements.lock"]).passed
+
+    def test_a_pull_request_with_no_changed_paths_is_not_auto_passed(self):
+        assert not _decide(event=_event(author="dependabot[bot]"), has_secret=False, paths=[]).passed
+
+
+class TestSafetyModel:
+    def _model(self, tmp_path, reviewer, opus_safety):
+        agents = tmp_path / ".claude" / "agents"
+        agents.mkdir(parents=True)
+        (agents / f"{reviewer}.md").write_text("---\nname: x\nmodel: sonnet\n---\nbody\n")
+        (tmp_path / "review").mkdir()
+        process, model, _ = ai_review._start(
+            reviewer, tmp_path, tmp_path, tmp_path / "review", "dev", opus_safety=opus_safety
+        )
+        process.kill()
+        process.wait()
+        return model, process.args
+
+    def test_safety_review_runs_on_opus_for_a_risky_path(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", "/bin/cat")
+        model, args = self._model(tmp_path, "safety-review", True)
+
+        assert model == "opus"
+        assert args[args.index("--model") + 1] == "opus"
+
+    def test_safety_review_keeps_its_own_model_otherwise(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", "/bin/cat")
+        model, args = self._model(tmp_path, "safety-review", False)
+
+        assert model == "sonnet"
+        assert args[args.index("--model") + 1] == "sonnet"
+
+    def test_other_reviewers_ignore_the_flag(self, tmp_path, monkeypatch):
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", "/bin/cat")
+
+        assert self._model(tmp_path, "code-review", True)[0] == "sonnet"
+
+
 class TestCommand:
     def test_the_reviewer_can_only_read(self):
         command = ai_review.claude_command("sonnet", 30, Path("/tmp/review"))
@@ -556,6 +636,25 @@ class TestReview:
         assert "code-review" in table and "docs-review" in table
         assert "+two" in (out / "review" / "diff.patch").read_text()
 
+    @pytest.mark.parametrize(("flag", "model"), [(True, "opus"), (False, "sonnet")])
+    def test_safety_review_gets_the_model_the_gate_chose(self, job, tmp_path, monkeypatch, flag, model):
+        head, out, _, _ = job
+        (out / "reviewers.json").write_text(json.dumps(["safety-review"]))
+        (out / "opus-safety.json").write_text(json.dumps(flag))
+        argv_file = tmp_path / "argv"
+        stub = tmp_path / "claude"
+        stub.write_text(
+            f"#!{sys.executable}\nimport sys\nsys.stdin.read()\n"
+            f"open({str(argv_file)!r}, 'w').write('\\n'.join(sys.argv))\n"
+            f"print({json.dumps(_result())!r})\n"
+        )
+        stub.chmod(0o755)
+        monkeypatch.setenv("AI_REVIEW_CLAUDE", str(stub))
+
+        assert ai_review.review(head, out) == 0
+        argv = argv_file.read_text().splitlines()
+        assert argv[argv.index("--model") + 1] == model
+
     def test_a_megabyte_of_output_is_still_parsed(self, job, tmp_path, monkeypatch):
         head, out, _, _ = job
         big = _result(_finding("low", summary="x" * 500), padding="p" * 1_000_000)
@@ -681,6 +780,17 @@ class TestGate:
 
         assert ai_review.gate(head, out) == 0
         assert json.loads((out / "reviewers.json").read_text()) == ["code-review"]
+
+    @pytest.mark.parametrize(
+        ("path", "expected"), [("shortlist/engine/privacy.py", True), ("shortlist/engine/scoring.py", False)]
+    )
+    def test_the_gate_records_whether_safety_review_needs_opus(self, job, monkeypatch, path, expected):
+        head, out, _, _ = job
+        monkeypatch.setattr(ai_review, "_label_events", lambda repo, number: [])
+        monkeypatch.setattr(ai_review, "diff_stats", lambda *a: {path: 3})
+
+        assert ai_review.gate(head, out) == 0
+        assert json.loads((out / "opus-safety.json").read_text()) is expected
 
     def test_a_pull_request_changing_the_reviews_own_files_fails_the_gate(self, job, tmp_path, monkeypatch):
         head, out, _, _ = job
