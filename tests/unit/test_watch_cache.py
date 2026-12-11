@@ -553,61 +553,10 @@ class TestCorrectness:
 
 class TestUnwatching:
     """People un-watch things — a mis-click, the kid's play on the wrong profile, a reset for a
-    rewatch. Removal happens at three scopes and none of them subsumes the next, so each is pinned
-    here separately."""
-
-    def test_an_incremental_read_drops_a_title_un_watched_inside_its_window(self, sessions, user_id):
-        """The read covers its window completely, so a cached title it did not return is not watched."""
-        cache = WatchCache(sessions)
-        library = [watched("Heat", tmdb_id=1, days_ago=2), watched("Dune", tmdb_id=2, days_ago=2)]
-        sync_pms(cache, sessions, user_id, library)
-
-        library.pop()  # Dune un-watched: no lastViewedAt any more, so the walk cannot return it
-        sync_pms(cache, sessions, user_id, library, on_server=server_with(1, 2, 3, 4))
-
-        with sessions() as session:
-            assert [row.title for row in session.query(WatchedTitle).all()] == ["Heat"]
-
-    def test_an_un_watch_older_than_the_cursor_waits_for_the_full_read(self, sessions, user_id):
-        """The limit of any incremental scheme, pinned so nobody later mistakes it for a bug: nothing
-        in a response covering the last day points at a title watched a month ago."""
-        cache = WatchCache(sessions)
-        library = [watched("Heat", tmdb_id=1, days_ago=30), watched("Dune", tmdb_id=2, days_ago=1)]
-        sync_pms(cache, sessions, user_id, library)
-
-        library.pop(0)
-        sync_pms(cache, sessions, user_id, library, on_server=server_with(1, 2, 3, 4))
-
-        with sessions() as session:
-            assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
-
-        sync_pms(cache, sessions, user_id, library, force_full=True, reconcile=True, on_server=server_with(1, 2, 3, 4))
-
-        with sessions() as session:
-            assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
-
-    def test_a_title_with_no_watch_timestamp_is_never_dropped_by_the_window(self, sessions, user_id):
-        """A title Plex reports with no `lastViewedAt` is stamped 1970 and SKIPPED by the incremental
-        walk — so it is absent from every incremental response without having been un-watched. 1970
-        sits outside every window, which is the only thing stopping it being deleted on sight."""
-        cache = WatchCache(sessions)
-        no_stamp = WatchedItem(
-            title="Solaris",
-            media_type=MediaType.MOVIE,
-            watched_at=datetime(1970, 1, 1, tzinfo=UTC),
-            tmdb_id=9,
-            rating_key=9,
-        )
-        sync(cache, sessions, user_id, [no_stamp, watched("Heat", tmdb_id=1, days_ago=1)])
-
-        # The reader is right to omit it: the walk skips a no-timestamp title rather than returning it.
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)])
-
-        with sessions() as session:
-            assert {row.title for row in session.query(WatchedTitle).all()} == {"Solaris", "Heat"}
+    rewatch. Only a complete read removes them; an incremental read tops up and deletes nothing."""
 
     def test_a_title_outside_the_window_survives_a_read_that_returns_nothing(self, sessions, user_id):
-        """The delete must be scoped to the window, not to 'everything the read didn't mention'."""
+        """An incremental read deletes nothing, even with a server index and an empty answer."""
         cache = WatchCache(sessions)
         sync(
             cache,
@@ -620,7 +569,7 @@ class TestUnwatching:
 
         with sessions() as session:
             titles = {row.title for row in session.query(WatchedTitle).all()}
-        assert titles == {"Heat"}, "the old title was outside the window and must survive"
+        assert titles == {"Heat", "Dune"}
 
     def test_a_read_that_cannot_prove_it_covered_the_window_deletes_nothing(self, sessions, user_id):
         """The guard that keeps a truncated read from reading as a mass un-watch.
@@ -664,7 +613,16 @@ class TestUnwatching:
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)], section="1")
         sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2, days_ago=1)], section="2")
 
-        sync(cache, sessions, user_id, [], section="1", on_server=server_with(1, 2, 3, 4))
+        sync(
+            cache,
+            sessions,
+            user_id,
+            [],
+            section="1",
+            force_full=True,
+            reconcile=True,
+            on_server=server_with(1, 2, 3, 4),
+        )
 
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
@@ -859,7 +817,7 @@ class TestTheEpochNeverOverwritesARealDate:
 
     Writing that through would rewrite a correct cached date back to "finished 20697d ago" (the
     reported symptom of #108) until some later sync happened to succeed. Worse, the date is what
-    `_drop_vanished_since` uses to decide whether a row is inside its window at all.
+    the cursor uses to decide what an incremental read covers.
     """
 
     def test_a_failed_date_repair_does_not_reset_a_date_already_cached(self, sessions, user_id):
@@ -1325,6 +1283,18 @@ class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
         assert dropped == 0
         assert titles == {"Heat", "Dune"}
 
+    def test_a_row_with_no_tmdb_id_is_dropped_with_its_library(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_in_a_dead_library(cache, sessions, user_id)
+        with sessions() as session:
+            session.query(WatchedTitle).filter_by(title="Dune").one().tmdb_id = None
+            session.commit()
+
+        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1)})
+
+        assert dropped == 1
+        assert titles == {"Heat", "Alien"}
+
     def test_the_dead_librarys_cursor_still_goes(self, sessions, user_id):
         cache = WatchCache(sessions)
         self._two_in_a_dead_library(cache, sessions, user_id)
@@ -1452,6 +1422,25 @@ class TestAWatchSurvivesTheTitleLeaving:
         assert len(reads) == 3
         assert self._titles(sessions) == {"Heat", "Dune", "Alien"}
 
+    def test_a_row_with_no_tmdb_id_is_dropped_when_the_read_does_not_return_it(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_watched(cache, sessions, user_id)
+        with sessions() as session:
+            session.query(WatchedTitle).filter_by(title="Dune").one().tmdb_id = None
+            session.commit()
+
+        sync(
+            cache,
+            sessions,
+            user_id,
+            [watched("Heat", tmdb_id=1)],
+            force_full=True,
+            reconcile=True,
+            on_server=server_with(),
+        )
+
+        assert self._titles(sessions) == {"Heat"}
+
     def test_an_unreadable_index_deletes_nothing(self, sessions, user_id):
         cache = WatchCache(sessions)
         self._two_watched(cache, sessions, user_id)
@@ -1459,23 +1448,6 @@ class TestAWatchSurvivesTheTitleLeaving:
         sync(cache, sessions, user_id, [], force_full=True, reconcile=True, on_server=None)
 
         assert self._titles(sessions) == {"Heat", "Dune"}
-
-    def test_the_window_pass_keeps_a_gone_title_and_drops_one_still_there(self, sessions, user_id):
-        cache = WatchCache(sessions)
-        library = [watched("Heat", tmdb_id=1, days_ago=2), watched("Dune", tmdb_id=2, days_ago=2)]
-        sync_pms(cache, sessions, user_id, library)
-
-        sync_pms(cache, sessions, user_id, [], on_server=server_with(2))
-
-        assert self._titles(sessions) == {"Heat"}
-
-    def test_the_window_pass_deletes_nothing_when_the_index_is_unreadable(self, sessions, user_id):
-        cache = WatchCache(sessions)
-        sync_pms(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2)])
-
-        sync_pms(cache, sessions, user_id, [], on_server=None)
-
-        assert self._titles(sessions) == {"Heat"}
 
     def test_a_confirming_read_is_judged_by_what_it_would_delete(self, sessions, user_id):
         """Three of four cached watches un-watched while ten new ones arrived: the second read is

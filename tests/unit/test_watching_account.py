@@ -193,9 +193,8 @@ class TestTransferredRowsSurviveTheSync:
         assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).count() == 0
 
     def test_an_incremental_read_does_not_treat_a_transfer_as_an_un_watch(self, session):
-        """`_drop_vanished_since` deletes cached rows the window should have returned. A transferred
-        row whose TRUE date falls inside that window is never returned by Plex, so without the
-        exemption the transfer is eaten piecemeal, one nightly sync at a time."""
+        """A transferred row whose TRUE date falls inside the window is never returned by Plex, and an
+        incremental read must not treat that as an un-watch."""
         from shortlist.engine.clients.plex_pms import WatchedRead
         from shortlist.engine.models import MediaType, UserProfile
 

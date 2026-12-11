@@ -280,19 +280,13 @@ class WatchSync:
                             repair_dates=repair,
                             on_server=on_server_by_media.get(media_type),
                             force_full=force_full,
-                            # EVERY sync, not just the periodic pass. Confining deletion to that pass
-                            # was right when a complete read could delete on no proof at all; it is
-                            # wrong now that it cannot. The cost was un-watching: before #108 the
-                            # nightly incremental read dropped a title someone un-watched inside its
-                            # window, and moving deletion to the weekly pass made that take up to
-                            # seven days — reported straight after the fix shipped.
+                            # Every sync is a complete read (force_full), so an un-watch lands on the
+                            # next sync. An incremental pass gets no on_server and deletes nothing.
                             #
-                            # Safe because the two guards that made weekly deletion tolerable are
-                            # what make frequent deletion safe: the read must PROVE it saw the whole
-                            # library, and a pass that would drop more than half a library asks the
-                            # server a second time first. What is left unguarded is the small
-                            # deletion — one or two titles — which is exactly what an un-watch looks
-                            # like, and which self-heals on the next sync if it was wrong.
+                            # The reads must PROVE they saw the whole library, and a pass that would drop
+                            # more than half a library asks the server a second time first. What is left
+                            # unguarded is the small deletion an un-watch looks like, which self-heals on
+                            # the next sync if it was wrong.
                             reconcile=True,
                         )
                     )

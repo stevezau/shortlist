@@ -10,20 +10,16 @@ show a title that was un-watched, deleted, or whose timestamp never moved. So th
 treated as authoritative — ``last_full_at`` drives a periodic COMPLETE re-read that replaces the
 section outright. Incremental is an optimisation on top of a full read, not a replacement for one.
 
-**Un-watching.** Removal happens at three different scopes, because no cheaper one subsumes the next:
+**Un-watching.** Only a complete read deletes, and only when it PROVES it covered the whole library
+(`WatchedRead.covers_window`). An incremental read tops up and deletes nothing: nothing in it points at a
+title that was un-watched, and a truncated walk looks identical to one that finished. Two more limits:
 
-* within the incremental window, a cached title the read did not return is dropped — but only when
-  the read PROVES it covered that window (`WatchedRead.covers_window`). A truncated walk looks
-  identical from here, so unproven coverage tops up and deletes nothing;
-* outside it, only the periodic full read can notice, since nothing in an incremental response
-  points at a title watched before the cursor;
-* in every case a watch is dropped only while its title is still on the server as a real item
-  (`OnServer`), or when it is a play of an Agregarr trailer. Un-watching needs the title to exist; a film
-  that was deleted, or that is there only as a trailer, keeps its real watch, or it would be
-  recommended again (#226);
+* a watch is dropped only while its title is still on the server as a real item (`OnServer`), or when it
+  is a play of an Agregarr trailer. A film that was deleted, or that is there only as a trailer, keeps its
+  real watch, or it would be recommended again (#226);
 * whole libraries removed from the server are swept by `forget_dead_sections`, which the full read
-  cannot do — it only ever replaces sections it successfully read. A watch of a title that is no longer a
-  real item anywhere survives that sweep too.
+  cannot do, since it only ever replaces sections it successfully read. A watch of a title that is no
+  longer a real item anywhere survives that sweep too.
 """
 
 from __future__ import annotations
@@ -246,16 +242,11 @@ class WatchCache:
                 user.username,
                 section_key,
             )
-        elif since is not None and covers_window:
-            _drop_vanished_since(session, user_id, section_key, since, items, user.username, on_server)
         elif since is not None:
-            # Read the window but could not prove it read ALL of it — a server that omits `totalSize`
-            # and caps the container, or one whose sort was not honoured. Absence means "we did not
-            # read that far", not "un-watched", so top up and delete nothing. Degrades to exactly the
-            # pre-cache behaviour: a title lingers until the periodic full read, which is a stale row
-            # rather than a deleted one.
+            # An incremental read cannot tell an un-watch from a title it never reached, so it tops up and
+            # deletes nothing. The complete read reconciles.
             logger.debug(
-                "watch cache: {} section {} — window coverage unproven, topping up without deleting",
+                "watch cache: {} section {} — incremental read, topping up without deleting",
                 user.username,
                 section_key,
             )
@@ -346,7 +337,11 @@ class WatchCache:
         dropped = 0
         for row in dead:
             on_server_now = on_server.get(MediaType(row.media_type))
-            if row.source_viewed_at is None and on_server_now is not None and row.tmdb_id in on_server_now.titles:
+            if (
+                row.source_viewed_at is None
+                and on_server_now is not None
+                and (row.tmdb_id is None or row.tmdb_id in on_server_now.titles)
+            ):
                 session.delete(row)
                 dropped += 1
         session.query(WatchSyncState).filter(
@@ -377,7 +372,7 @@ def _unreturned(session: Session, user_id: int, section_key: str, items: list[Wa
         # python:3.12-slim on Debian, whose SQLite caps host parameters at 32,766 (upstream's
         # own default is 250,000). The ceiling is on the number of watched TITLES in one
         # section — bounded by the library's size, ~5k on the largest server measured — so it
-        # is out of reach here, unlike the returned-set diff `_drop_vanished_since` avoids.
+        # is out of reach here.
         stale = stale.filter(WatchedTitle.rating_key.notin_(keys))
     return stale.all()
 
@@ -470,74 +465,6 @@ def _read_items(result) -> tuple[list[WatchedItem], bool]:
     return list(items), bool(getattr(result, "covers_window", False))
 
 
-def _drop_vanished_since(
-    session: Session,
-    user_id: int,
-    section_key: str,
-    since: datetime,
-    items: list[WatchedItem],
-    username: str,
-    on_server: OnServer | None,
-) -> int:
-    """Remove cached titles the incremental read should have returned and didn't — an un-watch.
-
-    Only ever called when the read PROVED it covered its window (`WatchedRead.covers_window`) — the
-    walk either saw a timestamp older than the cutoff or reached the library's reported total, with
-    the sort honoured throughout. Under that condition what it returned IS every title in this
-    library viewed at or after `since`, so a cached row inside the same window that the walk did not
-    return is no longer watched: un-watched, or deleted from the library.
-
-    Do NOT relax that guard. A truncated walk looks identical from here — the caller cannot tell an
-    un-watch from "the server stopped sending" — and on a PMS that omits `totalSize` and caps the
-    container, an ordinary quiet night would delete everything else in the window.
-
-    Only the window is authoritative, and that is the limit of what any incremental scheme can do: an
-    un-watch of something viewed BEFORE the cursor leaves no trace in an incremental response at all,
-    so that one still waits for the periodic full read.
-
-    The missing-timestamp case used to be safe by construction — a title the PMS reports with no
-    `lastViewedAt` was stamped 1970 by the reader, sat outside every window, and so could never be
-    deleted here. That is no longer true on its own: a show marked watched carries no `lastViewedAt`
-    and the full read now dates it from its newest watched EPISODE, which puts it squarely inside the
-    window. Two things keep it safe instead, and both are needed. The reader RETURNS such a show on
-    an incremental walk rather than skipping it (`plex_pms.watched_titles`), so it is never absent
-    from one; and `_upsert` refuses to write the epoch over a real date, so a failed episode read
-    cannot push the row back outside the window and lose its date.
-
-    Args:
-        on_server: See `_unwatched`: a title that left the server keeps its watch.
-        since: The cutoff handed to the reader. Must be UTC — SQLite strips tzinfo on bind rather
-            than converting, so a non-UTC aware value would compare against UTC rows as if it were
-            UTC. Every caller gets this from `utc`, which assumes UTC for the naive values SQLite
-            hands back.
-
-    Returns:
-        The number of cached titles dropped.
-    """
-    # Loaded and diffed in Python rather than a `rating_key NOT IN (...)` delete: the window holds
-    # only what was viewed since the cursor (a handful), while the returned set can be the whole
-    # library on a server that reports a total and pages through it — so this is both the smaller
-    # query and the one with no bound-variable ceiling.
-    window = (
-        session.query(WatchedTitle)
-        .filter(
-            WatchedTitle.user_id == user_id,
-            WatchedTitle.section_key == section_key,
-            WatchedTitle.viewed_at >= since,
-            # Transferred rows are not Plex's to vanish. A non-scrobbled transfer leaves rows the PMS
-            # has never heard of, so every incremental read "fails to return" them — which reads as
-            # an un-watch and deletes the transfer piecemeal. Same exemption as the full replace.
-            WatchedTitle.source_viewed_at.is_(None),
-        )
-        .all()
-    )
-    if not window:
-        return 0
-    still_watched = {key for key in (_cache_key(item) for item in items) if key is not None}
-    vanished = [row for row in window if row.rating_key not in still_watched]
-    return _drop_still_on_server(session, vanished, on_server, username, section_key)
-
-
 def _unwatched(rows: list[WatchedTitle], on_server: OnServer | None) -> list[WatchedTitle]:
     """The rows, out of those the read did not return, that may be deleted.
 
@@ -548,11 +475,18 @@ def _unwatched(rows: list[WatchedTitle], on_server: OnServer | None) -> list[Wat
     onto that trailer (proven on PMS 1.43.6: a trailer edition and an S00E00 placeholder both read
     unwatched), so a forgotten watch has the film recommended again (#226).
 
+    A row with no tmdb_id cannot be placed on the server, so it is deletable whenever the read did not
+    return it.
+
     None is "could not tell", which deletes nothing.
     """
     if on_server is None:
         return []
-    return [row for row in rows if row.tmdb_id in on_server.titles or row.rating_key in on_server.placeholders]
+    return [
+        row
+        for row in rows
+        if row.tmdb_id is None or row.tmdb_id in on_server.titles or row.rating_key in on_server.placeholders
+    ]
 
 
 def _drop_still_on_server(

@@ -2660,7 +2660,7 @@ class PlexClient:
                         # Returned, not just stepped over. The `continue` only has to stop the walk
                         # ENDING here; dropping the row as well made an incremental read report a
                         # show the full read had dated from its episodes as absent, which is
-                        # indistinguishable from an un-watch and let `_drop_vanished_since` delete it.
+                        # indistinguishable from an un-watch and let a delete judge it gone.
                         # The show filter already proved it watched, so returning it is right.
                         items.append(item)
                         continue
