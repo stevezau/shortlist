@@ -871,9 +871,8 @@ class WatchedTitle(Base):
 
     Caching it makes the nightly read incremental — back to the cursor, applied client-side against
     `sort=lastViewedAt:desc` because the PMS silently ignores a `lastViewedAt>=` filter. The cache is
-    not the source of truth: an incremental read that provably covered its window can notice an
-    un-watch INSIDE it (`watch_cache._drop_vanished_since`), but nothing further back, so
-    `watch_sync_state.last_full_at` still drives a periodic complete re-read.
+    not the source of truth: an incremental read deletes nothing, so
+    `watch_sync_state.last_full_at` drives the periodic complete re-read that reconciles.
     """
 
     __tablename__ = "watched_titles"
@@ -917,8 +916,8 @@ class WatchedTitle(Base):
     # timestamp, i.e. an arbitrary order. Recommendations quietly become noise.
     #
     # So the transfer writes the true date HERE and `watch_cache` protects it three ways: `_upsert`
-    # never writes the column, the FULL read's replace skips rows that have one, and
-    # `_drop_vanished_since` ignores them. That last pair matters most — a non-scrobbled transfer
+    # never writes the column, and the FULL read's replace skips rows that have one. That
+    # exemption matters most — a non-scrobbled transfer
     # leaves rows the PMS has never heard of, so a blind replace deletes the whole transfer on the
     # very first sync. Everything asking "how recently?" then reads this first.
     source_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

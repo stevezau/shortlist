@@ -23,8 +23,10 @@ from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.plex_pms import SectionNotShared
+from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.server.db.models import User
+from shortlist.server.services.on_server import OnServer, on_server
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watch_cache import DEFAULT_FULL_EVERY, WatchCache
@@ -66,10 +68,6 @@ def _with_owner(session: Session, profiles: list) -> list:
             slug=owner.slug,
         ),
     ]
-
-
-def _media_type(section) -> MediaType:
-    return MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
 
 
 def _for_each_profile(ctx, profiles: list, work: Callable[[UserProfile], None]) -> None:
@@ -170,6 +168,12 @@ class WatchSync:
         the user page's watched list silently went stale while the setting sounded like it was making
         reads MORE thorough. With every sync now reading each library in full (issue #108) the switch
         had nothing left to turn off, so it is gone rather than left as a trap.
+
+        Args:
+            ctx: The run context.
+            profile: Whose watched set.
+            force_full: Read every library in full rather than since the last sync.
+            sweep_dead: Also forget libraries gone from the server. Runs only together with ``force_full``.
         """
         user_id = getattr(profile, "db_id", None)
         if user_id is None:
@@ -192,9 +196,17 @@ class WatchSync:
         # slow part and queue only for the write. Only a complete read can be taken ahead: an
         # incremental one starts from the cursor, which is in the DB.
         read_ahead = self._read_ahead(token_source, profile, sections) if force_full else {}
+        # Also before the lock: the library scan must not run while others wait to write. Only for a
+        # complete pass, which has shown which libraries this person can read; an incremental one has not,
+        # so `on_server` is None and it deletes nothing at all, un-watches included.
+        on_server_by_media: dict[MediaType, OnServer | None] = {}
+        if force_full:
+            readable = [x for x in sections if not isinstance(read_ahead[str(x.key)], Exception)]
+            for media_type in {section_kind(section) for section in sections}:
+                on_server_by_media[media_type] = on_server(ctx.plex, self._sessions, readable, media_type)
         with self._cache_writes, self._sessions() as session:
             for section in sections:
-                media_type = _media_type(section)
+                media_type = section_kind(section)
 
                 def read(since, _section=section, _media=media_type):
                     key = str(_section.key)
@@ -230,20 +242,16 @@ class WatchSync:
                             # never talks to Plex.
                             library=getattr(section, "title", "") or "",
                             repair_dates=repair,
+                            on_server=on_server_by_media.get(media_type),
                             force_full=force_full,
-                            # EVERY sync, not just the periodic pass. Confining deletion to that pass
-                            # was right when a complete read could delete on no proof at all; it is
-                            # wrong now that it cannot. The cost was un-watching: before #108 the
-                            # nightly incremental read dropped a title someone un-watched inside its
-                            # window, and moving deletion to the weekly pass made that take up to
-                            # seven days — reported straight after the fix shipped.
+                            # Production callers always pass force_full, so every sync is a complete read
+                            # and an un-watch lands on the next sync. An incremental pass gets no
+                            # on-server answer and deletes nothing.
                             #
-                            # Safe because the two guards that made weekly deletion tolerable are
-                            # what make frequent deletion safe: the read must PROVE it saw the whole
-                            # library, and a pass that would drop more than half a library asks the
-                            # server a second time first. What is left unguarded is the small
-                            # deletion — one or two titles — which is exactly what an un-watch looks
-                            # like, and which self-heals on the next sync if it was wrong.
+                            # The reads must PROVE they saw the whole library, and a pass that would drop
+                            # more than half a library asks the server a second time first. What is left
+                            # unguarded is the small deletion an un-watch looks like, which self-heals on
+                            # the next sync if it was wrong.
                             reconcile=True,
                         )
                     )
@@ -282,8 +290,10 @@ class WatchSync:
             # would be applied to every user in the sync. A dead library lingering a few days matches
             # the latency the full read already has; running it hourly buys nothing and multiplies the
             # exposure to a bad response by ~168.
-            if sweep_dead:
-                cache.forget_dead_sections(session, user_id, {str(section.key) for section in sections})
+            if sweep_dead and force_full:
+                cache.forget_dead_sections(
+                    session, user_id, {str(section.key) for section in sections}, on_server_by_media
+                )
             # A transferred account's rows are CREATED here, by reading back what the transfer wrote
             # to Plex — so the transfer itself had nothing to stamp, and every one of them arrives
             # dated today. Stamping after the read is what puts the real dates on them. Idempotent and
@@ -334,7 +344,7 @@ class WatchSync:
         for section in sections:
             try:
                 answers[str(section.key)] = token_source.fetch_section(
-                    profile, section, _media_type(section), since=None
+                    profile, section, section_kind(section), since=None
                 )
             except Exception as e:
                 answers[str(section.key)] = e

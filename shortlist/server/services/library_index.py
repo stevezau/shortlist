@@ -6,15 +6,15 @@ changes the signature (measured on a real server, every section missed). A scan 
 takes 7.5s, so a scan made here is held in this process for ten minutes, per library and signature, for the
 next preview to reuse.
 
-A scan made here is never written to the run's cache: that entry also carries the genre tally a run may need
-(`pipeline._library_index`), which this scan does not take.
+A scan of a library with a change signature is also written to the run's cache, genre tally included (the
+listing gives it for free), so the run that follows reads it instead of scanning again.
 """
 
 from __future__ import annotations
 
-import json
 import threading
 import time
+from collections import Counter
 from collections.abc import Collection
 from typing import TYPE_CHECKING, Protocol
 
@@ -23,6 +23,12 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.delivery import section_kind, target_sections
 from shortlist.engine.models import MediaType, RowSpec
+from shortlist.engine.pipeline import (
+    INDEX_CACHE_TTL_S,
+    decode_index_entry,
+    encode_index_entry,
+    index_cache_key,
+)
 from shortlist.server.db.adapters import DbCache
 
 if TYPE_CHECKING:
@@ -37,16 +43,20 @@ _memo_lock = threading.Lock()
 _scan_locks: dict[str, threading.Lock] = {}
 
 
-class _LibraryReader(Protocol):
+class LibraryReader(Protocol):
     def sections(self) -> list[LibrarySection]: ...
 
     def section_signature(self, section: LibrarySection) -> str | None: ...
 
-    def build_library_index(self, section: LibrarySection) -> dict[int, int]: ...
+    def placeholder_keys(self, section_key: str, media_type: MediaType) -> frozenset[int] | None: ...
+
+    def build_library_index(
+        self, section: LibrarySection, *, genre_counts: Counter[str] | None = None
+    ) -> dict[int, int]: ...
 
 
 def library_index(
-    plex: _LibraryReader,
+    plex: LibraryReader,
     sessions: sessionmaker[Session],
     *,
     media: str = "both",
@@ -70,21 +80,23 @@ def library_index(
     cache = DbCache(sessions, kind="library_index")
     index: dict[MediaType, dict[int, int]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
     for section in row_sections(plex, media=media, library_keys=library_keys):
-        index[section_kind(section)].update(_section_index(plex, cache, section))
+        index[section_kind(section)].update(section_index(plex, cache, section))
     return index
 
 
-def row_sections(plex: _LibraryReader, *, media: str, library_keys: Collection[str]) -> list[LibrarySection]:
+def row_sections(plex: LibraryReader, *, media: str, library_keys: Collection[str]) -> list[LibrarySection]:
     """The libraries a row with this ``media`` and ``library_keys`` builds in, by `delivery.target_sections`."""
     row = RowSpec(slug="", name_template="", size=0, media=media, library_keys=[str(key) for key in library_keys])
     return target_sections(plex.sections(), row)
 
 
-def _section_index(plex: _LibraryReader, cache: DbCache, section: LibrarySection) -> dict[int, int]:
+def section_index(plex: LibraryReader, cache: DbCache, section: LibrarySection) -> dict[int, int]:
+    """``tmdb_id -> ratingKey`` for one library, from the run's cache, this process's memo or a scan."""
     signature = plex.section_signature(section)
     # The run's key (`pipeline._library_index`). With no signature a run never caches, so there is nothing to read.
-    if signature and (cached := cache.get(f"index3:{section.key}:{signature}")):
-        return {int(tmdb_id): rating_key for tmdb_id, rating_key in json.loads(cached)["index"].items()}
+    cache_key = index_cache_key(section.key, signature) if signature else None
+    if cache_key and (cached := cache.get(cache_key)):
+        return decode_index_entry(cached)[0]
 
     key = (str(section.key), signature)
     if (held := _held(key)) is not None:
@@ -95,7 +107,14 @@ def _section_index(plex: _LibraryReader, cache: DbCache, section: LibrarySection
         # Whoever this waited behind has just scanned it.
         if (held := _held(key)) is not None:
             return held
-        index = plex.build_library_index(section)
+        genres: Counter[str] = Counter()
+        index = plex.build_library_index(section, genre_counts=genres)
+        if cache_key:
+            try:
+                cache.set(cache_key, encode_index_entry(index, genres, tallied=True), INDEX_CACHE_TTL_S)
+            except Exception as e:
+                # The scan is finished and costs seconds; a locked database must not throw it away.
+                logger.warning("library index: could not cache library '{}' ({})", section.title, type(e).__name__)
         logger.debug("season editor: scanned library '{}' ({} titles with a TMDB id)", section.title, len(index))
         now = time.monotonic()
         with _memo_lock:

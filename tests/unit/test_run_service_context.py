@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pytest
 import requests
@@ -63,6 +64,17 @@ def configured(sessions, tmp_path, monkeypatch):
     monkeypatch.setattr(context_builder_mod, "PlexTvClient", lambda *a, **k: MagicMock())
     monkeypatch.setattr(context_builder_mod, "TmdbClient", lambda *a, **k: MagicMock())
     return box
+
+
+def _plex_holding(*tmdb_ids: int, keys: tuple[str, ...] = ("1",), kind: str = "movie"):
+    """A server whose libraries `keys` all hold these titles as real items, for the watch sync."""
+    signature = str(uuid4())  # a test that builds two servers must not let them share one library-scan memo entry
+    return SimpleNamespace(
+        sections=lambda: [SimpleNamespace(key=key, type=kind, title="Library") for key in keys],
+        placeholder_keys=lambda _key, _media: frozenset(),
+        section_signature=lambda _section: signature,
+        build_library_index=lambda _section, genre_counts=None: {tmdb: tmdb for tmdb in tmdb_ids},
+    )
 
 
 class TestWebSearchBackendChoice:
@@ -1196,7 +1208,7 @@ class TestSyncWatched:
             return WatchedRead(items=list(library), covers_window=True)
 
         ctx = SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie")]),
+            plex=_plex_holding(1, 2),
             history_source=SimpleNamespace(fetch=lambda p, **k: list(library), fetch_section=fetch_section),
             config=SimpleNamespace(min_completion=0.7),
         )
@@ -1263,7 +1275,7 @@ class TestSyncWatched:
             return WatchedRead(items=list(answers[min(len(reads) - 1, 1)]), covers_window=True)
 
         ctx = SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key="2", type="show")]),
+            plex=_plex_holding(*range(1, 101), keys=("2",), kind="show"),
             history_source=SimpleNamespace(fetch=lambda p, **k: [], fetch_section=fetch_section),
             config=SimpleNamespace(min_completion=0.7),
         )
@@ -1311,7 +1323,7 @@ class TestSyncWatched:
             return WatchedRead(items=list(answers[min(len(reads) - 1, 2)]), covers_window=True)
 
         ctx = SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie")]),
+            plex=_plex_holding(*range(1, 11)),
             history_source=SimpleNamespace(fetch=lambda p, **k: [], fetch_section=fetch_section),
             config=SimpleNamespace(min_completion=0.7),
         )
@@ -1782,11 +1794,12 @@ class TestSyncWatched:
         assert [i.title for i in history] == ["Dune"]
         assert fallback_calls == [], "a 403 must not trigger the complete-read fallback"
 
-    def _two_library_ctx(self, sections, read_section):
+    def _two_library_ctx(self, sections, read_section, holding=()):
         from types import SimpleNamespace
 
+        plex = _plex_holding(*holding, keys=tuple(sections))
         return SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key=k, type="movie") for k in sections]),
+            plex=plex,
             history_source=SimpleNamespace(fetch=lambda p, **k: [], fetch_section=read_section),
             config=SimpleNamespace(min_completion=0.7),
         )
@@ -1826,13 +1839,48 @@ class TestSyncWatched:
         # weekly pass only — the sweep believes one cached `/library/sections` answer, so it runs at
         # the cadence of the full read rather than every sync.
         history = service.refresh_watched(
-            self._two_library_ctx(["1"], read_section), profile, force_full=True, sweep_dead=True
+            self._two_library_ctx(["1"], read_section, holding=(1, 2)), profile, force_full=True, sweep_dead=True
         )
 
         assert [item.title for item in history] == ["Dune"]
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
             assert [state.section_key for state in session.query(WatchSyncState).all()] == ["1"]
+
+    def test_the_sweep_flag_alone_does_not_sweep_without_a_full_read(self, service, sessions):
+        """The sweep is gated on BOTH flags. `sweep_dead` without `force_full` is an incremental sync,
+        and it must leave a missing library's rows and cursor alone."""
+        from datetime import UTC, datetime
+
+        from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
+        from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
+
+        with sessions() as session:
+            session.add(User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True))
+            session.commit()
+
+        profile = UserProfile(username="sarah", plex_account_id=1, user_type=UserType.SHARED, slug="sarah")
+
+        def read_section(_profile, section, _media, since=None):
+            return [
+                WatchedItem(
+                    title=f"T{section.key}",
+                    media_type=MediaType.MOVIE,
+                    watched_at=datetime.now(UTC),
+                    tmdb_id=int(section.key),
+                    rating_key=int(section.key),
+                )
+            ]
+
+        service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
+
+        service.refresh_watched(
+            self._two_library_ctx(["1"], read_section, holding=(1, 2)), profile, force_full=False, sweep_dead=True
+        )
+
+        with sessions() as session:
+            assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
+            assert {state.section_key for state in session.query(WatchSyncState).all()} == {"1", "2"}
 
     def test_an_ordinary_sync_does_not_sweep_libraries(self, service, sessions, monkeypatch):
         """One short `/library/sections` response would otherwise be applied to every user in the

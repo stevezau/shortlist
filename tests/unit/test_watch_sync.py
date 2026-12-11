@@ -19,7 +19,7 @@ from types import SimpleNamespace
 import pytest
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import WatchedRead
+from shortlist.engine.clients.plex_pms import SectionNotShared, WatchedRead
 from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.server.db.models import User, WatchedTitle
@@ -94,6 +94,8 @@ class FakePms:
         self.started: list[tuple[int, str]] = []
         #: Agregarr trailers per library, as `PlexClient.placeholder_keys` answers (#151).
         self.trailers: dict[str, frozenset[int]] = {}
+        #: Which titles each library holds, as `PlexClient.build_library_index` answers: tmdb id to ratingKey.
+        self.library: dict[str, dict[int, int]] = {}
 
     def sections(self) -> list[SimpleNamespace]:
         return list(SECTIONS)
@@ -101,9 +103,11 @@ class FakePms:
     def placeholder_keys(self, section_key, media_type) -> frozenset[int]:
         return self.trailers.get(str(section_key), frozenset())
 
-    def placeholder_added_at(self, section_key, media_type) -> dict[int, None]:
-        """Every trailer undated, so each play of one is dropped as it was before #226."""
-        return dict.fromkeys(self.placeholder_keys(section_key, media_type))
+    def section_signature(self, section) -> str:
+        return f"{id(self)}:{section.key}:{sum(len(titles) for titles in self.library.values())}"
+
+    def build_library_index(self, section, genre_counts=None) -> dict[int, int]:
+        return dict(self.library.get(str(section.key), {}))
 
     def watched_titles(self, section_key, media_type, token: str, *, since=None) -> WatchedRead:
         account = self._account_by_token[token]
@@ -202,6 +206,61 @@ class TestAgregarrTrailers:
         cached = _cached(sessions)[1]
         assert {key for section, key, _title in cached if section == "1"} == {real}
         assert {key for section, key, _title in cached if section == "2"} == {i.rating_key for i in _history_of(1, "2")}
+
+
+class TestAnIncrementalPassDeletesNothing:
+    """With no complete read there is no `on_server`, so not even an un-watch is deleted."""
+
+    def test_a_cached_row_the_read_no_longer_returns_is_kept(self, sessions):
+        (profile,) = _people(sessions, 1)
+        pms = FakePms([1])
+        _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
+        with sessions() as s:
+            user_id = s.query(User.id).filter_by(plex_account_id=1).scalar()
+            s.add(
+                WatchedTitle(
+                    user_id=user_id,
+                    section_key="1",
+                    rating_key=999_999,
+                    tmdb_id=999_999,
+                    title="Left the library",
+                    media_type="movie",
+                    viewed_at=datetime.now(UTC),
+                )
+            )
+            s.commit()
+
+        WatchSync(sessions, EventBus()).refresh_watched(_ctx(pms, concurrency=1), profile)
+
+        assert 999_999 in {key for _section, key, _title in _cached(sessions)[1]}
+
+
+class TestAWatchSurvivesAnUnsharedLibrary:
+    """A watch survives when the library it was read from is not one the person can read."""
+
+    def test_a_watch_survives_when_the_title_is_left_only_in_a_library_not_shared_with_them(self, sessions):
+        (profile,) = _people(sessions, 1)
+        pms = FakePms([1])
+        owner_only = SimpleNamespace(key="3", type="movie", title="4K")
+        pms.sections = lambda: [*SECTIONS, owner_only]
+        film = _history_of(1, "1")[0]
+        pms.library = {"3": {film.tmdb_id: 777}}
+        emptied = {"on": False}
+        read = pms.watched_titles
+
+        def watched_titles(section_key, media_type, token, *, since=None):
+            if str(section_key) == "3":
+                raise SectionNotShared("not shared")
+            if emptied["on"] and str(section_key) == "1":
+                return WatchedRead(items=[], covers_window=True)
+            return read(section_key, media_type, token, since=since)
+
+        pms.watched_titles = watched_titles
+        _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
+        emptied["on"] = True
+        _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
+
+        assert film.rating_key in {key for section, key, _title in _cached(sessions)[1] if section == "1"}
 
 
 class TestParallelSync:

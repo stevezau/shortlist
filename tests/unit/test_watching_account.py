@@ -21,6 +21,7 @@ from shortlist.engine.models import UserType
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
 from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.services.on_server import OnServer
 from shortlist.server.services.watch_cache import WatchCache
 from shortlist.server.services.watching_account import (
     candidate_home_users,
@@ -186,15 +187,15 @@ class TestTransferredRowsSurviveTheSync:
             lambda since: WatchedRead(items=[], covers_window=True),
             force_full=True,
             reconcile=True,
+            on_server=OnServer(frozenset({100}), frozenset()),
         )
         session.commit()
 
         assert session.query(WatchedTitle).filter(WatchedTitle.user_id == 2).count() == 0
 
     def test_an_incremental_read_does_not_treat_a_transfer_as_an_un_watch(self, session):
-        """`_drop_vanished_since` deletes cached rows the window should have returned. A transferred
-        row whose TRUE date falls inside that window is never returned by Plex, so without the
-        exemption the transfer is eaten piecemeal, one nightly sync at a time."""
+        """A transferred row whose TRUE date falls inside the window is never returned by Plex, and an
+        incremental read must not treat that as an un-watch."""
         from shortlist.engine.clients.plex_pms import WatchedRead
         from shortlist.engine.models import MediaType, UserProfile
 

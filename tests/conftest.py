@@ -200,6 +200,20 @@ def _reset_shared_apps():
 
 
 @pytest.fixture(autouse=True)
+def _forget_scanned_libraries():
+    """Library scans are memoised in the process; one test's library must not answer another's."""
+    from shortlist.server.services import library_index
+
+    def forget() -> None:
+        with library_index._memo_lock:
+            library_index._memo.clear()
+
+    forget()
+    yield
+    forget()
+
+
+@pytest.fixture(autouse=True)
 def _fresh_report_cache():
     """The dashboard report is cached per process; every test starts (and ends) with it empty."""
     from shortlist.server.services.report_cache import invalidate_report_cache

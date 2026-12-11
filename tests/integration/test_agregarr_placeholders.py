@@ -11,6 +11,8 @@ read. The label filter's behaviour is recorded in `tests/fixtures/pms_label_filt
 
 from __future__ import annotations
 
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -18,6 +20,11 @@ import pytest
 from shortlist.engine.clients.plex_pms import PLACEHOLDER_LABEL, PlexClient
 from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import MediaType, UserProfile, UserType
+from shortlist.server.db.models import User
+from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.services.sse import EventBus
+from shortlist.server.services.watch_sync import WatchSync
+from tests.db_helpers import disposing_engine
 from tests.fakes.fake_plex import FakeHistoryEntry, FakeMovie, FakePlexState, make_fake_plex, seed_state
 from tests.uvicorn_thread import UvicornThread
 
@@ -221,59 +228,74 @@ class TestWatchedRead:
         assert (state.movies[REAL_FILM].tmdb_id, MediaType.MOVIE) in _watched(plex, state)
 
 
-class TestWatchBeforeThePlaceholder:
-    """Plex keeps watch state per title, so a placeholder added after a real watch reads with that
-    watch's old date (#226). A trailer play can only be dated at or after the placeholder exists."""
+class TestAPlayOnAPlaceholderIsNeverAWatch:
+    """Plex never carries a title's earlier watch onto an Agregarr placeholder: a trailer edition and an
+    S00E00 placeholder both read unwatched (proven on PMS 1.43.6), so whatever date a play has, it is a
+    trailer play (#151)."""
 
-    def test_a_film_watched_before_its_placeholder_was_added_counts(self, plex: PlexClient, state: FakePlexState):
-        _watch(state, PLACEHOLDER_FILM, viewed_at=1_700_000_000)
-        assert (99_001, MediaType.MOVIE) in _watched(plex, state)
-
-    def test_a_show_watched_before_its_placeholder_was_added_counts_as_started_only(
-        self, plex: PlexClient, state: FakePlexState
-    ):
-        _watch(state, PLACEHOLDER_SHOW, viewed_at=1_700_000_000)
-        state.remove_watched_episodes(SARAH.plex_account_id, PLACEHOLDER_SHOW)
-        items = {w.tmdb_id: w for w in _source(plex, state).fetch(SARAH, min_completion=0.9)}
-        assert items[99_002].only_played_earlier
-
+    @pytest.mark.parametrize("viewed_at", [1_700_000_000, PLACEHOLDER_ADDED, 1_760_000_000])
     @pytest.mark.parametrize(("key", "tmdb_id"), [(PLACEHOLDER_FILM, 99_001), (PLACEHOLDER_SHOW, 99_002)])
-    def test_a_play_dated_exactly_when_the_placeholder_was_added_is_a_trailer_play(
-        self, plex: PlexClient, state: FakePlexState, key: int, tmdb_id: int
+    def test_a_play_is_dropped_whatever_its_date(
+        self, plex: PlexClient, state: FakePlexState, key: int, tmdb_id: int, viewed_at: int
     ):
-        _watch(state, key, viewed_at=(state.movies.get(key) or state.shows[key]).added_at)
+        _watch(state, key, viewed_at=viewed_at)
         assert tmdb_id not in {w.tmdb_id for w in _source(plex, state).fetch(SARAH, min_completion=0.9)}
 
-    def test_the_cache_sync_read_keeps_the_earlier_watch_and_stays_complete(
-        self, plex: PlexClient, state: FakePlexState
+
+@pytest.fixture
+def sessions(tmp_path: Path):
+    run_migrations(tmp_path)
+    with disposing_engine(make_engine(tmp_path)) as engine:
+        with make_session_factory(engine)() as session:
+            session.add(User(username="sarah", slug="sarah", plex_account_id=201, user_type="shared", enabled=True))
+            session.commit()
+        yield make_session_factory(engine)
+
+
+class TestAWatchSurvivesTheFilmLeaving:
+    """The watched-title cache forgot a deleted film's watch, so its Agregarr placeholder was picked (#226)."""
+
+    FILM = REAL_FILM + 1
+
+    def _sync(self, server: UvicornThread, state: FakePlexState, sessions) -> set[tuple[int, MediaType]]:
+        # A client lives for one sync in production, and memoises the placeholders it reads.
+        plex = PlexClient(server.url, state.owner_token)
+        ctx = SimpleNamespace(
+            plex=plex,
+            history_source=_source(plex, state),
+            config=SimpleNamespace(min_completion=0.9),
+            concurrency=1,
+        )
+        profile = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED, slug="sarah")
+        watched = WatchSync(sessions, EventBus()).refresh_watched(ctx, profile, force_full=True)
+        return {(w.tmdb_id, w.media_type) for w in watched}
+
+    def _forget_the_play(self, state: FakePlexState) -> None:
+        state.history[:] = [entry for entry in state.history if entry.rating_key != self.FILM]
+
+    def test_a_film_deleted_and_replaced_by_its_placeholder_stays_watched(
+        self, server: UvicornThread, state: FakePlexState, sessions
     ):
-        _watch(state, PLACEHOLDER_FILM, viewed_at=1_700_000_000)
-        read = _source(plex, state).fetch_section(SARAH, _section(plex, MediaType.MOVIE), MediaType.MOVIE)
-        assert 99_001 in {w.tmdb_id for w in read.items}
-        assert read.covers_window
+        film = state.movies[self.FILM]
+        _watch(state, self.FILM)
+        assert (film.tmdb_id, MediaType.MOVIE) in self._sync(server, state, sessions)
 
-    def test_a_placeholder_with_no_added_date_drops_its_plays(self, plex: PlexClient, state: FakePlexState):
-        state.movies[PLACEHOLDER_FILM].omit_added_at = True
-        _watch(state, PLACEHOLDER_FILM, viewed_at=1_700_000_000)
-        assert (99_001, MediaType.MOVIE) not in _watched(plex, state)
+        del state.movies[self.FILM]
+        state.movies[TRAILER + 1] = _trailer_of(TRAILER + 1, film)
+        self._forget_the_play(state)
 
+        assert (film.tmdb_id, MediaType.MOVIE) in self._sync(server, state, sessions)
 
-class TestPlaceholderAddedAt:
-    def test_each_placeholder_carries_its_added_date(self, plex: PlexClient, state: FakePlexState):
-        added = plex.placeholder_added_at(_section(plex, MediaType.MOVIE).key, MediaType.MOVIE)
-        assert added is not None
-        assert {key: int(when.timestamp()) for key, when in added.items()} == {
-            TRAILER: state.movies[TRAILER].added_at,
-            PLACEHOLDER_FILM: state.movies[PLACEHOLDER_FILM].added_at,
-        }
+    def test_a_film_un_watched_while_still_on_the_server_is_dropped(
+        self, server: UvicornThread, state: FakePlexState, sessions
+    ):
+        film = state.movies[self.FILM]
+        _watch(state, self.FILM)
+        assert (film.tmdb_id, MediaType.MOVIE) in self._sync(server, state, sessions)
 
-    def test_a_show_with_real_episodes_is_left_out(self, plex: PlexClient):
-        added = plex.placeholder_added_at(_section(plex, MediaType.SHOW).key, MediaType.SHOW)
-        assert added is not None and set(added) == {PLACEHOLDER_SHOW}
+        self._forget_the_play(state)
 
-    def test_an_ignored_label_filter_is_unknown(self, plex: PlexClient, state: FakePlexState):
-        state.ignores_label_filter = True
-        assert plex.placeholder_added_at(_section(plex, MediaType.MOVIE).key, MediaType.MOVIE) is None
+        assert (film.tmdb_id, MediaType.MOVIE) not in self._sync(server, state, sessions)
 
 
 class TestLibraryIndex:

@@ -729,7 +729,7 @@ class TestWatchedWindowCoverage:
         everything is silently dropped reads exactly like a quiet night. And it must still be
         RETURNED: the full read dates such a show from its newest watched episode and caches that
         recent date, so a later incremental read that omitted the row would put it inside
-        `_drop_vanished_since`'s window and absent from the answer, which is the definition of an
+        the window and absent from the answer, which is the definition of an
         un-watch. The cache would delete a series the person had just marked watched — #108 again,
         by a different route. `viewedLeafCount!=0` already proved it watched; there is nothing to
         weigh up.
