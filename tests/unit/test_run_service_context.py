@@ -1850,6 +1850,41 @@ class TestSyncWatched:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
             assert [state.section_key for state in session.query(WatchSyncState).all()] == ["1"]
 
+    def test_the_sweep_flag_alone_does_not_sweep_without_a_full_read(self, service, sessions):
+        """The sweep is gated on BOTH flags. `sweep_dead` without `force_full` is an incremental sync,
+        and it must leave a missing library's rows and cursor alone."""
+        from datetime import UTC, datetime
+
+        from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
+        from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
+
+        with sessions() as session:
+            session.add(User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True))
+            session.commit()
+
+        profile = UserProfile(username="sarah", plex_account_id=1, user_type=UserType.SHARED, slug="sarah")
+
+        def read_section(_profile, section, _media, since=None):
+            return [
+                WatchedItem(
+                    title=f"T{section.key}",
+                    media_type=MediaType.MOVIE,
+                    watched_at=datetime.now(UTC),
+                    tmdb_id=int(section.key),
+                    rating_key=int(section.key),
+                )
+            ]
+
+        service.refresh_watched(self._two_library_ctx(["1", "2"], read_section), profile)
+
+        service.refresh_watched(
+            self._two_library_ctx(["1"], read_section, holding=(1, 2)), profile, force_full=False, sweep_dead=True
+        )
+
+        with sessions() as session:
+            assert {row.title for row in session.query(WatchedTitle).all()} == {"T1", "T2"}
+            assert {state.section_key for state in session.query(WatchSyncState).all()} == {"1", "2"}
+
     def test_an_ordinary_sync_does_not_sweep_libraries(self, service, sessions, monkeypatch):
         """One short `/library/sections` response would otherwise be applied to every user in the
         sync — `PlexClient` caches that list for the life of the client, so a bad answer is pinned
