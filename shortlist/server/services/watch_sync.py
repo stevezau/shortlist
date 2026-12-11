@@ -227,7 +227,7 @@ class WatchSync:
         read_ahead = self._read_ahead(token_source, profile, sections) if force_full else {}
         # Also before the lock: the library scan must not run while others wait to write. Only for a
         # complete pass, which has shown which libraries this person can read; an incremental one has not,
-        # so it deletes nothing on account of a title leaving the server.
+        # so `on_server` is None and it deletes nothing at all, un-watches included.
         on_server_by_media: dict[MediaType, OnServer | None] = {}
         if force_full:
             library_cache = DbCache(self._sessions, kind="library_index")

@@ -209,6 +209,33 @@ class TestAgregarrTrailers:
         assert {key for section, key, _title in cached if section == "2"} == {i.rating_key for i in _history_of(1, "2")}
 
 
+class TestAnIncrementalPassDeletesNothing:
+    """With no complete read there is no `on_server`, so not even an un-watch is deleted."""
+
+    def test_a_cached_row_the_read_no_longer_returns_is_kept(self, sessions):
+        (profile,) = _people(sessions, 1)
+        pms = FakePms([1])
+        _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
+        with sessions() as s:
+            user_id = s.query(User.id).filter_by(plex_account_id=1).scalar()
+            s.add(
+                WatchedTitle(
+                    user_id=user_id,
+                    section_key="1",
+                    rating_key=999_999,
+                    tmdb_id=999_999,
+                    title="Left the library",
+                    media_type="movie",
+                    viewed_at=datetime.now(UTC),
+                )
+            )
+            s.commit()
+
+        WatchSync(sessions, EventBus()).refresh_watched(_ctx(pms, concurrency=1), profile)
+
+        assert 999_999 in {key for _section, key, _title in _cached(sessions)[1]}
+
+
 class TestOnServer:
     """`_on_server`: what a person's libraries hold, from the libraries they can read."""
 

@@ -14,6 +14,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from loguru import logger
 
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
@@ -1379,3 +1380,34 @@ class TestAWatchSurvivesTheTitleLeaving:
         sync_pms(cache, sessions, user_id, [], on_server=None)
 
         assert self._titles(sessions) == {"Heat"}
+
+    def test_a_confirming_read_is_judged_by_what_it_would_delete(self, sessions, user_id):
+        """Three of four cached watches un-watched while ten new ones arrived: the second read is
+        LONGER than the cache, yet it agrees the three are gone. Judged by its length it was refused,
+        which cost an extra read and logged a warning about a mass un-watch that never happened."""
+        cache = WatchCache(sessions)
+        cached = [watched(t, tmdb_id=i) for i, t in enumerate(["Heat", "Dune", "Alien", "Solaris"], start=1)]
+        sync(cache, sessions, user_id, cached)
+        now_watched = [cached[3], *[watched(f"New{n}", tmdb_id=100 + n) for n in range(10)]]
+        reads: list = []
+        messages: list[str] = []
+        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
+        try:
+            sync(
+                cache,
+                sessions,
+                user_id,
+                now_watched,
+                force_full=True,
+                reconcile=True,
+                capture=reads,
+                on_server=server_with(1, 2, 3, 4),
+            )
+        finally:
+            logger.remove(sink)
+
+        assert len(reads) <= 2
+        assert not [m for m in messages if "keeping them" in m]
+        with sessions() as session:
+            titles = {r.title for r in session.query(WatchedTitle).all()}
+        assert titles == {"Solaris", *[f"New{n}" for n in range(10)]}

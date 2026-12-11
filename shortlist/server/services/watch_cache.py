@@ -214,7 +214,9 @@ class WatchCache:
             cached = _section_count(session, user_id, section_key)
             # Judged on what would actually be deleted: a cached watch the sync keeps is not a loss.
             if len(_unwatched(candidates, on_server)) * 2 > cached:
-                items, replace = _confirm_shrink(read, items, cached, user.username, section_key)
+                items, replace = _confirm_shrink(
+                    session, user_id, read, items, cached, user.username, section_key, on_server
+                )
                 refused_by_confirm = not replace
                 if replace:
                     candidates = _unreturned(session, user_id, section_key, items)
@@ -373,7 +375,16 @@ def _section_count(session: Session, user_id: int, section_key: str) -> int:
     )
 
 
-def _confirm_shrink(read, items, cached: int, username: str, section_key: str) -> tuple[list[WatchedItem], bool]:
+def _confirm_shrink(
+    session: Session,
+    user_id: int,
+    read,
+    items: list[WatchedItem],
+    cached: int,
+    username: str,
+    section_key: str,
+    on_server: OnServer | None,
+) -> tuple[list[WatchedItem], bool]:
     """Ask the server a second time before dropping most of a library.
 
     Returns `(items, replace)` — the CONFIRMING read's items when it agrees, so the delete acts on
@@ -394,18 +405,21 @@ def _confirm_shrink(read, items, cached: int, username: str, section_key: str) -
             type(e).__name__,
         )
         return items, False
-    if second_covers and len(second) * 2 < cached:
+    # The same measure that fired the guard: what the second read would delete, not how long it is.
+    # A read can be longer than the cache and still agree that most of it is gone.
+    second_deletions = len(_unwatched(_unreturned(session, user_id, section_key, second), on_server))
+    if second_covers and second_deletions * 2 > cached:
         logger.info(
             "watch cache: {} section {} — {} of {} cached titles are gone, confirmed by a second read",
             username,
             section_key,
-            cached - len(second),
+            second_deletions,
             cached,
         )
         return second, True
     logger.warning(
-        "watch cache: {} section {} — the read returned {} of {} cached titles but a second read "
-        "returned {}; keeping them rather than treating the first as a mass un-watch",
+        "watch cache: {} section {} — the read returned {} items against {} cached titles but a second "
+        "read returned {}; keeping them rather than treating the first as a mass un-watch",
         username,
         section_key,
         len(items),
@@ -436,7 +450,7 @@ def _drop_vanished_since(
     since: datetime,
     items: list[WatchedItem],
     username: str,
-    on_server: OnServer | None = None,
+    on_server: OnServer | None,
 ) -> int:
     """Remove cached titles the incremental read should have returned and didn't — an un-watch.
 
