@@ -235,7 +235,7 @@ class TestAnIncrementalPassDeletesNothing:
         assert 999_999 in {key for _section, key, _title in _cached(sessions)[1]}
 
 
-class TestOnServer:
+class TestAWatchSurvivesAnUnsharedLibrary:
     """A watch survives when the library it was read from is not one the person can read."""
 
     def test_a_watch_survives_when_the_title_is_left_only_in_a_library_not_shared_with_them(self, sessions):

@@ -24,7 +24,7 @@ title that was un-watched, and a truncated walk looks identical to one that fini
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
@@ -200,8 +200,13 @@ class WatchCache:
             cached = _section_count(session, user_id, section_key)
             # Judged on what would actually be deleted: a cached watch the sync keeps is not a loss.
             if len(deletable) * 2 > cached:
-                items, replace, candidates, deletable = _confirm_shrink(
-                    session, user_id, read, items, cached, user.username, section_key, on_server
+                items, replace, deletable = _confirm_shrink(
+                    read,
+                    items,
+                    cached,
+                    user.username,
+                    section_key,
+                    lambda fresh: _unwatched(_unreturned(session, user_id, section_key, fresh), on_server),
                 )
                 refused_by_confirm = not replace
         if replace:
@@ -332,11 +337,7 @@ class WatchCache:
         dropped = 0
         for row in dead:
             on_server_now = on_server.get(MediaType(row.media_type))
-            if (
-                row.source_viewed_at is None
-                and on_server_now is not None
-                and (row.tmdb_id is None or row.tmdb_id in on_server_now.titles)
-            ):
+            if row.source_viewed_at is None and on_server_now is not None and _title_is_on_server(row, on_server_now):
                 session.delete(row)
                 dropped += 1
         session.query(WatchSyncState).filter(
@@ -388,21 +389,21 @@ def _section_count(session: Session, user_id: int, section_key: str) -> int:
 
 
 def _confirm_shrink(
-    session: Session,
-    user_id: int,
     read,
     items: list[WatchedItem],
     cached: int,
     username: str,
     section_key: str,
-    on_server: OnServer | None,
-) -> tuple[list[WatchedItem], bool, list[WatchedTitle], list[WatchedTitle]]:
+    deletable: Callable[[list[WatchedItem]], list[WatchedTitle]],
+) -> tuple[list[WatchedItem], bool, list[WatchedTitle]]:
     """Ask the server a second time before dropping most of a library.
 
-    Returns `(items, replace, candidates, deletable)` — the CONFIRMING read's items and its rows when it
-    agrees, so the delete acts on the fresher answer, and `replace=False` (with empty rows) when it does
-    not. A read that RAISES is a refusal: the likeliest real outcome here is a second full library read
-    failing against a PMS that just answered short, and that is evidence against the first answer.
+    ``deletable(items)`` says which cached rows a read's ``items`` would delete.
+
+    Returns `(items, replace, deletable)` — the CONFIRMING read's items and its rows when it agrees, so
+    the delete acts on the fresher answer, and `replace=False` (with no rows) when it does not. A read
+    that RAISES is a refusal: the likeliest real outcome here is a second full library read failing
+    against a PMS that just answered short, and that is evidence against the first answer.
     """
     try:
         second, second_covers = _read_items(read(None))
@@ -416,11 +417,10 @@ def _confirm_shrink(
             cached,
             type(e).__name__,
         )
-        return items, False, [], []
+        return items, False, []
     # The same measure that fired the guard: what the second read would delete, not how long it is.
     # A read can be longer than the cache and still agree that most of it is gone.
-    second_candidates = _unreturned(session, user_id, section_key, second)
-    second_deletable = _unwatched(second_candidates, on_server)
+    second_deletable = deletable(second)
     second_deletions = len(second_deletable)
     if second_covers and second_deletions * 2 > cached:
         logger.info(
@@ -430,7 +430,7 @@ def _confirm_shrink(
             second_deletions,
             cached,
         )
-        return second, True, second_candidates, second_deletable
+        return second, True, second_deletable
     logger.warning(
         "watch cache: {} section {}: the read returned {} items against {} cached titles but a second "
         "read returned {}; keeping them rather than treating the first as a mass un-watch",
@@ -442,7 +442,7 @@ def _confirm_shrink(
     )
     # Keep whichever answer saw MORE — nothing is being deleted either way, and the richer read is
     # the better thing to upsert from.
-    return (second if len(second) > len(items) else items), False, [], []
+    return (second if len(second) > len(items) else items), False, []
 
 
 def _read_items(result) -> tuple[list[WatchedItem], bool]:
@@ -474,11 +474,16 @@ def _unwatched(rows: list[WatchedTitle], on_server: OnServer | None) -> list[Wat
     """
     if on_server is None:
         return []
-    return [
-        row
-        for row in rows
-        if row.tmdb_id is None or row.tmdb_id in on_server.titles or row.rating_key in on_server.placeholders
-    ]
+    return [row for row in rows if _title_is_on_server(row, on_server) or row.rating_key in on_server.placeholders]
+
+
+def _title_is_on_server(row: WatchedTitle, on_server: OnServer) -> bool:
+    """Whether a cached watch's title is a real item on the server, or cannot be placed there (no tmdb_id).
+
+    The rule `_unwatched` and the dead-library sweep share. `_unwatched` adds a placeholder's own rating
+    key; the sweep never does, because a row from a gone library has no live key.
+    """
+    return row.tmdb_id is None or row.tmdb_id in on_server.titles
 
 
 def _delete(session: Session, rows: list[WatchedTitle], username: str, section_key: str) -> None:

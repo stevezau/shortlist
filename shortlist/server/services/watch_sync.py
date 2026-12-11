@@ -23,6 +23,7 @@ from loguru import logger
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.plex_pms import SectionNotShared
+from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.server.db.models import User
 from shortlist.server.services.on_server import OnServer, on_server
@@ -67,10 +68,6 @@ def _with_owner(session: Session, profiles: list) -> list:
             slug=owner.slug,
         ),
     ]
-
-
-def _media_type(section) -> MediaType:
-    return MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
 
 
 def _for_each_profile(ctx, profiles: list, work: Callable[[UserProfile], None]) -> None:
@@ -205,11 +202,11 @@ class WatchSync:
         on_server_by_media: dict[MediaType, OnServer | None] = {}
         if force_full:
             readable = [x for x in sections if not isinstance(read_ahead[str(x.key)], Exception)]
-            for media_type in {_media_type(section) for section in sections}:
+            for media_type in {section_kind(section) for section in sections}:
                 on_server_by_media[media_type] = on_server(ctx.plex, self._sessions, readable, media_type)
         with self._cache_writes, self._sessions() as session:
             for section in sections:
-                media_type = _media_type(section)
+                media_type = section_kind(section)
 
                 def read(since, _section=section, _media=media_type):
                     key = str(_section.key)
@@ -247,8 +244,9 @@ class WatchSync:
                             repair_dates=repair,
                             on_server=on_server_by_media.get(media_type),
                             force_full=force_full,
-                            # Every sync is a complete read (force_full), so an un-watch lands on the
-                            # next sync. An incremental pass gets no on_server and deletes nothing.
+                            # Production callers always pass force_full, so every sync is a complete read
+                            # and an un-watch lands on the next sync. An incremental pass gets no
+                            # on-server answer and deletes nothing.
                             #
                             # The reads must PROVE they saw the whole library, and a pass that would drop
                             # more than half a library asks the server a second time first. What is left
@@ -346,7 +344,7 @@ class WatchSync:
         for section in sections:
             try:
                 answers[str(section.key)] = token_source.fetch_section(
-                    profile, section, _media_type(section), since=None
+                    profile, section, section_kind(section), since=None
                 )
             except Exception as e:
                 answers[str(section.key)] = e
