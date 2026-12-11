@@ -22,7 +22,6 @@ from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.server.db.models import User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services import library_index
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.watch_sync import WatchSync
 from tests.db_helpers import disposing_engine
@@ -251,14 +250,6 @@ def sessions(tmp_path: Path):
             session.add(User(username="sarah", slug="sarah", plex_account_id=201, user_type="shared", enabled=True))
             session.commit()
         yield make_session_factory(engine)
-
-
-@pytest.fixture(autouse=True)
-def _forget_scanned_libraries():
-    """The library scans are memoised in the process; one test's library must not answer another's."""
-    library_index._memo.clear()
-    yield
-    library_index._memo.clear()
 
 
 class TestAWatchSurvivesTheFilmLeaving:

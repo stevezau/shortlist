@@ -1338,7 +1338,15 @@ class TestAWatchSurvivesTheTitleLeaving:
         cache = WatchCache(sessions)
         self._two_watched(cache, sessions, user_id)
 
-        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, on_server=server_with())
+        sync(
+            cache,
+            sessions,
+            user_id,
+            [],
+            force_full=True,
+            reconcile=True,
+            on_server=server_with(placeholders=(9999,)),
+        )
 
         assert self._titles(sessions) == {"Heat", "Dune"}
 
