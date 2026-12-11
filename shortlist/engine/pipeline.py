@@ -267,6 +267,28 @@ def _outcome_tally(reports: list[UserRunReport]) -> str:
 INDEX_CACHE_TTL_S = 7 * 24 * 3600
 
 
+def index_cache_key(section_key: object, signature: str) -> str:
+    """The cross-run cache key of one library's index at one change signature."""
+    # v3 key: the payload regained an envelope, this time to carry the genre tally beside the index.
+    # A new prefix makes any older entry a clean miss (re-scan) rather than a parse crash — the same
+    # move v2 made when it dropped the original {"index", "episodes"} envelope.
+    return f"index3:{section_key}:{signature}"
+
+
+def encode_index_entry(index: dict[int, int], genres: Mapping[str, int], *, tallied: bool) -> str:
+    """The cached payload for one library: its index, and the genre tally taken from the same listing.
+
+    ``tallied`` records whether a tally was TAKEN, which is not the same as whether it found anything.
+    """
+    return json.dumps({"index": {str(k): v for k, v in index.items()}, "genres": dict(genres), "tallied": tallied})
+
+
+def decode_index_entry(raw: str) -> tuple[dict[int, int], dict[str, int], bool]:
+    """``(index, genres, tallied)`` from `encode_index_entry`'s payload (JSON keys are strings)."""
+    payload = json.loads(raw)
+    return {int(k): v for k, v in payload["index"].items()}, payload.get("genres", {}), bool(payload.get("tallied"))
+
+
 def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | None = None) -> dict[int, int]:
     """This section's ``tmdb_id -> ratingKey`` index — from the cross-run cache when unchanged.
 
@@ -282,12 +304,9 @@ def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | Non
     miss.
     """
     signature = ctx.plex.section_signature(section)
-    # v3 key: the payload regained an envelope, this time to carry the genre tally beside the index.
-    # A new prefix makes any older entry a clean miss (re-scan) rather than a parse crash — the same
-    # move v2 made when it dropped the original {"index", "episodes"} envelope.
-    cache_key = f"index3:{section.key}:{signature}" if signature else None
+    cache_key = index_cache_key(section.key, signature) if signature else None
     if cache_key and (cached := ctx.index_cache.get(cache_key)):
-        payload = json.loads(cached)
+        cached_index, cached_genres, tallied = decode_index_entry(cached)
         # A run with the dial OFF writes no tally under this same key. Serving that to a later run
         # with the dial ON is worse than useless: with every section cached the tally is empty and the
         # dial silently does nothing, and with only SOME sections re-scanned the baseline becomes
@@ -301,12 +320,11 @@ def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | Non
         # for ever — a complete `section.all()` walk per run, which is exactly the "thousands of PMS
         # reads" `build_indexes` avoids. Entries written before this key existed carry no `tallied`,
         # so they miss once and self-heal.
-        if genre_counts is None or payload.get("tallied"):
-            index = {int(k): v for k, v in payload["index"].items()}
+        if genre_counts is None or tallied:
             if genre_counts is not None:
-                genre_counts.update(payload.get("genres", {}))
-            _emit(ctx, section.title, "indexed (cached)", {"items": len(index)})
-            return index
+                genre_counts.update(cached_genres)
+            _emit(ctx, section.title, "indexed (cached)", {"items": len(cached_index)})
+            return cached_index
     _emit(ctx, section.title, "indexing", {})
     section_genres: Counter[str] = Counter()
     # Only ask for the tally when someone wants it. Passing `genre_counts=` unconditionally would
@@ -320,14 +338,7 @@ def _library_index(ctx: EngineContext, section, genre_counts: Counter[str] | Non
     if cache_key:
         ctx.index_cache.set(
             cache_key,
-            json.dumps(
-                {
-                    "index": {str(k): v for k, v in index.items()},
-                    "genres": dict(section_genres),
-                    # Whether a tally was TAKEN, which is not the same as whether it found anything.
-                    "tallied": genre_counts is not None,
-                }
-            ),
+            encode_index_entry(index, section_genres, tallied=genre_counts is not None),
             INDEX_CACHE_TTL_S,
         )
     _emit(ctx, section.title, "indexed", {"items": len(index)})

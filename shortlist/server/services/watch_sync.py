@@ -326,7 +326,9 @@ class WatchSync:
             # the latency the full read already has; running it hourly buys nothing and multiplies the
             # exposure to a bad response by ~168.
             if sweep_dead:
-                cache.forget_dead_sections(session, user_id, {str(section.key) for section in sections})
+                cache.forget_dead_sections(
+                    session, user_id, {str(section.key) for section in sections}, on_server_by_media
+                )
             # A transferred account's rows are CREATED here, by reading back what the transfer wrote
             # to Plex — so the transfer itself had nothing to stamp, and every one of them arrives
             # dated today. Stamping after the read is what puts the real dates on them. Idempotent and

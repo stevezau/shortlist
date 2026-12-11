@@ -680,7 +680,7 @@ class TestDeadLibraries:
         sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2)], section="2")
 
         with sessions() as session:
-            dropped = cache.forget_dead_sections(session, user_id, {"1"})
+            dropped = cache.forget_dead_sections(session, user_id, {"1"}, {MediaType.MOVIE: server_with(1, 2)})
             session.commit()
 
         assert dropped == 1
@@ -696,7 +696,7 @@ class TestDeadLibraries:
         with sessions() as session:
             assert cache.needs_full(session, user_id, "2") is False
 
-            cache.forget_dead_sections(session, user_id, {"1"})
+            cache.forget_dead_sections(session, user_id, {"1"}, {MediaType.MOVIE: server_with(2)})
             session.commit()
 
         with sessions() as session:
@@ -708,7 +708,7 @@ class TestDeadLibraries:
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)])
 
         with sessions() as session:
-            assert cache.forget_dead_sections(session, user_id, set()) == 0
+            assert cache.forget_dead_sections(session, user_id, set(), {MediaType.MOVIE: server_with(1)}) == 0
             session.commit()
 
         with sessions() as session:
@@ -1237,6 +1237,87 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
 def server_with(*tmdb_ids: int, placeholders: tuple[int, ...] = ()) -> OnServer:
     """What the server holds: these titles as real items, and these rating keys as Agregarr placeholders."""
     return OnServer(titles=frozenset(tmdb_ids), placeholders=frozenset(placeholders))
+
+
+class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
+    """A removed library's rows are swept, but a watch of a title that exists nowhere else as a real item
+    stays: it may be an Agregarr placeholder now, and a forgotten watch has it recommended again (#226)."""
+
+    def _two_in_a_dead_library(self, cache, sessions, user_id):
+        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], section="1")
+        sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2), watched("Alien", tmdb_id=3)], section="2")
+
+    def _sweep(self, cache, sessions, user_id, on_server):
+        with sessions() as session:
+            dropped = cache.forget_dead_sections(session, user_id, {"1"}, on_server)
+            session.commit()
+        with sessions() as session:
+            return dropped, {row.title for row in session.query(WatchedTitle).all()}
+
+    def test_a_title_off_the_server_is_kept_and_one_with_a_live_copy_is_dropped(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_in_a_dead_library(cache, sessions, user_id)
+
+        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1, 2)})
+
+        assert dropped == 1
+        assert titles == {"Heat", "Alien"}
+
+    def test_a_title_held_only_as_a_placeholder_is_kept(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_in_a_dead_library(cache, sessions, user_id)
+
+        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1, placeholders=(2,))})
+
+        assert dropped == 0
+        assert titles == {"Heat", "Dune", "Alien"}
+
+    def test_when_the_server_could_not_be_read_nothing_is_dropped(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_in_a_dead_library(cache, sessions, user_id)
+
+        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: None})
+
+        assert dropped == 0
+        assert titles == {"Heat", "Dune", "Alien"}
+
+    def test_a_media_type_with_no_answer_is_could_not_tell(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_in_a_dead_library(cache, sessions, user_id)
+
+        dropped, _titles = self._sweep(cache, sessions, user_id, {MediaType.SHOW: server_with(2, 3)})
+
+        assert dropped == 0
+
+    def test_a_show_is_judged_against_the_shows_not_the_films(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], section="1")
+        with sessions() as session:
+            cache.sync_section(
+                session,
+                profile(),
+                user_id,
+                "2",
+                MediaType.SHOW,
+                lambda since: WatchedRead(items=[watched("Dune", tmdb_id=2)], covers_window=True),
+            )
+            session.commit()
+
+        dropped, titles = self._sweep(
+            cache, sessions, user_id, {MediaType.MOVIE: server_with(2), MediaType.SHOW: server_with(9)}
+        )
+
+        assert dropped == 0
+        assert titles == {"Heat", "Dune"}
+
+    def test_the_dead_librarys_cursor_still_goes(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_in_a_dead_library(cache, sessions, user_id)
+
+        self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1)})
+
+        with sessions() as session:
+            assert [state.section_key for state in session.query(WatchSyncState).all()] == ["1"]
 
 
 class TestAWatchSurvivesTheTitleLeaving:

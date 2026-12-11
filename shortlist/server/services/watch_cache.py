@@ -22,11 +22,13 @@ section outright. Incremental is an optimisation on top of a full read, not a re
   that was deleted, or that is there only as a trailer, keeps its real watch, or it would be
   recommended again (#226);
 * whole libraries removed from the server are swept by `forget_dead_sections`, which the full read
-  cannot do — it only ever replaces sections it successfully read.
+  cannot do — it only ever replaces sections it successfully read. A watch of a title that is no longer a
+  real item anywhere survives that sweep too.
 """
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 
@@ -296,7 +298,13 @@ class WatchCache:
         )
         return SyncOutcome(section_key=section_key, full=full, fetched=len(items), total=total)
 
-    def forget_dead_sections(self, session: Session, user_id: int, live_section_keys: set[str]) -> int:
+    def forget_dead_sections(
+        self,
+        session: Session,
+        user_id: int,
+        live_section_keys: set[str],
+        on_server: Mapping[MediaType, OnServer | None],
+    ) -> int:
         """Drop cached titles and cursors for libraries the server no longer has.
 
         Nothing else ever removes these. The periodic full read only replaces sections it successfully
@@ -311,17 +319,34 @@ class WatchCache:
         `needs_full` answering False against an empty cache, so a section that came back would stay
         thin until its next scheduled full read instead of self-healing on the very next sync.
 
+        A watch is dropped with its library only when its title is a real item in a library this person
+        can read, since the normal sync reads that copy. A title that left the server, or is there only as
+        an Agregarr placeholder, keeps its watch or it would be recommended again (#226). With no answer
+        for the row's media type (``on_server`` None or missing), nothing of that type is dropped.
+
+        Args:
+            session: The open session.
+            user_id: Whose cache.
+            live_section_keys: The libraries the server still has.
+            on_server: What this person's libraries hold now, per media type; None is "could not tell".
+
         Returns the number of cached titles dropped.
         """
         if not live_section_keys:
             # An empty library list is far likelier a PMS blip than a server with no libraries, and
             # acting on it would wipe every cached watch for this person. Do nothing.
             return 0
-        dropped = (
+        dead = (
             session.query(WatchedTitle)
             .filter(WatchedTitle.user_id == user_id, WatchedTitle.section_key.notin_(live_section_keys))
-            .delete(synchronize_session=False)
+            .all()
         )
+        dropped = 0
+        for row in dead:
+            on_server_now = on_server.get(MediaType(row.media_type))
+            if on_server_now is not None and row.tmdb_id in on_server_now.titles:
+                session.delete(row)
+                dropped += 1
         session.query(WatchSyncState).filter(
             WatchSyncState.user_id == user_id, WatchSyncState.section_key.notin_(live_section_keys)
         ).delete(synchronize_session=False)

@@ -5,13 +5,16 @@ from __future__ import annotations
 
 import json
 import time
+from collections import Counter
 from datetime import date, datetime
 from types import SimpleNamespace
 from typing import ClassVar
+from unittest.mock import MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
 
+from shortlist.engine import pipeline
 from shortlist.engine.clients.plex_pms import LibraryCollection, LibraryTitle
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import BUILTIN_SEASONS, DateRule, Season
@@ -138,6 +141,7 @@ class _Plex:
         self.titles = titles or []
         self.signature = signature
         self.scans = 0
+        self.genres = {"Drama": 1}
         self.searched: list[tuple[str, int]] = []
 
     def sections(self) -> list:
@@ -146,8 +150,10 @@ class _Plex:
     def section_signature(self, section) -> str | None:
         return self.signature
 
-    def build_library_index(self, section) -> dict[int, int]:
+    def build_library_index(self, section, genre_counts=None) -> dict[int, int]:
         self.scans += 1
+        if genre_counts is not None:
+            genre_counts.update(self.genres)
         return dict(self.held)
 
     def list_collections(self) -> list[LibraryCollection]:
@@ -732,7 +738,7 @@ class TestPreview:
         def sections(self) -> list:
             return list(self.SECTIONS)
 
-        def build_library_index(self, section) -> dict[int, int]:
+        def build_library_index(self, section, genre_counts=None) -> dict[int, int]:
             self.scans += 1
             return dict(self.HELD[section.key])
 
@@ -956,11 +962,9 @@ class TestLibraryIndex:
         assert index == {MediaType.MOVIE: {7: 107}, MediaType.SHOW: {}}
         assert plex.scans == 0
 
-    def test_a_scan_is_held_for_ten_minutes_and_never_written_to_the_engines_cache(
-        self, client: TestClient, monkeypatch
-    ):
+    def test_a_scan_is_held_for_ten_minutes(self, client: TestClient, monkeypatch):
         sessions = client.app.state.sessions
-        plex = _Plex(held={1: 101})
+        plex = _Plex(held={1: 101}, signature=None)
         clock = [time.monotonic()]
         monkeypatch.setattr(library_index_mod.time, "monotonic", lambda: clock[0])
 
@@ -973,8 +977,28 @@ class TestLibraryIndex:
         library_index_mod.library_index(plex, sessions)
         assert plex.scans == 2
 
+    def test_a_scan_of_a_library_with_no_signature_is_not_written_to_the_engines_cache(self, client: TestClient):
+        sessions = client.app.state.sessions
+        library_index_mod.library_index(_Plex(held={1: 101}, signature=None), sessions)
+
         with sessions() as session:
             assert session.query(CacheRow).filter_by(kind="library_index").count() == 0
+
+    def test_a_scan_is_written_whole_so_the_run_after_it_scans_nothing(self, client: TestClient):
+        sessions = client.app.state.sessions
+        plex = _Plex(held={1: 101})
+        library_index_mod.library_index(plex, sessions)
+        assert plex.scans == 1
+
+        ctx = MagicMock()
+        ctx.plex = plex
+        ctx.index_cache = DbCache(sessions, kind="library_index")
+        genres: Counter[str] = Counter()
+        index = pipeline._library_index(ctx, plex.SECTION, genres)
+
+        assert index == {1: 101}
+        assert genres == {"Drama": 1}
+        assert plex.scans == 1
 
     def test_a_changed_library_is_scanned_again(self, client: TestClient):
         sessions = client.app.state.sessions

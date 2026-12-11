@@ -75,7 +75,7 @@ def _plex_holding(*tmdb_ids: int, key: str = "1", kind: str = "movie"):
         sections=lambda: [SimpleNamespace(key=key, type=kind, title="Library")],
         placeholder_keys=lambda _key, _media: frozenset(),
         section_signature=lambda _section: signature,
-        build_library_index=lambda _section: {tmdb: tmdb for tmdb in tmdb_ids},
+        build_library_index=lambda _section, genre_counts=None: {tmdb: tmdb for tmdb in tmdb_ids},
     )
 
 
@@ -1796,11 +1796,13 @@ class TestSyncWatched:
         assert [i.title for i in history] == ["Dune"]
         assert fallback_calls == [], "a 403 must not trigger the complete-read fallback"
 
-    def _two_library_ctx(self, sections, read_section):
+    def _two_library_ctx(self, sections, read_section, holding=()):
         from types import SimpleNamespace
 
+        plex = _plex_holding(*holding)
+        plex.sections = lambda: [SimpleNamespace(key=k, type="movie", title="Library") for k in sections]
         return SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key=k, type="movie") for k in sections]),
+            plex=plex,
             history_source=SimpleNamespace(fetch=lambda p, **k: [], fetch_section=read_section),
             config=SimpleNamespace(min_completion=0.7),
         )
@@ -1840,7 +1842,7 @@ class TestSyncWatched:
         # weekly pass only — the sweep believes one cached `/library/sections` answer, so it runs at
         # the cadence of the full read rather than every sync.
         history = service.refresh_watched(
-            self._two_library_ctx(["1"], read_section), profile, force_full=True, sweep_dead=True
+            self._two_library_ctx(["1"], read_section, holding=(1, 2)), profile, force_full=True, sweep_dead=True
         )
 
         assert [item.title for item in history] == ["Dune"]

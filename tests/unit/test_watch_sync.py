@@ -107,7 +107,7 @@ class FakePms:
     def section_signature(self, section) -> str:
         return f"{id(self)}:{section.key}:{sum(len(titles) for titles in self.library.values())}"
 
-    def build_library_index(self, section) -> dict[int, int]:
+    def build_library_index(self, section, genre_counts=None) -> dict[int, int]:
         return dict(self.library.get(str(section.key), {}))
 
     def watched_titles(self, section_key, media_type, token: str, *, since=None) -> WatchedRead:
@@ -251,7 +251,7 @@ class TestOnServer:
     def test_an_unreadable_library_index_is_could_not_tell(self, sessions):
         pms = FakePms([1])
 
-        def broken(section):
+        def broken(section, genre_counts=None):
             raise RuntimeError("scan failed")
 
         pms.build_library_index = broken
