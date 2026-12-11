@@ -320,9 +320,11 @@ class WatchCache:
         thin until its next scheduled full read instead of self-healing on the very next sync.
 
         A watch is dropped with its library only when its title is a real item in a library this person
-        can read, since the normal sync reads that copy. A title that left the server, or is there only as
-        an Agregarr placeholder, keeps its watch or it would be recommended again (#226). With no answer
-        for the row's media type (``on_server`` None or missing), nothing of that type is dropped.
+        can read, since the normal sync reads that copy. A row with a ``source_viewed_at`` is copied watch
+        history Plex never recorded, which that sync cannot read back, so it is kept too. A title that left
+        the server, or is there only as an Agregarr placeholder, keeps its watch or it would be recommended
+        again (#226). With no answer for the row's media type (``on_server`` None or missing), nothing of
+        that type is dropped.
 
         Args:
             session: The open session.
@@ -344,7 +346,7 @@ class WatchCache:
         dropped = 0
         for row in dead:
             on_server_now = on_server.get(MediaType(row.media_type))
-            if on_server_now is not None and row.tmdb_id in on_server_now.titles:
+            if row.source_viewed_at is None and on_server_now is not None and row.tmdb_id in on_server_now.titles:
                 session.delete(row)
                 dropped += 1
         session.query(WatchSyncState).filter(

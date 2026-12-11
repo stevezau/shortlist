@@ -109,11 +109,13 @@ def section_index(plex: _LibraryReader, cache: DbCache, section: LibrarySection)
         if (held := _held(key)) is not None:
             return held
         genres: Counter[str] = Counter()
+        index = plex.build_library_index(section, genre_counts=genres)
         if cache_key:
-            index = plex.build_library_index(section, genre_counts=genres)
-            cache.set(cache_key, encode_index_entry(index, genres, tallied=True), INDEX_CACHE_TTL_S)
-        else:
-            index = plex.build_library_index(section)
+            try:
+                cache.set(cache_key, encode_index_entry(index, genres, tallied=True), INDEX_CACHE_TTL_S)
+            except Exception as e:
+                # The scan is finished and costs seconds; a locked database must not throw it away.
+                logger.warning("library index: could not cache library '{}' ({})", section.title, type(e).__name__)
         logger.debug("season editor: scanned library '{}' ({} titles with a TMDB id)", section.title, len(index))
         now = time.monotonic()
         with _memo_lock:

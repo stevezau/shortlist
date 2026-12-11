@@ -1272,6 +1272,21 @@ class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
         assert dropped == 0
         assert titles == {"Heat", "Dune", "Alien"}
 
+    def test_a_transferred_row_is_kept_and_a_plex_recorded_one_is_dropped(self, sessions, user_id):
+        """Copied history has no Plex record, so the normal sync cannot read it back from the live copy."""
+        from datetime import UTC, datetime
+
+        cache = WatchCache(sessions)
+        self._two_in_a_dead_library(cache, sessions, user_id)
+        with sessions() as session:
+            session.query(WatchedTitle).filter_by(title="Dune").one().source_viewed_at = datetime.now(UTC)
+            session.commit()
+
+        dropped, titles = self._sweep(cache, sessions, user_id, {MediaType.MOVIE: server_with(1, 2, 3)})
+
+        assert dropped == 1
+        assert titles == {"Heat", "Dune"}
+
     def test_when_the_server_could_not_be_read_nothing_is_dropped(self, sessions, user_id):
         cache = WatchCache(sessions)
         self._two_in_a_dead_library(cache, sessions, user_id)

@@ -203,6 +203,12 @@ class WatchSync:
         the user page's watched list silently went stale while the setting sounded like it was making
         reads MORE thorough. With every sync now reading each library in full (issue #108) the switch
         had nothing left to turn off, so it is gone rather than left as a trap.
+
+        Args:
+            ctx: The run context.
+            profile: Whose watched set.
+            force_full: Read every library in full rather than since the last sync.
+            sweep_dead: Also forget libraries gone from the server. Runs only together with ``force_full``.
         """
         user_id = getattr(profile, "db_id", None)
         if user_id is None:
@@ -325,7 +331,7 @@ class WatchSync:
             # would be applied to every user in the sync. A dead library lingering a few days matches
             # the latency the full read already has; running it hourly buys nothing and multiplies the
             # exposure to a bad response by ~168.
-            if sweep_dead:
+            if sweep_dead and force_full:
                 cache.forget_dead_sections(
                     session, user_id, {str(section.key) for section in sections}, on_server_by_media
                 )
