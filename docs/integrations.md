@@ -72,12 +72,12 @@ receiver needs a key, give a header name and value on the same card. See the
 [settings reference](reference/settings.md).
 
 Agregarr can add a trailer to Plex as a stand-in for a title the server doesn't have yet, labelled
-`trailer-placeholder`. Shortlist reads that label with nothing to set up. Playing a trailer doesn't
-count as watching the title. A film or show someone watched stays watched after it leaves the server, so
-its trailer is not picked for them. When a title
-has both the real copy and a trailer, rows point at the real copy. A title with only a trailer can still
-go in a row so people can ask for it, but a "Your requests" row never shows a trailer as the title
-someone asked for. A TV trailer stops counting once the show's real episodes are in Plex.
+`trailer-placeholder`. Shortlist reads that label with nothing to set up. Playing a trailer doesn't count as
+watching the title. A film or show someone watched stays watched after it leaves the server, so its trailer is
+not picked for them. This covers only watches Shortlist saw while the title was still on the server. When a
+title has both the real copy and a trailer, rows point at the real copy. A title with only a trailer can still
+go in a row so people can ask for it, but a "Your requests" row never shows a trailer as the title someone
+asked for. A TV trailer stops counting once the show's real episodes are in Plex.
 
 ## What Shortlist does not work with
 

@@ -65,6 +65,20 @@ def configured(sessions, tmp_path, monkeypatch):
     return box
 
 
+def _plex_holding(*tmdb_ids: int, key: str = "1", kind: str = "movie"):
+    """A server with one library that holds these titles as real items, for the watch sync."""
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    signature = str(uuid4())  # the library scans are memoised per process, so no two servers may share one
+    return SimpleNamespace(
+        sections=lambda: [SimpleNamespace(key=key, type=kind, title="Library")],
+        placeholder_keys=lambda _key, _media: frozenset(),
+        section_signature=lambda _section: signature,
+        build_library_index=lambda _section: {tmdb: tmdb for tmdb in tmdb_ids},
+    )
+
+
 class TestWebSearchBackendChoice:
     """Which external search client a run gets, across the (mode x what's configured) matrix.
 
@@ -1196,7 +1210,7 @@ class TestSyncWatched:
             return WatchedRead(items=list(library), covers_window=True)
 
         ctx = SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie")]),
+            plex=_plex_holding(1, 2),
             history_source=SimpleNamespace(fetch=lambda p, **k: list(library), fetch_section=fetch_section),
             config=SimpleNamespace(min_completion=0.7),
         )
@@ -1263,7 +1277,7 @@ class TestSyncWatched:
             return WatchedRead(items=list(answers[min(len(reads) - 1, 1)]), covers_window=True)
 
         ctx = SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key="2", type="show")]),
+            plex=_plex_holding(*range(1, 101), key="2", kind="show"),
             history_source=SimpleNamespace(fetch=lambda p, **k: [], fetch_section=fetch_section),
             config=SimpleNamespace(min_completion=0.7),
         )
@@ -1311,7 +1325,7 @@ class TestSyncWatched:
             return WatchedRead(items=list(answers[min(len(reads) - 1, 2)]), covers_window=True)
 
         ctx = SimpleNamespace(
-            plex=SimpleNamespace(sections=lambda: [SimpleNamespace(key="1", type="movie")]),
+            plex=_plex_holding(*range(1, 11)),
             history_source=SimpleNamespace(fetch=lambda p, **k: [], fetch_section=fetch_section),
             config=SimpleNamespace(min_completion=0.7),
         )

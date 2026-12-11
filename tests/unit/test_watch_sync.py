@@ -19,14 +19,15 @@ from types import SimpleNamespace
 import pytest
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import WatchedRead
+from shortlist.engine.clients.plex_pms import SectionNotShared, WatchedRead
 from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
+from shortlist.server.db.adapters import DbCache
 from shortlist.server.db.models import User, WatchedTitle
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.watch_cache import WatchCache
-from shortlist.server.services.watch_sync import WatchSync, _for_each_profile
+from shortlist.server.services.watch_cache import OnServer, WatchCache
+from shortlist.server.services.watch_sync import WatchSync, _for_each_profile, _on_server
 from tests.db_helpers import disposing_engine
 
 SECTIONS = [
@@ -104,7 +105,7 @@ class FakePms:
         return self.trailers.get(str(section_key), frozenset())
 
     def section_signature(self, section) -> str:
-        return f"{section.key}:{sum(len(titles) for titles in self.library.values())}"
+        return f"{id(self)}:{section.key}:{sum(len(titles) for titles in self.library.values())}"
 
     def build_library_index(self, section) -> dict[int, int]:
         return dict(self.library.get(str(section.key), {}))
@@ -196,8 +197,6 @@ class TestAgregarrTrailers:
         assert {key for section, key, _title in _cached(sessions)[1] if section == "1"} == {trailer, real}
 
         pms.trailers = {"1": frozenset({trailer})}
-        # The film also has a real copy on the server, so its watch can be un-watched.
-        pms.library = {"1": {_history_of(1, "1")[0].tmdb_id: 999_999}}
         with sessions() as s:
             user_id = s.query(User.id).filter_by(plex_account_id=1).scalar()
             for section in SECTIONS:
@@ -208,6 +207,78 @@ class TestAgregarrTrailers:
         cached = _cached(sessions)[1]
         assert {key for section, key, _title in cached if section == "1"} == {real}
         assert {key for section, key, _title in cached if section == "2"} == {i.rating_key for i in _history_of(1, "2")}
+
+
+class TestOnServer:
+    """`_on_server`: what a person's libraries hold, from the libraries they can read."""
+
+    def _cache(self, sessions) -> DbCache:
+        return DbCache(sessions, kind="library_index")
+
+    def test_an_unreadable_placeholder_list_is_could_not_tell(self, sessions):
+        pms = FakePms([1])
+        pms.placeholder_keys = lambda section_key, media_type: None
+
+        assert _on_server(pms, self._cache(sessions), SECTIONS, MediaType.MOVIE) is None
+
+    def test_an_unreadable_library_index_is_could_not_tell(self, sessions):
+        pms = FakePms([1])
+
+        def broken(section):
+            raise RuntimeError("scan failed")
+
+        pms.build_library_index = broken
+
+        assert _on_server(pms, self._cache(sessions), SECTIONS, MediaType.MOVIE) is None
+
+    def test_a_placeholder_is_not_a_title_on_the_server_but_is_listed_as_one(self, sessions):
+        pms = FakePms([1])
+        pms.library = {"1": {10: 100, 11: 101}}
+        pms.trailers = {"1": frozenset({101})}
+
+        found = _on_server(pms, self._cache(sessions), SECTIONS, MediaType.MOVIE)
+
+        assert found == OnServer(titles=frozenset({10}), placeholders=frozenset({101}))
+
+    def test_libraries_of_the_other_media_type_are_skipped(self, sessions):
+        pms = FakePms([1])
+        pms.library = {"1": {10: 100}, "2": {20: 200}}
+
+        found = _on_server(pms, self._cache(sessions), SECTIONS, MediaType.MOVIE)
+
+        assert found is not None and found.titles == {10}
+
+    def test_a_library_not_handed_in_is_not_asked(self, sessions):
+        pms = FakePms([1])
+        pms.library = {"1": {10: 100}, "3": {30: 300}}
+
+        found = _on_server(pms, self._cache(sessions), [SECTIONS[0]], MediaType.MOVIE)
+
+        assert found is not None and found.titles == {10}
+
+    def test_a_watch_survives_when_the_title_is_left_only_in_a_library_not_shared_with_them(self, sessions):
+        (profile,) = _people(sessions, 1)
+        pms = FakePms([1])
+        owner_only = SimpleNamespace(key="3", type="movie", title="4K")
+        pms.sections = lambda: [*SECTIONS, owner_only]
+        film = _history_of(1, "1")[0]
+        pms.library = {"3": {film.tmdb_id: 777}}
+        emptied = {"on": False}
+        read = pms.watched_titles
+
+        def watched_titles(section_key, media_type, token, *, since=None):
+            if str(section_key) == "3":
+                raise SectionNotShared("not shared")
+            if emptied["on"] and str(section_key) == "1":
+                return WatchedRead(items=[], covers_window=True)
+            return read(section_key, media_type, token, since=since)
+
+        pms.watched_titles = watched_titles
+        _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
+        emptied["on"] = True
+        _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
+
+        assert film.rating_key in {key for section, key, _title in _cached(sessions)[1] if section == "1"}
 
 
 class TestParallelSync:

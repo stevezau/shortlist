@@ -21,7 +21,7 @@ from shortlist.engine.models import UserType
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
 from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services.watch_cache import WatchCache
+from shortlist.server.services.watch_cache import OnServer, WatchCache
 from shortlist.server.services.watching_account import (
     candidate_home_users,
     stamp_true_dates,
@@ -186,7 +186,7 @@ class TestTransferredRowsSurviveTheSync:
             lambda since: WatchedRead(items=[], covers_window=True),
             force_full=True,
             reconcile=True,
-            real_titles=lambda: frozenset({100}),
+            on_server=OnServer(frozenset({100}), frozenset()),
         )
         session.commit()
 

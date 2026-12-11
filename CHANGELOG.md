@@ -8,7 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- A film or show someone watched stays watched after it leaves your server, so its Agregarr trailer is no longer picked for them. Shortlist used to forget the watch once the title was gone. Watches it had already forgotten can't come back. ([#226](https://github.com/stevezau/shortlist/issues/226))
+- A film or show someone watched stays watched after it leaves your server, so its Agregarr trailer is no longer picked for them. Watches Shortlist had already dropped can't be restored. ([#226](https://github.com/stevezau/shortlist/issues/226))
 
 ## [1.17.0] - 2026-12-10
 

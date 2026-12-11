@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import xml.etree.ElementTree as ET
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
@@ -716,7 +716,7 @@ class TestTheTmdbNamespaceCollision:
 
 
 class TestWatchStampsRecordedFromARealServer:
-    """`pms_placeholder_watch_stamps.json`: a title's watch date can be older than the item's own `addedAt`."""
+    """`pms_placeholder_watch_stamps.json`: a recorded show read as the client parses it."""
 
     @staticmethod
     def _item(kind: str):
@@ -727,9 +727,8 @@ class TestWatchStampsRecordedFromARealServer:
         el = ET.Element("Directory" if kind == "show" else "Video", {**attrs, "title": "T"})
         ET.SubElement(el, "Guid", {"id": "tmdb://603"})
         media_type = MediaType.SHOW if kind == "show" else MediaType.MOVIE
-        added = datetime.fromtimestamp(int(attrs["addedAt"]), UTC)
-        return PlexClient._watched_item(el, media_type), added
+        return PlexClient._watched_item(el, media_type)
 
     def test_the_show_reads_as_only_played_earlier(self):
-        item, _ = self._item("show")
+        item = self._item("show")
         assert item is not None and item.only_played_earlier

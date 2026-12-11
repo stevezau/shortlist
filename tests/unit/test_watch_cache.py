@@ -19,7 +19,7 @@ from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
 from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services.watch_cache import CURSOR_OVERLAP, WatchCache
+from shortlist.server.services.watch_cache import CURSOR_OVERLAP, OnServer, WatchCache
 from tests.db_helpers import disposing_engine
 
 SECTION = "1"
@@ -71,7 +71,7 @@ def sync(
     section=SECTION,
     covers_window=True,
     library="",
-    real_titles=None,
+    on_server=None,
 ):
     """Run one section sync against a reader that returns `items` verbatim, whatever it was asked for.
 
@@ -101,7 +101,7 @@ def sync(
             library=library,
             force_full=force_full,
             reconcile=reconcile,
-            real_titles=real_titles,
+            on_server=on_server,
         )
         session.commit()
     return outcome
@@ -118,7 +118,7 @@ def sync_pms(
     capture=None,
     section=SECTION,
     name="",
-    real_titles=None,
+    on_server=None,
 ):
     """Run one section sync against a reader modelling a HEALTHY PMS: `library` is what the server
     holds NOW, the walk returns everything in it viewed at or after `since`, and it claims to have
@@ -152,7 +152,7 @@ def sync_pms(
             library=name,
             force_full=force_full,
             reconcile=reconcile,
-            real_titles=real_titles,
+            on_server=on_server,
         )
         session.commit()
     return outcome
@@ -218,7 +218,7 @@ class TestCorrectness:
             [watched("Heat", tmdb_id=1)],
             force_full=True,
             reconcile=True,
-            real_titles=on_server(1, 2, 3, 4),
+            on_server=server_with(1, 2, 3, 4),
         )
 
         with sessions() as session:
@@ -262,6 +262,7 @@ class TestCorrectness:
                 lambda since: WatchedRead(items=list(answers.pop(0)), covers_window=True),
                 force_full=True,
                 reconcile=True,
+                on_server=server_with(1, 2, 3),
             )
             session.commit()
 
@@ -276,7 +277,7 @@ class TestCorrectness:
         cache = WatchCache(sessions)
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
-        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, real_titles=on_server(1, 2, 3, 4))
+        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, on_server=server_with(1, 2, 3, 4))
 
         with sessions() as session:
             assert session.query(WatchedTitle).count() == 0
@@ -344,7 +345,15 @@ class TestCorrectness:
 
         with sessions() as session:
             cache.sync_section(
-                session, profile(), user_id, SECTION, MediaType.MOVIE, read, force_full=True, reconcile=True
+                session,
+                profile(),
+                user_id,
+                SECTION,
+                MediaType.MOVIE,
+                read,
+                force_full=True,
+                reconcile=True,
+                on_server=server_with(1, 2, 3),
             )
             session.commit()
 
@@ -400,7 +409,7 @@ class TestCorrectness:
                 read,
                 force_full=True,
                 reconcile=True,
-                real_titles=on_server(1, 2, 3, 4),
+                on_server=server_with(1, 2, 3, 4),
             )
             session.commit()
 
@@ -430,7 +439,7 @@ class TestCorrectness:
                 read,
                 force_full=True,
                 reconcile=True,
-                real_titles=on_server(1, 2, 3, 4),
+                on_server=server_with(1, 2, 3, 4),
             )
             session.commit()
 
@@ -553,7 +562,7 @@ class TestUnwatching:
         sync_pms(cache, sessions, user_id, library)
 
         library.pop()  # Dune un-watched: no lastViewedAt any more, so the walk cannot return it
-        sync_pms(cache, sessions, user_id, library, real_titles=on_server(1, 2, 3, 4))
+        sync_pms(cache, sessions, user_id, library, on_server=server_with(1, 2, 3, 4))
 
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Heat"]
@@ -566,12 +575,12 @@ class TestUnwatching:
         sync_pms(cache, sessions, user_id, library)
 
         library.pop(0)
-        sync_pms(cache, sessions, user_id, library, real_titles=on_server(1, 2, 3, 4))
+        sync_pms(cache, sessions, user_id, library, on_server=server_with(1, 2, 3, 4))
 
         with sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
 
-        sync_pms(cache, sessions, user_id, library, force_full=True, reconcile=True, real_titles=on_server(1, 2, 3, 4))
+        sync_pms(cache, sessions, user_id, library, force_full=True, reconcile=True, on_server=server_with(1, 2, 3, 4))
 
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
@@ -606,7 +615,7 @@ class TestUnwatching:
             [watched("Heat", tmdb_id=1, days_ago=90), watched("Dune", tmdb_id=2, days_ago=1)],
         )
 
-        sync(cache, sessions, user_id, [], real_titles=on_server(1, 2, 3, 4))
+        sync(cache, sessions, user_id, [], on_server=server_with(1, 2, 3, 4))
 
         with sessions() as session:
             titles = {row.title for row in session.query(WatchedTitle).all()}
@@ -654,7 +663,7 @@ class TestUnwatching:
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)], section="1")
         sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2, days_ago=1)], section="2")
 
-        sync(cache, sessions, user_id, [], section="1", real_titles=on_server(1, 2, 3, 4))
+        sync(cache, sessions, user_id, [], section="1", on_server=server_with(1, 2, 3, 4))
 
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
@@ -1224,9 +1233,9 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
         assert asked == [], "a falling count is not a newly marked series"
 
 
-def on_server(*tmdb_ids: int):
-    """A `real_titles` answering that these titles are on the server as real items."""
-    return lambda: frozenset(tmdb_ids)
+def server_with(*tmdb_ids: int, placeholders: tuple[int, ...] = ()) -> OnServer:
+    """What the server holds: these titles as real items, and these rating keys as Agregarr placeholders."""
+    return OnServer(titles=frozenset(tmdb_ids), placeholders=frozenset(placeholders))
 
 
 class TestAWatchSurvivesTheTitleLeaving:
@@ -1252,17 +1261,17 @@ class TestAWatchSurvivesTheTitleLeaving:
             [watched("Heat", tmdb_id=1)],
             force_full=True,
             reconcile=True,
-            real_titles=on_server(1),
+            on_server=server_with(1),
         )
 
         assert self._titles(sessions) == {"Heat", "Dune"}
 
     def test_a_title_there_only_as_a_placeholder_keeps_its_watch(self, sessions, user_id):
-        """The caller leaves placeholders out of `real_titles`, so a placeholder reads as absent."""
+        """A title with no real copy, and a placeholder that is not this watch, is not on the server."""
         cache = WatchCache(sessions)
         self._two_watched(cache, sessions, user_id)
 
-        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, real_titles=on_server())
+        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, on_server=server_with())
 
         assert self._titles(sessions) == {"Heat", "Dune"}
 
@@ -1277,7 +1286,7 @@ class TestAWatchSurvivesTheTitleLeaving:
             [watched("Heat", tmdb_id=1)],
             force_full=True,
             reconcile=True,
-            real_titles=on_server(1, 2),
+            on_server=server_with(1, 2),
         )
 
         assert self._titles(sessions) == {"Heat"}
@@ -1294,42 +1303,72 @@ class TestAWatchSurvivesTheTitleLeaving:
             [watched("Heat", tmdb_id=1), re_added],
             force_full=True,
             reconcile=True,
-            real_titles=on_server(1, 2),
+            on_server=server_with(1, 2),
         )
 
         with sessions() as session:
             rows = session.query(WatchedTitle).filter(WatchedTitle.tmdb_id == 2).all()
         assert [row.rating_key for row in rows] == [902]
 
+    def test_a_trailer_play_cached_on_a_placeholder_only_title_is_dropped(self, sessions, user_id):
+        """The read drops a play of a placeholder on purpose, so a cached row under a placeholder's own
+        rating key is a trailer play and is not a watch to keep."""
+        cache = WatchCache(sessions)
+        self._two_watched(cache, sessions, user_id)
+
+        sync(
+            cache,
+            sessions,
+            user_id,
+            [],
+            force_full=True,
+            reconcile=True,
+            on_server=server_with(placeholders=(1,)),
+        )
+
+        assert self._titles(sessions) == {"Dune"}
+
+    def test_a_server_that_deletes_watched_films_costs_one_read_a_sync(self, sessions, user_id):
+        """Rows the sync will keep are not deletions, so they must not trip the shrink guard into a
+        second full read on every sync."""
+        cache = WatchCache(sessions)
+        sync(
+            cache,
+            sessions,
+            user_id,
+            [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2), watched("Alien", tmdb_id=3)],
+        )
+        reads: list = []
+
+        for _ in range(3):
+            sync(
+                cache,
+                sessions,
+                user_id,
+                [watched("Heat", tmdb_id=1)],
+                force_full=True,
+                reconcile=True,
+                capture=reads,
+                on_server=server_with(1),
+            )
+
+        assert len(reads) == 3
+        assert self._titles(sessions) == {"Heat", "Dune", "Alien"}
+
     def test_an_unreadable_index_deletes_nothing(self, sessions, user_id):
         cache = WatchCache(sessions)
         self._two_watched(cache, sessions, user_id)
 
-        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, real_titles=lambda: None)
+        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, on_server=None)
 
         assert self._titles(sessions) == {"Heat", "Dune"}
-
-    def test_a_pass_with_nothing_to_delete_never_asks_what_is_on_the_server(self, sessions, user_id):
-        cache = WatchCache(sessions)
-        self._two_watched(cache, sessions, user_id)
-        asked = []
-
-        def real_titles():
-            asked.append(1)
-            return frozenset()
-
-        both = [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)]
-        sync(cache, sessions, user_id, both, force_full=True, reconcile=True, real_titles=real_titles)
-        sync_pms(cache, sessions, user_id, both, real_titles=real_titles)
-
-        assert asked == []
 
     def test_the_window_pass_keeps_a_gone_title_and_drops_one_still_there(self, sessions, user_id):
         cache = WatchCache(sessions)
         library = [watched("Heat", tmdb_id=1, days_ago=2), watched("Dune", tmdb_id=2, days_ago=2)]
         sync_pms(cache, sessions, user_id, library)
 
-        sync_pms(cache, sessions, user_id, [], real_titles=on_server(2))
+        sync_pms(cache, sessions, user_id, [], on_server=server_with(2))
 
         assert self._titles(sessions) == {"Heat"}
 
@@ -1337,6 +1376,6 @@ class TestAWatchSurvivesTheTitleLeaving:
         cache = WatchCache(sessions)
         sync_pms(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2)])
 
-        sync_pms(cache, sessions, user_id, [], real_titles=lambda: None)
+        sync_pms(cache, sessions, user_id, [], on_server=None)
 
         assert self._titles(sessions) == {"Heat"}

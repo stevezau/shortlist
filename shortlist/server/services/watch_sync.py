@@ -29,7 +29,7 @@ from shortlist.server.db.models import User
 from shortlist.server.services.library_index import section_index
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.watch_cache import DEFAULT_FULL_EVERY, WatchCache
+from shortlist.server.services.watch_cache import DEFAULT_FULL_EVERY, OnServer, WatchCache
 from shortlist.server.services.watch_events import ingest_play_history
 from shortlist.server.services.watching_account import stamp_true_dates
 from shortlist.server.settings_store import SettingsStore
@@ -74,28 +74,35 @@ def _media_type(section) -> MediaType:
     return MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
 
 
-def _real_titles(plex, cache: DbCache, sections: list, media_type: MediaType) -> frozenset[int] | None:
-    """The tmdb ids of this media type on the server as real items, in any library; None if unreadable.
+def _on_server(plex, cache: DbCache, readable_sections: list, media_type: MediaType) -> OnServer | None:
+    """What this person's libraries of this media type hold now; None if that could not be read.
 
-    A title that is in a library only as an Agregarr placeholder is not here: `build_library_index`
+    Only libraries this person could read are asked: a title deleted from one they can read but still
+    in one only the owner has is gone for them, and their watch of it is kept.
+
+    A title in a library only as an Agregarr placeholder is not in `titles`: `build_library_index`
     already gives a title with a real copy and a trailer the real copy's key, so a key that is a
     placeholder's means there is no real copy.
     """
     titles: set[int] = set()
+    placeholders: set[int] = set()
     try:
-        for section in sections:
+        for section in readable_sections:
             if _media_type(section) is not media_type:
                 continue
-            placeholders = plex.placeholder_keys(section.key, media_type)
-            if placeholders is None:
+            section_placeholders = plex.placeholder_keys(section.key, media_type)
+            if section_placeholders is None:
                 return None
+            placeholders.update(section_placeholders)
             titles.update(
-                tmdb_id for tmdb_id, key in section_index(plex, cache, section).items() if key not in placeholders
+                tmdb_id
+                for tmdb_id, key in section_index(plex, cache, section).items()
+                if key not in section_placeholders
             )
     except Exception as e:
         logger.warning("watch cache: the library index could not be read ({})", type(e).__name__)
         return None
-    return frozenset(titles)
+    return OnServer(titles=frozenset(titles), placeholders=frozenset(placeholders))
 
 
 def _for_each_profile(ctx, profiles: list, work: Callable[[UserProfile], None]) -> None:
@@ -214,22 +221,19 @@ class WatchSync:
         # Read once and keep: this is also the authority for which libraries still EXIST, and asking
         # twice risks sweeping against a different answer than the one just synced against.
         sections = list(ctx.plex.sections())
-        # Asked only when a cached watch is about to be deleted, and at most once per media type.
-        library_cache = DbCache(self._sessions, kind="library_index")
-        real_titles_by_media: dict[MediaType, frozenset[int] | None] = {}
-
-        def real_titles_of(media_type: MediaType) -> Callable[[], frozenset[int] | None]:
-            def real_titles() -> frozenset[int] | None:
-                if media_type not in real_titles_by_media:
-                    real_titles_by_media[media_type] = _real_titles(ctx.plex, library_cache, sections, media_type)
-                return real_titles_by_media[media_type]
-
-            return real_titles
-
         # The PMS reads happen before taking `_cache_writes`, so people read in parallel overlap on the
         # slow part and queue only for the write. Only a complete read can be taken ahead: an
         # incremental one starts from the cursor, which is in the DB.
         read_ahead = self._read_ahead(token_source, profile, sections) if force_full else {}
+        # Also before the lock: the library scan must not run while others wait to write. Only for a
+        # complete pass, which has shown which libraries this person can read; an incremental one has not,
+        # so it deletes nothing on account of a title leaving the server.
+        on_server_by_media: dict[MediaType, OnServer | None] = {}
+        if force_full:
+            library_cache = DbCache(self._sessions, kind="library_index")
+            readable = [x for x in sections if not isinstance(read_ahead[str(x.key)], Exception)]
+            for media_type in {_media_type(section) for section in sections}:
+                on_server_by_media[media_type] = _on_server(ctx.plex, library_cache, readable, media_type)
         with self._cache_writes, self._sessions() as session:
             for section in sections:
                 media_type = _media_type(section)
@@ -268,7 +272,7 @@ class WatchSync:
                             # never talks to Plex.
                             library=getattr(section, "title", "") or "",
                             repair_dates=repair,
-                            real_titles=real_titles_of(media_type),
+                            on_server=on_server_by_media.get(media_type),
                             force_full=force_full,
                             # EVERY sync, not just the periodic pass. Confining deletion to that pass
                             # was right when a complete read could delete on no proof at all; it is

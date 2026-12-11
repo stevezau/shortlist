@@ -266,7 +266,9 @@ class TestAWatchSurvivesTheFilmLeaving:
 
     FILM = REAL_FILM + 1
 
-    def _sync(self, plex: PlexClient, state: FakePlexState, sessions) -> set[tuple[int, MediaType]]:
+    def _sync(self, server: UvicornThread, state: FakePlexState, sessions) -> set[tuple[int, MediaType]]:
+        # A client lives for one sync in production, and memoises the placeholders it reads.
+        plex = PlexClient(server.url, state.owner_token)
         ctx = SimpleNamespace(
             plex=plex,
             history_source=_source(plex, state),
@@ -281,28 +283,28 @@ class TestAWatchSurvivesTheFilmLeaving:
         state.history[:] = [entry for entry in state.history if entry.rating_key != self.FILM]
 
     def test_a_film_deleted_and_replaced_by_its_placeholder_stays_watched(
-        self, plex: PlexClient, state: FakePlexState, sessions
+        self, server: UvicornThread, state: FakePlexState, sessions
     ):
         film = state.movies[self.FILM]
         _watch(state, self.FILM)
-        assert (film.tmdb_id, MediaType.MOVIE) in self._sync(plex, state, sessions)
+        assert (film.tmdb_id, MediaType.MOVIE) in self._sync(server, state, sessions)
 
         del state.movies[self.FILM]
         state.movies[TRAILER + 1] = _trailer_of(TRAILER + 1, film)
         self._forget_the_play(state)
 
-        assert (film.tmdb_id, MediaType.MOVIE) in self._sync(plex, state, sessions)
+        assert (film.tmdb_id, MediaType.MOVIE) in self._sync(server, state, sessions)
 
     def test_a_film_un_watched_while_still_on_the_server_is_dropped(
-        self, plex: PlexClient, state: FakePlexState, sessions
+        self, server: UvicornThread, state: FakePlexState, sessions
     ):
         film = state.movies[self.FILM]
         _watch(state, self.FILM)
-        assert (film.tmdb_id, MediaType.MOVIE) in self._sync(plex, state, sessions)
+        assert (film.tmdb_id, MediaType.MOVIE) in self._sync(server, state, sessions)
 
         self._forget_the_play(state)
 
-        assert (film.tmdb_id, MediaType.MOVIE) not in self._sync(plex, state, sessions)
+        assert (film.tmdb_id, MediaType.MOVIE) not in self._sync(server, state, sessions)
 
 
 class TestLibraryIndex:
