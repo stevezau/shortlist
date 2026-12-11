@@ -43,7 +43,7 @@ _memo_lock = threading.Lock()
 _scan_locks: dict[str, threading.Lock] = {}
 
 
-class _LibraryReader(Protocol):
+class LibraryReader(Protocol):
     def sections(self) -> list[LibrarySection]: ...
 
     def section_signature(self, section: LibrarySection) -> str | None: ...
@@ -56,7 +56,7 @@ class _LibraryReader(Protocol):
 
 
 def library_index(
-    plex: _LibraryReader,
+    plex: LibraryReader,
     sessions: sessionmaker[Session],
     *,
     media: str = "both",
@@ -84,13 +84,13 @@ def library_index(
     return index
 
 
-def row_sections(plex: _LibraryReader, *, media: str, library_keys: Collection[str]) -> list[LibrarySection]:
+def row_sections(plex: LibraryReader, *, media: str, library_keys: Collection[str]) -> list[LibrarySection]:
     """The libraries a row with this ``media`` and ``library_keys`` builds in, by `delivery.target_sections`."""
     row = RowSpec(slug="", name_template="", size=0, media=media, library_keys=[str(key) for key in library_keys])
     return target_sections(plex.sections(), row)
 
 
-def section_index(plex: _LibraryReader, cache: DbCache, section: LibrarySection) -> dict[int, int]:
+def section_index(plex: LibraryReader, cache: DbCache, section: LibrarySection) -> dict[int, int]:
     """``tmdb_id -> ratingKey`` for one library, from the run's cache, this process's memo or a scan."""
     signature = plex.section_signature(section)
     # The run's key (`pipeline._library_index`). With no signature a run never caches, so there is nothing to read.

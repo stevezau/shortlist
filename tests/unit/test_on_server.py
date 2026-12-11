@@ -9,6 +9,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.models import MediaType
+from shortlist.engine.pipeline import encode_index_entry, index_cache_key
+from shortlist.server.db.adapters import DbCache
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import on_server as on_server_module
 from shortlist.server.services.on_server import OnServer
@@ -70,3 +72,14 @@ class TestOnServer:
         found = on_server_module.on_server(plex, sessions, [SECTIONS[0]], MediaType.MOVIE)
 
         assert found is not None and found.titles == {10}
+
+    def test_a_library_index_already_in_the_cache_is_served_without_a_scan(self, sessions):
+        plex = self._plex({})
+        entry = encode_index_entry({10: 100, 11: 101}, {}, tallied=True)
+        DbCache(sessions, kind="library_index").set(index_cache_key("1", "sig-1"), entry, 3600)
+        plex.placeholder_keys.side_effect = lambda key, _media: frozenset({101}) if key == "1" else frozenset()
+
+        found = on_server_module.on_server(plex, sessions, SECTIONS, MediaType.MOVIE)
+
+        plex.build_library_index.assert_not_called()
+        assert found == OnServer(titles=frozenset({10}), placeholders=frozenset({101}))

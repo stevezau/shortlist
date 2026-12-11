@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.server.db.adapters import DbCache
-from shortlist.server.services.library_index import _LibraryReader, section_index
+from shortlist.server.services.library_index import LibraryReader, section_index
 
 if TYPE_CHECKING:
     from plexapi.library import LibrarySection
@@ -32,7 +32,7 @@ class OnServer:
 
 
 def on_server(
-    plex: _LibraryReader,
+    plex: LibraryReader,
     sessions: sessionmaker[Session],
     readable_sections: list[LibrarySection],
     media_type: MediaType,

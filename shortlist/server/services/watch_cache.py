@@ -218,7 +218,7 @@ class WatchCache:
             # so that is the FIRST sync, every time.
             if on_server is None:
                 logger.warning(
-                    "watch cache: {} section {} — could not tell which titles are still on the server, so {} "
+                    "watch cache: {} section {}: could not tell which titles are still on the server, so {} "
                     "watch(es) the read did not return are kept",
                     user.username,
                     section_key,
@@ -241,7 +241,7 @@ class WatchCache:
             # An incremental read cannot tell an un-watch from a title it never reached, so it tops up and
             # deletes nothing. The complete read reconciles.
             logger.debug(
-                "watch cache: {} section {} — incremental read, topping up without deleting",
+                "watch cache: {} section {}: incremental read, topping up without deleting",
                 user.username,
                 section_key,
             )
@@ -432,7 +432,7 @@ def _confirm_shrink(
         )
         return second, True, second_candidates, second_deletable
     logger.warning(
-        "watch cache: {} section {} — the read returned {} items against {} cached titles but a second "
+        "watch cache: {} section {}: the read returned {} items against {} cached titles but a second "
         "read returned {}; keeping them rather than treating the first as a mass un-watch",
         username,
         section_key,
