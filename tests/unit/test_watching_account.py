@@ -186,6 +186,7 @@ class TestTransferredRowsSurviveTheSync:
             lambda since: WatchedRead(items=[], covers_window=True),
             force_full=True,
             reconcile=True,
+            real_titles=lambda: frozenset({100}),
         )
         session.commit()
 

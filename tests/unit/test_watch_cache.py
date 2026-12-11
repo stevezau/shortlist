@@ -71,6 +71,7 @@ def sync(
     section=SECTION,
     covers_window=True,
     library="",
+    real_titles=None,
 ):
     """Run one section sync against a reader that returns `items` verbatim, whatever it was asked for.
 
@@ -100,13 +101,24 @@ def sync(
             library=library,
             force_full=force_full,
             reconcile=reconcile,
+            real_titles=real_titles,
         )
         session.commit()
     return outcome
 
 
 def sync_pms(
-    cache, sessions, user_id, library, *, force_full=False, reconcile=False, capture=None, section=SECTION, name=""
+    cache,
+    sessions,
+    user_id,
+    library,
+    *,
+    force_full=False,
+    reconcile=False,
+    capture=None,
+    section=SECTION,
+    name="",
+    real_titles=None,
 ):
     """Run one section sync against a reader modelling a HEALTHY PMS: `library` is what the server
     holds NOW, the walk returns everything in it viewed at or after `since`, and it claims to have
@@ -140,6 +152,7 @@ def sync_pms(
             library=name,
             force_full=force_full,
             reconcile=reconcile,
+            real_titles=real_titles,
         )
         session.commit()
     return outcome
@@ -198,7 +211,15 @@ class TestCorrectness:
         cache = WatchCache(sessions)
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
-        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], force_full=True, reconcile=True)
+        sync(
+            cache,
+            sessions,
+            user_id,
+            [watched("Heat", tmdb_id=1)],
+            force_full=True,
+            reconcile=True,
+            real_titles=on_server(1, 2, 3, 4),
+        )
 
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Heat"]
@@ -255,7 +276,7 @@ class TestCorrectness:
         cache = WatchCache(sessions)
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
 
-        sync(cache, sessions, user_id, [], force_full=True, reconcile=True)
+        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, real_titles=on_server(1, 2, 3, 4))
 
         with sessions() as session:
             assert session.query(WatchedTitle).count() == 0
@@ -371,7 +392,15 @@ class TestCorrectness:
 
         with sessions() as session:
             cache.sync_section(
-                session, profile(), user_id, SECTION, MediaType.MOVIE, read, force_full=True, reconcile=True
+                session,
+                profile(),
+                user_id,
+                SECTION,
+                MediaType.MOVIE,
+                read,
+                force_full=True,
+                reconcile=True,
+                real_titles=on_server(1, 2, 3, 4),
             )
             session.commit()
 
@@ -393,7 +422,15 @@ class TestCorrectness:
 
         with sessions() as session:
             cache.sync_section(
-                session, profile(), user_id, SECTION, MediaType.MOVIE, read, force_full=True, reconcile=True
+                session,
+                profile(),
+                user_id,
+                SECTION,
+                MediaType.MOVIE,
+                read,
+                force_full=True,
+                reconcile=True,
+                real_titles=on_server(1, 2, 3, 4),
             )
             session.commit()
 
@@ -516,7 +553,7 @@ class TestUnwatching:
         sync_pms(cache, sessions, user_id, library)
 
         library.pop()  # Dune un-watched: no lastViewedAt any more, so the walk cannot return it
-        sync_pms(cache, sessions, user_id, library)
+        sync_pms(cache, sessions, user_id, library, real_titles=on_server(1, 2, 3, 4))
 
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Heat"]
@@ -529,12 +566,12 @@ class TestUnwatching:
         sync_pms(cache, sessions, user_id, library)
 
         library.pop(0)
-        sync_pms(cache, sessions, user_id, library)
+        sync_pms(cache, sessions, user_id, library, real_titles=on_server(1, 2, 3, 4))
 
         with sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
 
-        sync_pms(cache, sessions, user_id, library, force_full=True, reconcile=True)
+        sync_pms(cache, sessions, user_id, library, force_full=True, reconcile=True, real_titles=on_server(1, 2, 3, 4))
 
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
@@ -569,7 +606,7 @@ class TestUnwatching:
             [watched("Heat", tmdb_id=1, days_ago=90), watched("Dune", tmdb_id=2, days_ago=1)],
         )
 
-        sync(cache, sessions, user_id, [])
+        sync(cache, sessions, user_id, [], real_titles=on_server(1, 2, 3, 4))
 
         with sessions() as session:
             titles = {row.title for row in session.query(WatchedTitle).all()}
@@ -617,7 +654,7 @@ class TestUnwatching:
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=1)], section="1")
         sync(cache, sessions, user_id, [watched("Dune", tmdb_id=2, days_ago=1)], section="2")
 
-        sync(cache, sessions, user_id, [], section="1")
+        sync(cache, sessions, user_id, [], section="1", real_titles=on_server(1, 2, 3, 4))
 
         with sessions() as session:
             assert [row.title for row in session.query(WatchedTitle).all()] == ["Dune"]
@@ -1185,3 +1222,121 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
         assert (item.viewed_leaf_count, item.leaf_count, item.watch_count) == (0, 30, 1)
         assert abs((item.watched_at - watched_at).total_seconds()) < 1, "a falling count must not re-date it"
         assert asked == [], "a falling count is not a newly marked series"
+
+
+def on_server(*tmdb_ids: int):
+    """A `real_titles` answering that these titles are on the server as real items."""
+    return lambda: frozenset(tmdb_ids)
+
+
+class TestAWatchSurvivesTheTitleLeaving:
+    """A deleted film's watch must outlive it (#226): Agregarr then adds a trailer for it, and a
+    forgotten watch makes Shortlist recommend it again. Only a title still on the server as a real
+    item can have been un-watched."""
+
+    def _two_watched(self, cache, sessions, user_id):
+        sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)])
+
+    def _titles(self, sessions):
+        with sessions() as session:
+            return {row.title for row in session.query(WatchedTitle).all()}
+
+    def test_a_film_gone_from_the_server_keeps_its_watch(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_watched(cache, sessions, user_id)
+
+        sync(
+            cache,
+            sessions,
+            user_id,
+            [watched("Heat", tmdb_id=1)],
+            force_full=True,
+            reconcile=True,
+            real_titles=on_server(1),
+        )
+
+        assert self._titles(sessions) == {"Heat", "Dune"}
+
+    def test_a_title_there_only_as_a_placeholder_keeps_its_watch(self, sessions, user_id):
+        """The caller leaves placeholders out of `real_titles`, so a placeholder reads as absent."""
+        cache = WatchCache(sessions)
+        self._two_watched(cache, sessions, user_id)
+
+        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, real_titles=on_server())
+
+        assert self._titles(sessions) == {"Heat", "Dune"}
+
+    def test_an_un_watched_title_still_on_the_server_is_dropped(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_watched(cache, sessions, user_id)
+
+        sync(
+            cache,
+            sessions,
+            user_id,
+            [watched("Heat", tmdb_id=1)],
+            force_full=True,
+            reconcile=True,
+            real_titles=on_server(1, 2),
+        )
+
+        assert self._titles(sessions) == {"Heat"}
+
+    def test_a_re_added_title_under_a_new_rating_key_drops_the_old_row(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_watched(cache, sessions, user_id)
+        re_added = watched("Dune", tmdb_id=2, rating_key=902)
+
+        sync(
+            cache,
+            sessions,
+            user_id,
+            [watched("Heat", tmdb_id=1), re_added],
+            force_full=True,
+            reconcile=True,
+            real_titles=on_server(1, 2),
+        )
+
+        with sessions() as session:
+            rows = session.query(WatchedTitle).filter(WatchedTitle.tmdb_id == 2).all()
+        assert [row.rating_key for row in rows] == [902]
+
+    def test_an_unreadable_index_deletes_nothing(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_watched(cache, sessions, user_id)
+
+        sync(cache, sessions, user_id, [], force_full=True, reconcile=True, real_titles=lambda: None)
+
+        assert self._titles(sessions) == {"Heat", "Dune"}
+
+    def test_a_pass_with_nothing_to_delete_never_asks_what_is_on_the_server(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        self._two_watched(cache, sessions, user_id)
+        asked = []
+
+        def real_titles():
+            asked.append(1)
+            return frozenset()
+
+        both = [watched("Heat", tmdb_id=1), watched("Dune", tmdb_id=2)]
+        sync(cache, sessions, user_id, both, force_full=True, reconcile=True, real_titles=real_titles)
+        sync_pms(cache, sessions, user_id, both, real_titles=real_titles)
+
+        assert asked == []
+
+    def test_the_window_pass_keeps_a_gone_title_and_drops_one_still_there(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        library = [watched("Heat", tmdb_id=1, days_ago=2), watched("Dune", tmdb_id=2, days_ago=2)]
+        sync_pms(cache, sessions, user_id, library)
+
+        sync_pms(cache, sessions, user_id, [], real_titles=on_server(2))
+
+        assert self._titles(sessions) == {"Heat"}
+
+    def test_the_window_pass_deletes_nothing_when_the_index_is_unreadable(self, sessions, user_id):
+        cache = WatchCache(sessions)
+        sync_pms(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2)])
+
+        sync_pms(cache, sessions, user_id, [], real_titles=lambda: None)
+
+        assert self._titles(sessions) == {"Heat"}

@@ -94,6 +94,8 @@ class FakePms:
         self.started: list[tuple[int, str]] = []
         #: Agregarr trailers per library, as `PlexClient.placeholder_keys` answers (#151).
         self.trailers: dict[str, frozenset[int]] = {}
+        #: Which titles each library holds, as `PlexClient.build_library_index` answers: tmdb id to ratingKey.
+        self.library: dict[str, dict[int, int]] = {}
 
     def sections(self) -> list[SimpleNamespace]:
         return list(SECTIONS)
@@ -101,9 +103,11 @@ class FakePms:
     def placeholder_keys(self, section_key, media_type) -> frozenset[int]:
         return self.trailers.get(str(section_key), frozenset())
 
-    def placeholder_added_at(self, section_key, media_type) -> dict[int, None]:
-        """Every trailer undated, so each play of one is dropped as it was before #226."""
-        return dict.fromkeys(self.placeholder_keys(section_key, media_type))
+    def section_signature(self, section) -> str:
+        return f"{section.key}:{sum(len(titles) for titles in self.library.values())}"
+
+    def build_library_index(self, section) -> dict[int, int]:
+        return dict(self.library.get(str(section.key), {}))
 
     def watched_titles(self, section_key, media_type, token: str, *, since=None) -> WatchedRead:
         account = self._account_by_token[token]
@@ -192,6 +196,8 @@ class TestAgregarrTrailers:
         assert {key for section, key, _title in _cached(sessions)[1] if section == "1"} == {trailer, real}
 
         pms.trailers = {"1": frozenset({trailer})}
+        # The film also has a real copy on the server, so its watch can be un-watched.
+        pms.library = {"1": {_history_of(1, "1")[0].tmdb_id: 999_999}}
         with sessions() as s:
             user_id = s.query(User.id).filter_by(plex_account_id=1).scalar()
             for section in SECTIONS:

@@ -70,7 +70,7 @@ def library_index(
     cache = DbCache(sessions, kind="library_index")
     index: dict[MediaType, dict[int, int]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
     for section in row_sections(plex, media=media, library_keys=library_keys):
-        index[section_kind(section)].update(_section_index(plex, cache, section))
+        index[section_kind(section)].update(section_index(plex, cache, section))
     return index
 
 
@@ -80,7 +80,11 @@ def row_sections(plex: _LibraryReader, *, media: str, library_keys: Collection[s
     return target_sections(plex.sections(), row)
 
 
-def _section_index(plex: _LibraryReader, cache: DbCache, section: LibrarySection) -> dict[int, int]:
+def section_index(plex: _LibraryReader, cache: DbCache, section: LibrarySection) -> dict[int, int]:
+    """``tmdb_id -> ratingKey`` for one library, from the run's cache, this process's memo or a scan.
+
+    Also what the watch sync asks which titles are still on the server (`watch_sync`).
+    """
     signature = plex.section_signature(section)
     # The run's key (`pipeline._library_index`). With no signature a run never caches, so there is nothing to read.
     if signature and (cached := cache.get(f"index3:{section.key}:{signature}")):

@@ -47,16 +47,7 @@ MIN_PMS_VERSION = (1, 43, 2, 10687)
 #: does not have (issue #151). Hardcoded in Agregarr, not a setting (bitr8/agregarr-dev,
 #: PlaceholderCreation.ts). A movie stand-in is its own item matched to the film's tmdb id; a TV
 #: stand-in is a Season 00 / S00E00 trailer, with the label on the SHOW.
-#: Not every watch of one counts as a trailer play: see `shortlist.engine.history._is_trailer_play` (#226).
 PLACEHOLDER_LABEL = "trailer-placeholder"
-
-
-def _added_at(raw: str | None) -> datetime | None:
-    """Plex's `addedAt` (epoch seconds) as a datetime, None when absent or unreadable."""
-    try:
-        return datetime.fromtimestamp(int(raw), UTC) if raw else None
-    except (ValueError, OverflowError, OSError):
-        return None
 
 
 @dataclass(frozen=True)
@@ -937,10 +928,10 @@ class PlexClient:
         """The ratingKeys in one library that are nothing but an Agregarr trailer, or None if unknown.
 
         Every labelled movie counts. A labelled SHOW counts only while Season 0 is all it has (see
-        `_only_season_zero`). A key being here does not make every watch of it a trailer play; see
-        `shortlist.engine.history._is_trailer_play`.
+        `_only_season_zero`).
 
-        Read once per client (see `placeholder_added_at`).
+        Read once per client — a client lives for one run or one sync — because every person's watch read
+        asks for the same library.
 
         Returns:
             The keys; empty when the library has none. None when the read failed or Plex's answer does not
@@ -948,25 +939,7 @@ class PlexClient:
             be worse: an ignored label filter answers with the whole library, and taking that as the answer
             would make every title a trailer and nobody's watch history count.
         """
-        added = self._placeholders(section_key, media_type)
-        return None if added is None else frozenset(added)
-
-    def placeholder_added_at(self, section_key: str | int, media_type: MediaType) -> dict[int, datetime | None] | None:
-        """Each Agregarr trailer's ratingKey and when Plex added it, or None if unknown.
-
-        What `shortlist.engine.history._is_trailer_play` compares a watch against.
-
-        Read once per client — a client lives for one run or one sync — because every person's watch read
-        asks for the same library, and shared with `placeholder_keys`: no second request.
-
-        Returns:
-            ratingKey to `addedAt` (None when Plex gave none or an unreadable one); the same keys and the
-            same None-for-unknown as `placeholder_keys`.
-        """
-        return self._placeholders(section_key, media_type)
-
-    def _placeholders(self, section_key: str | int, media_type: MediaType) -> dict[int, datetime | None] | None:
-        memo: dict[str, dict[int, datetime | None] | None] = self.__dict__.setdefault("_placeholder_memo", {})
+        memo: dict[str, frozenset[int] | None] = self.__dict__.setdefault("_placeholder_memo", {})
         key = str(section_key)
         # Locked because a sync reads every person at once on a thread pool: unlocked, each would miss
         # together, read the library again, and one failing read would leave people in the same pass with
@@ -986,7 +959,7 @@ class PlexClient:
                     memo[key] = None
             return memo[key]
 
-    def _read_placeholders(self, section_key: str, media_type: MediaType) -> dict[int, datetime | None] | None:
+    def _read_placeholders(self, section_key: str, media_type: MediaType) -> frozenset[int] | None:
         url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
         plex_type = 1 if media_type is MediaType.MOVIE else 2
         label = quote(PLACEHOLDER_LABEL)
@@ -1004,7 +977,7 @@ class PlexClient:
         labelled = list(read(f"&label={label}", count_only=False))
         if not labelled:
             # An ignored filter answers with the whole library, never with nothing, so none is the truth.
-            return {}
+            return frozenset()
         # Item labels are not inline in a listing (pms_label_filter.json), so the answer is checked the
         # one way available: what carries the label and what does not must add up to the library.
         others = read(f"&label!={label}", count_only=True).get("totalSize")
@@ -1019,10 +992,10 @@ class PlexClient:
                 total,
             )
             return None
-        added = {int(key): _added_at(el.get("addedAt")) for el in labelled if (key := el.get("ratingKey"))}
+        keys = {int(key) for el in labelled if (key := el.get("ratingKey"))}
         if media_type is MediaType.MOVIE:
-            return added
-        return {key: when for key, when in added.items() if self._only_season_zero(key)}
+            return frozenset(keys)
+        return frozenset(key for key in keys if self._only_season_zero(key))
 
     def _only_season_zero(self, show_key: int) -> bool:
         """Whether a labelled show holds nothing but Season 0 — Agregarr's own test for a TV stand-in.
