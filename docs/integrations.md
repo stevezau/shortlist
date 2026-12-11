@@ -76,7 +76,7 @@ Agregarr can add a trailer to Plex as a stand-in for a title the server doesn't 
 
 If someone watched a film or show and it is later removed, Shortlist still counts it as watched, so its
 Agregarr trailer is not added to their rows. A watch also stays when the title is still on the server but
-only in a library they can't see. It covers only watches Shortlist saw while the title was in a library
+only in a library they can't see. This only keeps watches Shortlist read while the title was in a library
 they could see. A play of a trailer never counts as watching it.
 
 When a title has both the real copy and a trailer, rows point at the real copy. A title with only a trailer

@@ -68,7 +68,7 @@ def configured(sessions, tmp_path, monkeypatch):
 
 def _plex_holding(*tmdb_ids: int, keys: tuple[str, ...] = ("1",), kind: str = "movie"):
     """A server whose libraries `keys` all hold these titles as real items, for the watch sync."""
-    signature = str(uuid4())  # the library scans are memoised per process, so no two servers may share one
+    signature = str(uuid4())  # a test that builds two servers must not let them share one library-scan memo entry
     return SimpleNamespace(
         sections=lambda: [SimpleNamespace(key=key, type=kind, title="Library") for key in keys],
         placeholder_keys=lambda _key, _media: frozenset(),

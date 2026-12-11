@@ -2990,7 +2990,7 @@ Agregarr can add a trailer to Plex as a stand-in for a title the server doesn't 
 
 If someone watched a film or show and it is later removed, Shortlist still counts it as watched, so its
 Agregarr trailer is not added to their rows. A watch also stays when the title is still on the server but
-only in a library they can't see. It covers only watches Shortlist saw while the title was in a library
+only in a library they can't see. This only keeps watches Shortlist read while the title was in a library
 they could see. A play of a trailer never counts as watching it.
 
 When a title has both the real copy and a trailer, rows point at the real copy. A title with only a trailer
@@ -3268,7 +3268,7 @@ Cron expressions for the background jobs. Empty means the default shown. See
 | `backup.cron` | `""` (daily 03:00) | Automatic database backup, written to `/config/backups`. |
 | `backup.max_keep` | `10` | How many automatic database backups to keep on disk. Older ones are deleted. |
 | `plex.orphan_confirm_delay_s` | `30` | Seconds between the two independent reads that must both find a Shortlist collection unlabelled before Shortlist may delete it as an orphan (0-300). A single empty read never deletes anything. |
-| `sync.watch_full_days` | `7` | How often the reconcile pass runs, in days (1-90). Reconcile drops the cached watches of removed libraries. It keeps watches of titles no longer in any library the person can see or present only as an Agregarr trailer (see [Agregarr](https://shortlistapp.dev/integrations/#everything-else)), and copied watch history. It asks the server twice before dropping more than half a library. See [Schedules](https://shortlistapp.dev/guides/schedules/). |
+| `sync.watch_full_days` | `7` | How often the reconcile pass runs, in days (1-90). Reconcile drops the cached watches of removed libraries. It keeps watches of titles no longer in any library the person can see or present only as an Agregarr trailer (see [Agregarr](https://shortlistapp.dev/integrations/#everything-else)), and watch history copied with **copy watch history**. It asks the server twice before dropping more than half a library. See [Schedules](https://shortlistapp.dev/guides/schedules/). |
 | `paused_all` | `false` | The **Pause all users** switch under System → Run speed. While on, nobody is processed on any run, so no row is rebuilt and nobody's picks change. Nobody is disabled, and rows already on Plex stay. |
 
 ### Per-row request overrides
