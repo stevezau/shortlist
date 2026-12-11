@@ -36,6 +36,7 @@ from shortlist.engine.clients.plex_pms import FUTURE_WATCH_TOLERANCE
 from shortlist.engine.models import MediaType, UserProfile, WatchedItem
 from shortlist.server.db.models import WatchedTitle, WatchSyncState, utcnow
 from shortlist.server.services.delivery_snapshots import utc
+from shortlist.server.services.on_server import OnServer
 
 #: What the reader dates a row it can find no watch date for — a show marked watched rather than
 #: played carries no `lastViewedAt`, and when its episodes cannot date it either this is the honest
@@ -53,20 +54,6 @@ CURSOR_OVERLAP = timedelta(minutes=5)
 #: How often a section is read in FULL regardless of its cursor. Weekly: an un-watch or a deleted
 #: title is rare and not urgent, and this is the only thing that can ever notice one.
 DEFAULT_FULL_EVERY = timedelta(days=7)
-
-
-@dataclass(frozen=True)
-class OnServer:
-    """What a person's libraries hold now, for deciding which unreturned cached watches are un-watches.
-
-    Attributes:
-        titles: TMDB ids of the titles that have a real item (not only an Agregarr placeholder).
-        placeholders: Rating keys of the Agregarr placeholders. The read drops plays of these on purpose,
-            so a cached row under one of them is a trailer play.
-    """
-
-    titles: frozenset[int]
-    placeholders: frozenset[int]
 
 
 @dataclass
@@ -229,7 +216,16 @@ class WatchCache:
             # scrobble leaves rows the PMS has never heard of, so a blind replace deletes the entire
             # transfer on the first sync — and `needs_full` is True for a brand-new watching account,
             # so that is the FIRST sync, every time.
-            _drop_still_on_server(session, candidates, deletable, on_server, user.username, section_key)
+            if on_server is None:
+                logger.warning(
+                    "watch cache: {} section {} — could not tell which titles are still on the server, so {} "
+                    "watch(es) the read did not return are kept",
+                    user.username,
+                    section_key,
+                    len(candidates),
+                )
+            else:
+                _delete(session, deletable, user.username, section_key)
             session.flush()
         elif full and reconcile and not refused_by_confirm:
             # Only for genuine unproven coverage. `_confirm_shrink` has already said its piece, and
@@ -485,42 +481,19 @@ def _unwatched(rows: list[WatchedTitle], on_server: OnServer | None) -> list[Wat
     ]
 
 
-def _drop_still_on_server(
-    session: Session,
-    rows: list[WatchedTitle],
-    unwatched: list[WatchedTitle],
-    on_server: OnServer | None,
-    username: str,
-    section_key: str,
-) -> int:
-    """Delete `unwatched`, the rows `_unwatched` allowed out of `rows`; keep the rest.
-
-    Returns:
-        The number of rows deleted.
-    """
-    if not rows:
-        return 0
-    if on_server is None:
-        logger.warning(
-            "watch cache: {} section {} — could not tell which titles are still on the server, so {} "
-            "watch(es) the read did not return are kept",
-            username,
-            section_key,
-            len(rows),
-        )
-        return 0
-    for row in unwatched:
+def _delete(session: Session, rows: list[WatchedTitle], username: str, section_key: str) -> None:
+    """Delete `rows` and log what went."""
+    for row in rows:
         session.delete(row)
-    if unwatched:
+    if rows:
         session.flush()
         logger.info(
             "watch cache: {} section {} — dropped {} un-watched title(s): {}",
             username,
             section_key,
-            len(unwatched),
-            ", ".join(row.title for row in unwatched[:5]),
+            len(rows),
+            ", ".join(row.title for row in rows[:5]),
         )
-    return len(unwatched)
 
 
 def _state(session: Session, user_id: int, section_key: str) -> WatchSyncState | None:

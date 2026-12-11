@@ -202,11 +202,15 @@ def _reset_shared_apps():
 @pytest.fixture(autouse=True)
 def _forget_scanned_libraries():
     """Library scans are memoised in the process; one test's library must not answer another's."""
-    from shortlist.server.services.library_index import forget_scans
+    from shortlist.server.services import library_index
 
-    forget_scans()
+    def forget() -> None:
+        with library_index._memo_lock:
+            library_index._memo.clear()
+
+    forget()
     yield
-    forget_scans()
+    forget()
 
 
 @pytest.fixture(autouse=True)

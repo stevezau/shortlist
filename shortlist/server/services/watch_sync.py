@@ -25,10 +25,10 @@ from sqlalchemy.orm import Session, sessionmaker
 from shortlist.engine.clients.plex_pms import SectionNotShared
 from shortlist.engine.models import MediaType, UserProfile, UserType
 from shortlist.server.db.models import User
-from shortlist.server.services.library_index import on_server
+from shortlist.server.services.on_server import OnServer, on_server
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.watch_cache import DEFAULT_FULL_EVERY, OnServer, WatchCache
+from shortlist.server.services.watch_cache import DEFAULT_FULL_EVERY, WatchCache
 from shortlist.server.services.watch_events import ingest_play_history
 from shortlist.server.services.watching_account import stamp_true_dates
 from shortlist.server.settings_store import SettingsStore

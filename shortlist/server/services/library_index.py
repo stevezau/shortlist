@@ -30,7 +30,6 @@ from shortlist.engine.pipeline import (
     index_cache_key,
 )
 from shortlist.server.db.adapters import DbCache
-from shortlist.server.services.watch_cache import OnServer
 
 if TYPE_CHECKING:
     from plexapi.library import LibrarySection
@@ -42,12 +41,6 @@ _memo: dict[tuple[str, str | None], tuple[float, dict[int, int]]] = {}
 _memo_lock = threading.Lock()
 #: One per library: ten presets previewed at once must cost one scan of it, not ten.
 _scan_locks: dict[str, threading.Lock] = {}
-
-
-def forget_scans() -> None:
-    """Drop every scan this process holds, so the next read scans again."""
-    with _memo_lock:
-        _memo.clear()
 
 
 class _LibraryReader(Protocol):
@@ -137,46 +130,3 @@ def _held(key: tuple[str, str | None]) -> dict[int, int] | None:
     if entry and entry[0] > time.monotonic():
         return entry[1]
     return None
-
-
-def on_server(
-    plex: _LibraryReader,
-    sessions: sessionmaker[Session],
-    readable_sections: list[LibrarySection],
-    media_type: MediaType,
-) -> OnServer | None:
-    """What this person's libraries of this media type hold now; None if that could not be read.
-
-    Only libraries this person could read are asked: a title deleted from one they can read but still
-    in one only the owner has is gone for them, and their watch of it is kept.
-
-    A title in a library only as an Agregarr placeholder is not in `titles`: `build_library_index`
-    already gives a title with a real copy and a trailer the real copy's key, so a key that is a
-    placeholder's means there is no real copy.
-
-    Args:
-        plex: The owner's server.
-        sessions: For the run's cached index.
-        readable_sections: The libraries this person can read.
-        media_type: Which of them to ask.
-    """
-    cache = DbCache(sessions, kind="library_index")
-    titles: set[int] = set()
-    placeholders: set[int] = set()
-    try:
-        for section in readable_sections:
-            if section_kind(section) is not media_type:
-                continue
-            section_placeholders = plex.placeholder_keys(section.key, media_type)
-            if section_placeholders is None:
-                return None
-            placeholders.update(section_placeholders)
-            titles.update(
-                tmdb_id
-                for tmdb_id, key in section_index(plex, cache, section).items()
-                if key not in section_placeholders
-            )
-    except Exception as e:
-        logger.warning("watch cache: the library index could not be read ({})", type(e).__name__)
-        return None
-    return OnServer(titles=frozenset(titles), placeholders=frozenset(placeholders))

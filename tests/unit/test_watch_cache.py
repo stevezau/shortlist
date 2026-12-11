@@ -20,7 +20,8 @@ from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
 from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services.watch_cache import CURSOR_OVERLAP, OnServer, WatchCache
+from shortlist.server.services.on_server import OnServer
+from shortlist.server.services.watch_cache import CURSOR_OVERLAP, WatchCache
 from tests.db_helpers import disposing_engine
 
 SECTION = "1"
@@ -555,7 +556,7 @@ class TestUnwatching:
     """People un-watch things — a mis-click, the kid's play on the wrong profile, a reset for a
     rewatch. Only a complete read removes them; an incremental read tops up and deletes nothing."""
 
-    def test_a_title_outside_the_window_survives_a_read_that_returns_nothing(self, sessions, user_id):
+    def test_an_incremental_read_deletes_nothing(self, sessions, user_id):
         """An incremental read deletes nothing, even with a server index and an empty answer."""
         cache = WatchCache(sessions)
         sync(

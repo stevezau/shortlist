@@ -21,7 +21,8 @@ from shortlist.engine.models import UserType
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
 from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services.watch_cache import OnServer, WatchCache
+from shortlist.server.services.on_server import OnServer
+from shortlist.server.services.watch_cache import WatchCache
 from shortlist.server.services.watching_account import (
     candidate_home_users,
     stamp_true_dates,
