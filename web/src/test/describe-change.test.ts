@@ -577,7 +577,10 @@ describe("describeChange — the variants inside a scope", () => {
       describeChange(
         event("run.group_labels", { action: "create_sentinel", section_key: "2", dry_run: false, error: "Plex timed out." }),
       ).change,
-    ).toBe("Couldn't create the privacy check collection: Plex timed out. Check that Shortlist can reach Plex, then run it again.");
+    ).toBe("Couldn't create the privacy check collection: Plex timed out. Run Shortlist again, and check its logs if this keeps happening.");
+    expect(describeChange(event("run.group_labels", { ...add.message, error: "Plex refused the write" })).change).toBe(
+      "Couldn't add shortlistgroup_0_1 to 3 rows: Plex refused the write. Run Shortlist again, and check its logs if this keeps happening.",
+    );
     expect(
       describeChange(event("run.group_labels", { action: "conflict", code: 5, slugs: ["shortlist_a", "shortlist_b"] })).change,
     ).toBe("a and b carry the same group code");

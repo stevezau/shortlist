@@ -8,7 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
-- Most share filters hold a few group exclusions however many people share the server. Accounts left alone, with a restriction profile or with an allow list keep one exclusion per person. Set `privacy.group_labels` to `off` to keep one exclusion per person. See [Group labels](docs/reference/concepts.md#group-labels). ([#262](https://github.com/stevezau/shortlist/pull/262))
+- Most share filters hold a few group exclusions however many people share the server. Accounts left alone, with a restriction profile, with an allow list, or that Shortlist can't read or write keep one exclusion per person. Set `privacy.group_labels` to `off` to keep one exclusion per person. See [Group labels](docs/reference/concepts.md#group-labels). ([#262](https://github.com/stevezau/shortlist/pull/262))
 
 ### Fixed
 
