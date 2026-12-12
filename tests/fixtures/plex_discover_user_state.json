@@ -1,5 +1,5 @@
 {
-  "_source": "plex.tv Discover GET https://discover.provider.plex.tv/library/metadata/{hex1,hex2,hex3}?includeUserState=1 (Accept: application/json) with the server owner's plex.tv token, recorded 2026-12-13. One watched film, one unwatched film, one part-watched show.",
+  "_source": "plex.tv Discover GET https://discover.provider.plex.tv/library/metadata/{hex1,hex2,hex3}?includeUserState=1 (Accept: application/json) with the server owner's plex.tv token, recorded 2026-12-12 (UTC). One watched film, one unwatched film, one part-watched show.",
   "_sanitized": "ratingKeys, titles, years, external ids and lastViewedAt replaced with made-up values. Each item is cut to the fields Shortlist reads plus identity fields; the real items also carry Role, Genre, Summary, Image and similar metadata. Field names, types and presence (viewCount on films only, viewedLeafCount/leafCount on shows only) are verbatim.",
   "status": 200,
   "content_type": "application/json; charset=utf-8",
