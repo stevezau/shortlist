@@ -38,6 +38,7 @@ class TestDiscoverRead:
         assert ctx.discover_watched == read.return_value
 
     def test_a_run_without_the_owner_never_asks_plex_tv(self, ctx, mock_plextv, read):
+        ctx.discover_watched = DiscoverWatched(movies=frozenset({10}), checked=1)
         pipeline_mod.run(ctx, _people(mock_plextv, make_profile("sarah", account_id=100)))
         read.assert_not_called()
         assert ctx.discover_watched == DiscoverWatched()

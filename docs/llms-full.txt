@@ -3002,7 +3002,7 @@ title someone asked for. A TV trailer stops counting once the show's real episod
 
 Plex doesn't record an account's watches on a trailer, so a title the server owner watched elsewhere looks
 unwatched while the server holds only its trailer. On each run, Shortlist asks Plex Discover about those titles
-for the owner: a film the owner watched counts as watched, and a show they started counts as started. This
+for the owner: a film the owner watched counts as watched, and a show they watched any of counts the same as a show they watched here. This
 needs no setup and writes nothing to Plex. Other people's watches can't be read this way, so their rows still
 count a trailer as unwatched.
 
