@@ -13,7 +13,8 @@ from collections.abc import Callable
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import ShortlistApp, build_real_rows
+from shortlist.engine.privacy import row_group_labels
+from tests.e2e.conftest import ShortlistApp, build_real_rows, group_code_of
 from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS
 
 pytestmark = pytest.mark.e2e
@@ -233,7 +234,8 @@ class TestUsers:
         # sarah's OWNER label is the one that must be absent — that is what "not rebuilt" looks like
         # on the server. The constant `shortlist` label is on every row we write and names nobody, so
         # it is expected here and says nothing about who was built.
-        assert labels == {"shortlist", "shortlist_mike", "shortlist_jess"}, (
+        built_groups = {label for name in ("mike", "jess") for label in row_group_labels(group_code_of(app, name))}
+        assert labels == {"shortlist", "shortlist_mike", "shortlist_jess"} | built_groups, (
             "sarah's OWNER label must be absent — that is what 'not rebuilt' looks like on the server"
         )
         assert "shortlist_sarah" not in labels

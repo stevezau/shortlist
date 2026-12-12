@@ -13,7 +13,8 @@ import time
 import pytest
 from playwright.sync_api import Page, expect
 
-from tests.e2e.conftest import ShortlistApp, build_real_rows
+from shortlist.engine.privacy import group_excludes
+from tests.e2e.conftest import ShortlistApp, build_real_rows, group_code_of, split_exclude_filter
 
 pytestmark = pytest.mark.e2e
 
@@ -81,8 +82,8 @@ class TestUninstall:
         assert len(state.collections) == 5
         # People run concurrently, so excludes land in the order their first rows are written; the order
         # within one `label!=` clause means nothing to Plex.
-        clause, _, labels = state.users[201].filters["filterMovies"].partition("!=")
-        assert (clause, sorted(labels.split(","))) == ("label", ["Shortlist_jess", "Shortlist_mike"])
+        persons, groups = split_exclude_filter(state.users[201].filters["filterMovies"])
+        assert (persons, groups) == (["Shortlist_jess", "Shortlist_mike"], group_excludes(group_code_of(app, "sarah")))
 
         # Uninstall is its own page now (with a live per-step log), reached from the Danger Zone link.
         page.goto("/settings#danger")

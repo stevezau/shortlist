@@ -17,7 +17,8 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from shortlist.engine.delivery import row_marker
-from tests.e2e.conftest import ShortlistApp, stub_plex_pin
+from shortlist.engine.privacy import group_excludes
+from tests.e2e.conftest import ShortlistApp, group_code_of, split_exclude_filter, stub_plex_pin
 from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS, FakePlexState
 
 pytestmark = pytest.mark.e2e
@@ -280,12 +281,14 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     # The jess is excluded from nobody's filter, because the jess HAS no row — excludes are built
     # from the rows that exist on the server, not from the roster, so a person Shortlist could not
     # name has nothing to hide. 203 is the jess: they are still excluded from both of the others.
-    assert state.users[201].filters["filterMovies"] == "label!=Shortlist_mike"
-    assert state.users[202].filters["filterMovies"] == "label!=Shortlist_sarah"
-    # One clause, exactly these two labels; their order is the order the first rows were merged in.
-    jess_filter = state.users[203].filters["filterMovies"]
-    assert jess_filter.startswith("label!=") and "&" not in jess_filter and "|" not in jess_filter, jess_filter
-    assert set(jess_filter.removeprefix("label!=").split(",")) == {"Shortlist_mike", "Shortlist_sarah"}
+    # Plus the account's seven group excludes. Order within the clause is the order the labels were merged in.
+    sarah_filter = split_exclude_filter(state.users[201].filters["filterMovies"])
+    assert sarah_filter == (["Shortlist_mike"], group_excludes(group_code_of(fresh_app, "sarah")))
+    mike_filter = split_exclude_filter(state.users[202].filters["filterMovies"])
+    assert mike_filter == (["Shortlist_sarah"], group_excludes(group_code_of(fresh_app, "mike")))
+    # One clause, exactly these two person labels and the account's own group excludes.
+    jess_filter = split_exclude_filter(state.users[203].filters["filterMovies"])
+    assert jess_filter == (["Shortlist_mike", "Shortlist_sarah"], group_excludes(group_code_of(fresh_app, "jess")))
     # And nothing empty ever reaches a filter — `label!=A,,B` is malformed and fails OPEN.
     for user in state.users.values():
         assert ",," not in (user.filters.get("filterMovies") or "")
