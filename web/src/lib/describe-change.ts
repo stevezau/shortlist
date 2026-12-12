@@ -238,20 +238,26 @@ function groupLabelsChange(message: Message, dry: boolean): ChangeDescription {
   if (action === "create_sentinel" || action === "delete_sentinel") {
     const created = action === "create_sentinel";
     change = error
-      ? couldnt(`${created ? "create" : "remove"} the privacy check collection`, error)
+      ? couldnt(
+          `${created ? "create" : "remove"} the privacy check collection`,
+          error,
+          created ? RUN_AGAIN : "If it is still in Plex's Collections tab, delete it there.",
+        )
       : `${dry ? (created ? "Would create the privacy check collection" : "Would remove the privacy check collection") : created ? "Privacy check collection created" : "Privacy check collection removed"}`;
     return { who: "Privacy labels", what: library, change };
   }
   const added = action === "add";
-  if (error) change = couldnt(`${added ? "add" : "remove"} ${label} ${added ? "to" : "from"} ${rows}`, error);
+  if (error) change = couldnt(`${added ? "add" : "remove"} ${label} ${added ? "to" : "from"} ${rows}`, error, RUN_AGAIN);
   else if (dry) change = `Would ${added ? "add" : "remove"} ${label} ${added ? "to" : "from"} ${rows}`;
   else change = `${added ? "Added" : "Removed"} ${label} ${added ? "to" : "from"} ${rows}`;
   return { who: "Privacy labels", what: library, change };
 }
 
-/** A failed group-label step: what failed and Plex's error. The advice fits any error, refusals included. */
-function couldnt(what: string, error: string): string {
-  return `Couldn't ${what}: ${error.replace(/\.$/, "")}. Run Shortlist again, and check its logs if this keeps happening.`;
+const RUN_AGAIN = "Run Shortlist again, and check its logs if this keeps happening.";
+
+/** A failed group-label step: what failed, the engine's error without its exception class, and what to do. */
+function couldnt(what: string, error: string, advice: string): string {
+  return `Couldn't ${what}: ${error.replace(/^\w+(Error|Exception): /, "").replace(/\.$/, "")}. ${advice}`;
 }
 
 /** `run.privacy_check`: what a run's privacy verification found. */
