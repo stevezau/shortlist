@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -48,6 +49,17 @@ class FreshInstallation:
         operation = _wait_for_operation(self.wire, applied["operation_id"])
         assert operation["status"] == "completed", operation
         return operation
+
+
+def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        with app.state.sessions() as session:
+            busy = session.scalars(select(Job).where(Job.status.in_(("queued", "running")))).all()
+        if not busy:
+            return
+        time.sleep(0.1)
+    raise AssertionError("background jobs still running")
 
 
 @contextmanager
@@ -201,6 +213,9 @@ def test_approved_people_sync_imports_actual_roster_then_completes_setup(tmp_pat
         assert final["ready"] is True and final["setup_completed"] is True
         with install.app.state.sessions() as session:
             assert len(session.scalars(select(Job).where(Job.kind == "sync.users")).all()) == 1
+        # The roster sync queues a privacy pass that now merges group excludes into every filter. Leaving while it
+        # runs stops the fake servers under it and tears the database down with a session still open.
+        _wait_for_idle_jobs(install.app)
 
 
 def test_setup_completion_cannot_mark_fresh_unready_installation_complete(tmp_path, monkeypatch):

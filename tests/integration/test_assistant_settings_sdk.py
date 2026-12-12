@@ -54,6 +54,7 @@ SETTING_VALUES = {
     "recommendations.use_plex_ratings": False,
     "recommendations.dislike_threshold": 3.0,
     "privacy.hide_shared_from_disabled": False,
+    "privacy.group_labels": "off",
     "requests.enabled": True,
     "requests.target": "overseerr",
     "requests.rating_source": "imdb",
@@ -111,7 +112,7 @@ SETTING_VALUES = {
 def test_the_roundtrip_cases_cover_exactly_every_advertised_writable_setting():
     writable = {item.key for item in get_settings_catalog() if item.assistant_writable}
     assert set(SETTING_VALUES) == writable
-    assert len(writable) == 82
+    assert len(writable) == 83
 
 
 @pytest.mark.parametrize(
