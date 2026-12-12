@@ -1659,7 +1659,7 @@ describe("RowEditor — who sorts the row", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Plex" }));
 
-    expect(screen.getByText("Pick one of these three orders.")).toBeInTheDocument();
+    expect(screen.getByText("Plex can only sort by rating, release date or shuffle. Pick one of those three orders.")).toBeInTheDocument();
     for (const name of ["Best match", "Highest rated", "Newest released", "Shuffled", "Just added", "Taking turns"]) {
       expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
     }
@@ -1667,7 +1667,7 @@ describe("RowEditor — who sorts the row", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Newest released" }));
 
-    expect(screen.queryByText("Pick one of these three orders.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plex can only sort by rating, release date or shuffle. Pick one of those three orders.")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
     await waitFor(() => expect(updateCollection).toHaveBeenCalled());
     const sent = updateCollection.mock.calls.at(0)?.[1] as Collection;
@@ -1677,7 +1677,7 @@ describe("RowEditor — who sorts the row", () => {
   it("does not block a row Plex already sorts by a valid order", () => {
     renderEditor(row({ sorted_by: "plex", pick_order: "shuffle" }));
 
-    expect(screen.queryByText("Pick one of these three orders.")).not.toBeInTheDocument();
+    expect(screen.queryByText("Plex can only sort by rating, release date or shuffle. Pick one of those three orders.")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Shuffled" })).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -1689,7 +1689,7 @@ describe("RowEditor — who sorts the row", () => {
     expect(screen.getByText("Most recently released first.")).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole("button", { name: "Shuffled" }));
-    expect(screen.getByText("Plex shuffles it again each time it refreshes the row.")).toBeInTheDocument();
+    expect(screen.getByText("Plex shuffles it again each time it rebuilds the row.")).toBeInTheDocument();
   });
 
   it("shows Rated by only when Shortlist sorts", async () => {

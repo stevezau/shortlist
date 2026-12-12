@@ -131,7 +131,7 @@ unaffected.
 **Newest released** is about when a film or show came out. **Just added** is about when it joined this
 row.
 
-**Highest rated** uses TMDB by default, which needs no setup. To sort on IMDb, Trakt, Rotten Tomatoes
+**Highest rated** (when Shortlist sorts the row) uses TMDB by default, which needs no setup. To sort on IMDb, Trakt, Rotten Tomatoes
 or Metacritic, set **Settings → Defaults → Refresh & variety → Rate titles using**. Those ratings come
 from MDBList and need its API key (the same one the Requests feature uses). Without a key, or once
 MDBList's daily quota is spent, the whole row falls back to TMDB.

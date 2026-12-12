@@ -78,5 +78,7 @@ class TestSortedBy:
         refused = client.post("/api/collections", json=body)
 
         assert refused.status_code == 422
-        assert refused.json()["detail"] == "Plex can't sort a requests or watchlist row. Set sorted_by to shortlist."
+        assert refused.json()["detail"] == (
+            "Plex can't sort a requests or watchlist row. Set Who sorts this row to Shortlist."
+        )
         assert client.post("/api/collections", json={**body, "sorted_by": "shortlist"}).status_code == 201

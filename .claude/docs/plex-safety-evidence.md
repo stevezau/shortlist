@@ -171,7 +171,7 @@ fixture; `PlexClient.set_items` and `_remove_items` rely on the first two.
 
 ## Rows Plex sorts (smart id-list rows)
 
-Measured on a real server on 2026-12-13, on throwaway rows labelled with both values of group bit 0, never
+Measured on a real server on 2026-12-13 AEDT (2026-12-12 UTC, the fixture's date), on throwaway rows labelled with both values of group bit 0, never
 promoted and deleted afterwards. The recorded shapes are in `tests/fixtures/pms_smart_id_list_row.json`. A row
 with `sorted_by = "plex"` is a smart collection whose rule is a fixed id list
 (`.../sections/{id}/all?type={1|2}&id=...&sort=...`), written by `PlexClient.create_smart_collection` and

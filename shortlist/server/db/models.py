@@ -266,7 +266,8 @@ class Collection(Base):
     # Who SORTS the delivered collection: "shortlist" (the order above, written item by item) or "plex" (a
     # Plex smart collection over a fixed id list, sorted by Plex; only rating, newest and shuffle map to a
     # Plex sort). Not nullable and not inheritable, like pick_order.
-    sorted_by: Mapped[str] = mapped_column(String(16), default="shortlist", nullable=False, server_default="shortlist")
+    # Server default only, like `watchlist_row`: an insert at an older revision (migration tests) must not name it.
+    sorted_by: Mapped[str] = mapped_column(String(16), nullable=False, server_default="shortlist")
     # Specific Plex library section keys this row builds in; [] -> every library of its media type.
     library_keys: Mapped[list] = mapped_column(JSON, default=list)
     min_watchers: Mapped[int] = mapped_column(Integer, default=2)  # shared: aggregate-privacy threshold

@@ -134,7 +134,7 @@ function pickOrderHelp(
       case "newest":
         return "Most recently released first.";
       case "shuffle":
-        return "Plex shuffles it again each time it refreshes the row.";
+        return "Plex shuffles it again each time it rebuilds the row.";
       default:
         return "";
     }
@@ -1098,7 +1098,7 @@ export function RowEditor({
                 />
                 {plexOrderMissing ? (
                   <p role="alert" className="text-sm text-destructive-text">
-                    Pick one of these three orders.
+                    Plex can only sort by rating, release date or shuffle. Pick one of those three orders.
                   </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">

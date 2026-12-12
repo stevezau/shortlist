@@ -463,7 +463,8 @@ def validate_row(body: CollectionIn) -> None:
     if body.sorted_by == "plex":
         if body.requests_row or body.watchlist_row:
             raise HTTPException(
-                status_code=422, detail="Plex can't sort a requests or watchlist row. Set sorted_by to shortlist."
+                status_code=422,
+                detail="Plex can't sort a requests or watchlist row. Set Who sorts this row to Shortlist.",
             )
         if body.pick_order not in PLEX_SORTS:
             raise HTTPException(status_code=422, detail=PLEX_ORDER_REFUSAL)

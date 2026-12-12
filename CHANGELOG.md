@@ -8,7 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Added
 
-- **Who sorts this row** in the row editor: let Plex sort a row by its own rating, release date or shuffle, so it opens faster in large libraries. Shortlist stays the default.
+- **Who sorts this row** in the row editor: let Plex sort a row by its own rating, release date or shuffle, so it opens faster in large libraries. Shortlist stays the default. ([#266](https://github.com/stevezau/shortlist/pull/266))
 
 ### Changed
 
