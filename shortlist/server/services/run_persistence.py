@@ -1613,8 +1613,9 @@ def audit_group_labels(
 def persist_group_verifications(session: Session, report: RunReport, *, dry_run: bool) -> None:
     """Store the codes the engine verified this pass, and delete the records it cleared.
 
-    A dry run verifies nothing real, so it stores nothing. A record is cleared when an account's sharing is left
-    alone; a code change clears it in `group_codes.claim_group_code`.
+    A dry run verifies nothing real, so it stores nothing. The engine lists a record to clear when an account's
+    sharing is left alone, a trim leaks or is not flushed, or a write is unconfirmed; a code change clears it in
+    `group_codes.claim_group_code`.
     """
     if dry_run:
         return
@@ -1922,6 +1923,12 @@ def _finalize_run(
         # was promoted, so the UI can say so instead of leaving "Failed" unexplained (issue #1).
         "promotion_blockers": list(report.promotion_blockers),
     }
+    if report.trim_ran:
+        stats["privacy_trim"] = {
+            "trimmed": len(report.filter_trims),
+            "skipped": dict(report.trim_skipped),
+            "undone": sum(1 for t in report.filter_trims.values() if t.get("undone")),
+        }
     # Accounts Plex refuses a hide-list for that can nonetheless SEE other people's rows. Not a
     # blocker — nothing we do hides them — so the run succeeds and this is how the owner finds out.
     #
@@ -1930,12 +1937,6 @@ def _finalize_run(
     # run that died in the sweep phase published an empty finding and silently cleared a live alert
     # and every badge. Absent now means "this run did not measure", which is what they already
     # assumed it meant.
-    if report.trim_ran:
-        stats["privacy_trim"] = {
-            "trimmed": len(report.filter_trims),
-            "skipped": dict(report.trim_skipped),
-            "undone": sum(1 for t in report.filter_trims.values() if t.get("undone")),
-        }
     if report.unhideable_measured:
         stats["unhideable_rows"] = {name: list(keys) for name, keys in report.unhideable_rows.items()}
         # Same measured-flag discipline, same reason: the privacy loop that fills it ran, so empty is a

@@ -354,7 +354,7 @@ def covered_person_labels(
     return covered
 
 
-def _is_ours(value: str, label_prefix: str) -> bool:
+def is_ours(value: str, label_prefix: str) -> bool:
     """Matched decoded and case-folded, WITH the underscore — `shortlist` alone would claim the constant
     label and every foreign label that merely starts with the word (plex-safety rule 4). Group labels are
     ours too, though their prefix is not `shortlist_`."""
@@ -424,7 +424,7 @@ def voids_owner_restriction(raw: str, label_prefix: str) -> bool:
         return False
     conditions = parse_filter(raw)
     ours_only = [
-        _is_exclude(c) and bool(c.values) and all(_is_ours(v, label_prefix) for v in c.values) for c in conditions
+        _is_exclude(c) and bool(c.values) and all(is_ours(v, label_prefix) for v in c.values) for c in conditions
     ]
     owner_condition = any(not flag for flag in ours_only)
     or_joined = any(
@@ -468,12 +468,12 @@ def _lift_unenforced_labels(
     carried: list[str] = []
     changed = False
     for i, condition in enumerate(conditions):
-        mine = [value for value in condition.values if _is_ours(value, label_prefix)]
+        mine = [value for value in condition.values if is_ours(value, label_prefix)]
         if enforced[i] or not _is_exclude(condition) or not mine:
             kept.append(condition)
             continue
         carried.extend(mine)
-        remainder = _without_values(condition, lambda value: _is_ours(value, label_prefix))
+        remainder = _without_values(condition, lambda value: is_ours(value, label_prefix))
         if remainder is not None:
             kept.append(remainder)
             changed = True
@@ -627,7 +627,7 @@ def allowed_shortlist_labels(raw: str, label_prefix: str = LABEL_PREFIX) -> set[
         for c in parse_filter(raw)
         if c.field == "label" and _is_allow(c)
         for v in c.values
-        if _is_ours(v, label_prefix)
+        if is_ours(v, label_prefix)
     }
 
 
@@ -679,7 +679,7 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
         that switching an owner's own exclude off — so the drop waits for `plan_share_filter`'s next pass."""
         group = next(g for g in _allow_groups(conditions) if index in g)
         return len(group) > 1 and any(
-            _is_exclude(conditions[j]) and any(_is_ours(v, label_prefix) for v in conditions[j].values) for j in group
+            _is_exclude(conditions[j]) and any(is_ours(v, label_prefix) for v in conditions[j].values) for j in group
         )
 
     def owners_allow(condition: FilterCondition) -> bool:
@@ -787,7 +787,15 @@ def shortlist_labels_in(raw: str, label_prefix: str) -> set[str]:
     that encodes everything still hands them back percent-encoded, and reading them as foreign made
     Shortlist blind to its OWN excludes — so it could neither count them nor remove them at uninstall.
     """
-    return {v for cond in parse_filter(raw) if _is_exclude(cond) for v in cond.values if _is_ours(v, label_prefix)}
+    return {v for cond in parse_filter(raw) if _is_exclude(cond) for v in cond.values if is_ours(v, label_prefix)}
+
+
+def _base_and_enforced_groups(raw: str, group_code: int | None) -> tuple[str, set[str]]:
+    """`raw` without the labels this account's own code spells, and the group excludes it still enforces.
+
+    The first step of both the merge and the trim, so they agree on what a group exclude may cover."""
+    base = raw if group_code is None else remove_label_excludes(raw, set(row_group_labels(group_code)))
+    return base, {label for label in enforced_excludes(base) if is_group_label(label)}
 
 
 def plan_trim(
@@ -809,8 +817,7 @@ def plan_trim(
     Returns:
         The trimmed filter (`raw` itself when nothing goes) and the person labels removed from it.
     """
-    base = raw if group_code is None else remove_label_excludes(raw, set(row_group_labels(group_code)))
-    enforced = {label for label in enforced_excludes(base) if is_group_label(label)}
+    base, enforced = _base_and_enforced_groups(raw, group_code)
     covered = covered_person_labels(
         (
             label
@@ -923,8 +930,7 @@ def _group_field_plan(
     in full, never from the ones this write adds, and the caller passes `row_groups` only for an account whose
     server verification covers its code. Anything less keeps the person label.
     """
-    base = current if group_code is None else remove_label_excludes(current, set(row_group_labels(group_code)))
-    enforced = {label for label in enforced_excludes(base) if is_group_label(label)}
+    base, enforced = _base_and_enforced_groups(current, group_code)
     uncovered = wanted - covered_person_labels(wanted, row_groups, enforced, group_code)
     return base, set(group_excludes(group_code)) | uncovered
 

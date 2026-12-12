@@ -10,7 +10,7 @@ optional. It runs nightly on a 40-user server.
 
 The same image is on GHCR as `ghcr.io/stevezau/shortlist`, if you hit Docker Hub's pull limits.
 
-Each person's rows carry group labels, every other account's share filter holds a few group entries that hide them, and only then
+Each person's rows carry group labels, every other account's share filter holds a few group exclusions that hide them, and only then
 is the row shown on Home. See [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels). [How it works](https://shortlistapp.dev/plex-per-user-collections/).
 
 ## Quick start
