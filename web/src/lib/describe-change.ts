@@ -163,7 +163,10 @@ function filterRules(filter: string): Set<string> {
   return rules;
 }
 
-function filterDelta(fields: Message): { added: string[]; removed: string[] } {
+const GROUP_RULE = /^label!?=shortlistgroup_/i;
+
+/** The rules a pass added or removed, with the group labels pulled out: they come 7 at a time and read as a count. */
+function filterDelta(fields: Message): { added: string[]; removed: string[]; groupsAdded: number; groupsRemoved: number } {
   const added: string[] = [];
   const removed: string[] = [];
   for (const pair of Object.values(fields)) {
@@ -173,23 +176,91 @@ function filterDelta(fields: Message): { added: string[]; removed: string[] } {
     for (const rule of now) if (!was.has(rule)) added.push(rule);
     for (const rule of was) if (!now.has(rule)) removed.push(rule);
   }
-  return { added: unique(added), removed: unique(removed) };
+  const people = (rules: string[]) => unique(rules).filter((rule) => !GROUP_RULE.test(rule));
+  const groups = (rules: string[]) => unique(rules).filter((rule) => GROUP_RULE.test(rule)).length;
+  return {
+    added: people(added),
+    removed: people(removed),
+    groupsAdded: groups(added),
+    groupsRemoved: groups(removed),
+  };
 }
 
 const code = (rules: string[]) => joinList(rules.map((rule) => `\`${rule}\``));
 
+const groupPhrase = (count: number) => plural(count, "group label");
+
+/** One share filter write: a merge, or for `step` trim / trim_undo what a trim took out or put back. */
 function shareFilterSentence(message: Message, dry: boolean): string {
-  const { added, removed } = filterDelta(record(message.fields));
+  const { added, removed, groupsAdded, groupsRemoved } = filterDelta(record(message.fields));
+  const step = str(message.step);
+  const addedParts = [added.length ? code(added) : "", groupsAdded ? groupPhrase(groupsAdded) : ""].filter(Boolean);
+  const removedParts = [removed.length ? code(removed) : "", groupsRemoved ? groupPhrase(groupsRemoved) : ""].filter(
+    Boolean,
+  );
+  const addedText = joinList(addedParts);
+  const removedText = joinList(removedParts);
+  if (step === "trim") {
+    if (dry) return `Would remove ${removedText || "nothing"} from the share filter, which the group labels already cover`;
+    return `Share filter trimmed: ${removedText || "nothing"} removed, the group labels already cover ${removed.length === 1 ? "it" : "them"}`;
+  }
+  if (step === "trim_undo_failed") {
+    return "A private row was still visible after the trim and the share filter could not be put back. Check this person's share filter on plex.tv, or run Shortlist again.";
+  }
+  if (step === "trim_undo") {
+    const back = addedText || "the removed rules";
+    return dry ? `Would put ${back} back in the share filter` : `Trim undone, a private row was still visible: ${back} put back`;
+  }
   if (dry) {
-    if (added.length && removed.length) return `Would add ${code(added)} and remove ${code(removed)}`;
-    if (added.length) return `Would merge ${code(added)} into the share filter`;
-    if (removed.length) return `Would remove ${code(removed)} from the share filter`;
+    if (addedParts.length && removedParts.length) return `Would add ${addedText} and remove ${removedText}`;
+    if (addedParts.length) return `Would merge ${addedText} into the share filter`;
+    if (removedParts.length) return `Would remove ${removedText} from the share filter`;
     return "Would rewrite the share filter with the same rules";
   }
-  const parts = [added.length ? `${code(added)} added` : "", removed.length ? `${code(removed)} removed` : ""].filter(
+  const parts = [addedParts.length ? `${addedText} added` : "", removedParts.length ? `${removedText} removed` : ""].filter(
     Boolean,
   );
   return parts.length ? `Share filter merged: ${parts.join(", ")}` : "Share filter rewritten with the same rules";
+}
+
+/** `run.group_labels` (run_persistence.py `audit_group_labels`): one label write on a batch of rows, or a code clash. */
+function groupLabelsChange(message: Message, dry: boolean): ChangeDescription {
+  const action = str(message.action);
+  const library = str(message.section_key) ? `Library ${str(message.section_key)}` : "";
+  const rows = plural(Array.isArray(message.rating_keys) ? message.rating_keys.length : 0, "row");
+  const error = str(message.error);
+  const label = str(message.label);
+  let change: string;
+  if (action === "conflict") {
+    change = `${nameList(strings(message.slugs).map((slug) => slug.replace(/^shortlist_/, "")))} carry the same group code`;
+    return { who: "Privacy labels", what: "All libraries", change };
+  }
+  if (action === "create_sentinel" || action === "delete_sentinel") {
+    const created = action === "create_sentinel";
+    change = error
+      ? `Couldn't ${created ? "create" : "remove"} the privacy check collection: ${error}`
+      : `${dry ? (created ? "Would create the privacy check collection" : "Would remove the privacy check collection") : created ? "Privacy check collection created" : "Privacy check collection removed"}`;
+    return { who: "Privacy labels", what: library, change };
+  }
+  const added = action === "add";
+  if (error) change = `Couldn't ${added ? "add" : "remove"} ${label} ${added ? "to" : "from"} ${rows}: ${error}`;
+  else if (dry) change = `Would ${added ? "add" : "remove"} ${label} ${added ? "to" : "from"} ${rows}`;
+  else change = `${added ? "Added" : "Removed"} ${label} ${added ? "to" : "from"} ${rows}`;
+  return { who: "Privacy labels", what: library, change };
+}
+
+/** `run.privacy_check`: what a run's privacy verification found. */
+function privacyCheckChange(message: Message, dry: boolean): ChangeDescription {
+  const verified = Object.keys(record(message.verified)).length;
+  const cleared = Array.isArray(message.cleared) ? message.cleared.length : 0;
+  const skipped = Object.keys(record(message.skipped)).length;
+  const parts = [
+    verified ? `${dry ? "Would confirm" : "Confirmed"} the group labels hide rows for ${plural(verified, "account")}` : "",
+    cleared ? `${plural(cleared, "earlier confirmation")} reset` : "",
+    skipped ? `${plural(skipped, "account")} ${skipped === 1 ? "keeps its" : "keep their"} per-person exclusions` : "",
+    message.flushed === true && !dry ? "Plex was asked to reload the share filters" : "",
+  ].filter(Boolean);
+  return { who: "Privacy check", what: "Share filters", change: capitalise(parts.join("; ") || "Nothing to check") };
 }
 
 /** `run.hub_order` / `shelf.order` (run_persistence.py:1574, jobs.py:1068). */
@@ -379,6 +450,10 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
         change: `${dry ? "Would take off Home" : "Taken off Home"}: ${nameList(demoted.map((d) => str(d.title)))}${why ? ` (${why})` : ""}`,
       };
     }
+    case "run.group_labels":
+      return groupLabelsChange(m, dry);
+    case "run.privacy_check":
+      return privacyCheckChange(m, dry);
     case "run.privacy_sync":
       // run_persistence.py:1544 — one per account whose filter was written; before/after per field.
       return { who: str(m.username), what: "Share filter", change: shareFilterSentence(m, dry) };

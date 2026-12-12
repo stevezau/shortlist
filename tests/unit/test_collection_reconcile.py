@@ -68,6 +68,26 @@ def _add_user(sessions, *, slug: str, account_id: int, username: str | None = No
         return user.id
 
 
+class TestTheProfileCarriesTheGroupCode:
+    """A row recreated by a rename helper must carry its owner's group labels like any other new row."""
+
+    def test_a_coded_user_renders_a_profile_with_its_code(self, sessions):
+        _add_user(sessions, slug="sarah", account_id=100)
+        with sessions() as session:
+            session.query(User).filter_by(slug="sarah").one().group_code = 42
+            session.commit()
+            data = rec._users_data(session)
+
+        assert rec._profile_of(data[0]).group_code == 42
+
+    def test_an_uncoded_user_renders_a_profile_without_one(self, sessions):
+        _add_user(sessions, slug="mike", account_id=101)
+        with sessions() as session:
+            data = rec._users_data(session)
+
+        assert rec._profile_of(data[0]).group_code is None
+
+
 class TestRowTemplate:
     """The name template a row's collections are titled from — read differently for the DEFAULT row
     (a global setting) than for any other (its own `name_template`, else its plain `name`)."""

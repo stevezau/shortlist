@@ -619,9 +619,9 @@ what will be copied, asks you to confirm, and can undo the copy.
 
 ## Leaving someone's Plex sharing alone
 
-To keep a person's row private, Shortlist adds `label!=` exclusions to every other account's share
-filter. That can fight a restriction you set yourself, most often an **allow only** label list on a
-child's account.
+To keep a person's row private, Shortlist adds exclusions to every other account's share filter (see
+[How rows stay private](https://shortlistapp.dev/reference/concepts/#how-rows-stay-private)). That can fight a restriction
+you set yourself, most often an **allow only** label list on a child's account.
 
 Open that person, go to **Settings → Plex sharing**, and turn off **Manage their Plex sharing
 settings**. Shortlist takes back out the exclusions it added and never touches that account again.
@@ -654,7 +654,9 @@ them from the list. It keeps a copy of their original Plex share settings from b
 touched them, so uninstalling can still restore their account.
 
 You don't have to clean up their share filters. Once two reads agree their row is gone from the
-server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters.
+server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters. With
+[group labels](https://shortlistapp.dev/reference/concepts/#group-labels) on, those entries come off only after Shortlist has
+verified the group labels on a later run.
 
 ## Accounts Plex restricts
 
@@ -2452,8 +2454,9 @@ Work down this list:
 1. Check they aren't badged **Sharing untouched** in Users. That means you asked Shortlist to leave their
    Plex account alone, so it writes no exclusions for them. Turn **Manage their Plex sharing settings**
    back on for them.
-2. Run Shortlist again (Run now). Every run re-merges the `label!=` exclusions into each account's share
-   filters.
+2. Run Shortlist again (Run now). Every run re-merges the exclusions into each account's share filters. A filter
+   may hold group exclusions instead of one per person, which is normal (see
+   [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels)).
 3. Check whether the share was edited by hand in plex.tv. Shortlist re-merges but never deletes filter
    conditions it didn't add.
 4. Confirm Plex Media Server is 1.43.2.10687 or newer. Older builds ignore the exclusion.
@@ -3188,6 +3191,7 @@ The default row, shelf order, and how titles are found and ranked.
 | Key | Default | Notes |
 | --- | --- | --- |
 | `privacy.hide_shared_from_disabled` | `true` | When on, disabling a person hides every shared row from them too, even public "Popular on this server" rows, so a disabled person sees nothing from Shortlist. When off, disabled people still see public shared rows like any account with library access. Changing it, or re-enabling someone, rewrites the share filters immediately. |
+| `privacy.group_labels` | `auto` | `auto` keeps each account's share filter short with group exclusions instead of one per person. `off` goes back to one exclusion per person. Changing it queues a share-filter rewrite for every account. See [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels). |
 
 ### Requests
 
@@ -3577,8 +3581,8 @@ POST   /api/users/set-enabled {enabled}
 
 `manage_sharing` (default true) is separate from `enabled`. `enabled` decides whether someone gets a row.
 `manage_sharing` decides whether Shortlist may edit that account's Plex share filters. When it is false,
-Shortlist adds no `label!=shortlist_*` exclusions for that account and removes the ones it added. Every
-other account still excludes that person's row label. Changing it rewrites the filters immediately.
+Shortlist adds no exclusions for that account and removes the ones it added. Every
+other account still hides that person's row. Changing it rewrites the filters immediately.
 `enabled=false` still writes the account's filters unless `manage_sharing` is also false, and then nothing is
 written. The exclusion for a restricted shared row is not removed, and later changes to that row's audience
 don't reach an account that is left alone. Switching management back on resyncs it. See
@@ -4553,10 +4557,10 @@ For the four-step build of a row and the one part AI does, see [AI web search](h
 
 ## How rows stay private
 
-Each row is a Plex collection labelled `shortlist_<userslug>`. Every other account's share filter gets a
-`label!=shortlist_<userslug>` exclusion, merged into its existing `filterMovies` and `filterTelevision`
-and never rebuilt, so only the row's owner sees it. If you have set restrictions of your own on an
-account (a content rating, or a label allow-list), Shortlist joins its exclusion to them with **and**,
+Each row is a Plex collection labelled `shortlist_<userslug>`. Every other account's share filter gets
+exclusions for that label, merged into its existing share filter and never rebuilt, so only the row's
+owner sees it. On a server with many people, [group labels](#group-labels) keep those filters short. If you
+have set conditions of your own on an account's share filter (a content rating, or a label allow-list), Shortlist joins its exclusion to them with **and**,
 so both apply. Shortlist also picks only titles that person can see, checking as them, so an allow-list
 gives a row of the titles it admits and a narrow one gives a short row.
 
@@ -4575,8 +4579,27 @@ Before Shortlist first edits an account's filters it saves them, so **Uninstall*
 as it found it. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
 the label exclusion.
 
-Shortlist does not verify the hiding after writing it. The Privacy page shows what Plex reports for each
-account.
+Apart from the group label check below, Shortlist does not verify the hiding after writing it. The
+Privacy page shows what Plex reports for each account.
+
+### Group labels
+
+On a server with many shared people, one exclusion per person makes every share filter long. Group labels
+keep filters short. Each person gets
+a code, and each of their rows carries group labels that spell it. An account's filter excludes the
+labels that differ from its own code, so any row with another person's code is hidden from it. However
+many people there are, a filter holds only a few group exclusions.
+
+The exclusion for each person stays in an account's filter until Shortlist has
+confirmed that Plex hides rows from that account with the group exclusions alone. It checks this on one run
+and removes the person exclusions on a later run. If a private row is still visible after a removal, the exclusions go back and the run logs an
+error. Three kinds of account keep one exclusion per person: accounts left alone (see
+[Leaving someone's Plex sharing alone](https://shortlistapp.dev/guides/people-and-sharing/#leaving-someones-plex-sharing-alone)),
+accounts with a restriction profile, and accounts whose share filter has an allow list (a label or content
+rating).
+
+Set `privacy.group_labels` to `off` to go back to one exclusion per person. See
+[Settings](https://shortlistapp.dev/reference/settings/#key-privacy-group-labels).
 
 ## Why shelf order is set from the bottom up
 

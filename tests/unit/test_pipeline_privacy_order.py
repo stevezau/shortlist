@@ -11,8 +11,10 @@ from unittest.mock import MagicMock
 from unittest.mock import call as plex_call
 
 import pytest
+from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine import filter_flush
 from shortlist.engine import rows as rows_mod
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
@@ -25,6 +27,7 @@ from shortlist.engine.models import (
     RowSpec,
     UserType,
 )
+from shortlist.engine.privacy import PAIR_CODE, group_excludes, row_group_labels
 from tests.conftest import make_profile, plextv_user
 from tests.unit.pipeline_support import ctx  # noqa: F401
 
@@ -240,7 +243,7 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ctx.plex.user_hubs.return_value = []
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
         jess = make_profile("jess", account_id=300)
-        pipeline_mod._record_filter_write(report, jess, {"filterMovies": ("", "label!=Shortlist_mike")})
+        filter_flush.record_filter_write(ctx, report, jess, {"filterMovies": ("", "label!=Shortlist_mike")})
         roster = {300: plextv_user(300, "jess", filters={"filterMovies": "label!=Shortlist_mike"})}
 
         pipeline_mod._verify_filters_enforced(ctx, [jess], roster, ctx.plex.owned_collections(), True, report)
@@ -315,7 +318,13 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
 
         pipeline_mod._exclude_first_rows(
-            ctx, [make_profile("mike", account_id=200)], {"mike": "Shortlist_mike"}, report, who="mike"
+            ctx,
+            [make_profile("mike", account_id=200)],
+            {"mike": "Shortlist_mike"},
+            report,
+            who="mike",
+            start_rows={},
+            start_marked=None,
         )
 
         mock_plextv.update_user_filters.assert_not_called()
@@ -329,7 +338,13 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
 
         pipeline_mod._exclude_first_rows(
-            ctx, [make_profile("mike", account_id=200)], {"mike": "Shortlist_mike"}, report, who="mike"
+            ctx,
+            [make_profile("mike", account_id=200)],
+            {"mike": "Shortlist_mike"},
+            report,
+            who="mike",
+            start_rows={},
+            start_marked=None,
         )
 
         assert [c.args[0] for c in mock_plextv.update_user_filters.call_args_list] == [300]
@@ -348,7 +363,13 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
 
         pipeline_mod._exclude_first_rows(
-            ctx, [make_profile("mike", account_id=200)], {"mike": "Shortlist_mike"}, report, who="mike"
+            ctx,
+            [make_profile("mike", account_id=200)],
+            {"mike": "Shortlist_mike"},
+            report,
+            who="mike",
+            start_rows={},
+            start_marked=None,
         )
 
         assert "Shortlist_mike" in next(u for u in mock_plextv.users if u.id == 300).filters["filterMovies"]
@@ -1278,3 +1299,203 @@ class TestAccountsThePrivacyLoopCannotVouchFor:
         assert report.privacy_left_alone == ["jess"]
         assert report.privacy_unchecked == []
         assert report.privacy_write_failed == []
+
+
+class TestGroupLabelOrder:
+    """Group labels in the run: claims first, backfill between delivery and the merge, the trim after the merge's
+    read-back and before any promotion, and none of it on a privacy sync (`engine_run(ctx, [])`)."""
+
+    @pytest.fixture
+    def events(self, ctx: EngineContext, monkeypatch) -> list[str]:
+        ctx.config.group_labels = True
+        ctx.claim_group_code = MagicMock(return_value=5)
+        events: list[str] = []
+        group_mod = pipeline_mod.group_labels
+        merge = pipeline_mod._privacy_sync_phase
+
+        def after(name: str, result=None):
+            def record(*args, **kwargs):
+                events.append(name)
+                return result
+
+            return record
+
+        def merged(*args, **kwargs):
+            events.append("merge")
+            return merge(*args, **kwargs)
+
+        monkeypatch.setattr(group_mod, "claim_codes", after("claim"))
+        monkeypatch.setattr(group_mod, "backfill_group_labels", after("backfill"))
+        monkeypatch.setattr(group_mod, "remove_leftover_sentinels", after("sentinels"))
+        monkeypatch.setattr(pipeline_mod, "_privacy_sync_phase", merged)
+        monkeypatch.setattr(pipeline_mod, "_trim_phase", after("trim", True))
+        promote = pipeline_mod._promote_phase
+
+        def promoted(ctx, to_promote, shared, filters_ok, report):
+            events.append(f"promote filters_ok={filters_ok}")
+            return promote(ctx, to_promote, shared, filters_ok, report)
+
+        monkeypatch.setattr(pipeline_mod, "_promote_phase", promoted)
+        ctx.pms_for_user = lambda user: MagicMock()
+        ctx.plex.create_collection.side_effect = lambda section, title, items: (events.append("create"), MagicMock())[1]
+        return events
+
+    def test_backfill_runs_after_delivery_and_before_the_merge(self, ctx: EngineContext, mock_plextv, events):
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        assert events.index("claim") < events.index("sentinels") < events.index("create")
+        assert events.index("create") < events.index("backfill") < events.index("merge")
+
+    def test_trim_runs_after_the_merge_and_before_any_promotion(self, ctx: EngineContext, mock_plextv, events):
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        assert events.index("merge") < events.index("trim") < events.index("promote filters_ok=True")
+
+    def test_a_privacy_sync_never_backfills_claims_or_trims(self, ctx: EngineContext, mock_plextv, events):
+        ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
+        ctx.known_slugs = {100: "sarah"}
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+
+        pipeline_mod.run(ctx, [])
+
+        assert "merge" in events
+        assert not {"claim", "backfill", "trim", "sentinels"} & set(events)
+
+    def test_a_scoped_run_never_trims(self, ctx: EngineContext, mock_plextv, events):
+        ctx.config.users_scoped = True
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        assert "merge" in events
+        assert "trim" not in events
+
+    def test_a_run_with_group_labels_off_never_claims_backfills_or_trims(self, ctx: EngineContext, mock_plextv, events):
+        ctx.config.group_labels = False
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        assert "merge" in events
+        assert "trim" not in events
+
+    def test_a_run_without_a_way_to_read_as_each_account_never_trims(self, ctx: EngineContext, mock_plextv, events):
+        ctx.pms_for_user = None
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        assert "trim" not in events
+
+    def test_a_failed_merge_skips_the_trim(self, ctx: EngineContext, mock_plextv, events, monkeypatch):
+        monkeypatch.setattr(pipeline_mod, "_privacy_sync_phase", lambda *a, **k: (events.append("merge"), False)[1])
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        assert "trim" not in events
+        assert "promote filters_ok=False" in events
+
+    @pytest.mark.parametrize("step", ["claim_codes", "remove_leftover_sentinels", "backfill_group_labels"])
+    def test_a_group_label_step_that_raises_is_logged_by_type_and_the_run_goes_on(
+        self, ctx: EngineContext, mock_plextv, events, monkeypatch, step
+    ):
+        def boom(*args, **kwargs):
+            raise RuntimeError("PMS said http://pms/?X-Plex-Token=abc123")
+
+        monkeypatch.setattr(pipeline_mod.group_labels, step, boom)
+        errors: list[str] = []
+        sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        try:
+            pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+        finally:
+            logger.remove(sink)
+
+        assert "merge" in events and "trim" in events and "promote filters_ok=True" in events
+        assert any("RuntimeError" in message for message in errors), step
+        assert not any("abc123" in message for message in errors)
+
+    def test_a_failed_undo_blocks_promotion(self, ctx: EngineContext, mock_plextv, events, monkeypatch):
+        monkeypatch.setattr(pipeline_mod, "_trim_phase", lambda *a, **k: (events.append("trim"), False)[1])
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        assert events.index("trim") < events.index("promote filters_ok=False")
+
+
+class TestAFirstRowOfACodedPersonNeedsNoWriteToOtherAccounts:
+    """Every account already excludes the group labels other codes carry, so a new coded person's first row
+    is hidden from them the moment it is written: the row's owner code is the proof, not a person label."""
+
+    @staticmethod
+    def _enforcing(code: int | None) -> dict[str, str]:
+        excludes = ",".join(sorted(group_excludes(code)))
+        return {"filterMovies": f"label!={excludes}", "filterTelevision": f"label!={excludes}"}
+
+    def _setup(self, ctx: EngineContext, mock_plextv, *, mike_code: int | None) -> list[str]:
+        ctx.config.group_labels = True
+        ctx.known_slugs = {100: "sarah", 300: "jess"}
+        ctx.group_codes = {100: 1, 300: 3, **({200: mike_code} if mike_code is not None else {})}
+        sarah = OwnedRow(label="Shortlist_sarah", rating_keys=[501])
+        sarah.group_labels = [frozenset(row_group_labels(1))]
+        sarah.section_keys = ["1"]
+        ctx.plex.owned_collections.return_value = {"sarah": sarah}
+        ctx.plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label.replace(
+            "shortlist", "Shortlist", 1
+        )
+        mock_plextv.users = [
+            plextv_user(100, "sarah", filters=self._enforcing(1)),
+            plextv_user(200, "mike", filters=self._enforcing(mike_code)),
+            plextv_user(300, "jess", filters=self._enforcing(3)),
+            plextv_user(400, "dan", filters=self._enforcing(None)),
+        ]
+        events: list[str] = []
+
+        def put(account_id, fields):
+            events.append(f"filter {account_id}")
+            for u in mock_plextv.users:
+                if u.id == account_id:
+                    u.filters.update(fields)
+
+        mock_plextv.update_user_filters.side_effect = put
+        return events
+
+    def test_a_new_coded_persons_first_row_causes_no_filter_write_to_other_accounts(
+        self, ctx: EngineContext, mock_plextv, monkeypatch
+    ):
+        events = self._setup(ctx, mock_plextv, mike_code=2)
+        # Every account was verified in an earlier run; dan has no code and uses the pair.
+        ctx.group_verified = {100: 1, 200: 2, 300: 3, 400: PAIR_CODE}
+        merge = pipeline_mod._privacy_sync_phase
+        monkeypatch.setattr(
+            pipeline_mod, "_privacy_sync_phase", lambda *a, **k: (events.append("end-of-run merge"), merge(*a, **k))[1]
+        )
+        ctx.plex.create_collection.side_effect = lambda s, t, i: (events.append("create"), MagicMock())[1]
+
+        pipeline_mod.run(ctx, [make_profile("mike", account_id=200)])
+
+        assert "create" in events
+        assert [e for e in events[: events.index("end-of-run merge")] if e.startswith("filter")] == []
+
+    def test_a_row_whose_owner_has_no_code_still_gets_the_early_merge_everywhere(
+        self, ctx: EngineContext, mock_plextv, monkeypatch
+    ):
+        events = self._setup(ctx, mock_plextv, mike_code=None)
+        merge = pipeline_mod._privacy_sync_phase
+        monkeypatch.setattr(
+            pipeline_mod, "_privacy_sync_phase", lambda *a, **k: (events.append("end-of-run merge"), merge(*a, **k))[1]
+        )
+        ctx.plex.create_collection.side_effect = lambda s, t, i: (events.append("create"), MagicMock())[1]
+
+        pipeline_mod.run(ctx, [make_profile("mike", account_id=200)])
+
+        early = events[events.index("create") : events.index("end-of-run merge")]
+        assert {"filter 100", "filter 300", "filter 400"} <= set(early)
+        assert "Shortlist_mike" in next(u for u in mock_plextv.users if u.id == 300).filters["filterMovies"]

@@ -99,6 +99,8 @@ def prepare_settings_in_session(
     steps = []
     if bool(after("privacy.hide_shared_from_disabled")) != bool(store.get("privacy.hide_shared_from_disabled")):
         steps.append(privacy_sync_step("the shared-row privacy setting changed"))
+    if after("privacy.group_labels") != store.get("privacy.group_labels"):
+        steps.append(privacy_sync_step("the group labels setting changed"))
     if new_name != old_name:
         steps.append(
             row_rename_step(DEFAULT_SLUG, new_template=new_name, old_template=old_name, scope="settings.rename")

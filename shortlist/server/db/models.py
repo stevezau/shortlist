@@ -150,6 +150,13 @@ class User(Base):
     # NULL for a choice made before this was recorded; the first complete Overseerr read of a run fills it in.
     seerr_identity: Mapped[dict | None] = mapped_column(JSON, default=None, nullable=True)
     prefs: Mapped[dict] = mapped_column(JSON, default=dict)
+    # The 7-bit code (0..127) this person's private rows carry as `shortlistgroup_<bit>_<value>` labels. NULL until
+    # one is claimed; unique, so two people never share one. Kept for removed and disabled people too: their rows
+    # persist on the server and must still read as theirs.
+    group_code: Mapped[int | None] = mapped_column(Integer, nullable=True, unique=True, index=True)
+    # The code the server saw this account's share filter hide, from the account's own collections listing. NULL
+    # until verified; cleared when `group_code` changes or `manage_sharing` goes off.
+    group_verified_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     run_users: Mapped[list[RunUser]] = relationship(back_populates="user")
 

@@ -1,0 +1,230 @@
+{
+ "_why": [
+  "Measurement log, PMS 1.43.6.11212-fa660d0cd, recorded 2026-12-12 on a real server with three throwaway collections in a",
+  "Movies library (deleted in a finally) and one managed account's share filter extended by one value for a minute",
+  "(restored byte-identical). Rating keys are replaced by <rkN>. Settles, for group labels:",
+  "1. PUT /library/sections/<id>/all?type=18&id=a,b&label[0].tag.tag=X&label.locked=1 ADDS X and keeps every existing",
+  "   label, for one id or several (steps a, b).",
+  "2. label[].tag.tag-=X removes only X (step c). Two label[].tag.tag- values in ONE call removed only the last",
+  "   (step h: 1_0 went, 0_0 stayed), so remove one label per call.",
+  "3. Seven labels in ONE call (label[0..6].tag.tag) all land, on several ids at once (step d+g).",
+  "4. Plex stores a new tag with its first letter capitalised: shortlistgroup_3_1 -> Shortlistgroup_3_1. Compare",
+  "   case-folded.",
+  "5. A share filter value shortlistgroup_3_1 (sent lower case) hides a collection carrying Shortlistgroup_3_1 among nine",
+  "   labels from that account's GET /library/sections/<id>/collections, and only those carrying it (rk3 stays).",
+  "6. Tightening applied about 3 s after the plex.tv PUT. Loosening: see seconds_until_visible_again_after_restore and",
+  "   widen_probe (None = not visible again within the poll)."
+ ],
+ "steps": [
+  {
+   "step": "setup: two labels on every probe",
+   "request": "PUT /library/sections/1/all?type=18&id=720183%2C720184%2C720185&label.locked=1&label%5B0%5D.tag.tag=zz_keep_a&label%5B1%5D.tag.tag=zz_keep_b",
+   "status": 200,
+   "body_prefix": "",
+   "labels_after": {
+    "<rk1>": [
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk2>": [
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk3>": [
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ]
+   }
+  },
+  {
+   "step": "(a) multi-id add of one label",
+   "request": "PUT /library/sections/1/all?type=18&id=720183%2C720184&label.locked=1&label%5B0%5D.tag.tag=zz_added_x",
+   "status": 200,
+   "body_prefix": "",
+   "labels_after": {
+    "<rk1>": [
+     "Zz_added_x",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk2>": [
+     "Zz_added_x",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk3>": [
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ]
+   }
+  },
+  {
+   "step": "(b) single-id add of one label",
+   "request": "PUT /library/sections/1/all?type=18&id=<rk3>&label.locked=1&label%5B0%5D.tag.tag=zz_added_y",
+   "status": 200,
+   "body_prefix": "",
+   "labels_after": {
+    "<rk1>": [
+     "Zz_added_x",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk2>": [
+     "Zz_added_x",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk3>": [
+     "Zz_added_y",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ]
+   }
+  },
+  {
+   "step": "(c) multi-id remove of one label",
+   "request": "PUT /library/sections/1/all?type=18&id=720183%2C720184&label.locked=1&label%5B%5D.tag.tag-=zz_added_x",
+   "status": 200,
+   "body_prefix": "",
+   "labels_after": {
+    "<rk1>": [
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk2>": [
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk3>": [
+     "Zz_added_y",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ]
+   }
+  },
+  {
+   "step": "(d)+(g) seven group labels in ONE call, multi-id, lower case sent",
+   "request": "PUT /library/sections/1/all?type=18&id=720183%2C720184&label.locked=1&label%5B0%5D.tag.tag=shortlistgroup_0_0&label%5B1%5D.tag.tag=shortlistgroup_1_0&label%5B2%5D.tag.tag=shortlistgroup_2_0&label%5B3%5D.tag.tag=shortlistgroup_3_1&label%5B4%5D.tag.tag=shortlistgroup_4_0&label%5B5%5D.tag.tag=shortlistgroup_5_0&label%5B6%5D.tag.tag=shortlistgroup_6_0",
+   "status": 200,
+   "body_prefix": "",
+   "labels_after": {
+    "<rk1>": [
+     "Shortlistgroup_0_0",
+     "Shortlistgroup_1_0",
+     "Shortlistgroup_2_0",
+     "Shortlistgroup_3_1",
+     "Shortlistgroup_4_0",
+     "Shortlistgroup_5_0",
+     "Shortlistgroup_6_0",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk2>": [
+     "Shortlistgroup_0_0",
+     "Shortlistgroup_1_0",
+     "Shortlistgroup_2_0",
+     "Shortlistgroup_3_1",
+     "Shortlistgroup_4_0",
+     "Shortlistgroup_5_0",
+     "Shortlistgroup_6_0",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk3>": [
+     "Zz_added_y",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ]
+   }
+  },
+  {
+   "step": "(h) multi-id remove of several labels in one call",
+   "request": "PUT /library/sections/1/all?type=18&id=720183%2C720184&label.locked=1&label%5B%5D.tag.tag-=shortlistgroup_0_0&label%5B%5D.tag.tag-=shortlistgroup_1_0",
+   "status": 200,
+   "body_prefix": "",
+   "labels_after": {
+    "<rk1>": [
+     "Shortlistgroup_0_0",
+     "Shortlistgroup_2_0",
+     "Shortlistgroup_3_1",
+     "Shortlistgroup_4_0",
+     "Shortlistgroup_5_0",
+     "Shortlistgroup_6_0",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk2>": [
+     "Shortlistgroup_0_0",
+     "Shortlistgroup_2_0",
+     "Shortlistgroup_3_1",
+     "Shortlistgroup_4_0",
+     "Shortlistgroup_5_0",
+     "Shortlistgroup_6_0",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk3>": [
+     "Zz_added_y",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ]
+   }
+  },
+  {
+   "step": "(h2) re-add those two",
+   "request": "PUT /library/sections/1/all?type=18&id=720183%2C720184&label.locked=1&label%5B0%5D.tag.tag=shortlistgroup_0_0&label%5B1%5D.tag.tag=shortlistgroup_1_0",
+   "status": 200,
+   "body_prefix": "",
+   "labels_after": {
+    "<rk1>": [
+     "Shortlistgroup_0_0",
+     "Shortlistgroup_1_0",
+     "Shortlistgroup_2_0",
+     "Shortlistgroup_3_1",
+     "Shortlistgroup_4_0",
+     "Shortlistgroup_5_0",
+     "Shortlistgroup_6_0",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk2>": [
+     "Shortlistgroup_0_0",
+     "Shortlistgroup_1_0",
+     "Shortlistgroup_2_0",
+     "Shortlistgroup_3_1",
+     "Shortlistgroup_4_0",
+     "Shortlistgroup_5_0",
+     "Shortlistgroup_6_0",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ],
+    "<rk3>": [
+     "Zz_added_y",
+     "Zz_keep_a",
+     "Zz_keep_b"
+    ]
+   }
+  }
+ ],
+ "tester_sees_before": {
+  "<rk1>": true,
+  "<rk2>": true,
+  "<rk3>": true
+ },
+ "filter_write": {
+  "status": 200,
+  "stored_verbatim": true,
+  "appended_value": "shortlistgroup_3_1"
+ },
+ "tester_sees_after_exclude": {
+  "<rk1>": false,
+  "<rk2>": false,
+  "<rk3>": true
+ },
+ "seconds_until_hidden": 3.1,
+ "seconds_until_visible_again_after_restore": null,
+ "tester_filter_restored_byte_identical": true,
+ "probes_deleted": true,
+ "pms_version": "1.43.6.11212-fa660d0cd",
+ "recorded": "2026-12-12"
+}

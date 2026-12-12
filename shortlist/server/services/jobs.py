@@ -1232,13 +1232,17 @@ def _audit_runless_pass(state, report, dry_run: bool, kind: str) -> None:
     from shortlist.server.services.run_persistence import (
         audit_demotions,
         audit_filter_writes,
+        audit_group_labels,
         audit_orphan_deletes,
         audit_sweep,
+        persist_group_verifications,
     )
 
     with state.sessions() as session:
         audit_sweep(session, report, dry_run=dry_run, job=kind)
         audit_filter_writes(session, report, dry_run=dry_run, job=kind)
+        audit_group_labels(session, report, dry_run=dry_run, job=kind)
+        persist_group_verifications(session, report, dry_run=dry_run)
         audit_demotions(session, report, dry_run=dry_run, job=kind)
         audit_orphan_deletes(session, report, dry_run=dry_run, job=kind)
         session.commit()

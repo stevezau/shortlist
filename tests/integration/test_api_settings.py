@@ -1089,6 +1089,20 @@ class TestSettingsThatDoRealWork:
             {"kind": "privacy.sync", "payload": {"reason": "the shared-row privacy setting changed"}}
         ]
 
+    def test_switching_group_labels_off_queues_a_privacy_sync(self, client: TestClient):
+        """`off` makes the merge re-add every person's exclude, and only a filter pass writes it."""
+        client.put("/api/settings", json={"values": {"privacy.group_labels": "off"}})
+
+        queued = client.get("/api/system/jobs").json()
+        assert len(queued) == 1 and queued[0]["kind"] == "assistant.converge"
+        assert queued[0]["payload"]["steps"] == [
+            {"kind": "privacy.sync", "payload": {"reason": "the group labels setting changed"}}
+        ]
+
+    def test_group_labels_accepts_only_auto_or_off(self, client: TestClient):
+        assert client.put("/api/settings", json={"values": {"privacy.group_labels": "on"}}).status_code == 422
+        assert client.put("/api/settings", json={"values": {"privacy.group_labels": "auto"}}).status_code == 200
+
     def test_saving_the_same_value_queues_nothing(self, client: TestClient):
         """A settings save sends the whole form, so every unrelated edit would otherwise trigger a
         server-wide pass over throttled plex.tv."""

@@ -111,6 +111,7 @@ The default row, shelf order, and how titles are found and ranked.
 | Key | Default | Notes |
 | --- | --- | --- |
 | <span id="key-privacy-hide-shared-from-disabled"></span>`privacy.hide_shared_from_disabled` | `true` | When on, disabling a person hides every shared row from them too, even public "Popular on this server" rows, so a disabled person sees nothing from Shortlist. When off, disabled people still see public shared rows like any account with library access. Changing it, or re-enabling someone, rewrites the share filters immediately. |
+| <span id="key-privacy-group-labels"></span>`privacy.group_labels` | `auto` | `auto` keeps each account's share filter short with group exclusions instead of one per person. `off` goes back to one exclusion per person. Changing it queues a share-filter rewrite for every account. See [Group labels](concepts.md#group-labels). |
 
 ### Requests
 

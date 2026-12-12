@@ -15,8 +15,10 @@ from __future__ import annotations
 
 import os
 import socket
+import sqlite3
 import time
 from collections.abc import Iterator
+from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +30,7 @@ pytest.importorskip("playwright.sync_api", reason="playwright is not installed")
 
 from playwright.sync_api import Browser, Page, sync_playwright
 
+from shortlist.engine.privacy import is_group_label
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Server, User
 from shortlist.server.main import create_app
@@ -417,6 +420,11 @@ def fake_tmdb(fake_plex) -> Iterator[str]:
 
 
 @pytest.fixture(autouse=True)
+def _no_share_filter_waits(no_share_filter_waits) -> None:
+    """Every e2e run skips the share-filter waits (see tests/conftest.py)."""
+
+
+@pytest.fixture(autouse=True)
 def reset_fake_plex(fake_plex) -> Iterator[FakePlexState]:
     """Re-seed the (session-scoped, mutable) fake Plex state before every test.
 
@@ -610,6 +618,25 @@ def fresh_page(browser: Browser, fresh_app: ShortlistApp) -> Iterator[Page]:
     page = context.new_page()
     yield page
     context.close()
+
+
+def group_code_of(app: ShortlistApp, username: str) -> int | None:
+    """The group code the server claimed for this person, read from the users table."""
+    with closing(sqlite3.connect(app.config_dir / "shortlist.db")) as con:
+        row = con.execute("SELECT group_code FROM users WHERE username = ?", (username,)).fetchone()
+    return row[0]
+
+
+def split_exclude_filter(raw: str) -> tuple[list[str], set[str]]:
+    """A share filter that is one `label!=` clause: its person labels (as written, sorted) and its group
+    labels (casefolded). Order within the clause means nothing to Plex, so neither is returned in order."""
+    clause, _, values = raw.partition("!=")
+    assert clause == "label" and "&" not in values and "|" not in values, raw
+    entries = values.split(",")
+    persons = sorted(v for v in entries if not is_group_label(v))
+    groups = {v.casefold() for v in entries if is_group_label(v)}
+    assert len(entries) == len(persons) + len(groups), f"a repeated label in {raw!r}"
+    return persons, groups
 
 
 def build_real_rows(app: ShortlistApp) -> dict:

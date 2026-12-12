@@ -1,0 +1,115 @@
+"""Make the PMS apply every share-filter write of a pass.
+
+Measured live (PMS 1.43.6): the PMS applies a filter change when plex.tv pushes it a notice, and then re-reads every
+account. A write a few seconds after the previous one gets no push of its own and is never applied, though plex.tv
+shows the new value. An identical re-PUT outside that gap does push, and the PMS catches up on everything. So after
+the last filter write of any pass, wait out the gap and write the last account's filter back unchanged.
+"""
+
+from __future__ import annotations
+
+from urllib.parse import unquote
+
+from loguru import logger
+
+from shortlist.engine.context import EngineContext
+from shortlist.engine.models import LABEL_PREFIX, RunReport, UserProfile
+from shortlist.engine.privacy import (
+    RESTRICTED_FILTER_FIELDS,
+    FilterParseError,
+    enforced_excludes,
+    merge_label_excludes,
+    shortlist_labels_in,
+)
+
+__all__ = ["flush_filters", "record_filter_write", "write_applied_at"]
+
+#: After the re-PUT, time for the PMS to apply what the push carried (a narrowing that arrives applies in ~3 s),
+#: so a read that follows sees the applied filters.
+_SETTLE_S = 5.0
+
+
+def record_filter_write(
+    ctx: EngineContext, report: RunReport, user: UserProfile, written: dict[str, tuple[str, str]]
+) -> None:
+    """Audit a share-filter write (rule 10), keeping the earliest `before` when one account is written twice
+    in a run, so the record still says what the account started as. The write is unflushed until a flush covers
+    it (`report.unflushed_filter_writes`)."""
+    entry = report.filter_writes.setdefault(user.plex_account_id, {"username": user.username, "fields": {}})
+    for field_name, (before, after) in written.items():
+        entry["fields"][field_name] = (entry["fields"].get(field_name, (before, after))[0], after)
+    report.unflushed_filter_writes[user.plex_account_id] = ctx.clock()
+
+
+def _mark_flushed(ctx: EngineContext, report: RunReport) -> None:
+    now = ctx.clock()
+    for account_id, written_at in report.unflushed_filter_writes.items():
+        report.flushed_filter_writes[account_id] = (written_at, now)
+    report.unflushed_filter_writes.clear()
+    report.filter_flushed = True
+
+
+def write_applied_at(report: RunReport, account_id: int, apply_s: float) -> float | None:
+    """When Plex has applied this run's latest write to the account, or None when the run wrote nothing to it:
+    `apply_s` after the write or, once flushed, after the flush ended, whichever is later."""
+    if (written_at := report.unflushed_filter_writes.get(account_id)) is not None:
+        return written_at + apply_s
+    if (flushed := report.flushed_filter_writes.get(account_id)) is not None:
+        return max(flushed) + apply_s
+    return None
+
+
+def _with_what_this_run_wrote(fresh: str, written: str) -> str:
+    """The filter plex.tv returns now, plus any exclude of ours that this run wrote and the read lacks. A stale read
+    sent back unchanged would undo the run's write; adding the missing excludes only ever hides more."""
+    try:
+        enforced = enforced_excludes(fresh)
+        owed = {
+            label for label in shortlist_labels_in(written, LABEL_PREFIX) if unquote(label).casefold() not in enforced
+        }
+        return merge_label_excludes(fresh, owed) if owed else fresh
+    except FilterParseError:
+        return fresh
+
+
+def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
+    """Wait out the gap since the last filter write, then re-send an account's filters unchanged.
+
+    One call per pass, after its last write. The account re-sent is the most recently written one still on the
+    server's roster: one that left it cannot be written. Does nothing when nothing was written since the last
+    flush or the flush is off. A dry run only logs. Returns False when the re-send could not be made: the PMS
+    may not have applied the pass's writes, and the caller must not treat them as enforced.
+    """
+    gap = ctx.config.filter_flush_gap_s
+    unflushed = report.unflushed_filter_writes
+    if gap <= 0 or not unflushed:
+        return True
+    newest_first = sorted(unflushed, key=lambda account_id: unflushed[account_id], reverse=True)
+    if ctx.config.dry_run:
+        name = report.filter_writes[newest_first[0]]["username"]
+        logger.info("[dry-run] would wait {:.0f}s and re-send {}'s share filters to flush the pass", gap, name)
+        _mark_flushed(ctx, report)
+        return True
+    wait = gap - (ctx.clock() - unflushed[newest_first[0]])
+    if wait > 0:
+        ctx.sleep(wait)
+    try:
+        roster = {u.id: u for u in ctx.plextv.list_users()}
+        account_id = next((a for a in newest_first if a in roster), None)
+        if account_id is None:
+            logger.warning("no account written this pass still shares this server; nothing to flush through")
+            return False
+        entry = report.filter_writes[account_id]
+        fields = {
+            name: _with_what_this_run_wrote(roster[account_id].filters[name], entry["fields"][name][1])
+            for name in RESTRICTED_FILTER_FIELDS
+            if name in entry["fields"]
+        }
+        ctx.plextv.update_user_filters(account_id, fields)
+    except Exception as e:
+        logger.warning("could not flush share-filter writes ({})", type(e).__name__)
+        return False
+    ctx.sleep(_SETTLE_S)
+    _mark_flushed(ctx, report)
+    logger.info("share-filter writes flushed through {}", entry["username"])
+    return True

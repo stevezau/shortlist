@@ -21,6 +21,7 @@ from loguru import logger
 from plexapi.collection import Collection
 
 import shortlist.engine.rows as rows
+from shortlist.engine import filter_flush, group_labels
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import redact
@@ -57,6 +58,8 @@ from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
     clear_our_excludes,
+    credited_for_account,
+    row_group_labels,
     shared_label_audiences,
     shortlist_labels_in,
     sync_user_restrictions,
@@ -74,8 +77,21 @@ from shortlist.engine.watchlist_row import collect_watchlists, distrust_an_all_e
 _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
 
 #: Plex takes ~25s to apply a share-filter change (measured, pms_share_filter_boolean_semantics.json), so
-#: an account written more recently than this still shows its OLD filter to a spot-check.
+#: an account written more recently than this still shows its OLD filter to a spot-check. Not
+#: `models.FLUSH_GAP_S` (the gap between two writes for the PMS to be pushed a notice) nor
+#: `APPLY_WAIT_S` (how long a check polls for a change it has just made): this is the age at which an
+#: unflushed account's Home may be read at all.
 _FILTER_APPLY_S = 30.0
+
+
+def _group_label_step(step: Callable[..., None], *args: object) -> None:
+    """Run one group-label step. A failure costs credit and never more: no code or label that was not written
+    earns anything, so the run goes on to the merge, the flush and the audit. Only the exception's type is
+    logged (rule 9)."""
+    try:
+        step(*args)
+    except Exception as e:
+        logger.error("group labels: {} failed ({}); the run goes on without it", step.__name__, type(e).__name__)
 
 
 def _distinct_wanted(demand: dict[str, dict]) -> int:
@@ -141,7 +157,17 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
 
     # Preload label casing + collection ids from the PMS — the source of truth survives
     # restarts and covers users whose delivery fails this run.
-    stored_labels = {slug: row.label for slug, row in ctx.plex.owned_collections(LABEL_PREFIX).items()}
+    owned_at_start = ctx.plex.owned_collections(LABEL_PREFIX)
+    stored_labels = {slug: row.label for slug, row in owned_at_start.items()}
+    # A privacy sync (no users) claims nothing and writes no labels: claiming creates a code, and the backfill
+    # and the trim write labels and filters.
+    # Read with `owned_at_start`: the live listing grows as rows are created, so a later read would show every row
+    # made this run as marked yet absent from the start-of-run enumeration.
+    marked_at_start = _marked_or_none(ctx) if ctx.config.group_labels else None
+    if users:
+        believed = marked_at_start is not None and not group_labels.labels_unreadable(owned_at_start, *marked_at_start)
+        _group_label_step(group_labels.claim_codes, ctx, users, owned_at_start, believed)
+        _group_label_step(group_labels.remove_leftover_sentinels, ctx, report)
 
     # Missing-title demand, accumulated across users only when requests are on — the common case
     # (feature off) pays nothing for it. None -> _run_user does no missing-title bookkeeping at all.
@@ -160,8 +186,19 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
 
     # Deliver every per-person and shared row UNPROMOTED — nothing is on anyone's Home yet.
     to_promote, shared_to_promote = _deliver_phase(
-        ctx, users, seed_index, library_index, stored_labels, report, demand if requests_on else None, order_work
+        ctx,
+        users,
+        seed_index,
+        library_index,
+        stored_labels,
+        report,
+        demand if requests_on else None,
+        order_work,
+        owned_at_start,
+        marked_at_start,
     )
+    if users:
+        _group_label_step(group_labels.backfill_group_labels, ctx, report)
     # Every watched read of the run is over — the server's pre-fill and any the engine made itself — so
     # the history source's tally of titles dropped for want of a tmdb:// guid is complete. Said here,
     # before anything that can end the run early. Not on the protocol: only the share-token source reads.
@@ -182,6 +219,9 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
         # The plex.tv roster could not be read — no filters written, nothing promoted. The sweep
         # above already deleted rows, and the report (already populated) keeps that audit (rule 10).
         return report
+    # After the merge and its read-back, before anything is promoted. False means an undo failed.
+    if filters_ok and users and not ctx.config.users_scoped and ctx.config.group_labels and ctx.pms_for_user:
+        filters_ok = _trim_phase(ctx, users, report)
 
     # Only now, with the exclusions in place, promote rows onto shared Home.
     _emit(ctx, "Shortlist", "promoting", {})
@@ -636,6 +676,43 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
     return True
 
 
+def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport) -> bool:
+    """Verify group excludes on the server, then trim person labels they cover. Returns False when a trim leaked
+    (promotion is blocked this run).
+
+    Runs after the end-of-run merge, its read-back and its flush. Nothing in here may end the run: the merge's
+    writes still have to be persisted and audited. A failed read changes nothing, since the merge already made the
+    server private. Any other failure is logged at ERROR and leaves the privacy checks removed; a trim that had
+    already written to an account is then unconfirmed, so that account's verification is cleared (the next merge
+    re-adds its person labels) and promotion is blocked.
+    """
+    try:
+        roster = {remote.id: remote for remote in ctx.plextv.list_users()}
+        owned = ctx.plex.owned_collections(LABEL_PREFIX)
+        marked_accounts = ctx.plex.marked_account_ids()
+        marked_keys = set(ctx.plex.marked_collections())
+    except Exception as e:
+        logger.warning("trim skipped: could not read the server state ({})", type(e).__name__)
+        return True
+    believed = group_labels.believed_row_groups(owned, marked_accounts, marked_keys)
+    if believed is None:
+        logger.warning("trim skipped: a row of ours reads as unlabelled, so the label read is not believed")
+        return True
+    own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
+    audience = _server_audience(users, roster, own_slugs)
+    try:
+        return group_labels.verify_and_trim(ctx, audience, roster, owned, believed, report)
+    except Exception as e:
+        logger.error("verifying and trimming share filters failed ({}); nothing more is trimmed", type(e).__name__)
+        unconfirmed = [
+            account_id
+            for account_id, trim in report.filter_trims.items()
+            if not trim["verified"] and not trim["undone"]
+        ]
+        report.group_verifications_cleared.extend(unconfirmed)
+        return not unconfirmed
+
+
 def _deliver_phase(
     ctx: EngineContext,
     users: list[UserProfile],
@@ -645,6 +722,8 @@ def _deliver_phase(
     report: RunReport,
     demand: requests_mod.RowDemand | None,
     order_work: list[tuple],
+    owned_at_start: dict[str, OwnedRow],
+    marked_at_start: tuple[set[int], set[int]] | None,
 ) -> tuple[list[UserProfile], list[tuple[RowSpec, UserProfile | None]]]:
     """Deliver every per-person and shared row, all UNPROMOTED. Returns the promotion candidates.
 
@@ -675,7 +754,9 @@ def _deliver_phase(
                 return
             done = True
             try:
-                merged = _exclude_first_rows(ctx, users, stored_labels, report, who=who)
+                merged = _exclude_first_rows(
+                    ctx, users, stored_labels, report, who=who, start_rows=owned_at_start, start_marked=marked_at_start
+                )
             except Exception:
                 logger.exception("{}: could not hide a first row early — the end-of-run merge will", who)
                 merged = False
@@ -817,8 +898,25 @@ def _deliver_phase(
     return to_promote, shared_to_promote
 
 
+def _marked_or_none(ctx: EngineContext) -> tuple[set[int], set[int]] | None:
+    """(accounts, ratingKeys) with a marker-carrying collection (cached with the run's listing), or None when it
+    cannot be read. None never licenses a credit."""
+    try:
+        return ctx.plex.marked_account_ids(), set(ctx.plex.marked_collections())
+    except Exception as e:
+        logger.warning("could not read the title markers ({})", type(e).__name__)
+        return None
+
+
 def _exclude_first_rows(
-    ctx: EngineContext, users: list[UserProfile], stored_labels: dict[str, str], report: RunReport, *, who: str
+    ctx: EngineContext,
+    users: list[UserProfile],
+    stored_labels: dict[str, str],
+    report: RunReport,
+    *,
+    who: str,
+    start_rows: dict[str, OwnedRow],
+    start_marked: tuple[set[int], set[int]] | None,
 ) -> bool:
     """Merge the excludes for `who`'s just-created first row — a person's, or a new shared row's — into every
     account that must not see it. Returns False when plex.tv could not be read or written, so the caller stops
@@ -827,6 +925,11 @@ def _exclude_first_rows(
     Additive only: `collections_known=False` and no departure evidence, so `sync_user_restrictions`
     removes nothing but a person's own label from their own filter. Best-effort — anything that fails
     here is written by `_privacy_sync_phase` at the end of the run, which still gates promotion.
+
+    With group labels on, `start_rows` is the start-of-run enumeration, `start_marked` the title markers read at the
+    same moment (never the live listing, which already holds the new row), and the new row is credited with its owner's
+    group labels, which T4's `required` guarantees it carries. An account whose filter already enforces one of
+    them needs no write; a row whose owner has no code is credited nothing and gets its person label everywhere.
     """
     started = time.monotonic()
     try:
@@ -837,10 +940,21 @@ def _exclude_first_rows(
     own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
     shared_labels = shared_label_audiences(ctx.config)
     written_accounts = 0
+    row_groups = None if start_marked is None else group_labels.believed_row_groups(start_rows, *start_marked)
+    if row_groups is not None:
+        # The code the row was labelled with: delivery reads the profile, never the map a failed claim left ahead.
+        owner_code = next((u.group_code for u in users if u.slug == who), None)
+        if owner_code is not None and who in stored_labels:
+            row_groups.setdefault(stored_labels[who].lower(), []).append(frozenset(row_group_labels(owner_code)))
     for user in _server_audience(users, roster, own_slugs):
         if user.plex_account_id in ctx.unmanaged_account_ids:
             continue
         own_slug = own_slugs.get(user.plex_account_id)
+        group_code, credited = credited_for_account(
+            row_groups,
+            group_code=ctx.group_codes.get(user.plex_account_id),
+            verified_code=ctx.group_verified.get(user.plex_account_id),
+        )
         try:
             written = sync_user_restrictions(
                 ctx.plextv,
@@ -856,6 +970,8 @@ def _exclude_first_rows(
                     ctx.config.hide_shared_from_disabled and user.plex_account_id in ctx.disabled_account_ids
                 ),
                 refused={},
+                group_code=group_code,
+                row_groups=credited,
                 dry_run=ctx.config.dry_run,
             )
         except FilterWriteRefused:
@@ -872,8 +988,15 @@ def _exclude_first_rows(
             return False
         if written:
             written_accounts += 1
-            _record_filter_write(report, user, written)
+            filter_flush.record_filter_write(ctx, report, user, written)
             _record_restored_restriction(ctx, user, written, report)
+    # Flushed here, per new person, and not once at the end of delivery: until the PMS applies the exclude the new
+    # row shows in every other account's Collections tab, and a later write within the gap would be dropped. With
+    # group labels a verified account already enforces the row's group excludes, nothing is written and this returns
+    # at once.
+    if not filter_flush.flush_filters(ctx, report):
+        logger.warning("{}: could not flush the early merge — the privacy sync at the end of the run will", who)
+        return False
     # Its own line: this runs inside the row's delivery, so its time is also in that row's timing — which would
     # otherwise read as Plex being slow.
     logger.info(
@@ -883,15 +1006,6 @@ def _exclude_first_rows(
         time.monotonic() - started,
     )
     return True
-
-
-def _record_filter_write(report: RunReport, user: UserProfile, written: dict[str, tuple[str, str]]) -> None:
-    """Audit a share-filter write (rule 10), keeping the earliest `before` when one account is written twice
-    in a run — once for new rows, again at the end — so the record still says what the account started as."""
-    entry = report.filter_writes.setdefault(user.plex_account_id, {"username": user.username, "fields": {}})
-    for field_name, (before, after) in written.items():
-        entry["fields"][field_name] = (entry["fields"].get(field_name, (before, after))[0], after)
-    entry["at"] = time.monotonic()
 
 
 def _record_unhideable(
@@ -1006,7 +1120,7 @@ def _leave_sharing_alone(ctx: EngineContext, user: UserProfile, remote: PlexTvUs
     if written:
         # Audited like any other share write (rule 10): this one changes who can see what, and it is
         # the only write in the run that widens rather than narrows.
-        _record_filter_write(report, user, written)
+        filter_flush.record_filter_write(ctx, report, user, written)
         _record_restored_restriction(ctx, user, written, report)
 
 
@@ -1083,9 +1197,8 @@ def _verify_filters_enforced(
         if remote is None or getattr(remote, "restriction_profile", ""):
             continue  # profiled accounts are `_record_unhideable`'s job, and have a different remedy
         kind = str(user.user_type)
-        write = report.filter_writes.get(user.plex_account_id)
-        now = time.monotonic()
-        if write is not None and now - write.get("at", now) < _FILTER_APPLY_S:
+        applied_at = filter_flush.write_applied_at(report, user.plex_account_id, _FILTER_APPLY_S)
+        if applied_at is not None and ctx.clock() < applied_at:
             # Written seconds ago, and Plex takes ~25s to apply a change (measured, #116): its Home would
             # still show the OLD filter. The first run after the #116 fix writes exactly the accounts that
             # were leaking, so sampling them raised "Plex is ignoring the filter" on the repair itself.
@@ -1166,6 +1279,7 @@ def _privacy_sync_phase(
     # through `collection.labels` and so cannot fail the same way (rule 4). None until proven —
     # not knowing must never license a removal. Mapped to slugs once `own_slugs` exists, below.
     marked_accounts: set[int] | None = None
+    marked_keys: set[int] = set()
     try:
         ctx.plex.invalidate_collections_cache()
         owned = ctx.plex.owned_collections(LABEL_PREFIX)
@@ -1173,6 +1287,7 @@ def _privacy_sync_phase(
         collections_known = True
         # Same cached listing the enumeration above walked, so this costs no extra PMS reads.
         marked_accounts = ctx.plex.marked_account_ids()
+        marked_keys = set(ctx.plex.marked_collections())
         if not owned:
             # A successful read that returned NOTHING. Correct to carry on — nothing is promoted that
             # shouldn't be, and the prune declines to act on it (privacy.py) — but silent otherwise,
@@ -1235,6 +1350,13 @@ def _privacy_sync_phase(
     )
 
     audience = _server_audience(users, roster, own_slugs)
+    # None (legacy: one exclude per person) when group labels are off or the enumeration failed.
+    # Nor when a row of ours reads as unlabelled: that read is not believed (`labels_unreadable`).
+    row_groups = (
+        group_labels.believed_row_groups(owned, marked_accounts, marked_keys)
+        if ctx.config.group_labels and collections_known and marked_accounts is not None
+        else None
+    )
     # Every CONFIGURED shared row: label -> its audience (None = public, seen by all). This is the
     # authoritative "what is a shared row", so the exclusion classifies by config, never by the
     # label string — a private row is never mistaken for a shared one, and a stale shared collection
@@ -1252,178 +1374,195 @@ def _privacy_sync_phase(
     # One plex.tv write per account, throttled and backing off on a 429 (rule 6) — minutes on a
     # 40-account server. Counted out loud so the feed shows it moving rather than sitting on
     # "filters" for the duration.
-    for position, user in enumerate(audience, start=1):
-        _emit(ctx, "Shortlist", "filters", {"done": position, "total": len(audience)})
-        user_report = reports.get(user.slug)
-        if user.plex_account_id in ctx.unmanaged_account_ids:
-            # The owner told Shortlist to leave this account's Plex sharing alone. It gets no excludes
-            # and keeps none of ours, so it can see other people's rows — which is the whole point of
-            # the setting, and is why this is NOT `_record_unhideable`'s business: that badge means
-            # "Plex refuses to hide these", and reporting a chosen state as a fault would train the
-            # owner to ignore the one that is a fault.
-            _leave_sharing_alone(ctx, user, roster.get(user.plex_account_id), report)
-            report.privacy_left_alone.append(user.username)
-            continue
-        try:
-            own_slug = own_slugs.get(user.plex_account_id)
-            refused: dict[str, str] = {}
-            written = sync_user_restrictions(
-                ctx.plextv,
-                user,
-                roster.get(user.plex_account_id),  # .get: a user Shortlist knows may be off the share
-                stored_labels,
-                ctx.snapshots,
-                own_label=stored_labels.get(own_slug) if own_slug else None,
-                own_row_label=f"{LABEL_PREFIX}_{own_slug}" if own_slug else None,
-                label_prefix=LABEL_PREFIX,
-                shared_labels=shared_labels,
-                collections_known=collections_known,
-                departed_slugs=ctx.departed_slugs,
-                marker_present_slugs=marker_present_slugs,
-                # A disabled (opted-out) Shortlist account gets even public shared rows hidden, so
-                # disabling someone removes them from Shortlist entirely. Non-Shortlist accounts that
-                # merely share the server aren't in disabled_account_ids, so they still see public rows.
-                hide_all_shared=(
-                    ctx.config.hide_shared_from_disabled and user.plex_account_id in ctx.disabled_account_ids
-                ),
-                refused=refused,
-                dry_run=ctx.config.dry_run,
+    try:
+        for position, user in enumerate(audience, start=1):
+            _emit(ctx, "Shortlist", "filters", {"done": position, "total": len(audience)})
+            user_report = reports.get(user.slug)
+            if user.plex_account_id in ctx.unmanaged_account_ids:
+                # The owner told Shortlist to leave this account's Plex sharing alone. It gets no excludes
+                # and keeps none of ours, so it can see other people's rows — which is the whole point of
+                # the setting, and is why this is NOT `_record_unhideable`'s business: that badge means
+                # "Plex refuses to hide these", and reporting a chosen state as a fault would train the
+                # owner to ignore the one that is a fault.
+                _leave_sharing_alone(ctx, user, roster.get(user.plex_account_id), report)
+                report.group_verifications_cleared.append(user.plex_account_id)
+                report.privacy_left_alone.append(user.username)
+                continue
+            group_code, credited = credited_for_account(
+                row_groups,
+                group_code=ctx.group_codes.get(user.plex_account_id),
+                verified_code=ctx.group_verified.get(user.plex_account_id),
             )
-            if refused:
-                # A field Plex itself cannot read (a literal `&` in one of the owner's labels). Reported, NOT
-                # a blocker (owner decision 2026-09-13): the other field was still written if it could be,
-                # and blocking would take everyone else's rows off Home every night for one label name.
-                report.unreadable_filters[user.username] = "; ".join(
-                    f"{'Movies' if field == 'filterMovies' else 'TV'}: {refused[field]}" for field in sorted(refused)
+            try:
+                own_slug = own_slugs.get(user.plex_account_id)
+                refused: dict[str, str] = {}
+                written = sync_user_restrictions(
+                    ctx.plextv,
+                    user,
+                    roster.get(user.plex_account_id),  # .get: a user Shortlist knows may be off the share
+                    stored_labels,
+                    ctx.snapshots,
+                    own_label=stored_labels.get(own_slug) if own_slug else None,
+                    own_row_label=f"{LABEL_PREFIX}_{own_slug}" if own_slug else None,
+                    label_prefix=LABEL_PREFIX,
+                    shared_labels=shared_labels,
+                    collections_known=collections_known,
+                    departed_slugs=ctx.departed_slugs,
+                    marker_present_slugs=marker_present_slugs,
+                    # A disabled (opted-out) Shortlist account gets even public shared rows hidden, so
+                    # disabling someone removes them from Shortlist entirely. Non-Shortlist accounts that
+                    # merely share the server aren't in disabled_account_ids, so they still see public rows.
+                    hide_all_shared=(
+                        ctx.config.hide_shared_from_disabled and user.plex_account_id in ctx.disabled_account_ids
+                    ),
+                    refused=refused,
+                    group_code=group_code,
+                    row_groups=credited,
+                    dry_run=ctx.config.dry_run,
                 )
-                logger.error("{}: {}", user.username, report.unreadable_filters[user.username])
-            if written:
-                # Every share we touch, audited by account id — most of these accounts have no
-                # UserRunReport to record it on (rule 10).
-                _record_filter_write(report, user, written)
-                _record_restored_restriction(ctx, user, written, report)
-                if not ctx.config.dry_run:
-                    # {field: expected merged value} — read back once, after every write, below.
-                    to_verify[user.plex_account_id] = {field: after for field, (_before, after) in written.items()}
-            if user_report is not None:
-                # Written now or earlier in the run, for a person who just got their first row.
-                user_report.privacy_synced = user.plex_account_id in report.filter_writes
-            if not written:
-                # Nothing was written for this account. For a profiled managed account that is
-                # expected (Plex refuses label filters) — but "expected" was doing too much work: the
-                # code assumed such an account sees nothing, so there was nothing to hide. Measured on
-                # a real server, an `older_kid` account saw three collections. So find out.
-                _record_unhideable(ctx, user, roster.get(user.plex_account_id), owned, collections_known, report)
-        except FilterWriteRefused as e:
-            # plex.tv permanently refused the write (422). Safe to skip ONLY for an account with a
-            # parental PROFILE: Plex declines label restrictions while one is set.
-            #
-            # "Such an account sees zero collections anyway, so there is nothing an exclude would have
-            # hidden" is NOT the justification, and `privacy.py` says so with a measurement: true of
-            # `little_kid`, not of `older_kid`, one of which listed three collections on a real
-            # server (2026-08-11, #76). What makes the skip acceptable is narrower: nothing we can write
-            # would hide these rows, so blocking the run would punish everyone else permanently for one
-            # account's Plex settings. So skip, but MEASURE — `_record_unhideable` below reports what
-            # the account can really see, which is the only honest version of "expected".
-            #
-            # Keyed on the profile, NOT on `restricted` — plex.tv reports that for every Plex Home
-            # account, profile or not. Since privacy.py now attempts the write for profile-less managed
-            # accounts, they reach this handler for the first time; treating their 422 as a known-safe
-            # skip would let the run promote every private row while that account holds no excludes at
-            # all. That is #20's leak, re-opened, with the check that should catch it turned off.
-            # `not profile_known` is the "we could not find out" case, kept separate from "no
-            # profile". Both look like an empty string otherwise — so a permanent `/api/home/users`
-            # outage would make every profiled account an unknown failure and block promotion for the
-            # entire server, nightly, until someone disabled those users by hand (#14's shape again).
-            # When the profile is unknown, fall back to the pre-#20 behaviour and trust `restricted`.
-            #
-            # Asked PER ACCOUNT: a 200 carrying an empty or partial roster is not knowledge about
-            # somebody it never mentioned, and treating it as such re-created the very server-wide
-            # block this guard exists to prevent.
-            remote_user = roster.get(user.plex_account_id)
-            profiles_known = ctx.plextv.home_profile_known(user.plex_account_id)
-            if remote_user and (remote_user.restriction_profile or (not profiles_known and remote_user.restricted)):
-                logger.warning(
-                    "{}: plex.tv refused the filter write for a '{}' account — expected, skipping",
-                    user.username,
-                    remote_user.restriction_profile or "restricted, profile unknown",
-                )
-                # Measured here too, not just on the `not written` path above. The reachable cell is
-                # `restricted=0` with a profile set — the endpoint-disagreement case privacy.py
-                # deliberately allows through — which lands here instead, and was the one skip in the
-                # phase that reported nothing at all. (A profile-unknown account early-returns inside
-                # `_record_unhideable`, so this costs nothing for the other arm — which is why that arm
-                # is recorded here instead: no exclude written and nobody looked.)
-                _record_unhideable(ctx, user, remote_user, owned, collections_known, report)
-                if not remote_user.restriction_profile:
-                    report.privacy_unchecked.append(user.username)
-            else:
+                if refused:
+                    # A field Plex itself cannot read (a literal `&` in one of the owner's labels). Reported, NOT
+                    # a blocker (owner decision 2026-09-13): the other field was still written if it could be,
+                    # and blocking would take everyone else's rows off Home every night for one label name.
+                    report.unreadable_filters[user.username] = "; ".join(
+                        f"{'Movies' if field == 'filterMovies' else 'TV'}: {refused[field]}"
+                        for field in sorted(refused)
+                    )
+                    logger.error("{}: {}", user.username, report.unreadable_filters[user.username])
+                if written:
+                    # Every share we touch, audited by account id — most of these accounts have no
+                    # UserRunReport to record it on (rule 10).
+                    filter_flush.record_filter_write(ctx, report, user, written)
+                    _record_restored_restriction(ctx, user, written, report)
+                    if not ctx.config.dry_run:
+                        # {field: expected merged value} — read back once, after every write, below.
+                        to_verify[user.plex_account_id] = {field: after for field, (_before, after) in written.items()}
+                if user_report is not None:
+                    # Written now or earlier in the run, for a person who just got their first row.
+                    user_report.privacy_synced = user.plex_account_id in report.filter_writes
+                if not written:
+                    # Nothing was written for this account. For a profiled managed account that is
+                    # expected (Plex refuses label filters) — but "expected" was doing too much work: the
+                    # code assumed such an account sees nothing, so there was nothing to hide. Measured on
+                    # a real server, an `older_kid` account saw three collections. So find out.
+                    _record_unhideable(ctx, user, roster.get(user.plex_account_id), owned, collections_known, report)
+            except FilterWriteRefused as e:
+                # plex.tv permanently refused the write (422). Safe to skip ONLY for an account with a
+                # parental PROFILE: Plex declines label restrictions while one is set.
+                #
+                # "Such an account sees zero collections anyway, so there is nothing an exclude would have
+                # hidden" is NOT the justification, and `privacy.py` says so with a measurement: true of
+                # `little_kid`, not of `older_kid`, one of which listed three collections on a real
+                # server (2026-08-11, #76). What makes the skip acceptable is narrower: nothing we can write
+                # would hide these rows, so blocking the run would punish everyone else permanently for one
+                # account's Plex settings. So skip, but MEASURE — `_record_unhideable` below reports what
+                # the account can really see, which is the only honest version of "expected".
+                #
+                # Keyed on the profile, NOT on `restricted` — plex.tv reports that for every Plex Home
+                # account, profile or not. Since privacy.py now attempts the write for profile-less managed
+                # accounts, they reach this handler for the first time; treating their 422 as a known-safe
+                # skip would let the run promote every private row while that account holds no excludes at
+                # all. That is #20's leak, re-opened, with the check that should catch it turned off.
+                # `not profile_known` is the "we could not find out" case, kept separate from "no
+                # profile". Both look like an empty string otherwise — so a permanent `/api/home/users`
+                # outage would make every profiled account an unknown failure and block promotion for the
+                # entire server, nightly, until someone disabled those users by hand (#14's shape again).
+                # When the profile is unknown, fall back to the pre-#20 behaviour and trust `restricted`.
+                #
+                # Asked PER ACCOUNT: a 200 carrying an empty or partial roster is not knowledge about
+                # somebody it never mentioned, and treating it as such re-created the very server-wide
+                # block this guard exists to prevent.
+                remote_user = roster.get(user.plex_account_id)
+                profiles_known = ctx.plextv.home_profile_known(user.plex_account_id)
+                if remote_user and (remote_user.restriction_profile or (not profiles_known and remote_user.restricted)):
+                    logger.warning(
+                        "{}: plex.tv refused the filter write for a '{}' account — expected, skipping",
+                        user.username,
+                        remote_user.restriction_profile or "restricted, profile unknown",
+                    )
+                    # Measured here too, not just on the `not written` path above. The reachable cell is
+                    # `restricted=0` with a profile set — the endpoint-disagreement case privacy.py
+                    # deliberately allows through — which lands here instead, and was the one skip in the
+                    # phase that reported nothing at all. (A profile-unknown account early-returns inside
+                    # `_record_unhideable`, so this costs nothing for the other arm — which is why that arm
+                    # is recorded here instead: no exclude written and nobody looked.)
+                    _record_unhideable(ctx, user, remote_user, owned, collections_known, report)
+                    if not remote_user.restriction_profile:
+                        report.privacy_unchecked.append(user.username)
+                else:
+                    sync_failed = True
+                    report.promotion_blockers.append(f"{user.username} (plex account {user.plex_account_id}): {e}")
+                    report.privacy_write_failed.append(user.username)
+                    logger.error(
+                        "{}: plex.tv 422 on an account with NO parental profile — blocking promotion, "
+                        "because nothing else would stop their rows going public",
+                        user.username,
+                    )
+            except Exception as e:
+                # One user's filter not being written means the rows are not private. Nothing gets
+                # promoted this run — including for users whose own sync succeeded.
                 sync_failed = True
+                message = f"privacy sync for {user.username}: {type(e).__name__}: {e}"
+                # Named, not just counted: this is the reason nothing gets promoted, so it has to reach
+                # the operator's screen rather than only the container log.
                 report.promotion_blockers.append(f"{user.username} (plex account {user.plex_account_id}): {e}")
                 report.privacy_write_failed.append(user.username)
-                logger.error(
-                    "{}: plex.tv 422 on an account with NO parental profile — blocking promotion, "
-                    "because nothing else would stop their rows going public",
-                    user.username,
-                )
-        except Exception as e:
-            # One user's filter not being written means the rows are not private. Nothing gets
-            # promoted this run — including for users whose own sync succeeded.
-            sync_failed = True
-            message = f"privacy sync for {user.username}: {type(e).__name__}: {e}"
-            # Named, not just counted: this is the reason nothing gets promoted, so it has to reach
-            # the operator's screen rather than only the container log.
-            report.promotion_blockers.append(f"{user.username} (plex account {user.plex_account_id}): {e}")
-            report.privacy_write_failed.append(user.username)
-            if user_report is not None:
-                user_report.status = "error"
-                user_report.error = f"{user_report.error} | {message}" if user_report.error else message
-            else:
-                report.error = f"{report.error} | {message}" if report.error else message
-            logger.exception("{}: privacy sync failed", user.username)
+                if user_report is not None:
+                    user_report.status = "error"
+                    user_report.error = f"{user_report.error} | {message}" if user_report.error else message
+                else:
+                    report.error = f"{report.error} | {message}" if report.error else message
+                logger.exception("{}: privacy sync failed", user.username)
 
-    # Verify every filter write persisted — ONCE, with a single fresh roster read, strictly before any
-    # promotion (the caller promotes only when this returns True). A missing shortlist exclude means a
-    # row would be visible to someone it shouldn't, so it fails the whole sync (blocks promotion) exactly
-    # as the old per-user read-back-and-raise did — just without a full roster fetch per account.
-    # Run even when something already failed: it is read-only, and it is what confirms (or withdraws) every
-    # restriction this pass reports as working again (#116) — a pass another account blocked still wrote.
-    if to_verify:
-        try:
-            fresh = {r.id: r for r in ctx.plextv.list_users()}
-        except Exception as e:
+        # Verify every filter write persisted — ONCE, with a single fresh roster read, strictly before any
+        # promotion (the caller promotes only when this returns True). A missing shortlist exclude means a
+        # row would be visible to someone it shouldn't, so it fails the whole sync (blocks promotion) exactly
+        # as the old per-user read-back-and-raise did — just without a full roster fetch per account.
+        # Run even when something already failed: it is read-only, and it is what confirms (or withdraws) every
+        # restriction this pass reports as working again (#116) — a pass another account blocked still wrote.
+        if to_verify:
+            try:
+                fresh = {r.id: r for r in ctx.plextv.list_users()}
+            except Exception as e:
+                sync_failed = True
+                # Nothing written this pass is confirmed, so no restriction may be reported as working again.
+                for account_id in to_verify:
+                    report.restrictions_restored.pop(account_id, None)
+                note = f"could not verify filters: {type(e).__name__}"
+                report.error = f"{report.error} | {note}" if report.error else note
+                logger.exception("could not read the plex.tv roster to verify filter writes — nothing promoted")
+            else:
+                for account_id, expected_fields in to_verify.items():
+                    remote2 = fresh.get(account_id)
+                    for fieldname, expected in expected_fields.items():
+                        got = remote2.filters[fieldname] if remote2 is not None else ""
+                        # ENFORCED, not merely present (#116): plex.tv hands back whatever it stored, and an
+                        # exclude behind a `|` is stored perfectly and applied never. A filter we cannot parse
+                        # proves nothing either, so it counts as every exclude missing.
+                        wanted_here = shortlist_labels_in(expected, LABEL_PREFIX)
+                        try:
+                            missing = unenforced_excludes(got, wanted_here)
+                        except FilterParseError:
+                            missing = wanted_here
+                        if missing:
+                            sync_failed = True
+                            # plex.tv accepted the write and did not keep it: the owner's restriction is NOT back.
+                            report.restrictions_restored.pop(account_id, None)
+                            msg = f"read-back missing excludes {missing} on {fieldname} for account {account_id}"
+                            stamp = reports.get(own_slugs.get(account_id, ""))
+                            if stamp is not None:
+                                stamp.status = "error"
+                                stamp.error = f"{stamp.error} | {msg}" if stamp.error else msg
+                            else:
+                                report.error = f"{report.error} | {msg}" if report.error else msg
+                            logger.error("privacy verify: {}", msg)
+    finally:
+        # Plex applies a filter write only when plex.tv pushes it a notice, and a write soon after the previous one gets
+        # none. One flush per pass makes the PMS apply every write above, the last accounts' included. It also runs
+        # when something above raised: whatever was written before that must still be applied.
+        if not filter_flush.flush_filters(ctx, report):
             sync_failed = True
-            # Nothing written this pass is confirmed, so no restriction may be reported as working again.
-            for account_id in to_verify:
-                report.restrictions_restored.pop(account_id, None)
-            note = f"could not verify filters: {type(e).__name__}"
-            report.error = f"{report.error} | {note}" if report.error else note
-            logger.exception("could not read the plex.tv roster to verify filter writes — nothing promoted")
-        else:
-            for account_id, expected_fields in to_verify.items():
-                remote2 = fresh.get(account_id)
-                for fieldname, expected in expected_fields.items():
-                    got = remote2.filters[fieldname] if remote2 is not None else ""
-                    # ENFORCED, not merely present (#116): plex.tv hands back whatever it stored, and an
-                    # exclude behind a `|` is stored perfectly and applied never. A filter we cannot parse
-                    # proves nothing either, so it counts as every exclude missing.
-                    wanted_here = shortlist_labels_in(expected, LABEL_PREFIX)
-                    try:
-                        missing = unenforced_excludes(got, wanted_here)
-                    except FilterParseError:
-                        missing = wanted_here
-                    if missing:
-                        sync_failed = True
-                        # plex.tv accepted the write and did not keep it: the owner's restriction is NOT back.
-                        report.restrictions_restored.pop(account_id, None)
-                        msg = f"read-back missing excludes {missing} on {fieldname} for account {account_id}"
-                        stamp = reports.get(own_slugs.get(account_id, ""))
-                        if stamp is not None:
-                            stamp.status = "error"
-                            stamp.error = f"{stamp.error} | {msg}" if stamp.error else msg
-                        else:
-                            report.error = f"{report.error} | {msg}" if report.error else msg
-                        logger.error("privacy verify: {}", msg)
+            report.promotion_blockers.append("share-filter writes could not be flushed to the server")
 
     # Stored is not the same as enforced. Runs after the read-back and OUTSIDE its `sync_failed`
     # guard, because a run that could not write one account's filter is exactly a run whose other

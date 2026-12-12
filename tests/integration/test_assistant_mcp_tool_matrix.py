@@ -54,6 +54,7 @@ from shortlist.server.settings_store import SettingsStore
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
 from tests.e2e.conftest import OWNER_ACCOUNT_ID, PMS_VERSION, _make_fake_tmdb
 from tests.fakes.fake_plex import FakeCollection, FakePlexState, make_fake_plex, make_fake_plextv, seed_state
+from tests.integration.conftest import _wait_for_idle_jobs
 from tests.uvicorn_thread import UvicornThread
 
 pytestmark = pytest.mark.integration
@@ -2003,6 +2004,7 @@ def test_mcp_sdk_narrowing_library_scope_requires_authority_for_removed_collecti
             _wait_for_operation(wire, _apply(wire, run["change_id"], "scope-build")["operation_id"])["status"]
             == "completed"
         )
+        _wait_for_idle_jobs(app)
         assert {collection.section_id for collection in state.collections.values()} == {1, 2}
         before_collections = deepcopy(state.collections)
         movie_key = next(key for key, collection in state.collections.items() if collection.section_id == 1)

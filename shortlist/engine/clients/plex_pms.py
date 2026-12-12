@@ -13,18 +13,20 @@ import contextlib
 import contextvars
 import hashlib
 import os
+import re
 import tempfile
 import threading
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
-from urllib.parse import parse_qsl, quote, urlsplit
+from urllib.parse import parse_qsl, quote, urlencode, urlsplit
 
 import httpx
 import requests
@@ -37,7 +39,15 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from shortlist.engine.clients import http_retry
-from shortlist.engine.models import MediaType, OwnedRow, SlowSmartCollection, WatchedItem
+from shortlist.engine.models import (
+    GROUP_LABEL_PREFIX,
+    LABEL_PREFIX,
+    MediaType,
+    OwnedRow,
+    SlowSmartCollection,
+    WatchedItem,
+    is_group_label,
+)
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState, WriteOp
 
 # Label restrictions only apply on Home/Recommended/Related from this PMS build (PM-5174).
@@ -157,6 +167,20 @@ _MARKER_CHARS = ("\u200b", "\u200c")
 def has_shortlist_marker(title: str) -> bool:
     suffix = title[-64:]
     return len(suffix) == 64 and all(c in _MARKER_CHARS for c in suffix)
+
+
+SENTINEL_TITLE_PREFIX = "Shortlist privacy check "
+#: The random suffix `sentinel_title` adds, and what `PlexClient._is_sentinel` requires.
+_SENTINEL_SUFFIX = re.compile(r"[0-9a-f]{8}")
+
+
+def sentinel_title() -> str:
+    """A fresh privacy-check title. Titles are server-wide tags, so each one is unique."""
+    return f"{SENTINEL_TITLE_PREFIX}{uuid.uuid4().hex[:8]}"
+
+
+def _label_names(collection: Collection) -> list[str]:
+    return [tag.tag for tag in collection.labels if tag is not None]
 
 
 def _tag_name(title: str) -> str:
@@ -412,6 +436,12 @@ def _surface_flags(hub) -> tuple[bool, bool, bool]:
         bool(getattr(hub, "promotedToOwnHome", False)),
         bool(getattr(hub, "promotedToSharedHome", False)),
     )
+
+
+def _collection_key(collection: Collection) -> int | None:
+    """A collection's ratingKey as an int, or None when the listing carries none."""
+    key = getattr(collection, "rating_key", None) or getattr(collection, "ratingKey", None)
+    return int(key) if key is not None else None
 
 
 def _marker_account(title: str) -> int | None:
@@ -1187,6 +1217,10 @@ class PlexClient:
                         row = owned.setdefault(slug, OwnedRow(label=label.tag))
                         row.rating_keys.append(collection.ratingKey)
                         row.section_types.add(section.type)
+                        row.group_labels.append(
+                            frozenset(name.lower() for name in _label_names(collection) if is_group_label(name))
+                        )
+                        row.section_keys.append(str(getattr(section, "key", "")))
         return owned
 
     def marked_account_ids(self) -> set[int]:
@@ -1208,13 +1242,29 @@ class PlexClient:
         ``sweep_broken_rows`` deletes, and only the label is what a ``label!=`` exclude can match on.
         This is here to make the pair disagree loudly rather than to be believed alone.
         """
-        accounts: set[int] = set()
+        return {account for _collection, account in self._marked()}
+
+    def marked_collections(self) -> dict[int, int]:
+        """ratingKey -> marker account id for every marker-carrying collection (a shared row's is 0).
+
+        Read from the titles of the cached listing, like `marked_account_ids`, so it does not depend on the label
+        re-read that can come back empty. A key here that `owned_collections` did not return is a row of ours
+        whose labels read empty.
+        """
+        marked: dict[int, int] = {}
+        for collection, account in self._marked():
+            key = _collection_key(collection)
+            if key is not None:
+                marked[key] = account
+        return marked
+
+    def _marked(self) -> Iterator[tuple[Collection, int]]:
+        """Every collection in the cached listing whose title carries a marker, with the marker's account id."""
         for section in self.sections():
             for collection in self._section_collections(section):
                 account = _marker_account(collection.title)
                 if account is not None:
-                    accounts.add(account)
-        return accounts
+                    yield collection, account
 
     def list_owned_collections(self, label_prefix: str = "shortlist") -> list[dict]:
         """Every shortlist-owned collection currently on the server — one entry each (NOT collapsed by
@@ -1372,33 +1422,32 @@ class PlexClient:
             cached.append(collection)
         return collection
 
-    def stored_label(self, collection: Collection, label: str, *, extra: str | None = None) -> str:
+    def stored_label(
+        self, collection: Collection, label: str, *, required: tuple[str, ...] = (), extra: str | None = None
+    ) -> str:
         """Ensure `label` is on the collection and return it AS STORED (Plex title-cases it).
 
         ``extra`` puts a SECOND label on in the same write. Measured on a large server 2026-09-06: a label PUT
         costs ~9.3s whatever it carries, and every new row takes two of them (its ``shortlist_<user>``
         and the constant ``shortlist``) — 64 PUTs, 593s, 21% of that run. plexapi's ``editTags``
-        concatenates ``existing + items`` and issues ONE ``PUT /library/sections/<key>/all``, so
-        passing both spends one write instead of two. Verified against the live PMS, not just the
-        source: two labels in one call came back as one PUT with both present.
+        sends ONE ``PUT /library/sections/<key>/all``, so passing both spends one write instead of two.
 
-        ONLY safe on a row we have just created, and the reason is the whole leak this file guards.
-        A Plex label write REPLACES the label set; it reads as an append only because plexapi
-        re-sends ``collection.labels`` from memory. On an EXISTING row an empty/stale read would
-        therefore delete ``shortlist_<user>`` and leave the row visible to every shared account
-        (see ``delivery._apply_shortlist_label``, which keeps its own guard for exactly that). A
-        freshly created collection has no labels at all, so there is nothing a replace can drop —
-        and folding the second write in removes one read-modify-write from the create path rather
-        than adding one.
+        ``required`` labels (the owner's group labels) ride in the same write and are as critical as
+        ``label``: once share filters are trimmed they are the only thing hiding the row from some
+        accounts, so one that does not persist raises and the caller deletes the row.
 
-        ``label`` is the one that matters and still raises if it does not persist: it is what other
-        accounts' share filters exclude, and the caller deletes the row when this raises. ``extra``
-        is cosmetic (Kometa coexistence), so a miss warns and returns normally — the same outcome as
-        the separate call it replaces.
+        The batch endpoint (`edit_labels_batch`) ADDS to the labels already on a collection and removes none
+        (`tests/fixtures/pms_collection_label_batch_edit.json`). plexapi's ``addLabel`` is different: it sends an
+        absolute label list built from the in-memory ``collection.labels`` plus the new ones, so a stale in-memory
+        list can drop a label the server has. ``delivery._apply_shortlist_label`` keeps its own guard on existing
+        rows for that reason.
+
+        ``extra`` is cosmetic (Kometa coexistence), so a miss warns and returns normally.
         """
         present = {tag.tag.lower(): tag.tag for tag in collection.labels}
         existing = present.get(label.lower())
-        wanted = [label] if existing is None else []
+        critical = [name for name in (label, *required) if name.lower() not in present]
+        wanted = list(critical)
         if extra is not None and extra.lower() not in present:
             wanted.append(extra)
         if not wanted:
@@ -1412,37 +1461,36 @@ class PlexClient:
             # collection, so an un-retried label write would bin rows for no reason.
             _retry_idempotent(lambda: collection.addLabel(wanted), label=log_title(collection.title))
         except Exception:
-            # Gate on WHICH label failed, never on how many were sent. `wanted` omits whatever is
-            # already on the row, so a row that already carries its `shortlist_<user>` and needs
-            # only the cosmetic one sends `wanted == [extra]` — and counting would then re-raise,
-            # letting `_create_labelled_collection` DELETE a row over a label that is decorative.
-            # That is the precise outcome this fallback exists to prevent.
-            if label not in wanted:
+            # Gate on WHICH labels failed, never on how many were sent: a row that already carries
+            # everything critical and needs only the cosmetic one sends `wanted == [extra]`, and
+            # raising then would DELETE a row over a label that is decorative.
+            if not critical:
                 logger.warning(
                     "{}: could not add the '{}' label — the row is fine, but a co-managing tool may keep reordering it",
                     log_title(collection.title),
                     extra,
                 )
+            elif len(wanted) == len(critical):
+                raise
             else:
-                if extra is None or len(wanted) == 1:
-                    raise
-                # Fall back to the critical label alone, so a batched failure is no worse than the
-                # two separate writes this replaced: there, `label` succeeding and `extra` failing
-                # left the row alive and private.
+                # Fall back to the critical labels alone, so a batched failure is no worse than the
+                # separate writes this replaced.
                 logger.warning(
-                    "{}: could not write labels {} together — retrying with {!r} alone",
+                    "{}: could not write labels {} together — retrying with {} alone",
                     log_title(collection.title),
                     wanted,
-                    label,
+                    critical,
                 )
-                _retry_idempotent(lambda: collection.addLabel([label]), label=log_title(collection.title))
+                _retry_idempotent(lambda: collection.addLabel(critical), label=log_title(collection.title))
         collection.reload()
-        stored = next((tag.tag for tag in collection.labels if tag.tag.lower() == label.lower()), None)
-        if stored is None:
-            raise RuntimeError(f"label {label!r} did not persist on collection {collection.title!r}")
+        stored_names = {name.lower(): name for name in _label_names(collection)}
+        for name in (label, *required):
+            if name.lower() not in stored_names:
+                raise RuntimeError(f"label {name!r} did not persist on collection {collection.title!r}")
+        stored = stored_names[label.lower()]
         if stored != label:
             logger.debug("Plex stored label {!r} as {!r}", label, stored)
-        if extra is not None and not any(t.tag.lower() == extra.lower() for t in collection.labels):
+        if extra is not None and extra.lower() not in stored_names:
             # Never fatal, and never silent: the row is found, hidden and managed entirely through
             # `label`. All this costs is a co-managing tool reordering this one row.
             logger.warning(
@@ -1451,6 +1499,78 @@ class PlexClient:
                 extra,
             )
         return stored
+
+    def edit_labels_batch(self, section_key: str, rating_keys: list[int], label: str, *, remove: bool = False) -> None:
+        """Add `label` to, or remove it from, many collections of one library in ONE write.
+
+        Shapes recorded in `tests/fixtures/pms_collection_label_batch_edit.json`: an add keeps every label
+        already there, and `label[].tag.tag-` removes only the named label. Plex stores a new tag with its
+        first letter capitalised, so compare case-folded.
+
+        Raises:
+            Whatever the PMS write raises after the retries.
+        """
+        tag = "label[].tag.tag-" if remove else "label[0].tag.tag"
+        query = urlencode(
+            [("type", "18"), ("id", ",".join(str(k) for k in rating_keys)), ("label.locked", "1"), (tag, label)]
+        )
+        path = f"/library/sections/{section_key}/all?{query}"
+        _retry_idempotent(
+            lambda: self._server.query(path, method=self._server._session.put),
+            label=f"{'remove' if remove else 'add'} label {label!r} on {len(rating_keys)} collections",
+        )
+
+    def visible_collection_keys(self) -> set[int]:
+        """ratingKeys of every collection this client's account can list in any library.
+
+        Read AS that account (build the client with its token). A failed read raises: it must never look like
+        "nothing visible".
+        """
+        visible: set[int] = set()
+        for section in self.sections():
+            for collection in self._section_collections(section):
+                key = _collection_key(collection)
+                if key is not None:
+                    visible.add(key)
+        return visible
+
+    def _is_sentinel(self, collection: Collection) -> bool:
+        """A privacy-check collection: the title prefix, no `shortlist_` person label, and either both group-0 labels
+        or (a run died between creating it and labelling it) nothing but the constant `shortlist` label, or no label.
+
+        An empty label read is not proof (rule 4): a collection that reads as holding no real label must also end
+        in the random suffix we add and still read as unlabelled on a fresh re-read.
+        """
+        # The title first: reading `collection.labels` is a PMS round trip per collection, and a foreign one never
+        # has this title.
+        if not collection.title.startswith(SENTINEL_TITLE_PREFIX):
+            return False
+        labels = {name.lower() for name in _label_names(collection)}
+        if any(label.startswith(f"{LABEL_PREFIX}_") for label in labels):
+            return False
+        if {f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1"} <= labels:
+            return True
+        if not labels <= {LABEL_PREFIX}:
+            return False
+        suffix = collection.title.removeprefix(SENTINEL_TITLE_PREFIX)
+        return _SENTINEL_SUFFIX.fullmatch(suffix) is not None and self.confirm_unlabelled(collection, LABEL_PREFIX)
+
+    def privacy_sentinels(self) -> list[Collection]:
+        """Every leftover privacy-check collection (see `_is_sentinel`)."""
+        return [c for section in self.sections() for c in self._section_collections(section) if self._is_sentinel(c)]
+
+    def delete_privacy_sentinel(self, collection: Collection) -> None:
+        """Delete a privacy-check collection, and only one.
+
+        Raises:
+            PermissionError: Unless `_is_sentinel` holds: the title prefix and 8-hex suffix, no person label, and
+                either both group-0 labels or a fresh re-read that confirms nothing but `shortlist` (or no label).
+        """
+        if not self._is_sentinel(collection):
+            raise PermissionError(f"refusing to delete {collection.title!r}: not a privacy-check collection")
+        collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
+        collection.delete()
+        self._invalidate_collections()
 
     def promote(
         self,

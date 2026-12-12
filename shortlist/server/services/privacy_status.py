@@ -81,7 +81,7 @@ def is_our_label(value: str) -> bool:
     Returns:
         Whether Shortlist wrote it.
     """
-    return unquote(value).lower().startswith(PER_PERSON_LABEL_PREFIX)
+    return unquote(value).lower().startswith(PER_PERSON_LABEL_PREFIX) or privacy.is_group_label(value)
 
 
 def per_person_excludes(account: dict) -> list[str]:
@@ -111,6 +111,7 @@ def existing_row_labels(
     fail: Callable[[BaseException], str],
     plex_factory: Callable[[SettingsStore], object] | None = None,
     library_types: dict[str, set[str]] | None = None,
+    row_groups: dict[str, list[frozenset[str]]] | None = None,
 ) -> tuple[set[str], str | None]:
     """Lowercased labels of the PER-PERSON rows that exist on Plex right now, plus why not if unread.
 
@@ -135,6 +136,7 @@ def existing_row_labels(
             per-request literals its own `ContextVar` carries.
         plex_factory: Optional PMS client factory; defaults to this module's.
         library_types: When given, filled with each returned label's library types ("movie", "show").
+        row_groups: When given, filled with each returned label's rows' group labels, one set per collection.
 
     Returns:
         ``(labels, error)``. An error means UNKNOWN, never "none": a read that failed must not be
@@ -152,6 +154,8 @@ def existing_row_labels(
             for row in owned.values():
                 if row.label.lower() in labels:
                     library_types[row.label.lower()] = set(row.section_types)
+        if row_groups is not None:
+            row_groups.update(privacy.row_groups_of(row for row in owned.values() if row.label.lower() in labels))
         if not labels:
             # Same client, so the collection list is already cached — this costs no extra listing read.
             marked = sum(1 for row in plex.owned_row_surfaces(flags=False) if row.get("marked"))
@@ -216,7 +220,8 @@ def read_sharing_status(
     all_users = session.query(User).all()
     labelled = {u.plex_account_id: f"{PER_PERSON_LABEL_PREFIX}{u.slug}".lower() for u in all_users}
     library_types: dict[str, set[str]] = {}
-    all_labels, status.rows_error = existing_row_labels(store, fail, plex_factory, library_types)
+    row_groups: dict[str, list[frozenset[str]]] = {}
+    all_labels, status.rows_error = existing_row_labels(store, fail, plex_factory, library_types, row_groups)
     status.rows_on_plex = sorted(all_labels)
     # plex.tv gives us a USERNAME; `person()` and every other tool key on a SLUG, and `slugify`
     # lowercases and replaces punctuation — so they differ for essentially every real account
@@ -229,6 +234,8 @@ def read_sharing_status(
     # Accounts the owner asked us to leave alone. They legitimately hide nothing, so counting them as
     # a fault would make this cry wolf on a server that is exactly as its owner set it up.
     unmanaged = {u.plex_account_id for u in all_users if not u.manage_sharing}
+    group_code_of = {u.plex_account_id: u.group_code for u in all_users}
+    verified_code_of = {u.plex_account_id: u.group_verified_code for u in all_users}
 
     client = plextv_factory(store, machine_id)
     if client is None:
@@ -251,10 +258,13 @@ def read_sharing_status(
         # reached) shows every TV row whatever the Movies filter says. A field Plex cannot read applies
         # nothing at all.
         enforced_by_field: dict[str, set[str]] = {}
+        # The group excludes among those, per field: a person's rows are hidden by them when every row carries one.
+        enforced_groups_by_field: dict[str, set[str]] = {}
         unreadable = False
         for name in privacy.RESTRICTED_FILTER_FIELDS:
             raw = account.filters.get(name) or ""
             enforced_by_field[name] = set()
+            enforced_groups_by_field[name] = set()
             if not raw:
                 continue
             try:
@@ -271,6 +281,7 @@ def read_sharing_status(
                 unreadable = True
             else:
                 enforced_by_field[name] = candidates - privacy.unenforced_excludes(raw, candidates)
+                enforced_groups_by_field[name] = {c for c in enforced_by_field[name] if privacy.is_group_label(c)}
             for condition in conditions:
                 mine = [v for v in condition.values if is_our_label(v)]
                 others = [v for v in condition.values if not is_our_label(v)]
@@ -280,6 +291,14 @@ def read_sharing_status(
                     joined = ",".join(others)
                     theirs.append(f"{name}: {condition.field}{condition.op}{joined}" if joined else f"{name}: —")
         ours_flat = sorted({label for labels in ours.values() for label in labels})
+        # What the writer credits: only an account whose CURRENT code the server verified earlier.
+        group_code, credited_groups = privacy.credited_for_account(
+            row_groups, group_code=group_code_of.get(account.id), verified_code=verified_code_of.get(account.id)
+        )
+        covered_by_field = {
+            name: privacy.covered_person_labels(all_labels, credited_groups, enforced_groups_by_field[name], group_code)
+            for name in privacy.RESTRICTED_FILTER_FIELDS
+        }
         enforced = (
             set()
             if unreadable
@@ -287,7 +306,7 @@ def read_sharing_status(
                 label
                 for label in all_labels
                 if all(
-                    label in enforced_by_field[name]
+                    label in enforced_by_field[name] or label in covered_by_field[name]
                     for name, kind in _FILTER_LIBRARY_TYPE.items()
                     # Where its rows are is unknown: either filter may be the one that shows it.
                     if kind in (library_types.get(label) or _EVERY_LIBRARY_TYPE)
@@ -295,6 +314,10 @@ def read_sharing_status(
             }
         )
         should_hide = all_labels - {labelled.get(account.id, "")}
+        # Labels in the filter that hide a row, then the people hidden by group excludes alone, whose label is not
+        # in the filter at all.
+        hides = [v for v in ours_flat if not privacy.is_group_label(v) and unquote(v).lower() in enforced]
+        hides += sorted(enforced - {unquote(v).lower() for v in hides})
         status.accounts.append(
             {
                 "user": account.username,
@@ -317,7 +340,7 @@ def read_sharing_status(
                 # person.
                 "shortlist_excludes": ours_flat,
                 # The subset Plex actually APPLIES (#116) — what "hides N of M" may count.
-                "shortlist_excludes_enforced": sorted(v for v in ours_flat if unquote(v).lower() in enforced),
+                "shortlist_excludes_enforced": hides,
                 "unreadable_filter": unreadable,
                 "shortlist_excludes_by_filter": {k: sorted(set(v)) for k, v in ours.items()},
                 "other_conditions": theirs,
@@ -327,6 +350,8 @@ def read_sharing_status(
                 # them from their own row (see `privacy.py`).
                 "should_hide": sorted(should_hide),
                 "missing": sorted(should_hide - enforced),
+                # The rows that ARE hidden, however: "hides N of M" counts these, never the labels in the filter.
+                "hidden_rows": sorted(should_hide & enforced),
             }
         )
     return status

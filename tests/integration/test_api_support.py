@@ -1506,6 +1506,66 @@ class TestSharingCountsLabelsNotClauses:
         assert "The removal has not gone through" not in text
         assert "Left alone by choice" in text
 
+    def test_a_trimmed_account_is_not_a_problem_and_its_group_excludes_are_not_other_conditions(
+        self, client, monkeypatch
+    ):
+        from types import SimpleNamespace
+
+        import shortlist.server.api.support as support
+        from shortlist.engine.models import OwnedRow
+        from shortlist.engine.privacy import group_excludes, row_group_labels
+        from shortlist.server.db.models import User
+
+        excludes = ",".join(sorted(group_excludes(3)))
+        self._accounts(monkeypatch, {"sarah": {"filterMovies": f"label!={excludes}", "filterTelevision": ""}})
+        owned = {
+            "mike": OwnedRow(
+                label="Shortlist_mike",
+                section_types={"movie"},
+                rating_keys=[1],
+                group_labels=[frozenset(row_group_labels(4))],
+                section_keys=["1"],
+            )
+        }
+        monkeypatch.setattr(
+            support,
+            "_plex_client",
+            lambda _store: SimpleNamespace(
+                owned_collections=lambda _prefix: owned, owned_row_surfaces=lambda flags=False: []
+            ),
+        )
+        _enable(client)
+        with client.app.state.sessions() as session:
+            sarah = session.query(User).filter_by(username="sarah").one()
+            sarah.plex_account_id = 1000
+            sarah.group_code = 3
+            sarah.group_verified_code = 3
+            session.commit()
+
+        body = client.get("/api/support/sharing").json()
+
+        assert body["missing_excludes_for"] == []
+        assert "PROBLEM" not in body["text"]
+        assert body["accounts"][0]["other_conditions"] == []
+
+    def test_group_excludes_left_behind_on_a_left_alone_account_are_reported_as_held(self, client, monkeypatch):
+        from shortlist.engine.privacy import group_excludes
+        from shortlist.server.db.models import User
+
+        excludes = ",".join(sorted(group_excludes(3)))
+        self._accounts(monkeypatch, {"sarah": {"filterMovies": f"label!={excludes}", "filterTelevision": ""}})
+        _rows_on_plex(monkeypatch, ["mike"])
+        _enable(client)
+        with client.app.state.sessions() as session:
+            sarah = session.query(User).filter_by(username="sarah").one()
+            sarah.plex_account_id = 1000
+            sarah.manage_sharing = False
+            session.commit()
+
+        text = client.get("/api/support/sharing").json()["text"]
+
+        assert "The removal has not gone through" in text
+
     def test_a_per_person_exclude_left_behind_IS_reported(self, client, monkeypatch):
         """The other half of the same split: a left-alone account still carrying a per-person exclude
         means the removal is genuinely owed, and saying so is the whole point of the block."""

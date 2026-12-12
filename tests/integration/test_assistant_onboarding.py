@@ -19,6 +19,7 @@ from shortlist.server.db.models import Job, User
 from shortlist.server.main import create_app
 from tests.e2e.conftest import _make_fake_tmdb
 from tests.fakes.fake_plex import make_fake_plex, make_fake_plextv, seed_state
+from tests.integration.conftest import _wait_for_idle_jobs
 from tests.integration.test_assistant_mcp_tool_matrix import McpWire, _port, _wait_for_operation
 from tests.uvicorn_thread import UvicornThread
 
@@ -201,6 +202,9 @@ def test_approved_people_sync_imports_actual_roster_then_completes_setup(tmp_pat
         assert final["ready"] is True and final["setup_completed"] is True
         with install.app.state.sessions() as session:
             assert len(session.scalars(select(Job).where(Job.kind == "sync.users")).all()) == 1
+        # The roster sync queues a privacy pass that now merges group excludes into every filter. Leaving while it
+        # runs stops the fake servers under it and tears the database down with a session still open.
+        _wait_for_idle_jobs(install.app)
 
 
 def test_setup_completion_cannot_mark_fresh_unready_installation_complete(tmp_path, monkeypatch):

@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 from shortlist.engine.web_guidance import AiInstructions
 
@@ -32,6 +33,25 @@ class UserType(StrEnum):
 # the literal separately — one knob nobody turned, and one hardcode that could drift from it. This
 # constant is now the single place either could change.
 LABEL_PREFIX = "shortlist"
+# Group labels (`shortlistgroup_<bit>_<value>`) on a private row let a share filter hide it with 7 shared excludes
+# instead of one per person. The prefix deliberately does not start with `shortlist_`, so nothing that resolves an
+# owner from a `shortlist_` label can read one as a person (plex-safety rule 4).
+GROUP_LABEL_PREFIX = "shortlistgroup"
+GROUP_BITS = 7
+
+
+def is_group_label(value: str) -> bool:
+    """Decoded and case-folded, because Plex title-cases what it stores."""
+    return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
+
+
+#: Seconds a share-filter write must trail the previous one for the PMS to be pushed a notice and apply it. A
+#: narrowing written 8, 15, 25 and 40 s after the previous write all applied; the losses were at 4 s, so 30 is
+#: generous and is paid once per pass (`filter_flush`).
+FLUSH_GAP_S = 30.0
+#: Seconds a check waits after a share-filter flush before it trusts a read of what an account can list: the PMS
+#: applies a change about 25 s after the push (`pms_share_filter_boolean_semantics.json`), and this adds margin.
+APPLY_WAIT_S = 45.0
 
 
 def is_human_rating(value: float | None) -> bool:
@@ -441,6 +461,8 @@ class UserProfile:
     # What identified that account when it was chosen (``{"created_at", "plex_id"}``); None for a choice made
     # before it was recorded, which is trusted until a run reads Overseerr and records it.
     seerr_identity: dict | None = None
+    # The 7-bit group code this account's rows carry as group labels; None until one is claimed.
+    group_code: int | None = None
 
     def __post_init__(self) -> None:
         if not self.slug:
@@ -1581,6 +1603,13 @@ class EngineConfig:
     # None, NOT an empty default: an empty catalogue read as "no such season" everywhere, which silently
     # emptied the #121 title claim. Read it through `season_catalogue`, which refuses a missing one.
     seasons: Mapping[str, Any] | None = None  # seasons.Catalogue; Any avoids an import cycle
+    # Group labels on private rows, and share filters trimmed to group excludes. False keeps one exclude per person.
+    group_labels: bool = False
+    # Seconds to wait for Plex to apply a share-filter write before a check reads it back.
+    filter_apply_wait_s: float = APPLY_WAIT_S
+    # Seconds that must pass after the last share-filter write of a pass before it is re-sent unchanged so the PMS
+    # applies every write of the pass (`filter_flush`). 0 turns the flush off.
+    filter_flush_gap_s: float = FLUSH_GAP_S
 
     def season_catalogue(self) -> Mapping[str, Any]:
         """The season catalogue, for a reader that needs one: a row in season, or a name using the season.
@@ -1678,6 +1707,10 @@ class OwnedRow:
     # The TYPES of library the rows are in ("movie", "show"). A share filter is per type
     # (`filterMovies`, `filterTelevision`), so this is which filters have a row of theirs to hide.
     section_types: set[str] = field(default_factory=set)
+    # Parallel to `rating_keys`: that collection's lowercased group labels, and its library section's key.
+    # Left out of equality so a row compares by what it has always compared by.
+    group_labels: list[frozenset[str]] = field(default_factory=list, compare=False)
+    section_keys: list[str] = field(default_factory=list, compare=False)
 
 
 @dataclass
@@ -1816,6 +1849,26 @@ class RunReport:
     # any run's user list — so without this, "what changed on whose share at 03:31" would have no
     # answer for them at all (plex-safety rule 10).
     filter_writes: dict[int, dict] = field(default_factory=dict)
+    # plex account id -> `ctx.clock()` of its latest share-filter write that no flush has covered yet.
+    unflushed_filter_writes: dict[int, float] = field(default_factory=dict)
+    # plex account id -> (`ctx.clock()` of its last write, `ctx.clock()` when the flush covering it finished).
+    # Plex applies a write ~25s after it, flushed or not, so the spot-check still needs the write time.
+    flushed_filter_writes: dict[int, tuple[float, float]] = field(default_factory=dict)
+    # Group-label writes of this run, in call order: {"action": "add" | "remove" | "delete_sentinel" | "conflict",
+    # "section_key", "label", "rating_keys", "applied", "error"?}; a conflict entry is {"action": "conflict",
+    # "code", "slugs"}. In a dry run filled with what WOULD happen, `applied` False.
+    group_label_writes: list[dict] = field(default_factory=list)
+    # plex account id -> the group code the server verified this run (the server persists it). Accounts whose
+    # sharing is left alone are listed in `group_verifications_cleared`: their record must be deleted.
+    group_verifications: dict[int, int] = field(default_factory=dict)
+    group_verifications_cleared: list[int] = field(default_factory=list)
+    # The trim: plex account id -> {username, fields: {field: (before, after)}, removed, verified, undone};
+    # username -> why an account was not trimmed; whether a trim pass ran at all.
+    filter_trims: dict[int, dict] = field(default_factory=dict)
+    trim_skipped: dict[str, str] = field(default_factory=dict)
+    trim_ran: bool = False
+    # Whether a flush of share-filter writes ran this pass (`filter_flush.flush_filters`).
+    filter_flushed: bool = False
     # Managed-recommendation shelf outcomes for this run — a run-level audit of a server-wide Plex
     # write (plex-safety rule 10). TWO kinds of entry, and a consumer has to branch on them:
     #   * a MOVE — `moved` (the row titles) and `verified` (did the shelf actually end up that way);

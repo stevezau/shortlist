@@ -163,6 +163,201 @@ class TestARunAuditsEveryShareFilterWrite:
         assert list(events[0].message) == ["run_id", "dry_run", "plex_account_id", "username", "fields"]
 
 
+class TestGroupLabelAudit:
+    """Group label writes, trims, undos and verifications are audited like every other write to Plex (rule 10)."""
+
+    @staticmethod
+    def _persist(sessions, report) -> tuple[int, list]:
+        from shortlist.server.db.models import Event, Run
+        from shortlist.server.services.run_persistence import persist_report
+
+        with sessions() as session:
+            run = Run(trigger="manual", status="running", dry_run=report.dry_run, stats={})
+            session.add(run)
+            session.commit()
+            run_id = run.id
+        persist_report(sessions, run_id, report)
+        with sessions() as session:
+            return run_id, session.query(Event).order_by(Event.id).all()
+
+    def test_trims_undos_and_label_writes_are_each_audited(self, sessions):
+        from shortlist.engine.models import RunReport
+
+        report = RunReport(started_at=datetime.now(UTC), dry_run=False)
+        report.trim_ran = True
+        report.group_label_writes = [
+            {
+                "action": "add",
+                "section_key": "1",
+                "label": "shortlistgroup_0_1",
+                "rating_keys": [5, 6],
+                "applied": True,
+            },
+            {
+                "action": "remove",
+                "section_key": "1",
+                "label": "shortlistgroup_1_0",
+                "rating_keys": [7],
+                "applied": False,
+                "error": "boom",
+            },
+            {
+                "action": "delete_sentinel",
+                "section_key": "2",
+                "label": "Shortlist privacy check x",
+                "rating_keys": [9],
+                "applied": True,
+            },
+            {"action": "conflict", "code": 4, "slugs": ["a", "b"], "applied": False},
+        ]
+        report.filter_trims = {
+            300: {
+                "username": "dave",
+                "fields": {"filterMovies": ("label!=shortlist_a", "label!=shortlistgroup_0_0")},
+                "removed": ["shortlist_a"],
+                "removed_by_field": {"filterMovies": ["shortlist_a"]},
+                "verified": True,
+                "undone": False,
+            },
+            301: {
+                "username": "erin",
+                "fields": {"filterMovies": ("label!=shortlist_a", "")},
+                "removed": ["shortlist_a"],
+                "removed_by_field": {"filterMovies": ["shortlist_a"]},
+                "verified": False,
+                "undone": True,
+            },
+        }
+
+        run_id, events = self._persist(sessions, report)
+
+        labels = [e for e in events if e.scope == "run.group_labels"]
+        assert [(e.level, e.message["action"]) for e in labels] == [
+            ("info", "add"),
+            ("warning", "remove"),
+            ("info", "delete_sentinel"),
+            ("error", "conflict"),
+        ]
+        assert labels[0].message == {
+            "run_id": run_id,
+            "dry_run": False,
+            "action": "add",
+            "section_key": "1",
+            "label": "shortlistgroup_0_1",
+            "rating_keys": [5, 6],
+            "applied": True,
+            "error": None,
+        }
+        assert labels[3].message["slugs"] == ["a", "b"] and labels[3].message["code"] == 4
+        trims = [e for e in events if e.scope == "run.privacy_sync" and e.message.get("step")]
+        assert [(e.level, e.message["step"], e.message["username"]) for e in trims] == [
+            ("info", "trim", "dave"),
+            ("error", "trim_undo", "erin"),
+        ]
+        assert trims[0].message["fields"] == {
+            "filterMovies": {"before": "label!=shortlist_a", "after": "label!=shortlistgroup_0_0"}
+        }
+        assert trims[0].message["removed"] == ["shortlist_a"] and trims[0].message["verified"] is True
+        assert trims[1].message["verified"] is False
+
+    def test_a_trim_that_could_not_be_put_back_is_an_error_event_naming_why(self, sessions):
+        from shortlist.engine.models import RunReport
+
+        report = RunReport(started_at=datetime.now(UTC), dry_run=False)
+        report.filter_flushed = True
+        report.filter_trims = {
+            301: {
+                "username": "erin",
+                "fields": {"filterMovies": ("label!=shortlist_a", "")},
+                "removed": ["shortlist_a"],
+                "removed_by_field": {"filterMovies": ["shortlist_a"]},
+                "verified": False,
+                "undone": False,
+                "undo_error": "RuntimeError: plex.tv 503",
+            }
+        }
+
+        _, events = self._persist(sessions, report)
+
+        trim = next(e for e in events if e.scope == "run.privacy_sync" and e.message.get("step"))
+        assert (trim.level, trim.message["step"], trim.message["undo_error"]) == (
+            "error",
+            "trim_undo_failed",
+            "RuntimeError: plex.tv 503",
+        )
+        check = next(e for e in events if e.scope == "run.privacy_check")
+        assert check.message["flushed"] is True
+
+    def test_the_run_stats_count_trims_skips_and_undos_only_when_a_trim_ran(self, sessions):
+        from shortlist.engine.models import RunReport
+        from shortlist.server.db.models import Run
+
+        quiet = RunReport(started_at=datetime.now(UTC), dry_run=False)
+        run_id, _ = self._persist(sessions, quiet)
+        with sessions() as session:
+            assert "privacy_trim" not in session.get(Run, run_id).stats
+
+        ran = RunReport(started_at=datetime.now(UTC), dry_run=False)
+        ran.trim_ran = True
+        ran.filter_trims = {
+            1: {"username": "a", "fields": {}, "removed": [], "verified": True, "undone": False},
+            2: {"username": "b", "fields": {}, "removed": [], "verified": False, "undone": True},
+        }
+        ran.trim_skipped = {"c": "no_token"}
+        run_id, _ = self._persist(sessions, ran)
+        with sessions() as session:
+            assert session.get(Run, run_id).stats["privacy_trim"] == {
+                "trimmed": 2,
+                "skipped": {"c": "no_token"},
+                "undone": 1,
+            }
+
+    def test_verifications_are_stored_cleared_and_audited(self, sessions):
+        from shortlist.engine.models import RunReport
+        from shortlist.server.db.models import User
+
+        with sessions() as session:
+            session.add_all(
+                [
+                    User(plex_account_id=1, username="a", slug="a", group_code=3),
+                    User(plex_account_id=2, username="b", slug="b", group_code=4, group_verified_code=4),
+                    User(plex_account_id=3, username="c", slug="c"),
+                ]
+            )
+            session.commit()
+        report = RunReport(started_at=datetime.now(UTC), dry_run=False)
+        report.group_verifications = {1: 3, 3: -1}
+        report.group_verifications_cleared = [2]
+
+        _, events = self._persist(sessions, report)
+
+        with sessions() as session:
+            got = {u.plex_account_id: u.group_verified_code for u in session.query(User)}
+            assert got == {1: 3, 2: None, 3: -1}
+        check = next(e for e in events if e.scope == "run.privacy_check")
+        assert check.message["verified"] == {"1": 3, "3": -1}
+        assert check.message["cleared"] == [2]
+
+    def test_a_dry_run_stores_no_verification_and_labels_its_events(self, sessions):
+        from shortlist.engine.models import RunReport
+        from shortlist.server.db.models import User
+
+        with sessions() as session:
+            session.add(User(plex_account_id=1, username="a", slug="a", group_code=3))
+            session.commit()
+        report = RunReport(started_at=datetime.now(UTC), dry_run=True)
+        report.group_verifications = {1: 3}
+        report.group_label_writes = [
+            {"action": "add", "section_key": "1", "label": "shortlistgroup_0_1", "rating_keys": [5], "applied": False}
+        ]
+
+        _, events = self._persist(sessions, report)
+
+        with sessions() as session:
+            assert session.query(User).one().group_verified_code is None
+        assert [e.message["dry_run"] for e in events if e.scope == "run.group_labels"] == [True]
+
+
 SWEEP_REASON = (
     "row was broken beyond repair in place: no share filter could hide it (wrong type for its library, or no "
     "shortlist label at all, an orphan from an interrupted run), or it shared a collection tag with other people's "
