@@ -28,9 +28,12 @@ DISCOVER = DiscoverWatched(
 )
 
 
-def _policy(user_type: UserType, discover: DiscoverWatched = DISCOVER, *, watched_pct: float = 0.0) -> RowPolicy:
-    ctx = MagicMock()
-    ctx.discover_watched = discover
+def _policy(
+    user_type: UserType, discover: DiscoverWatched = DISCOVER, *, watched_pct: float = 0.0, ctx: MagicMock | None = None
+) -> RowPolicy:
+    if ctx is None:
+        ctx = MagicMock()
+        ctx.discover_watched = discover
     return RowPolicy(
         ctx=ctx,
         user=MagicMock(history=[], user_type=user_type),
@@ -124,15 +127,7 @@ class TestFromTheRecordedDiscoverAnswer:
         }
         ctx.discover_watched = read_discover_watched(ctx, [SimpleNamespace(key="1", type="movie")])
 
-        policy = RowPolicy(
-            ctx=ctx,
-            user=MagicMock(history=[], user_type=UserType.OWNER),
-            cfg=MagicMock(watched_show_pct=0.8, watched_pct=0.0),
-            specs=[],
-            library_index={},
-            report=MagicMock(trace={}),
-            resolve=lambda item: None,
-        )
+        policy = _policy(UserType.OWNER, ctx=ctx)
         policy.load_watched_breakdown()
         policy.mark_finished_titles()
 

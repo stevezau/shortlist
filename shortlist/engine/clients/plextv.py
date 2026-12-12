@@ -25,7 +25,7 @@ from shortlist.engine.models import UserType
 
 PLEXTV = "https://plex.tv"
 DISCOVER = "https://discover.provider.plex.tv"
-#: Keys per Discover request. A batch of 200 answered in about a second (recorded 2026-12-12).
+#: Keys per Discover request. A batch of 200 answered in about a second (timed 2026-12-12, a day before the fixture).
 _DISCOVER_CHUNK = 100
 CLIENT_ID = "shortlist"
 
@@ -300,7 +300,7 @@ class PlexTvClient:
 
         Discover holds an account-wide watch state that a server's own items lack when they are an Agregarr
         trailer. Only the server owner's token works: a share's server token gets HTTP 401 (measured
-        2026-12-12), so this is asked of the owner alone.
+        2026-12-12, before the fixture was recorded), so this is asked of the owner alone.
 
         The URL carries the keys and the token rides in a header, so neither is ever logged here.
 

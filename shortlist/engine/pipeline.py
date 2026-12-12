@@ -149,13 +149,15 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
     sections = ctx.plex.sections()
     seed_index, library_index = build_indexes(ctx, users, sections)
     owner_in_run = any(user.user_type is UserType.OWNER for user in users)
-    ctx.discover_watched = read_discover_watched(ctx, sections) if owner_in_run else DiscoverWatched()
     if owner_in_run:
+        ctx.discover_watched = read_discover_watched(ctx, sections)
         logger.info(
             "Discover watch state: checked {}, watched {}",
             ctx.discover_watched.checked,
             len(ctx.discover_watched.movies) + len(ctx.discover_watched.shows),
         )
+    else:
+        ctx.discover_watched = DiscoverWatched()
     # What the delivery libraries now hold — so the server can drop inbox candidates that have since
     # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
     report.library_present = {(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx}
