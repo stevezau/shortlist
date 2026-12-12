@@ -33,9 +33,7 @@ from loguru import logger
 from pydantic import BaseModel, Field
 
 import shortlist
-from shortlist.engine import group_labels
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import RunReport
 from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
 from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, User, iso_utc
@@ -686,15 +684,12 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
                             ctx.plex.delete_owned_collection(collection, "shortlist")
             # Privacy-check collections an interrupted run left behind carry no `shortlist_` label, so the walk
             # above never matched them. `delete_privacy_sentinel` accepts nothing else.
-            sweep = RunReport(started_at=datetime.now(UTC), dry_run=body.dry_run)
-            group_labels.remove_leftover_sentinels(ctx, sweep)
-            for entry in sweep.group_label_writes:
-                deleted.append(entry["label"])
-                deleted_detail.append({"library": "Privacy check", "person": "Shortlist", "title": entry["label"]})
-                if "error" in entry:
-                    raise RuntimeError(f"could not delete the privacy check collection “{entry['label']}”")
+            for sentinel in ctx.plex.privacy_sentinels():
+                deleted.append(sentinel.title)
+                deleted_detail.append({"library": "Privacy check", "person": "Shortlist", "title": sentinel.title})
                 if not body.dry_run:
-                    emit(f"Deleted privacy check collection “{entry['label']}” from Plex")
+                    emit(f"Deleting privacy check collection “{sentinel.title}” from Plex…")
+                    ctx.plex.delete_privacy_sentinel(sentinel)
         except Exception as e:
             return report(), per_user_events, e
 

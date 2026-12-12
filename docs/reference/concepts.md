@@ -168,18 +168,19 @@ Privacy page shows what Plex reports for each account.
 
 ### Group labels
 
-On a server with many shared people, one exclusion per person makes every share filter long, and Plex
-loads Home and libraries more slowly for each account. Group labels keep filters short. Each person gets
+On a server with many shared people, one exclusion per person makes every share filter long. Group labels
+keep filters short. Each person gets
 a code, and each of their rows carries group labels that spell it. An account's filter excludes the
 labels that differ from its own code, so any row with another person's code is hidden from it. However
 many people there are, a filter holds only a few group exclusions.
 
-The `shortlist_<userslug>` exclusion for each person stays in an account's filter until Shortlist has
+The exclusion for each person stays in an account's filter until Shortlist has
 confirmed that Plex hides rows from that account with the group exclusions alone. It checks this on one run
 and removes the person exclusions on a later run. If a private row is still visible after a removal, the exclusions go back and the run logs an
-error. Accounts left alone (see
-[Leaving someone's Plex sharing alone](../guides/people-and-sharing.md#leaving-someones-plex-sharing-alone))
-accounts with a restriction profile, and accounts whose share filter has an allow list (a label or content rating) keep one exclusion per person.
+error. Three kinds of account keep one exclusion per person: accounts left alone (see
+[Leaving someone's Plex sharing alone](../guides/people-and-sharing.md#leaving-someones-plex-sharing-alone)),
+accounts with a restriction profile, and accounts whose share filter has an allow list (a label or content
+rating).
 
 Set `privacy.group_labels` to `off` to go back to one exclusion per person. See
 [Settings](settings.md#key-privacy-group-labels).

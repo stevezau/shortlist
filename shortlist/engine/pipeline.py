@@ -165,7 +165,8 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
     # made this run as marked yet absent from the start-of-run enumeration.
     marked_at_start = _marked_or_none(ctx) if ctx.config.group_labels else None
     if users:
-        _group_label_step(group_labels.claim_codes, ctx, users, owned_at_start)
+        believed = marked_at_start is not None and not group_labels.labels_unreadable(owned_at_start, *marked_at_start)
+        _group_label_step(group_labels.claim_codes, ctx, users, owned_at_start, believed)
         _group_label_step(group_labels.remove_leftover_sentinels, ctx, report)
 
     # Missing-title demand, accumulated across users only when requests are on — the common case

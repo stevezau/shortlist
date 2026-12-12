@@ -222,6 +222,19 @@ class TestClaims:
 
         assert seen == [frozenset(), frozenset({0})]
 
+    def test_nothing_is_claimed_when_the_label_read_is_not_believed(self, pms):
+        """Rows that only read as unlabelled leave their codes out of `taken`; a full pool could hand one out."""
+        state, url = pms
+        ctx = _ctx(state, url)
+        asked = []
+        ctx.claim_group_code = lambda a, t: asked.append(a) or 3
+        sarah = _profile(201, "sarah")
+
+        claim_codes(ctx, [sarah], {}, False)
+
+        assert asked == []
+        assert sarah.group_code is None
+
     @pytest.mark.parametrize(
         "dry_run, group_labels, claim", [(True, True, True), (False, False, True), (False, True, False)]
     )

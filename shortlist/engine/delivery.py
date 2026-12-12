@@ -158,6 +158,11 @@ def rename_or_keep(
     return KEPT
 
 
+def _required_group_labels(profile: UserProfile) -> tuple[str, ...]:
+    """The group labels an existing row's label write must carry, so a stale empty label read cannot strip them."""
+    return () if profile.group_code is None else row_group_labels(profile.group_code)
+
+
 def _group_label_kwargs(profile: UserProfile) -> dict[str, tuple[str, ...]]:
     """`required` group labels for a coded person's new row. Empty for an uncoded person and a shared row, whose
     stand-in profile never has a code, so their writes keep today's shape."""
@@ -1949,7 +1954,7 @@ def _deliver_one(
         if order_work is not None:
             order_work.append((collection, wanted_keys))
         apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=False)
-        stored = plex.stored_label(collection, label)
+        stored = plex.stored_label(collection, label, required=_required_group_labels(profile))
         _apply_shortlist_label(plex, collection, profile.username, group_code=profile.group_code)
         diff.rating_key = _rating_key(collection)
         diff.delivered_keys = wanted_keys
@@ -2045,7 +2050,7 @@ def _deliver_one(
         order_work.append((collection, wanted_keys))
     apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=False)
 
-    stored = plex.stored_label(collection, label)
+    stored = plex.stored_label(collection, label, required=_required_group_labels(profile))
     _apply_shortlist_label(plex, collection, profile.username, group_code=profile.group_code)
     diff.rating_key = _rating_key(collection)
     diff.delivered_keys = wanted_keys

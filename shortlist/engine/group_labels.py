@@ -18,7 +18,7 @@ from plexapi.collection import Collection
 
 from shortlist.engine import filter_flush
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient, sentinel_title
+from shortlist.engine.clients.plex_pms import PlexClient, sentinel_title
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     GROUP_LABEL_PREFIX,
@@ -70,7 +70,9 @@ def _owners(ctx: EngineContext) -> dict[str, int]:
     return {slug: account_id for account_id, slug in ctx.known_slugs.items()}
 
 
-def claim_codes(ctx: EngineContext, users: list[UserProfile], owned: dict[str, OwnedRow]) -> None:
+def claim_codes(
+    ctx: EngineContext, users: list[UserProfile], owned: dict[str, OwnedRow], labels_believed: bool = True
+) -> None:
     """Put each run profile's group code on it, first giving every account that lacks one a code.
 
     Accounts that need one: the run's users, and the owners of private rows already on the server. `taken` is
@@ -80,7 +82,9 @@ def claim_codes(ctx: EngineContext, users: list[UserProfile], owned: dict[str, O
     hidden from trimmed accounts) whatever the setting says.
     """
     try:
-        if not ctx.config.dry_run and ctx.config.group_labels and ctx.claim_group_code is not None:
+        # Rows that only read as unlabelled would leave their codes out of `taken`, and a full pool then hands one
+        # out again (rule 4: an empty label read proves nothing), so an unbelieved read claims nothing this run.
+        if not ctx.config.dry_run and ctx.config.group_labels and ctx.claim_group_code is not None and labels_believed:
             _claim_missing(ctx, ctx.claim_group_code, users, owned)
     finally:
         # Whatever a claim raised, the profile (what delivery labels a row from) matches the map (what is credited).
@@ -211,7 +215,9 @@ def remove_leftover_sentinels(ctx: EngineContext, report: RunReport) -> None:
         _remove_sentinels(ctx, sentinels, report)
         return
     for sentinel in sentinels:
-        report.group_label_writes.append(_sentinel_entry("delete_sentinel", str(sentinel.librarySectionID), sentinel))
+        report.group_label_writes.append(
+            _sentinel_entry("delete_sentinel", str(sentinel.librarySectionID), sentinel.title, [sentinel.ratingKey])
+        )
         logger.info("Dry run: would delete leftover privacy check {!r}", sentinel.title)
 
 
@@ -266,11 +272,27 @@ def _candidates(
     return found
 
 
-def _sentinel_entry(action: str, section_key: str, collection: Collection | None = None) -> dict:
-    label = collection.title if collection is not None else SENTINEL_TITLE_PREFIX
-    entry = {"action": action, "section_key": section_key, "label": label, "applied": False}
-    entry["rating_keys"] = [collection.ratingKey] if collection is not None else []
-    return entry
+def _sentinel_entry(action: str, section_key: str, title: str, rating_keys: Sequence[object] = ()) -> dict:
+    return {
+        "action": action,
+        "section_key": section_key,
+        "label": title,
+        "applied": False,
+        "rating_keys": list(rating_keys),
+    }
+
+
+def _poll_until_applied(ctx: EngineContext, pending: list, recheck: Callable[[list], list]) -> list:
+    """Run `recheck` on what is pending, again every `_POLL_S` for up to `filter_apply_wait_s` while it returns
+    anything. Plex applies a filter change seconds after it is written. Returns what is still pending."""
+    waited = 0.0
+    while pending:
+        pending = recheck(pending)
+        if not pending or waited >= ctx.config.filter_apply_wait_s:
+            break
+        ctx.sleep(_POLL_S)
+        waited += _POLL_S
+    return pending
 
 
 def _create_sentinels(ctx: EngineContext, report: RunReport) -> list[Collection]:
@@ -285,10 +307,11 @@ def _create_sentinels(ctx: EngineContext, report: RunReport) -> list[Collection]
             items = section.all(maxresults=1)
             if not items:
                 continue
-            entry = _sentinel_entry("create_sentinel", str(section.key))
+            title = sentinel_title()
+            entry = _sentinel_entry("create_sentinel", str(section.key), title)
             report.group_label_writes.append(entry)
             with ctx.write_lock:
-                collection = ctx.plex.create_collection(section, sentinel_title(), items)
+                collection = ctx.plex.create_collection(section, title, items)
                 created.append(collection)
                 ctx.plex.stored_label(
                     collection, LABEL_PREFIX, required=(f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1")
@@ -304,7 +327,7 @@ def _create_sentinels(ctx: EngineContext, report: RunReport) -> list[Collection]
 
 def _remove_sentinels(ctx: EngineContext, sentinels: list[Collection], report: RunReport) -> None:
     for sentinel in sentinels:
-        entry = _sentinel_entry("delete_sentinel", str(sentinel.librarySectionID), sentinel)
+        entry = _sentinel_entry("delete_sentinel", str(sentinel.librarySectionID), sentinel.title, [sentinel.ratingKey])
         report.group_label_writes.append(entry)
         try:
             with ctx.write_lock:
@@ -343,13 +366,7 @@ def _verify(ctx: EngineContext, candidates: list[_Candidate], report: RunReport)
             logger.warning("The owner cannot list the privacy check collection; no account is verified this run")
             return
         checks = _checks_per_account(ctx, waiting, section_of, report)
-        waited = 0.0
-        while checks:
-            checks = _record_the_absent(ctx, checks, report)
-            if not checks or waited >= ctx.config.filter_apply_wait_s:
-                break
-            ctx.sleep(_POLL_S)
-            waited += _POLL_S
+        checks = _poll_until_applied(ctx, checks, lambda pending: _record_the_absent(ctx, pending, report))
         for candidate, _keys in checks:
             report.trim_skipped[candidate.user.username] = "sentinel_visible"
             logger.error(
@@ -451,14 +468,9 @@ def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport,
     if not restored:
         return
     filter_flush.flush_filters(ctx, report)
-    waited = 0.0
-    waiting = restored
-    while waiting:
-        waiting = [c for c in waiting if _exposed(ctx, c.user, owned) != []]
-        if not waiting or waited >= ctx.config.filter_apply_wait_s:
-            break
-        ctx.sleep(_POLL_S)
-        waited += _POLL_S
+    waiting = _poll_until_applied(
+        ctx, restored, lambda pending: [c for c in pending if _exposed(ctx, c.user, owned) != []]
+    )
     for candidate in waiting:
         logger.error("{}: still shows other people's rows after the trim was undone", candidate.user.username)
 

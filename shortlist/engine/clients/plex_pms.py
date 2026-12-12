@@ -21,7 +21,7 @@ import uuid
 import xml.etree.ElementTree as ET
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -436,6 +436,12 @@ def _surface_flags(hub) -> tuple[bool, bool, bool]:
         bool(getattr(hub, "promotedToOwnHome", False)),
         bool(getattr(hub, "promotedToSharedHome", False)),
     )
+
+
+def _collection_key(collection: Collection) -> int | None:
+    """A collection's ratingKey as an int, or None when the listing carries none."""
+    key = getattr(collection, "rating_key", None) or getattr(collection, "ratingKey", None)
+    return int(key) if key is not None else None
 
 
 def _marker_account(title: str) -> int | None:
@@ -1236,13 +1242,7 @@ class PlexClient:
         ``sweep_broken_rows`` deletes, and only the label is what a ``label!=`` exclude can match on.
         This is here to make the pair disagree loudly rather than to be believed alone.
         """
-        accounts: set[int] = set()
-        for section in self.sections():
-            for collection in self._section_collections(section):
-                account = _marker_account(collection.title)
-                if account is not None:
-                    accounts.add(account)
-        return accounts
+        return {account for _collection, account in self._marked()}
 
     def marked_collections(self) -> dict[int, int]:
         """ratingKey -> marker account id for every marker-carrying collection (a shared row's is 0).
@@ -1252,12 +1252,19 @@ class PlexClient:
         whose labels read empty.
         """
         marked: dict[int, int] = {}
+        for collection, account in self._marked():
+            key = _collection_key(collection)
+            if key is not None:
+                marked[key] = account
+        return marked
+
+    def _marked(self) -> Iterator[tuple[Collection, int]]:
+        """Every collection in the cached listing whose title carries a marker, with the marker's account id."""
         for section in self.sections():
             for collection in self._section_collections(section):
                 account = _marker_account(collection.title)
                 if account is not None:
-                    marked[int(collection.ratingKey)] = account  # type: ignore[arg-type]
-        return marked
+                    yield collection, account
 
     def list_owned_collections(self, label_prefix: str = "shortlist") -> list[dict]:
         """Every shortlist-owned collection currently on the server — one entry each (NOT collapsed by
@@ -1522,9 +1529,9 @@ class PlexClient:
         visible: set[int] = set()
         for section in self.sections():
             for collection in self._section_collections(section):
-                key = getattr(collection, "rating_key", None) or getattr(collection, "ratingKey", None)
+                key = _collection_key(collection)
                 if key is not None:
-                    visible.add(int(key))
+                    visible.add(key)
         return visible
 
     def _is_sentinel(self, collection: Collection) -> bool:

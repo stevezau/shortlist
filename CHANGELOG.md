@@ -8,7 +8,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Changed
 
-- Share filters stay short on servers with many shared people, so Home and libraries load faster for them. Set `privacy.group_labels` to `off` to keep one exclusion per person. See [Group labels](docs/reference/concepts.md#group-labels).
+- Each share filter holds a few entries however many people share the server. Set `privacy.group_labels` to `off` to keep one exclusion per person. See [Group labels](docs/reference/concepts.md#group-labels). ([#262](https://github.com/stevezau/shortlist/pull/262))
 
 ### Fixed
 
