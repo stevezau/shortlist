@@ -144,7 +144,7 @@ For the four-step build of a row and the one part AI does, see [AI web search](.
 Each row is a Plex collection labelled `shortlist_<userslug>`. Every other account's share filter gets
 exclusions for that label, merged into its existing share filter and never rebuilt, so only the row's
 owner sees it. On a server with many people, [group labels](#group-labels) keep those filters short. If you
-have set restrictions of your own on an account (a content rating, or a label allow-list), Shortlist joins its exclusion to them with **and**,
+have set conditions of your own on an account's share filter (a content rating, or a label allow-list), Shortlist joins its exclusion to them with **and**,
 so both apply. Shortlist also picks only titles that person can see, checking as them, so an allow-list
 gives a row of the titles it admits and a narrow one gives a short row.
 
@@ -170,18 +170,16 @@ Privacy page shows what Plex reports for each account.
 
 On a server with many shared people, one exclusion per person makes every share filter long, and Plex
 loads Home and libraries more slowly for each account. Group labels keep filters short. Each person gets
-a code, and each of their rows carries 7 group labels that spell it. An account's filter excludes the 7
-labels that differ from its own code, so any row with another person's code is hidden from it. Whatever
-the number of people, a filter holds at most 7 group exclusions. An account without a code (not yet known to
-Shortlist, or no free code among the 128) holds 2.
+a code, and each of their rows carries group labels that spell it. An account's filter excludes the
+labels that differ from its own code, so any row with another person's code is hidden from it. However
+many people there are, a filter holds only a few group exclusions.
 
 The `shortlist_<userslug>` exclusion for each person stays in an account's filter until Shortlist has
-confirmed that Plex hides rows from that account with the group exclusions alone. It checks this on a run
-with a privacy check collection, and only on a later run does it remove the person exclusions the group labels
-cover. If a private row is still visible after a removal, the exclusions go back and the run logs an
+confirmed that Plex hides rows from that account with the group exclusions alone. It checks this on one run
+and removes the person exclusions on a later run. If a private row is still visible after a removal, the exclusions go back and the run logs an
 error. Accounts left alone (see
 [Leaving someone's Plex sharing alone](../guides/people-and-sharing.md#leaving-someones-plex-sharing-alone))
-and accounts with a restriction profile keep one exclusion per person.
+accounts with a restriction profile, and accounts whose share filter has an allow list (a label or content rating) keep one exclusion per person.
 
 Set `privacy.group_labels` to `off` to go back to one exclusion per person. See
 [Settings](settings.md#key-privacy-group-labels).

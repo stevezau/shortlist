@@ -60,7 +60,6 @@ from shortlist.engine.privacy import (
     clear_our_excludes,
     credited_for_account,
     row_group_labels,
-    row_groups_of,
     shared_label_audiences,
     shortlist_labels_in,
     sync_user_restrictions,
@@ -694,13 +693,14 @@ def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport)
     except Exception as e:
         logger.warning("trim skipped: could not read the server state ({})", type(e).__name__)
         return True
-    if group_labels.labels_unreadable(owned, marked_accounts, marked_keys):
+    believed = group_labels.believed_row_groups(owned, marked_accounts, marked_keys)
+    if believed is None:
         logger.warning("trim skipped: a row of ours reads as unlabelled, so the label read is not believed")
         return True
     own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
     audience = _server_audience(users, roster, own_slugs)
     try:
-        return group_labels.verify_and_trim(ctx, audience, roster, owned, row_groups_of(owned.values()), report)
+        return group_labels.verify_and_trim(ctx, audience, roster, owned, believed, report)
     except Exception as e:
         logger.error("verifying and trimming share filters failed ({}); nothing more is trimmed", type(e).__name__)
         unconfirmed = [
@@ -939,9 +939,8 @@ def _exclude_first_rows(
     own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
     shared_labels = shared_label_audiences(ctx.config)
     written_accounts = 0
-    row_groups = None
-    if start_marked is not None and not group_labels.labels_unreadable(start_rows, *start_marked):
-        row_groups = row_groups_of(start_rows.values())
+    row_groups = None if start_marked is None else group_labels.believed_row_groups(start_rows, *start_marked)
+    if row_groups is not None:
         # The code the row was labelled with: delivery reads the profile, never the map a failed claim left ahead.
         owner_code = next((u.group_code for u in users if u.slug == who), None)
         if owner_code is not None and who in stored_labels:
@@ -1353,11 +1352,8 @@ def _privacy_sync_phase(
     # None (legacy: one exclude per person) when group labels are off or the enumeration failed.
     # Nor when a row of ours reads as unlabelled: that read is not believed (`labels_unreadable`).
     row_groups = (
-        row_groups_of(owned.values())
-        if ctx.config.group_labels
-        and collections_known
-        and marked_accounts is not None
-        and not group_labels.labels_unreadable(owned, marked_accounts, marked_keys)
+        group_labels.believed_row_groups(owned, marked_accounts, marked_keys)
+        if ctx.config.group_labels and collections_known and marked_accounts is not None
         else None
     )
     # Every CONFIGURED shared row: label -> its audience (None = public, seen by all). This is the

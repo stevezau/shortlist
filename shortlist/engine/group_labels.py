@@ -40,6 +40,7 @@ from shortlist.engine.privacy import (
     merge_label_excludes,
     plan_trim,
     row_group_labels,
+    row_groups_of,
     unhidden_rows_visible_to,
 )
 
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "backfill_group_labels",
+    "believed_row_groups",
     "claim_codes",
     "labels_unreadable",
     "remove_leftover_sentinels",
@@ -124,6 +126,16 @@ def labels_unreadable(
     return not set(marked_keys) <= labelled
 
 
+def believed_row_groups(
+    owned: Mapping[str, OwnedRow], marked_accounts: set[int] | None, marked_keys: Iterable[int]
+) -> dict[str, list[frozenset[str]]] | None:
+    """The group labels of each person's rows, or None when the enumeration of our rows cannot be believed
+    (`labels_unreadable`), so no group exclude may be credited on it."""
+    if labels_unreadable(owned, marked_accounts, marked_keys):
+        return None
+    return row_groups_of(owned.values())
+
+
 def _record_conflicts(rows: dict[str, OwnedRow], report: RunReport) -> None:
     """A complete code carried by rows of two different owners: log it and record it, leave the rows to the fix."""
     owners_by_code: dict[int, set[str]] = defaultdict(set)
@@ -152,9 +164,9 @@ def backfill_group_labels(ctx: EngineContext, report: RunReport) -> None:
     if not ctx.config.group_labels:
         return
     ctx.plex.invalidate_collections_cache()
-    owned = {slug: row for slug, row in ctx.plex.owned_collections(LABEL_PREFIX).items() if slug in _owners(ctx)}
-    _record_conflicts(owned, report)
     owners = _owners(ctx)
+    owned = {slug: row for slug, row in ctx.plex.owned_collections(LABEL_PREFIX).items() if slug in owners}
+    _record_conflicts(owned, report)
     adds: dict[tuple[str, str], list[int]] = defaultdict(list)
     removes: dict[tuple[str, str], list[int]] = defaultdict(list)
     for slug, row in owned.items():
@@ -194,25 +206,13 @@ def backfill_group_labels(ctx: EngineContext, report: RunReport) -> None:
 def remove_leftover_sentinels(ctx: EngineContext, report: RunReport) -> None:
     """Delete privacy-check collections an interrupted run left behind. `delete_privacy_sentinel` refuses
     anything else."""
-    for sentinel in ctx.plex.privacy_sentinels():
-        entry = {
-            "action": "delete_sentinel",
-            "section_key": str(sentinel.librarySectionID),
-            "label": sentinel.title,
-            "rating_keys": [sentinel.ratingKey],
-            "applied": False,
-        }
-        report.group_label_writes.append(entry)
-        if ctx.config.dry_run:
-            logger.info("Dry run: would delete leftover privacy check {!r}", sentinel.title)
-            continue
-        try:
-            with ctx.write_lock:
-                ctx.plex.delete_privacy_sentinel(sentinel)
-            entry["applied"] = True
-        except Exception as exc:
-            logger.warning("Could not delete leftover privacy check ({})", _why(exc))
-            entry["error"] = _why(exc)
+    sentinels = ctx.plex.privacy_sentinels()
+    if not ctx.config.dry_run:
+        _remove_sentinels(ctx, sentinels, report)
+        return
+    for sentinel in sentinels:
+        report.group_label_writes.append(_sentinel_entry("delete_sentinel", str(sentinel.librarySectionID), sentinel))
+        logger.info("Dry run: would delete leftover privacy check {!r}", sentinel.title)
 
 
 @dataclass
@@ -267,7 +267,8 @@ def _candidates(
 
 
 def _sentinel_entry(action: str, section_key: str, collection: Collection | None = None) -> dict:
-    entry = {"action": action, "section_key": section_key, "label": SENTINEL_TITLE_PREFIX, "applied": False}
+    label = collection.title if collection is not None else SENTINEL_TITLE_PREFIX
+    entry = {"action": action, "section_key": section_key, "label": label, "applied": False}
     entry["rating_keys"] = [collection.ratingKey] if collection is not None else []
     return entry
 

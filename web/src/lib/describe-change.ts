@@ -239,7 +239,7 @@ function groupLabelsChange(message: Message, dry: boolean): ChangeDescription {
     const created = action === "create_sentinel";
     change = error
       ? `Couldn't ${created ? "create" : "remove"} the privacy check collection: ${error}`
-      : `${dry ? (created ? "Would create" : "Would remove") : created ? "Privacy check collection created" : "Privacy check collection removed"}`;
+      : `${dry ? (created ? "Would create the privacy check collection" : "Would remove the privacy check collection") : created ? "Privacy check collection created" : "Privacy check collection removed"}`;
     return { who: "Privacy labels", what: library, change };
   }
   const added = action === "add";

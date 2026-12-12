@@ -1522,7 +1522,9 @@ class PlexClient:
         visible: set[int] = set()
         for section in self.sections():
             for collection in self._section_collections(section):
-                visible.add(int(str(collection.ratingKey)))
+                key = getattr(collection, "rating_key", None) or getattr(collection, "ratingKey", None)
+                if key is not None:
+                    visible.add(int(key))
         return visible
 
     def _is_sentinel(self, collection: Collection) -> bool:
