@@ -6,6 +6,10 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Changed
+
+- Share filters stay short on servers with many shared people, so Home and libraries load faster for them. Set `privacy.group_labels` to `off` to keep one exclusion per person. See [Group labels](docs/reference/concepts.md#group-labels).
+
 ### Fixed
 
 - A film or show someone watched stays watched after it leaves your server, so its Agregarr trailer is no longer picked for them. Watches Shortlist had already dropped can't be restored. ([#226](https://github.com/stevezau/shortlist/issues/226))

@@ -421,6 +421,7 @@ VALIDATORS = {
     "recommendations.dislike_threshold": _bounded_float(0.0, 6.0),
     # Above 1 only affects READ-ONLY jobs — Plex writers stay exclusive whatever this says.
     "jobs.max_parallel_readonly": _bounded_int(1, 8),
+    "privacy.group_labels": _one_of("auto", "off"),
     "log.level": _one_of("TRACE", "DEBUG", "INFO", "WARNING", "ERROR"),
     # "ollama" stays accepted: it is the pre-merge name for openai_compatible, and an instance
     # configured before the merge still has it stored.

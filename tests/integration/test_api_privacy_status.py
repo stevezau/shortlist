@@ -797,3 +797,132 @@ class TestAMeasuredUnhideableRowIsNeverPaintedGreen:
 
         assert body["enforcement"]["measured"] is False
         assert body["enforcement"]["unhideable"] == {}
+
+
+def _coded_rows_on_plex(monkeypatch, rows: dict[str, set[str]]) -> None:
+    """Per-person rows that carry these group labels (one row each, in a movie library)."""
+    from shortlist.server.services import privacy_status
+
+    owned = {
+        slug: OwnedRow(
+            label=f"Shortlist_{slug}",
+            rating_keys=[i],
+            section_types={"movie", "show"},
+            group_labels=[frozenset(labels)],
+            section_keys=["1"],
+        )
+        for i, (slug, labels) in enumerate(rows.items(), start=1)
+    }
+    monkeypatch.setattr(
+        privacy_status,
+        "_plex_client",
+        lambda _store: SimpleNamespace(
+            owned_collections=lambda _prefix: owned,
+            owned_row_surfaces=lambda flags=False: [],
+        ),
+    )
+
+
+class TestGroupLabels:
+    def test_a_person_hidden_only_by_group_labels_is_not_missing(self, client: TestClient, monkeypatch):
+        """A trimmed account holds 7 group excludes and no person label. Their rows are hidden, so the page must
+        not call them missing, and the 7 group excludes are ours, not "other conditions"."""
+        from shortlist.engine.privacy import group_excludes, row_group_labels
+
+        _seed_users(
+            client,
+            [
+                {"slug": "sarah", "plex_account_id": 1000, "enabled": True, "group_code": 3, "group_verified_code": 3},
+                {"slug": "mike", "plex_account_id": 1001, "enabled": True, "group_code": 4},
+            ],
+        )
+        _coded_rows_on_plex(monkeypatch, {"mike": set(row_group_labels(4)), "sarah": set(row_group_labels(3))})
+        excludes = ",".join(sorted(group_excludes(3)))
+        _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes}")}, ids={"sarah": 1000})
+
+        sarah = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+
+        assert sarah["missing"] == []
+        assert sarah["state"] == "hiding"
+        assert sarah["hides"] == ["shortlist_mike"]
+        assert sarah["other_conditions"] == []
+
+    def test_a_partially_coded_person_is_missing_until_their_label_is_back(self, client: TestClient, monkeypatch):
+        from shortlist.engine.privacy import group_excludes, row_group_labels
+
+        _seed_users(
+            client,
+            [
+                {"slug": "sarah", "plex_account_id": 1000, "enabled": True, "group_code": 3, "group_verified_code": 3},
+                {"slug": "mike", "plex_account_id": 1001, "enabled": True, "group_code": 4},
+            ],
+        )
+        partial = {label for label in row_group_labels(4) if label.split("_")[1] in "3456"}
+        _coded_rows_on_plex(monkeypatch, {"mike": partial, "sarah": set(row_group_labels(3))})
+        excludes = ",".join(sorted(group_excludes(3)))
+
+        _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes}")}, ids={"sarah": 1000})
+        before = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+        _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes},shortlist_mike")}, ids={"sarah": 1000})
+        after = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+
+        assert (before["state"], before["missing"]) == ("missing", ["shortlist_mike"])
+        assert (after["state"], after["missing"]) == ("hiding", [])
+
+    def test_group_excludes_in_one_field_do_not_vouch_for_the_other(self, client: TestClient, monkeypatch):
+        from shortlist.engine.privacy import group_excludes, row_group_labels
+
+        _seed_users(
+            client,
+            [
+                {"slug": "sarah", "plex_account_id": 1000, "enabled": True, "group_code": 3, "group_verified_code": 3},
+                {"slug": "mike", "plex_account_id": 1001, "enabled": True, "group_code": 4},
+            ],
+        )
+        _coded_rows_on_plex(monkeypatch, {"mike": set(row_group_labels(4))})
+        excludes = ",".join(sorted(group_excludes(3)))
+        _roster(
+            monkeypatch, {"sarah": {"filterMovies": f"label!={excludes}", "filterTelevision": ""}}, ids={"sarah": 1000}
+        )
+
+        sarah = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+
+        assert sarah["missing"] == ["shortlist_mike"]
+
+    def test_group_excludes_the_server_never_verified_are_not_credited(self, client: TestClient, monkeypatch):
+        """The writer keeps the person label until the server verified the account's code, so the status must not
+        call the person hidden on the strength of excludes the writer would not credit."""
+        from shortlist.engine.privacy import group_excludes, row_group_labels
+
+        _seed_users(
+            client,
+            [
+                {"slug": "sarah", "plex_account_id": 1000, "enabled": True, "group_code": 3},
+                {"slug": "mike", "plex_account_id": 1001, "enabled": True, "group_code": 4},
+            ],
+        )
+        _coded_rows_on_plex(monkeypatch, {"mike": set(row_group_labels(4)), "sarah": set(row_group_labels(3))})
+        excludes = ",".join(sorted(group_excludes(3)))
+        _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes}")}, ids={"sarah": 1000})
+
+        sarah = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+
+        assert sarah["missing"] == ["shortlist_mike"]
+
+    def test_a_verification_of_another_code_is_not_credited(self, client: TestClient, monkeypatch):
+        from shortlist.engine.privacy import group_excludes, row_group_labels
+
+        _seed_users(
+            client,
+            [
+                {"slug": "sarah", "plex_account_id": 1000, "enabled": True, "group_code": 3, "group_verified_code": 5},
+                {"slug": "mike", "plex_account_id": 1001, "enabled": True, "group_code": 4},
+            ],
+        )
+        _coded_rows_on_plex(monkeypatch, {"mike": set(row_group_labels(4)), "sarah": set(row_group_labels(3))})
+        excludes = ",".join(sorted(group_excludes(3)))
+        _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes}")}, ids={"sarah": 1000})
+
+        sarah = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+
+        assert sarah["missing"] == ["shortlist_mike"]

@@ -254,7 +254,10 @@ def _no_retry_backoff_waits(monkeypatch):
 
 @pytest.fixture
 def engine_config() -> EngineConfig:
-    return EngineConfig(row_size=5, min_history=3, candidates_pre_rank=10, max_seeds=10)
+    # No share-filter waits: the engine defaults are the real server's 30 s flush gap and 45 s apply wait.
+    return EngineConfig(
+        row_size=5, min_history=3, candidates_pre_rank=10, max_seeds=10, filter_flush_gap_s=0.0, filter_apply_wait_s=0.0
+    )
 
 
 @pytest.fixture

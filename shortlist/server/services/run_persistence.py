@@ -977,6 +977,8 @@ def persist_report(
         audit_sweep(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_filter_writes(session, report, dry_run=report.dry_run, run_id=run_id)
+        audit_group_labels(session, report, dry_run=report.dry_run, run_id=run_id)
+        persist_group_verifications(session, report, dry_run=report.dry_run)
         audit_demotions(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_orphan_deletes(session, report, dry_run=report.dry_run, run_id=run_id)
         _emit_hub_ordering_events(session, run_id, report)
@@ -1545,6 +1547,89 @@ def audit_filter_writes(
         )
 
 
+def audit_group_labels(
+    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
+) -> None:
+    """Audit the group-label side of a pass next to `audit_filter_writes` (plex-safety rule 10).
+
+    One `run.group_labels` event per label write (backfill adds and removes, privacy-check collections deleted,
+    code conflicts); one `run.privacy_sync` event per trimmed account, `step="trim"`, or `step="trim_undo"` at
+    level error when the trim was merged back after a leak; and one `run.privacy_check` event for what the pass
+    verified, cleared, skipped and flushed. Each adds nothing when the pass had nothing to say.
+    """
+    origin = {"job": job} if job is not None else {}
+    for entry in report.group_label_writes:
+        conflict = entry["action"] == "conflict"
+        failed = entry.get("error") is not None
+        _add_event(
+            session,
+            "run.group_labels",
+            "error" if conflict else "warning" if failed else "info",
+            run_id,
+            dry_run=dry_run,
+            action=entry["action"],
+            section_key=entry.get("section_key"),
+            label=entry.get("label"),
+            rating_keys=entry.get("rating_keys", []),
+            applied=entry["applied"],
+            error=entry.get("error"),
+            **({"code": entry["code"], "slugs": entry["slugs"]} if conflict else {}),
+            **origin,
+        )
+    for account_id, trim in report.filter_trims.items():
+        undone = bool(trim.get("undone"))
+        undo_error = trim.get("undo_error")
+        _add_event(
+            session,
+            "run.privacy_sync",
+            "error" if undone or undo_error else "info",
+            run_id,
+            dry_run=dry_run,
+            step="trim_undo_failed" if undo_error else "trim_undo" if undone else "trim",
+            plex_account_id=account_id,
+            username=trim["username"],
+            fields={field: {"before": before, "after": after} for field, (before, after) in trim["fields"].items()},
+            removed=trim["removed"],
+            verified=trim["verified"],
+            **({"undo_error": undo_error} if undo_error else {}),
+            **origin,
+        )
+    flushed = report.filter_flushed
+    if report.group_verifications or report.group_verifications_cleared or report.trim_skipped or flushed:
+        _add_event(
+            session,
+            "run.privacy_check",
+            "info",
+            run_id,
+            dry_run=dry_run,
+            verified=dict(report.group_verifications),
+            cleared=list(report.group_verifications_cleared),
+            skipped=dict(report.trim_skipped),
+            flushed=flushed,
+            **origin,
+        )
+
+
+def persist_group_verifications(session: Session, report: RunReport, *, dry_run: bool) -> None:
+    """Store the codes the engine verified this pass, and delete the records it cleared.
+
+    A dry run verifies nothing real, so it stores nothing. A record is cleared when an account's sharing is left
+    alone; a code change clears it in `group_codes.claim_group_code`.
+    """
+    if dry_run:
+        return
+    wanted = set(report.group_verifications) | set(report.group_verifications_cleared)
+    if not wanted:
+        return
+    users = {u.plex_account_id: u for u in session.query(User).filter(User.plex_account_id.in_(wanted))}
+    for account_id in report.group_verifications_cleared:
+        if account_id in users:
+            users[account_id].group_verified_code = None
+    for account_id, code in report.group_verifications.items():
+        if account_id in users:
+            users[account_id].group_verified_code = code
+
+
 def _emit_hub_ordering_events(session: Session, run_id: int, report) -> None:
     # Recommended-shelf reorders. Moving a managed hub shifts every collection's position on a
     # server-wide shelf that a co-managing tool (Kometa) also cares about, so each library we
@@ -1845,6 +1930,12 @@ def _finalize_run(
     # run that died in the sweep phase published an empty finding and silently cleared a live alert
     # and every badge. Absent now means "this run did not measure", which is what they already
     # assumed it meant.
+    if report.trim_ran:
+        stats["privacy_trim"] = {
+            "trimmed": len(report.filter_trims),
+            "skipped": dict(report.trim_skipped),
+            "undone": sum(1 for t in report.filter_trims.values() if t.get("undone")),
+        }
     if report.unhideable_measured:
         stats["unhideable_rows"] = {name: list(keys) for name, keys in report.unhideable_rows.items()}
         # Same measured-flag discipline, same reason: the privacy loop that fills it ran, so empty is a

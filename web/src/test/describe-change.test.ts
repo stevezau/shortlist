@@ -516,6 +516,89 @@ describe("describeChange — the variants inside a scope", () => {
     expect(changeFailed(e)).toBe(true);
   });
 
+  it("sums group labels into one phrase instead of listing each", () => {
+    const after = Array.from({ length: 7 }, (_, bit) => `ShortlistGroup_${bit}_1`).join(",");
+    const e = event("run.privacy_sync", {
+      run_id: 20,
+      dry_run: false,
+      plex_account_id: 7,
+      username: "jess",
+      fields: { filterMovies: { before: "label!=shortlist_sarah", after: `label!=shortlist_sarah,${after}` } },
+    });
+
+    expect(describeChange(e).change).toBe("Share filter merged: 7 group labels added");
+    expect(
+      describeChange(event("run.privacy_sync", { ...e.message, dry_run: true })).change,
+    ).toBe("Would merge 7 group labels into the share filter");
+  });
+
+  it("describes a trim and an undone trim", () => {
+    const fields = { filterMovies: { before: "label!=shortlist_sarah,shortlist_kid", after: "label!=shortlist_sarah" } };
+    const trim = event("run.privacy_sync", { step: "trim", dry_run: false, username: "jess", fields });
+    expect(describeChange(trim).change).toBe(
+      "Share filter trimmed: `label!=shortlist_kid` removed, the group labels already cover it",
+    );
+    const undo = event("run.privacy_sync", {
+      step: "trim_undo",
+      dry_run: false,
+      username: "jess",
+      fields: { filterMovies: { before: fields.filterMovies.after, after: fields.filterMovies.before } },
+    }, "error");
+    expect(describeChange(undo).change).toBe(
+      "Trim undone, a private row was still visible: `label!=shortlist_kid` put back",
+    );
+  });
+
+  it("describes group label writes, privacy check collections and the check result", () => {
+    const add = event("run.group_labels", {
+      action: "add", section_key: "1", label: "shortlistgroup_0_1", rating_keys: [1, 2, 3], applied: true, dry_run: false,
+    });
+    expect(describeChange(add)).toEqual({
+      who: "Privacy labels",
+      what: "Library 1",
+      change: "Added shortlistgroup_0_1 to 3 rows",
+    });
+    expect(describeChange(event("run.group_labels", { ...add.message, action: "remove", dry_run: true })).change).toBe(
+      "Would remove shortlistgroup_0_1 from 3 rows",
+    );
+    expect(
+      describeChange(event("run.group_labels", { action: "create_sentinel", section_key: "2", dry_run: false })).change,
+    ).toBe("Privacy check collection created");
+    expect(
+      describeChange(event("run.group_labels", { action: "delete_sentinel", section_key: "2", dry_run: false })).change,
+    ).toBe("Privacy check collection removed");
+    expect(
+      describeChange(event("run.group_labels", { action: "conflict", code: 5, slugs: ["shortlist_a", "shortlist_b"] })).change,
+    ).toBe("a and b carry the same group code");
+    expect(
+      describeChange(
+        event("run.privacy_check", { verified: { "7": 5 }, cleared: [], skipped: { jess: "no_token" }, flushed: true, dry_run: false }),
+      ).change,
+    ).toBe("Confirmed the group labels hide rows for 1 account; 1 account keeps its per-person exclusions; Plex was asked to reload the share filters");
+  });
+
+  it("counts earlier confirmations reset and accounts that keep their per-person exclusions", () => {
+    expect(
+      describeChange(
+        event("run.privacy_check", { verified: {}, cleared: [4, 5], skipped: { jess: "no_token", ana: "no_library" }, dry_run: false }),
+      ).change,
+    ).toBe("2 earlier confirmations reset; 2 accounts keep their per-person exclusions");
+  });
+
+  it("says a trim that could not be put back is still in place", () => {
+    const change = describeChange(
+      event("run.privacy_sync", {
+        step: "trim_undo_failed",
+        username: "erin",
+        fields: { filterMovies: { before: "label!=shortlist_a", after: "" } },
+        undo_error: "RuntimeError: plex.tv 503",
+        dry_run: false,
+      }),
+    ).change;
+    expect(change).toContain("could not be put back");
+    expect(change).toContain("RuntimeError: plex.tv 503");
+  });
+
   it("phrases a dry-run share-filter merge as what it would do", () => {
     const e = event("run.privacy_sync", {
       run_id: 14,

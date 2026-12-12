@@ -28,8 +28,8 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import NullCurator
 from shortlist.engine.delivery import row_marker, strip_marker
 from shortlist.engine.history import ShareTokenWatchSource
+from shortlist.engine.models import EngineConfig as _EngineConfig
 from shortlist.engine.models import (
-    EngineConfig,
     HubAnchor,
     MediaType,
     RowOverride,
@@ -56,6 +56,12 @@ from tests.fakes.fake_plex import (
 )
 from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
+
+
+def EngineConfig(**kwargs) -> _EngineConfig:
+    """The engine config with no share-filter waits: the engine defaults are a real server's 30 s and 45 s."""
+    return _EngineConfig(filter_flush_gap_s=0.0, filter_apply_wait_s=0.0, **kwargs)
+
 
 pytestmark = pytest.mark.integration
 

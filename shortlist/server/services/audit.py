@@ -89,6 +89,8 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         "run.sweep",
         "run.orphan_delete",
         "run.privacy_sync",
+        "run.group_labels",
+        "run.privacy_check",
         "run.demote",
         "run.hub_order",
         "run.hub_unplaced",

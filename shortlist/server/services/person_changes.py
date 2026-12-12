@@ -195,6 +195,9 @@ def apply_person_in_session(session: Session, mutation: PersonMutation) -> User:
         raise HTTPException(status_code=404, detail="user not found")
     for key, value in mutation.values.items():
         setattr(user, key, value)
+    if mutation.values.get("manage_sharing") is False:
+        # The pass this queues takes the group excludes off their filter, so the record vouching for them is void.
+        user.group_verified_code = None
     if mutation.identity_changed:
         user.seerr_identity = mutation.seerr_identity
     _log_person_changes(session, mutation)

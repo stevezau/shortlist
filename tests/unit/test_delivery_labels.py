@@ -6,9 +6,12 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
+
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import deliver_rows, row_marker
+from shortlist.engine.delivery import _reclaim_orphaned_name, deliver_rows, row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType, Pick
+from shortlist.engine.privacy import row_group_labels
 from tests.conftest import make_profile
 from tests.unit.delivery_support import (
     _labelling_plex_mock,
@@ -333,3 +336,65 @@ class TestMarkedAccountIds:
 
     def test_an_empty_listing_yields_an_empty_set(self):
         assert self._client([[], []]).marked_account_ids() == set()
+
+
+class TestGroupLabelsOnNewRows:
+    """Once share filters are trimmed, a coded person's group labels are the only thing hiding a new row from
+    some accounts. They go on in the same write as the person label, and a row without them does not live."""
+
+    def _plex(self, movies):
+        plex = MagicMock(spec=PlexClient)
+        plex.fetch_items.return_value = ([], [])
+        plex.sections.return_value = [movies]
+        plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        plex.find_owned_collections.return_value = []
+        return _labelling_plex_mock(plex)
+
+    def test_a_coded_persons_new_row_gets_all_seven_in_the_person_label_write(
+        self, engine_config: EngineConfig, movies
+    ):
+        plex = self._plex(movies)
+
+        deliver_rows(plex, make_profile(group_code=5), picks(), engine_config)
+
+        creating = [c for c in plex.stored_label.call_args_list if c.args[1] == "shortlist_sarah"]
+        assert len(creating) == 1
+        assert creating[0].kwargs["required"] == row_group_labels(5)
+        assert len(creating[0].kwargs["required"]) == 7
+        assert creating[0].kwargs["extra"] == LABEL_PREFIX
+
+    def test_a_new_row_whose_group_labels_fail_is_deleted(self, engine_config: EngineConfig, movies):
+        plex = self._plex(movies)
+        plex.stored_label.side_effect = RuntimeError("label 'shortlistgroup_0_1' did not persist")
+
+        with pytest.raises(RuntimeError, match="did not persist"):
+            deliver_rows(plex, make_profile(group_code=5), picks(), engine_config)
+
+        plex.create_collection.return_value.delete.assert_called_once()
+
+    def test_the_rename_helper_carries_the_owners_code(self, engine_config: EngineConfig, movies):
+        plex = self._plex(movies)
+        collection = MagicMock()
+
+        _reclaim_orphaned_name(
+            plex,
+            collection,
+            "Row",
+            make_profile(group_code=9),
+            movies,
+            label="shortlist_sarah",
+            marker="",
+            spare_item=MagicMock(),
+        )
+
+        call = plex.stored_label.call_args
+        assert call.args[1] == "shortlist_sarah"
+        assert call.kwargs["required"] == row_group_labels(9)
+
+    def test_an_uncoded_person_and_a_shared_row_get_no_group_labels(self, engine_config: EngineConfig, movies):
+        plex = self._plex(movies)
+
+        deliver_rows(plex, make_profile(), picks(), engine_config)
+        deliver_rows(plex, make_profile(username="Everyone", account_id=0), picks(), engine_config)
+
+        assert all("required" not in c.kwargs for c in plex.stored_label.call_args_list)

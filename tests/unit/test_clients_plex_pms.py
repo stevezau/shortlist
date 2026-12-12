@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import ClassVar
 from unittest.mock import MagicMock
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import pytest
@@ -1075,3 +1077,139 @@ class TestTimingHTTPAdapter:
         joined = "\n".join(lines)
         assert "ERR" in joined  # the failed attempt is still timed and logged
         assert "SECRETTOKEN" not in joined
+
+
+def _tags(*names: str) -> list[SimpleNamespace]:
+    return [SimpleNamespace(tag=name) for name in names]
+
+
+class TestGroupLabels:
+    def test_owned_collections_reports_each_rows_group_labels_and_section(self, mock_plex: PlexClient):
+        row = MagicMock(ratingKey=7)
+        row.labels = _tags("Shortlist_sarah", "Shortlist", "Shortlistgroup_3_1", "Shortlistgroup_0_0")
+        shared = MagicMock(ratingKey=8)
+        shared.labels = _tags("Shortlist_sarah")
+        section = MagicMock()
+        section.type, section.key = "movie", "4"
+        section.collections.return_value = [row, shared]
+        mock_plex._server.library.sections.return_value = [section]
+
+        owned = mock_plex.owned_collections("shortlist")["sarah"]
+
+        assert owned.rating_keys == [7, 8]
+        assert owned.group_labels == [frozenset({"shortlistgroup_3_1", "shortlistgroup_0_0"}), frozenset()]
+        assert owned.section_keys == ["4", "4"]
+
+    def test_stored_label_raises_when_a_required_label_does_not_persist(self, mock_plex: PlexClient):
+        collection = MagicMock()
+        collection.labels = []
+        collection.addLabel.side_effect = lambda tags: setattr(collection, "labels", _tags("Shortlist_Alice"))
+
+        with pytest.raises(RuntimeError, match="did not persist"):
+            mock_plex.stored_label(collection, "shortlist_alice", required=("shortlistgroup_0_1",))
+
+    def test_stored_label_sends_the_required_labels_in_the_same_write(self, mock_plex: PlexClient):
+        collection = MagicMock()
+        collection.labels = []
+        collection.addLabel.side_effect = lambda tags: setattr(
+            collection, "labels", [SimpleNamespace(tag=t.capitalize()) for t in tags]
+        )
+
+        stored = mock_plex.stored_label(
+            collection, "shortlist_alice", required=("shortlistgroup_0_1", "shortlistgroup_1_0"), extra="shortlist"
+        )
+
+        assert stored == "Shortlist_alice"
+        assert collection.addLabel.call_count == 1
+        assert collection.addLabel.call_args.args[0] == [
+            "shortlist_alice",
+            "shortlistgroup_0_1",
+            "shortlistgroup_1_0",
+            "shortlist",
+        ]
+
+    def test_the_fallback_keeps_required_labels(self, mock_plex: PlexClient, monkeypatch):
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.time.sleep", lambda _s: None)
+        collection = MagicMock()
+        collection.labels = []
+
+        def add(tags):
+            if "shortlist" in tags:
+                raise BadRequest("(400) bad_request; http://pms/1")
+            collection.labels = [SimpleNamespace(tag=t.capitalize()) for t in tags]
+
+        collection.addLabel.side_effect = add
+
+        mock_plex.stored_label(collection, "shortlist_alice", required=("shortlistgroup_0_1",), extra="shortlist")
+
+        assert collection.addLabel.call_args.args[0] == ["shortlist_alice", "shortlistgroup_0_1"]
+        assert {t.tag for t in collection.labels} == {"Shortlist_alice", "Shortlistgroup_0_1"}
+
+    def test_batch_edit_sends_every_id_in_one_put_with_the_recorded_params(self, mock_plex: PlexClient):
+        steps = {
+            s["step"][:3]: s["request"]
+            for s in json.loads((FIXTURES / "pms_collection_label_batch_edit.json").read_text())["steps"]
+        }
+
+        def sent(**kwargs) -> dict[str, list[str]]:
+            mock_plex._server.query.reset_mock()
+            mock_plex.edit_labels_batch("1", [720183, 720184], **kwargs)
+            assert mock_plex._server.query.call_count == 1
+            path = mock_plex._server.query.call_args.args[0]
+            assert mock_plex._server.query.call_args.kwargs["method"] is mock_plex._server._session.put
+            assert path.startswith("/library/sections/1/all?")
+            return parse_qs(urlsplit(path).query)
+
+        recorded = lambda step: parse_qs(urlsplit(steps[step]).query)  # noqa: E731
+        assert sent(label="zz_added_x") == recorded("(a)")
+        assert sent(label="zz_added_x", remove=True) == recorded("(c)")
+
+    def test_a_label_batch_is_one_call_even_when_the_ids_are_many(self, mock_plex: PlexClient):
+        mock_plex.edit_labels_batch("2", list(range(100, 160)), "shortlistgroup_0_1")
+
+        assert mock_plex._server.query.call_count == 1
+
+    def _sentinel_server(self, mock_plex: PlexClient, *collections: MagicMock) -> None:
+        section = MagicMock()
+        section.type, section.key = "movie", "1"
+        section.collections.return_value = list(collections)
+        mock_plex._server.library.sections.return_value = [section]
+
+    @staticmethod
+    def _collection(title: str, *labels: str) -> MagicMock:
+        collection = MagicMock(ratingKey=1)
+        collection.title = title
+        collection.labels = _tags(*labels)
+        return collection
+
+    def test_privacy_sentinels_finds_only_collections_that_pass_all_three_tests(self, mock_plex: PlexClient):
+        both = ("Shortlist", "Shortlistgroup_0_0", "Shortlistgroup_0_1")
+        sentinel = self._collection("Shortlist privacy check 1a2b", *both)
+        person_row = self._collection("Shortlist privacy check 9", *both, "Shortlist_sarah")
+        wrong_title = self._collection("Sarah's row", *both)
+        one_bit = self._collection("Shortlist privacy check 3", "Shortlistgroup_0_0")
+        self._sentinel_server(mock_plex, sentinel, person_row, wrong_title, one_bit)
+
+        assert mock_plex.privacy_sentinels() == [sentinel]
+
+    def test_delete_privacy_sentinel_refuses_a_collection_with_a_person_label_or_the_wrong_title(
+        self, mock_plex: PlexClient
+    ):
+        both = ("Shortlist", "Shortlistgroup_0_0", "Shortlistgroup_0_1")
+        for bad in (
+            self._collection("Shortlist privacy check 9", *both, "Shortlist_sarah"),
+            self._collection("Sarah's row", *both),
+            self._collection("Shortlist privacy check 3", "Shortlistgroup_0_0"),
+        ):
+            with pytest.raises(PermissionError):
+                mock_plex.delete_privacy_sentinel(bad)
+            bad.delete.assert_not_called()
+
+    def test_delete_privacy_sentinel_deletes_a_real_one(self, mock_plex: PlexClient):
+        sentinel = self._collection(
+            "Shortlist privacy check 1a2b", "Shortlist", "Shortlistgroup_0_0", "Shortlistgroup_0_1"
+        )
+
+        mock_plex.delete_privacy_sentinel(sentinel)
+
+        sentinel.delete.assert_called_once()

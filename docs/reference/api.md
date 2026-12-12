@@ -52,8 +52,8 @@ POST   /api/users/set-enabled {enabled}
 
 `manage_sharing` (default true) is separate from `enabled`. `enabled` decides whether someone gets a row.
 `manage_sharing` decides whether Shortlist may edit that account's Plex share filters. When it is false,
-Shortlist adds no `label!=shortlist_*` exclusions for that account and removes the ones it added. Every
-other account still excludes that person's row label. Changing it rewrites the filters immediately.
+Shortlist adds no exclusions for that account and removes the ones it added. Every
+other account still hides that person's row. Changing it rewrites the filters immediately.
 `enabled=false` still writes the account's filters unless `manage_sharing` is also false, and then nothing is
 written. The exclusion for a restricted shared row is not removed, and later changes to that row's audience
 don't reach an account that is left alone. Switching management back on resyncs it. See

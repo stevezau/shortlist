@@ -357,6 +357,39 @@ class TestUninstallSurvivesADepartedUser:
 
         assert order == ["delete", "restore"], order
 
+    def test_a_leftover_privacy_check_collection_is_deleted_before_the_filters_are_restored(
+        self, client: TestClient, monkeypatch
+    ):
+        """It carries no `shortlist_` label, so the walk above never sees it; `delete_privacy_sentinel` is the one
+        call that accepts it, and refuses anything else."""
+        plex, plextv = fake_context(monkeypatch, client)
+        sentinel = MagicMock(ratingKey=9)
+        sentinel.title = "Shortlist privacy check abc"
+        plex.privacy_sentinels.return_value = [sentinel]
+        order: list[str] = []
+        plex.delete_privacy_sentinel.side_effect = lambda *a, **k: order.append("sentinel")
+        plextv.update_user_filters.side_effect = lambda *a, **k: order.append("restore")
+
+        body = client.post("/api/system/uninstall", json={"confirm": "UNINSTALL"}).json()
+
+        plex.delete_privacy_sentinel.assert_called_once_with(sentinel)
+        assert order == ["sentinel", "restore"]
+        assert "Shortlist privacy check abc" in body["collections_deleted"]
+        assert {"library": "Privacy check", "person": "Shortlist", "title": "Shortlist privacy check abc"} in body[
+            "collections_detail"
+        ]
+
+    def test_a_preview_lists_the_privacy_check_collection_and_deletes_nothing(self, client: TestClient, monkeypatch):
+        plex, _ = fake_context(monkeypatch, client)
+        sentinel = MagicMock(ratingKey=9)
+        sentinel.title = "Shortlist privacy check abc"
+        plex.privacy_sentinels.return_value = [sentinel]
+
+        body = client.post("/api/system/uninstall", json={"dry_run": True}).json()
+
+        assert "Shortlist privacy check abc" in body["collections_deleted"]
+        plex.delete_privacy_sentinel.assert_not_called()
+
     def test_a_write_that_may_have_landed_is_audited_even_when_the_put_itself_times_out(
         self, client: TestClient, monkeypatch
     ):

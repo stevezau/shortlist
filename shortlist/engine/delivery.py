@@ -38,6 +38,7 @@ from shortlist.engine.placeholders import (
     uses_season,
     uses_theme,
 )
+from shortlist.engine.privacy import row_group_labels
 
 DEFAULT_ROW_NAME = "✨ Picked for You"
 
@@ -157,6 +158,14 @@ def rename_or_keep(
     return KEPT
 
 
+def _group_label_kwargs(profile: UserProfile) -> dict[str, tuple[str, ...]]:
+    """`required` group labels for a coded person's new row. Empty for an uncoded person and a shared row, whose
+    stand-in profile never has a code, so their writes keep today's shape."""
+    if profile.group_code is None:
+        return {}
+    return {"required": row_group_labels(profile.group_code)}
+
+
 def _reclaim_orphaned_name(
     plex: PlexClient, collection, title: str, profile: UserProfile, section, *, label: str, marker: str, spare_item
 ) -> bool:
@@ -188,7 +197,7 @@ def _reclaim_orphaned_name(
         # plexapi leaves the object's title as it was, and `delete_owned_collection` proves ownership by the
         # marker on it: a shared row's unmarked name would leave a helper whose label failed undeletable.
         helper.title = freed
-        plex.stored_label(helper, label, extra=LABEL_PREFIX)
+        plex.stored_label(helper, label, extra=LABEL_PREFIX, **_group_label_kwargs(profile))
         labelled = True
         collection.editTitle(title)
         collection.title = title  # plexapi leaves the object's title as it was; the run's cache keeps it
@@ -1469,7 +1478,7 @@ def _create_labelled_collection(
         # and this row is brand new — it has no labels, so the replace-semantics hazard that
         # `_apply_shortlist_label` guards against cannot apply here (nothing to drop). That guard
         # still stands for EXISTING rows, which is where the hazard lives.
-        stored = plex.stored_label(collection, label, extra=LABEL_PREFIX)
+        stored = plex.stored_label(collection, label, extra=LABEL_PREFIX, **_group_label_kwargs(profile))
     except Exception:
         # An unlabelled row must not be allowed to outlive this call.
         logger.error("{}: could not label the new row in '{}' — removing it", profile.username, section.title)

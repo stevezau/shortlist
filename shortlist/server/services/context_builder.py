@@ -83,6 +83,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.prefs import blocked_ids
 from shortlist.server.services.delivery_snapshots import utc
+from shortlist.server.services.group_codes import claim_group_code
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
 from shortlist.server.services.poster_service import load_upload, make_studio
@@ -510,6 +511,14 @@ class ContextBuilder:
             # Every user Shortlist knows, enabled or not: the engine answers "whose row is this?"
             # by account id, because a name can change and two names can slugify alike.
             known_slugs = {u.plex_account_id: u.slug for u in session.query(User).all()}
+            # EVERY row, disabled, paused and removed included: their private rows persist on the server, and a
+            # missing code would read as a codeless owner whose rows no group exclude hides.
+            group_codes = {u.plex_account_id: u.group_code for u in session.query(User) if u.group_code is not None}
+            group_verified = {
+                u.plex_account_id: u.group_verified_code
+                for u in session.query(User)
+                if u.group_verified_code is not None
+            }
             # People our records say are GONE — plex.tv stopped listing them (`departed_at`, set and
             # cleared by the roster sweep) or the owner filed them away (`removed_at`). This is the
             # ONLY thing that lets a private-row exclude be pruned, so it has to be an assertion we
@@ -579,6 +588,9 @@ class ContextBuilder:
                 disabled_account_ids=disabled_account_ids,
                 unmanaged_account_ids=unmanaged_account_ids,
                 known_slugs=known_slugs,
+                group_codes=group_codes,
+                group_verified=group_verified,
+                claim_group_code=lambda account_id, taken: claim_group_code(self._sessions, account_id, taken),
                 departed_slugs=departed_slugs,
                 owner_slug=owner_slug,
                 paused_slugs=paused_slugs,
@@ -1228,6 +1240,7 @@ class ContextBuilder:
             # and would only ever be a bug waiting for someone to read the wrong one.
             dislike_threshold=(_dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
             hide_shared_from_disabled=bool(store.get("privacy.hide_shared_from_disabled")),
+            group_labels=store.get("privacy.group_labels") == "auto",
             dry_run=dry_run,
             rows=self._build_rows(
                 session, store, catalogue=catalogue, include_ids=self._dry_run_rows(collection_ids, dry_run)

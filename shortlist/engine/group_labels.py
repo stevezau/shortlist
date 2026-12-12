@@ -1,0 +1,619 @@
+"""Group labels: claim a code per account, put the codes on private rows, clear leftover privacy checks.
+
+A private row carries one `shortlistgroup_<bit>_<value>` label per bit of its owner's code. Every other account
+excludes the opposite of each of its own bits, so any row with a different code is hidden by one exclude
+(`privacy.group_excludes`). Nothing here narrows a share filter; this module only adds labels to rows and
+corrects the ones that are wrong, so a row never hides less than it did.
+"""
+
+from __future__ import annotations
+
+import uuid
+from collections import defaultdict
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from loguru import logger
+from plexapi.collection import Collection
+
+from shortlist.engine import filter_flush
+from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
+from shortlist.engine.context import EngineContext
+from shortlist.engine.models import GROUP_LABEL_PREFIX, LABEL_PREFIX, OwnedRow, RunReport, UserProfile, UserType
+from shortlist.engine.privacy import (
+    RESTRICTED_FILTER_FIELDS,
+    FilterParseError,
+    complete_code,
+    enforced_excludes,
+    expected_verified_code,
+    group_excludes,
+    is_group_label,
+    merge_label_excludes,
+    plan_trim,
+    row_group_labels,
+    unhidden_rows_visible_to,
+)
+
+if TYPE_CHECKING:
+    from shortlist.engine.clients.plextv import PlexTvUser
+
+__all__ = [
+    "backfill_group_labels",
+    "claim_codes",
+    "labels_unreadable",
+    "remove_leftover_sentinels",
+    "verify_and_trim",
+]
+
+#: Seconds between two reads of an account's collections while waiting for Plex to apply a filter.
+_POLL_S = 2.0
+
+
+def _why(exc: Exception) -> str:
+    """What went wrong, safe to log and to persist: a PMS error can carry the request URL and its token (rule 9)."""
+    return redact(f"{type(exc).__name__}: {exc}")
+
+
+def _owners(ctx: EngineContext) -> dict[str, int]:
+    """Slug -> plex account id for every person Shortlist knows. A shared row's slug is never in here."""
+    return {slug: account_id for account_id, slug in ctx.known_slugs.items()}
+
+
+def claim_codes(ctx: EngineContext, users: list[UserProfile], owned: dict[str, OwnedRow]) -> None:
+    """Put each run profile's group code on it, first giving every account that lacks one a code.
+
+    Accounts that need one: the run's users, and the owners of private rows already on the server. `taken` is
+    every complete code any row carries, so a claim never lands on a code some row already spells. Claims
+    nothing in a dry run, when group labels are off or when the caller cannot persist a claim. The profiles get
+    the codes the server already holds in every case: a coded owner's new row carries its code (and so stays
+    hidden from trimmed accounts) whatever the setting says.
+    """
+    try:
+        if not ctx.config.dry_run and ctx.config.group_labels and ctx.claim_group_code is not None:
+            _claim_missing(ctx, ctx.claim_group_code, users, owned)
+    finally:
+        # Whatever a claim raised, the profile (what delivery labels a row from) matches the map (what is credited).
+        for user in users:
+            user.group_code = ctx.group_codes.get(user.plex_account_id)
+
+
+def _claim_missing(
+    ctx: EngineContext,
+    claim: Callable[[int, frozenset[int]], int | None],
+    users: list[UserProfile],
+    owned: dict[str, OwnedRow],
+) -> None:
+    owners = _owners(ctx)
+    taken = {
+        code for row in owned.values() for labels in row.group_labels if (code := complete_code(labels)) is not None
+    }
+    taken |= set(ctx.group_codes.values())
+    needing = [user.plex_account_id for user in users]
+    needing += [owners[slug] for slug in owned if slug in owners]
+    for account_id in dict.fromkeys(needing):
+        if account_id in ctx.group_codes:
+            continue
+        code = claim(account_id, frozenset(taken))
+        if code is None:
+            logger.warning("No free group code for account {}; its rows keep person labels only", account_id)
+            continue
+        ctx.group_codes[account_id] = code
+        taken.add(code)
+
+
+def labels_unreadable(
+    owned: Mapping[str, OwnedRow], marked_accounts: set[int] | None, marked_keys: Iterable[int]
+) -> bool:
+    """Whether the enumeration of our rows cannot be believed, so no group exclude may be credited or person label
+    trimmed on it. Two cases, both an empty label read posing as an unlabelled row (rule 4): rows of ours exist by
+    their title marker and not one reads as labelled, or any marked collection (`marked_keys`) is missing from the
+    labelled rows. The second is one row among many: it is in nobody's set, still carries only its owner's person
+    label, and would become visible once that label is trimmed."""
+    if marked_accounts and not owned:
+        return True
+    labelled = {key for row in owned.values() for key in row.rating_keys}
+    return not set(marked_keys) <= labelled
+
+
+def _record_conflicts(rows: dict[str, OwnedRow], report: RunReport) -> None:
+    """A complete code carried by rows of two different owners: log it and record it, leave the rows to the fix."""
+    owners_by_code: dict[int, set[str]] = defaultdict(set)
+    for slug, row in rows.items():
+        for labels in row.group_labels:
+            code = complete_code(labels)
+            if code is not None:
+                owners_by_code[code].add(slug)
+    for code, slugs in sorted(owners_by_code.items()):
+        if len(slugs) > 1:
+            logger.error(
+                "Group code {} is carried by the rows of {} different people: {}", code, len(slugs), sorted(slugs)
+            )
+            report.group_label_writes.append(
+                {"action": "conflict", "code": code, "slugs": sorted(slugs), "applied": False}
+            )
+
+
+def backfill_group_labels(ctx: EngineContext, report: RunReport) -> None:
+    """Make every coded person's private rows carry exactly their own 7 group labels.
+
+    One `edit_labels_batch` per (library, label), every add before any remove. A failed call is recorded and the
+    rest go on, but no remove runs after a failed add: a row is never left with fewer labels than it had while
+    one it needs is missing. Shared rows, foreign collections and rows of an owner with no code are not touched.
+    """
+    if not ctx.config.group_labels:
+        return
+    ctx.plex.invalidate_collections_cache()
+    owned = {slug: row for slug, row in ctx.plex.owned_collections(LABEL_PREFIX).items() if slug in _owners(ctx)}
+    _record_conflicts(owned, report)
+    owners = _owners(ctx)
+    adds: dict[tuple[str, str], list[int]] = defaultdict(list)
+    removes: dict[tuple[str, str], list[int]] = defaultdict(list)
+    for slug, row in owned.items():
+        code = ctx.group_codes.get(owners[slug])
+        if code is None:
+            continue
+        wanted = set(row_group_labels(code))
+        for key, section, have in zip(row.rating_keys, row.section_keys, row.group_labels, strict=True):
+            for label in wanted - have:
+                adds[(section, label)].append(key)
+            for label in {name for name in have if is_group_label(name)} - wanted:
+                removes[(section, label)].append(key)
+
+    add_failed = False
+    for action, batches in (("add", adds), ("remove", removes)):
+        if action == "remove" and add_failed:
+            logger.warning("Group-label removals skipped: an add failed, so no row loses a label this run")
+            break
+        for (section, label), keys in sorted(batches.items()):
+            entry = {"action": action, "section_key": section, "label": label, "rating_keys": keys, "applied": False}
+            report.group_label_writes.append(entry)
+            if ctx.config.dry_run:
+                logger.info("Dry run: would {} {} on {} collections in library {}", action, label, len(keys), section)
+                continue
+            try:
+                with ctx.write_lock:
+                    ctx.plex.edit_labels_batch(section, keys, label, remove=action == "remove")
+                entry["applied"] = True
+            except Exception as exc:
+                logger.warning("Group label {} {} failed on library {} ({})", action, label, section, _why(exc))
+                entry["error"] = _why(exc)
+                add_failed = add_failed or action == "add"
+    if not ctx.config.dry_run:
+        ctx.plex.invalidate_collections_cache()
+
+
+def remove_leftover_sentinels(ctx: EngineContext, report: RunReport) -> None:
+    """Delete privacy-check collections an interrupted run left behind. `delete_privacy_sentinel` refuses
+    anything else."""
+    for sentinel in ctx.plex.privacy_sentinels():
+        entry = {
+            "action": "delete_sentinel",
+            "section_key": str(sentinel.librarySectionID),
+            "label": sentinel.title,
+            "rating_keys": [sentinel.ratingKey],
+            "applied": False,
+        }
+        report.group_label_writes.append(entry)
+        if ctx.config.dry_run:
+            logger.info("Dry run: would delete leftover privacy check {!r}", sentinel.title)
+            continue
+        try:
+            with ctx.write_lock:
+                ctx.plex.delete_privacy_sentinel(sentinel)
+            entry["applied"] = True
+        except Exception as exc:
+            logger.warning("Could not delete leftover privacy check ({})", _why(exc))
+            entry["error"] = _why(exc)
+
+
+@dataclass
+class _Candidate:
+    """An account the verify and trim steps may look at: on the server, not the owner, not left alone, no parental
+    profile, with a token, and a filter that already enforces all of its group excludes (the pair, with no code)
+    in both fields. `record` is the value a verification record must hold for it."""
+
+    user: UserProfile
+    remote: PlexTvUser
+    code: int | None
+    record: int
+
+
+def _holds_group_excludes(remote: PlexTvUser, code: int | None) -> bool:
+    needed = {label.casefold() for label in group_excludes(code)}
+    try:
+        return all(needed <= enforced_excludes(remote.filters.get(name, "")) for name in RESTRICTED_FILTER_FIELDS)
+    except FilterParseError:
+        return False
+
+
+def _candidates(
+    ctx: EngineContext, audience: Sequence[UserProfile], roster: Mapping[int, PlexTvUser], report: RunReport
+) -> list[_Candidate]:
+    found = []
+    for user in audience:
+        if user.user_type is UserType.OWNER or user.plex_account_id in ctx.unmanaged_account_ids:
+            continue
+        remote = roster.get(user.plex_account_id)
+        code = ctx.group_codes.get(user.plex_account_id)
+        if remote is None or (remote.restricted and remote.restriction_profile):
+            continue
+        if not _holds_group_excludes(remote, code):
+            report.trim_skipped[user.username] = "group_excludes_missing"
+        elif ctx.pms_for_user(user) is None:  # type: ignore[misc]  # the pipeline gates on `pms_for_user` once
+            report.trim_skipped[user.username] = "no_token"
+        else:
+            found.append(_Candidate(user, remote, code, expected_verified_code(code)))
+    return found
+
+
+def _sentinel_entry(action: str, section_key: str, collection: Collection | None = None) -> dict:
+    entry = {"action": action, "section_key": section_key, "label": SENTINEL_TITLE_PREFIX, "applied": False}
+    entry["rating_keys"] = [collection.ratingKey] if collection is not None else []
+    return entry
+
+
+def _create_sentinels(ctx: EngineContext, report: RunReport) -> list[Collection]:
+    """One privacy-check collection per delivery library. It carries both group-0 labels, which every coded
+    account's filter excludes one of, and the constant `shortlist` label (an allow list naming it would otherwise
+    hide the sentinel and not the rows), and no person label. Titles are server-wide tags, so each is unique. The
+    plain `SENTINEL_TITLE_PREFIX` is what marks it as ours, never the invisible title marker of a person's row:
+    the orphan sweep and `delete_owned_collection` read that as ownership of a row."""
+    created: list[Collection] = []
+    try:
+        for section in ctx.delivery_sections or ctx.plex.sections():
+            items = section.all(maxresults=1)
+            if not items:
+                continue
+            entry = _sentinel_entry("create_sentinel", str(section.key))
+            report.group_label_writes.append(entry)
+            with ctx.write_lock:
+                collection = ctx.plex.create_collection(
+                    section, f"{SENTINEL_TITLE_PREFIX}{uuid.uuid4().hex[:8]}", items
+                )
+                created.append(collection)
+                ctx.plex.stored_label(
+                    collection, LABEL_PREFIX, required=(f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1")
+                )
+                ctx.plex.hide_from_browse(collection)
+            entry["rating_keys"] = [collection.ratingKey]
+            entry["applied"] = True
+    except Exception:
+        _remove_sentinels(ctx, created, report)
+        raise
+    return created
+
+
+def _remove_sentinels(ctx: EngineContext, sentinels: list[Collection], report: RunReport) -> None:
+    for sentinel in sentinels:
+        entry = _sentinel_entry("delete_sentinel", str(sentinel.librarySectionID), sentinel)
+        report.group_label_writes.append(entry)
+        try:
+            with ctx.write_lock:
+                ctx.plex.delete_privacy_sentinel(sentinel)
+            entry["applied"] = True
+        except PermissionError:
+            # Created a moment ago, and only part of its labels persisted: ours by its fresh title, and
+            # `delete_privacy_sentinel` refuses what lacks both labels.
+            try:
+                with ctx.write_lock:
+                    sentinel.delete()
+                entry["applied"] = True
+            except Exception as exc:
+                logger.warning("Could not delete a privacy check collection ({})", _why(exc))
+                entry["error"] = _why(exc)
+        except Exception as exc:
+            logger.warning("Could not delete a privacy check collection ({})", _why(exc))
+            entry["error"] = _why(exc)
+
+
+def _verify(ctx: EngineContext, candidates: list[_Candidate], report: RunReport) -> None:
+    """Record, per account with no record for its code, that the server really hides what its group excludes name.
+
+    The proof: the privacy-check collection is in the owner's listing and absent from the account's own. Read
+    after the pass's flush, polling for up to `filter_apply_wait_s` because Plex applies a change seconds later.
+    Absence only counts in a library the account can list, so the check of every library it lists must be absent
+    and an account that lists none of them gets no record. A still-visible check on a filter that holds every
+    group exclude is Plex storing but not applying them.
+    """
+    waiting = [c for c in candidates if ctx.group_verified.get(c.user.plex_account_id) != c.record]
+    if not waiting:
+        return
+    if ctx.config.dry_run:
+        logger.info("[dry-run] would create a privacy check collection and verify {} account(s)", len(waiting))
+        return
+    sentinels: list[Collection] = []
+    try:
+        sentinels = _create_sentinels(ctx, report)
+        section_of = {int(str(s.ratingKey)): str(s.librarySectionID) for s in sentinels}
+        ctx.plex.invalidate_collections_cache()
+        if not section_of or not set(section_of) <= ctx.plex.visible_collection_keys():
+            logger.warning("The owner cannot list the privacy check collection; no account is verified this run")
+            return
+        checks = _checks_per_account(ctx, waiting, section_of, report)
+        waited = 0.0
+        while checks:
+            checks = _record_the_absent(ctx, checks, report)
+            if not checks or waited >= ctx.config.filter_apply_wait_s:
+                break
+            ctx.sleep(_POLL_S)
+            waited += _POLL_S
+        for candidate, _keys in checks:
+            report.trim_skipped[candidate.user.username] = "sentinel_visible"
+            logger.error(
+                "{}: the share filter holds every group exclude and Plex still lists the privacy check collection: "
+                "the excludes are stored but not applied",
+                candidate.user.username,
+            )
+    finally:
+        _remove_sentinels(ctx, sentinels, report)
+
+
+def _checks_per_account(
+    ctx: EngineContext, waiting: list[_Candidate], section_of: Mapping[int, str], report: RunReport
+) -> list[tuple[_Candidate, set[int]]]:
+    """Each account with the privacy checks in the libraries it can list. One that lists none is skipped."""
+    checks = []
+    for candidate in waiting:
+        try:
+            listed = {str(section.key) for section in ctx.pms_for_user(candidate.user).sections()}  # type: ignore[misc]
+        except Exception as exc:
+            logger.warning("{}: could not list libraries to verify ({})", candidate.user.username, _why(exc))
+            report.trim_skipped[candidate.user.username] = "read_failed"
+            continue
+        keys = {key for key, section_key in section_of.items() if section_key in listed}
+        if keys:
+            checks.append((candidate, keys))
+        else:
+            report.trim_skipped[candidate.user.username] = "no_library"
+    return checks
+
+
+def _record_the_absent(
+    ctx: EngineContext, checks: list[tuple[_Candidate, set[int]]], report: RunReport
+) -> list[tuple[_Candidate, set[int]]]:
+    """Record every account whose checks are all absent from its listing; return the ones that still list one."""
+    still = []
+    for candidate, keys in checks:
+        try:
+            seen = ctx.pms_for_user(candidate.user).visible_collection_keys()  # type: ignore[misc]
+        except Exception as exc:
+            logger.warning("{}: could not list collections to verify ({})", candidate.user.username, _why(exc))
+            report.trim_skipped[candidate.user.username] = "read_failed"
+            continue
+        if keys & seen:
+            still.append((candidate, keys))
+        else:
+            report.group_verifications[candidate.user.plex_account_id] = candidate.record
+    return still
+
+
+def _exposed(ctx: EngineContext, user: UserProfile, owned: Mapping[str, OwnedRow]) -> list[int] | None:
+    """Other people's rows this account can list, or None when it could not be read (never read as clean).
+
+    Counts any listed collection carrying a title marker that is neither the account's own nor a shared row's,
+    including one whose labels read empty and so is in no `owned` row."""
+    try:
+        pms: PlexClient = ctx.pms_for_user(user)  # type: ignore[misc]
+        exposed = set(unhidden_rows_visible_to(pms, dict(owned), user.slug))
+        marked = ctx.plex.marked_collections()
+        if any(account not in (0, user.plex_account_id) for account in marked.values()):
+            visible = pms.visible_collection_keys()
+            exposed |= {key for key, account in marked.items() if account not in (0, user.plex_account_id)} & visible
+        return sorted(exposed)
+    except Exception as exc:
+        logger.warning("{}: could not list collections after the trim ({})", user.username, _why(exc))
+        return None
+
+
+def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport, owned: Mapping[str, OwnedRow]) -> None:
+    """Merge the removed person labels back into the accounts that leaked, flush, and look again.
+
+    Each account is its own try: one that cannot be put back is recorded (`undo_error`) and logged at ERROR, and
+    the others still are.
+    """
+    try:
+        fresh = {u.id: u for u in ctx.plextv.list_users()}
+    except Exception as exc:
+        logger.error("could not read plex.tv to put the trimmed labels back ({})", _why(exc))
+        for candidate in leaked:
+            report.filter_trims[candidate.user.plex_account_id]["undo_error"] = _why(exc)
+        return
+    restored: list[_Candidate] = []
+    for candidate in leaked:
+        account_id = candidate.user.plex_account_id
+        entry = report.filter_trims[account_id]
+        try:
+            written = {}
+            for name, labels in entry["removed_by_field"].items():
+                before = fresh[account_id].filters[name]
+                written[name] = (before, merge_label_excludes(before, set(labels)))
+            ctx.plextv.update_user_filters(account_id, {name: after for name, (_b, after) in written.items()})
+        except Exception as exc:
+            entry["undo_error"] = _why(exc)
+            logger.error("{}: the trim could not be put back ({})", candidate.user.username, _why(exc))
+            continue
+        filter_flush.record_filter_write(ctx, report, candidate.user, written)
+        entry["undone"] = True
+        restored.append(candidate)
+    if not restored:
+        return
+    filter_flush.flush_filters(ctx, report)
+    waited = 0.0
+    waiting = restored
+    while waiting:
+        waiting = [c for c in waiting if _exposed(ctx, c.user, owned) != []]
+        if not waiting or waited >= ctx.config.filter_apply_wait_s:
+            break
+        ctx.sleep(_POLL_S)
+        waited += _POLL_S
+    for candidate in waiting:
+        logger.error("{}: still shows other people's rows after the trim was undone", candidate.user.username)
+
+
+def _plan_trims(
+    candidates: list[_Candidate], row_groups: Mapping[str, Sequence[frozenset[str]]], report: RunReport
+) -> list[tuple[_Candidate, dict[str, tuple[str, str]], dict[str, list[str]]]]:
+    """For each account verified in an EARLIER run, the filters to write and the person labels each loses."""
+    planned = []
+    for candidate in candidates:
+        written: dict[str, tuple[str, str]] = {}
+        removed_by_field: dict[str, list[str]] = {}
+        try:
+            for name in RESTRICTED_FILTER_FIELDS:
+                before = candidate.remote.filters[name]
+                after, removed = plan_trim(before, row_groups, group_code=candidate.code)
+                if after != before:
+                    written[name] = (before, after)
+                    removed_by_field[name] = sorted(removed)
+        except FilterParseError:
+            report.trim_skipped[candidate.user.username] = "unparseable"
+            continue
+        if written:
+            planned.append((candidate, written, removed_by_field))
+    return planned
+
+
+def _trim_was_stored(ctx: EngineContext, account_id: int, written: Mapping[str, tuple[str, str]]) -> bool | None:
+    """Whether plex.tv holds the trimmed filters after a write that raised: a timeout can follow a stored write, and
+    an unflushed, unchecked trim is the one thing that must not pass as a failure. None when the re-read also
+    failed: the write may be stored and nothing says so."""
+    try:
+        stored = next(u for u in ctx.plextv.list_users() if u.id == account_id)
+        return all(stored.filters[name] == after for name, (_before, after) in written.items())
+    except Exception:
+        return None
+
+
+def _apply_trims(
+    ctx: EngineContext,
+    planned: list[tuple[_Candidate, dict[str, tuple[str, str]], dict[str, list[str]]]],
+    owned: Mapping[str, OwnedRow],
+    report: RunReport,
+) -> tuple[bool, bool]:
+    """Write these trims, flush, wait for Plex to apply them, then look as each account for a leak. A leak is
+    merged back and the account's verification cleared, so the next merge re-adds its person labels and it is
+    verified again before any future trim. Returns (the flush succeeded and every write is accounted for, an account
+    leaked). A write that raised and could not be read back may be stored: its record stays, unverified and cleared."""
+    trimmed: list[_Candidate] = []
+    unconfirmed = False
+    for candidate, written, removed_by_field in planned:
+        user = candidate.user
+        report.filter_trims[user.plex_account_id] = {
+            "username": user.username,
+            "fields": written,
+            "removed": sorted({label for labels in removed_by_field.values() for label in labels}),
+            "removed_by_field": removed_by_field,
+            "verified": False,
+            "undone": False,
+        }
+        if ctx.config.dry_run:
+            logger.info(
+                "[dry-run] {}: would trim {}", user.username, report.filter_trims[user.plex_account_id]["removed"]
+            )
+            continue
+        try:
+            ctx.plextv.update_user_filters(user.plex_account_id, {name: after for name, (_b, after) in written.items()})
+        except Exception as exc:
+            stored = _trim_was_stored(ctx, user.plex_account_id, written)
+            if stored is None:
+                logger.error(
+                    "{}: trim write raised ({}) and plex.tv could not be read back; unconfirmed",
+                    user.username,
+                    _why(exc),
+                )
+                report.group_verifications_cleared.append(user.plex_account_id)
+                unconfirmed = True
+                continue
+            if not stored:
+                logger.warning("{}: trim write failed ({}); retried next run", user.username, _why(exc))
+                report.filter_trims.pop(user.plex_account_id)
+                report.trim_skipped[user.username] = "write_failed"
+                continue
+            logger.warning("{}: trim write raised ({}) but plex.tv holds it; checking it", user.username, _why(exc))
+        filter_flush.record_filter_write(ctx, report, user, written)
+        trimmed.append(candidate)
+    if not trimmed:
+        return not unconfirmed, False
+    flushed = filter_flush.flush_filters(ctx, report)
+    if not flushed:
+        # The server may not have applied these trims, so a clean read proves nothing. Cleared, the next merge
+        # re-adds the person labels and the account is verified again before any further trim.
+        for candidate in trimmed:
+            report.filter_trims[candidate.user.plex_account_id]["verified"] = False
+            report.group_verifications_cleared.append(candidate.user.plex_account_id)
+        logger.error("trim: the flush failed, so {} trim(s) are unverified and their records cleared", len(trimmed))
+        return False, False
+    ctx.sleep(ctx.config.filter_apply_wait_s)
+    leaked = []
+    for candidate in trimmed:
+        exposed = _exposed(ctx, candidate.user, owned)
+        entry = report.filter_trims[candidate.user.plex_account_id]
+        entry["verified"] = exposed == []
+        if exposed != []:
+            leaked.append(candidate)
+            report.group_verifications_cleared.append(candidate.user.plex_account_id)
+            logger.error(
+                "{}: other people's rows are visible after the trim ({}); putting the labels back",
+                candidate.user.username,
+                "unreadable" if exposed is None else f"{len(exposed)} row(s)",
+            )
+        else:
+            logger.info("trim: {} -{} labels, verified", candidate.user.username, len(entry["removed"]))
+    if leaked:
+        _undo_trims(ctx, leaked, report, owned)
+    return not unconfirmed, bool(leaked)
+
+
+def _trim(
+    ctx: EngineContext,
+    candidates: list[_Candidate],
+    row_groups: Mapping[str, Sequence[frozenset[str]]],
+    owned: Mapping[str, OwnedRow],
+    report: RunReport,
+) -> bool:
+    """Drop the person labels that group excludes already hide, from accounts verified in an EARLIER run, then
+    look as each of them for a leak. One account goes first as the canary: it is trimmed, flushed and checked
+    before any other is touched, and a leak there stops the rest. Returns False when any leak was seen."""
+    verified = [c for c in candidates if ctx.group_verified.get(c.user.plex_account_id) == c.record]
+    planned = _plan_trims(verified, row_groups, report)
+    if ctx.config.dry_run:
+        _apply_trims(ctx, planned, owned, report)
+        return True
+    canary, rest = planned[:1], planned[1:]
+    flushed, leaked = _apply_trims(ctx, canary, owned, report)
+    if leaked or not flushed:
+        reason = "canary_leaked" if leaked else "canary_unflushed"
+        for candidate, _written, _removed in rest:
+            report.trim_skipped[candidate.user.username] = reason
+        return False
+    if canary and report.trim_skipped.get(canary[0][0].user.username) == "write_failed":
+        # Nothing was written, so nothing was checked: the rest would go without a canary.
+        for candidate, _written, _removed in rest:
+            report.trim_skipped[candidate.user.username] = "canary_write_failed"
+        return True
+    if rest:
+        rest_flushed, leaked = _apply_trims(ctx, rest, owned, report)
+        flushed = flushed and rest_flushed
+    return flushed and not leaked
+
+
+def verify_and_trim(
+    ctx: EngineContext,
+    audience: Sequence[UserProfile],
+    roster: Mapping[int, PlexTvUser],
+    owned: Mapping[str, OwnedRow],
+    row_groups: Mapping[str, Sequence[frozenset[str]]],
+    report: RunReport,
+) -> bool:
+    """The step after a run's merge and flush: verify accounts that have no record, then trim the ones whose
+    record is from an earlier run. Returns False when a trim leaked, which blocks promotion.
+
+    `roster` is read fresh after the merge. A dry run records the plan and writes nothing. May raise: the caller
+    (`pipeline._trim_phase`) must not let that end the run.
+    """
+    report.trim_ran = True
+    candidates = _candidates(ctx, audience, roster, report)
+    _verify(ctx, candidates, report)
+    return _trim(ctx, candidates, row_groups, owned, report)

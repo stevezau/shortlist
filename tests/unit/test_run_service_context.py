@@ -596,6 +596,57 @@ class TestBuildContext:
         assert got[0].sources == ["tmdb_similar"]
         assert got[0].affinity == 0.42
 
+    def test_context_carries_group_codes_and_a_45s_apply_wait(self, service, configured, sessions):
+        """Every users row's code reaches the engine, disabled, paused and removed people included: their rows
+        persist on the server, and a missing code would read as a codeless owner. The flush gap is the one the
+        engine's `filter_flush` measured, since the engine default is off."""
+        from shortlist.engine.models import APPLY_WAIT_S, FLUSH_GAP_S
+        from shortlist.engine.privacy import PAIR_CODE
+
+        with sessions() as session:
+            session.add_all(
+                [
+                    User(plex_account_id=101, username="on", slug="on", enabled=True, group_code=3),
+                    User(plex_account_id=102, username="off", slug="off", enabled=False, group_code=4),
+                    User(
+                        plex_account_id=103,
+                        username="gone",
+                        slug="gone",
+                        removed_at=datetime.now(UTC),
+                        group_code=5,
+                        group_verified_code=5,
+                    ),
+                    User(plex_account_id=104, username="pair", slug="pair", group_verified_code=PAIR_CODE),
+                    User(plex_account_id=105, username="fresh", slug="fresh"),
+                ]
+            )
+            session.commit()
+
+        ctx = service.build_context(dry_run=True)
+
+        assert ctx.group_codes == {101: 3, 102: 4, 103: 5}
+        assert ctx.group_verified == {103: 5, 104: PAIR_CODE}
+        assert ctx.config.group_labels is True
+        assert ctx.config.filter_apply_wait_s == APPLY_WAIT_S
+        assert ctx.config.filter_flush_gap_s == FLUSH_GAP_S
+
+    def test_a_claim_through_the_context_persists_and_respects_the_taken_set(self, service, configured, sessions):
+        with sessions() as session:
+            session.add(User(plex_account_id=101, username="a", slug="a"))
+            session.commit()
+
+        ctx = service.build_context(dry_run=False)
+
+        assert ctx.claim_group_code(101, frozenset({0, 1})) == 2
+        with sessions() as session:
+            assert session.query(User).filter_by(plex_account_id=101).one().group_code == 2
+
+    def test_the_group_labels_setting_off_turns_the_feature_off(self, service, configured, sessions, tmp_path):
+        with sessions() as session:
+            SettingsStore(session, SecretBox(tmp_path)).set("privacy.group_labels", "off")
+
+        assert service.build_context(dry_run=True).config.group_labels is False
+
     def test_the_global_idle_hold_reaches_the_engine_config(self, service, sessions, tmp_path, configured):
         """The per-row override has its own round-trip test, and it passes with this line missing —
         so without this the global setting could silently become a no-op while the row override
