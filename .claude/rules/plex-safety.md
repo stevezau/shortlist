@@ -19,6 +19,10 @@ is where this codebase's recurring bug lives.
    hides it exists. Every run: (a) sweeps rows Plex cannot hide (wrong type for their library) first, (b) delivers
    every row unpromoted, (c) merges the `label!=shortlist_<userslug>` excludes into every account's share filter,
    and only then (d) promotes rows onto shared Home. Never promote a row before its excludes are merged.
+   - Group labels: a person's private row carries their 7 `shortlistgroup_<bit>_<value>` labels, written in the
+     same label write as `shortlist_<slug>`. A row whose group labels do not persist is deleted, like one whose
+     person label does not: once filters are trimmed, those labels are the row's only hiding. The code that labels
+     a row and the code credited for it come from the same value.
    - Unpromoted is not invisible: a shared account sees a hidden collection in the library's Collections tab
      until the exclude is on its filter. So when a person with no row on the server gets their first one,
      `_exclude_first_rows` merges their exclude into every other account as soon as that row's first library is
@@ -51,6 +55,16 @@ is where this codebase's recurring bug lives.
    - It refuses a filter with a literal `&` inside one of the owner's labels (Plex fails that account's Home
      with HTTP 500) and reports the account in `unreadable_filters`. That is not a promotion blocker: one
      account's label must not take everyone else's rows off Home.
+   - Lost writes: PMS applies a filter change only when plex.tv pushes it a notice, and a write a few seconds after
+     the previous one gets none (stored on plex.tv, never applied). Every filter-write pass ends with a flush
+     (`filter_flush`): wait out the gap, then re-send one written account's filter unchanged.
+   - Group excludes earn credit (let a person label be left out or trimmed) only from a check on the server: a
+     sentinel collection absent from that account's own collections listing while present for the owner, recorded
+     per account and code. plex.tv's copy of a filter never earns credit, and neither does the write that adds them.
+   - The trim is the second write that widens what an account sees. It removes only person labels the account's
+     verified group excludes cover, only on a run after the one that verified them, one canary account first, then
+     the rest; after a flush and the apply wait it lists as each trimmed account, and any other person's row in
+     view is put back, re-checked, and clears that account's record. The merge never removes a covered person label.
    - Presence is not proof. Every "is this row hidden" check asks `unenforced_excludes`, never "is the label in
      the string".
    - Allow lists: `privacy.admit_own_rows` adds the account's own row label as one more alternative in every
@@ -81,6 +95,9 @@ is where this codebase's recurring bug lives.
      rows among them requires. The exception covers position and nothing else. A row of ours whose anchor is
      unusable is treated as foreign: left in place, not dropped. Do not extend this exception by analogy.
    - Every row also carries a constant `shortlist` label, additive and naming nobody, so other tools can exclude all of ours with one entry.
+   - The group prefix is `shortlistgroup_`, deliberately not `shortlist_`, so no owner lookup reads it as a person.
+     The privacy sentinel carries no person label; it is ours by its title prefix and random suffix plus its labels,
+     and an empty label read on it is confirmed before any delete, as below.
      Anything that resolves an owner from a label matches `shortlist_` with the underscore: matching `shortlist`
      alone yields an empty slug, so every row classifies as an orphan, and orphan handling deletes.
    - An empty label read never authorises a delete. A real PMS lists collections without labels; plexapi
