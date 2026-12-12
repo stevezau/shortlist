@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
 
 from shortlist.engine.web_guidance import AiInstructions
 
@@ -37,6 +38,12 @@ LABEL_PREFIX = "shortlist"
 # owner from a `shortlist_` label can read one as a person (plex-safety rule 4).
 GROUP_LABEL_PREFIX = "shortlistgroup"
 GROUP_BITS = 7
+
+
+def is_group_label(value: str) -> bool:
+    """Decoded and case-folded, because Plex title-cases what it stores."""
+    return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
+
 
 #: Seconds a share-filter write must trail the previous one for the PMS to be pushed a notice and apply it. A
 #: narrowing written 8, 15, 25 and 40 s after the previous write all applied; the losses were at 4 s, so 30 is

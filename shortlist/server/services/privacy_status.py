@@ -155,9 +155,7 @@ def existing_row_labels(
                 if row.label.lower() in labels:
                     library_types[row.label.lower()] = set(row.section_types)
         if row_groups is not None:
-            for row in owned.values():
-                if row.label.lower() in labels:
-                    row_groups[row.label.lower()] = list(row.group_labels)
+            row_groups.update(privacy.row_groups_of(row for row in owned.values() if row.label.lower() in labels))
         if not labels:
             # Same client, so the collection list is already cached — this costs no extra listing read.
             marked = sum(1 for row in plex.owned_row_surfaces(flags=False) if row.get("marked"))
@@ -294,13 +292,11 @@ def read_sharing_status(
                     theirs.append(f"{name}: {condition.field}{condition.op}{joined}" if joined else f"{name}: —")
         ours_flat = sorted({label for labels in ours.values() for label in labels})
         # What the writer credits: only an account whose CURRENT code the server verified earlier.
-        credited_groups = privacy.verified_row_groups(
+        group_code, credited_groups = privacy.credited_for_account(
             row_groups, group_code=group_code_of.get(account.id), verified_code=verified_code_of.get(account.id)
         )
         covered_by_field = {
-            name: privacy.covered_person_labels(
-                all_labels, credited_groups, enforced_groups_by_field[name], group_code_of.get(account.id)
-            )
+            name: privacy.covered_person_labels(all_labels, credited_groups, enforced_groups_by_field[name], group_code)
             for name in privacy.RESTRICTED_FILTER_FIELDS
         }
         enforced = (

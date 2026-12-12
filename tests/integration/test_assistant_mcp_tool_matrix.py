@@ -54,6 +54,7 @@ from shortlist.server.settings_store import SettingsStore
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
 from tests.e2e.conftest import OWNER_ACCOUNT_ID, PMS_VERSION, _make_fake_tmdb
 from tests.fakes.fake_plex import FakeCollection, FakePlexState, make_fake_plex, make_fake_plextv, seed_state
+from tests.integration.conftest import _wait_for_idle_jobs
 from tests.uvicorn_thread import UvicornThread
 
 pytestmark = pytest.mark.integration
@@ -1110,18 +1111,6 @@ def _wait_for_operation(wire: McpWire, operation_id: str, timeout_s: float = 60)
             return last
         time.sleep(0.1)
     raise AssertionError(f"operation {operation_id} did not settle: {last}")
-
-
-def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
-    """Let jobs queued after a run (watch sync, prune) finish: they write settings the plan fingerprint covers."""
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        with app.state.sessions() as session:
-            busy = session.query(Job).filter(Job.status.in_(("queued", "running"))).count()
-        if not busy:
-            return
-        time.sleep(0.1)
-    raise AssertionError("background jobs still running")
 
 
 def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):

@@ -99,7 +99,9 @@ them from the list. It keeps a copy of their original Plex share settings from b
 touched them, so uninstalling can still restore their account.
 
 You don't have to clean up their share filters. Once two reads agree their row is gone from the
-server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters.
+server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters. With
+[group labels](../reference/concepts.md#group-labels) on, those entries come off only after Shortlist has
+verified the group labels on a later run.
 
 ## Accounts Plex restricts
 

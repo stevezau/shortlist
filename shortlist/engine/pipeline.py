@@ -58,14 +58,15 @@ from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
     clear_our_excludes,
+    credited_for_account,
     row_group_labels,
+    row_groups_of,
     shared_label_audiences,
     shortlist_labels_in,
     sync_user_restrictions,
     unenforced_excludes,
     unhidden_rows_on_home,
     unhidden_rows_visible_to,
-    verified_row_groups,
     voids_owner_restriction,
 )
 from shortlist.engine.request_config import resolve_request_config
@@ -699,7 +700,7 @@ def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport)
     own_slugs = {**ctx.known_slugs, **{u.plex_account_id: u.slug for u in users}}
     audience = _server_audience(users, roster, own_slugs)
     try:
-        return group_labels.verify_and_trim(ctx, audience, roster, owned, _row_groups(owned), report)
+        return group_labels.verify_and_trim(ctx, audience, roster, owned, row_groups_of(owned.values()), report)
     except Exception as e:
         logger.error("verifying and trimming share filters failed ({}); nothing more is trimmed", type(e).__name__)
         unconfirmed = [
@@ -720,8 +721,8 @@ def _deliver_phase(
     report: RunReport,
     demand: requests_mod.RowDemand | None,
     order_work: list[tuple],
-    owned_at_start: dict[str, OwnedRow] | None = None,
-    marked_at_start: tuple[set[int], set[int]] | None = None,
+    owned_at_start: dict[str, OwnedRow],
+    marked_at_start: tuple[set[int], set[int]] | None,
 ) -> tuple[list[UserProfile], list[tuple[RowSpec, UserProfile | None]]]:
     """Deliver every per-person and shared row, all UNPROMOTED. Returns the promotion candidates.
 
@@ -896,11 +897,6 @@ def _deliver_phase(
     return to_promote, shared_to_promote
 
 
-def _row_groups(owned: dict[str, OwnedRow]) -> dict[str, list[frozenset[str]]]:
-    """Lowercased person label -> the group labels of each of that person's rows."""
-    return {row.label.lower(): list(row.group_labels) for row in owned.values()}
-
-
 def _marked_or_none(ctx: EngineContext) -> tuple[set[int], set[int]] | None:
     """(accounts, ratingKeys) with a marker-carrying collection (cached with the run's listing), or None when it
     cannot be read. None never licenses a credit."""
@@ -918,8 +914,8 @@ def _exclude_first_rows(
     report: RunReport,
     *,
     who: str,
-    start_rows: dict[str, OwnedRow] | None = None,
-    start_marked: tuple[set[int], set[int]] | None = None,
+    start_rows: dict[str, OwnedRow],
+    start_marked: tuple[set[int], set[int]] | None,
 ) -> bool:
     """Merge the excludes for `who`'s just-created first row — a person's, or a new shared row's — into every
     account that must not see it. Returns False when plex.tv could not be read or written, so the caller stops
@@ -944,12 +940,8 @@ def _exclude_first_rows(
     shared_labels = shared_label_audiences(ctx.config)
     written_accounts = 0
     row_groups = None
-    if (
-        start_rows is not None
-        and start_marked is not None
-        and not group_labels.labels_unreadable(start_rows, *start_marked)
-    ):
-        row_groups = _row_groups(start_rows)
+    if start_marked is not None and not group_labels.labels_unreadable(start_rows, *start_marked):
+        row_groups = row_groups_of(start_rows.values())
         # The code the row was labelled with: delivery reads the profile, never the map a failed claim left ahead.
         owner_code = next((u.group_code for u in users if u.slug == who), None)
         if owner_code is not None and who in stored_labels:
@@ -958,6 +950,11 @@ def _exclude_first_rows(
         if user.plex_account_id in ctx.unmanaged_account_ids:
             continue
         own_slug = own_slugs.get(user.plex_account_id)
+        group_code, credited = credited_for_account(
+            row_groups,
+            group_code=ctx.group_codes.get(user.plex_account_id),
+            verified_code=ctx.group_verified.get(user.plex_account_id),
+        )
         try:
             written = sync_user_restrictions(
                 ctx.plextv,
@@ -973,12 +970,8 @@ def _exclude_first_rows(
                     ctx.config.hide_shared_from_disabled and user.plex_account_id in ctx.disabled_account_ids
                 ),
                 refused={},
-                group_code=ctx.group_codes.get(user.plex_account_id) if row_groups is not None else None,
-                row_groups=verified_row_groups(
-                    row_groups,
-                    group_code=ctx.group_codes.get(user.plex_account_id),
-                    verified_code=ctx.group_verified.get(user.plex_account_id),
-                ),
+                group_code=group_code,
+                row_groups=credited,
                 dry_run=ctx.config.dry_run,
             )
         except FilterWriteRefused:
@@ -1360,7 +1353,7 @@ def _privacy_sync_phase(
     # None (legacy: one exclude per person) when group labels are off or the enumeration failed.
     # Nor when a row of ours reads as unlabelled: that read is not believed (`labels_unreadable`).
     row_groups = (
-        _row_groups(owned)
+        row_groups_of(owned.values())
         if ctx.config.group_labels
         and collections_known
         and marked_accounts is not None
@@ -1398,6 +1391,11 @@ def _privacy_sync_phase(
                 report.group_verifications_cleared.append(user.plex_account_id)
                 report.privacy_left_alone.append(user.username)
                 continue
+            group_code, credited = credited_for_account(
+                row_groups,
+                group_code=ctx.group_codes.get(user.plex_account_id),
+                verified_code=ctx.group_verified.get(user.plex_account_id),
+            )
             try:
                 own_slug = own_slugs.get(user.plex_account_id)
                 refused: dict[str, str] = {}
@@ -1421,12 +1419,8 @@ def _privacy_sync_phase(
                         ctx.config.hide_shared_from_disabled and user.plex_account_id in ctx.disabled_account_ids
                     ),
                     refused=refused,
-                    group_code=ctx.group_codes.get(user.plex_account_id) if row_groups is not None else None,
-                    row_groups=verified_row_groups(
-                        row_groups,
-                        group_code=ctx.group_codes.get(user.plex_account_id),
-                        verified_code=ctx.group_verified.get(user.plex_account_id),
-                    ),
+                    group_code=group_code,
+                    row_groups=credited,
                     dry_run=ctx.config.dry_run,
                 )
                 if refused:

@@ -129,7 +129,7 @@ class TestRowsHidden:
         pms = PlexClient.__new__(PlexClient)
         pms.sections = lambda: ["s1", "s2"]
         pms._section_collections = lambda s: (
-            [SimpleNamespace(rating_key=5), SimpleNamespace(ratingKey=6)]
+            [SimpleNamespace(ratingKey=5), SimpleNamespace(ratingKey=6)]
             if s == "s1"
             else [SimpleNamespace(ratingKey=7)]
         )
@@ -350,6 +350,27 @@ class TestTheGroupPrefixIsNeverAPerson:
         _apply_shortlist_label(plex, collection, "sam")
 
         plex.stored_label.assert_not_called()
+
+    def test_a_coded_row_whose_in_memory_labels_lack_its_group_labels_gets_no_constant_label_write(self):
+        # addLabel PUTs the in-memory list as an absolute set: a stale one would drop the group labels.
+        plex = MagicMock()
+        collection = SimpleNamespace(title="row", labels=[SimpleNamespace(tag="Shortlist_sam")])
+
+        _apply_shortlist_label(plex, collection, "sam", group_code=5)
+
+        plex.stored_label.assert_not_called()
+
+    def test_a_coded_row_that_shows_all_its_group_labels_gets_the_constant_label(self):
+        plex = MagicMock()
+        labels = [
+            SimpleNamespace(tag="Shortlist_sam"),
+            *(SimpleNamespace(tag=x.capitalize()) for x in row_group_labels(5)),
+        ]
+        collection = SimpleNamespace(title="row", labels=labels)
+
+        _apply_shortlist_label(plex, collection, "sam", group_code=5)
+
+        plex.stored_label.assert_called_once_with(collection, "shortlist")
 
 
 class TestCoveredPersonLabels:

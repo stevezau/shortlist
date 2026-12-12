@@ -8,7 +8,6 @@ corrects the ones that are wrong, so a row never hides less than it did.
 
 from __future__ import annotations
 
-import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
@@ -19,9 +18,17 @@ from plexapi.collection import Collection
 
 from shortlist.engine import filter_flush
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
+from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient, sentinel_title
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import GROUP_LABEL_PREFIX, LABEL_PREFIX, OwnedRow, RunReport, UserProfile, UserType
+from shortlist.engine.models import (
+    GROUP_LABEL_PREFIX,
+    LABEL_PREFIX,
+    OwnedRow,
+    RunReport,
+    UserProfile,
+    UserType,
+    is_group_label,
+)
 from shortlist.engine.privacy import (
     RESTRICTED_FILTER_FIELDS,
     FilterParseError,
@@ -29,7 +36,7 @@ from shortlist.engine.privacy import (
     enforced_excludes,
     expected_verified_code,
     group_excludes,
-    is_group_label,
+    has_allow_list,
     merge_label_excludes,
     plan_trim,
     row_group_labels,
@@ -212,7 +219,8 @@ def remove_leftover_sentinels(ctx: EngineContext, report: RunReport) -> None:
 class _Candidate:
     """An account the verify and trim steps may look at: on the server, not the owner, not left alone, no parental
     profile, with a token, and a filter that already enforces all of its group excludes (the pair, with no code)
-    in both fields. `record` is the value a verification record must hold for it."""
+    in both fields, and no allow list in either (it could hide the privacy check by itself). `record` is the value a
+    verification record must hold for it."""
 
     user: UserProfile
     remote: PlexTvUser
@@ -228,6 +236,13 @@ def _holds_group_excludes(remote: PlexTvUser, code: int | None) -> bool:
         return False
 
 
+def _has_allow_list(remote: PlexTvUser) -> bool:
+    try:
+        return any(has_allow_list(remote.filters.get(name, "")) for name in RESTRICTED_FILTER_FIELDS)
+    except FilterParseError:
+        return True
+
+
 def _candidates(
     ctx: EngineContext, audience: Sequence[UserProfile], roster: Mapping[int, PlexTvUser], report: RunReport
 ) -> list[_Candidate]:
@@ -241,6 +256,9 @@ def _candidates(
             continue
         if not _holds_group_excludes(remote, code):
             report.trim_skipped[user.username] = "group_excludes_missing"
+        elif _has_allow_list(remote):
+            # Its own allow list may hide the privacy check, so the check's absence proves nothing for it.
+            report.trim_skipped[user.username] = "allow_list"
         elif ctx.pms_for_user(user) is None:  # type: ignore[misc]  # the pipeline gates on `pms_for_user` once
             report.trim_skipped[user.username] = "no_token"
         else:
@@ -269,9 +287,7 @@ def _create_sentinels(ctx: EngineContext, report: RunReport) -> list[Collection]
             entry = _sentinel_entry("create_sentinel", str(section.key))
             report.group_label_writes.append(entry)
             with ctx.write_lock:
-                collection = ctx.plex.create_collection(
-                    section, f"{SENTINEL_TITLE_PREFIX}{uuid.uuid4().hex[:8]}", items
-                )
+                collection = ctx.plex.create_collection(section, sentinel_title(), items)
                 created.append(collection)
                 ctx.plex.stored_label(
                     collection, LABEL_PREFIX, required=(f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1")
@@ -293,16 +309,10 @@ def _remove_sentinels(ctx: EngineContext, sentinels: list[Collection], report: R
             with ctx.write_lock:
                 ctx.plex.delete_privacy_sentinel(sentinel)
             entry["applied"] = True
-        except PermissionError:
-            # Created a moment ago, and only part of its labels persisted: ours by its fresh title, and
-            # `delete_privacy_sentinel` refuses what lacks both labels.
-            try:
-                with ctx.write_lock:
-                    sentinel.delete()
-                entry["applied"] = True
-            except Exception as exc:
-                logger.warning("Could not delete a privacy check collection ({})", _why(exc))
-                entry["error"] = _why(exc)
+        except PermissionError as exc:
+            # The guard says this is not provably ours: leave it, a person can remove it.
+            logger.warning("Left a privacy check collection in place: the delete guard refused it ({})", _why(exc))
+            entry["error"] = _why(exc)
         except Exception as exc:
             logger.warning("Could not delete a privacy check collection ({})", _why(exc))
             entry["error"] = _why(exc)
@@ -541,7 +551,6 @@ def _apply_trims(
         # The server may not have applied these trims, so a clean read proves nothing. Cleared, the next merge
         # re-adds the person labels and the account is verified again before any further trim.
         for candidate in trimmed:
-            report.filter_trims[candidate.user.plex_account_id]["verified"] = False
             report.group_verifications_cleared.append(candidate.user.plex_account_id)
         logger.error("trim: the flush failed, so {} trim(s) are unverified and their records cleared", len(trimmed))
         return False, False

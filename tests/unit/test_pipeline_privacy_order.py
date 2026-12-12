@@ -318,7 +318,13 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
 
         pipeline_mod._exclude_first_rows(
-            ctx, [make_profile("mike", account_id=200)], {"mike": "Shortlist_mike"}, report, who="mike"
+            ctx,
+            [make_profile("mike", account_id=200)],
+            {"mike": "Shortlist_mike"},
+            report,
+            who="mike",
+            start_rows={},
+            start_marked=None,
         )
 
         mock_plextv.update_user_filters.assert_not_called()
@@ -332,7 +338,13 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
 
         pipeline_mod._exclude_first_rows(
-            ctx, [make_profile("mike", account_id=200)], {"mike": "Shortlist_mike"}, report, who="mike"
+            ctx,
+            [make_profile("mike", account_id=200)],
+            {"mike": "Shortlist_mike"},
+            report,
+            who="mike",
+            start_rows={},
+            start_marked=None,
         )
 
         assert [c.args[0] for c in mock_plextv.update_user_filters.call_args_list] == [300]
@@ -351,7 +363,13 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
 
         pipeline_mod._exclude_first_rows(
-            ctx, [make_profile("mike", account_id=200)], {"mike": "Shortlist_mike"}, report, who="mike"
+            ctx,
+            [make_profile("mike", account_id=200)],
+            {"mike": "Shortlist_mike"},
+            report,
+            who="mike",
+            start_rows={},
+            start_marked=None,
         )
 
         assert "Shortlist_mike" in next(u for u in mock_plextv.users if u.id == 300).filters["filterMovies"]

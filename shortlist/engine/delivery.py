@@ -1358,7 +1358,7 @@ def _rating_key(collection) -> int:
         return 0
 
 
-def _apply_shortlist_label(plex: PlexClient, collection, username: str) -> None:
+def _apply_shortlist_label(plex: PlexClient, collection, username: str, *, group_code: int | None = None) -> None:
     """Add the constant ``shortlist`` label, alongside the row's own ``shortlist_<user>`` one.
 
     One label a co-managing tool can be pointed at. Agregarr and Kometa both take a list of labels to
@@ -1373,7 +1373,8 @@ def _apply_shortlist_label(plex: PlexClient, collection, username: str) -> None:
     ``label!=shortlist_<user>`` exclude would match the row any more, so it would be visible to every
     shared account until the next run's sweep removed it, and nothing verifies hiding after the fact.
 
-    Hence the guard: the collection must already show its owner label in memory. That is a free
+    Hence the guard: the collection must already show its owner label in memory, and every group label of
+    `group_code` when the owner has one (the group labels are what hides the row from trimmed accounts). That is a free
     check — the caller has just run `stored_label` on the same object, which guarantees it — and it
     turns a silent leak into a skipped cosmetic label if that ever stops being true.
 
@@ -1390,6 +1391,16 @@ def _apply_shortlist_label(plex: PlexClient, collection, username: str) -> None:
         logger.warning(
             "{}: not adding the '{}' label to '{}' — its owner label is not in the labels Plex "
             "returned, and the write would replace the label set rather than add to it",
+            username,
+            LABEL_PREFIX,
+            getattr(collection, "title", "?"),
+        )
+        return
+    shown = {t.lower() for t in known}
+    if group_code is not None and not set(row_group_labels(group_code)) <= shown:
+        logger.warning(
+            "{}: not adding the '{}' label to '{}' — its group labels are not in the labels Plex returned, "
+            "and the write would replace the label set rather than add to it",
             username,
             LABEL_PREFIX,
             getattr(collection, "title", "?"),
@@ -1502,7 +1513,7 @@ def _create_labelled_collection(
     # reloaded label list and returns without touching Plex. Kept rather than deleted because it is
     # the second chance when that write fell back to the critical label alone — and it brings its own
     # guard, so the retry is the safe read-modify-write rather than a bare replace.
-    _apply_shortlist_label(plex, collection, profile.username)
+    _apply_shortlist_label(plex, collection, profile.username, group_code=profile.group_code)
     # A person's FIRST row has no `label!=` exclude in anyone's share filter until
     # `pipeline._exclude_first_rows` merges one, as soon as this library's write returns. Set the
     # browse-hiding mode promote() sets now rather than then. It does not cover the Collections tab — only
@@ -1939,7 +1950,7 @@ def _deliver_one(
             order_work.append((collection, wanted_keys))
         apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=False)
         stored = plex.stored_label(collection, label)
-        _apply_shortlist_label(plex, collection, profile.username)
+        _apply_shortlist_label(plex, collection, profile.username, group_code=profile.group_code)
         diff.rating_key = _rating_key(collection)
         diff.delivered_keys = wanted_keys
         diff.membership_unchanged = True
@@ -2035,7 +2046,7 @@ def _deliver_one(
     apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=False)
 
     stored = plex.stored_label(collection, label)
-    _apply_shortlist_label(plex, collection, profile.username)
+    _apply_shortlist_label(plex, collection, profile.username, group_code=profile.group_code)
     diff.rating_key = _rating_key(collection)
     diff.delivered_keys = wanted_keys
     # Promotion is deliberately NOT done here: the pipeline promotes only after every user's

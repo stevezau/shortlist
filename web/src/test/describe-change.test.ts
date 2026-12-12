@@ -596,7 +596,8 @@ describe("describeChange — the variants inside a scope", () => {
       }),
     ).change;
     expect(change).toContain("could not be put back");
-    expect(change).toContain("RuntimeError: plex.tv 503");
+    expect(change).toContain("Check this person's share filter on plex.tv, or run Shortlist again.");
+    expect(change).not.toContain("RuntimeError");
   });
 
   it("phrases a dry-run share-filter merge as what it would do", () => {

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import ANY, MagicMock
@@ -82,7 +83,9 @@ def fake_context(monkeypatch, client: TestClient) -> tuple[MagicMock, MagicMock]
     plex.sections.return_value = [section]
 
     def build_context(*, dry_run: bool):
-        return SimpleNamespace(plex=plex, plextv=plextv, config=SimpleNamespace(dry_run=dry_run))
+        return SimpleNamespace(
+            plex=plex, plextv=plextv, config=SimpleNamespace(dry_run=dry_run), write_lock=threading.Lock()
+        )
 
     monkeypatch.setattr(client.app.state.run_service, "build_context", build_context)
     return plex, plextv

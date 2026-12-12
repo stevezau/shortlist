@@ -41,8 +41,10 @@ from shortlist.engine.models import (
     LABEL_PREFIX,
     SHARED_LABEL_PREFIX,
     FilterSnapshot,
+    OwnedRow,
     UserProfile,
     UserType,
+    is_group_label,
 )
 
 if TYPE_CHECKING:
@@ -261,11 +263,6 @@ def group_excludes(code: int | None) -> frozenset[str]:
     return frozenset(f"{GROUP_LABEL_PREFIX}_{bit}_{1 - ((code >> bit) & 1)}" for bit in range(GROUP_BITS))
 
 
-def is_group_label(value: str) -> bool:
-    """Decoded and case-folded, because Plex title-cases what it stores."""
-    return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
-
-
 def complete_code(labels: Iterable[str]) -> int | None:
     """The code a set of labels spells, or None unless it holds exactly one value for each of the 7 bits.
 
@@ -293,10 +290,21 @@ def enforced_excludes(raw: str) -> set[str]:
     return {unquote(value).casefold() for value in _enforced_exclude_values(parse_filter(raw))}
 
 
+def has_allow_list(raw: str) -> bool:
+    """Whether the filter holds any `=` condition (a label or contentRating allow list). One can hide a row on its
+    own, so a row's absence from such an account is no proof that its excludes apply."""
+    return any(condition.op == "=" for condition in parse_filter(raw))
+
+
 def rows_hidden(row_groups: Sequence[frozenset[str]], enforced: Set[str]) -> bool:
     """Whether every row of a person carries a label this filter enforces. No rows is not hidden: a person
     with nothing to hide behind a group label keeps their own label."""
     return bool(row_groups) and all(row & enforced for row in row_groups)
+
+
+def row_groups_of(rows: Iterable[OwnedRow]) -> dict[str, list[frozenset[str]]]:
+    """Lowercased person label -> the group labels of each of that person's rows."""
+    return {row.label.lower(): list(row.group_labels) for row in rows}
 
 
 def verified_row_groups(
@@ -308,6 +316,19 @@ def verified_row_groups(
     if row_groups is None:
         return None
     return row_groups if verified_code == expected_verified_code(group_code) else {}
+
+
+def credited_for_account(
+    row_groups: Mapping[str, Sequence[frozenset[str]]] | None, *, group_code: int | None, verified_code: int | None
+) -> tuple[int | None, Mapping[str, Sequence[frozenset[str]]] | None]:
+    """`(group_code, row_groups)` to hand the share-filter writer for one account: the code only when group labels
+    are in play (`row_groups` not None), and the rows only when the server verified this account's CURRENT code
+    in an earlier run. The one place a filter write or a status read decides what a group exclude may be credited
+    for."""
+    return (
+        group_code if row_groups is not None else None,
+        verified_row_groups(row_groups, group_code=group_code, verified_code=verified_code),
+    )
 
 
 def covered_person_labels(

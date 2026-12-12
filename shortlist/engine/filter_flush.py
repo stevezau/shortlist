@@ -8,11 +8,19 @@ the last filter write of any pass, wait out the gap and write the last account's
 
 from __future__ import annotations
 
+from urllib.parse import unquote
+
 from loguru import logger
 
 from shortlist.engine.context import EngineContext
-from shortlist.engine.models import RunReport, UserProfile
-from shortlist.engine.privacy import RESTRICTED_FILTER_FIELDS
+from shortlist.engine.models import LABEL_PREFIX, RunReport, UserProfile
+from shortlist.engine.privacy import (
+    RESTRICTED_FILTER_FIELDS,
+    FilterParseError,
+    enforced_excludes,
+    merge_label_excludes,
+    shortlist_labels_in,
+)
 
 __all__ = ["flush_filters", "record_filter_write", "write_applied_at"]
 
@@ -51,6 +59,19 @@ def write_applied_at(report: RunReport, account_id: int, apply_s: float) -> floa
     return None
 
 
+def _with_what_this_run_wrote(fresh: str, written: str) -> str:
+    """The filter plex.tv returns now, plus any exclude of ours that this run wrote and the read lacks. A stale read
+    sent back unchanged would undo the run's write; adding the missing excludes only ever hides more."""
+    try:
+        enforced = enforced_excludes(fresh)
+        owed = {
+            label for label in shortlist_labels_in(written, LABEL_PREFIX) if unquote(label).casefold() not in enforced
+        }
+        return merge_label_excludes(fresh, owed) if owed else fresh
+    except FilterParseError:
+        return fresh
+
+
 def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
     """Wait out the gap since the last filter write, then re-send an account's filters unchanged.
 
@@ -80,7 +101,9 @@ def flush_filters(ctx: EngineContext, report: RunReport) -> bool:
             return False
         entry = report.filter_writes[account_id]
         fields = {
-            name: roster[account_id].filters[name] for name in RESTRICTED_FILTER_FIELDS if name in entry["fields"]
+            name: _with_what_this_run_wrote(roster[account_id].filters[name], entry["fields"][name][1])
+            for name in RESTRICTED_FILTER_FIELDS
+            if name in entry["fields"]
         }
         ctx.plextv.update_user_filters(account_id, fields)
     except Exception as e:

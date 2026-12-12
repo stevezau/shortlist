@@ -19,9 +19,9 @@ from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import FLUSH_GAP_S, EngineConfig, RunReport, UserProfile, UserType
-from shortlist.engine.pipeline import _exclude_first_rows, _row_groups, _trim_phase
+from shortlist.engine.pipeline import _exclude_first_rows, _trim_phase
 from shortlist.engine.pipeline import run as engine_run
-from shortlist.engine.privacy import PAIR_CODE, enforced_excludes, group_excludes, row_group_labels
+from shortlist.engine.privacy import PAIR_CODE, enforced_excludes, group_excludes, row_group_labels, row_groups_of
 from tests.fakes.fake_plex import FakeCollection, FakePlexState, make_fake_plex, make_fake_plextv, seed_state
 from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
@@ -118,7 +118,7 @@ def _run_step(world: World, ctx: EngineContext, profiles: list[UserProfile], rep
     roster = {u.id: u for u in ctx.plextv.list_users()}
     ctx.plex.invalidate_collections_cache()
     owned = ctx.plex.owned_collections("shortlist")
-    return group_labels.verify_and_trim(ctx, profiles, roster, owned, _row_groups(owned), report)
+    return group_labels.verify_and_trim(ctx, profiles, roster, owned, row_groups_of(owned.values()), report)
 
 
 def _report() -> RunReport:
@@ -155,6 +155,30 @@ class TestVerify:
 
         assert 203 not in report.group_verifications
         assert report.trim_skipped["jess"] == "group_excludes_missing"
+
+    def test_an_account_with_an_allow_list_is_never_verified_even_with_every_group_exclude(self, world):
+        # `label=Kids` can hide the check by itself, so its absence proves nothing about the excludes.
+        excludes = world.filter_of(203)
+        world.state.users[203].filters.update(
+            {"filterMovies": f"label=Kids&{excludes}", "filterTelevision": f"label=Kids&{excludes}"}
+        )
+        ctx, report = world.ctx(), _report()
+
+        _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert 203 not in report.group_verifications
+        assert report.trim_skipped["jess"] == "allow_list"
+        assert {201, 202} <= set(report.group_verifications), "accounts without an allow list are still verified"
+
+    def test_an_allow_list_account_verified_earlier_is_not_trimmed(self, world):
+        excludes = world.filter_of(203)
+        world.state.users[203].filters.update({"filterMovies": f"label=Kids&{excludes}"})
+        ctx, report = world.ctx(verified=tuple(CODES)), _report()
+
+        _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert 203 not in report.filter_trims
+        assert world.filter_of(203) == f"label=Kids&{excludes}"
 
     def test_an_account_with_no_token_is_skipped(self, world):
         ctx, report = world.ctx(), _report()
@@ -199,6 +223,24 @@ class TestVerify:
             _run_step(world, ctx, [world.profile(a) for a in CODES], report)
 
         assert not [t for t in world.titles() if t.startswith(SENTINEL_TITLE_PREFIX)]
+
+
+class TestRemoveSentinels:
+    def test_a_refused_delete_leaves_the_collection_and_is_recorded(self, world, monkeypatch):
+        ctx, report = world.ctx(), _report()
+        sentinel = MagicMock(ratingKey=7, librarySectionID=1)
+
+        def refuse(_pms, _collection):
+            raise PermissionError("not a privacy-check collection")
+
+        monkeypatch.setattr(PlexClient, "delete_privacy_sentinel", refuse)
+
+        group_labels._remove_sentinels(ctx, [sentinel], report)
+
+        sentinel.delete.assert_not_called()
+        [entry] = report.group_label_writes
+        assert entry["applied"] is False
+        assert entry["error"].startswith("PermissionError")
 
 
 class TestTrim:
@@ -274,7 +316,9 @@ class TestTrim:
         sink = logger.add(lambda m: errors.append(m.record["message"]), level="ERROR")
 
         try:
-            ok = group_labels.verify_and_trim(ctx, [world.profile(201)], roster, owned, _row_groups(owned), report)
+            ok = group_labels.verify_and_trim(
+                ctx, [world.profile(201)], roster, owned, row_groups_of(owned.values()), report
+            )
         finally:
             logger.remove(sink)
 
@@ -345,6 +389,19 @@ class TestFlush:
         assert sent == [202]
         assert report.unflushed_filter_writes == {}
 
+    def test_a_flush_never_sends_a_filter_missing_the_excludes_this_run_wrote(self, world):
+        ctx, report = world.ctx(), _report()
+        self._written(world, ctx, report, [202])
+        written = enforced_excludes(world.filter_of(202))
+        # plex.tv answers the flush read with an older value that lacks what the run wrote.
+        world.state.users[202].filters["filterMovies"] = "label!=Shortlist_sarah"
+
+        assert filter_flush.flush_filters(ctx, report) is True
+
+        assert {x for x in written if x.startswith(("shortlist_", "shortlistgroup_"))} <= enforced_excludes(
+            world.filter_of(202)
+        )
+
     def test_a_flush_where_every_written_account_left_fails_and_stays_owed(self, world):
         ctx, report = world.ctx(), _report()
         sent = self._written(world, ctx, report, [202, 203])
@@ -373,7 +430,7 @@ class TestFlush:
         stored = {NAMES[a]: f"Shortlist_{NAMES[a]}" for a in CODES}
         start = world.clock[0]
 
-        assert _exclude_first_rows(ctx, users, stored, report, who="sarah", start_rows=None)
+        assert _exclude_first_rows(ctx, users, stored, report, who="sarah", start_rows={}, start_marked=None)
 
         assert world.clock[0] - start >= 0, "time only moves when something waits"
         assert world.foreign_rows_visible_to(202) == set() and world.foreign_rows_visible_to(203) == set()
@@ -498,7 +555,11 @@ class TestALeakResetsTheVerification:
         _strip_group_labels_after_the_read(world, 202)
         roster = {u.id: u for u in ctx.plextv.list_users()}
         profiles = [world.profile(a) for a in verified]
-        return ctx, report, group_labels.verify_and_trim(ctx, profiles, roster, owned, _row_groups(owned), report)
+        return (
+            ctx,
+            report,
+            group_labels.verify_and_trim(ctx, profiles, roster, owned, row_groups_of(owned.values()), report),
+        )
 
     def test_a_leaking_account_is_cleared_so_the_next_merge_re_adds_its_labels_and_it_is_verified_again(self, world):
         _ctx, report, ok = self._leak(world)
@@ -535,7 +596,7 @@ class TestALeakResetsTheVerification:
 
         try:
             ok = group_labels.verify_and_trim(
-                ctx, [world.profile(a) for a in CODES], roster, owned, _row_groups(owned), report
+                ctx, [world.profile(a) for a in CODES], roster, owned, row_groups_of(owned.values()), report
             )
         finally:
             logger.remove(sink)
@@ -561,7 +622,7 @@ class TestTheCanary:
         before = {a: world.filter_of(a) for a in (202, 203)}
 
         ok = group_labels.verify_and_trim(
-            ctx, [world.profile(a) for a in CODES], roster, owned, _row_groups(owned), report
+            ctx, [world.profile(a) for a in CODES], roster, owned, row_groups_of(owned.values()), report
         )
 
         assert ok is False
@@ -585,7 +646,7 @@ class TestTheCanary:
         monkeypatch.setattr(group_labels.filter_flush, "flush_filters", flush_fails_first)
 
         ok = group_labels.verify_and_trim(
-            ctx, [world.profile(a) for a in CODES], roster, owned, _row_groups(owned), report
+            ctx, [world.profile(a) for a in CODES], roster, owned, row_groups_of(owned.values()), report
         )
 
         assert ok is False
@@ -803,7 +864,7 @@ class TestATrimWriteThatRaisedMayStillHaveLanded:
         _strip_group_labels_after_the_read(world, 202)
         roster = {u.id: u for u in ctx.plextv.list_users()}
 
-        group_labels.verify_and_trim(ctx, [world.profile(201)], roster, owned, _row_groups(owned), report)
+        group_labels.verify_and_trim(ctx, [world.profile(201)], roster, owned, row_groups_of(owned.values()), report)
 
         assert 201 in report.group_verifications_cleared
         assert report.filter_trims[201]["undone"] is True

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
@@ -20,6 +19,7 @@ from shortlist.server.db.models import Job, User
 from shortlist.server.main import create_app
 from tests.e2e.conftest import _make_fake_tmdb
 from tests.fakes.fake_plex import make_fake_plex, make_fake_plextv, seed_state
+from tests.integration.conftest import _wait_for_idle_jobs
 from tests.integration.test_assistant_mcp_tool_matrix import McpWire, _port, _wait_for_operation
 from tests.uvicorn_thread import UvicornThread
 
@@ -49,17 +49,6 @@ class FreshInstallation:
         operation = _wait_for_operation(self.wire, applied["operation_id"])
         assert operation["status"] == "completed", operation
         return operation
-
-
-def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
-    deadline = time.monotonic() + timeout_s
-    while time.monotonic() < deadline:
-        with app.state.sessions() as session:
-            busy = session.scalars(select(Job).where(Job.status.in_(("queued", "running")))).all()
-        if not busy:
-            return
-        time.sleep(0.1)
-    raise AssertionError("background jobs still running")
 
 
 @contextmanager

@@ -205,7 +205,7 @@ function shareFilterSentence(message: Message, dry: boolean): string {
     return `Share filter trimmed: ${removedText || "nothing"} removed, the group labels already cover ${removed.length === 1 ? "it" : "them"}`;
   }
   if (step === "trim_undo_failed") {
-    return `A private row was still visible after the trim and the share filter could not be put back: ${str(message.undo_error) || "unknown error"}`;
+    return "A private row was still visible after the trim and the share filter could not be put back. Check this person's share filter on plex.tv, or run Shortlist again.";
   }
   if (step === "trim_undo") {
     const back = addedText || "the removed rules";

@@ -17,6 +17,7 @@ import re
 import tempfile
 import threading
 import time
+import uuid
 import xml.etree.ElementTree as ET
 from bisect import bisect_left
 from collections import Counter
@@ -45,8 +46,8 @@ from shortlist.engine.models import (
     OwnedRow,
     SlowSmartCollection,
     WatchedItem,
+    is_group_label,
 )
-from shortlist.engine.privacy import is_group_label
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState, WriteOp
 
 # Label restrictions only apply on Home/Recommended/Related from this PMS build (PM-5174).
@@ -169,8 +170,13 @@ def has_shortlist_marker(title: str) -> bool:
 
 
 SENTINEL_TITLE_PREFIX = "Shortlist privacy check "
-#: The random suffix `group_labels._create_sentinels` adds to a privacy check's title.
+#: The random suffix `sentinel_title` adds, and what `PlexClient._is_sentinel` requires.
 _SENTINEL_SUFFIX = re.compile(r"[0-9a-f]{8}")
+
+
+def sentinel_title() -> str:
+    """A fresh privacy-check title. Titles are server-wide tags, so each one is unique."""
+    return f"{SENTINEL_TITLE_PREFIX}{uuid.uuid4().hex[:8]}"
 
 
 def _label_names(collection: Collection) -> list[str]:
@@ -1516,9 +1522,7 @@ class PlexClient:
         visible: set[int] = set()
         for section in self.sections():
             for collection in self._section_collections(section):
-                key = getattr(collection, "rating_key", None) or getattr(collection, "ratingKey", None)
-                if key is not None:
-                    visible.add(int(key))
+                visible.add(int(str(collection.ratingKey)))
         return visible
 
     def _is_sentinel(self, collection: Collection) -> bool:
@@ -1543,14 +1547,15 @@ class PlexClient:
         return _SENTINEL_SUFFIX.fullmatch(suffix) is not None and self.confirm_unlabelled(collection, LABEL_PREFIX)
 
     def privacy_sentinels(self) -> list[Collection]:
-        """Every leftover privacy-check collection: the sentinel title, both group-0 labels, no person label."""
+        """Every leftover privacy-check collection (see `_is_sentinel`)."""
         return [c for section in self.sections() for c in self._section_collections(section) if self._is_sentinel(c)]
 
     def delete_privacy_sentinel(self, collection: Collection) -> None:
         """Delete a privacy-check collection, and only one.
 
         Raises:
-            PermissionError: Unless the title, the group-0 labels and the absence of a person label all hold.
+            PermissionError: Unless `_is_sentinel` holds: the title prefix and 8-hex suffix, no person label, and
+                either both group-0 labels or a fresh re-read that confirms nothing but `shortlist` (or no label).
         """
         if not self._is_sentinel(collection):
             raise PermissionError(f"refusing to delete {collection.title!r}: not a privacy-check collection")

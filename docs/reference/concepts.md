@@ -172,7 +172,8 @@ On a server with many shared people, one exclusion per person makes every share 
 loads Home and libraries more slowly for each account. Group labels keep filters short. Each person gets
 a code, and each of their rows carries 7 group labels that spell it. An account's filter excludes the 7
 labels that differ from its own code, so any row with another person's code is hidden from it. Whatever
-the number of people, a filter holds at most 7 group exclusions (2 for a person with no rows of their own).
+the number of people, a filter holds at most 7 group exclusions. An account without a code (not yet known to
+Shortlist, or no free code among the 128) holds 2.
 
 The `shortlist_<userslug>` exclusion for each person stays in an account's filter until Shortlist has
 confirmed that Plex hides rows from that account with the group exclusions alone. It checks this on a run
