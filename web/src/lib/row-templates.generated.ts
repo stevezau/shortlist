@@ -65,6 +65,7 @@ export function generatedRowInputDefaults(): CollectionInput {
   "req_auto_user_tag": null,
   "seed_window": 1,
   "pick_order": "best",
+  "sorted_by": "shortlist",
   "placement": "both",
   "placement_friends": "both",
   "show_days": [],

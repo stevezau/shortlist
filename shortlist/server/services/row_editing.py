@@ -27,6 +27,7 @@ from shortlist.engine.models import (
     MAX_REFRESH_DAYS,
     MAX_ROW_SIZE,
     MIN_ROW_SIZE,
+    PLEX_SORTS,
     SONARR_MONITOR_MODES,
     RowSpec,
     dedupe_slug,
@@ -89,6 +90,12 @@ PLACEMENTS = {"both", "home", "library", "off"}
 
 #: How a row's picks are ordered in the delivered collection. Mirrors `engine.rows.ROW_ORDERS`.
 ORDERS = {"best", "rating", "newest", "shuffle", "new_first", "rotate"}
+#: Who sorts a row's delivered collection. "plex" makes it a Plex smart collection, which only the orders in
+#: `engine.models.PLEX_SORTS` can use.
+SORTERS = {"shortlist", "plex"}
+PLEX_ORDER_REFUSAL = (
+    "Plex can only sort a row by rating, release date or shuffle. Choose one of those orders, or let Shortlist sort it."
+)
 
 
 #: What a row does for someone below the watch-history threshold. null -> inherit the global
@@ -297,6 +304,7 @@ class CollectionIn(StrictRequestModel):
     # three weeks to come round — indistinguishable from the stuck row this exists to fix.
     seed_window: int = Field(default=1, ge=1, le=20)
     pick_order: str = closed_set(ORDERS, "best", "How the delivered collection is ordered.")
+    sorted_by: str = closed_set(SORTERS, "shortlist", "Who sorts the delivered collection: Shortlist or Plex.")
     library_keys: list[str] = Field(default_factory=list)  # [] -> every library of the row's media type
     placement: str = closed_set(PLACEMENTS, "both", "Where the owner's own collection appears.")
     placement_friends: str = closed_set(PLACEMENTS, "both", "Where each friend's own collection appears.")
@@ -450,6 +458,15 @@ def validate_row(body: CollectionIn) -> None:
         raise HTTPException(status_code=422, detail="min_year cannot be later than max_year")
     if body.pick_order not in ORDERS:
         raise HTTPException(status_code=422, detail=f"pick_order must be one of {sorted(ORDERS)}")
+    if body.sorted_by not in SORTERS:
+        raise HTTPException(status_code=422, detail=f"sorted_by must be one of {sorted(SORTERS)}")
+    if body.sorted_by == "plex":
+        if body.requests_row or body.watchlist_row:
+            raise HTTPException(
+                status_code=422, detail="Plex can't sort a requests or watchlist row. Set sorted_by to shortlist."
+            )
+        if body.pick_order not in PLEX_SORTS:
+            raise HTTPException(status_code=422, detail=PLEX_ORDER_REFUSAL)
     if body.cold_start is not None and body.cold_start not in COLD_STARTS:
         raise HTTPException(status_code=422, detail=f"cold_start must be null or one of {sorted(COLD_STARTS)}")
     if body.req_sonarr_monitor is not None and body.req_sonarr_monitor not in SONARR_MONITOR_MODES:
@@ -865,6 +882,7 @@ def serialize_row(
         "req_skip_library_keys": list(collection.req_skip_library_keys or []) or None,
         "req_auto_user_tag": collection.req_auto_user_tag,
         "pick_order": collection.pick_order or "best",
+        "sorted_by": collection.sorted_by,
         "placement": collection.placement or "both",
         "show_days": list(collection.show_days or []),
         # Resolved HERE, on the server's clock — the same one the midnight job and Plex follow. A
@@ -1343,6 +1361,7 @@ PATCHABLE_COLUMNS = (
     "seed_window",
     *REQUEST_COLUMNS,
     "pick_order",
+    "sorted_by",
     "placement",
     "placement_friends",
     "show_days",

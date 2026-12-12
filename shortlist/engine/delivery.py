@@ -8,13 +8,14 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from typing import Any, cast
 
 from loguru import logger
 from plexapi.collection import Collection
 from plexapi.library import LibrarySection
 
 from shortlist.engine import placeholders
-from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient, log_title
+from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient, is_smart, log_title, smart_row_sort
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.models import (
     LABEL_PREFIX,
@@ -256,14 +257,22 @@ def _rebuild_under_name(
     artist: PosterArtist | None,
     order_work: list[tuple] | None,
     on_write: Callable[[dict], None] | None,
+    plex_sort: str | None = None,
+    removed: list[str] | None = None,
 ) -> tuple[CollectionDiff, str, object] | None:
-    """Give a row a name its twin in another library already has, by creating it anew (owner decision
-    2026-09-14). None when the create fails, so the caller updates the old collection under its old name.
+    """Replace a row with a new collection of the same name. None when the create fails, so the caller keeps
+    the old collection.
 
-    The one deliberate exception to #119's "always update in place": Plex lets a new collection share a
-    live name but refuses a rename onto it. The row gets a new ratingKey this once, so a tool keyed on the
-    old one loses its settings for this row. Created before the old one is deleted, so a failed create
-    costs a stale name, never the row.
+    Two reasons, both the one deliberate exception to #119's "always update in place". Plex lets a new
+    collection share a live name but refuses a rename onto it (owner decision 2026-09-14). And a row cannot
+    change from hand-picked to Plex-sorted, or back, in place: a smart row is a rule, not a list. Either way the
+    row gets a new ratingKey this once, so a tool keyed on the old one loses its settings for this row (the
+    #119 trade-off, chosen by the owner). Created and labelled before the old one is deleted, so a failed
+    create costs a stale row, never the row.
+
+    `plex_sort` is the sort of the NEW row: set, it is created as a smart row Plex sorts. `removed` names what
+    the old row held that the new one does not, for the diff. A failed create is logged by the caller, which
+    knows why it was rebuilding.
     """
     try:
         stored, collection, vanished = _create_labelled_collection(
@@ -278,11 +287,11 @@ def _rebuild_under_name(
             artist=artist,
             order_work=order_work,
             on_write=on_write,
+            plex_sort=plex_sort,
         )
     except Exception as exc:
-        # The MESSAGE, not just the class name: the create path raises one that names the person, the
-        # row, the library and the pick count, and logging only `RuntimeError` threw all of it away.
-        _log_kept(profile, old, title, section, f"rebuilding the row under it failed ({type(exc).__name__}: {exc})")
+        # The caller says what it was rebuilding for; the failure itself is kept for whoever reads the debug log.
+        logger.debug("{}: rebuilding '{}' failed ({}: {})", profile.username, display, type(exc).__name__, exc)
         return None
     try:
         plex.delete_owned_collection(old, label_prefix)
@@ -298,7 +307,10 @@ def _rebuild_under_name(
         )
     dead = set(vanished)
     diff = CollectionDiff(
-        added=[p.title for p in picks if p.rating_key not in dead], collection_title=display, created=True
+        added=[p.title for p in picks if p.rating_key not in dead],
+        removed=list(removed or []),
+        collection_title=display,
+        created=True,
     )
     diff.rating_key = _rating_key(collection)
     diff.delivered_keys = [p.rating_key for p in picks if p.rating_key not in dead]
@@ -862,6 +874,7 @@ def deliver_rows(
     on_label_stored: Callable[[], None] | None = None,
     written_details: dict[str, WrittenDetails] | None = None,
     retry_state: RowDeliveryRetry | None = None,
+    plex_sort: str | None = None,
 ) -> tuple[CollectionDiff, str | None]:
     """Deliver one row's picks as one collection per targeted library. Returns (diff, stored label).
 
@@ -879,6 +892,10 @@ def deliver_rows(
     `on_label_stored` is called each time a library's label lands in `stored_labels` — after that library's
     write (including its browse-hide and poster) returns, before the next library is written. That is when
     a person's first row can be excluded (`pipeline._deliver_phase`).
+
+    `plex_sort` is the sort Plex applies when it sorts this row (`models.plex_sort(spec)`), else None. Set, each
+    library's row is a smart collection over a fixed id list instead of a hand-picked one, and a row of the other
+    kind is rebuilt once (see `_deliver_one`).
 
     `written_details` is {section key -> what Shortlist last wrote to that collection's summary and sort
     title}, from the ledger; each breakdown entry reports the record after this run. Empty is safe: a
@@ -986,6 +1003,7 @@ def deliver_rows(
             artist=poster_artist,
             order_work=order_work,
             on_write=on_write,
+            plex_sort=plex_sort,
         )
         logger.debug(
             "{}: delivered library '{}' (+{} -{} ={}) in {:.1f}s",
@@ -1001,6 +1019,7 @@ def deliver_rows(
         combined.kept += one.kept
         combined.deleted += one.deleted
         combined.created = combined.created or one.created
+        combined.sort_change = "; ".join(c for c in (combined.sort_change, one.sort_change) if c)
         # Per-(row, library) breakdown for the UI: what changed in THIS library and its own picks,
         # so a run shows "added X to Movies, Y to TV" rather than one merged list.
         entry: dict | None = None
@@ -1027,6 +1046,7 @@ def deliver_rows(
                 "deleted": list(one.deleted),
                 "duplicates_removed": list(one.duplicates_removed),
                 "created": one.created,
+                "sort_change": one.sort_change,
                 "picks": [
                     {
                         "rank": p.rank,
@@ -1445,8 +1465,12 @@ def _create_labelled_collection(
     artist: PosterArtist | None = None,
     order_work: list[tuple] | None = None,
     on_write: Callable[[dict], None] | None = None,
+    plex_sort: str | None = None,
 ) -> tuple[str, object, list[int]]:
     """Create the collection, apply its label, and delete it if the label doesn't stick.
+
+    With `plex_sort` the collection is a smart row over the ids of the picks Plex still holds, sorted by
+    Plex, so it is never queued for the ordering pass.
 
     A collection with no shortlist_* label is invisible to every lookup we have — all of them key off
     that prefix — so nothing would ever find it again, no filter could hide it, and it would be
@@ -1488,7 +1512,10 @@ def _create_labelled_collection(
         )
     if on_write is not None:
         on_write({"row": display, "library": section.title, "creating": len(items)})
-    collection = plex.create_collection(section, title, items)
+    if plex_sort is not None:
+        collection = plex.create_smart_collection(section, title, [item.ratingKey for item in items], plex_sort)
+    else:
+        collection = plex.create_collection(section, title, items)
     try:
         # BOTH labels in one PUT. A label write costs ~9.3s on a big library whatever it carries,
         # and this row is brand new — it has no labels, so the replace-semantics hazard that
@@ -1533,7 +1560,7 @@ def _create_labelled_collection(
             section.title,
             type(e).__name__,
         )
-    if order_work is not None:
+    if order_work is not None and plex_sort is None:
         order_work.append((collection, [p.rating_key for p in picks]))
     apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=False)
     logger.info(
@@ -1664,7 +1691,7 @@ def _find_this_rows_collection(
     delivered_key: int | None,
     sole_row: bool,
     who: str,
-) -> object | None:
+) -> Collection | None:
     """Which (if any) of this user's OWNED collections in `section` is this row.
 
     A user can have several rows, all carrying their label and told apart by title, so the right one is
@@ -1707,7 +1734,12 @@ def _find_this_rows_collection(
         The matching Collection, or None when this row has no existing collection here (the caller
         must create one).
     """
-    collection = next((c for c in owned if c.title == title), None)
+    # Several can carry the title (a switch whose old-row delete failed leaves one of each kind): the ledger's
+    # own is the row.
+    titled = [c for c in owned if c.title == title]
+    collection = next((c for c in titled if delivered_key and _rating_key(c) == delivered_key), None) or next(
+        iter(titled), None
+    )
     if collection is None and delivered_key:
         # The ledger names the exact object this row built here. If it is still under our label, it IS
         # this row — whatever it is currently called, and however many rows the user has.
@@ -1743,6 +1775,156 @@ def _find_this_rows_collection(
     return collection
 
 
+def _kept_row_diff(
+    plex: PlexClient, old, display: str, label: str, profile: UserProfile, items: list
+) -> tuple[CollectionDiff, str, object]:
+    """The result for a row left exactly as it is tonight: no membership write, its label confirmed."""
+    diff = CollectionDiff(
+        kept=[i.title for i in items], collection_title=display, rating_key=_rating_key(old), membership_unchanged=True
+    )
+    diff.delivered_keys = [i.ratingKey for i in items]
+    return diff, plex.stored_label(old, label, required=_required_group_labels(profile)), old
+
+
+def _one_copy_per_kind(
+    plex: PlexClient,
+    section,
+    owned: list,
+    collection: Collection | None,
+    title: str,
+    *,
+    wants_smart: bool,
+    label_prefix: str,
+    dry_run: bool,
+    who: str,
+    audit: list[str],
+) -> tuple[Collection | None, list[str]]:
+    """Settle a library that holds this row's title in both kinds, hand-picked and smart.
+
+    A switch creates the new row before it deletes the old one, so a failed delete leaves both under one title.
+    The copy of the kind the row wants is the row (the ledger's pick was made in `_find_this_rows_collection`);
+    the other kind's copies are deleted, best effort: a failed delete is logged and costs nothing, since the row is
+    still labelled and the next run tries again. Returns the row and the human titles deleted (or, in a dry run,
+    that would be). Each title is appended to `audit` the moment its delete returns (plex-safety rule 10).
+    """
+    if collection is None:
+        return None, []
+    others = [c for c in owned if c.title == title and c is not collection]
+    if is_smart(collection) != wants_smart:
+        twin = next((c for c in others if is_smart(c) == wants_smart and plex.matches_section(c, section)), None)
+        if twin is not None:
+            others.remove(twin)
+            others.append(collection)
+            collection = twin
+    strays = [c for c in others if is_smart(c) != wants_smart]
+    if is_smart(collection) != wants_smart:
+        return collection, []  # no copy of the wanted kind: the caller rebuilds the row
+    removed: list[str] = []
+    for stray in strays:
+        if dry_run:
+            logger.info(
+                "[dry-run] {}: would delete the other copy of '{}' in '{}'", who, log_title(title), section.title
+            )
+        else:
+            try:
+                plex.delete_owned_collection(stray, label_prefix)
+            except Exception as exc:
+                logger.warning(
+                    "{}: could not delete the other copy of '{}' in '{}' (ratingKey {}, {}); the next run tries again",
+                    who,
+                    log_title(title),
+                    section.title,
+                    getattr(stray, "ratingKey", "?"),
+                    type(exc).__name__,
+                )
+                continue
+        removed.append(strip_marker(stray.title))
+        audit.append(strip_marker(stray.title))
+    return collection, removed
+
+
+def _switch_who_sorts(
+    plex: PlexClient,
+    section,
+    profile: UserProfile,
+    picks: list[Pick],
+    old,
+    *,
+    title: str,
+    label: str,
+    display: str,
+    label_prefix: str,
+    poster: PosterSpec | None,
+    artist: PosterArtist | None,
+    order_work: list[tuple] | None,
+    on_write: Callable[[dict], None] | None,
+    plex_sort: str | None,
+    dry_run: bool,
+) -> tuple[CollectionDiff, str, object | None]:
+    """A row that is hand-picked while Plex should sort it, or smart while Shortlist should: rebuild it.
+
+    A dry run says so and writes nothing. A real run creates and labels the new row first and deletes the old
+    one after, so a failed create keeps the old row exactly as it was (it holds tonight's membership no longer,
+    and heals on the next run).
+
+    The new row exists unlabelled for the length of the create-then-label gap. That is the same window a
+    person's first row has and the one the accepted rename rebuild has, and it cannot be closed here: a smart
+    row cannot be created empty, labelled and then filled. A smart row created with a blank or non-matching id
+    list holds no titles, and a later PUT of real ids to it is refused with HTTP 400 (measured 2026-12-13).
+    """
+    sorter = "Plex" if plex_sort is not None else "Shortlist"
+    diff = CollectionDiff(added=[p.title for p in picks], collection_title=display, created=True)
+    if dry_run:
+        logger.info(
+            "[dry-run] {}: would rebuild '{}' in '{}' so {} sorts it", profile.username, display, section.title, sorter
+        )
+        apply_poster(plex, old, poster, profile, picks, library_name=section.title, artist=artist, dry_run=True)
+        return diff, label, old
+    try:
+        old_items = old.items()
+    except Exception as exc:  # the audit loses what the old row held; the rebuild itself does not need it
+        logger.warning(
+            "{}: could not read '{}' before rebuilding it ({})", profile.username, display, type(exc).__name__
+        )
+        old_items = []
+    wanted = {p.rating_key for p in picks}
+    logger.info(
+        "{}: rebuilding '{}' in '{}' so {} sorts it (replacing ratingKey {})",
+        profile.username,
+        display,
+        section.title,
+        sorter,
+        _rating_key(old),
+    )
+    rebuilt = _rebuild_under_name(
+        plex,
+        section,
+        profile,
+        picks,
+        old,
+        title=title,
+        label=label,
+        display=display,
+        label_prefix=label_prefix,
+        poster=poster,
+        artist=artist,
+        order_work=order_work,
+        on_write=on_write,
+        plex_sort=plex_sort,
+        removed=[i.title for i in old_items if i.ratingKey not in wanted],
+    )
+    if rebuilt is not None:
+        return rebuilt
+    logger.warning(
+        "{}: could not rebuild '{}' in '{}' so {} sorts it. Keeping the old row as it is.",
+        profile.username,
+        display,
+        section.title,
+        sorter,
+    )
+    return _kept_row_diff(plex, old, display, label, profile, old_items)
+
+
 def _deliver_one(
     plex: PlexClient,
     section,
@@ -1763,8 +1945,13 @@ def _deliver_one(
     artist: PosterArtist | None = None,
     order_work: list[tuple] | None = None,
     on_write: Callable[[dict], None] | None = None,
+    plex_sort: str | None = None,
 ) -> tuple[CollectionDiff, str, object | None]:
     """Upsert one library's collection to exactly `picks`, in order. Returns (diff, stored_label).
+
+    `plex_sort` set means Plex sorts this row: it is a smart collection over a fixed id list, and an update
+    rewrites that list and sort with one PUT instead of adding, removing and moving items. A row of the other
+    kind is rebuilt once, new row first (`_rebuild_under_name`).
 
     Finds this row's existing collection via `_find_this_rows_collection` (title match, then the
     ledger's ratingKey, then the sole-row fallback — see its docstring for why, in that order), then
@@ -1825,12 +2012,23 @@ def _deliver_one(
     collection = _find_this_rows_collection(
         plex, section, owned, title, marker, delivered_key, sole_row, profile.username
     )
-    removed_duplicates: list[str] = []
+    collection, removed_duplicates = _one_copy_per_kind(
+        plex,
+        section,
+        owned,
+        collection,
+        title,
+        wants_smart=plex_sort is not None,
+        label_prefix=label_prefix,
+        dry_run=dry_run,
+        who=profile.username,
+        audit=duplicates_audit,
+    )
     if collection is not None and label.lower().startswith(SHARED_LABEL_PREFIX.lower()):
-        removed_duplicates = _remove_shared_row_duplicates(
+        removed_duplicates += _remove_shared_row_duplicates(
             plex,
             section,
-            owned,
+            [c for c in owned if is_smart(c) == is_smart(collection)],  # not the other kind's copy just deleted
             collection,
             marker=marker,
             label_prefix=label_prefix,
@@ -1864,6 +2062,7 @@ def _deliver_one(
             artist=artist,
             order_work=order_work,
             on_write=on_write,
+            plex_sort=plex_sort,
         )
         diff.rating_key = _rating_key(collection)
         diff.delivered_keys = [p.rating_key for p in picks if p.rating_key not in set(vanished)]
@@ -1875,7 +2074,28 @@ def _deliver_one(
             diff.added = [p.title for p in picks if p.rating_key not in dead]
         return diff, stored, collection
 
-    existing_items = collection.items()  # ONE read of current membership, reused for the diff AND set_items
+    if is_smart(collection) != (plex_sort is not None):
+        return _switch_who_sorts(
+            plex,
+            section,
+            profile,
+            picks,
+            collection,
+            title=title,
+            label=label,
+            display=display,
+            label_prefix=label_prefix,
+            poster=poster,
+            artist=artist,
+            order_work=order_work,
+            on_write=on_write,
+            plex_sort=plex_sort,
+            dry_run=dry_run,
+        )
+
+    existing_items = cast(
+        "list[Any]", collection.items()
+    )  # ONE read of current membership, reused for the diff AND set_items
     wanted_keys = [p.rating_key for p in picks]
     current_keys = {i.ratingKey for i in existing_items}
     wanted_set = set(wanted_keys)
@@ -1895,18 +2115,22 @@ def _deliver_one(
         # sends us down this path.
         duplicates_removed=list(removed_duplicates),
     )
+    # A Plex-sorted row's sort can change with no membership change, which would otherwise leave no trace.
+    if plex_sort is not None and (current_sort := smart_row_sort(collection)) != plex_sort:
+        diff.sort_change = f"{current_sort or 'none'} -> {plex_sort}"
     to_add_keys = [k for k in wanted_keys if k not in current_keys]
     to_remove_count = sum(1 for i in existing_items if i.ratingKey not in wanted_set)
 
     if dry_run:
         logger.info(
-            "[dry-run] {}: would update '{}' in '{}' (+{} -{} ={})",
+            "[dry-run] {}: would update '{}' in '{}' (+{} -{} ={}{})",
             profile.username,
             display,
             section.title,
             len(diff.added),
             len(diff.removed),
             len(diff.kept),
+            f", sort {diff.sort_change}" if diff.sort_change else "",
         )
         apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=True)
         return diff, label, collection
@@ -1937,21 +2161,24 @@ def _deliver_one(
                 artist=artist,
                 order_work=order_work,
                 on_write=on_write,
+                plex_sort=plex_sort,
             )
             if rebuilt is not None:
                 return rebuilt
+            _log_kept(profile, collection, title, section, "rebuilding the row under it failed")
             outcome = KEPT
         if outcome in (KEPT, HELD):
             # The run page and the ledger say what Plex holds: the reconcile finds a `{top_seed}` row by
             # its recorded title, and "the run says X" must not be a name the row does not have.
             diff.collection_title = strip_marker(collection.title)
 
-    if not to_add_keys and to_remove_count == 0:
+    if not to_add_keys and to_remove_count == 0 and (plex_sort is None or smart_row_sort(collection) == plex_sort):
         # Membership already IS the wanted set — skip the add/remove/sortUpdate writes entirely. An
         # unchanged row would otherwise fire a sortUpdate every run (a real write on a slow library, for
         # nothing). The deferred order pass still runs via order_work, so a refresh-night re-rank is still
         # applied and the collection keeps its custom sort from prior runs.
-        if order_work is not None:
+        # A row Plex sorts is never queued: Plex keeps its order, and the ordering pass skips it.
+        if order_work is not None and plex_sort is None:
             order_work.append((collection, wanted_keys))
         apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=False)
         stored = plex.stored_label(collection, label, required=_required_group_labels(profile))
@@ -1992,10 +2219,24 @@ def _deliver_one(
             display,
             ", ".join(sorted(gone)),
         )
+    if plex_sort is not None and not wanted_keys:
+        # A Plex row whose rule names no ids holds nothing, and a later PUT of real ids is refused (HTTP 400): never
+        # empty one. Only reachable when every pick vanished from Plex since it was made.
+        logger.warning(
+            "{}: every pick for '{}' in '{}' vanished from Plex, so its rule would be empty. Keeping the row as it is.",
+            profile.username,
+            display,
+            section.title,
+        )
+        return _kept_row_diff(plex, collection, display, label, profile, existing_items)
     if on_write is not None and (add_items or to_remove_count):
         on_write({"row": display, "library": section.title, "adding": len(add_items), "removing": to_remove_count})
     try:
-        plex.set_items(collection, existing_items, add_items, wanted_keys)
+        if plex_sort is not None:
+            # One PUT swaps the whole rule: no per-item removals, no sortUpdate, no ordering pass.
+            plex.set_smart_items(collection, wanted_keys, plex_sort)
+        else:
+            plex.set_items(collection, existing_items, add_items, wanted_keys)
     except CollectionRejectedItems:
         # A Plex collection can end up in a state where it refuses EVERY add. Observed on a real
         # server (one user, a large production server, runs 21 and 22): an empty collection of ours 400'd on a batch of
@@ -2046,7 +2287,7 @@ def _deliver_one(
             dead = set(vanished)
             diff.added = [p.title for p in picks if p.rating_key not in dead]
         return diff, stored, collection
-    if order_work is not None:
+    if order_work is not None and plex_sort is None:
         order_work.append((collection, wanted_keys))
     apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=False)
 
@@ -2058,7 +2299,13 @@ def _deliver_one(
     # share filters have been merged, so a new row is never PROMOTED before its exclusions exist
     # (see plex-safety rule 1 on the Collections tab).
     logger.info(
-        "{}: delivered '{}' to '{}' ({} items, label {})", profile.username, display, section.title, len(picks), stored
+        "{}: delivered '{}' to '{}' ({} items, label {}{})",
+        profile.username,
+        display,
+        section.title,
+        len(picks),
+        stored,
+        f", sort {diff.sort_change}" if diff.sort_change else "",
     )
     return diff, stored, collection
 

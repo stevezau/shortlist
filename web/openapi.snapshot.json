@@ -1474,6 +1474,16 @@
             "title": "Sort Title Prefix",
             "type": "string"
           },
+          "sorted_by": {
+            "default": "shortlist",
+            "description": "Who sorts the delivered collection: Shortlist or Plex.",
+            "enum": [
+              "plex",
+              "shortlist"
+            ],
+            "title": "Sorted By",
+            "type": "string"
+          },
           "theme_days": {
             "anyOf": [
               {
@@ -2262,6 +2272,15 @@
             "title": "Sort Title Prefix",
             "type": "string"
           },
+          "sorted_by": {
+            "description": "Who sorts the delivered collection: Shortlist or Plex.",
+            "enum": [
+              "plex",
+              "shortlist"
+            ],
+            "title": "Sorted By",
+            "type": "string"
+          },
           "theme_days": {
             "anyOf": [
               {
@@ -2402,6 +2421,7 @@
           "req_skip_library_keys",
           "req_min_rating_other",
           "pick_order",
+          "sorted_by",
           "placement",
           "placement_friends",
           "show_days",

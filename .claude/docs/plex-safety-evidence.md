@@ -168,3 +168,29 @@ fixture; `PlexClient.set_items` and `_remove_items` rely on the first two.
   removal (1.8s). It is not a 404.
 - Where the time goes: a nightly run's Plex log showed 1.15s of each 1.7s TV removal spent re-evaluating the
   library's 51 smart collections, once per removal. An add of any number of items costs the same as one removal.
+
+## Rows Plex sorts (smart id-list rows)
+
+Measured on a real server on 2026-12-13, on throwaway rows labelled with both values of group bit 0, never
+promoted and deleted afterwards. The recorded shapes are in `tests/fixtures/pms_smart_id_list_row.json`. A row
+with `sorted_by = "plex"` is a smart collection whose rule is a fixed id list
+(`.../sections/{id}/all?type={1|2}&id=...&sort=...`), written by `PlexClient.create_smart_collection` and
+`set_smart_items`.
+
+- Labels and share filters hide a smart row exactly like a hand-picked one: 0 of 50 accounts saw it. So the
+  write ordering in rule 1 holds unchanged, and a rebuilt row is created and labelled before the old one is
+  deleted.
+- Browse-hide works on it (`collectionMode` 0), and a poster set on it survives the in-place PUT that replaces the
+  ids and sort.
+- A smart row may take the title of a live or a deleted hand-picked row, so a switch can create the new row under
+  the old name.
+- `sort=audienceRating:desc` and `sort=originallyAvailableAt:desc` order the children. `sort=random` keeps one
+  order between ordinary Home loads and reshuffles when Plex rebuilds the hub.
+- Cost: Plex builds an id-list row in a few milliseconds where a hand-picked one costs 140 to 290 ms in a Movies
+  library of about 10,000 titles.
+- A hand-picked row cannot become a smart one in place, nor the reverse, so a switch rebuilds the row and gives it a
+  new ratingKey once (the #119 trade-off, chosen by the owner).
+- A smart row created with a blank or non-matching id list holds 0 titles (a blank `id=` does not mean the whole
+  library), and a later PUT of real ids to it is refused with HTTP 400 (2026-12-13). So a row cannot be created
+  empty, labelled and then filled: a switch has the same unlabelled window a first-row create has, and a Plex row
+  is never written an empty id list, because it could not be refilled.

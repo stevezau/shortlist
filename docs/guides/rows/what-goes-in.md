@@ -148,6 +148,15 @@ people's copies of one row shuffle differently.
 If the front of a row feels stuck, lower **How often rows rebuild**, or use **Taking turns**, which
 moves the front every night.
 
+### Who sorts this row
+
+**Row editor → Who sorts this row** chooses between **Shortlist** and **Plex**. Shortlist can use any order
+above. Plex builds the row faster, which matters most in large libraries, but it can only sort by its
+own rating (the audience rating Plex shows), by release date, or by shuffle. Choose **Plex** and the other
+three orders are faded. Plex shuffles the row again each time it rebuilds it. Switching rebuilds the row
+once, so any Plex tool that keeps settings per collection, such as Agregarr, loses them for this row. A
+Plex-sorted row ignores the **Rated by** setting.
+
 ## Length, year and rating limits
 
 Picked for You, Because you watched and Watch it again rows can set three optional limits under

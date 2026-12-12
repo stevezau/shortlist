@@ -61,6 +61,7 @@ from shortlist.engine.models import (
     UserType,
     WatchedItem,
     WrittenDetails,
+    plex_sort,
 )
 from shortlist.engine.over_time import apply_exclusions, excluded_titles
 from shortlist.engine.placeholders import fill_season, fill_theme, names_a_seed
@@ -3851,8 +3852,9 @@ def _warm_section_picks(
         )
         for i, p in enumerate(sec_picks[:k])
     ]
-    # Only a row actually sorting on rating pays for the lookups, and only for its own k picks.
-    ratings = _rated_by_source(ranked, ctx) if spec.pick_order == "rating" else None
+    # Only a row actually sorting on rating pays for the lookups, and only for its own k picks. A row Plex
+    # sorts is ordered by Plex's own rating, so nothing here is looked up for it.
+    ratings = _rated_by_source(ranked, ctx) if spec.pick_order == "rating" and plex_sort(spec) is None else None
     ctx.built_this_run.setdefault((user.slug, spec.slug), set()).update((p.media_type, p.tmdb_id) for p in ranked)
     # Derived from the FINAL list rather than from the refresh branch's `new_picks`, because the
     # watched cap and the rewatch reordering above can both backfill titles from `sub` that the
@@ -4041,6 +4043,7 @@ def _deliver_row(
                 on_label_stored=on_first_row,
                 written_details=_written_details(ctx, user.slug, spec.slug),
                 retry_state=retry_state,
+                plex_sort=plex_sort(spec),
             )
             logger.debug(
                 "{}: row '{}' delivery — waited {:.1f}s for write-lock, wrote {} librar(ies) in {:.1f}s",
@@ -4834,6 +4837,7 @@ def _shared_row(
         on_write=lambda counts: _emit(ctx, slug, "delivering", counts),
         on_label_stored=on_first_row,
         written_details=_written_details(ctx, slug, spec.slug),
+        plex_sort=plex_sort(spec),
     )
     return agg if picks else None
 

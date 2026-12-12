@@ -35,6 +35,7 @@ from plexapi.collection import Collection
 from plexapi.exceptions import NotFound
 from plexapi.library import LibrarySection
 from plexapi.server import PlexServer
+from plexapi.utils import joinArgs
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
@@ -624,6 +625,28 @@ class CollectionRejectedItems(RuntimeError):
     itself was broken and stayed broken run after run. `delivery._deliver_one` treats this, and only
     this, as grounds to rebuild the row.
     """
+
+
+def is_smart(collection: object) -> bool:
+    """Whether a collection is a smart one (a rule, not a hand-picked list).
+
+    `is True` and not `bool(...)`: plexapi casts the attribute to a real bool, and a collection that does not
+    carry one must read as hand-picked, never as smart.
+    """
+    return getattr(collection, "smart", False) is True
+
+
+def _smart_rule_uri(base: str, media_type: int, keys: list[int], sort: str) -> str:
+    return f"{base}?type={media_type}&id={','.join(str(k) for k in keys)}&sort={sort}"
+
+
+def smart_row_sort(collection: object) -> str | None:
+    """The `sort=` value in a smart row's rule, or None when the rule names none."""
+    content = getattr(collection, "content", None)
+    if not isinstance(content, str):
+        return None
+    values = dict(parse_qsl(urlsplit(content).query, keep_blank_values=True)).get("sort")
+    return values or None
 
 
 def _retry_idempotent(
@@ -1426,10 +1449,63 @@ class PlexClient:
         # list to find their own row — O(N^2) PMS reads across a rollout, the dominant delivery cost on a
         # busy server (a 48-user run, 2026-07-18). Its label is applied next (stored_label reloads
         # this same object in place), so the cached entry becomes correctly labelled.
+        self._remember_created(section, collection)
+        return collection
+
+    def _remember_created(self, section: LibrarySection, collection: Collection) -> None:
+        """Keep the section's collection cache warm after a create: append, never wipe (see ``create_collection``)."""
         cached = self._collections_cache.get(section.key)
         if cached is not None:
             cached.append(collection)
+
+    def smart_row_uri(self, section: LibrarySection, keys: list[int], sort: str) -> str:
+        """The rule of a smart row Plex sorts: a fixed id list in a library, with the sort Plex applies.
+
+        Shape recorded in tests/fixtures/pms_smart_id_list_row.json. The type is the library's: 1 movie, 2 show.
+        """
+        media_type = 1 if section.type == "movie" else 2
+        machine = self._server.machineIdentifier
+        base = f"server://{machine}/com.plexapp.plugins.library/library/sections/{section.key}/all"
+        return _smart_rule_uri(base, media_type, keys, sort)
+
+    def create_smart_collection(self, section: LibrarySection, title: str, keys: list[int], sort: str) -> Collection:
+        """Create a smart collection whose rule is the fixed id list ``keys``, sorted by Plex with ``sort``.
+
+        Plex builds an id-list row in a few milliseconds where a hand-picked one costs 140 to 290 ms in a large
+        Movies library (tests/fixtures/pms_smart_id_list_row.json). The caller labels it straight away, as for
+        any new row. The cache is kept warm exactly like ``create_collection``.
+        """
+        args = {
+            "uri": self.smart_row_uri(section, keys, sort),
+            "type": 1 if section.type == "movie" else 2,
+            "title": title,
+            "smart": 1,
+            "sectionId": section.key,
+        }
+        key = f"/library/collections{joinArgs(args)}"
+        created = self._server.query(key, method=self._server._session.post)
+        if created is None:
+            raise RuntimeError(f"Plex answered the create of smart row '{log_title(title)}' with nothing")
+        collection = Collection(self._server, created[0], initpath=key)
+        self._remember_created(section, collection)
         return collection
+
+    def set_smart_items(self, collection: Collection, keys: list[int], sort: str) -> None:
+        """Replace a smart row's id list and sort in place. The ratingKey and every setting stay.
+
+        The rule keeps the library and type it was created with: only the ids and the sort are swapped.
+        """
+        content = getattr(collection, "content", None)
+        if not isinstance(content, str) or "?" not in content:
+            raise ValueError(f"smart collection '{log_title(collection.title)}' carries no rule to rewrite")
+        parts = urlsplit(content)
+        media_type = dict(parse_qsl(parts.query)).get("type", "1")
+        uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort)
+        key = f"{collection.key}/items{joinArgs({'uri': uri})}"
+        _retry_idempotent(
+            lambda: self._server.query(key, method=self._server._session.put), label=log_title(collection.title)
+        )
+        logger.info("{}: smart row set to {} item(s), sorted by {}", log_title(collection.title), len(keys), sort)
 
     def stored_label(
         self, collection: Collection, label: str, *, required: tuple[str, ...] = (), extra: str | None = None

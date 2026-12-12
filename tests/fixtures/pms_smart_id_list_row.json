@@ -1,0 +1,125 @@
+{
+ "_why": "A smart collection built from a fixed id list, as a real PMS creates, lists and updates it. Rows Plex sorts are built this way: Plex builds an id-list smart row in a few ms where a hand-picked row costs 140 to 290 ms in a ~10k-title Movies library (HubCache debug log, 2026-12-13). Settles: POST /library/collections with smart=1 and a sections/{id}/all?type=1&id=...&sort=... uri creates it with smart='1', subtype from the library and the uri echoed as 'content'; its children come back in the uri's sort; PUT /library/collections/{ratingKey}/items?uri=... replaces the id list and sort in place and keeps the ratingKey.",
+ "recorded": "2026-12-12",
+ "pms_version": "1.43.6.11212-fa660d0cd",
+ "provenance": "Copied from live responses to a throwaway row labelled with both values of group bit 0 (excluded by every share filter, never promoted, deleted in a finally). The machine identifier is replaced; items keep only ratingKey, type, audienceRating and originallyAvailableAt.",
+ "create": {
+  "request": "POST /library/collections?type=1&title=...&smart=1&sectionId=1&uri=server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&id=720588,720585,720529,720528,720516,720474&sort=audienceRating:desc",
+  "status": 200,
+  "created": {
+   "ratingKey": "720591",
+   "type": "collection",
+   "subtype": "movie",
+   "smart": "1",
+   "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&id=720588,720585,720529,720528,720516,720474&sort=audienceRating:desc",
+   "collectionMode": null,
+   "collectionSort": null,
+   "childCount": 6,
+   "librarySectionID": null
+  }
+ },
+ "section_collections_entry": {
+  "ratingKey": "720591",
+  "type": "collection",
+  "subtype": "movie",
+  "smart": "1",
+  "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&id=720588,720585,720529,720528,720516,720474&sort=audienceRating:desc",
+  "collectionMode": null,
+  "collectionSort": null,
+  "childCount": 6,
+  "librarySectionID": null
+ },
+ "children_rating_desc": [
+  {
+   "ratingKey": "720585",
+   "type": "movie",
+   "audienceRating": 8.0,
+   "originallyAvailableAt": "2026-12-11"
+  },
+  {
+   "ratingKey": "720529",
+   "type": "movie",
+   "audienceRating": 7.5,
+   "originallyAvailableAt": "2026-10-02"
+  },
+  {
+   "ratingKey": "720528",
+   "type": "movie",
+   "audienceRating": 7.0,
+   "originallyAvailableAt": "2026-10-28"
+  },
+  {
+   "ratingKey": "720516",
+   "type": "movie",
+   "audienceRating": 5.8,
+   "originallyAvailableAt": "2026-11-13"
+  },
+  {
+   "ratingKey": "720474",
+   "type": "movie",
+   "audienceRating": 5.7,
+   "originallyAvailableAt": "2003-08-29"
+  },
+  {
+   "ratingKey": "720588",
+   "type": "movie",
+   "audienceRating": null,
+   "originallyAvailableAt": "2026-12-11"
+  }
+ ],
+ "replace_items": {
+  "request": "PUT /library/collections/{ratingKey}/items?uri=server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&id=720516,720474,720439,720420,720391,720230&sort=originallyAvailableAt:desc",
+  "status": 200,
+  "after": {
+   "ratingKey": "720591",
+   "type": "collection",
+   "subtype": "movie",
+   "smart": "1",
+   "content": "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&id=720516,720474,720439,720420,720391,720230&sort=originallyAvailableAt:desc",
+   "collectionMode": null,
+   "collectionSort": null,
+   "childCount": 6,
+   "librarySectionID": 1
+  },
+  "same_rating_key": true
+ },
+ "children_after_newest_first": [
+  {
+   "ratingKey": "720516",
+   "type": "movie",
+   "audienceRating": 5.8,
+   "originallyAvailableAt": "2026-11-13"
+  },
+  {
+   "ratingKey": "720391",
+   "type": "movie",
+   "audienceRating": 6.2,
+   "originallyAvailableAt": "2014-02-19"
+  },
+  {
+   "ratingKey": "720420",
+   "type": "movie",
+   "audienceRating": 6.2,
+   "originallyAvailableAt": "2012-09-29"
+  },
+  {
+   "ratingKey": "720230",
+   "type": "movie",
+   "audienceRating": 6.7,
+   "originallyAvailableAt": "2010-08-06"
+  },
+  {
+   "ratingKey": "720474",
+   "type": "movie",
+   "audienceRating": 5.7,
+   "originallyAvailableAt": "2003-08-29"
+  },
+  {
+   "ratingKey": "720439",
+   "type": "movie",
+   "audienceRating": 6.6,
+   "originallyAvailableAt": "2000-02-03"
+  }
+ ],
+ "deleted": true
+}

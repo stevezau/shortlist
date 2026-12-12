@@ -1608,6 +1608,116 @@ describe("RowEditor — order", () => {
   });
 });
 
+describe("RowEditor — who sorts the row", () => {
+  beforeEach(() => {
+    updateCollection.mockClear();
+  });
+
+  const PLEX_HINT = "Opens faster. Plex can only sort by its own rating, by release date, or shuffle.";
+  const SHORTLIST_HINT = "Any order below. Plex opens these rows more slowly, most of all in large libraries.";
+  const FADED = "The faded orders need Shortlist to sort the row.";
+
+  it("sits directly above the order block, with Shortlist pressed by default", () => {
+    renderEditor(row());
+
+    const block = document.querySelector('[data-setting="sorted_by"]') as HTMLElement;
+    const order = document.querySelector('[data-setting="pick_order"]') as HTMLElement;
+    expect(within(block).getByText("Who sorts this row")).toBeInTheDocument();
+    expect(block.compareDocumentPosition(order) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(block.nextElementSibling).toBe(order);
+    expect(within(block).getByRole("button", { name: "Shortlist" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(block).getByRole("button", { name: "Plex" })).toHaveAttribute("aria-pressed", "false");
+    expect(within(block).getByText(SHORTLIST_HINT)).toBeInTheDocument();
+    expect(screen.queryByText(FADED)).not.toBeInTheDocument();
+  });
+
+  it("says what Plex sorting does and fades the three orders only Shortlist can apply", async () => {
+    renderEditor(row({ pick_order: "rating" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Plex" }));
+
+    expect(screen.getByText(PLEX_HINT)).toBeInTheDocument();
+    expect(screen.queryByText(SHORTLIST_HINT)).not.toBeInTheDocument();
+    expect(screen.getByText(FADED)).toBeInTheDocument();
+    for (const name of ["Best match", "Just added", "Taking turns"]) {
+      expect(screen.getByRole("button", { name })).toBeDisabled();
+    }
+    for (const name of ["Highest rated", "Newest released", "Shuffled"]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+  });
+
+  it("leaves every order available when Shortlist sorts", () => {
+    renderEditor(row());
+    for (const name of ["Best match", "Highest rated", "Newest released", "Shuffled", "Just added", "Taking turns"]) {
+      expect(screen.getByRole("button", { name })).toBeEnabled();
+    }
+  });
+
+  it("selects no order and blocks saving when Plex is chosen over an order only Shortlist applies", async () => {
+    renderEditor(row({ pick_order: "best" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Plex" }));
+
+    expect(screen.getByText("Pick one of these three orders.")).toBeInTheDocument();
+    for (const name of ["Best match", "Highest rated", "Newest released", "Shuffled", "Just added", "Taking turns"]) {
+      expect(screen.getByRole("button", { name })).toHaveAttribute("aria-pressed", "false");
+    }
+    expect(screen.getByRole("button", { name: /Save changes/i })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Newest released" }));
+
+    expect(screen.queryByText("Pick one of these three orders.")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    const sent = updateCollection.mock.calls.at(0)?.[1] as Collection;
+    expect([sent.sorted_by, sent.pick_order]).toEqual(["plex", "newest"]);
+  });
+
+  it("does not block a row Plex already sorts by a valid order", () => {
+    renderEditor(row({ sorted_by: "plex", pick_order: "shuffle" }));
+
+    expect(screen.queryByText("Pick one of these three orders.")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Shuffled" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("describes each order the way Plex applies it", async () => {
+    renderEditor(row({ sorted_by: "plex", pick_order: "rating" }));
+    expect(screen.getByText("Highest audience rating in Plex first.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Newest released" }));
+    expect(screen.getByText("Most recently released first.")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Shuffled" }));
+    expect(screen.getByText("Plex shuffles it again each time it refreshes the row.")).toBeInTheDocument();
+  });
+
+  it("shows Rated by only when Shortlist sorts", async () => {
+    renderEditor(row({ pick_order: "rating" }));
+    expect(screen.getByLabelText("Rated by · global setting")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Plex" }));
+
+    expect(screen.queryByLabelText("Rated by · global setting")).not.toBeInTheDocument();
+  });
+
+  it("round-trips the choice into the PATCH body", async () => {
+    renderEditor(row({ sorted_by: "plex", pick_order: "rating" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Shortlist" }));
+    await userEvent.click(screen.getByRole("button", { name: /Save changes/i }));
+
+    await waitFor(() => expect(updateCollection).toHaveBeenCalled());
+    expect((updateCollection.mock.calls.at(0)?.[1] as Collection).sorted_by).toBe("shortlist");
+  });
+
+  it("is not offered on a row whose order is fixed", () => {
+    renderEditor(row({ requests_row: true }));
+
+    expect(document.querySelector('[data-setting="sorted_by"]')).toBeNull();
+  });
+});
+
 describe("RowEditor — rating source is answerable where the order is chosen", () => {
   it("reveals the source only when the order actually uses one", async () => {
     // "Highest rated" raises "rated by whom?" at that moment. Answering it in Settings — a different

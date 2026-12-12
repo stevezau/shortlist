@@ -73,6 +73,7 @@ ROW_INPUT_DEFAULTS: dict[str, object] = {
     "req_auto_user_tag": None,
     "seed_window": 1,
     "pick_order": "best",
+    "sorted_by": "shortlist",
     "placement": "both",
     "placement_friends": "both",
     "show_days": [],

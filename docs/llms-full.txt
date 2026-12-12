@@ -1020,6 +1020,15 @@ people's copies of one row shuffle differently.
 If the front of a row feels stuck, lower **How often rows rebuild**, or use **Taking turns**, which
 moves the front every night.
 
+### Who sorts this row
+
+**Row editor → Who sorts this row** chooses between **Shortlist** and **Plex**. Shortlist can use any order
+above. Plex builds the row faster, which matters most in large libraries, but it can only sort by its
+own rating (the audience rating Plex shows), by release date, or by shuffle. Choose **Plex** and the other
+three orders are faded. Plex shuffles the row again each time it rebuilds it. Switching rebuilds the row
+once, so any Plex tool that keeps settings per collection, such as Agregarr, loses them for this row. A
+Plex-sorted row ignores the **Rated by** setting.
+
 ## Length, year and rating limits
 
 Picked for You, Because you watched and Watch it again rows can set three optional limits under
@@ -3681,6 +3690,7 @@ Selection:
 - `cold_start`: what the row does for someone below `recommendations.min_history` (`popular` or `skip`; null inherits `recommendations.cold_start`).
 - `fallback_name`: what to call this row for someone whose name can't be filled in, such as a `{top_seed}` row for a person with nothing watched. `""` (the default) means the row is not built for them. A value containing `{top_seed}` is refused.
 - `seed_window`: how many recent watches a one-title row cycles between, one per run (1-20, default 1 = always their most recent; no global to inherit).
+- `sorted_by`: who sorts the delivered collection (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows are always sorted by Shortlist.
 - `pick_order`: how the delivered collection is ordered (default `best`). Values are `best`, `rating`, `newest`, `shuffle`, `new_first` (titles that arrived this run lead) and `rotate` (the front advances by one title a day).
 
 Schedule and seasons:

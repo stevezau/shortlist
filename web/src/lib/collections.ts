@@ -98,6 +98,7 @@ export function toInput(collection: Collection): CollectionInput {
     req_auto_user_tag: collection.req_auto_user_tag ?? null,
     seed_window: collection.seed_window ?? 1,
     pick_order: collection.pick_order ?? "best",
+    sorted_by: collection.sorted_by ?? "shortlist",
     placement: collection.placement ?? "both",
     placement_friends: collection.placement_friends ?? "both",
     show_days: collection.show_days ?? [],
