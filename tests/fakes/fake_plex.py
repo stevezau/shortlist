@@ -850,6 +850,9 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
         librarySectionID=section.key if section else state.section_id,
     )
     element.set("addedAt", str(movie.added_at))
+    # A real PMS serves each item's Plex guid inline in a listing. Discover knows an item by the hex in it.
+    if movie.media_type in ("movie", "show"):
+        element.set("guid", f"plex://{movie.media_type}/{movie.rating_key:024x}")
     if movie.edition_title:
         element.set("editionTitle", movie.edition_title)
     if is_show and watched_by is None:

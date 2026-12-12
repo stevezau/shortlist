@@ -1,0 +1,84 @@
+{
+  "_source": "plex.tv Discover GET https://discover.provider.plex.tv/library/metadata/{hex1,hex2,hex3}?includeUserState=1 (Accept: application/json) with the server owner's plex.tv token, recorded 2026-12-13. One watched film, one unwatched film, one part-watched show.",
+  "_sanitized": "ratingKeys, titles, years, external ids and lastViewedAt replaced with made-up values. Each item is cut to the fields Shortlist reads plus identity fields; the real items also carry Role, Genre, Summary, Image and similar metadata. Field names, types and presence (viewCount on films only, viewedLeafCount/leafCount on shows only) are verbatim.",
+  "status": 200,
+  "content_type": "application/json; charset=utf-8",
+  "body": {
+    "MediaContainer": {
+      "identifier": "tv.plex.provider.discover",
+      "librarySectionID": "home",
+      "librarySectionTitle": "Discover",
+      "offset": 0,
+      "size": 3,
+      "totalSize": 3,
+      "Metadata": [
+        {
+          "ratingKey": "5d7768aa0000000000000001",
+          "key": "/library/metadata/5d7768aa0000000000000001",
+          "guid": "plex://movie/5d7768aa0000000000000001",
+          "type": "movie",
+          "title": "Example Film A",
+          "year": 2000,
+          "Guid": [
+            {
+              "id": "imdb://tt0000001"
+            },
+            {
+              "id": "tmdb://111111"
+            },
+            {
+              "id": "tvdb://111112"
+            }
+          ],
+          "viewCount": 1,
+          "viewOffset": 0,
+          "viewState": "complete",
+          "lastViewedAt": 1700000000
+        },
+        {
+          "ratingKey": "5d7768aa0000000000000002",
+          "key": "/library/metadata/5d7768aa0000000000000002",
+          "guid": "plex://movie/5d7768aa0000000000000002",
+          "type": "movie",
+          "title": "Example Film B",
+          "year": 2001,
+          "Guid": [
+            {
+              "id": "imdb://tt0000002"
+            },
+            {
+              "id": "tmdb://222222"
+            },
+            {
+              "id": "tvdb://222223"
+            }
+          ],
+          "viewCount": 0,
+          "viewOffset": 0
+        },
+        {
+          "ratingKey": "5d9c08aa0000000000000003",
+          "key": "/library/metadata/5d9c08aa0000000000000003",
+          "guid": "plex://show/5d9c08aa0000000000000003",
+          "type": "show",
+          "title": "Example Show C",
+          "year": 2002,
+          "Guid": [
+            {
+              "id": "imdb://tt0000003"
+            },
+            {
+              "id": "tmdb://333333"
+            },
+            {
+              "id": "tvdb://333334"
+            }
+          ],
+          "leafCount": 23,
+          "childCount": 2,
+          "viewedLeafCount": 2
+        }
+      ]
+    }
+  }
+}

@@ -25,6 +25,7 @@ from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator import Curator
+from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.history import HistorySource
 from shortlist.engine.models import EngineConfig, Pick, TitleKey, UserProfile, UserRunReport, WrittenDetails
 from shortlist.engine.over_time import PickHistory
@@ -114,6 +115,9 @@ class EngineContext:
     # section key -> {tmdb_id: ratingKey}: per-library index so a row delivered into a specific
     # library uses that library's ratingKeys. Built by build_indexes each run.
     section_index: dict[str, dict[int, int]] = field(default_factory=dict)
+    # What the owner watched of the titles the server holds only as an Agregarr trailer, read once per run
+    # from Plex Discover (`discover_watched`). Empty unless the owner is among the people being served.
+    discover_watched: DiscoverWatched = field(default_factory=DiscoverWatched)
     # Every library rows may be delivered to (all movie + show sections), for resolving a row's
     # library_keys to real sections. Built by build_indexes each run.
     delivery_sections: list = field(default_factory=list)

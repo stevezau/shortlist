@@ -24,6 +24,9 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import UserType
 
 PLEXTV = "https://plex.tv"
+DISCOVER = "https://discover.provider.plex.tv"
+#: Keys per Discover request. A batch of 200 answered in about a second (recorded 2026-12-12).
+_DISCOVER_CHUNK = 100
 CLIENT_ID = "shortlist"
 
 
@@ -60,6 +63,21 @@ class PlexTvUser:
     # it is both necessary and harmless; a profile-less managed account is an ordinary user that has
     # simply never been given its excludes.
     restriction_profile: str = ""
+
+
+@dataclass(frozen=True)
+class DiscoverState:
+    """One title's entry from Plex Discover, with the account's own watch state.
+
+    A film carries `viewCount` (0 when unwatched); a show carries `viewedLeafCount` and `leafCount` and no
+    `viewCount` (`tests/fixtures/plex_discover_user_state.json`).
+    """
+
+    kind: str  # "movie" | "show"
+    tmdb_ids: frozenset[int]
+    view_count: int = 0
+    viewed_leaf_count: int = 0
+    leaf_count: int = 0
 
 
 # plex.tv statuses worth a second attempt on an idempotent write. 429 is handled separately above,
@@ -276,6 +294,49 @@ class PlexTvClient:
             if account_id and access_token:
                 tokens[int(account_id)] = access_token
         return tokens
+
+    def discover_user_state(self, hex_keys: list[str]) -> dict[str, DiscoverState]:
+        """The token holder's watch state for titles, keyed by their Plex Discover ratingKey.
+
+        Discover holds an account-wide watch state that a server's own items lack when they are an Agregarr
+        trailer. Only the server owner's token works: a share's server token gets HTTP 401 (measured
+        2026-12-12), so this is asked of the owner alone.
+
+        The URL carries the keys and the token rides in a header, so neither is ever logged here.
+
+        Args:
+            hex_keys: Discover ratingKeys, the last segment of an item's `plex://movie/<hex>` guid.
+
+        Returns:
+            One entry per key Discover answered; a key it does not know is absent.
+
+        Raises:
+            httpx.HTTPStatusError: On a non-2xx answer, after the shared retry ladder.
+        """
+        states: dict[str, DiscoverState] = {}
+        for start in range(0, len(hex_keys), _DISCOVER_CHUNK):
+            chunk = hex_keys[start : start + _DISCOVER_CHUNK]
+            r = http_retry.get(
+                f"{DISCOVER}/library/metadata/{','.join(chunk)}",
+                params={"includeUserState": "1"},
+                headers=self._headers(json=True),
+                timeout=self._timeout,
+            )
+            r.raise_for_status()
+            for item in r.json().get("MediaContainer", {}).get("Metadata", []):
+                tmdb_ids = frozenset(
+                    int(guid["id"].removeprefix("tmdb://"))
+                    for guid in item.get("Guid", [])
+                    if guid.get("id", "").startswith("tmdb://")
+                )
+                states[item["ratingKey"]] = DiscoverState(
+                    kind=item.get("type", ""),
+                    tmdb_ids=tmdb_ids,
+                    view_count=item.get("viewCount", 0),
+                    viewed_leaf_count=item.get("viewedLeafCount", 0),
+                    leaf_count=item.get("leafCount", 0),
+                )
+        return states
 
     def update_user_filters(self, plex_account_id: int, fields: dict[str, str]) -> None:
         """PUT only the given filter fields (never rebuilds), adaptively throttled with 429 backoff.

@@ -191,6 +191,41 @@ class TestPlaceholderKeys:
         assert plex.placeholder_keys(_section(plex, MediaType.MOVIE).key, MediaType.MOVIE) is None
 
 
+class TestPlaceholderGuids:
+    def test_each_movie_placeholder_is_keyed_to_its_plex_guid(self, plex: PlexClient):
+        guids = plex.placeholder_guids(_section(plex, MediaType.MOVIE).key, MediaType.MOVIE)
+        assert guids == {
+            TRAILER: f"plex://movie/{TRAILER:024x}",
+            PLACEHOLDER_FILM: f"plex://movie/{PLACEHOLDER_FILM:024x}",
+        }
+
+    def test_a_labelled_show_with_real_episodes_is_left_out(self, plex: PlexClient):
+        guids = plex.placeholder_guids(_section(plex, MediaType.SHOW).key, MediaType.SHOW)
+        assert guids == {PLACEHOLDER_SHOW: f"plex://show/{PLACEHOLDER_SHOW:024x}"}
+
+    def test_the_keys_and_the_guids_name_the_same_items(self, plex: PlexClient):
+        key = _section(plex, MediaType.MOVIE).key
+        assert plex.placeholder_keys(key, MediaType.MOVIE) == frozenset(plex.placeholder_guids(key, MediaType.MOVIE))
+
+    def test_asking_for_both_is_one_read(self, plex: PlexClient):
+        key = _section(plex, MediaType.MOVIE).key
+        calls: list[str] = []
+        real = plex._read_placeholders
+
+        def counted(section_key, media_type):
+            calls.append(section_key)
+            return real(section_key, media_type)
+
+        plex._read_placeholders = counted
+        plex.placeholder_keys(key, MediaType.MOVIE)
+        plex.placeholder_guids(key, MediaType.MOVIE)
+        assert calls == [str(key)]
+
+    def test_an_unreadable_answer_is_none_for_the_guids_too(self, plex: PlexClient, state: FakePlexState):
+        state.ignores_label_filter = True
+        assert plex.placeholder_guids(_section(plex, MediaType.MOVIE).key, MediaType.MOVIE) is None
+
+
 class TestWatchedRead:
     def test_playing_the_trailer_is_not_watching_the_film(self, plex: PlexClient, state: FakePlexState):
         _watch(state, TRAILER, viewed_at=_after(state, TRAILER))

@@ -969,7 +969,16 @@ class PlexClient:
             be worse: an ignored label filter answers with the whole library, and taking that as the answer
             would make every title a trailer and nobody's watch history count.
         """
-        memo: dict[str, frozenset[int] | None] = self.__dict__.setdefault("_placeholder_memo", {})
+        guids = self.placeholder_guids(section_key, media_type)
+        return None if guids is None else frozenset(guids)
+
+    def placeholder_guids(self, section_key: str | int, media_type: MediaType) -> dict[int, str] | None:
+        """The same placeholders as `placeholder_keys`, each with its Plex guid (`plex://movie/<hex>`).
+
+        The guid rides inline on every item of the listing the keys come from, so this costs no request
+        beyond them. None under the same conditions as `placeholder_keys`.
+        """
+        memo: dict[str, dict[int, str] | None] = self.__dict__.setdefault("_placeholder_memo", {})
         key = str(section_key)
         # Locked because a sync reads every person at once on a thread pool: unlocked, each would miss
         # together, read the library again, and one failing read would leave people in the same pass with
@@ -989,7 +998,7 @@ class PlexClient:
                     memo[key] = None
             return memo[key]
 
-    def _read_placeholders(self, section_key: str, media_type: MediaType) -> frozenset[int] | None:
+    def _read_placeholders(self, section_key: str, media_type: MediaType) -> dict[int, str] | None:
         url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
         plex_type = 1 if media_type is MediaType.MOVIE else 2
         label = quote(PLACEHOLDER_LABEL)
@@ -1007,7 +1016,7 @@ class PlexClient:
         labelled = list(read(f"&label={label}", count_only=False))
         if not labelled:
             # An ignored filter answers with the whole library, never with nothing, so none is the truth.
-            return frozenset()
+            return {}
         # Item labels are not inline in a listing (pms_label_filter.json), so the answer is checked the
         # one way available: what carries the label and what does not must add up to the library.
         others = read(f"&label!={label}", count_only=True).get("totalSize")
@@ -1022,10 +1031,10 @@ class PlexClient:
                 total,
             )
             return None
-        keys = {int(key) for el in labelled if (key := el.get("ratingKey"))}
+        guids = {int(key): el.get("guid", "") for el in labelled if (key := el.get("ratingKey"))}
         if media_type is MediaType.MOVIE:
-            return frozenset(keys)
-        return frozenset(key for key in keys if self._only_season_zero(key))
+            return guids
+        return {key: guid for key, guid in guids.items() if self._only_season_zero(key)}
 
     def _only_season_zero(self, show_key: int) -> bool:
         """Whether a labelled show holds nothing but Season 0 — Agregarr's own test for a TV stand-in.

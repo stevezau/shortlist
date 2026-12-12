@@ -12,7 +12,7 @@ import hashlib
 import time
 import zlib
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -42,6 +42,7 @@ from shortlist.engine.delivery import (
     seed_source,
     target_sections,
 )
+from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.history import RatingsPolicy, derive_seeds, ratings_policy
 from shortlist.engine.models import _KEEP_FRACTION as _KEEP_FRACTION
 from shortlist.engine.models import (
@@ -341,7 +342,7 @@ def _engaged_floor(total: int) -> float:
 
 def watched_titles(
     watched_movies: set[int],
-    watched_shows: dict[int, tuple[int, int | None]],
+    watched_shows: Mapping[int, tuple[int, int | None]],
     show_pct: float,
 ) -> set[tuple[int, MediaType]]:
     """The (tmdb_id, media_type) titles this person has already watched — the ones a watched-cap counts.
@@ -640,7 +641,7 @@ def _rewatch_candidates(
     return out, reasons
 
 
-def started_shows(watched_shows: dict[int, tuple[int, int | None]]) -> set[tuple[int, MediaType]]:
+def started_shows(watched_shows: Mapping[int, tuple[int, int | None]]) -> set[tuple[int, MediaType]]:
     """Shows this person has watched ANY episode of — what an "unstarted only" row must exclude.
 
     Deliberately not ``watched_titles``: that one asks "have they finished it", so a show they are
@@ -1705,7 +1706,7 @@ def _record_history_trace(
     specs: list[RowSpec],
     seeds_for,
     watched_movies: set[int],
-    watched_shows: dict[int, tuple[int, int | None]],
+    watched_shows: Mapping[int, tuple[int, int | None]],
     library_of_watch=lambda _item: "",
     library_of_seed=lambda _seed: "",
     ratings: RatingsPolicy | None = None,
@@ -2270,6 +2271,9 @@ class RowPolicy:
     # 0% row hard-excludes them) and by the per-row watched cap (>0). Left empty on the cold path,
     # which builds no pool and applies no cap.
     watched_titles: set[tuple[int, MediaType]] = field(default_factory=set)
+    # Shows the OWNER started on Plex Discover while the server holds only their trailer, filled by
+    # `mark_finished_titles`. Joins `started()` so a 0% or unstarted-only row leaves them out, and nothing else.
+    discover_started: frozenset[tuple[int, MediaType]] = frozenset()
 
     # A candidate pool per DISTINCT effective source-set among this user's rows. Rows that share
     # sources (the common case — every row inheriting the global set) reuse one pool; a row that
@@ -2404,6 +2408,19 @@ class RowPolicy:
     def mark_finished_titles(self) -> None:
         """Derive the finished-title set from the breakdown, once. Must run before any pool is built."""
         self.watched_titles |= watched_titles(self.watched_movies, self.watched_shows, self.cfg.watched_show_pct)
+        if (discover := self.owner_discover()) is not None and discover.checked:
+            # Kept apart from `watched_movies`/`watched_shows`: a Discover play is not history, so it
+            # must seed nothing and count toward no rewatch or hit rate. It only keeps a title out.
+            self.watched_titles |= watched_titles(set(discover.movies), discover.shows, self.cfg.watched_show_pct)
+            self.discover_started = frozenset(started_shows(discover.shows))
+            self.report.trace["discover_watched"] = {
+                "checked": discover.checked,
+                "watched": len(discover.movies) + len(discover.shows),
+            }
+
+    def owner_discover(self) -> DiscoverWatched | None:
+        """The owner's Discover watch state, or None for anyone else: Discover answers for the owner's token only."""
+        return self.ctx.discover_watched if self.user.user_type is UserType.OWNER else None
 
     def effective_watched_pct(self, spec: RowSpec) -> float:
         return spec.watched_pct if spec.watched_pct is not None else self.cfg.watched_pct
@@ -2440,7 +2457,11 @@ class RowPolicy:
 
     def started(self) -> set[tuple[int, MediaType]]:
         """Shows this person has started: an episode watched now, or plays Plex still records (#173)."""
-        return started_shows(self.watched_shows) | {(tid, MediaType.SHOW) for tid in self.played_earlier}
+        return (
+            started_shows(self.watched_shows)
+            | {(tid, MediaType.SHOW) for tid in self.played_earlier}
+            | self.discover_started
+        )
 
     def pool_exclusions(self, spec: RowSpec) -> set[tuple[int, MediaType]] | None:
         """Titles this row's pool must not contain, or None when this row has no exclusion rule.
