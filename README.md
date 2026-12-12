@@ -96,8 +96,8 @@ nobody sees anyone else's.
 
 ## Privacy and safety
 
-- Each person's rows carry group labels, and every other account's share filter holds a few group
-  exclusions that hide them, so filters stay short. A row reaches the Home screen only after those
+- Each person's rows carry group labels. Most accounts' share filters need only a few group exclusions
+  to hide them, so filters stay short. A row reaches the Home screen only after those
   filters are in place. See [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels).
   [How it works](https://shortlistapp.dev/plex-per-user-collections/)
 - Plex can't hide rows from the server owner. The owner sees every row in each library's Collections

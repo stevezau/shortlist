@@ -183,9 +183,9 @@ left alone (see
 an account with a restriction profile, an account whose share filter has an allow list (a label or content
 rating), and an account Shortlist can't read or write.
 
-Each run also creates a Plex collection titled "Shortlist privacy check" followed by a code, uses it to test
-the hiding, and removes it. You may see it in Plex's Collections tab while a run is in progress. The audit log
-lists it as "Privacy check".
+When a run that writes to Plex has an account whose group exclusions haven't been checked yet, it creates a
+collection titled "Shortlist privacy check" followed by a code, uses it to test the hiding, and removes it.
+You may see it in Plex's Collections tab while a run is in progress. The audit log lists it as "Privacy check".
 
 Set `privacy.group_labels` to `off` to go back to one exclusion per person. See
 [Settings](settings.md#key-privacy-group-labels).
