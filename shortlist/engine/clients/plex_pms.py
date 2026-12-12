@@ -646,13 +646,16 @@ def _smart_rule_uri(base: str, media_type: int, keys: list[int], sort: str) -> s
     return f"{base}?type={media_type}&id={','.join(str(k) for k in keys)}&sort={sort}"
 
 
+def _smart_rule_params(content: object) -> dict[str, str]:
+    """The query parameters of a smart row's rule (`type`, `id`, `sort`); empty when it carries none."""
+    if not isinstance(content, str):
+        return {}
+    return dict(parse_qsl(urlsplit(content).query, keep_blank_values=True))
+
+
 def smart_row_sort(collection: object) -> str | None:
     """The `sort=` value in a smart row's rule, or None when the rule names none."""
-    content = getattr(collection, "content", None)
-    if not isinstance(content, str):
-        return None
-    values = dict(parse_qsl(urlsplit(content).query, keep_blank_values=True)).get("sort")
-    return values or None
+    return _smart_rule_params(getattr(collection, "content", None)).get("sort") or None
 
 
 def _retry_idempotent(
@@ -1503,8 +1506,7 @@ class PlexClient:
         content = getattr(collection, "content", None)
         if not isinstance(content, str) or "?" not in content:
             raise ValueError(f"smart collection '{log_title(collection.title)}' carries no rule to rewrite")
-        parts = urlsplit(content)
-        media_type = dict(parse_qsl(parts.query)).get("type", "1")
+        media_type = _smart_rule_params(content).get("type", "1")
         uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort)
         key = f"{collection.key}/items{joinArgs({'uri': uri})}"
         _retry_idempotent(

@@ -29,6 +29,7 @@ from shortlist.engine.models import (
     MIN_ROW_SIZE,
     PLEX_SORTS,
     SONARR_MONITOR_MODES,
+    SORTERS,
     RowSpec,
     dedupe_slug,
     normalise_languages,
@@ -90,9 +91,6 @@ PLACEMENTS = {"both", "home", "library", "off"}
 
 #: How a row's picks are ordered in the delivered collection. Mirrors `engine.rows.ROW_ORDERS`.
 ORDERS = {"best", "rating", "newest", "shuffle", "new_first", "rotate"}
-#: Who sorts a row's delivered collection. "plex" makes it a Plex smart collection, which only the orders in
-#: `engine.models.PLEX_SORTS` can use.
-SORTERS = {"shortlist", "plex"}
 PLEX_ORDER_REFUSAL = (
     "Plex can only sort a row by rating, release date or shuffle. Choose one of those orders, or let Shortlist sort it."
 )
@@ -108,7 +106,7 @@ COLD_STARTS = {"popular", "skip"}
 POSTER_MODES = {"", "upload", "text", "ai", "generate"}
 
 
-def closed_set(values: set[str], default: str, description: str) -> Field:
+def closed_set(values: frozenset[str] | set[str], default: str, description: str) -> Field:
     """A string field whose accepted values are ADVERTISED in the OpenAPI schema.
 
     `validate_row` below is what actually rejects a bad value, and it stays the enforcement point — it
@@ -122,7 +120,7 @@ def closed_set(values: set[str], default: str, description: str) -> Field:
     return Field(default=default, description=description, json_schema_extra={"enum": sorted(values)})
 
 
-def closed_set_out(values: set[str], description: str) -> Field:
+def closed_set_out(values: frozenset[str] | set[str], description: str) -> Field:
     """`closed_set` for a RESPONSE field: same advertised set, no default.
 
     Required rather than defaulted on purpose. A response model with a default can INVENT the key
@@ -304,7 +302,7 @@ class CollectionIn(StrictRequestModel):
     # three weeks to come round — indistinguishable from the stuck row this exists to fix.
     seed_window: int = Field(default=1, ge=1, le=20)
     pick_order: str = closed_set(ORDERS, "best", "How the delivered collection is ordered.")
-    sorted_by: str = closed_set(SORTERS, "shortlist", "Who sorts the delivered collection: Shortlist or Plex.")
+    sorted_by: str = closed_set(SORTERS, "shortlist", "Who sorts the delivered row: Shortlist or Plex.")
     library_keys: list[str] = Field(default_factory=list)  # [] -> every library of the row's media type
     placement: str = closed_set(PLACEMENTS, "both", "Where the owner's own collection appears.")
     placement_friends: str = closed_set(PLACEMENTS, "both", "Where each friend's own collection appears.")

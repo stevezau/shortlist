@@ -991,14 +991,14 @@ unaffected.
 
 **Row editor → Order** decides how a row's titles are arranged in Plex:
 
-| Order               | What you get                                                                 |
-| ------------------- | ---------------------------------------------------------------------------- |
-| **Best match**      | Strongest suggestions first, by how well each title matches their viewing    |
-| **Highest rated**   | Highest score first, from whichever service you configured                   |
-| **Newest released** | Most recently released first                                                 |
-| **Shuffled**        | A different order every day, from the same titles                            |
-| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order |
-| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there    |
+| Order               | What you get                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| **Best match**      | Strongest suggestions first, by how well each title matches their viewing                 |
+| **Highest rated**   | Highest score first, from whichever service you configured (when Shortlist sorts the row) |
+| **Newest released** | Most recently released first                                                              |
+| **Shuffled**        | A different order every day when Shortlist sorts the row, from the same titles            |
+| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order              |
+| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there                 |
 
 **Newest released** is about when a film or show came out. **Just added** is about when it joined this
 row.
@@ -1008,7 +1008,7 @@ or Metacritic, set **Settings → Defaults → Refresh & variety → Rate titles
 from MDBList and need its API key (the same one the Requests feature uses). Without a key, or once
 MDBList's daily quota is spent, the whole row falls back to TMDB.
 
-**Shuffled** and **Taking turns** reorder the row on Plex every day, including days when nothing else
+**Shuffled** (when Shortlist sorts the row) and **Taking turns** reorder the row on Plex every day, including days when nothing else
 about the row changed. Each costs one Plex write per title out of place, per person, per night. On a
 server with many people that is a lot of writes, so neither is on by default. The other four orders
 add no writes.
@@ -3690,7 +3690,7 @@ Selection:
 - `cold_start`: what the row does for someone below `recommendations.min_history` (`popular` or `skip`; null inherits `recommendations.cold_start`).
 - `fallback_name`: what to call this row for someone whose name can't be filled in, such as a `{top_seed}` row for a person with nothing watched. `""` (the default) means the row is not built for them. A value containing `{top_seed}` is refused.
 - `seed_window`: how many recent watches a one-title row cycles between, one per run (1-20, default 1 = always their most recent; no global to inherit).
-- `sorted_by`: who sorts the delivered collection (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
+- `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
 - `pick_order`: how the delivered collection is ordered (default `best`). Values are `best`, `rating`, `newest`, `shuffle`, `new_first` (titles that arrived this run lead) and `rotate` (the front advances by one title a day).
 
 Schedule and seasons:

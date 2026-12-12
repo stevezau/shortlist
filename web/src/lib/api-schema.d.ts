@@ -3936,7 +3936,7 @@ export interface components {
             sort_title_prefix: string;
             /**
              * Sorted By
-             * @description Who sorts the delivered collection: Shortlist or Plex.
+             * @description Who sorts the delivered row: Shortlist or Plex.
              * @default shortlist
              * @enum {string}
              */
@@ -4226,7 +4226,7 @@ export interface components {
             sort_title_prefix: string;
             /**
              * Sorted By
-             * @description Who sorts the delivered collection: Shortlist or Plex.
+             * @description Who sorts the delivered row: Shortlist or Plex.
              * @enum {string}
              */
             sorted_by: "plex" | "shortlist";

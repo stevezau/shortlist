@@ -119,14 +119,14 @@ unaffected.
 
 **Row editor → Order** decides how a row's titles are arranged in Plex:
 
-| Order               | What you get                                                                 |
-| ------------------- | ---------------------------------------------------------------------------- |
-| **Best match**      | Strongest suggestions first, by how well each title matches their viewing    |
-| **Highest rated**   | Highest score first, from whichever service you configured                   |
-| **Newest released** | Most recently released first                                                 |
-| **Shuffled**        | A different order every day, from the same titles                            |
-| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order |
-| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there    |
+| Order               | What you get                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| **Best match**      | Strongest suggestions first, by how well each title matches their viewing                 |
+| **Highest rated**   | Highest score first, from whichever service you configured (when Shortlist sorts the row) |
+| **Newest released** | Most recently released first                                                              |
+| **Shuffled**        | A different order every day when Shortlist sorts the row, from the same titles            |
+| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order              |
+| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there                 |
 
 **Newest released** is about when a film or show came out. **Just added** is about when it joined this
 row.
@@ -136,7 +136,7 @@ or Metacritic, set **Settings → Defaults → Refresh & variety → Rate titles
 from MDBList and need its API key (the same one the Requests feature uses). Without a key, or once
 MDBList's daily quota is spent, the whole row falls back to TMDB.
 
-**Shuffled** and **Taking turns** reorder the row on Plex every day, including days when nothing else
+**Shuffled** (when Shortlist sorts the row) and **Taking turns** reorder the row on Plex every day, including days when nothing else
 about the row changed. Each costs one Plex write per title out of place, per person, per night. On a
 server with many people that is a lot of writes, so neither is on by default. The other four orders
 add no writes.

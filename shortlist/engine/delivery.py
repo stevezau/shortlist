@@ -8,7 +8,6 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Any, cast
 
 from loguru import logger
 from plexapi.collection import Collection
@@ -242,6 +241,30 @@ def _reclaim_orphaned_name(
     return True
 
 
+def _failure_reason(exc: BaseException) -> str:
+    """An exception for a log line: its type and HTTP status, never its message.
+
+    plexapi builds its error text from the request URL and the response body, and a URL can carry
+    `X-Plex-Token` (rule 9). The status is the leading `(409)` of that text, or the response's own.
+    """
+    status = getattr(getattr(exc, "response", None), "status_code", None)
+    if status is None and (match := re.match(r"\((\d{3})\)", str(exc))):
+        status = match.group(1)
+    return f"{type(exc).__name__}, HTTP {status}" if status else type(exc).__name__
+
+
+_SORT_WORDS = {"audienceRating:desc": "Plex rating", "originallyAvailableAt:desc": "release date", "random": "shuffle"}
+
+
+def _sort_words(token: str | None) -> str:
+    """A Plex sort token in plain words for a log line; an unknown token reads as is."""
+    return _SORT_WORDS.get(token, token) if token else "none"
+
+
+def _sort_change_words(current: str | None, wanted: str | None) -> str:
+    return f"{_sort_words(current)} -> {_sort_words(wanted)}"
+
+
 def _rebuild_under_name(
     plex: PlexClient,
     section,
@@ -292,7 +315,7 @@ def _rebuild_under_name(
             plex_sort=plex_sort,
         )
     except Exception as exc:
-        reason = f"{type(exc).__name__}: {exc}"
+        reason = _failure_reason(exc)
         logger.debug("{}: rebuilding '{}' failed ({})", profile.username, display, reason)
         if on_failure is not None:
             on_failure(reason)
@@ -535,7 +558,7 @@ _POSTER_TEXT_ENGINES = {"text": "text", "ai": "ai", "generate": "ai"}
 
 def apply_poster(
     plex: PlexClient,
-    collection: Collection,
+    collection: Collection | None,
     poster: PosterSpec | None,
     profile: UserProfile,
     picks: list[Pick],
@@ -573,6 +596,8 @@ def apply_poster(
             return
         if not image:
             logger.debug("{}: {} poster produced no image — leaving Plex artwork", profile.username, poster.mode)
+            return
+        if collection is None:  # only a dry run has no collection yet
             return
         plex.upload_poster(collection, image)
         logger.info("{}: set a {} poster on this row in '{}'", profile.username, poster.mode, library_name)
@@ -1661,22 +1686,48 @@ def _remove_row_duplicates(
         Plex, and the WARNING says why.
     """
     keep_key = _rating_key(keep)
-    right_kind = is_smart(keep) == wants_smart
-    strays = []
-    for other in owned:
-        # The MARKER check is the load-bearing one for a shared row: every path in `_find_this_rows_collection`
-        # requires `endswith(marker)`, so a resolved row is always marked and can never be selected as an
-        # unmarked leftover. The ratingKey check is redundancy in case that ever changes; do not drop the marker
-        # check because this one looks sufficient.
-        if other is keep or _rating_key(other) == keep_key or _rating_key(other) in claimed_keys:
-            continue
-        other_kind_copy = right_kind and other.title == title and is_smart(other) != is_smart(keep)
-        unmarked_leftover = shared and not other.title.endswith(marker) and not is_name_freeing_helper(other.title)
-        if not (other_kind_copy or unmarked_leftover):
-            continue  # the row itself, another properly marked row, or debris `sweep_broken_rows` owns
-        if not plex.matches_section(other, section):
-            continue  # wrong type for this library: the sweep deletes it as a leak (unhidable)
-        strays.append(other)
+
+    def is_another_row_or_keep(other) -> bool:
+        # The MARKER check in `_shared_row_leftovers` is the load-bearing one for a shared row: every path in
+        # `_find_this_rows_collection` requires `endswith(marker)`, so a resolved row is always marked and can
+        # never be selected as an unmarked leftover. The ratingKey check is redundancy in case that ever
+        # changes; do not drop the marker check because this one looks sufficient.
+        return other is keep or _rating_key(other) == keep_key or _rating_key(other) in claimed_keys
+
+    candidates = [c for c in owned if not is_another_row_or_keep(c) and plex.matches_section(c, section)]
+    # `matches_section` false: wrong type for this library, which the sweep deletes as a leak (unhidable).
+    strays = _other_kind_twins(candidates, keep, title, wants_smart) + (
+        _shared_row_leftovers(candidates, marker) if shared else []
+    )
+    return _delete_strays(
+        plex, section, strays, title=title, label_prefix=label_prefix, dry_run=dry_run, who=who, audit=audit
+    )
+
+
+def _other_kind_twins(candidates: list, keep, title: str, wants_smart: bool) -> list:
+    """Copies of `title` of the kind the row does NOT want, when `keep` is of the kind it wants."""
+    if is_smart(keep) != wants_smart:
+        return []  # the caller rebuilds the row and the rebuild deletes the old copy
+    return [c for c in candidates if c.title == title and is_smart(c) != is_smart(keep)]
+
+
+def _shared_row_leftovers(candidates: list, marker: str) -> list:
+    """A shared row's unmarked copies. Name-freeing helpers are `sweep_broken_rows`'s."""
+    return [c for c in candidates if not c.title.endswith(marker) and not is_name_freeing_helper(c.title)]
+
+
+def _delete_strays(
+    plex: PlexClient,
+    section,
+    strays: list,
+    *,
+    title: str,
+    label_prefix: str,
+    dry_run: bool,
+    who: str,
+    audit: list[str],
+) -> list[str]:
+    """Delete each stray (or log that it would be) and record its title in `audit` as soon as it is gone."""
     removed: list[str] = []
     for other in strays:
         if dry_run:
@@ -1691,10 +1742,7 @@ def _remove_row_duplicates(
             try:
                 plex.delete_owned_collection(other, label_prefix)
             except Exception as exc:
-                # Only the class name is logged. plexapi 4.18.2 builds its error text from `response.url`
-                # and the response body, and that URL carries `X-Plex-Token` only when plexapi's
-                # `log.show_secrets` is on — token-free by default, but rule 9 should not rest on a library
-                # setting.
+                # Rule 9: `_failure_reason` keeps the message, which can carry a tokened URL, out of the log.
                 logger.warning(
                     "{}: could not delete a duplicate of '{}' in '{}' (ratingKey {}, {}). The row is still "
                     "labelled, so it stays hidden from everyone else; the next run tries again.",
@@ -1702,7 +1750,7 @@ def _remove_row_duplicates(
                     log_title(strip_marker(title)),
                     getattr(section, "title", "?"),
                     _rating_key(other),
-                    type(exc).__name__,
+                    _failure_reason(exc),
                 )
                 continue
         removed.append(strip_marker(other.title))
@@ -1923,6 +1971,60 @@ def _switch_who_sorts(
     return _kept_row_diff(plex, old, display, label, profile, old_items)
 
 
+def _create_row(
+    plex: PlexClient,
+    section,
+    profile: UserProfile,
+    picks: list[Pick],
+    *,
+    title: str,
+    label: str,
+    display: str,
+    poster: PosterSpec | None,
+    artist: PosterArtist | None,
+    order_work: list[tuple] | None,
+    on_write: Callable[[dict], None] | None,
+    plex_sort: str | None,
+    dry_run: bool,
+) -> tuple[CollectionDiff, str, object | None]:
+    """Create this row's collection in a library that has none of its own, labelled and in pick order."""
+    wanted_titles = [p.title for p in picks]
+    diff = CollectionDiff(added=wanted_titles, collection_title=display, created=True)
+    if dry_run:
+        logger.info(
+            "[dry-run] {}: would create '{}' in '{}' with {} items",
+            profile.username,
+            display,
+            section.title,
+            len(picks),
+        )
+        apply_poster(plex, None, poster, profile, picks, library_name=section.title, artist=artist, dry_run=True)
+        return diff, label, None
+    stored, collection, vanished = _create_labelled_collection(
+        plex,
+        section,
+        profile,
+        picks,
+        title=title,
+        label=label,
+        display=display,
+        poster=poster,
+        artist=artist,
+        order_work=order_work,
+        on_write=on_write,
+        plex_sort=plex_sort,
+    )
+    diff.rating_key = _rating_key(collection)
+    diff.delivered_keys = [p.rating_key for p in picks if p.rating_key not in set(vanished)]
+    if vanished:
+        # Deleted from Plex between the picks being made and the row being created. The row holds
+        # the survivors, so the diff must name only those — otherwise the run reports having
+        # delivered a title the row does not contain (plex-safety rule 10).
+        dead = set(vanished)
+        diff.added = [p.title for p in picks if p.rating_key not in dead]
+    return diff, stored, collection
+
+
 def _deliver_one(
     plex: PlexClient,
     section,
@@ -2031,20 +2133,8 @@ def _deliver_one(
             claimed_keys=claimed_keys,
         )
 
-    wanted_titles = [p.title for p in picks]
     if collection is None:
-        diff = CollectionDiff(added=wanted_titles, collection_title=display, created=True)
-        if dry_run:
-            logger.info(
-                "[dry-run] {}: would create '{}' in '{}' with {} items",
-                profile.username,
-                display,
-                section.title,
-                len(picks),
-            )
-            apply_poster(plex, None, poster, profile, picks, library_name=section.title, artist=artist, dry_run=True)
-            return diff, label, None
-        stored, collection, vanished = _create_labelled_collection(
+        return _create_row(
             plex,
             section,
             profile,
@@ -2057,18 +2147,28 @@ def _deliver_one(
             order_work=order_work,
             on_write=on_write,
             plex_sort=plex_sort,
+            dry_run=dry_run,
         )
-        diff.rating_key = _rating_key(collection)
-        diff.delivered_keys = [p.rating_key for p in picks if p.rating_key not in set(vanished)]
-        if vanished:
-            # Deleted from Plex between the picks being made and the row being created. The row holds
-            # the survivors, so the diff must name only those — otherwise the run reports having
-            # delivered a title the row does not contain (plex-safety rule 10).
-            dead = set(vanished)
-            diff.added = [p.title for p in picks if p.rating_key not in dead]
-        return diff, stored, collection
 
     if is_smart(collection) != (plex_sort is not None):
+        if _rating_key(collection) in claimed_keys:
+            # Title matching landed on another of this person's rows, which a rebuild would delete. Make this
+            # row its own collection and leave that one be.
+            return _create_row(
+                plex,
+                section,
+                profile,
+                picks,
+                title=title,
+                label=label,
+                display=display,
+                poster=poster,
+                artist=artist,
+                order_work=order_work,
+                on_write=on_write,
+                plex_sort=plex_sort,
+                dry_run=dry_run,
+            )
         return _switch_who_sorts(
             plex,
             section,
@@ -2087,9 +2187,9 @@ def _deliver_one(
             dry_run=dry_run,
         )
 
-    existing_items = cast(
-        "list[Any]", collection.items()
-    )  # ONE read of current membership, reused for the diff AND set_items
+    existing_items = [
+        i for i in collection.items() if i is not None
+    ]  # ONE read of current membership, reused for the diff AND set_items
     wanted_keys = [p.rating_key for p in picks]
     current_keys = {i.ratingKey for i in existing_items}
     wanted_set = set(wanted_keys)
@@ -2110,8 +2210,10 @@ def _deliver_one(
         duplicates_removed=list(removed_duplicates),
     )
     # A Plex-sorted row's sort can change with no membership change, which would otherwise leave no trace.
+    sort_note = ""
     if plex_sort is not None and (current_sort := smart_row_sort(collection)) != plex_sort:
         diff.sort_change = f"{current_sort or 'none'} -> {plex_sort}"
+        sort_note = f", sort {_sort_change_words(current_sort, plex_sort)}"
     to_add_keys = [k for k in wanted_keys if k not in current_keys]
     to_remove_count = sum(1 for i in existing_items if i.ratingKey not in wanted_set)
 
@@ -2124,7 +2226,7 @@ def _deliver_one(
             len(diff.added),
             len(diff.removed),
             len(diff.kept),
-            f", sort {diff.sort_change}" if diff.sort_change else "",
+            sort_note,
         )
         apply_poster(plex, collection, poster, profile, picks, library_name=section.title, artist=artist, dry_run=True)
         return diff, label, collection
@@ -2307,7 +2409,7 @@ def _deliver_one(
         section.title,
         len(picks),
         stored,
-        f", sort {diff.sort_change}" if diff.sort_change else "",
+        sort_note,
     )
     return diff, stored, collection
 

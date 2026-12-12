@@ -84,7 +84,6 @@ import {
   renameAt,
   renameAtNote,
   needsPlexOrder,
-  PLEX_SORTABLE_ORDERS,
   renameProblem,
   rowKindOf,
   SEED_NAME_IN_SETTINGS,
@@ -95,6 +94,7 @@ import {
   type RowKindContext,
   type RowFill,
 } from "@/lib/row-kinds";
+import { GENERATED_PLEX_SORTABLE_ORDERS } from "@/lib/row-templates.generated";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/row-templates";
 import { selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/themes";
 import {
@@ -1093,7 +1093,7 @@ export function RowEditor({
                     ] as const
                   ).map((option) => ({
                     ...option,
-                    disabled: input.sorted_by === "plex" && !PLEX_SORTABLE_ORDERS.includes(option.value),
+                    disabled: input.sorted_by === "plex" && !GENERATED_PLEX_SORTABLE_ORDERS.includes(option.value),
                   }))}
                 />
                 {plexOrderMissing ? (

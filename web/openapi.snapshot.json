@@ -1476,7 +1476,7 @@
           },
           "sorted_by": {
             "default": "shortlist",
-            "description": "Who sorts the delivered collection: Shortlist or Plex.",
+            "description": "Who sorts the delivered row: Shortlist or Plex.",
             "enum": [
               "plex",
               "shortlist"
@@ -2273,7 +2273,7 @@
             "type": "string"
           },
           "sorted_by": {
-            "description": "Who sorts the delivered collection: Shortlist or Plex.",
+            "description": "Who sorts the delivered row: Shortlist or Plex.",
             "enum": [
               "plex",
               "shortlist"

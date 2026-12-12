@@ -60,6 +60,18 @@ def _with_existing(plex: MagicMock, row: MagicMock, library) -> None:
     plex.find_owned_collections.side_effect = lambda section, label: [row] if section is library else []
 
 
+def _log_lines(run, level: str = "INFO") -> list[str]:
+    from loguru import logger
+
+    lines: list[str] = []
+    sink = logger.add(lambda m: lines.append(str(m)), level=level)
+    try:
+        run()
+    finally:
+        logger.remove(sink)
+    return lines
+
+
 class TestCreate:
     def test_a_new_plex_row_is_created_smart_from_the_fetched_keys(self, engine_config: EngineConfig, movies, shows):
         plex = _plex(movies, shows)
@@ -261,7 +273,7 @@ class TestSwitchingWhoSorts:
             lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[]), level="WARNING"
         )
 
-        assert any("RuntimeError: PMS refused" in line for line in lines)
+        assert any("RuntimeError" in line and "PMS refused" not in line for line in lines)
 
     def test_a_dry_run_switch_writes_nothing(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
@@ -329,18 +341,6 @@ class TestSwitchingWhoSorts:
         assert rebuilt is not None
         plex.create_smart_collection.assert_called_once()
         plex.create_collection.assert_not_called()
-
-
-def _log_lines(run, level: str = "INFO") -> list[str]:
-    from loguru import logger
-
-    lines: list[str] = []
-    sink = logger.add(lambda m: lines.append(str(m)), level=level)
-    try:
-        run()
-    finally:
-        logger.remove(sink)
-    return lines
 
 
 class TestACopyOfEachKindWithTheSameTitle:
@@ -491,7 +491,7 @@ class TestTheAuditSaysWhatChanged:
         change = "originallyAvailableAt:desc -> audienceRating:desc"
         assert seen[0].sort_change == change
         assert breakdown[0]["sort_change"] == change
-        assert any(change in line for line in lines), lines
+        assert any("release date -> Plex rating" in line for line in lines), lines
 
     def test_a_dry_run_names_the_sort_change(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
@@ -501,7 +501,7 @@ class TestTheAuditSaysWhatChanged:
             lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), dry_run=True, order_work=[])
         )
 
-        assert any("random -> audienceRating:desc" in line for line in lines), lines
+        assert any("shuffle -> Plex rating" in line for line in lines), lines
 
     def test_an_unchanged_sort_reports_no_change(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
@@ -523,3 +523,97 @@ class TestTheAuditSaysWhatChanged:
 
         assert breakdown[0]["removed"] == ["Movie 3"]
         assert any("555" in line and "so Plex sorts it" in line for line in lines), lines
+
+
+class TestAClaimedCollectionIsNeverRebuilt:
+    def test_a_collection_another_row_holds_is_not_switched_or_deleted(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        other_row = _existing(profile, smart=False)
+        _with_existing(plex, other_row, movies)
+
+        diff, _ = deliver_rows(
+            plex, profile, picks(), engine_config, _spec(), order_work=[], other_rows_keys={"1": frozenset({555})}
+        )
+
+        plex.delete_owned_collection.assert_not_called()
+        assert plex.create_smart_collection.call_args.args[3] == RATING
+        assert diff.created is True
+
+
+class TestAPlexErrorNeverReachesTheLog:
+    SECRET = "(500) server error; http://pms/library/collections?X-Plex-Token=abc123"
+
+    def _rebuild_args(self, plex, movies, profile, old, **kw):
+        return dict(
+            plex=plex, section=movies, profile=profile, picks=picks(), old=old,
+            title="Gems" + row_marker(profile.plex_account_id), label="shortlist_sarah", display="Gems",
+            label_prefix="shortlist", poster=None, artist=None, order_work=[], on_write=None, **kw,
+        )  # fmt: skip
+
+    def test_a_failed_rebuild_logs_its_type_and_status_only(self, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        plex.create_smart_collection.side_effect = RuntimeError(self.SECRET)
+        plex.create_collection.side_effect = RuntimeError(self.SECRET)
+        reasons: list[str] = []
+
+        lines = _log_lines(
+            lambda: delivery._rebuild_under_name(
+                **self._rebuild_args(plex, movies, profile, _existing(profile, smart=True), on_failure=reasons.append)
+            ),
+            level="DEBUG",
+        )
+
+        assert reasons == ["RuntimeError, HTTP 500"]
+        assert not any("abc123" in line or "X-Plex-Token" in line for line in lines), lines
+
+    def test_a_failed_switch_does_not_log_the_message(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=False), movies)
+        plex.create_smart_collection.side_effect = RuntimeError(self.SECRET)
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[]), level="DEBUG"
+        )
+
+        assert any("could not rebuild" in line and "HTTP 500" in line for line in lines), lines
+        assert not any("abc123" in line for line in lines), lines
+
+    def test_a_failed_duplicate_delete_does_not_log_the_message(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand, smart = _existing(profile, smart=False), _existing(profile, smart=True)
+        hand.ratingKey, smart.ratingKey = 555, 777
+        plex.find_owned_collections.side_effect = lambda section, label: [hand, smart] if section is movies else []
+        plex.delete_owned_collection.side_effect = RuntimeError(self.SECRET)
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[]), level="DEBUG"
+        )
+
+        assert any("could not delete a duplicate" in line and "HTTP 500" in line for line in lines), lines
+        assert not any("abc123" in line for line in lines), lines
+
+
+class TestSortsInPlainWords:
+    @pytest.mark.parametrize(
+        ("token", "words"),
+        [
+            ("audienceRating:desc", "Plex rating"),
+            ("originallyAvailableAt:desc", "release date"),
+            ("random", "shuffle"),
+            (None, "none"),
+        ],
+    )
+    def test_a_token_reads_as_words(self, token, words):
+        assert delivery._sort_words(token) == words
+
+    def test_a_changed_sort_is_logged_in_words(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=True, sort="random")
+        _with_existing(plex, row, movies)
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], dry_run=True)
+        )
+
+        assert any("shuffle -> Plex rating" in line for line in lines), lines
+        assert not any("audienceRating" in line for line in lines), lines

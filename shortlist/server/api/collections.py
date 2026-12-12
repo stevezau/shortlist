@@ -289,7 +289,7 @@ class CollectionOut(PassthroughModel):
         ),
     )
     pick_order: str = closed_set_out(ORDERS, "How the delivered collection is ordered.")
-    sorted_by: str = closed_set_out(SORTERS, "Who sorts the delivered collection: Shortlist or Plex.")
+    sorted_by: str = closed_set_out(SORTERS, "Who sorts the delivered row: Shortlist or Plex.")
     placement: str = closed_set_out(PLACEMENTS, "Where the owner's own collection appears.")
     placement_friends: str = closed_set_out(PLACEMENTS, "Where each friend's own collection appears.")
     show_days: list[int] = Field(

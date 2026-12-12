@@ -2039,16 +2039,27 @@ def _why_cold_skipped(user: UserProfile, cfg: EngineConfig, specs: list[RowSpec]
     )
 
 
-def _ledger_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> dict[str, int]:
+def _ledger_entries(ctx: EngineContext, user: UserProfile) -> Iterator[tuple[str, str, int]]:
+    """(row slug, section key, ratingKey) for every collection the delivery ledger gives this user."""
+    for (slug, row_slug, section_key), key in ctx.delivered_keys.items():
+        if slug == user.slug:
+            yield row_slug, section_key, key
+
+
+def _ledger_keys(
+    ctx: EngineContext, user: UserProfile, spec: RowSpec, *, claimed_this_run: set[tuple[str, int]] | None = None
+) -> dict[str, int]:
     """{section key -> ratingKey} for THIS user's copy of THIS row, from the delivery ledger.
 
     The only handle on a `{top_seed}` row, whose title was different every run and so matches nothing
-    computed from config. See `remove_row` for why identity is safe here.
+    computed from config. See `remove_row` for why identity is safe here. `claimed_this_run` drops what this
+    run has already delivered to (`_claimed_this_run`).
     """
+    skip = claimed_this_run or set()
     return {
         section_key: key
-        for (slug, row_slug, section_key), key in ctx.delivered_keys.items()
-        if slug == user.slug and row_slug == spec.slug
+        for row_slug, section_key, key in _ledger_entries(ctx, user)
+        if row_slug == spec.slug and (section_key, key) not in skip
     }
 
 
@@ -2059,8 +2070,8 @@ def _other_rows_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> di
     like each other's strays, and deleting would make them rebuild each other every night.
     """
     keys: dict[str, set[int]] = {}
-    for (slug, row_slug, section_key), key in ctx.delivered_keys.items():
-        if slug == user.slug and row_slug != spec.slug:
+    for row_slug, section_key, key in _ledger_entries(ctx, user):
+        if row_slug != spec.slug:
             keys.setdefault(section_key, set()).add(key)
     return {section_key: frozenset(found) for section_key, found in keys.items()}
 
@@ -3582,6 +3593,19 @@ def _cold_section_picks(
     return ordered
 
 
+def _ratings_for_row(
+    ranked: list[Pick], spec: RowSpec, ctx: EngineContext
+) -> dict[tuple[int, MediaType], float] | None:
+    """The ratings Shortlist sorts a "highest rated" row by, or None when nothing is looked up.
+
+    Only a row Shortlist sorts on rating pays for the lookups. A row Plex sorts is ordered by Plex's own
+    rating, so nothing is looked up for it.
+    """
+    if spec.pick_order == "rating" and plex_sort(spec) is None:
+        return _rated_by_source(ranked, ctx)
+    return None
+
+
 def _warm_section_picks(
     policy: RowPolicy,
     spec: RowSpec,
@@ -3867,7 +3891,7 @@ def _warm_section_picks(
     ]
     # Only a row actually sorting on rating pays for the lookups, and only for its own k picks. A row Plex
     # sorts is ordered by Plex's own rating, so nothing here is looked up for it.
-    ratings = _rated_by_source(ranked, ctx) if spec.pick_order == "rating" and plex_sort(spec) is None else None
+    ratings = _ratings_for_row(ranked, spec, ctx)
     ctx.built_this_run.setdefault((user.slug, spec.slug), set()).update((p.media_type, p.tmdb_id) for p in ranked)
     # Derived from the FINAL list rather than from the refresh branch's `new_picks`, because the
     # watched cap and the rewatch reordering above can both backfill titles from `sub` that the
@@ -4037,11 +4061,7 @@ def _deliver_row(
                 # be handed it, and row A then match B's brand-new collection and retitle it. The
                 # breakdown is the record of what this run has already written, so excluding it
                 # closes that window outright.
-                delivered_keys={
-                    section_key: key
-                    for (u, r, section_key), key in ctx.delivered_keys.items()
-                    if u == user.slug and r == spec.slug and (section_key, key) not in claimed_this_run
-                },
+                delivered_keys=_ledger_keys(ctx, user, spec, claimed_this_run=claimed_this_run),
                 other_rows_keys=_other_rows_keys(ctx, user, spec),
                 dry_run=cfg.dry_run,
                 stored_labels=stored_labels,

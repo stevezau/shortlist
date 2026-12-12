@@ -857,6 +857,11 @@ class RowSpec:
         return f"{SHARED_LABEL_PREFIX}{self.slug}" if self.shared else None
 
 
+#: Who sorts a row's delivered collection. "plex" makes it a Plex smart collection, which only the orders in
+#: `PLEX_SORTS` can use.
+SORTED_BY_SHORTLIST = "shortlist"
+SORTED_BY_PLEX = "plex"
+SORTERS = frozenset({SORTED_BY_SHORTLIST, SORTED_BY_PLEX})
 #: The only orders Plex can apply itself, as the `sort=` of a smart row's rule. "best", "new_first" and "rotate"
 #: are Shortlist's own and have no Plex sort; "shuffle" is `random`, which Plex keeps between ordinary Home loads
 #: and reshuffles when it rebuilds the hub.
@@ -869,7 +874,7 @@ def plex_sort(spec: RowSpec) -> str | None:
     The API refuses "plex" with an order Plex cannot apply, so None for a "plex" row is only a row that reached
     the database another way: Shortlist sorts it.
     """
-    return PLEX_SORTS.get(spec.pick_order) if spec.sorted_by == "plex" else None
+    return PLEX_SORTS.get(spec.pick_order) if spec.sorted_by == SORTED_BY_PLEX else None
 
 
 # How much of a show Sonarr takes, as `addOptions.monitor` (MonitorTypes in Sonarr's
