@@ -83,10 +83,11 @@ When a title has both the real copy and a trailer, rows point at the real copy. 
 can still go in a row so people can ask for it, but a "Your requests" row never shows a trailer as the
 title someone asked for. A TV trailer stops counting once the show's real episodes are in Plex.
 
-Plex doesn't record an account's watches on a trailer, so a title you watched elsewhere looks unwatched
-while the server holds only its trailer. For the server owner, Shortlist asks Plex Discover about those
-titles on each run and treats the ones you watched as watched. This needs no setup and writes nothing to
-Plex. Other people's watches can't be read this way, so their rows still count a trailer as unwatched.
+Plex doesn't record an account's watches on a trailer, so a title the server owner watched elsewhere looks
+unwatched while the server holds only its trailer. On each run, Shortlist asks Plex Discover about those titles
+for the owner: a film the owner watched counts as watched, and a show they started counts as started. This
+needs no setup and writes nothing to Plex. Other people's watches can't be read this way, so their rows still
+count a trailer as unwatched.
 
 ## What Shortlist does not work with
 

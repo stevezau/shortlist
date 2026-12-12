@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import json
+import re
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import httpx
 import pytest
+import respx
 
-from shortlist.engine.discover_watched import DiscoverWatched
+from shortlist.engine.clients.plextv import PlexTvClient
+from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
 from shortlist.engine.models import MediaType, RowSpec, UserType
 from shortlist.engine.rows import RowPolicy
 
@@ -93,3 +100,41 @@ class TestEveryoneElse:
         assert policy.watched_titles == set()
         assert policy.zero_pct_exclusions() == set()
         assert "discover_watched" not in policy.report.trace
+
+
+DISCOVER_FIXTURE = json.loads((Path(__file__).parent.parent / "fixtures" / "plex_discover_user_state.json").read_text())
+WATCHED_FILM_HEX, UNWATCHED_FILM_HEX, _ = (
+    m["ratingKey"] for m in DISCOVER_FIXTURE["body"]["MediaContainer"]["Metadata"]
+)
+WATCHED_FILM_TMDB, UNWATCHED_FILM_TMDB = 111111, 222222
+
+
+class TestFromTheRecordedDiscoverAnswer:
+    @respx.mock
+    def test_a_trailer_only_film_the_owner_watched_is_dropped_from_a_zero_percent_row(self):
+        respx.get(re.compile(r"https://discover\.provider\.plex\.tv/library/metadata/.+")).mock(
+            return_value=httpx.Response(200, json=DISCOVER_FIXTURE["body"])
+        )
+        ctx = MagicMock()
+        ctx.plextv = PlexTvClient("owner-tok", "machine1")
+        ctx.section_index = {"1": {WATCHED_FILM_TMDB: 100, UNWATCHED_FILM_TMDB: 101}}
+        ctx.plex.placeholder_guids.return_value = {
+            100: f"plex://movie/{WATCHED_FILM_HEX}",
+            101: f"plex://movie/{UNWATCHED_FILM_HEX}",
+        }
+        ctx.discover_watched = read_discover_watched(ctx, [SimpleNamespace(key="1", type="movie")])
+
+        policy = RowPolicy(
+            ctx=ctx,
+            user=MagicMock(history=[], user_type=UserType.OWNER),
+            cfg=MagicMock(watched_show_pct=0.8, watched_pct=0.0),
+            specs=[],
+            library_index={},
+            report=MagicMock(trace={}),
+            resolve=lambda item: None,
+        )
+        policy.load_watched_breakdown()
+        policy.mark_finished_titles()
+
+        assert (WATCHED_FILM_TMDB, MediaType.MOVIE) in policy.zero_pct_exclusions()
+        assert (UNWATCHED_FILM_TMDB, MediaType.MOVIE) not in policy.zero_pct_exclusions()

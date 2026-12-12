@@ -36,7 +36,7 @@ from shortlist.engine.delivery import (
     sweep_broken_rows,
     target_sections,
 )
-from shortlist.engine.discover_watched import read_discover_watched
+from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
 from shortlist.engine.models import (
     LABEL_PREFIX,
     SHARED_LABEL_PREFIX,
@@ -148,6 +148,7 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
     _emit(ctx, "Shortlist", "preparing", {})
     sections = ctx.plex.sections()
     seed_index, library_index = build_indexes(ctx, users, sections)
+    ctx.discover_watched = DiscoverWatched()
     if any(user.user_type is UserType.OWNER for user in users):
         ctx.discover_watched = read_discover_watched(ctx, sections)
         logger.info(

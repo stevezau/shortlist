@@ -16,7 +16,6 @@ from shortlist.engine.models import MediaType
 if TYPE_CHECKING:
     from shortlist.engine.context import EngineContext
 
-_GUID_PREFIX = {MediaType.MOVIE: "plex://movie/", MediaType.SHOW: "plex://show/"}
 _DISCOVER_KIND = {MediaType.MOVIE: "movie", MediaType.SHOW: "show"}
 
 
@@ -76,6 +75,6 @@ def _trailer_only_titles(ctx: EngineContext, sections: list) -> dict[tuple[int, 
             guid = guids.get(rating_key)
             if guid is None:
                 real_copies.add((tmdb_id, kind))
-            elif guid.startswith(_GUID_PREFIX[kind]):
+            elif guid.startswith(f"plex://{_DISCOVER_KIND[kind]}/"):
                 candidates[(tmdb_id, kind)] = guid.rsplit("/", 1)[-1]
     return {title: hex_key for title, hex_key in candidates.items() if title not in real_copies}
