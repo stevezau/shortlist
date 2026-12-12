@@ -13,6 +13,12 @@ from tests.shared_app import app_for
 
 OWNER_ID = 555000001
 
+
+@pytest.fixture(autouse=True)
+def _no_share_filter_waits(no_share_filter_waits) -> None:
+    """Every run an integration test starts skips the share-filter waits (see tests/conftest.py)."""
+
+
 # plex.tv `GET /api/v2/user` — the same payload the PIN login (auth.py) and the wizard's capability
 # probe already read from a live server; `thumb` is the one key the user sync adds on top.
 OWNER_JSON = {

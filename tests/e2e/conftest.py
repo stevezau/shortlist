@@ -20,7 +20,6 @@ import time
 from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import dataclass
-from functools import partial
 from pathlib import Path
 
 import httpx
@@ -31,7 +30,6 @@ pytest.importorskip("playwright.sync_api", reason="playwright is not installed")
 
 from playwright.sync_api import Browser, Page, sync_playwright
 
-from shortlist.engine.models import EngineConfig
 from shortlist.engine.privacy import is_group_label
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Server, User
@@ -422,15 +420,8 @@ def fake_tmdb(fake_plex) -> Iterator[str]:
 
 
 @pytest.fixture(autouse=True)
-def no_share_filter_waits(monkeypatch) -> None:
-    """Runs skip the 30 s flush gap and 45 s apply wait: the fake PMS applies a filter write at once.
-
-    The server builds its run's EngineConfig with the real waits, so every run would take 35-113 s.
-    """
-    monkeypatch.setattr(
-        "shortlist.server.services.context_builder.EngineConfig",
-        partial(EngineConfig, filter_flush_gap_s=0.0, filter_apply_wait_s=0.0),
-    )
+def _no_share_filter_waits(no_share_filter_waits) -> None:
+    """Every e2e run skips the share-filter waits (see tests/conftest.py)."""
 
 
 @pytest.fixture(autouse=True)

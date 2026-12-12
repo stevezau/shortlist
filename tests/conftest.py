@@ -7,6 +7,7 @@ import socket
 import sqlite3
 import ssl
 from datetime import UTC, datetime, timedelta, tzinfo
+from functools import partial
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 from unittest.mock import MagicMock
@@ -322,3 +323,16 @@ def plextv_user(account_id: int, username: str, *, filters: dict | None = None, 
 def fake_media_item(rating_key: int, title: str, tmdb_id: int | None = None, year: int | None = None):
     guids = [SimpleNamespace(id=f"tmdb://{tmdb_id}")] if tmdb_id else []
     return SimpleNamespace(ratingKey=rating_key, title=title, guids=guids, year=year)
+
+
+@pytest.fixture
+def no_share_filter_waits(monkeypatch) -> None:
+    """Runs the server starts skip the 30 s flush gap and 45 s apply wait: the fake PMS applies a filter write at once.
+
+    The server builds its run's EngineConfig with the real waits, so every run would take 35-113 s and race the
+    jobs a test does not wait for. Autouse in tests/integration and tests/e2e.
+    """
+    monkeypatch.setattr(
+        "shortlist.server.services.context_builder.EngineConfig",
+        partial(EngineConfig, filter_flush_gap_s=0.0, filter_apply_wait_s=0.0),
+    )

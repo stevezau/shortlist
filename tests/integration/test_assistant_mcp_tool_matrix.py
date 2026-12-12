@@ -1112,6 +1112,18 @@ def _wait_for_operation(wire: McpWire, operation_id: str, timeout_s: float = 60)
     raise AssertionError(f"operation {operation_id} did not settle: {last}")
 
 
+def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
+    """Let jobs queued after a run (watch sync, prune) finish: they write settings the plan fingerprint covers."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        with app.state.sessions() as session:
+            busy = session.query(Job).filter(Job.status.in_(("queued", "running"))).count()
+        if not busy:
+            return
+        time.sleep(0.1)
+    raise AssertionError("background jobs still running")
+
+
 def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
     """Operation progress stays distinct from launch, and denied input has no state effect."""
     with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
@@ -2003,6 +2015,7 @@ def test_mcp_sdk_narrowing_library_scope_requires_authority_for_removed_collecti
             _wait_for_operation(wire, _apply(wire, run["change_id"], "scope-build")["operation_id"])["status"]
             == "completed"
         )
+        _wait_for_idle_jobs(app)
         assert {collection.section_id for collection in state.collections.values()} == {1, 2}
         before_collections = deepcopy(state.collections)
         movie_key = next(key for key, collection in state.collections.items() if collection.section_id == 1)
