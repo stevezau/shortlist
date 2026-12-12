@@ -252,6 +252,17 @@ class TestSwitchingWhoSorts:
         assert breakdown[0]["rating_key"] == 555
         assert stored == "Shortlist_sarah"
 
+    def test_a_failed_create_names_the_reason_in_the_warning(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=False), movies)
+        plex.create_smart_collection.side_effect = RuntimeError("PMS refused")
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[]), level="WARNING"
+        )
+
+        assert any("RuntimeError: PMS refused" in line for line in lines)
+
     def test_a_dry_run_switch_writes_nothing(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
         _with_existing(plex, _existing(profile, smart=False), movies)
@@ -393,6 +404,54 @@ class TestACopyOfEachKindWithTheSameTitle:
         deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[])
 
         assert plex.set_smart_items.call_args.args[0] is smart
+
+
+class TestAnotherRowsCollectionIsNeverAStray:
+    """Two of one person's rows can render one title in one library; each is the other's look-alike."""
+
+    def _both(self, plex, profile, movies):
+        hand = _existing(profile, smart=False)
+        hand.ratingKey = 555
+        smart = _existing(profile, smart=True)
+        smart.ratingKey = 777
+        plex.find_owned_collections.side_effect = lambda section, label: [hand, smart] if section is movies else []
+        return hand, smart
+
+    def test_the_other_kind_is_deleted_when_no_other_row_holds_it(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand, _smart = self._both(plex, profile, movies)
+
+        deliver_rows(
+            plex, profile, picks(), engine_config, _spec(), order_work=[], other_rows_keys={"1": frozenset({9})}
+        )
+
+        assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [hand]
+
+    def test_a_collection_another_row_holds_in_this_library_is_kept(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        self._both(plex, profile, movies)
+
+        deliver_rows(
+            plex, profile, picks(), engine_config, _spec(), order_work=[], other_rows_keys={"1": frozenset({555})}
+        )
+
+        plex.delete_owned_collection.assert_not_called()
+        # The smart copy is the row: taking the other row's hand-picked one would rebuild it as smart.
+        plex.create_smart_collection.assert_not_called()
+        plex.create_collection.assert_not_called()
+        plex.set_items.assert_not_called()
+
+    def test_a_key_another_row_holds_in_a_different_library_does_not_protect_a_stray(
+        self, engine_config, movies, shows
+    ):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand, _smart = self._both(plex, profile, movies)
+
+        deliver_rows(
+            plex, profile, picks(), engine_config, _spec(), order_work=[], other_rows_keys={"2": frozenset({555})}
+        )
+
+        assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [hand]
 
 
 class TestAnEmptyRuleIsNeverWritten:

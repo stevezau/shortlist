@@ -2052,6 +2052,19 @@ def _ledger_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> dict[s
     }
 
 
+def _other_rows_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> dict[str, frozenset[int]]:
+    """{section key -> ratingKeys} the delivery ledger gives this user's OTHER rows.
+
+    Delivery's duplicate cleanup never deletes one of these: two rows rendering one title in a library look
+    like each other's strays, and deleting would make them rebuild each other every night.
+    """
+    keys: dict[str, set[int]] = {}
+    for (slug, row_slug, section_key), key in ctx.delivered_keys.items():
+        if slug == user.slug and row_slug != spec.slug:
+            keys.setdefault(section_key, set()).add(key)
+    return {section_key: frozenset(found) for section_key, found in keys.items()}
+
+
 def _own_titles_tonight(ctx: EngineContext, spec: RowSpec) -> frozenset[tuple[MediaType, int]]:
     """The theme's own titles as loaded tonight; empty when it names none, could not be read, or lost a collection.
 
@@ -4029,6 +4042,7 @@ def _deliver_row(
                     for (u, r, section_key), key in ctx.delivered_keys.items()
                     if u == user.slug and r == spec.slug and (section_key, key) not in claimed_this_run
                 },
+                other_rows_keys=_other_rows_keys(ctx, user, spec),
                 dry_run=cfg.dry_run,
                 stored_labels=stored_labels,
                 diff=user_report.diff,

@@ -78,6 +78,20 @@ class TestTheClient:
         expected = sorted(wanted, key=lambda k: state.movies[k].audience_rating, reverse=True)
         assert [i.ratingKey for i in created.items()] == expected
 
+    def test_a_newest_first_row_lists_children_by_release_date_not_id(self, fake):
+        state, plex = fake
+        section = plex.sections(("movie",))[0]
+        wanted = [101, 102, 103, 104]
+
+        created = plex.create_smart_collection(section, "Row", wanted, "originallyAvailableAt:desc")
+
+        expected = sorted(wanted, key=lambda k: state.movies[k].originally_available_at, reverse=True)
+        assert expected != wanted
+        assert [i.ratingKey for i in created.items()] == expected
+        assert [str(i.originallyAvailableAt.date()) for i in created.items()] == [
+            state.movies[k].originally_available_at for k in expected
+        ]
+
     def test_a_created_row_joins_the_warm_collection_cache(self, fake):
         _state, plex = fake
         section = plex.sections(("movie",))[0]
@@ -102,14 +116,12 @@ class TestTheClient:
 
 
 class TestDelivery:
-    def test_a_plex_row_is_created_labelled_and_left_alone_when_nothing_changes(self, fake, monkeypatch):
+    def test_a_plex_row_is_created_labelled_and_left_alone_when_nothing_changes(self, fake):
         state, plex = fake
         spec = _spec(sorted_by="plex", pick_order="rating")
 
         _deliver(plex, state, [101, 102, 103], spec)
         (row,) = _rows(state)
-        writes: list = []
-        monkeypatch.setattr(PlexClient, "set_smart_items", lambda *a, **k: writes.append(a))
         _deliver(plex, state, [101, 102, 103], spec)
 
         assert row.smart_ids == [101, 102, 103]
@@ -117,7 +129,7 @@ class TestDelivery:
         assert "Shortlist" in row.labels
         assert row.mode == 0, "browse-hidden like every new row"
         assert strip_marker(row.title) == "Gems"
-        assert writes == []
+        assert row.smart_rule_writes == 0, "the PMS received no rule PUT"
 
     def test_a_changed_membership_rewrites_the_rule_and_keeps_the_ratingKey(self, fake):
         state, plex = fake

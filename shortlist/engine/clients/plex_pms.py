@@ -636,7 +636,13 @@ def is_smart(collection: object) -> bool:
     return getattr(collection, "smart", False) is True
 
 
+def _smart_media_type(section: LibrarySection) -> int:
+    """The `type=` of a smart rule in a library: 1 movie, 2 show."""
+    return 1 if section.type == "movie" else 2
+
+
 def _smart_rule_uri(base: str, media_type: int, keys: list[int], sort: str) -> str:
+    """The one builder of a smart row's rule, for both create and update."""
     return f"{base}?type={media_type}&id={','.join(str(k) for k in keys)}&sort={sort}"
 
 
@@ -1463,10 +1469,9 @@ class PlexClient:
 
         Shape recorded in tests/fixtures/pms_smart_id_list_row.json. The type is the library's: 1 movie, 2 show.
         """
-        media_type = 1 if section.type == "movie" else 2
         machine = self._server.machineIdentifier
         base = f"server://{machine}/com.plexapp.plugins.library/library/sections/{section.key}/all"
-        return _smart_rule_uri(base, media_type, keys, sort)
+        return _smart_rule_uri(base, _smart_media_type(section), keys, sort)
 
     def create_smart_collection(self, section: LibrarySection, title: str, keys: list[int], sort: str) -> Collection:
         """Create a smart collection whose rule is the fixed id list ``keys``, sorted by Plex with ``sort``.
@@ -1477,7 +1482,7 @@ class PlexClient:
         """
         args = {
             "uri": self.smart_row_uri(section, keys, sort),
-            "type": 1 if section.type == "movie" else 2,
+            "type": _smart_media_type(section),
             "title": title,
             "smart": 1,
             "sectionId": section.key,

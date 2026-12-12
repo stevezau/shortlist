@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from urllib.parse import unquote
@@ -122,13 +120,3 @@ class TestSmartWrites:
         client.set_smart_items(self._collection(server), [1], "random")
 
         assert server.query.call_count == 2
-
-
-def test_the_web_editors_plex_orders_are_the_engines():
-    """The editor fades every order but these; the API refuses any other. One list in each language, so a
-    new Plex sort has to be added to both or this fails."""
-    source = (Path(__file__).resolve().parents[2] / "web/src/lib/row-kinds.ts").read_text()
-    declared = re.search(r"PLEX_SORTABLE_ORDERS[^=]*=\s*\[([^\]]*)\]", source)
-
-    assert declared is not None
-    assert sorted(re.findall(r'"(\w+)"', declared.group(1))) == sorted(PLEX_SORTS)

@@ -1067,7 +1067,7 @@ export function RowEditor({
                 />
                 <p className="text-sm text-muted-foreground">
                   {input.sorted_by === "plex"
-                    ? "Opens faster. Plex can only sort by its own rating, by release date, or shuffle."
+                    ? "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle."
                     : "Any order below. Plex opens these rows more slowly, most of all in large libraries."}
                 </p>
               </div>
@@ -1077,7 +1077,7 @@ export function RowEditor({
                 <Label>What order the titles appear in</Label>
                 <Segmented
                   // No order is selected while Plex sorts a row set to one it cannot apply.
-                  value={(plexOrderMissing ? "" : input.pick_order) as CollectionInput["pick_order"]}
+                  value={plexOrderMissing ? null : input.pick_order}
                   onChange={(pick_order) => set({ pick_order })}
                   ariaLabel="How the titles in this row are ordered"
                   options={(

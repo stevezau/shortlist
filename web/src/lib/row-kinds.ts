@@ -7,6 +7,7 @@ import {
   type RowKind,
   type RowKindChoice,
 } from "@/lib/row-kind-meta";
+import { GENERATED_PLEX_SORTABLE_ORDERS } from "@/lib/row-templates.generated";
 import { findRowTemplate } from "@/lib/row-templates";
 import { withoutWebSearchWhenSeasonal } from "@/lib/seasonal-sources";
 import type { CollectionInput, RowSources } from "@/lib/types";
@@ -556,7 +557,7 @@ function fieldsOf(key: RowSettingKey): (keyof CollectionInput)[] {
 }
 
 /** The orders Plex can apply itself; the API refuses Plex sorting for any other. */
-export const PLEX_SORTABLE_ORDERS: readonly CollectionInput["pick_order"][] = ["rating", "newest", "shuffle"];
+export const PLEX_SORTABLE_ORDERS: readonly CollectionInput["pick_order"][] = GENERATED_PLEX_SORTABLE_ORDERS;
 
 /** A row Plex sorts that is still set to an order only Shortlist can apply: it has no valid order yet. */
 export function needsPlexOrder(input: Pick<CollectionInput, "sorted_by" | "pick_order">): boolean {

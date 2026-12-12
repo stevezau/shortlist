@@ -39,6 +39,7 @@ _LABEL_REMOVE_PARAM = "label[].tag.tag-"
 _SORT_KEYS = {
     "addedAt": lambda m: m.added_at,
     "audienceRating": lambda m: m.audience_rating,
+    "originallyAvailableAt": lambda m: m.originally_available_at,
     "titleSort": lambda m: m.title,
 }
 
@@ -71,6 +72,9 @@ class FakeMovie:
     #: A movie EDITION ("Director's Cut", or Agregarr's "Trailer" stand-in). Each edition is its own
     #: Plex item carrying the film's own `tmdb://` guid; a real PMS serves `editionTitle` inline.
     edition_title: str = ""
+    #: ISO release date, as a real PMS serves `originallyAvailableAt` (pms_smart_id_list_row.json). Empty
+    #: means the attribute is omitted. Seeded movies get dates that do NOT follow ratingKey order.
+    originally_available_at: str = ""
 
 
 def share_filter_admits(raw: str, labels, content_rating: str) -> bool:
@@ -165,6 +169,8 @@ class FakeCollection:
     #: are evaluated from this list each time they are read.
     smart_ids: list[int] | None = None
     smart_sort: str = ""
+    #: How many PUTs to /items replaced this smart row's rule; a no-op delivery must leave it unchanged.
+    smart_rule_writes: int = 0
     #: The `uri` the collection was created or last replaced with, which Plex echoes back as `content`.
     content: str = ""
 
@@ -457,8 +463,9 @@ class FakePlexState:
     def smart_members(self, collection: FakeCollection) -> list[int]:
         """A smart id-list collection's children: the listed ids that still exist, in the rule's sort.
 
-        Missing ids are skipped, as the recorded server does. A sort on a field the fake does not carry
-        (`originallyAvailableAt`) and `random` keep id order, so an order test on those proves nothing here.
+        Missing ids are skipped, as the recorded server does. `audienceRating` and `originallyAvailableAt`
+        sort by the item's own field; `random` keeps listed-id order (a real PMS shuffles, which no test
+        can assert on).
         """
         items = [item for key in collection.smart_ids or [] if (item := self.item(key)) is not None]
         fieldname, _, direction = collection.smart_sort.partition(":")
@@ -753,6 +760,7 @@ def seed_state() -> FakePlexState:
             added_at=base_added + i * 86_400,
             tmdb_id=9000 + i,
             audience_rating=5.0 + (i * 7) % 40 / 10,
+            originally_available_at=f"2020-{1 + (i * 5) % 12:02d}-{1 + (i * 3) % 28:02d}",
         )
     # 30 shows, like the movie library: a TV catalog barely bigger than what a user has already
     # watched starves the candidate pool and makes row sizes a property of the fixture, not the
@@ -863,6 +871,7 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
         title=movie.title,
         year=movie.year,
         audienceRating=movie.audience_rating,
+        **({"originallyAvailableAt": movie.originally_available_at} if movie.originally_available_at else {}),
         # Artwork, in the shape a real PMS serves it — a server-relative path whose trailing segment
         # is the artwork's own stamp (recorded: `pms_play_history.xml.txt`,
         # `pms_collections_listing.json`). The poster proxy reads exactly this and builds its ETag
@@ -1479,6 +1488,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
             # Replaces the rule in place and keeps the ratingKey (pms_smart_id_list_row.json).
             collection.smart_ids, collection.smart_sort = _parse_smart_uri(request.query_params["uri"])
             collection.content = request.query_params["uri"]
+            collection.smart_rule_writes += 1
             return Response(status_code=200)
         for raw in request.query_params["uri"].rsplit("/library/metadata/", 1)[-1].split(","):
             key = int(raw)

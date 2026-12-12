@@ -1613,7 +1613,7 @@ describe("RowEditor — who sorts the row", () => {
     updateCollection.mockClear();
   });
 
-  const PLEX_HINT = "Opens faster. Plex can only sort by its own rating, by release date, or shuffle.";
+  const PLEX_HINT = "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle.";
   const SHORTLIST_HINT = "Any order below. Plex opens these rows more slowly, most of all in large libraries.";
   const FADED = "The faded orders need Shortlist to sort the row.";
 

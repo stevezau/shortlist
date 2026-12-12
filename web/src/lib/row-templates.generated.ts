@@ -107,6 +107,8 @@ export const GENERATED_OVER_TIME_DEFAULTS: Pick<
   "avoid_rows": null
 };
 
+export const GENERATED_PLEX_SORTABLE_ORDERS: CollectionInput["pick_order"][] = ["newest", "rating", "shuffle"];
+
 export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
   {
     "id": "picked-for-you",
