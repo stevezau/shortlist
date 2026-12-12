@@ -8,6 +8,7 @@ import uuid
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from typing import Any, cast
 
 from loguru import logger
 from plexapi.collection import Collection
@@ -256,13 +257,9 @@ def _failure_reason(exc: BaseException) -> str:
 _SORT_WORDS = {"audienceRating:desc": "Plex rating", "originallyAvailableAt:desc": "release date", "random": "shuffle"}
 
 
-def _sort_words(token: str | None) -> str:
-    """A Plex sort token in plain words for a log line; an unknown token reads as is."""
-    return _SORT_WORDS.get(token, token) if token else "none"
-
-
 def _sort_change_words(current: str | None, wanted: str | None) -> str:
-    return f"{_sort_words(current)} -> {_sort_words(wanted)}"
+    """A Plex sort change in plain words, for the diff and the log; an unknown token reads as is."""
+    return " -> ".join(_SORT_WORDS.get(t, t) if t else "none" for t in (current, wanted))
 
 
 def _rebuild_under_name(
@@ -1863,11 +1860,19 @@ def _kept_row_diff(
 
 
 def _prefer_wanted_kind(
-    plex: PlexClient, section, owned: list, collection: Collection | None, title: str, *, wants_smart: bool
+    plex: PlexClient,
+    section,
+    owned: list,
+    collection: Collection | None,
+    title: str,
+    *,
+    wants_smart: bool,
+    claimed_keys: frozenset[int],
 ) -> Collection | None:
     """The row's collection, preferring the copy of the kind the row wants when a library holds both kinds.
 
-    `_find_this_rows_collection` makes the ledger's pick; this swaps it for a same-title twin of the wanted kind.
+    `_find_this_rows_collection` makes the ledger's pick; this swaps it for a same-title twin of the wanted kind,
+    never one of this person's other rows (`claimed_keys`).
     The deleting is `_remove_row_duplicates`'s.
     """
     if collection is None or is_smart(collection) == wants_smart:
@@ -1878,6 +1883,7 @@ def _prefer_wanted_kind(
             for c in owned
             if c.title == title
             and c is not collection
+            and _rating_key(c) not in claimed_keys
             and is_smart(c) == wants_smart
             and plex.matches_section(c, section)
         ),
@@ -1966,7 +1972,7 @@ def _switch_who_sorts(
         display,
         section.title,
         sorter,
-        reasons[0] if reasons else "unknown reason",
+        reasons[0],
     )
     return _kept_row_diff(plex, old, display, label, profile, old_items)
 
@@ -2114,7 +2120,9 @@ def _deliver_one(
     collection = _find_this_rows_collection(
         plex, section, owned, title, marker, delivered_key, sole_row, profile.username
     )
-    collection = _prefer_wanted_kind(plex, section, owned, collection, title, wants_smart=plex_sort is not None)
+    collection = _prefer_wanted_kind(
+        plex, section, owned, collection, title, wants_smart=plex_sort is not None, claimed_keys=claimed_keys
+    )
     removed_duplicates: list[str] = []
     if collection is not None:
         removed_duplicates = _remove_row_duplicates(
@@ -2132,6 +2140,15 @@ def _deliver_one(
             audit=duplicates_audit,
             claimed_keys=claimed_keys,
         )
+
+    if (
+        collection is not None
+        and is_smart(collection) != (plex_sort is not None)
+        and _rating_key(collection) in claimed_keys
+    ):
+        # Title matching landed on another of this person's rows, which a rebuild would delete. Make this
+        # row its own collection and leave that one be.
+        collection = None
 
     if collection is None:
         return _create_row(
@@ -2151,24 +2168,6 @@ def _deliver_one(
         )
 
     if is_smart(collection) != (plex_sort is not None):
-        if _rating_key(collection) in claimed_keys:
-            # Title matching landed on another of this person's rows, which a rebuild would delete. Make this
-            # row its own collection and leave that one be.
-            return _create_row(
-                plex,
-                section,
-                profile,
-                picks,
-                title=title,
-                label=label,
-                display=display,
-                poster=poster,
-                artist=artist,
-                order_work=order_work,
-                on_write=on_write,
-                plex_sort=plex_sort,
-                dry_run=dry_run,
-            )
         return _switch_who_sorts(
             plex,
             section,
@@ -2187,9 +2186,9 @@ def _deliver_one(
             dry_run=dry_run,
         )
 
-    existing_items = [
-        i for i in collection.items() if i is not None
-    ]  # ONE read of current membership, reused for the diff AND set_items
+    existing_items = cast(
+        "list[Any]", collection.items()
+    )  # ONE read of current membership, reused for the diff AND set_items
     wanted_keys = [p.rating_key for p in picks]
     current_keys = {i.ratingKey for i in existing_items}
     wanted_set = set(wanted_keys)
@@ -2212,8 +2211,8 @@ def _deliver_one(
     # A Plex-sorted row's sort can change with no membership change, which would otherwise leave no trace.
     sort_note = ""
     if plex_sort is not None and (current_sort := smart_row_sort(collection)) != plex_sort:
-        diff.sort_change = f"{current_sort or 'none'} -> {plex_sort}"
-        sort_note = f", sort {_sort_change_words(current_sort, plex_sort)}"
+        diff.sort_change = _sort_change_words(current_sort, plex_sort)
+        sort_note = f", sort {diff.sort_change}"
     to_add_keys = [k for k in wanted_keys if k not in current_keys]
     to_remove_count = sum(1 for i in existing_items if i.ratingKey not in wanted_set)
 
@@ -2268,7 +2267,7 @@ def _deliver_one(
                 collection,
                 title,
                 section,
-                f"rebuilding the row under it failed ({reasons[0] if reasons else 'unknown reason'})",
+                f"rebuilding the row under it failed ({reasons[0]})",
             )
             outcome = KEPT
         if outcome in (KEPT, HELD):

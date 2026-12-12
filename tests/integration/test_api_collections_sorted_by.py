@@ -13,7 +13,7 @@ from shortlist.server.settings_store import SettingsStore
 pytestmark = pytest.mark.integration
 
 REFUSAL = (
-    "Plex can only sort a row by rating, release date or shuffle. Choose one of those orders, or let Shortlist sort it."
+    "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."
 )
 
 

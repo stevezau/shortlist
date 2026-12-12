@@ -122,21 +122,21 @@ unaffected.
 | Order               | What you get                                                                              |
 | ------------------- | ----------------------------------------------------------------------------------------- |
 | **Best match**      | Strongest suggestions first, by how well each title matches their viewing                 |
-| **Highest rated**   | Highest score first, from whichever service you configured (when Shortlist sorts the row) |
+| **Highest rated**   | Highest score first, from whichever service you configured                    |
 | **Newest released** | Most recently released first                                                              |
-| **Shuffled**        | A different order every day when Shortlist sorts the row, from the same titles            |
+| **Shuffled**        | A different order every day, from the same titles                                            |
 | **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order              |
 | **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there                 |
 
 **Newest released** is about when a film or show came out. **Just added** is about when it joined this
 row.
 
-**Highest rated** (when Shortlist sorts the row) uses TMDB by default, which needs no setup. To sort on IMDb, Trakt, Rotten Tomatoes
+**Highest rated** uses TMDB by default, which needs no setup. To sort on IMDb, Trakt, Rotten Tomatoes
 or Metacritic, set **Settings → Defaults → Refresh & variety → Rate titles using**. Those ratings come
 from MDBList and need its API key (the same one the Requests feature uses). Without a key, or once
 MDBList's daily quota is spent, the whole row falls back to TMDB.
 
-**Shuffled** (when Shortlist sorts the row) and **Taking turns** reorder the row on Plex every day, including days when nothing else
+**Shuffled** and **Taking turns** reorder the row on Plex every day, including days when nothing else
 about the row changed. Each costs one Plex write per title out of place, per person, per night. On a
 server with many people that is a lot of writes, so neither is on by default. The other four orders
 add no writes.
@@ -150,12 +150,12 @@ moves the front every night.
 
 ### Who sorts this row
 
-**Row editor → Who sorts this row** chooses between **Shortlist** and **Plex**. Shortlist can use any order
-above. Plex builds the row faster, which matters most in large libraries, but it can only sort by its
-own rating (the audience rating Plex shows), by release date, or by shuffle. Choose **Plex** and the other
-three orders are faded. Plex shuffles the row again each time it rebuilds it. Switching rebuilds the row
-once, so any Plex tool that keeps settings per collection, such as Agregarr, loses them for this row. A
-Plex-sorted row ignores the **Rated by** setting.
+Set **Who sorts this row** to **Plex** to let Plex sort the row, which makes it faster to build, most of
+all in large libraries. **Shortlist** is the default and can use any order above. Plex can only sort by
+rating, release date or shuffle, so choosing **Plex** fades the other three orders. **Highest rated** then
+uses Plex's audience rating (the one Plex shows) and ignores **Rated by**, and **Shuffled** reshuffles
+whenever Plex rebuilds the row. Switching rebuilds the row once, so any Plex tool that keeps settings per
+collection, such as Agregarr, loses them for this row.
 
 ## Length, year and rating limits
 

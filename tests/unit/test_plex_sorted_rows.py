@@ -37,6 +37,31 @@ class TestPlexSort:
     def test_an_order_plex_cannot_apply_falls_back_to_shortlist_sorting(self, order):
         assert plex_sort(_spec(sorted_by="plex", pick_order=order)) is None
 
+    def test_an_order_plex_cannot_apply_is_logged_with_the_row_and_the_order(self):
+        from loguru import logger
+
+        lines: list[str] = []
+        sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
+        try:
+            plex_sort(_spec(sorted_by="plex", pick_order="best"))
+        finally:
+            logger.remove(sink)
+
+        assert any("gems" in line and "best" in line for line in lines), lines
+
+    @pytest.mark.parametrize("order", ["best", "rating"])
+    def test_a_shortlist_row_logs_nothing_about_its_order(self, order):
+        from loguru import logger
+
+        lines: list[str] = []
+        sink = logger.add(lambda m: lines.append(str(m)), level="WARNING")
+        try:
+            plex_sort(_spec(pick_order=order))
+        finally:
+            logger.remove(sink)
+
+        assert lines == []
+
     @pytest.mark.parametrize("order", ["best", "rating", "newest", "shuffle"])
     def test_a_shortlist_row_is_never_sorted_by_plex(self, order):
         assert plex_sort(_spec(pick_order=order)) is None
@@ -65,23 +90,27 @@ class TestRecordedSmartRow:
         assert smart_row_sort(SimpleNamespace(content=content)) is None
 
     @staticmethod
-    def _client(machine_id: str) -> PlexClient:
+    def _created_uri(monkeypatch, machine_id: str, section, keys: list[int], sort: str) -> str:
+        monkeypatch.setattr(plex_pms, "Collection", MagicMock())
         client = PlexClient.__new__(PlexClient)
-        client._server = SimpleNamespace(machineIdentifier=machine_id)
-        return client
+        server = MagicMock(machineIdentifier=machine_id)
+        client._server = server
+        client._collections_cache = {}
+        client.create_smart_collection(section, "Row", keys, sort)
+        return unquote(server.query.call_args.args[0].split("uri=", 1)[1].split("&type=", 1)[0])
 
-    def test_the_uri_is_the_recorded_one(self):
+    def test_the_uri_is_the_recorded_one(self, monkeypatch):
         section = SimpleNamespace(type="movie", key="1")
         keys = [720588, 720585, 720529, 720528, 720516, 720474]
 
-        uri = self._client("MACHINE_ID").smart_row_uri(section, keys, "audienceRating:desc")
+        uri = self._created_uri(monkeypatch, "MACHINE_ID", section, keys, "audienceRating:desc")
 
         assert uri == self.created["content"]
 
-    def test_a_show_library_asks_for_type_two(self):
+    def test_a_show_library_asks_for_type_two(self, monkeypatch):
         section = SimpleNamespace(type="show", key="2")
 
-        uri = self._client("M").smart_row_uri(section, [5, 6], "random")
+        uri = self._created_uri(monkeypatch, "M", section, [5, 6], "random")
 
         assert uri == "server://M/com.plexapp.plugins.library/library/sections/2/all?type=2&id=5,6&sort=random"
 

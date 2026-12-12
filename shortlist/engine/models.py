@@ -11,6 +11,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
+from loguru import logger
+
 from shortlist.engine.web_guidance import AiInstructions
 
 if TYPE_CHECKING:
@@ -871,10 +873,19 @@ PLEX_SORTS = {"rating": "audienceRating:desc", "newest": "originallyAvailableAt:
 def plex_sort(spec: RowSpec) -> str | None:
     """The Plex sort for a row Plex sorts, or None when Shortlist sorts it.
 
-    The API refuses "plex" with an order Plex cannot apply, so None for a "plex" row is only a row that reached
-    the database another way: Shortlist sorts it.
+    The API refuses "plex" with an order Plex cannot apply, so a "plex" row with no Plex sort reached the
+    database another way: it is logged, and Shortlist sorts it.
     """
-    return PLEX_SORTS.get(spec.pick_order) if spec.sorted_by == SORTED_BY_PLEX else None
+    if spec.sorted_by != SORTED_BY_PLEX:
+        return None
+    sort = PLEX_SORTS.get(spec.pick_order)
+    if sort is None:
+        logger.warning(
+            "Row '{}' asks Plex to sort it by '{}', which Plex cannot apply. Shortlist sorts it instead.",
+            spec.slug,
+            spec.pick_order,
+        )
+    return sort
 
 
 # How much of a show Sonarr takes, as `addOptions.monitor` (MonitorTypes in Sonarr's

@@ -29,6 +29,8 @@ from shortlist.engine.models import (
     MIN_ROW_SIZE,
     PLEX_SORTS,
     SONARR_MONITOR_MODES,
+    SORTED_BY_PLEX,
+    SORTED_BY_SHORTLIST,
     SORTERS,
     RowSpec,
     dedupe_slug,
@@ -92,7 +94,7 @@ PLACEMENTS = {"both", "home", "library", "off"}
 #: How a row's picks are ordered in the delivered collection. Mirrors `engine.rows.ROW_ORDERS`.
 ORDERS = {"best", "rating", "newest", "shuffle", "new_first", "rotate"}
 PLEX_ORDER_REFUSAL = (
-    "Plex can only sort a row by rating, release date or shuffle. Choose one of those orders, or let Shortlist sort it."
+    "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."
 )
 
 
@@ -302,7 +304,7 @@ class CollectionIn(StrictRequestModel):
     # three weeks to come round — indistinguishable from the stuck row this exists to fix.
     seed_window: int = Field(default=1, ge=1, le=20)
     pick_order: str = closed_set(ORDERS, "best", "How the delivered collection is ordered.")
-    sorted_by: str = closed_set(SORTERS, "shortlist", "Who sorts the delivered row: Shortlist or Plex.")
+    sorted_by: str = closed_set(SORTERS, SORTED_BY_SHORTLIST, "Who sorts the delivered row: Shortlist or Plex.")
     library_keys: list[str] = Field(default_factory=list)  # [] -> every library of the row's media type
     placement: str = closed_set(PLACEMENTS, "both", "Where the owner's own collection appears.")
     placement_friends: str = closed_set(PLACEMENTS, "both", "Where each friend's own collection appears.")
@@ -458,7 +460,7 @@ def validate_row(body: CollectionIn) -> None:
         raise HTTPException(status_code=422, detail=f"pick_order must be one of {sorted(ORDERS)}")
     if body.sorted_by not in SORTERS:
         raise HTTPException(status_code=422, detail=f"sorted_by must be one of {sorted(SORTERS)}")
-    if body.sorted_by == "plex":
+    if body.sorted_by == SORTED_BY_PLEX:
         if body.requests_row or body.watchlist_row:
             raise HTTPException(
                 status_code=422,

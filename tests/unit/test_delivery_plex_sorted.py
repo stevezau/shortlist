@@ -488,10 +488,10 @@ class TestTheAuditSaysWhatChanged:
             )
         )
 
-        change = "originallyAvailableAt:desc -> audienceRating:desc"
+        change = "release date -> Plex rating"
         assert seen[0].sort_change == change
         assert breakdown[0]["sort_change"] == change
-        assert any("release date -> Plex rating" in line for line in lines), lines
+        assert any(change in line for line in lines), lines
 
     def test_a_dry_run_names_the_sort_change(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
@@ -526,6 +526,19 @@ class TestTheAuditSaysWhatChanged:
 
 
 class TestAClaimedCollectionIsNeverRebuilt:
+    def test_a_claimed_twin_of_the_wanted_kind_is_never_swapped_in(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand = _existing(profile, smart=False)
+        twin = _existing(profile, smart=True)
+        twin.ratingKey = 777
+        plex.find_owned_collections.side_effect = lambda section, label: [hand, twin] if section is movies else []
+
+        delivery_args = (plex, profile, picks(), engine_config, _spec())
+        deliver_rows(*delivery_args, order_work=[], delivered_keys={"1": 555}, other_rows_keys={"1": frozenset({777})})
+
+        plex.set_smart_items.assert_not_called()
+        assert all(c.args[0] is not twin for c in plex.delete_owned_collection.call_args_list)
+
     def test_a_collection_another_row_holds_is_not_switched_or_deleted(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
         other_row = _existing(profile, smart=False)
@@ -595,16 +608,16 @@ class TestAPlexErrorNeverReachesTheLog:
 
 class TestSortsInPlainWords:
     @pytest.mark.parametrize(
-        ("token", "words"),
+        ("current", "wanted", "words"),
         [
-            ("audienceRating:desc", "Plex rating"),
-            ("originallyAvailableAt:desc", "release date"),
-            ("random", "shuffle"),
-            (None, "none"),
+            ("audienceRating:desc", "originallyAvailableAt:desc", "Plex rating -> release date"),
+            ("originallyAvailableAt:desc", "random", "release date -> shuffle"),
+            (None, "random", "none -> shuffle"),
+            ("someFutureSort:asc", "random", "someFutureSort:asc -> shuffle"),
         ],
     )
-    def test_a_token_reads_as_words(self, token, words):
-        assert delivery._sort_words(token) == words
+    def test_a_change_reads_as_words(self, current, wanted, words):
+        assert delivery._sort_change_words(current, wanted) == words
 
     def test_a_changed_sort_is_logged_in_words(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()

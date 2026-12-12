@@ -84,6 +84,7 @@ import {
   renameAt,
   renameAtNote,
   needsPlexOrder,
+  plexCanSort,
   renameProblem,
   rowKindOf,
   SEED_NAME_IN_SETTINGS,
@@ -94,7 +95,6 @@ import {
   type RowKindContext,
   type RowFill,
 } from "@/lib/row-kinds";
-import { GENERATED_PLEX_SORTABLE_ORDERS } from "@/lib/row-templates.generated";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/row-templates";
 import { selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/themes";
 import {
@@ -1093,12 +1093,12 @@ export function RowEditor({
                     ] as const
                   ).map((option) => ({
                     ...option,
-                    disabled: input.sorted_by === "plex" && !GENERATED_PLEX_SORTABLE_ORDERS.includes(option.value),
+                    disabled: input.sorted_by === "plex" && !plexCanSort(option.value),
                   }))}
                 />
                 {plexOrderMissing ? (
                   <p role="alert" className="text-sm text-destructive-text">
-                    Plex can only sort by rating, release date or shuffle. Pick one of those three orders.
+                    Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row.
                   </p>
                 ) : (
                   <p className="text-sm text-muted-foreground">

@@ -556,9 +556,14 @@ function fieldsOf(key: RowSettingKey): (keyof CollectionInput)[] {
   return (Object.keys(FIELD_SETTING) as (keyof CollectionInput)[]).filter((field) => FIELD_SETTING[field] === key);
 }
 
+/** Whether Plex can apply this order itself. */
+export function plexCanSort(order: string): boolean {
+  return (GENERATED_PLEX_SORTABLE_ORDERS as readonly string[]).includes(order);
+}
+
 /** A row Plex sorts that is still set to an order only Shortlist can apply: it has no valid order yet. */
 export function needsPlexOrder(input: Pick<CollectionInput, "sorted_by" | "pick_order">): boolean {
-  return input.sorted_by === "plex" && !GENERATED_PLEX_SORTABLE_ORDERS.includes(input.pick_order);
+  return input.sorted_by === "plex" && !plexCanSort(input.pick_order);
 }
 
 const ALWAYS_VISIBLE: readonly RowSettingKey[] = [

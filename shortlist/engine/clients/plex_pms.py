@@ -642,7 +642,10 @@ def _smart_media_type(section: LibrarySection) -> int:
 
 
 def _smart_rule_uri(base: str, media_type: int, keys: list[int], sort: str) -> str:
-    """The one builder of a smart row's rule, for both create and update."""
+    """A smart row's rule: a fixed id list under `base` (the library's /all), with the sort Plex applies.
+
+    Shape recorded in tests/fixtures/pms_smart_id_list_row.json. The type is the library's: 1 movie, 2 show.
+    """
     return f"{base}?type={media_type}&id={','.join(str(k) for k in keys)}&sort={sort}"
 
 
@@ -1467,14 +1470,10 @@ class PlexClient:
         if cached is not None:
             cached.append(collection)
 
-    def smart_row_uri(self, section: LibrarySection, keys: list[int], sort: str) -> str:
-        """The rule of a smart row Plex sorts: a fixed id list in a library, with the sort Plex applies.
-
-        Shape recorded in tests/fixtures/pms_smart_id_list_row.json. The type is the library's: 1 movie, 2 show.
-        """
-        machine = self._server.machineIdentifier
-        base = f"server://{machine}/com.plexapp.plugins.library/library/sections/{section.key}/all"
-        return _smart_rule_uri(base, _smart_media_type(section), keys, sort)
+    def _smart_write(self, key: str, method: str):
+        """Send the smart-row write at `key` with the HTTP `method` ("post" or "put") through the PMS session."""
+        session = self._server._session
+        return self._server.query(key, method=getattr(session, method))
 
     def create_smart_collection(self, section: LibrarySection, title: str, keys: list[int], sort: str) -> Collection:
         """Create a smart collection whose rule is the fixed id list ``keys``, sorted by Plex with ``sort``.
@@ -1483,15 +1482,17 @@ class PlexClient:
         Movies library (tests/fixtures/pms_smart_id_list_row.json). The caller labels it straight away, as for
         any new row. The cache is kept warm exactly like ``create_collection``.
         """
+        machine = self._server.machineIdentifier
+        base = f"server://{machine}/com.plexapp.plugins.library/library/sections/{section.key}/all"
         args = {
-            "uri": self.smart_row_uri(section, keys, sort),
+            "uri": _smart_rule_uri(base, _smart_media_type(section), keys, sort),
             "type": _smart_media_type(section),
             "title": title,
             "smart": 1,
             "sectionId": section.key,
         }
         key = f"/library/collections{joinArgs(args)}"
-        created = self._server.query(key, method=self._server._session.post)
+        created = self._smart_write(key, "post")
         if created is None:
             raise RuntimeError(f"Plex answered the create of smart row '{log_title(title)}' with nothing")
         collection = Collection(self._server, created[0], initpath=key)
@@ -1509,9 +1510,7 @@ class PlexClient:
         media_type = _smart_rule_params(content).get("type", "1")
         uri = _smart_rule_uri(content.split("?", 1)[0], int(media_type), keys, sort)
         key = f"{collection.key}/items{joinArgs({'uri': uri})}"
-        _retry_idempotent(
-            lambda: self._server.query(key, method=self._server._session.put), label=log_title(collection.title)
-        )
+        _retry_idempotent(lambda: self._smart_write(key, "put"), label=log_title(collection.title))
         logger.info("{}: smart row set to {} item(s), sorted by {}", log_title(collection.title), len(keys), sort)
 
     def stored_label(

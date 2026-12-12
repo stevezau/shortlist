@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+from shortlist.engine.models import SORTED_BY_SHORTLIST
 from shortlist.engine.seasons import PRESETS
 
 from .models import Capability, RowTemplateDefinition, SeasonPresetReference
@@ -73,7 +74,7 @@ ROW_INPUT_DEFAULTS: dict[str, object] = {
     "req_auto_user_tag": None,
     "seed_window": 1,
     "pick_order": "best",
-    "sorted_by": "shortlist",
+    "sorted_by": SORTED_BY_SHORTLIST,
     "placement": "both",
     "placement_friends": "both",
     "show_days": [],
