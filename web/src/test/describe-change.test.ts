@@ -574,6 +574,11 @@ describe("describeChange — the variants inside a scope", () => {
       describeChange(event("run.group_labels", { action: "delete_sentinel", section_key: "2", dry_run: true })).change,
     ).toBe("Would remove the privacy check collection");
     expect(
+      describeChange(
+        event("run.group_labels", { action: "create_sentinel", section_key: "2", dry_run: false, error: "Plex timed out." }),
+      ).change,
+    ).toBe("Couldn't create the privacy check collection: Plex timed out. Check that Shortlist can reach Plex, then run it again.");
+    expect(
       describeChange(event("run.group_labels", { action: "conflict", code: 5, slugs: ["shortlist_a", "shortlist_b"] })).change,
     ).toBe("a and b carry the same group code");
     expect(

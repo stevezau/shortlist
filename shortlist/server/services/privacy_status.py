@@ -81,7 +81,7 @@ def is_our_label(value: str) -> bool:
     Returns:
         Whether Shortlist wrote it.
     """
-    return unquote(value).lower().startswith(PER_PERSON_LABEL_PREFIX) or privacy.is_group_label(value)
+    return privacy.is_ours(value, LABEL_PREFIX)
 
 
 def per_person_excludes(account: dict) -> list[str]:

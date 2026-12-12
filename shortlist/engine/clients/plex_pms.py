@@ -1563,8 +1563,8 @@ class PlexClient:
         """Delete a privacy-check collection, and only one.
 
         Raises:
-            PermissionError: Unless `_is_sentinel` holds: the title prefix and 8-hex suffix, no person label, and
-                either both group-0 labels or a fresh re-read that confirms nothing but `shortlist` (or no label).
+            PermissionError: Unless `_is_sentinel` holds: the title prefix, no person label, and either both group-0
+                labels or the 8-hex suffix plus a fresh re-read that confirms nothing but `shortlist` (or no label).
         """
         if not self._is_sentinel(collection):
             raise PermissionError(f"refusing to delete {collection.title!r}: not a privacy-check collection")
