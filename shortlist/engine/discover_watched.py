@@ -6,6 +6,7 @@ as unwatched there. Plex Discover keeps the account-wide state, and answers for 
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
@@ -25,7 +26,7 @@ class DiscoverWatched:
 
     movies: frozenset[int] = frozenset()
     #: tmdb_id -> (episodes watched, episodes in the show), the same pair a library read gives.
-    shows: dict[int, tuple[int, int]] = field(default_factory=dict)
+    shows: Mapping[int, tuple[int, int]] = field(default_factory=dict)
     #: How many titles Discover was asked about.
     checked: int = 0
 

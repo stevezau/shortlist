@@ -51,6 +51,9 @@ def _trailer_only_ctx(answer, **kw) -> MagicMock:
     )
 
 
+_LEAKY_URL = "https://discover.provider.plex.tv/library/metadata/abc?X-Plex-Token=owner-secret-token"
+
+
 class TestReadDiscoverWatched:
     def test_a_watched_film_and_a_started_show_are_returned(self):
         ctx = _trailer_only_ctx({HEX["film"]: _film(), HEX["show"]: _show()})
@@ -124,7 +127,20 @@ class TestReadDiscoverWatched:
         ctx = _ctx(section_index={}, guids={"1": {100: f"plex://movie/{HEX['film']}"}}, answer={})
         assert read_discover_watched(ctx, [MOVIES]) == DiscoverWatched()
 
-    @pytest.mark.parametrize("error", [httpx.ReadTimeout("slow"), RuntimeError("boom")])
+    @pytest.mark.parametrize(
+        "error",
+        [
+            # Each error's own text carries the URL and the token, as an httpx error can: the warning
+            # must not repeat it.
+            httpx.ReadTimeout(f"timed out reading {_LEAKY_URL}"),
+            httpx.HTTPStatusError(
+                f"Server error '500' for url '{_LEAKY_URL}'",
+                request=httpx.Request("GET", _LEAKY_URL),
+                response=httpx.Response(500),
+            ),
+            RuntimeError(f"failed: {_LEAKY_URL}"),
+        ],
+    )
     def test_a_failed_read_is_empty_and_the_warning_names_no_credential(self, error, capsys):
         from loguru import logger
 
@@ -132,7 +148,6 @@ class TestReadDiscoverWatched:
         sink = logger.add(messages.append, level="WARNING")
         try:
             ctx = _trailer_only_ctx(error)
-            ctx.plextv._token = "owner-secret-token"
             found = read_discover_watched(ctx, [MOVIES, SHOWS])
         finally:
             logger.remove(sink)

@@ -85,7 +85,7 @@ title someone asked for. A TV trailer stops counting once the show's real episod
 
 Shortlist counts a title the server owner watched elsewhere as watched, even while the server holds only its
 Agregarr trailer: on each run that serves the owner, it asks Plex Discover about those titles. A film they
-watched counts as watched, and a show with any episode watched counts the same as one they watched here. This
+watched counts as watched, and a show's watched episodes count the same as episodes watched here. This
 needs no setup and writes nothing to Plex. Other people's watches can't be read this way, so their rows still
 count a trailer as unwatched.
 

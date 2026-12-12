@@ -12,7 +12,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- A film or show the server owner watched elsewhere is no longer picked for them while the server holds only its Agregarr trailer. Shortlist now checks Plex Discover for those titles each run. ([#260](https://github.com/stevezau/shortlist/issues/260))
+- A film or show the server owner watched elsewhere now counts as watched for them while the server holds only its Agregarr trailer. Shortlist now checks Plex Discover for those titles each run. ([#260](https://github.com/stevezau/shortlist/issues/260))
 - A film or show someone watched stays watched after it leaves your server, so its Agregarr trailer is no longer picked for them. Watches Shortlist had already dropped can't be restored. ([#226](https://github.com/stevezau/shortlist/issues/226))
 
 ## [1.17.0] - 2026-12-10
