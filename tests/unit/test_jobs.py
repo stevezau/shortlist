@@ -340,6 +340,31 @@ class TestAJobQueuedDuringADrainStillRuns:
         assert _job(state.sessions, late).status == "queued"
 
 
+class TestShutdown:
+    def test_a_drain_that_has_just_finished_does_not_hang_shutdown(self):
+        """A task that finished in the same loop step as shutdown began is done, but its tracking callback has not
+        run yet. Python 3.12 completes a gather of done tasks at once, so shutdown never handed the loop back to
+        run that callback, and spun for ever: the CI worker hangs in `shutdown_background` (2026-12-14)."""
+        import threading
+
+        state = SimpleNamespace()
+
+        async def scenario() -> None:
+            async def finished_drain() -> None:
+                return None
+
+            jobs._track_drain(jobs._drain_lifecycle(state), asyncio.create_task(finished_drain()))
+            await asyncio.sleep(0)  # the task finishes here; its tracking callback is queued behind this step
+            await jobs.shutdown_background(state)
+
+        worker = threading.Thread(target=asyncio.run, args=(scenario(),), daemon=True)
+        worker.start()
+        worker.join(timeout=5)
+
+        assert not worker.is_alive(), "shutdown_background never returned"
+        assert not jobs._drain_lifecycle(state).tasks
+
+
 class TestReaderWriterConcurrency:
     """Read-only jobs run together; anything that writes to Plex does not.
 
