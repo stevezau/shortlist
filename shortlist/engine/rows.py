@@ -2440,6 +2440,8 @@ class RowPolicy:
             self.discover_started = frozenset(started_shows(discover.shows))
             self.report.trace["discover_watched"] = {
                 "checked": discover.checked,
+                "answered": discover.answered,
+                "matched": discover.matched,
                 "watched": len(discover.movies) + len(discover.shows),
             }
 

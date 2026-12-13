@@ -25,7 +25,8 @@ from shortlist.engine.models import UserType
 
 PLEXTV = "https://plex.tv"
 DISCOVER = "https://discover.provider.plex.tv"
-#: Keys per Discover request. A batch of 200 answered in about a second (timed 2026-12-12).
+#: Keys per Discover request, and the page size asked for. Discover answers 20 titles a page unless
+#: `X-Plex-Container-Size` asks for more, and 100 is the most it allows: 101 answers HTTP 400 (measured 2026-12-14).
 _DISCOVER_CHUNK = 100
 CLIENT_ID = "shortlist"
 
@@ -315,15 +316,7 @@ class PlexTvClient:
         """
         states: dict[str, DiscoverState] = {}
         for start in range(0, len(hex_keys), _DISCOVER_CHUNK):
-            chunk = hex_keys[start : start + _DISCOVER_CHUNK]
-            r = http_retry.get(
-                f"{DISCOVER}/library/metadata/{','.join(chunk)}",
-                params={"includeUserState": "1"},
-                headers=self._headers(json=True),
-                timeout=self._timeout,
-            )
-            r.raise_for_status()
-            for item in r.json().get("MediaContainer", {}).get("Metadata", []):
+            for item in self._discover_pages(hex_keys[start : start + _DISCOVER_CHUNK]):
                 tmdb_ids = frozenset(
                     int(guid["id"].removeprefix("tmdb://"))
                     for guid in item.get("Guid", [])
@@ -337,6 +330,27 @@ class PlexTvClient:
                     leaf_count=item.get("leafCount", 0),
                 )
         return states
+
+    def _discover_pages(self, keys: list[str]) -> list[dict]:
+        """Every Metadata item Discover returns for `keys`, following its pages until `totalSize` is read."""
+        items: list[dict] = []
+        while True:
+            r = http_retry.get(
+                f"{DISCOVER}/library/metadata/{','.join(keys)}",
+                params={"includeUserState": "1"},
+                headers={
+                    **self._headers(json=True),
+                    "X-Plex-Container-Start": str(len(items)),
+                    "X-Plex-Container-Size": str(_DISCOVER_CHUNK),
+                },
+                timeout=self._timeout,
+            )
+            r.raise_for_status()
+            container = r.json().get("MediaContainer", {})
+            page = container.get("Metadata", [])
+            items.extend(page)
+            if not page or len(items) >= min(container.get("totalSize", 0), len(keys)):
+                return items
 
     def update_user_filters(self, plex_account_id: int, fields: dict[str, str]) -> None:
         """PUT only the given filter fields (never rebuilds), adaptively throttled with 429 backoff.
