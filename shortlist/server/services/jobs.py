@@ -579,6 +579,9 @@ async def shutdown_background(state) -> None:
                 # Even a cancelled shutdown must keep the pool and writer locks alive until the
                 # executor work ends. Propagate cancellation only once cleanup is safe.
                 cancelled = True
+        # A gather of tasks that are all done completes at once, without handing the loop back, so their
+        # `_track_drain` callbacks may not have run yet. Drop them here, or this loop spins for ever.
+        lifecycle.tasks.difference_update([task for task in lifecycle.tasks if task.done()])
     if cancelled:
         raise asyncio.CancelledError
 
