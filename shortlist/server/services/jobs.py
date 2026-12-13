@@ -530,7 +530,7 @@ class _DrainLifecycle:
     tasks: set[asyncio.Task] = field(default_factory=set)
     closing: bool = False
     # Set by a drain that found the loop busy. The running drain may have finished claiming already,
-    # so it claims once more before it lets the lock go; otherwise the job waits for the next tick.
+    # so it starts one more pass when it is done; otherwise the job waits for the next tick.
     rerun: bool = False
 
 
@@ -911,7 +911,7 @@ async def run_pending(state) -> int:
     `jobs.max_parallel_readonly`; anything that writes to Plex takes `plex_writer_lock`.
 
     A caller that finds the loop already running returns immediately rather than queueing behind it
-    in a request path; the running loop then claims once more before it stops, so the caller's job
+    in a request path; the running loop then starts one more pass when it finishes, so the caller's job
     still runs now.
 
     Note this no longer bails on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up
@@ -936,10 +936,10 @@ async def _run_tracked_drain(state, only_kind: str | None = None) -> int:
         async with _DRAIN_LOCK:
             lifecycle.rerun = False  # this drain claims everything queued so far
             ran = await _drain(state, state.sessions, only_kind=only_kind)
-            while lifecycle.rerun and not lifecycle.closing:
-                lifecycle.rerun = False
-                ran += await _drain(state, state.sessions)
-            return ran
+        if lifecycle.rerun:
+            # Its own task, so a request that started this drain does not also wait for work it did not queue.
+            drain_in_background(state, "work queued while the queue was draining")
+        return ran
 
     task = asyncio.create_task(run())
     _track_drain(lifecycle, task)

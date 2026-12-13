@@ -297,6 +297,8 @@ class TestAJobQueuedDuringADrainStillRuns:
             finally:
                 release.set()
             await asyncio.wait_for(first, timeout=10)
+            # The extra pass runs in its own task, so the caller above did not wait for it.
+            await asyncio.wait_for(asyncio.gather(*jobs._drain_lifecycle(state).tasks), timeout=10)
             await jobs.shutdown_background(state)
             return late
 
