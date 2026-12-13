@@ -2549,12 +2549,18 @@ def sweep_broken_rows(
             if is_name_freeing_helper(collection.title):
                 # Stopped between the helper's rename and its label: not a row of this person's either.
                 orphan_slug = f"{FREED_NAME_HELPER_KEY}{orphan_slug}"
+            # The key, type, size and creation time are what trace a stray to whatever made it: Plex has
+            # created one itself mid-run, and the PMS log that could say why rotates within hours.
             logger.warning(
                 "{}{}: removing an UNLABELLED orphan row in '{}' — no label, so no share filter can "
-                "hide it (visible to everyone)",
+                "hide it (visible to everyone) [key {}, subtype {}, {} items, added {}]",
                 "[dry-run] " if dry_run else "",
                 orphan_slug,
                 section.title,
+                collection.ratingKey,
+                collection.subtype,
+                collection.childCount,
+                collection.addedAt,
             )
             title = collection.title
             if not dry_run:

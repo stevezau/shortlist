@@ -151,6 +151,25 @@ class TestSweepBrokenRows:
         assert deleted == {"mike": [orphan.title]}
         plex.delete_owned_collection.assert_called_once_with(orphan, "shortlist")
 
+    def test_the_log_names_the_orphan_by_key_type_size_and_age(self, engine_config: EngineConfig, movies, shows):
+        """Plex has created a stray itself mid-run, and its own log rotates within hours. The title alone
+        could not say which collection it was or when it appeared."""
+        from loguru import logger
+
+        orphan = self._collection(movies, title="✨ Movies Picked for You" + row_marker(202))
+        orphan.ratingKey, orphan.subtype, orphan.childCount, orphan.addedAt = 720684, "movie", 12, "2026-12-13 12:12:22"
+        plex = self._plex(movies, shows, orphan)
+        plex.matches_section.return_value = True
+        plex.confirm_unlabelled.return_value = True
+        lines: list[str] = []
+        sink = logger.add(lines.append, level="WARNING", format="{message}")
+        try:
+            sweep_broken_rows(plex, engine_config, markers={"mike": row_marker(202)})
+        finally:
+            logger.remove(sink)
+
+        assert any("[key 720684, subtype movie, 12 items, added 2026-12-13 12:12:22]" in line for line in lines)
+
     def test_attributes_an_orphan_by_decoded_account_when_the_owner_is_unknown(
         self, engine_config: EngineConfig, movies, shows
     ):
