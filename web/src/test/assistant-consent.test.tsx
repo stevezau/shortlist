@@ -39,6 +39,13 @@ function renderConsent() {
   render(<QueryClientProvider client={client}><AssistantConsentPage /></QueryClientProvider>);
 }
 
+// The button stays disabled until the status and grants queries land; a click before that does nothing.
+async function allowButton() {
+  const button = await screen.findByRole("button", { name: "Allow connection" });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+}
+
 describe("two-role OAuth owner consent", () => {
   beforeEach(() => {
     for (const mock of [beginAssistantConsent, getAssistantStatus, getAssistantGrants, createAssistantGrant, decideAssistantConsent]) mock.mockReset();
@@ -55,7 +62,7 @@ describe("two-role OAuth owner consent", () => {
     expect(await screen.findByRole("radio", { name: /Manage Shortlist/ })).toBeChecked();
     expect(screen.getByText(/limited permissions/)).toBeVisible();
     expect(screen.queryByText(/Services this assistant can use|Lifetime call allowance|Advanced/)).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Allow connection" }));
+    await user.click(await allowButton());
     await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith({
       client_id: "client", name: "Claude", preset: "owner_automation", access_role: "manage",
       capabilities: ["instance.read", "rows.update", "history.export", "ai.generate"],
@@ -69,7 +76,7 @@ describe("two-role OAuth owner consent", () => {
     expect(await screen.findByRole("radio", { name: /View only/ })).toBeChecked();
     expect(screen.getByRole("radio", { name: /Manage Shortlist/ })).toBeDisabled();
     expect(screen.getByText(/requested read-only access/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Allow connection" }));
+    await user.click(await allowButton());
     await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith(expect.objectContaining({
       access_role: "view", capabilities: ["instance.read"],
     })));
@@ -87,7 +94,7 @@ describe("two-role OAuth owner consent", () => {
     beginAssistantConsent.mockResolvedValue(flow(["instance.read", "rows.update"]));
     renderConsent();
     await user.click(await screen.findByRole("radio", { name: /View only/ }));
-    await user.click(screen.getByRole("button", { name: "Allow connection" }));
+    await user.click(await allowButton());
     await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith(expect.objectContaining({
       access_role: "view", capabilities: ["instance.read", "rows.update"],
     })));
@@ -105,7 +112,7 @@ describe("two-role OAuth owner consent", () => {
     renderConsent();
     expect(await screen.findByText(/This sign-in is read-only/)).toBeVisible();
     expect(screen.getByText(/saved connection keeps its existing access/)).toBeVisible();
-    await user.click(screen.getByRole("button", { name: "Allow connection" }));
+    await user.click(await allowButton());
     await waitFor(() => expect(decideAssistantConsent).toHaveBeenCalledWith({ flow_id: "flow", csrf_token: "csrf", approved: true, grant_id: "existing" }));
     expect(createAssistantGrant).not.toHaveBeenCalled();
   });
