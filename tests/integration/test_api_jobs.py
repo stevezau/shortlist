@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Job, User
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import OWNER_JSON
+from tests.integration.conftest import OWNER_JSON, sync_users
 
 pytestmark = pytest.mark.integration
 
@@ -390,7 +390,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             session.add(User(plex_account_id=999999, username="gone", slug="gone", enabled=True))
             session.commit()
 
-        client.post("/api/users/sync")
+        sync_users(client)
 
         assert next(u for u in client.get("/api/users").json() if u["slug"] == "gone")["enabled"] is False
         assert "user.cleanup" in self._kinds(client)
@@ -414,7 +414,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             )
             respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
 
-            client.post("/api/users/sync")
+            sync_users(client)
 
         assert [u["enabled"] for u in client.get("/api/users").json() if u["slug"] == "sarah"] == [True]
         assert "user.cleanup" not in self._kinds(client)
@@ -438,7 +438,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=one_user))
             respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
 
-            client.post("/api/users/sync")
+            sync_users(client)
 
         assert {u["slug"] for u in client.get("/api/users").json() if u["enabled"]} >= {"mike", "ana"}
         assert "user.cleanup" not in self._kinds(client)
@@ -465,7 +465,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=two_of_three))
             respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
 
-            client.post("/api/users/sync")
+            sync_users(client)
 
         assert next(u for u in client.get("/api/users").json() if u["slug"] == "ana")["enabled"] is False
         assert "user.cleanup" in self._kinds(client)
@@ -475,7 +475,7 @@ class TestFilterWritesAreQueuedWhenOwed:
         auto-disabling on a transient plex.tv shape change would be far worse than the bug it fixes."""
         client.patch(f"/api/users/{self._sarah_id(client)}", json={"enabled": True})
 
-        client.post("/api/users/sync")
+        sync_users(client)
 
         assert next(u for u in client.get("/api/users").json() if u["slug"] == "sarah")["enabled"] is True
 
