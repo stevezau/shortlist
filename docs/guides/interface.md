@@ -98,8 +98,10 @@ under the count.
   <figure><a href="{{ '/images/preview-run-live.webp' | relative_url }}"><img src="{{ '/images/preview-run-live.webp' | relative_url }}" alt="A run's summary strip with Privacy and each person's progress" loading="lazy"></a></figure>
 </div>
 
-A live activity log streams each person through history, candidates, ranking and delivering as the
-run happens. A reload replays it. Warnings and errors appear in the same log, highlighted (errors
+While a run is going, the page shows who it is working on and who is done. Open a person to see
+their steps (watch history, candidates, AI, writing to Plex) and what a Plex write is changing.
+The **Log** tab streams every step as it happens and follows the newest line until you scroll up or
+turn **Follow** off. A reload replays it. Warnings and errors appear in the same log, highlighted (errors
 also under the **Errors** filter), when the run finishes or on a reload. Per-person diffs are grouped
 by row, then library ("added X to Movies, Y to TV Shows"), each library showing its ranked picks.
 Errors have copy-for-GitHub buttons, and the page shows LLM token usage.

@@ -263,12 +263,14 @@ export interface PersonStep {
   detail?: string;
 }
 
-const PERSON_STEPS = [
-  { stage: "history", label: "Read watch history" },
-  { stage: "candidates", label: "Find candidates" },
-  { stage: "curating", label: "Curate with AI" },
-  { stage: "delivering", label: "Write the row to Plex" },
-] as const;
+/** Each per-person stage named as a step. The order is RUN_STAGES', so a new stage lands here too. */
+const STEP_LABELS: Record<(typeof RUN_STAGES)[number], string> = {
+  history: "Read watch history",
+  candidates: "Find candidates",
+  curating: "Curate with AI",
+  delivering: "Write the row to Plex",
+};
+const PERSON_STEPS = RUN_STAGES.map((stage) => ({ stage, label: STEP_LABELS[stage] }));
 
 /** The step list has no row column, so the active step names the row, and for a write its library. */
 function activeDetail(stage: string, counts: StageCounts): string | undefined {
