@@ -225,6 +225,7 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
 
     # Merge the excludes into every share filter BEFORE anything is promoted.
     _emit(ctx, "Shortlist", "filters", {})
+    _sweep_again_before_merge(ctx, report)
     filters_ok = _privacy_sync_phase(ctx, users, stored_labels, report)
     if filters_ok is None:
         # The plex.tv roster could not be read — no filters written, nothing promoted. The sweep
@@ -655,6 +656,21 @@ def _load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None
     ctx.watchlist_ledger = ledger
 
 
+def _sweep(ctx: EngineContext, report: RunReport) -> None:
+    """One `sweep_broken_rows` pass over the whole server, recording every deletion on the report."""
+    # The accumulator is the report's own dict, so rows deleted before any mid-walk failure
+    # are still audited — a destructive write must never go unrecorded (rule 10).
+    sweep_broken_rows(
+        ctx.plex,
+        ctx.config,
+        # slug -> the marker its row's title must carry. Without this a shared-tag row would
+        # survive for any user who gets no picks tonight, still showing them other people's.
+        markers={slug: row_marker(account_id) for account_id, slug in ctx.known_slugs.items()},
+        dry_run=ctx.config.dry_run,
+        deleted=report.swept_rows,
+    )
+
+
 def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
     """Delete every row on the server that Plex cannot hide. Returns False (run aborts) on failure.
 
@@ -667,17 +683,7 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
     times out; none of that may leave a row visible to everyone for another night.
     """
     try:
-        # The accumulator is the report's own dict, so rows deleted before any mid-walk failure
-        # are still audited — a destructive write must never go unrecorded (rule 10).
-        sweep_broken_rows(
-            ctx.plex,
-            ctx.config,
-            # slug -> the marker its row's title must carry. Without this a shared-tag row would
-            # survive for any user who gets no picks tonight, still showing them other people's.
-            markers={slug: row_marker(account_id) for account_id, slug in ctx.known_slugs.items()},
-            dry_run=ctx.config.dry_run,
-            deleted=report.swept_rows,
-        )
+        _sweep(ctx, report)
     except Exception as e:
         # Fail closed. We cannot prove the server has no unhidable rows, so we do not write more.
         report.error = f"unhidable-row sweep failed: {type(e).__name__}: {e}"
@@ -685,6 +691,30 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
         logger.exception("could not sweep unhidable rows — refusing to write anything this run")
         return False
     return True
+
+
+def _sweep_again_before_merge(ctx: EngineContext, report: RunReport) -> None:
+    """Delete rows that became unhidable DURING delivery, before the merge reads the labels.
+
+    Plex has created an unlabelled collection carrying one of our title markers mid-run. The merge reads it as an
+    unreadable enumeration (`labels_unreadable`) and falls back to one exclude per person on every account, and the
+    trim is skipped, until the next run's sweep deletes the stray. This pass deletes only; the merge still gates
+    promotion, so a failure here is logged and the run goes on to a merge that fails safe as before.
+    """
+    already_swept = sum(len(titles) for titles in report.swept_rows.values())
+    try:
+        _sweep(ctx, report)
+    except Exception as e:
+        # The type only: the message can carry a URL with a token (rule 9).
+        logger.warning("the second unhidable-row sweep failed ({}); the merge goes on without it", type(e).__name__)
+        return
+    found = sum(len(titles) for titles in report.swept_rows.values()) - already_swept
+    if found:
+        logger.warning(
+            "{}{} row(s) appeared during this run and could not be hidden; removed them before the merge",
+            "[dry-run] " if ctx.config.dry_run else "",
+            found,
+        )
 
 
 def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport) -> bool:

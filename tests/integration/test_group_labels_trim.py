@@ -909,3 +909,120 @@ class TestAFirstRowCreatedMidRunIsCreditedEarly:
         )
 
         assert report.filter_writes == {}
+
+
+class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
+    """Plex created an unlabelled collection with one of our title markers in the middle of a run. Read at the
+    merge it made the whole enumeration unbelievable, so every account's filter got one exclude per person."""
+
+    STRAY_KEY = 9200
+
+    def _ctx_with_a_stray_appearing_mid_run(self, world: World, *, dry_run: bool = False) -> EngineContext:
+        ctx = world.ctx(dry_run=dry_run, verified=tuple(CODES))
+        ctx.config.orphan_confirm_delay_s = 0.0
+        for account_id, code in CODES.items():  # steady state: verified accounts hold group excludes alone
+            trimmed = f"label!={','.join(sorted(group_excludes(code)))}"
+            world.state.users[account_id].filters.update({"filterMovies": trimmed, "filterTelevision": trimmed})
+        read_at_start = ctx.plex.owned_collections
+
+        appeared = []
+
+        def read_then_appear(*args, **kwargs):
+            rows = read_at_start(*args, **kwargs)
+            if not appeared:  # only after the run's first read of its rows, as in production
+                appeared.append(self.STRAY_KEY)
+                world.state.collections[self.STRAY_KEY] = FakeCollection(
+                    rating_key=self.STRAY_KEY, title="Stray" + row_marker(202), section_id=1, labels=[]
+                )
+            return rows
+
+        ctx.plex.owned_collections = read_then_appear
+        return ctx
+
+    def test_it_is_deleted_and_every_filter_keeps_group_excludes_instead_of_person_labels(self, world):
+        ctx = self._ctx_with_a_stray_appearing_mid_run(world)
+
+        report = engine_run(ctx, [])
+
+        assert self.STRAY_KEY not in world.state.collections
+        assert report.swept_rows == {"mike": ["Stray" + row_marker(202)]}
+        for account_id, code in CODES.items():
+            for name in FIELDS:
+                written = enforced_excludes(world.filter_of(account_id, name))
+                assert {x.casefold() for x in group_excludes(code)} <= written
+                people = {f"shortlist_{n}" for n in NAMES.values()}
+                assert not people & written, f"account {account_id} got person labels: {sorted(written)}"
+
+    def test_the_trim_is_not_skipped(self, world, monkeypatch):
+        ctx = self._ctx_with_a_stray_appearing_mid_run(world)
+        trimmed: list[bool] = []
+        real_trim = pipeline._trim_phase
+
+        def recording_trim(*args, **kwargs):
+            trimmed.append(True)
+            return real_trim(*args, **kwargs)
+
+        monkeypatch.setattr(pipeline, "_trim_phase", recording_trim)
+
+        report = engine_run(ctx, [world.profile(201)])
+
+        assert self.STRAY_KEY not in world.state.collections
+        assert trimmed == [True], report.error
+
+    def test_the_delete_comes_after_delivery_and_before_the_first_filter_write(self, world, monkeypatch):
+        ctx = self._ctx_with_a_stray_appearing_mid_run(world)
+        for account_id in CODES:  # unfiltered accounts, so the merge has something to write
+            world.state.users[account_id].filters.update({"filterMovies": "", "filterTelevision": ""})
+        events: list[str] = []
+        real_delete = PlexClient.delete_owned_collection
+        real_put = PlexTvClient.update_user_filters
+
+        def delete(self, collection, label_prefix):
+            events.append("delete")
+            return real_delete(self, collection, label_prefix)
+
+        def put(self, plex_account_id, fields):
+            events.append("filter write")
+            return real_put(self, plex_account_id, fields)
+
+        monkeypatch.setattr(PlexClient, "delete_owned_collection", delete)
+        monkeypatch.setattr(PlexTvClient, "update_user_filters", put)
+
+        engine_run(ctx, [])
+
+        assert events[0] == "delete"
+        assert "filter write" in events
+        assert events.count("delete") == 1
+
+    def test_a_failed_second_sweep_does_not_abort_the_run(self, world, monkeypatch):
+        ctx = self._ctx_with_a_stray_appearing_mid_run(world)
+        calls: list[int] = []
+        real_sweep = pipeline.sweep_broken_rows
+
+        def sweep(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 2:
+                raise RuntimeError("http://pms/?X-Plex-Token=secret")
+            return real_sweep(*args, **kwargs)
+
+        monkeypatch.setattr(pipeline, "sweep_broken_rows", sweep)
+        messages: list[str] = []
+        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
+        try:
+            report = engine_run(ctx, [])
+        finally:
+            logger.remove(sink)
+
+        assert len(calls) == 2
+        assert report.error is None
+        assert all(world.filter_of(a) for a in CODES), "the merge ran"
+        assert any("RuntimeError" in m for m in messages)
+        assert not any("secret" in m for m in messages)
+
+    def test_a_dry_run_deletes_nothing_and_reports_the_delete(self, world):
+        ctx = self._ctx_with_a_stray_appearing_mid_run(world, dry_run=True)
+
+        report = engine_run(ctx, [])
+
+        assert self.STRAY_KEY in world.state.collections
+        assert report.swept_rows == {"mike": ["Stray" + row_marker(202)]}
