@@ -118,7 +118,21 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install playwright
-      - run: python -m playwright install --with-deps chromium
+      # Browser cache keyed on the resolved playwright version, as in e2e-shard.
+      - id: pw
+        run: |
+          echo "version=$(python -c 'import importlib.metadata as m; print(m.version("playwright"))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      # install-deps is the apt half (apt update + install, ~16s). The runner image usually already has
+      # chromium's libraries, so install them only when a headless launch proves they are missing.
+      - name: Install chromium and, only if it cannot launch, its system libraries
+        run: |
+          playwright install chromium
+          python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop()" \
+            || { playwright install-deps chromium && playwright install chromium; }
       - name: Build the published website
         run: bundle exec jekyll build --source docs --destination /tmp/shortlist-docs
         env:
@@ -170,8 +184,9 @@ jobs:
       # --durations=25 costs nothing and makes every run self-diagnosing: when this job creeps up
       # again, the log already says which tests did it. A laptop cannot measure this — local
       # wall-clock here varied 106s-218s for the SAME code — so CI is the only honest instrument.
+      # -n 4 overrides pyproject's -n 2, which is sized for shared dev hosts: a hosted runner has 4 cores.
       - run: >-
-          pytest --splits 3 --group ${{ matrix.shard }}
+          pytest -n 4 --splits 3 --group ${{ matrix.shard }}
           --splitting-algorithm least_duration --durations-path tests/.test_durations
           --cov-fail-under=0 --durations=25
         env:
@@ -232,7 +247,38 @@ jobs:
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
 
-  test-web:
+  # vitest is ~4 minutes of a ~5 minute job, so it runs in three parallel shards; lint and the build
+  # get their own job (their ~40s is worth the extra ~13s of setup only because it runs alongside).
+  # The `test-web` gate below keeps the required check name stable.
+  test-web-shard:
+    needs: [already-green]
+    if: needs.already-green.outputs.green != 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # No `version:` — the action reads `packageManager` from web/package.json, the same field
+      # corepack honours in the Dockerfile. Keeping one source of truth is deliberate: CI used to
+      # pin pnpm 10 while the image build floated to latest, so pnpm 11's minimumReleaseAge default
+      # (1440min, 0 before v11) rejected fresh transitive deps in the publish job that all four PR
+      # checks had passed. Green CI must mean the image builds.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm -C web install --frozen-lockfile
+      - run: pnpm -C web test --run --shard=${{ matrix.shard }}/3
+
+  test-web-check:
     needs: [already-green]
     if: needs.already-green.outputs.green != 'true'
     runs-on: ubuntu-latest
@@ -255,8 +301,23 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm -C web install --frozen-lockfile
       - run: pnpm -C web lint
-      - run: pnpm -C web test --run
       - run: pnpm -C web build
+
+  # Keeps the required check name `test-web` whatever the matrix does; see the `test-python` gate.
+  test-web:
+    needs: [already-green, test-web-shard, test-web-check]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every web shard and the lint and build passed
+        run: |
+          shards="${{ needs.test-web-shard.result }}"
+          check="${{ needs.test-web-check.result }}"
+          echo "shards: $shards, lint and build: $check"
+          [[ "$shards" == success && "$check" == success ]] && exit 0
+          [[ "$shards" == skipped && "$check" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
+            && { echo "skipped: this commit already passed CI"; exit 0; }
+          exit 1
 
   # Deliberately NOT `needs: [test-web]`. It only ever needed that job's `web-dist` artifact, so the
   # dependency put a ~1m30 wait in front of the longest job on the board for a build that takes
@@ -314,10 +375,13 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      # install-deps is the apt half and must run every time (system libs aren't cached);
-      # the browser download itself is skipped when the cache above hits.
-      - run: playwright install-deps chromium
-      - run: playwright install chromium
+      # install-deps is the apt half (apt update + install, ~16s). The runner image usually already has
+      # chromium's libraries, so install them only when a headless launch proves they are missing.
+      - name: Install chromium and, only if it cannot launch, its system libraries
+        run: |
+          playwright install chromium
+          python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop()" \
+            || { playwright install-deps chromium && playwright install chromium; }
       # Its own durations file: tests/.test_durations covers the unit suite, which is collected under
       # `-m 'not e2e'` and so has no entry for any of these.
       - run: >-
