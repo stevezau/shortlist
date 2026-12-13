@@ -290,10 +290,12 @@ class TestAJobQueuedDuringADrainStillRuns:
 
         async def scenario() -> int:
             first = asyncio.create_task(jobs.run_pending(state))
-            assert await asyncio.to_thread(started.wait, 5)
-            late = jobs.enqueue(state.sessions, "t.late")
-            assert await jobs.run_pending(state) == 0  # the drain is busy, so this caller leaves at once
-            release.set()
+            try:
+                assert await asyncio.to_thread(started.wait, 5)
+                late = jobs.enqueue(state.sessions, "t.late")
+                assert await jobs.run_pending(state) == 0  # the drain is busy, so this caller leaves at once
+            finally:
+                release.set()
             await asyncio.wait_for(first, timeout=10)
             await jobs.shutdown_background(state)
             return late
@@ -320,10 +322,13 @@ class TestAJobQueuedDuringADrainStillRuns:
 
         async def scenario() -> int:
             first = asyncio.create_task(jobs.run_pending(state))
-            assert await asyncio.to_thread(started.wait, 5)
-            late = jobs.enqueue(state.sessions, "t.late")
-            assert await jobs.drain_kind(state, "watch.reconcile") == 0
-            release.set()
+            try:
+                assert await asyncio.to_thread(started.wait, 5)
+                late = jobs.enqueue(state.sessions, "t.late")
+                assert not jobs._plex_busy(state)  # so drain_kind reaches the busy drain, not its own run check
+                assert await jobs.drain_kind(state, "watch.reconcile") == 0
+            finally:
+                release.set()
             await asyncio.wait_for(first, timeout=10)
             await jobs.shutdown_background(state)
             return late

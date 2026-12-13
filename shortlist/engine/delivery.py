@@ -2557,10 +2557,10 @@ def sweep_broken_rows(
                 "[dry-run] " if dry_run else "",
                 orphan_slug,
                 section.title,
-                getattr(collection, "ratingKey", None),
-                getattr(collection, "subtype", None),
-                getattr(collection, "childCount", None),
-                getattr(collection, "addedAt", None),
+                collection.ratingKey,
+                collection.subtype,
+                collection.childCount,
+                collection.addedAt,
             )
             title = collection.title
             if not dry_run:
