@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Server, User
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import OWNER_ID, OWNER_JSON
+from tests.integration.conftest import OWNER_ID, OWNER_JSON, sync_users
 
 pytestmark = pytest.mark.integration
 
@@ -677,7 +677,7 @@ class TestUserSync:
             SettingsStore(session, client.app.state.secrets).set("tautulli.url", "http://tautulli:8181")
             session.commit()
 
-        client.post("/api/users/sync")
+        sync_users(client)
 
         assert self._users(client)["sarah"]["display_name"] == "Sazza"
         assert len(calls) == 1, "a changed display name must reconcile the rows already on Plex"
@@ -697,7 +697,7 @@ class TestUserSync:
             lambda event, data: (published.append((event, data)), real_publish(event, data))[0],
         )
 
-        body = client.post("/api/users/sync").json()
+        body = sync_users(client).json()
 
         events = [(e, d) for e, d in published if e in ("sync.progress", "sync.finished")]
         assert all(d["kind"] == "users" for _, d in events), "every sync event must be tagged for the users card"
@@ -736,9 +736,9 @@ class TestUserSync:
 
         monkeypatch.setattr(user_sync, "rename_after_nickname", spy)
 
-        client.post("/api/users/sync")  # the fixture renames one account, so this one DOES reconcile
+        sync_users(client)  # the fixture renames one account, so this one DOES reconcile
         calls.clear()
-        client.post("/api/users/sync")
+        sync_users(client)
 
         assert calls == []
 
@@ -751,7 +751,7 @@ class TestUserSync:
         that helper, so mocking it would let the enqueue be deleted with the test still green — and
         the leak would be back.
         """
-        client.post("/api/users/sync")  # first sync -> the whole roster is new
+        sync_users(client)  # first sync -> the whole roster is new
 
         # `sync.users` is in the list because the endpoint goes through the queue now — that is the
         # point: it is a WRITER, so it must take the writer lock and defer to an in-flight run like
@@ -773,9 +773,9 @@ class TestUserSync:
 
         monkeypatch.setattr(user_sync, "_hide_existing_rows_from_new_accounts", spy)
 
-        client.post("/api/users/sync")
+        sync_users(client)
         calls.clear()
-        client.post("/api/users/sync")  # everyone already known
+        sync_users(client)  # everyone already known
 
         assert calls == []
 
@@ -791,7 +791,7 @@ class TestUserSync:
 
         monkeypatch.setattr(client.app.state.run_service, "build_context", explode)
 
-        response = client.post("/api/users/sync")
+        response = sync_users(client)
 
         assert response.status_code == 200
 
@@ -827,7 +827,7 @@ class TestUserSync:
             plextv_mod.PlexTvClient, "home_restriction_profiles", lambda self: {555000200: "little_kid"}
         )
         monkeypatch.setattr(plextv_mod.PlexTvClient, "home_profile_known", lambda self, account_id: True)
-        client.post("/api/users/sync")
+        sync_users(client)
         with client.app.state.sessions() as session:
             kid = session.query(User).filter_by(plex_account_id=555000200).one()
             assert kid.restriction_profile == "little_kid", "precondition: the profile was stored"
@@ -836,7 +836,7 @@ class TestUserSync:
         monkeypatch.setattr(plextv_mod.PlexTvClient, "home_restriction_profiles", lambda self: {})
         monkeypatch.setattr(plextv_mod.PlexTvClient, "home_profile_known", lambda self, account_id: False)
 
-        assert client.post("/api/users/sync").status_code == 200
+        assert sync_users(client).status_code == 200
 
         with client.app.state.sessions() as session:
             kid = session.query(User).filter_by(plex_account_id=555000200).one()
@@ -902,12 +902,12 @@ class TestUserSync:
             removed.append(list(slugs))
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")
+        sync_users(client)
         self._enable_everyone(client)
         removed.clear()
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
-        client.post("/api/users/sync")
+        sync_users(client)
 
         after = self._users(client)
         assert after["sarah"]["enabled"] is False, "a departed user must not keep getting rows"
@@ -926,11 +926,11 @@ class TestUserSync:
             return None
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")
+        sync_users(client)
         self._enable_everyone(client)
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
-        client.post("/api/users/sync")
+        sync_users(client)
 
         with client.app.state.sessions() as session:
             gone = session.query(User).filter_by(slug="sarah").one()
@@ -949,17 +949,17 @@ class TestUserSync:
             return None
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")
+        sync_users(client)
         self._enable_everyone(client)
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
-        client.post("/api/users/sync")
+        sync_users(client)
 
         plextv.roster.mock(
             return_value=httpx.Response(
                 200, text=(Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
             )
         )
-        client.post("/api/users/sync")
+        sync_users(client)
 
         with client.app.state.sessions() as session:
             back = session.query(User).filter_by(slug="sarah").one()
@@ -977,12 +977,12 @@ class TestUserSync:
             removed.append(list(slugs))
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")
+        sync_users(client)
         enabled = self._enable_everyone(client)
         removed.clear()
 
         plextv.roster.mock(return_value=httpx.Response(200, text="<MediaContainer/>"))
-        client.post("/api/users/sync")
+        sync_users(client)
 
         after = self._users(client)
         assert all(after[name]["enabled"] for name in enabled), "an empty read must not switch anyone off"
@@ -1001,12 +1001,12 @@ class TestUserSync:
             removed.append(list(slugs))
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")
+        sync_users(client)
         enabled = self._enable_everyone(client)
         removed.clear()
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah", "kid")))
-        client.post("/api/users/sync")
+        sync_users(client)
 
         after = self._users(client)
         assert all(after[name]["enabled"] for name in enabled), "a suspected partial read must switch nobody off"
@@ -1035,7 +1035,7 @@ class TestUserSync:
             return None
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")
+        sync_users(client)
         self._enable_everyone(client)
         with client.app.state.sessions() as session:
             user = session.query(User).filter_by(slug="sarah").one()
@@ -1049,7 +1049,7 @@ class TestUserSync:
             session.commit()
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
-        client.post("/api/users/sync")
+        sync_users(client)
 
         r = client.delete(f"/api/users/{uid}")
 
@@ -1075,12 +1075,12 @@ class TestUserSync:
             return None
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")
+        sync_users(client)
         self._enable_everyone(client)
         uid = self._users(client)["sarah"]["id"]
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
-        client.post("/api/users/sync")
+        sync_users(client)
         assert client.delete(f"/api/users/{uid}").status_code == 200
         assert "sarah" not in self._users(client)
 
@@ -1089,7 +1089,7 @@ class TestUserSync:
                 200, text=(Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
             )
         )
-        client.post("/api/users/sync")
+        sync_users(client)
 
         back = self._users(client)
         assert "sarah" in back, "they are on the share again — the archive no longer applies"
@@ -1099,7 +1099,7 @@ class TestUserSync:
         """Remove is for people Plex no longer has. Offered on an active account it would read as
         'delete this user', silently dropping their whole pick history while their row keeps being
         rebuilt every night."""
-        client.post("/api/users/sync")
+        sync_users(client)
         self._enable_everyone(client)
         uid = self._users(client)["sarah"]["id"]
 
@@ -1117,12 +1117,12 @@ class TestUserSync:
             return None
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")
+        sync_users(client)
         self._enable_everyone(client)
         assert self._users(client)["sarah"]["departed"] is False
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
-        client.post("/api/users/sync")
+        sync_users(client)
 
         listed = self._users(client)
         assert listed["sarah"]["departed"] is True
@@ -1147,18 +1147,18 @@ class TestUserSync:
             removed.append(list(slugs))
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")
+        sync_users(client)
         self._enable_everyone(client)
 
         # An old departure nobody filed away: 'kid' left a while ago and is already marked gone.
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("kid")))
-        client.post("/api/users/sync")
+        sync_users(client)
         assert self._users(client)["kid"]["departed"] is True
         removed.clear()
 
         # Today, ONE more person genuinely leaves. The enabled ratio alone would act immediately.
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("kid", "sarah")))
-        client.post("/api/users/sync")
+        sync_users(client)
 
         after = self._users(client)
         assert after["sarah"]["enabled"] is False, "an old, already-filed departure must not veto a new one"
@@ -1181,13 +1181,13 @@ class TestUserSync:
             removed.append(list(slugs))
 
         monkeypatch.setattr(user_sync, "remove_users_rows", spy)
-        client.post("/api/users/sync")  # new accounts land disabled — "kid" is never switched on
+        sync_users(client)  # new accounts land disabled — "kid" is never switched on
         uid = self._users(client)["kid"]["id"]
         assert self._users(client)["kid"]["enabled"] is False
         removed.clear()
 
         plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("kid")))
-        client.post("/api/users/sync")
+        sync_users(client)
 
         listed = self._users(client)
         assert listed["kid"]["departed"] is True, "off is not the same as gone — the list must say which"
@@ -1196,7 +1196,7 @@ class TestUserSync:
         assert client.delete(f"/api/users/{uid}").status_code == 200, "and now they can be filed away"
 
     def test_sync_adds_the_owner_disabled_and_badged(self, client: TestClient, plextv):
-        r = client.post("/api/users/sync")
+        r = sync_users(client)
         assert r.status_code == 200
         # Two of the fixture's three accounts are already in the DB (sarah, and 555000200 whom
         # plex.tv now calls "kid"). ADDED are the owner plex.tv never returns, plus 555000300 —
@@ -1223,17 +1223,17 @@ class TestUserSync:
     def test_the_owner_lookup_is_authenticated_as_the_stored_plex_token(self, client: TestClient, plextv):
         """The token decides WHOSE account comes back, so sending the wrong one (or none) would
         either 401 or identify somebody else entirely."""
-        client.post("/api/users/sync")
+        sync_users(client)
 
         headers = plextv.whoami.calls.last.request.headers
         assert headers["X-Plex-Token"] == "owner-token"
         assert headers["X-Plex-Client-Identifier"] == client.app.state.client_id
 
     def test_re_syncing_updates_the_owner_instead_of_duplicating_them(self, client: TestClient, plextv):
-        client.post("/api/users/sync")
+        sync_users(client)
         plextv.whoami.mock(return_value=httpx.Response(200, json={**OWNER_JSON, "username": "steve-renamed"}))
 
-        r = client.post("/api/users/sync")
+        r = sync_users(client)
 
         assert r.json()["added"] == 0  # nobody new the second time
         by_name = self._users(client)
@@ -1247,7 +1247,7 @@ class TestUserSync:
         hand one person another's picks, so a mismatched token syncs the shared users and stops."""
         plextv.whoami.mock(return_value=httpx.Response(200, json={**OWNER_JSON, "id": 999999}))
 
-        r = client.post("/api/users/sync")
+        r = sync_users(client)
 
         assert r.status_code == 200
         assert r.json()["total"] == 3  # the fixture's shared users only
@@ -1257,7 +1257,7 @@ class TestUserSync:
     def test_a_re_link_under_a_new_admin_demotes_the_previous_owner(self, client: TestClient, plextv):
         """`owner` is the type `sync_user_restrictions` skips, so a stale one keeps an account
         exempt from restriction on a server it only shares."""
-        client.post("/api/users/sync")
+        sync_users(client)
         with client.app.state.sessions() as session:
             session.query(Server).first().owner_account_id = 555000999
             session.commit()
@@ -1273,7 +1273,7 @@ class TestUserSync:
             return_value=httpx.Response(200, json={**OWNER_JSON, "id": 555000999, "username": "new-admin"})
         )
 
-        client.post("/api/users/sync")
+        sync_users(client)
 
         by_name = self._users(client)
         assert by_name["new-admin"]["user_type"] == "owner"
@@ -1291,7 +1291,7 @@ class TestUserSync:
         everybody else's list stale, whether it fails at the wire or at the payload."""
         plextv.whoami.mock(return_value=response)
 
-        r = client.post("/api/users/sync")
+        r = sync_users(client)
 
         assert r.status_code == 200, why
         assert r.json()["total"] == 3, why  # every shared user still landed

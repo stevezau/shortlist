@@ -27,6 +27,23 @@ def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
     raise AssertionError("background jobs still running")
 
 
+def sync_users(client: TestClient, timeout_s: float = 30):
+    """`POST /api/users/sync` once no job drain is in flight, so the request runs its job inline.
+
+    The endpoint runs `sync.users` in the request only when the queue is free. A drain still running from earlier
+    work (the share-filter pass the last sync queued starts its own drain) makes it answer `queued: true` and run
+    the job a moment later, after the test has already looked.
+    """
+    from shortlist.server.services import jobs
+
+    deadline = time.monotonic() + timeout_s
+    while jobs._drain_lifecycle(client.app.state).tasks:
+        if time.monotonic() > deadline:
+            raise AssertionError("a job drain was still running")
+        time.sleep(0.02)
+    return client.post("/api/users/sync")
+
+
 @pytest.fixture(autouse=True)
 def _no_share_filter_waits(no_share_filter_waits) -> None:
     """Every run an integration test starts skips the share-filter waits (see tests/conftest.py)."""
