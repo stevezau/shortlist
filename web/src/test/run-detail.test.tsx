@@ -654,7 +654,7 @@ describe("RunDetailPage — grouped by library", () => {
     // Named in the header AND in Overview's latest-activity panel — both answer "what is it
     // doing right now", so both carry it.
     expect(
-      screen.getAllByText("checking for stranded rows").length,
+      screen.getAllByText(/^checking for stranded rows$/i).length,
     ).toBeGreaterThan(0);
   });
 
@@ -705,7 +705,7 @@ describe("RunDetailPage — grouped by library", () => {
     expect(
       await screen.findByText("building rows: 1 of 3 people done"),
     ).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Building your rows" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Building rows" })).toBeVisible();
     expect(screen.queryByText(/Finishing up/)).toBeNull();
   });
 
@@ -745,11 +745,12 @@ describe("RunDetailPage — grouped by library", () => {
     renderDetail("");
     await expandRows();
 
-    expect(
-      await screen.findByText(
-        "writing the row to Plex: Picked · TV Shows · adding 10 titles · removing 3 titles…",
-      ),
-    ).toBeInTheDocument();
+    const steps = await screen.findByRole("list", { name: "sarah’s progress" });
+    const active = within(steps)
+      .getAllByRole("listitem")
+      .find((step) => step.getAttribute("aria-current") === "step");
+    expect(active).toHaveTextContent("Write the row to Plex");
+    expect(active).toHaveTextContent("Picked · TV Shows · adding 10 titles · removing 3 titles");
   });
 
   it("names only the row for a person's other stages", async () => {
@@ -760,9 +761,15 @@ describe("RunDetailPage — grouped by library", () => {
     renderDetail("");
     await expandRows();
 
-    expect(
-      await screen.findByText("curating with AI: Picked…"),
-    ).toBeInTheDocument();
+    const steps = await screen.findByRole("list", { name: "sarah’s progress" });
+    const active = within(steps)
+      .getAllByRole("listitem")
+      .find((step) => step.getAttribute("aria-current") === "step");
+    expect(active).toHaveTextContent("Curate with AI");
+    expect(active).toHaveTextContent("Picked");
+    expect(active).not.toHaveTextContent("160");
+    // Nothing on the panel claims a timing for a person still being built.
+    expect(screen.queryByText("Timing not recorded for this run")).not.toBeInTheDocument();
   });
 
   it("says what the run is doing for each person still in progress", async () => {
@@ -816,6 +823,44 @@ describe("RunDetailPage — grouped by library", () => {
     expect(within(people[0]!).getByText(/adding 3 titles · removing 2 titles/)).toBeVisible();
     expect(within(people[1]!).getByText("mike")).toBeVisible();
     expect(people[1]).toHaveTextContent("Waiting for Plex");
+  });
+
+  it("splits unfinished people into in progress and waiting, and says the row is building", async () => {
+    // Everyone unfinished read "Pending" with a spinner, so the list could not say who the run was
+    // actually working on.
+    const base = run([]);
+    const pending = (slug: string) => ({
+      ...base.users[0]!,
+      slug,
+      username: slug,
+      display_name: slug,
+      status: "pending",
+    });
+    getRun.mockResolvedValue({
+      ...base,
+      finished_at: null,
+      status: "running",
+      stats: { ...base.stats, expected_users: [{ slug: "sam" }, { slug: "mike" }] },
+      users: [pending("sam"), pending("mike")],
+    });
+    getRunLog.mockResolvedValue(
+      [
+        { user: "sam", stage: "queued" },
+        { user: "mike", stage: "queued" },
+        { user: "sam", stage: "curating", counts: { row: "Picked" } },
+      ].map((line, seq) => ({ seq, ts: "2026-08-17T03:30:00Z", run_id: 2, counts: {}, ...line })),
+    );
+
+    renderDetail("");
+    await expandRows();
+
+    const people = await screen.findByRole("tablist", { name: "Users in this run" });
+    expect(within(people).getByText("In progress · 1")).toBeVisible();
+    expect(within(people).getByText("Waiting · 1")).toBeVisible();
+    expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Curating with AI");
+    expect(within(people).getByRole("tab", { name: /mike/ })).toHaveTextContent("Waiting");
+    expect(screen.getAllByText("Building").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Pending")).not.toBeInTheDocument();
   });
 
   it("falls back to the flat pick list for legacy runs with no breakdown", async () => {

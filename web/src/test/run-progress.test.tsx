@@ -24,7 +24,19 @@ describe("Live run progress", () => {
     expect(screen.getByRole("link", { name: /Sam · failed/ })).toBeVisible();
     expect(screen.getByRole("link", { name: /Jess · skipped/ })).toBeVisible();
     expect(screen.getByText("✨ Movies Picked for You")).toBeVisible();
-    expect(screen.getByRole("link", { name: /Open Robin’s row and library details/ })).toHaveAttribute("href", "/?user=active#run-rows");
+    // The whole line opens their row, and says what the write is doing.
+    const robin = screen.getByRole("link", { name: /^Robin/ });
+    expect(robin).toHaveAttribute("href", "/?user=active#run-rows");
+    expect(robin).toHaveTextContent("Writing to Movies");
+  });
+  it("explains slow Plex writes only while someone is writing to Plex", () => {
+    show(fixture());
+    expect(screen.getByText("Why is this slow?")).toBeVisible();
+  });
+  it("leaves out the slow-write explainer while nobody touches Plex", () => {
+    render(<MemoryRouter><RunProgress run={fixture()} entries={[{ seq: 1, user: "active", stage: "curating", counts: { row: "Picked" } }] as RunLogEntry[]} /></MemoryRouter>);
+    expect(screen.getByRole("link", { name: /^Robin/ })).toHaveTextContent("Curating with AI");
+    expect(screen.queryByText("Why is this slow?")).not.toBeInTheDocument();
   });
   it("labels a queued run as waiting rather than in progress", () => {
     const run = fixture(); run.status = "queued"; run.began_at = null; run.users = []; show(run);

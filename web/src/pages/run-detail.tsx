@@ -441,7 +441,7 @@ export function RunDetailPage() {
                     onRetry={() => void logQuery.refetch()}
                   />
                 ) : (
-                  <>
+                  <div className="space-y-4">
                     {run.finished_at && <RunPhaseTimeline entries={liveLog} />}
                     <RunLogPanel
                       runId={run.id}
@@ -449,7 +449,7 @@ export function RunDetailPage() {
                       running={!run.finished_at}
                       people={[...new Set(run.users.map((u) => u.slug))].sort()}
                     />
-                  </>
+                  </div>
                 )}</TabPanel>}
             </div>
           )}

@@ -947,7 +947,7 @@ describe("RunRowsTab — a shared row that hasn't built yet", () => {
     );
 
     expect(screen.getByText("👥 Popular on Home Server")).toBeInTheDocument();
-    expect(screen.getByText("Pending")).toBeInTheDocument();
+    expect(screen.getByText("Waiting")).toBeInTheDocument();
 
     // Sole row, so it is already open — the panel must explain itself rather than be an empty box.
     expect(

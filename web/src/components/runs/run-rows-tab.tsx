@@ -1,4 +1,6 @@
 import {
+  Clock3,
+  Loader2,
   AlertCircle,
   ChevronRight,
   CircleSlash,
@@ -235,6 +237,15 @@ function RowCard({
   const notStarted = group.people.length === 0 && !shared && !run.finished_at;
 
   const results = group.people.map((person) => person.result);
+  // Each person's newest live-log line once the run has started on them; `queued` is not a start.
+  const liveBySlug = new Map<string, RunLogEntry>();
+  if (!run.finished_at) {
+    const slugs = new Set(results.map((r) => r.slug));
+    for (const entry of liveLog ?? []) {
+      if (slugs.has(entry.user) && entry.stage !== "queued") liveBySlug.set(entry.user, entry);
+    }
+  }
+  const building = !shared && !run.finished_at && group.pending > 0 && liveBySlug.size > 0;
   // Default to the first FAILED person — what you opened the row to see — else the first.
   const chosen =
     results.find((r) => r.slug === picked) ??
@@ -315,11 +326,17 @@ function RowCard({
           </Badge>
         ) : (
           <>
-            {notStarted && (
-              <Badge variant="outline" className="shrink-0">
-                Pending
+            {notStarted || (group.pending > 0 && !building && !run.finished_at) ? (
+              <Badge variant="outline" className="shrink-0 font-medium text-muted-foreground">
+                <Clock3 aria-hidden="true" className="size-3" />
+                Waiting
               </Badge>
-            )}
+            ) : building ? (
+              <Badge variant="accent" className="shrink-0">
+                <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
+                Building
+              </Badge>
+            ) : null}
             {personStatus && (
               <Badge variant={personStatus.variant} className="shrink-0">
                 {personStatus.label}
@@ -369,6 +386,7 @@ function RowCard({
               builtBySlug={builtBySlug}
               newBySlug={newBySlug}
               notPrivate={notPrivate}
+              liveBySlug={liveBySlug}
             />
             <div className="min-w-0">
               {decision && decision !== "due" && (

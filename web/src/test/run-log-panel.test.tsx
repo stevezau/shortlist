@@ -56,7 +56,7 @@ describe("RunLogPanel — lines the run logged at a level", () => {
     expect(message).toHaveClass("text-warning");
     expect(message).toHaveTextContent(/^warning: Plex returned/);
     // A blank subject rendered as an empty bold column; it has no person, like a server-wide phase.
-    expect(message.previousElementSibling).toHaveTextContent("——");
+    expect(message.previousElementSibling?.textContent).toBe("");
   });
 
   it("shows an error-level line as an error", () => {
@@ -79,5 +79,37 @@ describe("RunLogPanel — lines the run logged at a level", () => {
     expect(log.queryByText(/no tmdb:\/\/ guid/)).not.toBeInTheDocument();
     expect(log.queryByText(/refused a filter write/)).not.toBeInTheDocument();
     expect(log.getByText("sarah")).toBeInTheDocument();
+  });
+});
+
+describe("RunLogPanel — Follow", () => {
+  it("jumps straight to the newest line, so its own scroll never switches Follow off", () => {
+    // A smooth scroll fired scroll events part-way down, which read as the reader scrolling up and
+    // turned Follow off the moment the tab opened.
+    const calls: ScrollToOptions[] = [];
+    const original = HTMLElement.prototype.scrollTo;
+    HTMLElement.prototype.scrollTo = function (options?: ScrollToOptions | number) {
+      if (typeof options === "object") calls.push(options);
+    } as typeof HTMLElement.prototype.scrollTo;
+    try {
+      render(<RunLogPanel runId={5} entries={entries} running people={["sarah"]} />);
+    } finally {
+      HTMLElement.prototype.scrollTo = original;
+    }
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.every((call) => call.behavior === "auto")).toBe(true);
+    expect(screen.getByRole("switch", { name: "Follow new log lines" })).toBeChecked();
+  });
+
+  it("offers a way back to the newest line once Follow is off", async () => {
+    render(<RunLogPanel runId={5} entries={entries} running people={["sarah"]} />);
+    const follow = screen.getByRole("switch", { name: "Follow new log lines" });
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
+
+    await userEvent.click(follow);
+    await userEvent.click(screen.getByRole("button", { name: "Jump to latest" }));
+
+    expect(follow).toBeChecked();
+    expect(screen.queryByRole("button", { name: "Jump to latest" })).not.toBeInTheDocument();
   });
 });

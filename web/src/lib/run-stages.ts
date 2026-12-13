@@ -1,3 +1,5 @@
+import type { RunLogEntry } from "@/lib/types";
+
 /** Pipeline stages in build order + human labels — shared by the first-run
  * wizard step, the global activity pill, and anything else narrating a run. */
 
@@ -211,4 +213,77 @@ export function describeStage(
   const row = rowName(counts.row);
   const lead = stage === "delivering" ? "waiting for Plex" : label;
   return row ? `${lead}: ${row}` : lead;
+}
+
+/** A lowercase log label as the start of a status line: "curating with AI…" → "Curating with AI". */
+export function sentenceCase(text: string): string {
+  const trimmed = text.replace(/…$/, "");
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+type StageCounts = Record<string, number | string>;
+
+/** Where one person's build is right now, in the few words that fit beside their name. */
+export function personStatus(
+  stage: string,
+  counts: StageCounts = {},
+): { text: string; phase: "writing" | "waiting" | "working" } {
+  if (stage === "delivering" && typeof counts.library === "string")
+    return { text: `Writing to ${counts.library}`, phase: "writing" };
+  // The first `delivering` line lands before the write lock (see describeStage).
+  if (stage === "delivering") return { text: "Waiting for Plex", phase: "waiting" };
+  return { text: sentenceCase(STAGE_LABELS[stage] ?? stage), phase: "working" };
+}
+
+export type PersonStepState = "done" | "active" | "todo";
+
+export interface PersonStep {
+  stage: string;
+  label: string;
+  state: PersonStepState;
+  /** When the step last reported; absent for a step not reached yet. */
+  ts?: string;
+  /** What the active step is working on: the row, and for a write what it changes. */
+  detail?: string;
+}
+
+const PERSON_STEPS = [
+  { stage: "history", label: "Read watch history" },
+  { stage: "candidates", label: "Find candidates" },
+  { stage: "curating", label: "Curate with AI" },
+  { stage: "delivering", label: "Write the row to Plex" },
+] as const;
+
+function activeDetail(stage: string, counts: StageCounts): string | undefined {
+  const row = rowName(counts.row);
+  if (stage === "delivering" && counts.library) return describeCounts(counts);
+  if (stage === "delivering") return row ? `Waiting for Plex: ${row}` : "Waiting for Plex";
+  return row || undefined;
+}
+
+/**
+ * One person's build as a step list, from their own log lines. A person with several rows goes
+ * round the later steps once per row, so the newest step line decides which step is active.
+ * "Curate with AI" shows only once their log has it: rows without AI skip that step.
+ */
+export function personSteps(entries: RunLogEntry[]): PersonStep[] {
+  const order: string[] = PERSON_STEPS.map((step) => step.stage);
+  const seen = entries.filter((entry) => order.includes(entry.stage));
+  const latest = seen.at(-1);
+  const activeIndex = latest ? order.indexOf(latest.stage) : -1;
+  const curated = seen.some((entry) => entry.stage === "curating");
+  return PERSON_STEPS.filter((step) => step.stage !== "curating" || curated).map((step) => {
+    const index = order.indexOf(step.stage);
+    const state: PersonStepState =
+      index < activeIndex ? "done" : index === activeIndex ? "active" : "todo";
+    const last = [...seen].reverse().find((entry) => entry.stage === step.stage);
+    return {
+      stage: step.stage,
+      label: step.label,
+      state,
+      ts: state === "todo" ? undefined : (last?.ts ?? undefined),
+      detail:
+        state === "active" && latest ? activeDetail(latest.stage, latest.counts ?? {}) : undefined,
+    };
+  });
 }
