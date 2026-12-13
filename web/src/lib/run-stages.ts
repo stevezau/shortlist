@@ -211,9 +211,12 @@ export function describeStage(
   const delivery = deliveryPhase(stage, counts);
   if (delivery === "writing") return `${label}: ${describeCounts(counts)}`;
   const row = rowName(counts.row);
-  const lead = delivery === "waiting" ? "waiting for Plex" : label;
+  const lead = delivery === "waiting" ? WAITING_FOR_PLEX : label;
   return row ? `${lead}: ${row}` : lead;
 }
+
+/** The first `delivering` line, said one way everywhere it shows. */
+const WAITING_FOR_PLEX = "waiting for Plex";
 
 /** Which of the two `delivering` lines this is (see describeStage): waiting on the write lock, or
  *  the write itself, which names its library. Null for every other stage. */
@@ -247,7 +250,7 @@ export function personStatus(
 ): { text: string; phase: PersonPhase } {
   const delivery = deliveryPhase(stage, counts);
   if (delivery === "writing") return { text: `Writing to ${String(counts.library)}`, phase: "writing" };
-  if (delivery === "waiting") return { text: "Waiting for Plex", phase: "waiting" };
+  if (delivery === "waiting") return { text: sentenceCase(WAITING_FOR_PLEX), phase: "waiting" };
   return { text: sentenceCase(STAGE_LABELS[stage] ?? stage), phase: "working" };
 }
 
@@ -281,7 +284,7 @@ function activeDetail(stage: string, counts: StageCounts): string | undefined {
     const where = row ? `${row} in ${String(counts.library)}` : String(counts.library);
     return change ? `${where}: ${change}` : where;
   }
-  if (delivery === "waiting") return row ? `Waiting for Plex: ${row}` : "Waiting for Plex";
+  if (delivery === "waiting") return sentenceCase(describeStage(stage, counts));
   return row || undefined;
 }
 

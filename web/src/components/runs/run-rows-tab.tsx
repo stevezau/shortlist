@@ -389,6 +389,7 @@ function RowCard({
                   run={run}
                   result={chosen}
                   liveLog={liveLog}
+                  started={liveBySlug?.has(chosen.slug) ?? false}
                   userId={idBySlug.get(chosen.slug) ?? null}
                   cost={chosenPerson?.cost ?? null}
                   setup={chosenPerson?.setup ?? null}

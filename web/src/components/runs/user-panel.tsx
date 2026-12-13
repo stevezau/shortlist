@@ -14,7 +14,6 @@ import {
   friendlyError,
   rankClass,
   rowTimingTitle,
-  startedLatest,
   tokenStepBreakdown,
   webSearchSummary,
 } from "@/lib/run-format";
@@ -344,6 +343,7 @@ export function UserPanel({
   run,
   result,
   liveLog,
+  started,
   userId,
   cost,
   setup,
@@ -351,6 +351,8 @@ export function UserPanel({
   run: RunDetail;
   result: RunUserResult;
   liveLog?: RunLogEntry[];
+  /** The run is still going and has reached this person: the row card's startedLatest says so. */
+  started: boolean;
   /** This person's user id, for the trace link. Null when the run predates the user being known. */
   userId?: number | null;
   /** THIS row's cost when the panel is rendered inside a row. Omitted on a whole-person view. */
@@ -367,8 +369,6 @@ export function UserPanel({
   // nothing to attribute, so the clause — and the pool parenthetical explaining the attribution —
   // must not render at all, the same guard `tokens` above already applies to the whole-person case.
   const poolTokens = setup ? sharedPoolsTokens(setup.pools) : 0;
-  const started =
-    !run.finished_at && startedLatest(liveLog ?? [], new Set([result.slug])).has(result.slug);
   return (
     <div className="space-y-3">
       {/* WHOSE result this is, and what it cost. Without it the trace button would float above the
