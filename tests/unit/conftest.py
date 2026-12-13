@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
+from pathlib import Path
 
 import pytest
 from sqlalchemy import create_engine, event
@@ -22,15 +23,15 @@ def sessions() -> Iterator[sessionmaker]:
 
 
 @pytest.fixture
-def threaded_sessions() -> Iterator[sessionmaker]:
-    """`sessions`, but one shared connection, for code that touches the database from a worker thread.
+def threaded_sessions(tmp_path: Path) -> Iterator[sessionmaker]:
+    """`sessions` for code that touches the database from a worker thread: a database file, so each thread gets
+    its own connection.
 
-    SQLite's default pooling hands a new thread its OWN connection, which for `sqlite://` means its own
-    empty in-memory database: without `StaticPool` the writes land somewhere nothing can read.
+    In memory, a second thread gets either its own empty database or, through `StaticPool`, the same connection,
+    where one thread's session closing rolls back the other thread's write in flight.
     """
-    with disposing_engine(
-        create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
-    ) as engine:
+    url = f"sqlite:///{tmp_path / 'threaded.db'}"
+    with disposing_engine(create_engine(url, connect_args={"check_same_thread": False})) as engine:
         create_schema(engine)
         yield sessionmaker(engine)
 

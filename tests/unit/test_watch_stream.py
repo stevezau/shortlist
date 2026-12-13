@@ -558,11 +558,11 @@ class TestTheOwnerIsToldWhenTrackingIsOffline:
             alert = next(
                 (n for n in build_notifications(s, store, shortlist.__version__) if "playback" in n["id"]), None
             )
+            assert _playback_listener_down(store) is not None
         assert alert is not None, "the bell must actually carry it"
         assert alert["severity"] == "warning"
         assert alert["dismissable"] is False, "silencing it would hide a feature that has stopped"
         assert "6 hours" in alert["body"]
-        assert _playback_listener_down(SettingsStore(s)) is not None
 
     def test_connecting_clears_the_outage(self, sessions):
         from shortlist.server.notifications import _playback_listener_down
