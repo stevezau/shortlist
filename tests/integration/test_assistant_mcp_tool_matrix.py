@@ -318,6 +318,8 @@ def _wire_app(
         servers.append(app_server)
         sock_owned_by_server = True
         app_server.start()
+        # The half-hourly privacy sync queued a Job mid-test on dev CI (00:30 UTC), breaking the job-count asserts.
+        app.state.scheduler.pause()
         with app.state.sessions() as session:
             store = SettingsStore(session, app.state.secrets)
             store.set("plex.url", pms_url)
@@ -1240,7 +1242,6 @@ def test_mcp_sdk_cancellation_stops_a_queued_run_before_worker_handoff(tmp_path,
     from shortlist.server.services import jobs
 
     with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
-        app.state.scheduler.pause()
         person_id = wire.exercise([("shortlist_list_people", {"limit": 100})])["shortlist_list_people"]["data"][
             "items"
         ][0]["id"]

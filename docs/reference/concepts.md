@@ -153,7 +153,8 @@ A collection is listed in the library's Collections tab, even unpromoted, for an
 doesn't exclude it. So when someone gets their first row, its exclusion is merged into every other
 account as soon as that row is written, before any other row is. If plex.tv is failing, the privacy
 step at the end of the run hides the row instead. Rows Plex cannot hide
-(the wrong media type for their library) are removed first.
+(the wrong media type for their library, or one that appears during the run without its label) are removed
+first, and again just before the share filters are updated.
 
 Every row also carries a constant `shortlist` label (Plex stores it title-cased, as `Shortlist`). It
 hides nothing. Use it to tell Agregarr (_Exclude from Ordering (Plex Label)_) or Kometa to skip all
