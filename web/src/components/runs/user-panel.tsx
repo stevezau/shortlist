@@ -544,7 +544,9 @@ function UserPanelBody({
     // row is written only when they FINISH. So this branch has to defer to the live log the moment
     // there is one, or the panel tells you nothing on their Plex has changed while the engine is
     // writing their collection — a false claim on the screen whose job is "what changed at 03:31".
-    if (result.status === "pending" && run.finished_at) {
+    // Every finished status returned above; only an unfinished person gets the live views below.
+    if (result.status !== "pending") return null;
+    if (run.finished_at) {
       return (
         <p className="text-sm text-muted-foreground">
           The run stopped before their row was built.
