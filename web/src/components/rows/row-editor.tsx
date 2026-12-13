@@ -83,6 +83,8 @@ import {
   normalizeKindResult,
   renameAt,
   renameAtNote,
+  needsPlexOrder,
+  plexCanSort,
   renameProblem,
   rowKindOf,
   SEED_NAME_IN_SETTINGS,
@@ -123,7 +125,20 @@ const DEFAULT_ROW_NAME = "✨ {library_name} Picked for You";
 function pickOrderHelp(
   order: CollectionInput["pick_order"],
   ratingLabel: string,
+  sortedBy: CollectionInput["sorted_by"],
 ): string {
+  if (sortedBy === "plex") {
+    switch (order) {
+      case "rating":
+        return "Highest audience rating in Plex first.";
+      case "newest":
+        return "Most recently released first.";
+      case "shuffle":
+        return "Plex shuffles it again each time it rebuilds the row.";
+      default:
+        return "";
+    }
+  }
   switch (order) {
     case "rating":
       // Names the service the server is actually configured for: "Highest rated" alone leaves the
@@ -386,6 +401,8 @@ export function RowEditor({
   const current = rowKindOf(draft, kindCtx);
   // An AI row's titles come from its theme, so it shows its own short list of settings.
   const shown = aiRow ? aiRowSettings() : visibleSettings(draft, kindCtx);
+  // Plex is asked to sort a row whose order only Shortlist can apply: saving waits for one of the three.
+  const plexOrderMissing = shown.has("pick_order") && needsPlexOrder(input);
   const hidden = aiRow ? [] : hiddenButRead(draft, kindCtx);
   // Whether the engine forces this row to a nightly cadence — which it does for a row that FOLLOWS
   // a watch, by name or by cycling.
@@ -1036,27 +1053,63 @@ export function RowEditor({
                 />
               </div>
             )}
+            {shown.has("sorted_by") && (
+              <div data-setting="sorted_by" className="space-y-2 border-t pt-4">
+                <Label>Who sorts this row</Label>
+                <Segmented
+                  value={input.sorted_by}
+                  onChange={(sorted_by) => set({ sorted_by })}
+                  ariaLabel="Who sorts this row"
+                  options={[
+                    { value: "shortlist", label: "Shortlist" },
+                    { value: "plex", label: "Plex" },
+                  ]}
+                />
+                <p className="text-sm text-muted-foreground">
+                  {input.sorted_by === "plex"
+                    ? "Plex builds this row faster. It can only sort by its own rating, by release date, or shuffle."
+                    : "Any order below. Plex opens these rows more slowly, most of all in large libraries."}
+                </p>
+              </div>
+            )}
             {shown.has("pick_order") && (
               <div data-setting="pick_order" className="space-y-2 border-t pt-4">
                 <Label>What order the titles appear in</Label>
                 <Segmented
-                  value={input.pick_order}
+                  // No order is selected while Plex sorts a row set to one it cannot apply.
+                  value={plexOrderMissing ? null : input.pick_order}
                   onChange={(pick_order) => set({ pick_order })}
                   ariaLabel="How the titles in this row are ordered"
-                  options={[
-                    { value: "best", label: "Best match" },
-                    { value: "rating", label: "Highest rated" },
-                    // "Newest released", not "Newest": it sits two chips from "Just added", and the
-                    // two mean different things — when a film came out, vs when it joined this row.
-                    { value: "newest", label: "Newest released" },
-                    { value: "shuffle", label: "Shuffled" },
-                    { value: "new_first", label: "Just added" },
-                    { value: "rotate", label: "Taking turns" },
-                  ]}
+                  options={(
+                    [
+                      { value: "best", label: "Best match" },
+                      { value: "rating", label: "Highest rated" },
+                      // "Newest released", not "Newest": it sits two chips from "Just added", and the
+                      // two mean different things — when a film came out, vs when it joined this row.
+                      { value: "newest", label: "Newest released" },
+                      { value: "shuffle", label: "Shuffled" },
+                      { value: "new_first", label: "Just added" },
+                      { value: "rotate", label: "Taking turns" },
+                    ] as const
+                  ).map((option) => ({
+                    ...option,
+                    disabled: input.sorted_by === "plex" && !plexCanSort(option.value),
+                  }))}
                 />
-                <p className="text-sm text-muted-foreground">
-                  {pickOrderHelp(input.pick_order, ratingLabel)}
-                </p>
+                {plexOrderMissing ? (
+                  <p role="alert" className="text-sm text-destructive-text">
+                    Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row.
+                  </p>
+                ) : (
+                  <p className="text-sm text-muted-foreground">
+                    {pickOrderHelp(input.pick_order, ratingLabel, input.sorted_by)}
+                  </p>
+                )}
+                {input.sorted_by === "plex" && (
+                  <p className="text-sm text-muted-foreground">
+                    The faded orders need Shortlist to sort the row.
+                  </p>
+                )}
                 {/* The score to sort on is chosen HERE, not in Settings. "Highest rated" raises the
                   question "rated by whom?" at exactly this moment, and answering it by sending someone
                   to another screen is how the setting stayed undiscovered. It is still one server-wide
@@ -1370,7 +1423,9 @@ export function RowEditor({
         isNew={!collection}
         saving={save.isPending || saveTheme.isPending}
         busyMessage={addingSeason ? "Adding season… wait before saving this row." : undefined}
-        saveDisabled={!input.name.trim() || pendingProblem !== null || enableSaving || aiBlocked !== null}
+        saveDisabled={
+          !input.name.trim() || pendingProblem !== null || enableSaving || aiBlocked !== null || plexOrderMissing
+        }
         onSave={submit}
         onDiscard={discard}
         onCancel={() => { if (!seasonPending()) onClose(); }}

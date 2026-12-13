@@ -1499,3 +1499,51 @@ class TestAFirstRowOfACodedPersonNeedsNoWriteToOtherAccounts:
         early = events[events.index("create") : events.index("end-of-run merge")]
         assert {"filter 100", "filter 300", "filter 400"} <= set(early)
         assert "Shortlist_mike" in next(u for u in mock_plextv.users if u.id == 300).filters["filterMovies"]
+
+
+class TestARowSwitchedToPlexSortingKeepsTheWriteOrder:
+    """Moving a row to Plex sorting rebuilds it: a new row, created and labelled before the old one goes."""
+
+    def test_the_new_row_exists_before_the_excludes_merge_and_nothing_is_promoted_before_them(
+        self, ctx: EngineContext, mock_plextv
+    ):
+        from dataclasses import replace as dc_replace
+
+        events: list[tuple] = []
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+        profile = make_profile("sarah", account_id=100)
+        old = MagicMock(ratingKey=555)
+        old.title = "Gems" + row_marker(100)
+        old.smart = False
+        old.items.return_value = []
+        ctx.plex.find_owned_collections.return_value = [old]
+        ctx.config = dc_replace(
+            ctx.config,
+            rows=[RowSpec(slug="gems", name_template="Gems", size=5, sorted_by="plex", pick_order="rating")],
+            rows_defined=True,
+        )
+
+        def create_smart(section, title, keys, sort):
+            events.append(("create", title))
+            return MagicMock(ratingKey=7001, labels=[])
+
+        def put(account_id, fields):
+            events.append(("filter", account_id, dict(fields)))
+            for u in mock_plextv.users:
+                if u.id == account_id:
+                    u.filters.update(fields)
+
+        ctx.plex.create_smart_collection.side_effect = create_smart
+        ctx.plex.delete_owned_collection.side_effect = lambda *a, **k: events.append(("delete-old",))
+        ctx.plex.promote.side_effect = lambda *a, **k: events.append(("promote",))
+        mock_plextv.update_user_filters.side_effect = put
+
+        pipeline_mod.run(ctx, [profile])
+
+        kinds = [e[0] for e in events]
+        assert "create" in kinds, events
+        assert kinds.index("create") < kinds.index("delete-old"), events
+        first_exclude = next(i for i, e in enumerate(events) if e[0] == "filter" and "Shortlist_sarah" in str(e[2]))
+        assert kinds.index("create") < first_exclude, events
+        assert all(i > first_exclude for i, k in enumerate(kinds) if k == "promote"), events
+        ctx.plex.create_collection.assert_not_called()

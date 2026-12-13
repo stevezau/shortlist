@@ -263,6 +263,11 @@ class Collection(Base):
     # inheritable — unlike refresh_days/max_seeds there is no global default to fall back to, because the
     # right order belongs to what a row IS rather than to the server.
     pick_order: Mapped[str] = mapped_column(String(16), default="best")
+    # Who SORTS the delivered collection: "shortlist" (the order above, written item by item) or "plex" (a
+    # Plex smart collection over a fixed id list, sorted by Plex; only rating, newest and shuffle map to a
+    # Plex sort). Not nullable and not inheritable, like pick_order.
+    # Server default only, like `watchlist_row`: an insert at an older revision (migration tests) must not name it.
+    sorted_by: Mapped[str] = mapped_column(String(16), nullable=False, server_default="shortlist")
     # Specific Plex library section keys this row builds in; [] -> every library of its media type.
     library_keys: Mapped[list] = mapped_column(JSON, default=list)
     min_watchers: Mapped[int] = mapped_column(Integer, default=2)  # shared: aggregate-privacy threshold

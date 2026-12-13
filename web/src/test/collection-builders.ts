@@ -66,6 +66,7 @@ export function fullCollection(patch: Partial<Collection> = {}): Collection {
     req_skip_library_keys: null,
     seed_window: 1,
     pick_order: "best",
+    sorted_by: "shortlist",
     placement: "both",
     placement_friends: "both",
     show_days: [],

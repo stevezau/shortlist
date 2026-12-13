@@ -38,6 +38,7 @@ ROW_CASES = {
         "request_tag": "sdk-row",
         "candidate_sources": ["tmdb_discover"],
         "pick_order": "newest",
+        "sorted_by": "plex",
         "placement": "library",
         "placement_friends": "home",
         "show_days": [1, 3, 5],
@@ -185,7 +186,7 @@ def _assert_readback(wire, app, row_id, expected):
 def test_row_field_cases_cover_the_entire_advertised_writable_contract():
     covered = set(BASE) | {"name"} | set().union(*(set(case) for case in ROW_CASES.values()))
     assert covered == set(ROW_FIELD_DEFINITIONS)
-    assert len(covered) == 78
+    assert len(covered) == 79
     assert not {"id", "slug", "dry_run", "defer_rename", "poster_upload"} & covered
 
 

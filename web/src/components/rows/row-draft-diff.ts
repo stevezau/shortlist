@@ -20,6 +20,7 @@ const LABELS: Partial<Record<Key, string>> = {
   library_keys: "Libraries",
   media: "Libraries",
   size: "How many titles",
+  sorted_by: "Who sorts this row",
   pick_order: "Order",
   schedule: "Runs on…",
   refresh_days: "Titles refresh every…",
@@ -57,6 +58,11 @@ const PICK_ORDER: Record<CollectionInput["pick_order"], string> = {
   rotate: "Taking turns",
 };
 
+const SORTED_BY: Record<CollectionInput["sorted_by"], string> = {
+  shortlist: "Shortlist",
+  plex: "Plex",
+};
+
 function labelFor(key: Key): string {
   if (LABELS[key]) return LABELS[key];
   if (key === "request_tag" || key.startsWith("req_")) return "Requests";
@@ -79,6 +85,8 @@ function quoted(text: string): string {
 /** old → new in a few words, for the fields whose value reads well in one line; null otherwise. */
 function describe(key: Key, input: CollectionInput): string | null {
   switch (key) {
+    case "sorted_by":
+      return SORTED_BY[input.sorted_by];
     case "pick_order":
       return PICK_ORDER[input.pick_order];
     case "schedule":

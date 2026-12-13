@@ -379,6 +379,7 @@ class RowAdapter:
             "watchlist_row",
             "request_tag",
             "pick_order",
+            "sorted_by",
         }
         changed = set(body.values)
         affects_recurrence = (

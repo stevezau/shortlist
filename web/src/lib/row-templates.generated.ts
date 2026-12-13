@@ -65,6 +65,7 @@ export function generatedRowInputDefaults(): CollectionInput {
   "req_auto_user_tag": null,
   "seed_window": 1,
   "pick_order": "best",
+  "sorted_by": "shortlist",
   "placement": "both",
   "placement_friends": "both",
   "show_days": [],
@@ -105,6 +106,8 @@ export const GENERATED_OVER_TIME_DEFAULTS: Pick<
   "repeat_cooldown_days": null,
   "avoid_rows": null
 };
+
+export const GENERATED_PLEX_SORTABLE_ORDERS: CollectionInput["pick_order"][] = ["newest", "rating", "shuffle"];
 
 export const GENERATED_ROW_TEMPLATES: RowTemplate[] = [
   {

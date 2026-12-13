@@ -11,6 +11,8 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote
 
+from loguru import logger
+
 from shortlist.engine.web_guidance import AiInstructions
 
 if TYPE_CHECKING:
@@ -724,9 +726,9 @@ class RowSpec:
     # How this row's picks are ORDERED in the delivered collection — "best" (our ranking), "rating"
     # (highest TMDB score first), "newest" (most recent release first), "shuffle" (a different order
     # each day), "new_first" (titles that arrived this run lead) or "rotate" (the front advances by one
-    # title a day, so every pick gets a turn there). Plex only sorts a collection by release date,
-    # alphabetically, or by the custom order we write, so every one of these is applied here and
-    # delivered as that custom order.
+    # title a day, so every pick gets a turn there). Plex only sorts a hand-picked collection by release
+    # date, alphabetically, or by the custom order we write, so with `sorted_by == "shortlist"` every one of
+    # these is applied here and delivered as that custom order.
     #
     # "new_first" and "rotate" are issue #63's two asks. Both are PRESENTATION, like the rest of this
     # setting: neither changes which titles the row holds or which ones leave it, so neither can be
@@ -736,6 +738,12 @@ class RowSpec:
     # like `refresh_days`): the right order is a property of what a row IS, so a server-wide default
     # would be a setting nobody sets.
     pick_order: str = "best"
+    # Who sorts the delivered collection: "shortlist" (today's behaviour) or "plex", a smart collection over a
+    # fixed id list that Plex sorts by `PLEX_SORTS[pick_order]`. Migration 0056 ruled smart rows out because it
+    # assumed a label filter, which Plex re-evaluates over the whole library; an id list is built by Plex in
+    # milliseconds, and share filters hide it exactly like a hand-picked row
+    # (tests/fixtures/pms_smart_id_list_row.json). Only the orders in `PLEX_SORTS` can be Plex's.
+    sorted_by: str = "shortlist"
     # Which surfaces the OWNER's own collection appears on: "both" (Home + Library Recommended, the
     # default), "home", "library", or "off" (neither — the Collections tab only, since promote()
     # always browse-hides). "off" is a STRING, not None: `placement_friends=None` already means
@@ -849,6 +857,35 @@ class RowSpec:
     def label(self) -> str | None:
         """The privacy label for a shared row; per-person rows use the user's own label instead."""
         return f"{SHARED_LABEL_PREFIX}{self.slug}" if self.shared else None
+
+
+#: Who sorts a row's delivered collection. "plex" makes it a Plex smart collection, which only the orders in
+#: `PLEX_SORTS` can use.
+SORTED_BY_SHORTLIST = "shortlist"
+SORTED_BY_PLEX = "plex"
+SORTERS = frozenset({SORTED_BY_SHORTLIST, SORTED_BY_PLEX})
+#: The only orders Plex can apply itself, as the `sort=` of a smart row's rule. "best", "new_first" and "rotate"
+#: are Shortlist's own and have no Plex sort; "shuffle" is `random`, which Plex keeps between ordinary Home loads
+#: and reshuffles when it rebuilds the hub.
+PLEX_SORTS = {"rating": "audienceRating:desc", "newest": "originallyAvailableAt:desc", "shuffle": "random"}
+
+
+def plex_sort(spec: RowSpec) -> str | None:
+    """The Plex sort for a row Plex sorts, or None when Shortlist sorts it.
+
+    The API refuses "plex" with an order Plex cannot apply, so a "plex" row with no Plex sort reached the
+    database another way: it is logged, and Shortlist sorts it.
+    """
+    if spec.sorted_by != SORTED_BY_PLEX:
+        return None
+    sort = PLEX_SORTS.get(spec.pick_order)
+    if sort is None:
+        logger.warning(
+            "Row '{}' asks Plex to sort it by '{}', which Plex cannot apply. Shortlist sorts it instead.",
+            spec.slug,
+            spec.pick_order,
+        )
+    return sort
 
 
 # How much of a show Sonarr takes, as `addOptions.monitor` (MonitorTypes in Sonarr's
@@ -1691,6 +1728,8 @@ class CollectionDiff:
     delivered_keys: list[int] | None = None
     # True only after delivery reread the existing collection and needed no membership write.
     membership_unchanged: bool = False
+    # A Plex-sorted row whose sort changed: "<old sort> -> <new sort>"; "" when it did not.
+    sort_change: str = ""
 
 
 @dataclass

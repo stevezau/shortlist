@@ -991,14 +991,14 @@ unaffected.
 
 **Row editor → Order** decides how a row's titles are arranged in Plex:
 
-| Order               | What you get                                                                 |
-| ------------------- | ---------------------------------------------------------------------------- |
-| **Best match**      | Strongest suggestions first, by how well each title matches their viewing    |
-| **Highest rated**   | Highest score first, from whichever service you configured                   |
-| **Newest released** | Most recently released first                                                 |
-| **Shuffled**        | A different order every day, from the same titles                            |
-| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order |
-| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there    |
+| Order               | What you get                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| **Best match**      | Strongest suggestions first, by how well each title matches their viewing                 |
+| **Highest rated**   | Highest score first, from whichever service you configured                    |
+| **Newest released** | Most recently released first                                                              |
+| **Shuffled**        | A different order every day, from the same titles                                            |
+| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order              |
+| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there                 |
 
 **Newest released** is about when a film or show came out. **Just added** is about when it joined this
 row.
@@ -1019,6 +1019,15 @@ people's copies of one row shuffle differently.
 **Just added** only moves on the nights a row refreshes, because on other nights nothing has arrived.
 If the front of a row feels stuck, lower **How often rows rebuild**, or use **Taking turns**, which
 moves the front every night.
+
+### Who sorts this row
+
+Set **Who sorts this row** to **Plex** to let Plex sort the row, which makes it faster to build, most of
+all in large libraries. **Shortlist** is the default and can use any order above. Plex can only sort by
+rating, release date or shuffle, so choosing **Plex** fades the other three orders. **Highest rated** then
+uses Plex's audience rating (the one Plex shows) and ignores **Rated by**, and **Shuffled** reshuffles
+whenever Plex rebuilds the row. Switching rebuilds the row once, so any Plex tool that keeps settings per
+collection, such as Agregarr, loses them for this row.
 
 ## Length, year and rating limits
 
@@ -3186,7 +3195,7 @@ The default row, shelf order, and how titles are found and ranked.
 | `recommendations.max_seeds` | `30` | How many of a person's watched titles every discovery source (not only `llm_web`) searches from. Fewer gives a tighter row about a couple of things; more gives broader coverage of their taste. Minimum 5 globally (5-100); rows can go down to 1 (1-100), which a `{top_seed}` row wants. |
 | `recommendations.min_history` | `10` | How many titles someone must have watched before Shortlist recommends from their taste (1-100). Below it they are a cold start and get what `recommendations.cold_start` says. |
 | `recommendations.cold_start` | `popular` | What a cold-start person gets. `popular` is a row of the server's highest-rated titles. `skip` builds no row for them and removes any row they already have. Overridable per row. A `{top_seed}` row is not built for a cold-start person either way unless it has a `fallback_name`, because it still needs a title. |
-| `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, or once the daily quota is spent, the row falls back to TMDB for its whole ordering. |
+| `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, or once the daily quota is spent, the row falls back to TMDB for its whole ordering. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](https://shortlistapp.dev/guides/rows/what-goes-in/#who-sorts-this-row)). |
 | `candidates.sources` | `["tmdb_similar","tmdb_discover"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `trakt`, `llm_web`. Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
 | `recommendations.blocked_shared_seeds` | `[]` | TMDB ids that must never seed a shared row. Separate from each person's own blocked seeds. |
 | `recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. The rating arrives on the watched read Shortlist already makes, so it costs no extra calls, and one person's rating never reaches another's row. Never applied to a shared row. Ratings that look tool-written (Kometa and similar tools sync IMDb scores into the same field) are ignored: Plex's own controls write whole numbers only, and if an account's ratings are mostly fractional, all of them are ignored. |
@@ -3681,6 +3690,7 @@ Selection:
 - `cold_start`: what the row does for someone below `recommendations.min_history` (`popular` or `skip`; null inherits `recommendations.cold_start`).
 - `fallback_name`: what to call this row for someone whose name can't be filled in, such as a `{top_seed}` row for a person with nothing watched. `""` (the default) means the row is not built for them. A value containing `{top_seed}` is refused.
 - `seed_window`: how many recent watches a one-title row cycles between, one per run (1-20, default 1 = always their most recent; no global to inherit).
+- `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
 - `pick_order`: how the delivered collection is ordered (default `best`). Values are `best`, `rating`, `newest`, `shuffle`, `new_first` (titles that arrived this run lead) and `rotate` (the front advances by one title a day).
 
 Schedule and seasons:

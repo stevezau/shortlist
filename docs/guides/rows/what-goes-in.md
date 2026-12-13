@@ -119,14 +119,14 @@ unaffected.
 
 **Row editor → Order** decides how a row's titles are arranged in Plex:
 
-| Order               | What you get                                                                 |
-| ------------------- | ---------------------------------------------------------------------------- |
-| **Best match**      | Strongest suggestions first, by how well each title matches their viewing    |
-| **Highest rated**   | Highest score first, from whichever service you configured                   |
-| **Newest released** | Most recently released first                                                 |
-| **Shuffled**        | A different order every day, from the same titles                            |
-| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order |
-| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there    |
+| Order               | What you get                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| **Best match**      | Strongest suggestions first, by how well each title matches their viewing                 |
+| **Highest rated**   | Highest score first, from whichever service you configured                    |
+| **Newest released** | Most recently released first                                                              |
+| **Shuffled**        | A different order every day, from the same titles                                            |
+| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order              |
+| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there                 |
 
 **Newest released** is about when a film or show came out. **Just added** is about when it joined this
 row.
@@ -147,6 +147,15 @@ people's copies of one row shuffle differently.
 **Just added** only moves on the nights a row refreshes, because on other nights nothing has arrived.
 If the front of a row feels stuck, lower **How often rows rebuild**, or use **Taking turns**, which
 moves the front every night.
+
+### Who sorts this row
+
+Set **Who sorts this row** to **Plex** to let Plex sort the row, which makes it faster to build, most of
+all in large libraries. **Shortlist** is the default and can use any order above. Plex can only sort by
+rating, release date or shuffle, so choosing **Plex** fades the other three orders. **Highest rated** then
+uses Plex's audience rating (the one Plex shows) and ignores **Rated by**, and **Shuffled** reshuffles
+whenever Plex rebuilds the row. Switching rebuilds the row once, so any Plex tool that keeps settings per
+collection, such as Agregarr, loses them for this row.
 
 ## Length, year and rating limits
 

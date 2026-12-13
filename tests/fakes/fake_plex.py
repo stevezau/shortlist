@@ -27,7 +27,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -39,6 +39,7 @@ _LABEL_REMOVE_PARAM = "label[].tag.tag-"
 _SORT_KEYS = {
     "addedAt": lambda m: m.added_at,
     "audienceRating": lambda m: m.audience_rating,
+    "originallyAvailableAt": lambda m: m.originally_available_at,
     "titleSort": lambda m: m.title,
 }
 
@@ -71,6 +72,9 @@ class FakeMovie:
     #: A movie EDITION ("Director's Cut", or Agregarr's "Trailer" stand-in). Each edition is its own
     #: Plex item carrying the film's own `tmdb://` guid; a real PMS serves `editionTitle` inline.
     edition_title: str = ""
+    #: ISO release date, as a real PMS serves `originallyAvailableAt` (pms_smart_id_list_row.json). Empty
+    #: means the attribute is omitted. Seeded movies get dates that do NOT follow ratingKey order.
+    originally_available_at: str = ""
 
 
 def share_filter_admits(raw: str, labels, content_rating: str) -> bool:
@@ -160,6 +164,15 @@ class FakeCollection:
     #: so a same-named twin in another library, which shares it, keeps its title while its tag moves.
     #: None until the fake first writes it: a collection seeded straight into state is tagged as titled.
     tag: str | None = None
+    #: A SMART collection built from a fixed id list (`pms_smart_id_list_row.json`): the ids it names and the
+    #: sort Plex applies. None for a hand-picked collection. A smart one keeps no `item_keys`; its children
+    #: are evaluated from this list each time they are read.
+    smart_ids: list[int] | None = None
+    smart_sort: str = ""
+    #: How many PUTs to /items replaced this smart row's rule; a no-op delivery must leave it unchanged.
+    smart_rule_writes: int = 0
+    #: The `uri` the collection was created or last replaced with, which Plex echoes back as `content`.
+    content: str = ""
 
     def __post_init__(self) -> None:
         if self.title_sort is None:
@@ -434,14 +447,31 @@ class FakePlexState:
         This is why every user's row must have a title no other row in that library uses. Modelling
         collections as independent objects is exactly what let the bug ship.
         """
+        if collection.smart_ids is not None:
+            return self.smart_members(collection)
         keys: list[int] = []
         for other in self.collections.values():
             if other.section_id != collection.section_id or other.title != collection.title:
                 continue
+            if other.smart_ids is not None:
+                continue  # a smart row is its own rule, never part of a tag's shared membership
             for key in other.item_keys:
                 if key not in keys:
                     keys.append(key)
         return keys
+
+    def smart_members(self, collection: FakeCollection) -> list[int]:
+        """A smart id-list collection's children: the listed ids that still exist, in the rule's sort.
+
+        Missing ids are skipped, as the recorded server does. `audienceRating` and `originallyAvailableAt`
+        sort by the item's own field; `random` keeps listed-id order (a real PMS shuffles, which no test
+        can assert on).
+        """
+        items = [item for key in collection.smart_ids or [] if (item := self.item(key)) is not None]
+        fieldname, _, direction = collection.smart_sort.partition(":")
+        if fieldname in _SORT_KEYS:
+            items = sorted(items, key=_SORT_KEYS[fieldname], reverse=direction == "desc")
+        return [item.rating_key for item in items]
 
     def filterable(self, collection: FakeCollection) -> bool:
         """Whether a real PMS could hide this collection with a `label!=` share filter.
@@ -730,6 +760,7 @@ def seed_state() -> FakePlexState:
             added_at=base_added + i * 86_400,
             tmdb_id=9000 + i,
             audience_rating=5.0 + (i * 7) % 40 / 10,
+            originally_available_at=f"2020-{1 + (i * 5) % 12:02d}-{1 + (i * 3) % 28:02d}",
         )
     # 30 shows, like the movie library: a TV catalog barely bigger than what a user has already
     # watched starves the candidate pool and makes row sizes a property of the fixture, not the
@@ -840,6 +871,7 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
         title=movie.title,
         year=movie.year,
         audienceRating=movie.audience_rating,
+        **({"originallyAvailableAt": movie.originally_available_at} if movie.originally_available_at else {}),
         # Artwork, in the shape a real PMS serves it — a server-relative path whose trailing segment
         # is the artwork's own stamp (recorded: `pms_play_history.xml.txt`,
         # `pms_collections_listing.json`). The poster proxy reads exactly this and builds its ETag
@@ -909,11 +941,14 @@ def _collection_xml(
         # Always present in a real listing, empty or not (pms_collections_listing.json). Leaving it off
         # would make plexapi re-read the collection behind `collection.summary`.
         summary=collection.summary,
-        smart="0",
+        smart="1" if collection.smart_ids is not None else "0",
         collectionMode=collection.mode,
         collectionSort=collection.sort,
         librarySectionID=collection.section_id,
     )
+    if collection.smart_ids is not None:
+        directory.set("content", collection.content)
+        directory.set("childCount", str(len(state.smart_members(collection))))
     # A real PMS returns NO <Label> children in the section LISTING — verified against 1.43.3.10861:
     # 103 collections, zero with labels. They appear only on the per-collection detail read. Serving
     # them inline made every test prove label identity against a shape Plex does not produce, and hid
@@ -1340,9 +1375,31 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                     collection.title_sort = plex_sort_title(collection.title)
         return Response(status_code=200)
 
+    def _parse_smart_uri(uri: str) -> tuple[list[int], str]:
+        """The id list and sort out of `server://<id>/com.plexapp.plugins.library/library/sections/1/all?...`."""
+        rule = parse_qs(urlsplit(uri).query)
+        ids = [int(k) for k in (rule.get("id") or [""])[0].split(",") if k.isdigit()]
+        return ids, (rule.get("sort") or [""])[0]
+
     @app.post("/library/collections")
     def create_collection(request: Request) -> Response:
         query = request.query_params
+        if query.get("smart") == "1":
+            ids, sort = _parse_smart_uri(query["uri"])
+            smart = FakeCollection(
+                rating_key=state.new_rating_key(),
+                title=query.get("title", ""),
+                section_id=int(query.get("sectionId") or state.section_id),
+                subtype="show" if query.get("type") == "2" else "movie",
+                smart_ids=ids,
+                smart_sort=sort,
+                content=query["uri"],
+            )
+            state.orphaned_titles.discard(collection_tag(smart))
+            state.collections[smart.rating_key] = smart
+            root = _container(size=1)
+            _collection_xml(root, state, smart)
+            return _xml(root)
         item_keys = [int(k) for k in query["uri"].rsplit("/library/metadata/", 1)[-1].split(",")]
         kept = [k for k in item_keys if state.item(k)]
         types = {state.item(k).media_type for k in kept}
@@ -1427,6 +1484,12 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.put("/library/metadata/{rating_key}/items")
     def collection_add_items(rating_key: int, request: Request) -> Response:
         collection = _collection(rating_key)
+        if collection.smart_ids is not None:
+            # Replaces the rule in place and keeps the ratingKey (pms_smart_id_list_row.json).
+            collection.smart_ids, collection.smart_sort = _parse_smart_uri(request.query_params["uri"])
+            collection.content = request.query_params["uri"]
+            collection.smart_rule_writes += 1
+            return Response(status_code=200)
         for raw in request.query_params["uri"].rsplit("/library/metadata/", 1)[-1].split(","):
             key = int(raw)
             if state.item(key) and key not in collection.item_keys:

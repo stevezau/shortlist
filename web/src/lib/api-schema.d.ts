@@ -3935,6 +3935,13 @@ export interface components {
              */
             sort_title_prefix: string;
             /**
+             * Sorted By
+             * @description Who sorts the delivered row: Shortlist or Plex.
+             * @default shortlist
+             * @enum {string}
+             */
+            sorted_by: "plex" | "shortlist";
+            /**
              * Theme Days
              * @description How many days a theme lasts in Explore; null is 7.
              */
@@ -4217,6 +4224,12 @@ export interface components {
             sort_order: number;
             /** Sort Title Prefix */
             sort_title_prefix: string;
+            /**
+             * Sorted By
+             * @description Who sorts the delivered row: Shortlist or Plex.
+             * @enum {string}
+             */
+            sorted_by: "plex" | "shortlist";
             /**
              * Theme Days
              * @description Days a theme lasts in Explore; null is 7.
