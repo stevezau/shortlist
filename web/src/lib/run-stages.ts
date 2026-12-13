@@ -168,14 +168,15 @@ function titles(count: number | string): string {
 export function describeCounts(
   counts: Record<string, number | string>,
 ): string {
-  return (
-    progressLabel(counts) ??
-    Object.entries(counts)
-      // An update that only removes should not also claim to be "adding 0 titles".
-      .filter(([key, value]) => !(UPDATE_KEYS.has(key) && value === 0))
-      .map(([key, value]) => countLabel(key, value))
-      .join(" · ")
-  );
+  return progressLabel(counts) ?? countLabels(counts).join(" · ");
+}
+
+/** Each count in plain English, in order. An update that only removes does not also claim to be
+ *  "adding 0 titles". */
+function countLabels(counts: Record<string, number | string>, skip: string[] = []): string[] {
+  return Object.entries(counts)
+    .filter(([key, value]) => !skip.includes(key) && !(UPDATE_KEYS.has(key) && value === 0))
+    .map(([key, value]) => countLabel(key, value));
 }
 
 /** "3/5" for the phases that count out per-account work, so a long phase reads as moving rather
@@ -226,10 +227,7 @@ export function deliveryPhase(
 
 /** What a write changes, as a clause: "adding 10 titles, removing 3 titles". */
 export function writeChange(counts: Record<string, number | string>): string {
-  return Object.entries(counts)
-    .filter(([key, value]) => key !== "row" && key !== "library" && !(UPDATE_KEYS.has(key) && value === 0))
-    .map(([key, value]) => countLabel(key, value))
-    .join(", ");
+  return countLabels(counts, ["row", "library"]).join(", ");
 }
 
 /** A lowercase log label as the start of a status line: "curating with AI…" → "Curating with AI". */
