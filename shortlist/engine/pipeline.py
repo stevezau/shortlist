@@ -708,7 +708,10 @@ def _sweep_again_before_merge(ctx: EngineContext, report: RunReport) -> None:
         _sweep(ctx, fresh)
     except Exception as e:
         # The type only: the message can carry a URL with a token (rule 9).
-        logger.warning("the second unhidable-row sweep failed ({}); the merge goes on without it", type(e).__name__)
+        logger.warning(
+            "could not check for rows that appeared during this run ({}); share filters are still updated",
+            type(e).__name__,
+        )
     finally:
         found = 0
         for slug, titles in fresh.items():
@@ -719,7 +722,7 @@ def _sweep_again_before_merge(ctx: EngineContext, report: RunReport) -> None:
                     found += 1
     if found:
         logger.warning(
-            "{}{} row(s) appeared during this run and could not be hidden; removed them before the merge",
+            "{}{} row(s) appeared during this run that Plex could not hide; removed them before updating share filters",
             "[dry-run] " if ctx.config.dry_run else "",
             found,
         )

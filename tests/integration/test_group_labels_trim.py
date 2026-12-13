@@ -969,7 +969,7 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
         assert self.STRAY_KEY not in world.state.collections
         assert trimmed == [True], report.error
 
-    def test_the_delete_comes_after_delivery_and_before_the_first_filter_write(self, world, monkeypatch):
+    def test_the_delete_comes_before_the_first_filter_write(self, world, monkeypatch):
         ctx = self._ctx_with_a_stray_appearing_mid_run(world)
         for account_id in CODES:  # unfiltered accounts, so the merge has something to write
             world.state.users[account_id].filters.update({"filterMovies": "", "filterTelevision": ""})
@@ -990,9 +990,9 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
 
         engine_run(ctx, [])
 
-        assert events[0] == "delete"
-        assert "filter write" in events
         assert events.count("delete") == 1
+        assert "filter write" in events
+        assert events.index("delete") < events.index("filter write")
 
     def test_a_failed_second_sweep_does_not_abort_the_run(self, world, monkeypatch):
         ctx = self._ctx_with_a_stray_appearing_mid_run(world)
@@ -1006,6 +1006,7 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
             return real_sweep(*args, **kwargs)
 
         monkeypatch.setattr(pipeline, "sweep_broken_rows", sweep)
+        before = {a: world.filter_of(a) for a in CODES}
         messages: list[str] = []
         sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
         try:
@@ -1015,7 +1016,8 @@ class TestARowThatAppearsDuringDeliveryIsSweptBeforeTheMerge:
 
         assert len(calls) == 2
         assert report.error is None
-        assert all(world.filter_of(a) for a in CODES), "the merge ran"
+        # The stray survived, so the merge fell back to person labels: a changed filter proves it still ran.
+        assert any(world.filter_of(a) != before[a] for a in CODES), "the merge did not run"
         assert any("RuntimeError" in m for m in messages)
         assert not any("secret" in m for m in messages)
 
