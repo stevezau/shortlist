@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { describeCounts, describeStage, personStatus, personSteps } from "@/lib/run-stages";
+import { deliveryPhase, describeCounts, describeStage, personStatus, personSteps, writeChange } from "@/lib/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 
 describe("describeCounts", () => {
@@ -123,5 +123,19 @@ describe("personStatus", () => {
     expect(personStatus("curating", { row: "Picked" })).toEqual({ text: "Curating with AI", phase: "working" });
     expect(personStatus("delivering", { row: "Picked" })).toEqual({ text: "Waiting for Plex", phase: "waiting" });
     expect(personStatus("delivering", { library: "TV Shows" })).toEqual({ text: "Writing to TV Shows", phase: "writing" });
+  });
+});
+
+describe("deliveryPhase and writeChange", () => {
+  it("tells the wait for the write lock from the write itself", () => {
+    expect(deliveryPhase("delivering", { row: "Picked", picks: 20 })).toBe("waiting");
+    expect(deliveryPhase("delivering", { row: "Picked", library: "Movies" })).toBe("writing");
+    expect(deliveryPhase("curating", { row: "Picked" })).toBeNull();
+  });
+
+  it("describes a write's change without its row or library", () => {
+    expect(writeChange({ row: "Picked", library: "Movies", adding: 2, removing: 1 })).toBe(
+      "adding 2 titles · removing 1 title",
+    );
   });
 });

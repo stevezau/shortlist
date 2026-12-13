@@ -879,6 +879,8 @@ describe("RunDetailPage — grouped by library", () => {
     await expandRows();
 
     expect(await screen.findByText("The run stopped before their row was built.")).toBeVisible();
+    const people = screen.getByRole("tablist", { name: "Users in this run" });
+    expect(within(people).getByText("Pending · 1")).toBeVisible();
     expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
     expect(screen.queryByText("Building")).not.toBeInTheDocument();
   });

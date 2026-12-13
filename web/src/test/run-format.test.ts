@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   currentPhase,
   inFlight,
+  startedLatest,
   errorBucket,
   webSearchSummary,
   friendlyError,
@@ -552,5 +553,22 @@ describe("inFlight — who the run is on right now, and what it is doing for eac
         entry({ user: "shared_popular", stage: "delivering", counts: { creating: 5 } }),
       ]),
     ).toEqual([]);
+  });
+});
+
+describe("startedLatest", () => {
+  it("keeps each person's newest line, ignoring queued and anyone not asked about", () => {
+    const latest = startedLatest(
+      [
+        entry({ user: "sam", stage: "queued" }),
+        entry({ user: "mike", stage: "queued" }),
+        entry({ user: "sam", stage: "history" }),
+        entry({ user: "sam", stage: "curating" }),
+        entry({ user: "Movies", stage: "indexing" }),
+      ],
+      new Set(["sam", "mike"]),
+    );
+    expect([...latest.keys()]).toEqual(["sam"]);
+    expect(latest.get("sam")?.stage).toBe("curating");
   });
 });
