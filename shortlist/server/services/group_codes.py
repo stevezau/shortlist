@@ -1,4 +1,4 @@
-"""Persist the group code an account's private rows carry (design: `.claude/docs/plans/group-labels-design.md`).
+"""Persist the group code an account's private rows carry (rules: `.claude/rules/plex-safety.md`).
 
 A code is an integer 0..127 read as 7 bits. It is unique across `users`, so an unfinished claim can never hand two
 people the same one, and it stays with the account for as long as the row exists, removed and disabled people

@@ -6,6 +6,8 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.18.0] - 2026-12-13
+
 ### Added
 
 - **Who sorts this row** in the row editor: let Plex sort a row by its own rating, release date or shuffle, so it opens faster in large libraries. Shortlist stays the default. ([#266](https://github.com/stevezau/shortlist/pull/266))
@@ -13,11 +15,11 @@ All notable changes to this project are documented here. This project follows
 ### Changed
 
 - A run in progress shows each person's steps (watch history, candidates, AI, writing to Plex), who is in progress and who is still waiting, and what each Plex write is changing. ([#269](https://github.com/stevezau/shortlist/pull/269))
-- Most share filters hold a few group exclusions however many people share the server. Accounts left alone, with a restriction profile, with an allow list, or that Shortlist can't read or write keep one exclusion per person. Set `privacy.group_labels` to `off` to keep one exclusion per person. See [Group labels](docs/reference/concepts.md#group-labels). ([#262](https://github.com/stevezau/shortlist/pull/262))
+- Most share filters hold a few group exclusions however many people share the server. Accounts left alone, with a restriction profile, with an allow list, or that Shortlist can't read or write keep one exclusion per person. Set `privacy.group_labels` to `off` to keep one exclusion per person. See [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels). ([#262](https://github.com/stevezau/shortlist/pull/262))
 
 ### Fixed
 
-- A row Plex creates without its label during a run is removed before the share filters are written (when Shortlist can read Plex), so every account's filter keeps its few group exclusions instead of one per person.
+- A row Plex creates without its label during a run is removed before the share filters are written (when Shortlist can read Plex), so every account's filter keeps its few group exclusions instead of one per person. ([#274](https://github.com/stevezau/shortlist/pull/274))
 - **Follow** on a run's Log tab stays on when you open the tab. A **Jump to latest** button appears when you turn it off. ([#269](https://github.com/stevezau/shortlist/pull/269))
 - A film or show the server owner watched elsewhere now counts as watched for them while the server holds only its Agregarr trailer. Shortlist now checks Plex Discover for those titles each run. ([#260](https://github.com/stevezau/shortlist/issues/260))
 - A film or show someone watched stays watched after it leaves your server, so its Agregarr trailer is no longer picked for them. Watches Shortlist had already dropped can't be restored. ([#226](https://github.com/stevezau/shortlist/issues/226))
