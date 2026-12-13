@@ -14,7 +14,8 @@ const { putSettings, previewWebPrompt } = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", () => ({
   apiErrorMessage: (_error: unknown, fallback: string) => fallback,
-  api: { putSettings, previewWebPrompt, testConnection: vi.fn() },
+  // Never answers: these tests render with no defaults loaded, as they did before the call was mocked.
+  api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults: () => new Promise(() => {}) },
 }));
 
 function renderSection(settings: Settings, expand = true) {

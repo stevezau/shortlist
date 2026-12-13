@@ -21,6 +21,8 @@ vi.mock("@/lib/api", () => ({
     putSettings: (values: Settings) => putSettings(values),
     getLibraries: () => getLibraries(),
     getLibraryCollections: (key: string) => getLibraryCollections(key),
+    // Never answers: these tests render with no defaults loaded, as they did before the call was mocked.
+    getSettingDefaults: () => new Promise(() => {}),
   },
 }));
 
