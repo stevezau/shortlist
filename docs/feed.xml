@@ -19,7 +19,7 @@
 ### Changed
 
 - A run in progress shows each person's steps (watch history, candidates, AI, writing to Plex), who is in progress and who is still waiting, and what each Plex write is changing. ([#269](https://github.com/stevezau/shortlist/pull/269))
-- Most share filters hold a few group exclusions however many people share the server. Accounts left alone, with a restriction profile, with an allow list, or that Shortlist can't read or write keep one exclusion per person. Set `privacy.group_labels` to `off` to keep one exclusion per person. See [Group labels](docs/reference/concepts.md#group-labels). ([#262](https://github.com/stevezau/shortlist/pull/262))
+- Most share filters hold a few group exclusions however many people share the server. Accounts left alone, with a restriction profile, with an allow list, or that Shortlist can't read or write keep one exclusion per person. Set `privacy.group_labels` to `off` to keep one exclusion per person. See [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels). ([#262](https://github.com/stevezau/shortlist/pull/262))
 
 ### Fixed
 
