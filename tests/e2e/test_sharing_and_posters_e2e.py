@@ -20,10 +20,15 @@ LOAD = 20_000
 class TestThePosterProxy:
     """`GET /api/picks/{rating_key}/poster` — the PMS's own artwork, with the token kept server-side."""
 
-    def test_a_delivered_pick_serves_the_artwork_the_server_actually_holds(self, app: ShortlistApp, reset_fake_plex):
+    def test_a_delivered_pick_serves_the_artwork_without_the_token_and_revalidates(
+        self, app: ShortlistApp, reset_fake_plex
+    ):
+        from shortlist.server.api import picks
+
         state = reset_fake_plex
         build_real_rows(app)
-        rating_key = next(key for collection in state.collections.values() for key in collection.item_keys)
+        keys = [key for collection in state.collections.values() for key in collection.item_keys]
+        rating_key = keys[0]
 
         response = app.api("GET", f"/api/picks/{rating_key}/poster")
 
@@ -32,58 +37,33 @@ class TestThePosterProxy:
         assert response.content.startswith(b"\x89PNG"), "real image bytes, streamed from the PMS"
         # The fake serves the thumb only behind the metadata read, so a 200 here proves both hops ran.
         assert response.headers["cache-control"] == "private, max-age=300, must-revalidate"
-        assert response.headers["etag"]
-
-    def test_the_owners_plex_token_never_reaches_the_response(self, app: ShortlistApp, reset_fake_plex):
-        state = reset_fake_plex
-        build_real_rows(app)
-        rating_key = next(key for collection in state.collections.values() for key in collection.item_keys)
-
-        response = app.api("GET", f"/api/picks/{rating_key}/poster")
-
+        etag = response.headers["etag"]
+        assert etag
         # Rule 9: the whole reason this is a proxy rather than a direct link.
         assert state.owner_token not in str(response.headers)
         assert state.owner_token.encode() not in response.content
 
-    def test_two_posters_share_one_plex_connection(self, app: ShortlistApp, reset_fake_plex):
-        """Constructing a PlexServer costs a `GET /` handshake. This endpoint is called once per
-        PICTURE, so rebuilding it per request made a ten-poster list pay ten handshakes on top of the
-        reads it actually needed."""
-        from shortlist.server.api import picks
+        revalidated = app.api("GET", f"/api/picks/{rating_key}/poster", headers={"If-None-Match": etag})
+        assert revalidated.status_code == 304
+        assert not revalidated.content
 
-        state = reset_fake_plex
-        build_real_rows(app)
-        keys = [key for collection in state.collections.values() for key in collection.item_keys][:2]
-        assert len(keys) == 2, "need two distinct items to prove the client is shared"
-
+        # Constructing a PlexServer costs a `GET /` handshake and this endpoint is called once per
+        # PICTURE, so a ten-poster list must not pay ten handshakes on top of the reads it needs.
+        second = next(key for key in keys if key != rating_key)
         clients = set()
-        for key in keys:
+        for key in (rating_key, second):
             assert app.api("GET", f"/api/picks/{key}/poster").status_code == 200
             clients.add(id(next(iter(picks._CLIENT.values()))))
-
         assert len(clients) == 1, "a second poster rebuilt the connection instead of reusing it"
 
-    def test_a_rating_key_plex_does_not_hold_is_a_404_not_a_picture(self, app: ShortlistApp, reset_fake_plex):
+    def test_an_unknown_or_unmatched_pick_is_a_404_not_a_picture(self, app: ShortlistApp, reset_fake_plex):
         """A stale ratingKey must stay distinguishable from a real item with no art. Answering with a
         picture would make "why isn't X in my row" unanswerable from the UI."""
         response = app.api("GET", "/api/picks/999999/poster")
 
         assert response.status_code == 404
         assert not response.content.startswith(b"\x89PNG")
-
-    def test_an_unmatched_pick_is_a_404_without_touching_plex(self, app: ShortlistApp, reset_fake_plex):
         assert app.api("GET", "/api/picks/0/poster").status_code == 404
-
-    def test_the_second_request_is_a_304_when_the_browser_already_has_it(self, app: ShortlistApp, reset_fake_plex):
-        state = reset_fake_plex
-        build_real_rows(app)
-        rating_key = next(key for collection in state.collections.values() for key in collection.item_keys)
-        etag = app.api("GET", f"/api/picks/{rating_key}/poster").headers["etag"]
-
-        response = app.api("GET", f"/api/picks/{rating_key}/poster", headers={"If-None-Match": etag})
-
-        assert response.status_code == 304
-        assert not response.content
 
 
 class TestTheSharingScreen:

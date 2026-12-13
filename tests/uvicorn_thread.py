@@ -37,6 +37,9 @@ class UvicornThread(threading.Thread):
         if sock is None:
             sock = socket.socket()
             sock.bind(("127.0.0.1", port))
+        # A socket handed to uvicorn is not given TCP_NODELAY the way asyncio's own listeners are, and accepted
+        # sockets inherit it. Without it every keep-alive request waits ~40 ms on Nagle + delayed ACK.
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self._sock = sock
         self.port = int(sock.getsockname()[1])
         self.url = f"http://127.0.0.1:{self.port}"

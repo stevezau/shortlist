@@ -45,6 +45,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSettings: () => (settingsPending.current ? new Promise(() => {}) : Promise.resolve(settingsData.current)),
       getLibraries: () => Promise.resolve(librariesData.current),
       getSeasons: () => Promise.resolve(BUILTINS),
+      listCollections: () => Promise.resolve([]),
       getSeasonPresets: () => Promise.resolve([]),
       getImageProvider: () =>
         Promise.resolve({ capable: false, provider: "", reason: "" }),
@@ -1098,6 +1099,8 @@ describe("RowEditor — idle hold", () => {
     settingsData.current = { "recommendations.idle_hold_days": 30 };
     renderEditor(row({ idle_hold_days: null }));
 
+    // The toggle seeds from the global, so wait for the settings read its hint is drawn from.
+    await screen.findByText(/held up to 30 days/i);
     await userEvent.click(screen.getByRole("button", { name: overrideName(/hold for inactive people/) }));
     await userEvent.click(
       screen.getByRole("button", { name: /Save changes/i }),
@@ -1190,6 +1193,8 @@ describe("RowEditor — recent watches to match", () => {
     settingsData.current = { "recommendations.max_seeds": 25 };
     renderEditor(row({ max_seeds: null, media: "movie" }));
 
+    // The toggle seeds from the global, so wait for the settings read its hint is drawn from.
+    await screen.findByText("25 watches");
     await userEvent.click(
       await screen.findByRole("button", { name: overrideName(/recent watches to match/) }),
     );
@@ -2152,6 +2157,8 @@ describe("RowEditor — recent releases", () => {
     settingsData.current = { "recommendations.recency": 0.6 };
     renderEditor(row({ recency: null }));
 
+    // The toggle seeds from the global, so wait for the settings read its hint is drawn from.
+    await screen.findByText(/60%: leans towards recent releases/i);
     await userEvent.click(
       screen.getByRole("button", { name: overrideName(/recent releases/) }),
     );

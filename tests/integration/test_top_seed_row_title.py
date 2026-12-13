@@ -132,7 +132,14 @@ class Harness:
             candidate_sources=["tmdb_similar", "tmdb_discover"],
         )
         self.ctx = EngineContext(
-            config=EngineConfig(min_history=1, candidates_pre_rank=50, rows=[spec], rows_defined=True),
+            config=EngineConfig(
+                min_history=1,
+                candidates_pre_rank=50,
+                rows=[spec],
+                rows_defined=True,
+                filter_flush_gap_s=0.0,
+                filter_apply_wait_s=0.0,
+            ),
             plex=plex,
             plextv=PlexTvClient(self.state.owner_token, plex.machine_id, min_write_interval=0.0),
             tmdb=TmdbClient("test-key"),

@@ -722,7 +722,9 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
             claimed_titles=self.CLAIMED,
         )
 
-        assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [a, b]
+        deleted = [c.args[0] for c in plex.delete_owned_collection.call_args_list]
+        assert len(deleted) == 2
+        assert {id(c) for c in deleted} == {id(a), id(b)}
 
     def test_a_poster_reset_never_matches_a_title_another_row_builds_under(self, engine_config: EngineConfig):
         from shortlist.engine.delivery import reset_row_posters

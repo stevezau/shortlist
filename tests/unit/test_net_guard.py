@@ -75,6 +75,13 @@ class TestWhatIsRefused:
         check_url("http://not-up-yet.local:32400")
 
 
+@pytest.fixture(scope="module")
+def refusing_client(tmp_path_factory):
+    """One signed-in app for every refused save: a refused PUT changes nothing, so they share it."""
+    with TestTheGuardsAreWired._client(tmp_path_factory.mktemp("net-guard")) as client:
+        yield client
+
+
 class TestTheGuardsAreWired:
     """A guard nothing calls is a guard that does not exist. These pin the call sites."""
 
@@ -99,17 +106,18 @@ class TestTheGuardsAreWired:
         with pytest.raises(BlockedUrl, match="metadata"):
             run_capability_probe("http://169.254.169.254", "tok", "cid")
 
+    @staticmethod
     @contextmanager
-    def _client(self, tmp_path):
+    def _client(config_dir):
         """Through the real endpoint — calling `reject_blocked_urls` directly proves the function
         works and nothing about whether the PUT handler calls it, which is the half that regresses."""
         from starlette.testclient import TestClient
 
         from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
         from shortlist.server.db.models import Server
-        from tests.shared_app import app_for
+        from shortlist.server.main import create_app
 
-        app = app_for(tmp_path)
+        app = create_app(config_dir=config_dir)
         with TestClient(app) as client:
             with app.state.sessions() as session:
                 session.add(
@@ -121,18 +129,17 @@ class TestTheGuardsAreWired:
             yield client
 
     @pytest.mark.parametrize("key", FETCHED_URL_KEYS)
-    def test_saving_a_metadata_url_through_the_api_is_refused(self, tmp_path, key):
+    def test_saving_a_metadata_url_through_the_api_is_refused(self, refusing_client, key):
         """Parameterised over the tuple itself, not over one hand-picked key.
 
         `FETCHED_URL_KEYS` is the whole list of settings the SERVER later fetches, and it grows —
         it just gained `requests.overseerr.url`. Testing one member proves the guard runs for that
         member; testing the tuple proves a new door cannot be added without one.
         """
-        with self._client(tmp_path) as client:
-            r = client.put("/api/settings", json={"values": {key: "http://169.254.169.254"}})
+        r = refusing_client.put("/api/settings", json={"values": {key: "http://169.254.169.254"}})
 
-            assert r.status_code == 422
-            assert client.get("/api/settings").json().get(key) != "http://169.254.169.254"
+        assert r.status_code == 422
+        assert refusing_client.get("/api/settings").json().get(key) != "http://169.254.169.254"
 
     def test_saving_normal_self_hosted_urls_through_the_api_works(self, tmp_path):
         """The half that matters more: this app is useless if a LAN address is refused."""

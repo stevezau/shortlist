@@ -5,10 +5,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 
 import pytest
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
+from shortlist.server.db.session import install_connection_pragmas, make_session_factory
 from tests.db_helpers import create_schema, disposing_engine
 
 
@@ -32,3 +33,16 @@ def threaded_sessions() -> Iterator[sessionmaker]:
     ) as engine:
         create_schema(engine)
         yield sessionmaker(engine)
+
+
+@pytest.fixture
+def app_sessions() -> Iterator[sessionmaker]:
+    """In-memory sessions on a connection set up as the app sets up its own (`install_connection_pragmas`), plus
+    the app's session factory, so objects stay readable after commit."""
+    engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
+
+    event.listen(engine, "connect", lambda dbapi_conn, _record: install_connection_pragmas(dbapi_conn))
+
+    with disposing_engine(engine):
+        create_schema(engine)
+        yield make_session_factory(engine)

@@ -25,7 +25,7 @@ from shortlist.server.db.models import (
 from shortlist.server.db.session import make_engine
 from shortlist.server.services.watch_events import RowMembership
 from tests.db_helpers import disposing_engine, insert_legacy
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config, upgrade_to
 
 pytestmark = pytest.mark.real_migrations
 
@@ -34,7 +34,7 @@ START = datetime(2026, 9, 1, tzinfo=UTC)
 
 @pytest.fixture
 def legacy(tmp_path: Path) -> Iterator[Session]:
-    command.upgrade(_alembic(tmp_path), "0101")
+    upgrade_to(alembic_config(tmp_path), "0101")
     with disposing_engine(make_engine(tmp_path)) as engine:
         assert not sa.inspect(engine).has_table("row_delivery_snapshots")
         with Session(engine) as session:
@@ -100,7 +100,7 @@ def _pick(session: Session, run_id: int | None, entry: dict, *, hours: int = 0, 
 
 def _upgrade(session: Session, tmp_path: Path) -> list[RowDeliverySnapshot]:
     session.commit()
-    command.upgrade(_alembic(tmp_path), "0102")
+    command.upgrade(alembic_config(tmp_path), "0102")
     session.expire_all()
     return list(session.scalars(sa.select(RowDeliverySnapshot).order_by(RowDeliverySnapshot.delivered_at)))
 
@@ -208,7 +208,7 @@ def test_0102_closes_each_library_at_its_next_delivery_including_explicit_empty(
     legacy.execute(sa.delete(RunUser))
     legacy.execute(sa.delete(Run))
     legacy.commit()
-    command.stamp(_alembic(tmp_path), "0101")
+    command.stamp(alembic_config(tmp_path), "0101")
     after = _upgrade(legacy, tmp_path)
     assert [(s.id, s.source_key, s.ended_at, s.picks) for s in after] == before
     assert all(len(s.source_key) <= 255 for s in after)
@@ -304,7 +304,7 @@ def test_0102_schema_has_no_run_dependency_and_downgrade_removes_only_snapshots(
     )
     legacy.commit()
 
-    command.downgrade(_alembic(tmp_path), "0101")
+    command.downgrade(alembic_config(tmp_path), "0101")
 
     assert not sa.inspect(legacy.get_bind()).has_table("row_delivery_snapshots")
     assert legacy.scalar(sa.select(sa.func.count()).select_from(User)) == 2
@@ -336,7 +336,7 @@ def test_0102_migrated_show_is_visible_to_the_runtime_membership_reader(legacy: 
 
     _upgrade(legacy, tmp_path)
     # The runtime reader maps today's models, so it reads the schema the app runs on, not 0102's.
-    command.upgrade(_alembic(tmp_path), "head")
+    command.upgrade(alembic_config(tmp_path), "head")
     legacy.expire_all()
     membership = RowMembership(legacy)
     user = legacy.get(User, 1)

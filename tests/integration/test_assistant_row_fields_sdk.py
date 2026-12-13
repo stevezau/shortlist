@@ -186,13 +186,12 @@ def _assert_readback(wire, app, row_id, expected):
 def test_row_field_cases_cover_the_entire_advertised_writable_contract():
     covered = set(BASE) | {"name"} | set().union(*(set(case) for case in ROW_CASES.values()))
     assert covered == set(ROW_FIELD_DEFINITIONS)
-    assert len(covered) == 79
     assert not {"id", "slug", "dry_run", "defer_rename", "poster_upload"} & covered
 
 
 @pytest.mark.parametrize("case", ROW_CASES)
 def test_sdk_each_row_field_persists_with_compatible_dependencies_and_null_resets(tmp_path, monkeypatch, case):
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
         app.state.scheduler.pause()
         collections_before = deepcopy(state.collections)
         created = _save(
@@ -240,7 +239,7 @@ def test_sdk_each_row_field_persists_with_compatible_dependencies_and_null_reset
 
 
 def test_sdk_row_invalid_dependencies_and_owner_only_controls_are_atomic(tmp_path, monkeypatch):
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, _state), wire.persistent():
         created = _save(
             wire,
             app,

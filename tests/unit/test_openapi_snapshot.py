@@ -33,22 +33,15 @@ def live_schema(tmp_path, monkeypatch):
 
 
 class TestTheOpenApiSnapshotIsCurrent:
-    def test_the_snapshot_exists(self):
+    def test_the_snapshot_matches_the_running_app(self, live_schema):
+        """Paths are compared first so a drift names the endpoint (a whole-document diff prints two 76 KB
+        blobs); the byte-for-byte check then catches a changed request/response SHAPE."""
         assert SNAPSHOT.exists(), f"{SNAPSHOT} is missing — `pnpm gen:api` has no offline source"
-
-    def test_every_route_the_app_serves_is_in_the_snapshot(self, live_schema):
-        """Paths are checked separately from the whole document so a drift names the endpoint.
-
-        A whole-document equality failure prints two 76 KB blobs and tells you nothing.
-        """
         snapshot = json.loads(SNAPSHOT.read_text())
         live_paths, snap_paths = set(live_schema["paths"]), set(snapshot["paths"])
 
         assert not live_paths - snap_paths, "endpoints exist but are NOT in the snapshot — regenerate it"
         assert not snap_paths - live_paths, "snapshot describes endpoints that no longer exist — regenerate it"
-
-    def test_the_snapshot_matches_byte_for_byte(self, live_schema):
-        """Catches a changed request/response SHAPE, which the path check above cannot see."""
         expected = json.dumps(live_schema, indent=2, sort_keys=True) + "\n"
         assert SNAPSHOT.read_text() == expected, (
             "the OpenAPI snapshot is stale — regenerate it (see this module's docstring)"

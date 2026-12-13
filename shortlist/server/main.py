@@ -400,9 +400,9 @@ def _warn_if_safe_mode_is_set_or_misspelt() -> None:
 async def _shutdown_services(
     app: FastAPI,
     bus: EventBus,
-    scheduler: AsyncIOScheduler,
-    watch_stream: WatchStream,
-    stream_task: asyncio.Task,
+    scheduler: AsyncIOScheduler | None,
+    watch_stream: WatchStream | None,
+    stream_task: asyncio.Task | None,
     engine: Engine,
 ) -> None:
     """Stop everything `lifespan` started, in dependency order; the awaited teardown steps each run even if one
@@ -410,20 +410,24 @@ async def _shutdown_services(
     from shortlist.server.services import jobs
 
     bus.close()
-    scheduler.shutdown(wait=False)
-    watch_stream.stop()
+    if scheduler is not None:
+        scheduler.shutdown(wait=False)
+    if watch_stream is not None:
+        watch_stream.stop()
     # Awaited, not just cancelled: `run()` closes every in-flight session on its way out, and
     # cancelling immediately makes that unreachable — every open session would survive the
     # restart with no `ended_at`, reading as "still playing" for ever.
     try:
-        try:
-            await asyncio.wait_for(stream_task, timeout=5)
-        except (TimeoutError, asyncio.CancelledError):
-            stream_task.cancel()
-            await asyncio.gather(stream_task, return_exceptions=True)
+        if stream_task is not None:
+            try:
+                await asyncio.wait_for(stream_task, timeout=5)
+            except (TimeoutError, asyncio.CancelledError):
+                stream_task.cancel()
+                await asyncio.gather(stream_task, return_exceptions=True)
     finally:
         try:
-            await watch_stream.shutdown()
+            if watch_stream is not None:
+                await watch_stream.shutdown()
         finally:
             # Cancelled callers can still own executor threads. Jobs may launch runs, so
             # join in that order before disposing the pool both services use.
@@ -436,7 +440,9 @@ async def _shutdown_services(
                     engine.dispose()
 
 
-def create_app(config_dir: Path | None = None) -> FastAPI:
+def create_app(config_dir: Path | None = None, *, background: bool = True) -> FastAPI:
+    """Build the app. `background=False` is for tests: the lifespan then starts neither the scheduler (with its
+    job worker) nor the playback listener. The server never passes it."""
     config_dir = config_dir or Path(os.environ.get("SHORTLIST_CONFIG", "/config"))
     config_dir.mkdir(parents=True, exist_ok=True)
     # Quiet uvicorn's per-request access log for the noise endpoints, so a run's DEBUG narration is
@@ -462,12 +468,16 @@ def create_app(config_dir: Path | None = None) -> FastAPI:
             stale, unfinished, restored = _abort_orphaned_runs(session, restore)
         _recover_from_previous_process(sessions, stale, restored)
 
-        scheduler = build_scheduler(app)
-        scheduler.start()
-        app.state.scheduler = scheduler
+        scheduler = None
+        if app.state.background:
+            scheduler = build_scheduler(app)
+            scheduler.start()
+            app.state.scheduler = scheduler
 
         await _resume_interrupted_runs(app, unfinished)
-        watch_stream, stream_task = _start_watch_stream(app)
+        watch_stream = stream_task = None
+        if app.state.background:
+            watch_stream, stream_task = _start_watch_stream(app)
         _warn_if_safe_mode_is_set_or_misspelt()
         # A stop signal ends the open event streams, which uvicorn otherwise waits on before shutting down.
         close_on_stop_signals(bus, asyncio.get_running_loop())
@@ -493,6 +503,7 @@ def create_app(config_dir: Path | None = None) -> FastAPI:
         openapi_url="/api/openapi.json" if docs_enabled else None,
     )
     app.state.config_dir = config_dir
+    app.state.background = background
     app.add_middleware(_SecurityHeaders)
 
     # Added last so it runs first, before routing.

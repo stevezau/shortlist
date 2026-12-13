@@ -192,6 +192,17 @@ def _preseed_schema(request: pytest.FixtureRequest) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _background_services(request: pytest.FixtureRequest):
+    """Test apps start without the scheduler and playback listener unless the test is marked
+    `background_services`: they cost startup time and race with the test's own queries."""
+    from tests import shared_app
+
+    shared_app.background_services = request.node.get_closest_marker("background_services") is not None
+    yield
+    shared_app.background_services = False
+
+
+@pytest.fixture(autouse=True)
 def _reset_shared_apps():
     """Hand the worker's shared app (`tests.shared_app`) to the next test as `create_app` left it."""
     yield

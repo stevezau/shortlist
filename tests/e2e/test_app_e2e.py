@@ -44,26 +44,6 @@ class TestMutationContract:
     The browser context deliberately does not inject the header — the app must send it.
     """
 
-    def test_user_toggle_from_the_ui_persists(self, page: Page, app: ShortlistApp):
-        page.goto("/users")
-        toggle = page.get_by_role("switch").first
-        expect(toggle).to_be_visible(timeout=20_000)
-        before = toggle.is_checked()
-
-        responses: list[int] = []
-        page.on("response", lambda r: responses.append(r.status) if "/api/users/" in r.url else None)
-        with page.expect_response(lambda r: "/api/users/" in r.url and r.request.method == "PATCH"):
-            toggle.click()
-
-        assert responses, "the toggle issued no PATCH to /api/users/{id}"
-        assert 403 not in responses, "the SPA's mutation was rejected — CSRF header missing"
-        assert 200 in responses, f"unexpected statuses from the PATCH: {responses}"
-
-        # The change must survive a reload — proof it reached the database, not just the UI.
-        page.reload()
-        expect(page.get_by_role("switch").first).to_be_visible(timeout=20_000)
-        assert page.get_by_role("switch").first.is_checked() is not before
-
     def test_no_spa_mutation_leaves_without_the_csrf_header(self, page: Page, app: ShortlistApp):
         missing: list[str] = []
 

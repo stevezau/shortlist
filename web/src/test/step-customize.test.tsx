@@ -86,7 +86,7 @@ describe("StepCustomize seeds from what is already saved", () => {
 
   it("does not overwrite a custom row name when the owner presses Save", async () => {
     renderStep();
-    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    await screen.findByDisplayValue("25");
 
     await userEvent.click(
       await screen.findByRole("button", { name: /^save/i }),

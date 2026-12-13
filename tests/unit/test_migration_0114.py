@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from shortlist.server.db.models import Collection
 from shortlist.server.db.session import make_engine
 from tests.db_helpers import disposing_engine
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config
 
 pytestmark = pytest.mark.real_migrations
 
@@ -24,7 +24,7 @@ def _columns(db_path, table: str) -> set[str]:
 
 
 def test_0114_adds_a_nullable_column_and_downgrade_removes_it(tmp_path):
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0113")
     db = tmp_path / "shortlist.db"
     with disposing_engine(make_engine(tmp_path)) as engine, Session(engine) as session:

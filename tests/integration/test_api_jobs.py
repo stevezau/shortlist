@@ -570,6 +570,7 @@ class TestEveryJobKindIsExplained:
             assert kind not in jobs.KINDS
 
 
+@pytest.mark.background_services
 class TestScheduleApi:
     """`GET /api/schedule` — everything on a timer, in one place.
 

@@ -9,7 +9,7 @@ from pathlib import Path
 from alembic import command
 
 from shortlist.server.db.session import run_migrations
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config
 
 _NEW = frozenset({"theme_mode", "explore_brief", "theme_days", "refresh_share", "repeat_cooldown_days", "avoid_rows"})
 
@@ -30,7 +30,7 @@ class TestExploreOverTime0099:
             assert columns[nullable] == (False, None)
 
     def test_existing_collection_keeps_today_s_behaviour(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0098")
+        command.upgrade(alembic_config(tmp_path), "0098")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             before = con.execute("SELECT id, slug, name FROM collections").fetchall()
         assert before
@@ -56,7 +56,7 @@ class TestExploreOverTime0099:
 
     def test_downgrade_drops_them_and_upgrade_is_repeatable(self, tmp_path: Path):
         run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0098")
+        command.downgrade(alembic_config(tmp_path), "0098")
         assert not (set(_collection_columns(tmp_path)) & _NEW)
         run_migrations(tmp_path)
         assert set(_collection_columns(tmp_path)) >= _NEW

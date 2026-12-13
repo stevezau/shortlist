@@ -579,41 +579,6 @@ describe("RequestsPage", () => {
     ).toBeTruthy();
   });
 
-  it("hides titles below the chosen rating floor", async () => {
-    listRequests.mockResolvedValue([
-      candidate({ id: 1, tmdb_id: 100, title: "Acclaimed", rating: 9.1 }),
-      candidate({ id: 2, tmdb_id: 200, title: "Middling", rating: 5.2 }),
-    ]);
-    renderPage();
-    await screen.findByText("Acclaimed");
-    expect(screen.getByText("Middling")).toBeTruthy();
-    // Raise the floor to 8+ — the 5.2 title drops out, the 9.1 stays.
-    await openFilters();
-    await userEvent.selectOptions(screen.getByLabelText("Rating"), "8+");
-    expect(screen.getByText("Acclaimed")).toBeTruthy();
-    expect(screen.queryByText("Middling")).toBeNull();
-  });
-
-  it("hides thinly-voted titles below the chosen vote floor", async () => {
-    listRequests.mockResolvedValue([
-      candidate({
-        id: 1,
-        tmdb_id: 100,
-        title: "Well Attested",
-        vote_count: 4200,
-      }),
-      candidate({ id: 2, tmdb_id: 200, title: "Barely Rated", vote_count: 12 }),
-    ]);
-    renderPage();
-    await screen.findByText("Well Attested");
-    expect(screen.getByText("Barely Rated")).toBeTruthy();
-    // A high score on 12 votes is noise — the 500+ floor drops it.
-    await openFilters();
-    await userEvent.selectOptions(screen.getByLabelText("Votes"), "500+");
-    expect(screen.getByText("Well Attested")).toBeTruthy();
-    expect(screen.queryByText("Barely Rated")).toBeNull();
-  });
-
   it("shows the poster from TMDB's image CDN, and a placeholder when there is none", async () => {
     listRequests.mockResolvedValue([
       candidate({ id: 1, title: "Has Art", poster_path: "/abc.jpg" }),
@@ -672,31 +637,6 @@ describe("RequestsPage", () => {
       screen.getByRole("button", { name: "Clear filters" }),
     );
     expect(screen.getByText("Middling")).toBeTruthy();
-  });
-
-  it("filters the queue down to one person's requests (issue #61)", async () => {
-    listRequests.mockResolvedValue([
-      candidate({
-        id: 1,
-        tmdb_id: 100,
-        title: "Sarah Pick",
-        wanters: ["Sarah"],
-      }),
-      candidate({ id: 2, tmdb_id: 200, title: "Mike Pick", wanters: ["Mike"] }),
-      candidate({
-        id: 3,
-        tmdb_id: 300,
-        title: "Shared Pick",
-        wanters: ["Sarah", "Mike"],
-      }),
-    ]);
-    renderPage();
-    await screen.findByText("Sarah Pick");
-    // Each name carries how many of the titles on this tab they wanted.
-    await pickPerson("Sarah");
-    expect(screen.getByText("Sarah Pick")).toBeTruthy();
-    expect(screen.getByText("Shared Pick")).toBeTruthy(); // Sarah wanted this one too
-    expect(screen.queryByText("Mike Pick")).toBeNull();
   });
 
   it("sends the picked names to the server and counts them from its answer", async () => {

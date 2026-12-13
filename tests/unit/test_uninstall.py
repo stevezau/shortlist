@@ -150,6 +150,7 @@ class TestUninstall:
         deleted = plex.delete_owned_collection.call_args.args[0]
         assert deleted.title == "✨ Picked for You"
 
+    @pytest.mark.background_services
     def test_disables_every_row_and_clears_its_schedule_so_nothing_rebuilds(self, client, monkeypatch):
         """Uninstall must switch every row off AND clear its cron jobs — otherwise the next scheduled
         run rebuilds the collections it just deleted and re-applies the restrictions it just undid."""

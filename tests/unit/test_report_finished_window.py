@@ -91,31 +91,18 @@ class TestFinishedNeverExceedsWatchedInAWindow:
         with sessions() as session:
             return effectiveness(session, window)
 
-    def test_the_headline_pair_stays_a_subset(self, sessions):
+    def test_the_headline_pair_and_every_breakdown_line_stay_a_subset(self, sessions):
         # Credited 40 days ago, finished 2 days ago — the exact case a long series produces.
         seed(sessions, tmdb_id=1, delivered_ago=50, watched_ago=40, finished_ago=2)
 
-        overall = self._report(sessions)["overall"]
+        report = self._report(sessions)
 
+        overall = report["overall"]
         assert overall["finished"] <= overall["watched"], (
             f"finished ({overall['finished']}) outran watched ({overall['watched']}) — "
             "the tile pair reads as nonsense and the trend segment overflows its bar"
         )
-
-    def test_the_per_user_line_stays_a_subset(self, sessions):
-        seed(sessions, tmdb_id=1, delivered_ago=50, watched_ago=40, finished_ago=2)
-
-        per_user = self._report(sessions)["per_user"]
-
-        for line in per_user:
-            assert line["finished"] <= line["watched"], f"'{line['watched']} watched · {line['finished']} finished'"
-
-    def test_the_per_row_line_stays_a_subset(self, sessions):
-        seed(sessions, tmdb_id=1, delivered_ago=50, watched_ago=40, finished_ago=2)
-
-        per_row = self._report(sessions)["per_row"]
-
-        for line in per_row:
+        for line in report["per_user"] + report["per_row"]:
             assert line["finished"] <= line["watched"], f"'{line['watched']} watched · {line['finished']} finished'"
 
     def test_a_pick_credited_and_finished_inside_the_window_counts_in_both(self, sessions):

@@ -22,24 +22,15 @@ import pytest
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import EngineConfig, RowSpec
 from shortlist.server.db.models import Event, Job
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import jobs
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
-
-
-@pytest.fixture
-def state(sessions):
+def state(app_sessions):
     """Minimal app.state: the queue only needs sessions and (optionally) a run_service."""
-    return SimpleNamespace(sessions=sessions, run_service=None)
+    return SimpleNamespace(sessions=app_sessions, run_service=None)
 
 
 def drain(state) -> int:
@@ -48,13 +39,13 @@ def drain(state) -> int:
 
 
 @pytest.fixture
-def sessions_state_with_cap(sessions):
+def sessions_state_with_cap(app_sessions):
     """An app.state whose `jobs.max_parallel_readonly` is pinned to 1."""
     from shortlist.server.settings_store import SettingsStore
 
-    with sessions() as session:
+    with app_sessions() as session:
         SettingsStore(session).set("jobs.max_parallel_readonly", 1)
-    return SimpleNamespace(sessions=sessions, run_service=None)
+    return SimpleNamespace(sessions=app_sessions, run_service=None)
 
 
 @pytest.fixture(autouse=True)
@@ -66,60 +57,60 @@ def _isolate_handlers():
     jobs._HANDLERS.update(original)
 
 
-def _job(sessions, job_id: int) -> Job:
-    with sessions() as session:
+def _job(app_sessions, job_id: int) -> Job:
+    with app_sessions() as session:
         return session.get(Job, job_id)
 
 
 class TestEnqueue:
-    def test_an_unknown_kind_is_refused_at_enqueue_time(self, sessions):
+    def test_an_unknown_kind_is_refused_at_enqueue_time(self, app_sessions):
         """Better to fail at the call site than to queue something nothing can ever run."""
         with pytest.raises(ValueError, match="unknown job kind"):
-            jobs.enqueue(sessions, "does.not.exist")
+            jobs.enqueue(app_sessions, "does.not.exist")
 
-    def test_a_queued_job_runs_and_records_its_result(self, state, sessions):
+    def test_a_queued_job_runs_and_records_its_result(self, state, app_sessions):
         jobs.handler("t.ok")(lambda st, payload: {"detail": f"did {payload['what']}"})
-        job_id = jobs.enqueue(sessions, "t.ok", {"what": "the thing"})
+        job_id = jobs.enqueue(app_sessions, "t.ok", {"what": "the thing"})
 
         assert drain(state) == 1
 
-        job = _job(sessions, job_id)
+        job = _job(app_sessions, job_id)
         assert job.status == "done"
         assert job.detail == "did the thing"
         assert job.finished_at is not None
 
 
 class TestRetry:
-    def test_a_failure_goes_back_to_queued_while_attempts_remain(self, state, sessions):
+    def test_a_failure_goes_back_to_queued_while_attempts_remain(self, state, app_sessions):
         jobs.handler("t.flaky")(lambda st, payload: (_ for _ in ()).throw(RuntimeError("Plex is down")))
-        job_id = jobs.enqueue(sessions, "t.flaky")
+        job_id = jobs.enqueue(app_sessions, "t.flaky")
 
         drain(state)
 
-        job = _job(sessions, job_id)
+        job = _job(app_sessions, job_id)
         assert job.status == "queued"  # will be retried
         assert job.attempts == 1
         assert "Plex is down" in job.error
 
-    def test_it_gives_up_after_max_attempts_and_raises_a_notification(self, state, sessions):
+    def test_it_gives_up_after_max_attempts_and_raises_a_notification(self, state, app_sessions):
         """A job that silently stops retrying is the old bug in a new hat — the operator must be told."""
         jobs.handler("t.doomed")(lambda st, payload: (_ for _ in ()).throw(RuntimeError("nope")))
-        job_id = jobs.enqueue(sessions, "t.doomed", max_attempts=1)
+        job_id = jobs.enqueue(app_sessions, "t.doomed", max_attempts=1)
 
         drain(state)
 
-        assert _job(sessions, job_id).status == "failed"
-        with sessions() as session:
+        assert _job(app_sessions, job_id).status == "failed"
+        with app_sessions() as session:
             assert session.query(Event).filter_by(scope="job.failed").count() == 1
 
-    def test_a_failed_job_backs_off_instead_of_hammering_a_sick_server(self, state, sessions):
+    def test_a_failed_job_backs_off_instead_of_hammering_a_sick_server(self, state, app_sessions):
         jobs.handler("t.flaky")(lambda st, payload: (_ for _ in ()).throw(RuntimeError("boom")))
-        jobs.enqueue(sessions, "t.flaky")
+        jobs.enqueue(app_sessions, "t.flaky")
 
         assert drain(state) == 1
         assert drain(state) == 0  # still inside the backoff window
 
-    def test_every_failed_attempt_keeps_its_own_error_when_the_job_is_retried(self, state, sessions, monkeypatch):
+    def test_every_failed_attempt_keeps_its_own_error_when_the_job_is_retried(self, state, app_sessions, monkeypatch):
         """`jobs.error` holds only the LATEST attempt, so a retried job's first failure was lost for
         good — production job 8150's was. Each attempt that goes back on the queue leaves its own
         event, and the final one is the `job.failed` event it always was."""
@@ -130,13 +121,13 @@ class TestRetry:
             raise RuntimeError(next(errors))
 
         jobs.handler("t.flaky")(flaky)
-        job_id = jobs.enqueue(sessions, "t.flaky", max_attempts=2)
+        job_id = jobs.enqueue(app_sessions, "t.flaky", max_attempts=2)
 
         drain(state)
         drain(state)
 
-        assert _job(sessions, job_id).status == "failed"
-        with sessions() as session:
+        assert _job(app_sessions, job_id).status == "failed"
+        with app_sessions() as session:
             retried = session.query(Event).filter_by(scope="job.attempt_failed").one()
             gave_up = session.query(Event).filter_by(scope="job.failed").one()
         # Warning, not error: the bell counts error events, and a retry is not news.
@@ -151,7 +142,7 @@ class TestRetry:
         assert gave_up.message["error"] == "RuntimeError: plex.tv said 429"
         assert gave_up.message["attempts"] == 2
 
-    def test_a_job_that_succeeds_on_a_retry_drops_its_earlier_error(self, state, sessions, monkeypatch):
+    def test_a_job_that_succeeds_on_a_retry_drops_its_earlier_error(self, state, app_sessions, monkeypatch):
         """Every consumer reads a non-null `error` as a failure; the first attempt's text survives in
         its `job.attempt_failed` event, so the column carries nothing a done job should show."""
         monkeypatch.setattr(jobs, "_BACKOFF_S", (0,))
@@ -164,117 +155,117 @@ class TestRetry:
             return {}
 
         jobs.handler("t.flaky")(flaky_then_fine)
-        job_id = jobs.enqueue(sessions, "t.flaky", max_attempts=2)
+        job_id = jobs.enqueue(app_sessions, "t.flaky", max_attempts=2)
 
         drain(state)
         drain(state)
 
-        job = _job(sessions, job_id)
+        job = _job(app_sessions, job_id)
         assert job.status == "done"
         assert job.error is None
-        with sessions() as session:
+        with app_sessions() as session:
             retried = session.query(Event).filter_by(scope="job.attempt_failed").one()
         assert retried.message["error"] == "RuntimeError: Plex is down"
 
-    def test_a_job_that_fails_its_final_attempt_keeps_its_error(self, state, sessions):
+    def test_a_job_that_fails_its_final_attempt_keeps_its_error(self, state, app_sessions):
         jobs.handler("t.doomed")(lambda st, payload: (_ for _ in ()).throw(RuntimeError("nope")))
-        job_id = jobs.enqueue(sessions, "t.doomed", max_attempts=1)
+        job_id = jobs.enqueue(app_sessions, "t.doomed", max_attempts=1)
 
         drain(state)
 
-        job = _job(sessions, job_id)
+        job = _job(app_sessions, job_id)
         assert job.status == "failed"
         assert job.error == "RuntimeError: nope"
 
-    def test_a_retried_attempts_error_is_stored_redacted(self, state, sessions):
+    def test_a_retried_attempts_error_is_stored_redacted(self, state, app_sessions):
         """The same redacted text `jobs.error` gets — a Plex error can carry a tokened URL (rule 9)."""
         jobs.handler("t.flaky")(
             lambda st, payload: (_ for _ in ()).throw(
                 RuntimeError("GET http://pms:32400/library/sections?X-Plex-Token=abc123secretXYZ failed")
             )
         )
-        jobs.enqueue(sessions, "t.flaky")
+        jobs.enqueue(app_sessions, "t.flaky")
 
         drain(state)
 
-        with sessions() as session:
+        with app_sessions() as session:
             retried = session.query(Event).filter_by(scope="job.attempt_failed").one()
         assert "abc123secretXYZ" not in retried.message["error"]
         assert "X-Plex-Token=REDACTED" in retried.message["error"]
 
 
 class TestRecovery:
-    def test_a_job_abandoned_by_a_dead_process_is_requeued(self, sessions):
+    def test_a_job_abandoned_by_a_dead_process_is_requeued(self, app_sessions):
         """The whole point of the table: work must survive the process that started it."""
         jobs.handler("t.ok")(lambda st, payload: {})
-        job_id = jobs.enqueue(sessions, "t.ok")
-        with sessions() as session:  # simulate a process killed mid-job
+        job_id = jobs.enqueue(app_sessions, "t.ok")
+        with app_sessions() as session:  # simulate a process killed mid-job
             job = session.get(Job, job_id)
             job.status = "running"
             job.started_at = datetime.now(UTC) - jobs.STALE_AFTER - timedelta(minutes=1)
             session.commit()
 
-        assert jobs.recover_stale(sessions) == 1
-        assert _job(sessions, job_id).status == "queued"
+        assert jobs.recover_stale(app_sessions) == 1
+        assert _job(app_sessions, job_id).status == "queued"
 
-    def test_boot_requeues_immediately_without_waiting_out_the_age_test(self, sessions):
+    def test_boot_requeues_immediately_without_waiting_out_the_age_test(self, app_sessions):
         """At startup nothing is running in THIS process, so a `running` row is definitionally
         abandoned. Making a restart wait out STALE_AFTER is 30 minutes of doing nothing."""
         jobs.handler("t.ok")(lambda st, payload: {})
-        job_id = jobs.enqueue(sessions, "t.ok")
-        with sessions() as session:
+        job_id = jobs.enqueue(app_sessions, "t.ok")
+        with app_sessions() as session:
             job = session.get(Job, job_id)
             job.status = "running"
             job.started_at = datetime.now(UTC)  # started a moment ago, then the process died
             session.commit()
 
-        assert jobs.recover_stale(sessions, boot=True) == 1
-        assert _job(sessions, job_id).status == "queued"
+        assert jobs.recover_stale(app_sessions, boot=True) == 1
+        assert _job(app_sessions, job_id).status == "queued"
 
-    def test_a_job_still_genuinely_running_is_left_alone(self, sessions):
+    def test_a_job_still_genuinely_running_is_left_alone(self, app_sessions):
         """Requeuing a merely-slow job would run it twice."""
         jobs.handler("t.ok")(lambda st, payload: {})
-        job_id = jobs.enqueue(sessions, "t.ok")
-        with sessions() as session:
+        job_id = jobs.enqueue(app_sessions, "t.ok")
+        with app_sessions() as session:
             job = session.get(Job, job_id)
             job.status = "running"
             job.started_at = datetime.now(UTC)
             session.commit()
 
-        assert jobs.recover_stale(sessions) == 0
-        assert _job(sessions, job_id).status == "running"
+        assert jobs.recover_stale(app_sessions) == 0
+        assert _job(app_sessions, job_id).status == "running"
 
 
 class TestPlexContention:
-    def test_no_job_starts_while_a_run_is_writing_to_plex(self, sessions):
+    def test_no_job_starts_while_a_run_is_writing_to_plex(self, app_sessions):
         """Runs and jobs are separate systems sharing one Plex and one throttled plex.tv. Interleaving
         their writes risks a job merging a share filter from a roster a run is mid-way through changing."""
         jobs.handler("t.ok")(lambda st, payload: {})
-        jobs.enqueue(sessions, "t.ok")
-        busy = SimpleNamespace(sessions=sessions, run_service=SimpleNamespace(is_running=lambda: True))
+        jobs.enqueue(app_sessions, "t.ok")
+        busy = SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(is_running=lambda: True))
 
         assert drain(busy) == 0
 
-    def test_a_cancelled_run_still_counts_as_busy(self, sessions):
+    def test_a_cancelled_run_still_counts_as_busy(self, app_sessions):
         """Cancellation is cooperative: the engine stops taking new users, then falls through to the
         privacy merge and promote for everyone already delivered. Treating "cancel requested" as
         "finished" opens the queue inside the exact merge->promote window rule 1 protects."""
         from shortlist.server.services.run_service import RunService
 
         jobs.handler("t.ok")(lambda st, payload: {})
-        jobs.enqueue(sessions, "t.ok")
+        jobs.enqueue(app_sessions, "t.ok")
         service = RunService.__new__(RunService)
         cancel = __import__("threading").Event()
         cancel.set()  # cancel requested — but the run is still merging filters and promoting
         service._cancels = {7: cancel}
-        cancelling = SimpleNamespace(sessions=sessions, run_service=service)
+        cancelling = SimpleNamespace(sessions=app_sessions, run_service=service)
 
         assert drain(cancelling) == 0
 
-    def test_the_job_runs_once_the_run_finishes(self, sessions):
+    def test_the_job_runs_once_the_run_finishes(self, app_sessions):
         jobs.handler("t.ok")(lambda st, payload: {})
-        jobs.enqueue(sessions, "t.ok")
-        idle = SimpleNamespace(sessions=sessions, run_service=SimpleNamespace(is_running=lambda: False))
+        jobs.enqueue(app_sessions, "t.ok")
+        idle = SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(is_running=lambda: False))
 
         assert drain(idle) == 1
 
@@ -307,68 +298,68 @@ class TestReaderWriterConcurrency:
 
         return state, make
 
-    def test_read_only_jobs_run_at_the_same_time(self, sessions, state):
+    def test_read_only_jobs_run_at_the_same_time(self, app_sessions, state):
         tracked, make = self._tracker()
         jobs._HANDLERS["sync.history"] = make("history")
         jobs._HANDLERS["backup.take"] = make("backup")
-        jobs.enqueue(sessions, "sync.history")
-        jobs.enqueue(sessions, "backup.take")
+        jobs.enqueue(app_sessions, "sync.history")
+        jobs.enqueue(app_sessions, "backup.take")
 
         assert drain(state) == 2
         assert tracked["peak"] == 2, "read-only jobs should not be queueing behind each other"
 
-    def test_plex_writers_never_overlap(self, sessions, state):
+    def test_plex_writers_never_overlap(self, app_sessions, state):
         tracked, make = self._tracker()
         jobs._HANDLERS["privacy.sync"] = make("privacy")
         jobs._HANDLERS["sync.check"] = make("check")
-        jobs.enqueue(sessions, "privacy.sync")
-        jobs.enqueue(sessions, "sync.check")
+        jobs.enqueue(app_sessions, "privacy.sync")
+        jobs.enqueue(app_sessions, "sync.check")
 
         assert drain(state) == 2
         assert tracked["peak"] == 1, "two share-filter merges ran at once — one of them lost its excludes"
 
-    def test_a_reader_and_a_writer_may_overlap(self, sessions, state):
+    def test_a_reader_and_a_writer_may_overlap(self, app_sessions, state):
         # Only writers contend. Backing up the database while filters merge is harmless.
         tracked, make = self._tracker()
         jobs._HANDLERS["privacy.sync"] = make("privacy")
         jobs._HANDLERS["backup.take"] = make("backup")
-        jobs.enqueue(sessions, "privacy.sync")
-        jobs.enqueue(sessions, "backup.take")
+        jobs.enqueue(app_sessions, "privacy.sync")
+        jobs.enqueue(app_sessions, "backup.take")
 
         assert drain(state) == 2
         assert tracked["peak"] == 2
 
-    def test_a_run_blocks_writers_but_not_readers(self, sessions):
+    def test_a_run_blocks_writers_but_not_readers(self, app_sessions):
         """The whole queue used to stop for the length of a run, so a server that ran for an hour did
         no maintenance at all in that time."""
         tracked, make = self._tracker()
         jobs._HANDLERS["privacy.sync"] = make("privacy")
         jobs._HANDLERS["backup.take"] = make("backup")
-        jobs.enqueue(sessions, "privacy.sync")
-        jobs.enqueue(sessions, "backup.take")
-        busy = SimpleNamespace(sessions=sessions, run_service=SimpleNamespace(is_running=lambda: True))
+        jobs.enqueue(app_sessions, "privacy.sync")
+        jobs.enqueue(app_sessions, "backup.take")
+        busy = SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(is_running=lambda: True))
 
         assert drain(busy) == 1
         assert tracked["order"] == ["backup"], "the writer ran while a run held Plex"
         # The writer is untouched and still queued — not failed, not counted as an attempt.
-        with sessions() as session:
+        with app_sessions() as session:
             writer = session.query(Job).filter_by(kind="privacy.sync").one()
             assert writer.status == "queued" and writer.attempts == 0
 
-    def test_history_sync_waits_for_a_run_even_though_it_only_reads(self, sessions):
+    def test_history_sync_waits_for_a_run_even_though_it_only_reads(self, app_sessions):
         """The run refreshes history itself and both saturate the same PMS endpoints, so running
         them together is pure waste."""
         tracked, make = self._tracker()
         jobs._HANDLERS["sync.history"] = make("history")
         jobs._HANDLERS["backup.take"] = make("backup")
-        jobs.enqueue(sessions, "sync.history")
-        jobs.enqueue(sessions, "backup.take")
-        busy = SimpleNamespace(sessions=sessions, run_service=SimpleNamespace(is_running=lambda: True))
+        jobs.enqueue(app_sessions, "sync.history")
+        jobs.enqueue(app_sessions, "backup.take")
+        busy = SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(is_running=lambda: True))
 
         assert drain(busy) == 1
         assert tracked["order"] == ["backup"]
 
-    def test_a_writer_stands_down_while_a_run_holds_the_lock(self, sessions):
+    def test_a_writer_stands_down_while_a_run_holds_the_lock(self, app_sessions):
         """The mirror of `test_plex_writers_never_overlap`, and the half that was missing.
 
         Jobs deferring to runs via `_plex_busy` used to be one-directional: it stopped a job STARTING
@@ -381,22 +372,22 @@ class TestReaderWriterConcurrency:
         async def scenario():
             ran: list[str] = []
             jobs._HANDLERS["privacy.sync"] = lambda st, payload: ran.append("privacy") or {}
-            jobs.enqueue(sessions, "privacy.sync")
-            claimed = jobs._claim(sessions)
+            jobs.enqueue(app_sessions, "privacy.sync")
+            claimed = jobs._claim(app_sessions)
             assert claimed is not None
             job_id, kind = claimed
-            busy = SimpleNamespace(sessions=sessions, run_service=SimpleNamespace(is_running=lambda: True))
+            busy = SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(is_running=lambda: True))
             async with jobs.plex_writer_lock():  # a run, holding it
-                await asyncio.wait_for(jobs._run_writer(busy, sessions, job_id, kind), timeout=2)
+                await asyncio.wait_for(jobs._run_writer(busy, app_sessions, job_id, kind), timeout=2)
             return ran
 
         assert asyncio.run(scenario()) == [], "a writer merged share filters while a run held the lock"
-        with sessions() as session:
+        with app_sessions() as session:
             job = session.query(Job).filter_by(kind="privacy.sync").one()
             # Back on the queue with its attempt returned: losing the race is not a failure.
             assert job.status == "queued" and job.attempts == 0
 
-    def test_a_writer_gives_up_on_the_lock_rather_than_parking_for_ever(self, sessions, state, monkeypatch):
+    def test_a_writer_gives_up_on_the_lock_rather_than_parking_for_ever(self, app_sessions, state, monkeypatch):
         """Bounds the late race: a run can take the lock between a writer's `_plex_busy` check and its
         acquire. Without a cap the writer waits for the run's full duration, inside a `finally` the
         drain lock is held across — freezing every other job, readers included."""
@@ -405,49 +396,49 @@ class TestReaderWriterConcurrency:
         async def scenario():
             ran: list[str] = []
             jobs._HANDLERS["privacy.sync"] = lambda st, payload: ran.append("privacy") or {}
-            jobs.enqueue(sessions, "privacy.sync")
-            claimed = jobs._claim(sessions)
+            jobs.enqueue(app_sessions, "privacy.sync")
+            claimed = jobs._claim(app_sessions)
             assert claimed is not None
             job_id, kind = claimed
             # Lock held, but nothing reports a run — so only the timeout can rescue this.
             async with jobs.plex_writer_lock():
-                await asyncio.wait_for(jobs._run_writer(state, sessions, job_id, kind), timeout=5)
+                await asyncio.wait_for(jobs._run_writer(state, app_sessions, job_id, kind), timeout=5)
             return ran
 
         assert asyncio.run(scenario()) == []
-        with sessions() as session:
+        with app_sessions() as session:
             job = session.query(Job).filter_by(kind="privacy.sync").one()
             assert job.status == "queued" and job.attempts == 0
 
-    def test_writers_still_run_serially_within_one_drain(self, sessions, state):
+    def test_writers_still_run_serially_within_one_drain(self, app_sessions, state):
         """ "Disable everyone" queues one `user.cleanup` per person and drains them inline, so they
         must all run — serially. A writer that refused to wait for another JOB would leave all but the
         first requeued, and the UI would report one person cleaned out of five."""
         tracked, make = self._tracker()
         jobs._HANDLERS["user.cleanup"] = make("cleanup")
         jobs._HANDLERS["privacy.sync"] = make("privacy")
-        jobs.enqueue(sessions, "user.cleanup", {"slug": "sarah"})
-        jobs.enqueue(sessions, "privacy.sync")
+        jobs.enqueue(app_sessions, "user.cleanup", {"slug": "sarah"})
+        jobs.enqueue(app_sessions, "privacy.sync")
 
         assert drain(state) == 2
         assert sorted(tracked["order"]) == ["cleanup", "privacy"], "a writer was left requeued"
         assert tracked["peak"] == 1, "and they still never overlapped"
 
-    def test_a_reader_still_runs_while_a_run_holds_the_writer_lock(self, sessions, state):
+    def test_a_reader_still_runs_while_a_run_holds_the_writer_lock(self, app_sessions, state):
         """The point of the lock being writer-only: a run must stop share-filter merges, not the
         database backup. Refusing everything for a run's duration is what this change removed."""
 
         async def scenario():
             done: list[str] = []
             jobs._HANDLERS["backup.take"] = lambda st, payload: done.append("backup") or {}
-            jobs.enqueue(sessions, "backup.take")
+            jobs.enqueue(app_sessions, "backup.take")
             async with jobs.plex_writer_lock():
                 await asyncio.wait_for(jobs.run_pending(state), timeout=5)
             return done
 
         assert asyncio.run(scenario()) == ["backup"]
 
-    def test_a_writer_that_loses_the_race_keeps_its_attempts(self, sessions):
+    def test_a_writer_that_loses_the_race_keeps_its_attempts(self, app_sessions):
         """A run starting between the claim and the lock is not a failure. Burning one of three
         attempts for it would retire a healthy job after three unlucky nights."""
         started = {"n": 0}
@@ -458,23 +449,23 @@ class TestReaderWriterConcurrency:
             return started["n"] > 1
 
         jobs._HANDLERS["privacy.sync"] = lambda st, payload: {}
-        jobs.enqueue(sessions, "privacy.sync")
-        racing = SimpleNamespace(sessions=sessions, run_service=SimpleNamespace(is_running=racing_is_running))
+        jobs.enqueue(app_sessions, "privacy.sync")
+        racing = SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(is_running=racing_is_running))
 
         drain(racing)
 
-        with sessions() as session:
+        with app_sessions() as session:
             job = session.query(Job).filter_by(kind="privacy.sync").one()
             assert job.status == "queued"
             assert job.attempts == 0, "a lost race must not count against the retry budget"
 
-    def test_the_reader_pool_is_capped(self, sessions, sessions_state_with_cap):
+    def test_the_reader_pool_is_capped(self, app_sessions, sessions_state_with_cap):
         """`jobs.max_parallel_readonly` is the dial for a PMS that objects to the concurrency."""
         tracked, make = self._tracker()
         jobs._HANDLERS["sync.history"] = make("history")
         jobs._HANDLERS["backup.take"] = make("backup")
-        jobs.enqueue(sessions, "sync.history")
-        jobs.enqueue(sessions, "backup.take")
+        jobs.enqueue(app_sessions, "sync.history")
+        jobs.enqueue(app_sessions, "backup.take")
 
         assert drain(sessions_state_with_cap) == 2
         assert tracked["peak"] == 1, "the cap was ignored"
@@ -614,7 +605,7 @@ class TestHandlers:
         source = inspect.getsource(user_sync.sync_users_from_state)
         assert "rename_after_nickname" in source
 
-    def test_hiding_a_paused_user_takes_every_row_off_every_surface(self, sessions):
+    def test_hiding_a_paused_user_takes_every_row_off_every_surface(self, app_sessions):
         """Pause keeps the collection and its label — so everyone else's exclude still matches, and
         unpausing is a re-promote rather than a full LLM rebuild."""
         collection = SimpleNamespace(title="✨ Movies Picked for You")
@@ -625,16 +616,16 @@ class TestHandlers:
         )
         ctx = SimpleNamespace(plex=plex, config=SimpleNamespace(label_prefix="shortlist", dry_run=False))
         state = SimpleNamespace(
-            sessions=sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
+            sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
         )
 
         result = jobs._HANDLERS["user.hide"](state, {"slug": "sarah"})
 
         assert result["hidden"] == ["✨ Movies Picked for You"]
-        with sessions() as session:
+        with app_sessions() as session:
             assert session.query(Event).filter_by(scope="user.pause.hide").count() == 1
 
-    def test_hiding_is_idempotent_when_the_rows_are_already_down(self, sessions):
+    def test_hiding_is_idempotent_when_the_rows_are_already_down(self, app_sessions):
         """Converge re-runs nightly over every collection; a no-op must cost reads, not writes."""
         collection = SimpleNamespace(title="✨ Movies Picked for You")
         plex = SimpleNamespace(
@@ -644,7 +635,7 @@ class TestHandlers:
         )
         ctx = SimpleNamespace(plex=plex, config=SimpleNamespace(label_prefix="shortlist", dry_run=False))
         state = SimpleNamespace(
-            sessions=sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
+            sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
         )
 
         assert jobs._HANDLERS["user.hide"](state, {"slug": "sarah"})["hidden"] == []
@@ -669,7 +660,7 @@ class TestRestoreAfterUnpause:
         placement_friends="library",  # everyone else's is Recommended-only, never Home
     )
 
-    def _state(self, sessions, *, promoted: list, merged: list, rows=(), merge_fails=False):
+    def _state(self, app_sessions, *, promoted: list, merged: list, rows=(), merge_fails=False):
         """A fake Plex + a stub `engine_run` that records the share-filter merge (or fails)."""
         config = EngineConfig(rows=list(rows), rows_defined=bool(rows))
         collection = SimpleNamespace(title="✨ Movies Picked for You" + row_marker(555000100), ratingKey=42)
@@ -710,7 +701,7 @@ class TestRestoreAfterUnpause:
         self._patched = (pipeline_mod, pipeline_mod.run)
         pipeline_mod.run = fake_engine_run
         return SimpleNamespace(
-            sessions=sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
+            sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
         )
 
     @pytest.fixture(autouse=True)
@@ -721,10 +712,10 @@ class TestRestoreAfterUnpause:
             module, original = self._patched
             module.run = original
 
-    def _add_user(self, sessions, **overrides):
+    def _add_user(self, app_sessions, **overrides):
         from shortlist.server.db.models import User
 
-        with sessions() as session:
+        with app_sessions() as session:
             session.add(
                 User(
                     plex_account_id=555000100,
@@ -736,33 +727,33 @@ class TestRestoreAfterUnpause:
             )
             session.commit()
 
-    def test_the_share_filters_are_merged_before_anything_is_promoted(self, sessions):
+    def test_the_share_filters_are_merged_before_anything_is_promoted(self, app_sessions):
         """plex-safety rule 1, outside a run. This used to be two queued jobs relying on the queue
         being FIFO — but `_claim` steps over a job whose retry backoff has not elapsed, so a filter
         pass that failed against a 503 plex.tv was skipped and the promotion behind it landed anyway."""
         promoted: list = []
         merged: list = []
-        self._add_user(sessions)
+        self._add_user(app_sessions)
 
-        jobs._HANDLERS["user.restore"](self._state(sessions, promoted=promoted, merged=merged), {"slug": "sarah"})
+        jobs._HANDLERS["user.restore"](self._state(app_sessions, promoted=promoted, merged=merged), {"slug": "sarah"})
 
         assert merged == [[]], "engine_run(ctx, []) merges every filter and builds nothing"
         assert promoted, "and only then is anything promoted"
 
-    def test_a_failed_filter_merge_promotes_nothing_at_all(self, sessions):
+    def test_a_failed_filter_merge_promotes_nothing_at_all(self, app_sessions):
         """The whole point of doing the merge in this handler: if it cannot be proven private, the row
         stays down and the JOB fails, so the queue retries the pair together."""
         promoted: list = []
         merged: list = []
-        self._add_user(sessions)
-        state = self._state(sessions, promoted=promoted, merged=merged, merge_fails=True)
+        self._add_user(app_sessions)
+        state = self._state(app_sessions, promoted=promoted, merged=merged, merge_fails=True)
 
         with pytest.raises(RuntimeError, match="503"):
             jobs._HANDLERS["user.restore"](state, {"slug": "sarah"})
 
         assert promoted == []
 
-    def test_one_account_refusing_its_filter_stops_the_promotion_for_everyone(self, sessions):
+    def test_one_account_refusing_its_filter_stops_the_promotion_for_everyone(self, app_sessions):
         """The likelier real shape, and the one the old stub could not produce.
 
         A privacy failure is reported on the RETURNED report, not raised — `_privacy_sync_phase`
@@ -773,8 +764,8 @@ class TestRestoreAfterUnpause:
         """
         promoted: list = []
         merged: list = []
-        self._add_user(sessions)
-        state = self._state(sessions, promoted=promoted, merged=merged)
+        self._add_user(app_sessions)
+        state = self._state(app_sessions, promoted=promoted, merged=merged)
         import shortlist.engine.pipeline as pipeline_mod
 
         pipeline_mod.run = lambda ctx, users: SimpleNamespace(
@@ -802,7 +793,7 @@ class TestRestoreAfterUnpause:
 
         assert promoted == [], "nothing may be promoted while any account's excludes are unwritten"
 
-    def test_privacy_sync_leaves_the_recommended_shelf_order_alone(self, sessions):
+    def test_privacy_sync_leaves_the_recommended_shelf_order_alone(self, app_sessions):
         """Who can SEE a row is this job's business; where it SITS on the shelf is the nightly run's.
 
         `rows.visibility` already says so of itself and turns ordering off; this handler was missed.
@@ -811,7 +802,7 @@ class TestRestoreAfterUnpause:
         maintainer's Plex (2026-09-08) for a position that only changes when a row is built.
         """
         seen: list[bool] = []
-        state = self._state(sessions, promoted=[], merged=[])
+        state = self._state(app_sessions, promoted=[], merged=[])
         import shortlist.engine.pipeline as pipeline_mod
 
         def fake_run(ctx, users):
@@ -844,10 +835,10 @@ class TestRestoreAfterUnpause:
 
         assert seen == [False], "the privacy pass must not reorder the shelf"
 
-    def test_privacy_sync_says_when_it_switched_an_owners_restriction_back_on(self, sessions):
+    def test_privacy_sync_says_when_it_switched_an_owners_restriction_back_on(self, app_sessions):
         """This job persists no run, so if it is the pass that repairs a #116 filter, its detail line is
         the only place the owner is told an account's own Plex restriction applies again."""
-        state = self._state(sessions, promoted=[], merged=[])
+        state = self._state(app_sessions, promoted=[], merged=[])
         import shortlist.engine.pipeline as pipeline_mod
 
         pipeline_mod.run = lambda ctx, users: SimpleNamespace(
@@ -876,14 +867,14 @@ class TestRestoreAfterUnpause:
 
         assert "sarah" in result["detail"]
         assert "restriction" in result["detail"]
-        with sessions() as session:
+        with app_sessions() as session:
             from shortlist.server.db.models import Event
 
             restored = session.query(Event).filter_by(scope="privacy.restriction_restored").all()
             assert [e.message["username"] for e in restored] == ["sarah"], "the bell reads this, not the detail"
         assert "mike" in result["detail"], "an account nothing can hide must reach the Jobs page too"
 
-    def test_user_restore_leaves_the_recommended_shelf_order_alone(self, sessions):
+    def test_user_restore_leaves_the_recommended_shelf_order_alone(self, app_sessions):
         """Un-pausing one person ran the WHOLE placement phase and audited none of it.
 
         This handler never calls `_audit_hub_orderings`, so every hub it moved on Plex was a write
@@ -892,8 +883,8 @@ class TestRestoreAfterUnpause:
         the order, as `privacy.sync` and `rows.visibility` already say of themselves.
         """
         seen: list[bool] = []
-        self._add_user(sessions)
-        state = self._state(sessions, promoted=[], merged=[])
+        self._add_user(app_sessions)
+        state = self._state(app_sessions, promoted=[], merged=[])
         import shortlist.engine.pipeline as pipeline_mod
 
         def fake_run(ctx, users):
@@ -926,10 +917,10 @@ class TestRestoreAfterUnpause:
 
         assert seen == [False], "restoring a user must not reorder the shelf"
 
-    def test_a_failed_pass_names_the_blocked_account_even_when_verification_also_failed(self, sessions):
+    def test_a_failed_pass_names_the_blocked_account_even_when_verification_also_failed(self, app_sessions):
         """Round-9 audit: the read-back now runs after an earlier failure, and its `report.error` hid the
         named blocker — the account the owner actually has to go and fix."""
-        state = self._state(sessions, promoted=[], merged=[])
+        state = self._state(app_sessions, promoted=[], merged=[])
         import shortlist.engine.pipeline as pipeline_mod
 
         pipeline_mod.run = lambda ctx, users: SimpleNamespace(
@@ -958,11 +949,11 @@ class TestRestoreAfterUnpause:
         assert "could not verify filters" in str(raised.value)
         assert "kid (plex account 500)" in str(raised.value)
 
-    def test_privacy_sync_does_not_report_success_when_no_filter_was_written(self, sessions):
+    def test_privacy_sync_does_not_report_success_when_no_filter_was_written(self, app_sessions):
         """It read only `swept_rows`/`converged` and returned a result dict, so `_finish` marked the
         job `done` — "Share filters merged for every account" — and retired an owed HIDE from the
         durable queue. Nothing retried it, and the Jobs page said it had worked."""
-        state = self._state(sessions, promoted=[], merged=[])
+        state = self._state(app_sessions, promoted=[], merged=[])
         import shortlist.engine.pipeline as pipeline_mod
 
         pipeline_mod.run = lambda ctx, users: SimpleNamespace(
@@ -999,21 +990,21 @@ class TestRestoreAfterUnpause:
             ("managed", {"shared": False, "home": False, "recommended": True}),
         ],
     )
-    def test_it_promotes_onto_the_surfaces_the_row_actually_asks_for(self, sessions, user_type, expected):
+    def test_it_promotes_onto_the_surfaces_the_row_actually_asks_for(self, app_sessions, user_type, expected):
         """Asserted against a REAL RowSpec with a non-default placement. With `rows=[]` the title lookup
         misses and every collection takes `_promote_one`'s no-spec fallback, so an assertion there would
         pass with the row's placement wrong in every field."""
         promoted: list = []
         merged: list = []
-        self._add_user(sessions, user_type=user_type)
+        self._add_user(app_sessions, user_type=user_type)
 
         jobs._HANDLERS["user.restore"](
-            self._state(sessions, promoted=promoted, merged=merged, rows=[self.ROW]), {"slug": "sarah"}
+            self._state(app_sessions, promoted=promoted, merged=merged, rows=[self.ROW]), {"slug": "sarah"}
         )
 
         assert [kwargs for _title, kwargs in promoted] == [expected]
 
-    def test_a_users_own_row_name_override_still_finds_their_collection(self, sessions):
+    def test_a_users_own_row_name_override_still_finds_their_collection(self, app_sessions):
         """`resolve_row_template` puts a user's `row_name_tpl` ABOVE the global template, so a profile
         built without it renders the wrong title here, matches nothing, and drops the row onto the
         fallback's surfaces — which for a `placement=off` row means putting it somewhere the operator
@@ -1023,9 +1014,9 @@ class TestRestoreAfterUnpause:
         one where the per-user override is consulted at all."""
         promoted: list = []
         merged: list = []
-        self._add_user(sessions, prefs={"row_name_tpl": "🌟 My Own Picks"})
+        self._add_user(app_sessions, prefs={"row_name_tpl": "🌟 My Own Picks"})
         default_row = replace(self.ROW, name_template="")
-        state = self._state(sessions, promoted=promoted, merged=merged, rows=[default_row])
+        state = self._state(app_sessions, promoted=promoted, merged=merged, rows=[default_row])
         # Their collection carries the title THEIR template renders to, not the global one.
         ctx = state.run_service.build_context(dry_run=False)
         collection = ctx.plex.find_owned_collections(None, "shortlist_sarah")[0]
@@ -1035,7 +1026,7 @@ class TestRestoreAfterUnpause:
 
         assert [kwargs for _t, kwargs in promoted] == [{"shared": False, "home": False, "recommended": True}]
 
-    def test_a_top_seed_row_is_placed_from_the_ledger_with_no_run_history_at_all(self, sessions):
+    def test_a_top_seed_row_is_placed_from_the_ledger_with_no_run_history_at_all(self, app_sessions):
         """The last gap the ledger closes. A `{top_seed}` title is different every run, so nothing can
         re-render it — and the run breakdown that used to answer "which row is this?" is scoped to one
         run and erased by `DELETE /api/runs`. The ratingKey is the only handle left, and without it the
@@ -1047,14 +1038,14 @@ class TestRestoreAfterUnpause:
 
         promoted: list = []
         merged: list = []
-        self._add_user(sessions)
+        self._add_user(app_sessions)
         row = replace(self.ROW, name_template="Because you watched {top_seed}")
-        state = self._state(sessions, promoted=promoted, merged=merged, rows=[row])
+        state = self._state(app_sessions, promoted=promoted, merged=merged, rows=[row])
         ctx = state.run_service.build_context(dry_run=False)
         ctx.plex.find_owned_collections(None, "shortlist_sarah")[0].title = "Because you watched Dune" + row_marker(
             555000100
         )
-        with sessions() as session:
+        with app_sessions() as session:
             user_id = session.query(User).filter_by(slug="sarah").one().id
             assert user_id
             session.add(
@@ -1068,18 +1059,18 @@ class TestRestoreAfterUnpause:
         # fallback's "show it on their Home".
         assert [kwargs for _t, kwargs in promoted] == [{"shared": False, "home": False, "recommended": True}]
 
-    def test_an_unidentifiable_row_is_left_alone_when_a_row_is_hidden_today(self, sessions):
+    def test_an_unidentifiable_row_is_left_alone_when_a_row_is_hidden_today(self, app_sessions):
         """Un-pausing someone on a row's day off. A `{top_seed}` collection with no ledger key and no
         recorded title matches no row, and the no-spec fallback would put it on their Home on the very
         day its schedule hides it. `_promote_phase` and `rows.visibility` both leave such a collection
         alone whenever a row is hidden today; the restore has to agree with them."""
         promoted: list = []
         merged: list = []
-        self._add_user(sessions)
+        self._add_user(app_sessions)
         hidden_today = replace(
             self.ROW, name_template="Because you watched {top_seed}", placement="off", placement_friends="off"
         )
-        state = self._state(sessions, promoted=promoted, merged=merged, rows=[hidden_today])
+        state = self._state(app_sessions, promoted=promoted, merged=merged, rows=[hidden_today])
         ctx = state.run_service.build_context(dry_run=False)
         ctx.plex.find_owned_collections(None, "shortlist_sarah")[0].title = "Because you watched Dune" + row_marker(
             555000100
@@ -1089,15 +1080,15 @@ class TestRestoreAfterUnpause:
 
         assert promoted == []
 
-    def test_an_unidentifiable_row_is_still_shown_when_no_row_is_hidden_today(self, sessions):
+    def test_an_unidentifiable_row_is_still_shown_when_no_row_is_hidden_today(self, app_sessions):
         """The other cell. With nothing scheduled off, the fallback showing the row is the safe direction:
         leaving it alone would make an un-paused person's row silently stay missing."""
         promoted: list = []
         merged: list = []
-        self._add_user(sessions)
+        self._add_user(app_sessions)
         # `placement="both"`: `ROW`'s owner copy is `off`, which counts as a row placed nowhere.
         row = replace(self.ROW, name_template="Because you watched {top_seed}", placement="both")
-        state = self._state(sessions, promoted=promoted, merged=merged, rows=[row])
+        state = self._state(app_sessions, promoted=promoted, merged=merged, rows=[row])
         ctx = state.run_service.build_context(dry_run=False)
         ctx.plex.find_owned_collections(None, "shortlist_sarah")[0].title = "Because you watched Dune" + row_marker(
             555000100
@@ -1108,18 +1099,18 @@ class TestRestoreAfterUnpause:
         # The no-spec fallback for a shared account: their own Home, never the owner's shelf.
         assert [kwargs for _t, kwargs in promoted] == [{"shared": True, "home": False, "recommended": False}]
 
-    def test_the_ledger_wins_over_a_stale_recorded_title(self, sessions):
+    def test_the_ledger_wins_over_a_stale_recorded_title(self, app_sessions):
         """Both sources can disagree — a title recorded before a rename, against a ratingKey that
         cannot go stale. Identity has to win, or a renamed row is placed by whatever it used to be."""
         from shortlist.server.db.models import Delivery, Run, RunUser, User
 
         promoted: list = []
         merged: list = []
-        self._add_user(sessions)
-        state = self._state(sessions, promoted=promoted, merged=merged, rows=[self.ROW])
+        self._add_user(app_sessions)
+        state = self._state(app_sessions, promoted=promoted, merged=merged, rows=[self.ROW])
         ctx = state.run_service.build_context(dry_run=False)
         ctx.plex.find_owned_collections(None, "shortlist_sarah")[0].title = "Renamed Since" + row_marker(555000100)
-        with sessions() as session:
+        with app_sessions() as session:
             user = session.query(User).filter_by(slug="sarah").one()
             run = Run(trigger="manual", status="ok")
             session.add(run)
@@ -1143,7 +1134,7 @@ class TestRestoreAfterUnpause:
 
         assert [kwargs for _t, kwargs in promoted] == [{"shared": False, "home": False, "recommended": True}]
 
-    def test_a_top_seed_row_is_placed_from_what_the_last_run_delivered(self, sessions):
+    def test_a_top_seed_row_is_placed_from_what_the_last_run_delivered(self, app_sessions):
         """A `{top_seed}` title is different every run, so it cannot be re-rendered from the template.
         The last run's breakdown is the only record of which row a collection belongs to — without it
         the row takes the no-spec fallback and lands on a surface its placement switched off."""
@@ -1151,14 +1142,14 @@ class TestRestoreAfterUnpause:
 
         promoted: list = []
         merged: list = []
-        self._add_user(sessions)
+        self._add_user(app_sessions)
         row = replace(self.ROW, name_template="Because you watched {top_seed}")
-        state = self._state(sessions, promoted=promoted, merged=merged, rows=[row])
+        state = self._state(app_sessions, promoted=promoted, merged=merged, rows=[row])
         ctx = state.run_service.build_context(dry_run=False)
         ctx.plex.find_owned_collections(None, "shortlist_sarah")[0].title = "Because you watched Dune" + row_marker(
             555000100
         )
-        with sessions() as session:
+        with app_sessions() as session:
             user = session.query(User).filter_by(slug="sarah").one()
             run = Run(trigger="manual", status="ok")
             session.add(run)
@@ -1179,38 +1170,38 @@ class TestRestoreAfterUnpause:
 
         assert [kwargs for _t, kwargs in promoted] == [{"shared": False, "home": False, "recommended": True}]
 
-    def test_a_replayed_job_does_nothing_once_the_user_is_paused_again(self, sessions):
+    def test_a_replayed_job_does_nothing_once_the_user_is_paused_again(self, app_sessions):
         """Jobs are replayed after a crash with no way to know how far they got. This is the one
         handler that makes rows MORE visible, so a stale replay must not un-hide someone the owner
         has since paused."""
         promoted: list = []
         merged: list = []
-        self._add_user(sessions, prefs={"paused": True})
+        self._add_user(app_sessions, prefs={"paused": True})
 
         result = jobs._HANDLERS["user.restore"](
-            self._state(sessions, promoted=promoted, merged=merged), {"slug": "sarah"}
+            self._state(app_sessions, promoted=promoted, merged=merged), {"slug": "sarah"}
         )
 
         assert promoted == [] and merged == []
         assert "no longer an un-paused user" in result["detail"]
 
-    def test_a_replayed_job_does_nothing_once_the_user_is_disabled(self, sessions):
+    def test_a_replayed_job_does_nothing_once_the_user_is_disabled(self, app_sessions):
         promoted: list = []
         merged: list = []
-        self._add_user(sessions, enabled=False)
+        self._add_user(app_sessions, enabled=False)
 
-        jobs._HANDLERS["user.restore"](self._state(sessions, promoted=promoted, merged=merged), {"slug": "sarah"})
+        jobs._HANDLERS["user.restore"](self._state(app_sessions, promoted=promoted, merged=merged), {"slug": "sarah"})
 
         assert promoted == []
 
-    def test_a_user_deleted_since_the_job_was_queued_is_not_an_error(self, sessions):
+    def test_a_user_deleted_since_the_job_was_queued_is_not_an_error(self, app_sessions):
         """A failed handler is retried three times and then raises a notification. "The user is gone"
         is a correct outcome, not a failure to escalate."""
         promoted: list = []
         merged: list = []
 
         result = jobs._HANDLERS["user.restore"](
-            self._state(sessions, promoted=promoted, merged=merged), {"slug": "ghost"}
+            self._state(app_sessions, promoted=promoted, merged=merged), {"slug": "ghost"}
         )
 
         assert promoted == [] and result["restored"] == []
@@ -1239,15 +1230,15 @@ class TestSafeMode:
             plex=plex, config=EngineConfig(dry_run=True), write_lock=None, delivered_seasons={}, previous_recipes={}
         )
 
-    def _state(self, sessions, ctx):
+    def _state(self, app_sessions, ctx):
         return SimpleNamespace(
-            sessions=sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
+            sessions=app_sessions, run_service=SimpleNamespace(build_context=lambda dry_run, plex_only=False: ctx)
         )
 
-    def _add_sarah(self, sessions, **overrides):
+    def _add_sarah(self, app_sessions, **overrides):
         from shortlist.server.db.models import User
 
-        with sessions() as session:
+        with app_sessions() as session:
             session.add(
                 User(
                     plex_account_id=555000100,
@@ -1259,9 +1250,9 @@ class TestSafeMode:
             )
             session.commit()
 
-    def test_restoring_an_un_paused_user_promotes_nothing(self, sessions, monkeypatch):
+    def test_restoring_an_un_paused_user_promotes_nothing(self, app_sessions, monkeypatch):
         wrote: list = []
-        self._add_sarah(sessions)
+        self._add_sarah(app_sessions)
         import shortlist.engine.pipeline as pipeline_mod
 
         # A clean report — the real shape. `run()` returns one; it does not return None.
@@ -1289,18 +1280,18 @@ class TestSafeMode:
             ),
         )
 
-        result = jobs._HANDLERS["user.restore"](self._state(sessions, self._ctx(wrote=wrote)), {"slug": "sarah"})
+        result = jobs._HANDLERS["user.restore"](self._state(app_sessions, self._ctx(wrote=wrote)), {"slug": "sarah"})
 
         assert wrote == []
         assert result["restored"] == []
 
-    def test_hiding_a_paused_user_writes_nothing_but_still_reports_the_plan(self, sessions):
+    def test_hiding_a_paused_user_writes_nothing_but_still_reports_the_plan(self, app_sessions):
         """A preview has to say what WOULD change, or an operator cannot tell "nothing to do" from
         "safe mode swallowed it"."""
         wrote: list = []
-        self._add_sarah(sessions)
+        self._add_sarah(app_sessions)
 
-        result = jobs._HANDLERS["user.hide"](self._state(sessions, self._ctx(wrote=wrote)), {"slug": "sarah"})
+        result = jobs._HANDLERS["user.hide"](self._state(app_sessions, self._ctx(wrote=wrote)), {"slug": "sarah"})
 
         assert wrote == []
         assert len(result["hidden"]) == 1 and result["dry_run"] is True
@@ -1317,7 +1308,7 @@ class TestCleanupForgetsTheLedger:
     against a real PMS, not by these tests — which is why this one exists.
     """
 
-    def _state(self, sessions, *, removed: list[str]):
+    def _state(self, app_sessions, *, removed: list[str]):
         plex = SimpleNamespace(
             sections=lambda: [SimpleNamespace(title="Movies", key=1, type="movie")],
             find_owned_collections=lambda section, label: (
@@ -1342,55 +1333,55 @@ class TestCleanupForgetsTheLedger:
                 previous_recipes={},
             )
 
-        return SimpleNamespace(sessions=sessions, run_service=SimpleNamespace(build_context=build_context))
+        return SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(build_context=build_context))
 
-    def _ledger(self, sessions) -> list[tuple]:
+    def _ledger(self, app_sessions) -> list[tuple]:
         from shortlist.server.db.models import Delivery
 
-        with sessions() as session:
+        with app_sessions() as session:
             return [(d.user_slug, d.library_key) for d in session.query(Delivery)]
 
-    def _seed(self, sessions):
+    def _seed(self, app_sessions):
         from shortlist.server.db.models import Delivery
 
-        with sessions() as session:
+        with app_sessions() as session:
             session.add(Delivery(collection_slug="picked", user_slug="sarah", library_key="1", rating_key=900))
             session.add(Delivery(collection_slug="picked", user_slug="mike", library_key="1", rating_key=901))
             session.commit()
 
-    def test_it_forgets_that_users_rows_and_nobody_elses(self, sessions):
-        self._seed(sessions)
+    def test_it_forgets_that_users_rows_and_nobody_elses(self, app_sessions):
+        self._seed(app_sessions)
 
-        jobs._HANDLERS["user.cleanup"](self._state(sessions, removed=["✨ Picked for You"]), {"slug": "sarah"})
+        jobs._HANDLERS["user.cleanup"](self._state(app_sessions, removed=["✨ Picked for You"]), {"slug": "sarah"})
 
-        assert self._ledger(sessions) == [("mike", "1")]
+        assert self._ledger(app_sessions) == [("mike", "1")]
 
-    def test_a_dry_run_leaves_the_ledger_alone(self, sessions, monkeypatch):
+    def test_a_dry_run_leaves_the_ledger_alone(self, app_sessions, monkeypatch):
         """A preview removed nothing, so the ledger must still be able to address what it previewed."""
         import shortlist.server.safe_mode as safe_mode
 
         monkeypatch.setattr(safe_mode, "force_dry_run", lambda: True)
-        self._seed(sessions)
+        self._seed(app_sessions)
 
-        jobs._HANDLERS["user.cleanup"](self._state(sessions, removed=["✨ Picked for You"]), {"slug": "sarah"})
+        jobs._HANDLERS["user.cleanup"](self._state(app_sessions, removed=["✨ Picked for You"]), {"slug": "sarah"})
 
-        assert sorted(self._ledger(sessions)) == [("mike", "1"), ("sarah", "1")]
+        assert sorted(self._ledger(app_sessions)) == [("mike", "1"), ("sarah", "1")]
 
 
 class TestStaleSweepDoesNotDuplicate:
     """The periodic sweep exists to reclaim work a DEAD process abandoned. It must not touch work
     this process is still holding."""
 
-    def _job(self, sessions, **kw):
+    def _job(self, app_sessions, **kw):
         from shortlist.server.db.models import Job
 
-        with sessions() as session:
+        with app_sessions() as session:
             job = Job(kind="user.cleanup", status="running", payload={}, **kw)
             session.add(job)
             session.commit()
             return job.id
 
-    def test_a_job_waiting_on_the_writer_lock_is_not_requeued(self, sessions):
+    def test_a_job_waiting_on_the_writer_lock_is_not_requeued(self, app_sessions):
         """`_claim` leaves `started_at` unset until `_execute` stamps it, so a writer waiting up to
         WRITER_LOCK_WAIT_S for the Plex lock sits at running/None. Requeuing that is not recovery,
         it is duplication — the original coroutine is alive and about to run it, and the requeued
@@ -1399,34 +1390,34 @@ class TestStaleSweepDoesNotDuplicate:
         from shortlist.server.db.models import Job
         from shortlist.server.services.jobs import recover_stale
 
-        job_id = self._job(sessions, started_at=None, attempts=1)
+        job_id = self._job(app_sessions, started_at=None, attempts=1)
 
-        assert recover_stale(sessions, boot=False) == 0
-        with sessions() as session:
+        assert recover_stale(app_sessions, boot=False) == 0
+        with app_sessions() as session:
             assert session.get(Job, job_id).status == "running"
 
-    def test_boot_DOES_reclaim_one_because_no_coroutine_survived_the_restart(self, sessions):
+    def test_boot_DOES_reclaim_one_because_no_coroutine_survived_the_restart(self, app_sessions):
         """Same state, opposite meaning: after a restart nothing is holding it."""
         from shortlist.server.db.models import Job
         from shortlist.server.services.jobs import recover_stale
 
-        job_id = self._job(sessions, started_at=None, attempts=1)
+        job_id = self._job(app_sessions, started_at=None, attempts=1)
 
-        assert recover_stale(sessions, boot=True) == 1
-        with sessions() as session:
+        assert recover_stale(app_sessions, boot=True) == 1
+        with app_sessions() as session:
             assert session.get(Job, job_id).status == "queued"
 
-    def test_a_genuinely_stuck_job_is_still_reclaimed(self, sessions):
+    def test_a_genuinely_stuck_job_is_still_reclaimed(self, app_sessions):
         """The sweep must keep doing its actual job for work that started and then died."""
         from datetime import UTC, datetime, timedelta
 
         from shortlist.server.db.models import Job
         from shortlist.server.services.jobs import STALE_AFTER, recover_stale
 
-        job_id = self._job(sessions, started_at=datetime.now(UTC) - STALE_AFTER - timedelta(minutes=1))
+        job_id = self._job(app_sessions, started_at=datetime.now(UTC) - STALE_AFTER - timedelta(minutes=1))
 
-        assert recover_stale(sessions, boot=False) == 1
-        with sessions() as session:
+        assert recover_stale(app_sessions, boot=False) == 1
+        with app_sessions() as session:
             assert session.get(Job, job_id).status == "queued"
 
 
@@ -1443,14 +1434,14 @@ class TestTheAuditRecordsTheEffectiveDryRun:
     """
 
     @pytest.fixture
-    def state(self, sessions, monkeypatch):
+    def state(self, app_sessions, monkeypatch):
 
         from shortlist.server.services import run_service as run_service_mod
         from shortlist.server.services.run_service import RunService
         from shortlist.server.services.sse import EventBus
 
         monkeypatch.setattr(run_service_mod, "force_dry_run", lambda: True)  # SHORTLIST_DRY_RUN=1
-        service = RunService(sessions, EventBus(), None)
+        service = RunService(app_sessions, EventBus(), None)
         plex = SimpleNamespace(
             sections=lambda: [SimpleNamespace(title="Movies", key=1, type="movie")],
             find_owned_collections=lambda section, label: [],
@@ -1462,39 +1453,39 @@ class TestTheAuditRecordsTheEffectiveDryRun:
             "build_plex_only",
             lambda *, dry_run: SimpleNamespace(plex=plex, config=EngineConfig(dry_run=dry_run)),
         )
-        return SimpleNamespace(sessions=sessions, run_service=service, secrets=None)
+        return SimpleNamespace(sessions=app_sessions, run_service=service, secrets=None)
 
-    def _audited(self, sessions, scope: str) -> list[bool]:
-        with sessions() as session:
+    def _audited(self, app_sessions, scope: str) -> list[bool]:
+        with app_sessions() as session:
             return [e.message.get("dry_run") for e in session.query(Event).filter_by(scope=scope)]
 
-    def test_removing_a_disabled_persons_rows(self, state, sessions):
+    def test_removing_a_disabled_persons_rows(self, state, app_sessions):
         result = jobs._HANDLERS["user.cleanup"](state, {"slug": "sarah", "dry_run": False})
 
         assert result["dry_run"] is True
-        assert self._audited(sessions, "user.disable.cleanup") == [True]
+        assert self._audited(app_sessions, "user.disable.cleanup") == [True]
 
-    def test_hiding_a_paused_persons_rows(self, state, sessions):
+    def test_hiding_a_paused_persons_rows(self, state, app_sessions):
         result = jobs._HANDLERS["user.hide"](state, {"slug": "sarah", "dry_run": False})
 
         assert result["dry_run"] is True
-        assert self._audited(sessions, "user.pause.hide") == [True]
+        assert self._audited(app_sessions, "user.pause.hide") == [True]
 
-    def test_reconciling_a_changed_row(self, state, sessions):
+    def test_reconciling_a_changed_row(self, state, app_sessions):
         """The one that hardcoded `"dry_run": False` into its Event."""
         result = jobs._HANDLERS["row.reconcile"](state, {"slug": "picked", "build": "per_person"})
 
         assert result["dry_run"] is True
-        assert self._audited(sessions, "row.reconcile") == [True]
+        assert self._audited(app_sessions, "row.reconcile") == [True]
         assert result["detail"].startswith("Would remove")
 
-    def test_no_audit_row_claims_a_timestamp_of_its_own(self, state, sessions):
+    def test_no_audit_row_claims_a_timestamp_of_its_own(self, state, app_sessions):
         """`Event.ts` is the column the API sorts and filters on. A second copy in the JSON only ever
         drifts from it, and only some writers ever emitted one — so "when did this happen" was
         answered from a different field depending on who wrote the row."""
         jobs._HANDLERS["user.hide"](state, {"slug": "sarah"})
 
-        with sessions() as session:
+        with app_sessions() as session:
             event = session.query(Event).filter_by(scope="user.pause.hide").one()
             assert "at" not in event.message
             assert event.ts is not None
@@ -1507,51 +1498,51 @@ class TestRetentionPruning:
     the persist with it, discarding the record of a run that had already written to Plex.
     """
 
-    def _seed_old_run(self, sessions) -> int:
+    def _seed_old_run(self, app_sessions) -> int:
         from datetime import UTC, datetime, timedelta
 
         from shortlist.server.db.models import Event as EventRow
         from shortlist.server.db.models import Run
 
         old = datetime.now(UTC) - timedelta(days=400)
-        with sessions() as session:
+        with app_sessions() as session:
             run = Run(trigger="scheduled", status="ok", started_at=old)
             session.add(run)
             session.add(EventRow(scope="run.user", level="info", message={}, ts=old))
             session.commit()
             return run.id
 
-    def test_it_deletes_past_the_retention_window_and_says_what_it_did(self, sessions):
+    def test_it_deletes_past_the_retention_window_and_says_what_it_did(self, app_sessions):
         from shortlist.server.db.models import Run
         from shortlist.server.settings_store import SettingsStore
 
-        run_id = self._seed_old_run(sessions)
-        with sessions() as session:
+        run_id = self._seed_old_run(app_sessions)
+        with app_sessions() as session:
             SettingsStore(session).set("runs.retention", 1)
             SettingsStore(session).set("events.retention", 1)
 
-        result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=sessions), {})
+        result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), {})
 
         assert result["runs"] == 1 and result["events"] == 1
         assert "Pruned 1 run(s)" in result["detail"]
-        with sessions() as session:
+        with app_sessions() as session:
             assert session.get(Run, run_id) is None
 
-    def test_pruning_drops_the_cached_dashboard_report(self, sessions):
+    def test_pruning_drops_the_cached_dashboard_report(self, app_sessions):
         from shortlist.server.services import report_cache
         from shortlist.server.settings_store import SettingsStore
 
-        self._seed_old_run(sessions)
-        with sessions() as session:
+        self._seed_old_run(app_sessions)
+        with app_sessions() as session:
             SettingsStore(session).set("runs.retention", 1)
             SettingsStore(session).set("events.retention", 1)
         report_cache.store_report("30", {"x": 1})
 
-        jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=sessions), {})
+        jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), {})
 
         assert report_cache.get_cached_report("30") is None
 
-    def test_watch_history_ages_out_on_the_same_cutoff(self, sessions):
+    def test_watch_history_ages_out_on_the_same_cutoff(self, app_sessions):
         """The two new tables are not tied to a run, so the run prune cannot reach them — and without
         their own sweep they are the only tables here that grow for ever (Plex's own log holds 101,604
         rows over six years on a real server, and we ingest ~100 a day from it).
@@ -1563,8 +1554,8 @@ class TestRetentionPruning:
 
         old = datetime.now(UTC) - timedelta(days=400)
         recent = datetime.now(UTC) - timedelta(days=1)
-        self._seed_old_run(sessions)
-        with sessions() as session:
+        self._seed_old_run(app_sessions)
+        with app_sessions() as session:
             for when, key in ((old, "old"), (recent, "new")):
                 session.add(
                     WatchEvent(
@@ -1591,22 +1582,22 @@ class TestRetentionPruning:
             SettingsStore(session).set("runs.retention", 1)
             session.commit()
 
-        jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=sessions), {})
+        jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), {})
 
-        with sessions() as session:
+        with app_sessions() as session:
             assert [e.history_key for e in session.query(WatchEvent).all()] == ["new"]
             assert session.query(WatchSession).count() == 1, "the 400-day-old session went with it"
 
-    def test_a_null_retention_row_does_not_raise(self, sessions):
+    def test_a_null_retention_row_does_not_raise(self, app_sessions):
         """`int(store.get("runs.retention"))` had no `or 0` guard — and it raised inside the run's
         persist transaction, where the cost of a TypeError was the whole run's record."""
         from shortlist.server.settings_store import SettingsStore
 
-        self._seed_old_run(sessions)
-        with sessions() as session:
+        self._seed_old_run(app_sessions)
+        with app_sessions() as session:
             SettingsStore(session).set("runs.retention", None)
 
-        result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=sessions), {})
+        result = jobs._HANDLERS["maintenance.prune"](SimpleNamespace(sessions=app_sessions), {})
 
         assert result["runs"] == 0  # unreadable retention means keep everything, not crash
 
@@ -1654,7 +1645,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
             built.append(ctx)
             return ctx
 
-        # `sessions` because the handler audits the shelf pass through `write_audit`, which opens one.
+        # `app_sessions` because the handler audits the shelf pass through `write_audit`, which opens one.
         # A namespace without it is a fake thinner than the real `app.state` and would only ever prove
         # the audit is unreachable.
         return SimpleNamespace(
@@ -1907,7 +1898,7 @@ class TestWatchReconcileTellsTheDashboard:
     dashboard on the server refetched for nothing.
     """
 
-    def _world(self, sessions):
+    def _world(self, app_sessions):
         """One user, one live row, one pick, one session that reached 30%."""
         from datetime import UTC, datetime, timedelta
 
@@ -1915,7 +1906,7 @@ class TestWatchReconcileTellsTheDashboard:
         from tests.watch_fixtures import personal_delivery
 
         now = datetime.now(UTC)
-        with sessions() as s:
+        with app_sessions() as s:
             # Ids assigned by the DATABASE, not pinned: this fixture's schema is migrated, so a
             # seeded default row already owns `collections.id = 1`.
             user = User(plex_account_id=99, username="alex", slug="alex")
@@ -1956,17 +1947,17 @@ class TestWatchReconcileTellsTheDashboard:
             personal_delivery(s, run.id, user_id=user.id, slug="mine")
             s.commit()
 
-    def _state(self, sessions):
+    def _state(self, app_sessions):
         published: list[tuple[str, dict]] = []
         bus = SimpleNamespace(publish=lambda event, data: published.append((event, data)))
-        return SimpleNamespace(sessions=sessions, run_service=None, bus=bus), published
+        return SimpleNamespace(sessions=app_sessions, run_service=None, bus=bus), published
 
-    def test_it_credits_and_publishes_the_event_the_report_listens_for(self, sessions):
+    def test_it_credits_and_publishes_the_event_the_report_listens_for(self, app_sessions):
         """`sync.finished` / `kind="watched"` is what `useSyncWatched` invalidates the report on."""
         from shortlist.server.db.models import PickRow
 
-        self._world(sessions)
-        state, published = self._state(sessions)
+        self._world(app_sessions)
+        state, published = self._state(app_sessions)
 
         result = jobs._HANDLERS["watch.reconcile"](state, {})
 
@@ -1974,17 +1965,17 @@ class TestWatchReconcileTellsTheDashboard:
         assert published == [("sync.finished", {"kind": "credited", "ok": True, "count": 1})], (
             "its own kind — sent as 'watched' it made the Jobs page announce a sync that never ran"
         )
-        with sessions() as s:
+        with app_sessions() as s:
             pick = s.query(PickRow).filter_by(tmdb_id=550).one()
             assert pick.watched_at is not None and pick.max_percent == 30
 
-    def test_a_second_pass_over_the_same_data_says_nothing(self, sessions):
+    def test_a_second_pass_over_the_same_data_says_nothing(self, app_sessions):
         """A session ends every time anyone stops anything, and this recomputes from the whole event
         log. Announcing a refresh that moved no number has every dashboard on the server refetch for
         nothing — and it is what the previous version of this test could not see, because it stubbed
         the function whose return value was wrong."""
-        self._world(sessions)
-        state, published = self._state(sessions)
+        self._world(app_sessions)
+        state, published = self._state(app_sessions)
 
         jobs._HANDLERS["watch.reconcile"](state, {})
         published.clear()
@@ -2035,7 +2026,7 @@ class TestScheduledRowVisibility:
 
     def _state(
         self,
-        sessions,
+        app_sessions,
         *,
         calls: list,
         rows,
@@ -2100,9 +2091,9 @@ class TestScheduledRowVisibility:
         from shortlist.server.services.sse import EventBus
 
         secrets = SecretBox(Path(tempfile.mkdtemp()))
-        builder = ContextBuilder(sessions, secrets, EventBus())
+        builder = ContextBuilder(app_sessions, secrets, EventBus())
         if paused_all:
-            with sessions() as session:
+            with app_sessions() as session:
                 SettingsStore(session, secrets).set("paused_all", True)
                 session.commit()
 
@@ -2111,7 +2102,7 @@ class TestScheduledRowVisibility:
             enabled_profiles=lambda session, user_ids=None: builder.enabled_profiles(session, user_ids),
             builder=builder,
         )
-        return SimpleNamespace(sessions=sessions, run_service=run_service, secrets=secrets)
+        return SimpleNamespace(sessions=app_sessions, run_service=run_service, secrets=secrets)
 
     @pytest.fixture(autouse=True)
     def _restore_engine_run(self):
@@ -2121,10 +2112,10 @@ class TestScheduledRowVisibility:
             module, original = self._patched
             module.run = original
 
-    def _seed(self, sessions, *, rows: dict, paused=False, user_type="shared", deliveries=()):
+    def _seed(self, app_sessions, *, rows: dict, paused=False, user_type="shared", deliveries=()):
         from shortlist.server.db.models import Collection, Delivery, User
 
-        with sessions() as session:
+        with app_sessions() as session:
             session.query(Collection).delete()
             session.add(
                 User(
@@ -2157,47 +2148,47 @@ class TestScheduledRowVisibility:
 
     # ---- seasonal rows (discussion #124) ----------------------------------------------------
 
-    def _seed_seasonal(self, sessions, monkeypatch, *, today: datetime):
+    def _seed_seasonal(self, app_sessions, monkeypatch, *, today: datetime):
         import shortlist.server.services.context_builder as cb
         from shortlist.server.db.models import Collection, User
 
         monkeypatch.setattr(cb, "local_now", lambda: today)
-        with sessions() as session:
+        with app_sessions() as session:
             session.query(Collection).delete()
             session.add(User(plex_account_id=self.ACCOUNT, username="sarah", slug="sarah", enabled=True, prefs={}))
             session.add(Collection(slug="seasonal", name="seasonal", enabled=True, seasons=["halloween"]))
             session.commit()
 
-    def test_a_seasonal_row_on_an_ordinary_night_of_its_season_makes_no_work(self, sessions, monkeypatch):
+    def test_a_seasonal_row_on_an_ordinary_night_of_its_season_makes_no_work(self, app_sessions, monkeypatch):
         """A server whose only scheduled row is seasonal should pay for a converge on the handful of nights
         a season opens or closes — not all 365."""
-        self._seed_seasonal(sessions, monkeypatch, today=datetime(2026, 10, 15, 0, 0))
-        state = self._state(sessions, calls=[], rows=[self.ON])
+        self._seed_seasonal(app_sessions, monkeypatch, today=datetime(2026, 10, 15, 0, 0))
+        state = self._state(app_sessions, calls=[], rows=[self.ON])
         state.run_service.build_context = lambda dry_run, plex_only=False: (_ for _ in ()).throw(
             AssertionError("no season opened or closed tonight")
         )
 
         assert jobs._HANDLERS["rows.visibility"](state, {})["changed"] == []
 
-    def test_the_night_a_season_closes_the_row_is_converged(self, sessions, monkeypatch):
+    def test_the_night_a_season_closes_the_row_is_converged(self, app_sessions, monkeypatch):
         calls: list = []
-        self._seed_seasonal(sessions, monkeypatch, today=datetime(2026, 11, 1, 0, 0))
-        state = self._state(sessions, calls=calls, rows=[self.OFF])
+        self._seed_seasonal(app_sessions, monkeypatch, today=datetime(2026, 11, 1, 0, 0))
+        state = self._state(app_sessions, calls=calls, rows=[self.OFF])
 
         result = jobs._HANDLERS["rows.visibility"](state, {})
 
         assert result["changed"] == ["seasonal"]
         assert ("merge", []) in calls
 
-    def test_the_night_a_season_closes_its_collection_comes_off_every_surface(self, sessions, monkeypatch):
+    def test_the_night_a_season_closes_its_collection_comes_off_every_surface(self, app_sessions, monkeypatch):
         """The one place an out-of-season row is sure to be hidden when its own cron does not run that night:
         runs scoped to other rows leave it alone. Specs come from the real ContextBuilder, so the row is
         `off` because the season closed, not because a test said so."""
         from shortlist.server.db.models import Collection, Delivery
 
         calls: list = []
-        self._seed_seasonal(sessions, monkeypatch, today=datetime(2026, 11, 1, 0, 0))
-        with sessions() as session:
+        self._seed_seasonal(app_sessions, monkeypatch, today=datetime(2026, 11, 1, 0, 0))
+        with app_sessions() as session:
             row = session.query(Collection).filter_by(slug="seasonal").one()
             row.name_template, row.placement, row.placement_friends = "{season_emoji} {season} picks", "both", "both"
             session.add(
@@ -2205,12 +2196,12 @@ class TestScheduledRowVisibility:
             )
             session.commit()
         state = self._state(
-            sessions,
+            app_sessions,
             calls=calls,
             rows=[],
             collections=[("🎃 Halloween picks" + row_marker(self.ACCOUNT), 4242, "shortlist_sarah")],
         )
-        with sessions() as session:
+        with app_sessions() as session:
             specs = state.run_service.builder._build_rows(
                 session, SettingsStore(session, state.secrets), catalogue=load_catalogue(session)
             )
@@ -2233,7 +2224,7 @@ class TestScheduledRowVisibility:
         ids=["last_seasons_collection", "built_for_tonight"],
     )
     def test_the_night_a_season_opens_only_a_collection_built_for_it_is_shown(
-        self, sessions, monkeypatch, built_for, shown
+        self, app_sessions, monkeypatch, built_for, shown
     ):
         """#137 C-1. Christmas opens on 25 Nov. If the row found no Christmas films in this library, the library
         still holds the Halloween collection, and showing it would put "🎃 Halloween picks" on Home until
@@ -2241,8 +2232,8 @@ class TestScheduledRowVisibility:
         from shortlist.server.db.models import Collection, Delivery
 
         calls: list = []
-        self._seed_seasonal(sessions, monkeypatch, today=datetime(2026, 11, 25, 0, 0))
-        with sessions() as session:
+        self._seed_seasonal(app_sessions, monkeypatch, today=datetime(2026, 11, 25, 0, 0))
+        with app_sessions() as session:
             row = session.query(Collection).filter_by(slug="seasonal").one()
             row.seasons = ["halloween", "christmas"]
             row.name_template, row.placement, row.placement_friends = "{season_emoji} {season} picks", "both", "both"
@@ -2252,13 +2243,13 @@ class TestScheduledRowVisibility:
             session.commit()
         title = "🎃 Halloween picks" if not shown else "🎄 Christmas picks"
         state = self._state(
-            sessions,
+            app_sessions,
             calls=calls,
             rows=[],
             collections=[(title + row_marker(self.ACCOUNT), 4242, "shortlist_sarah")],
             delivered_seasons={("sarah", "seasonal", "1"): built_for},
         )
-        with sessions() as session:
+        with app_sessions() as session:
             specs = state.run_service.builder._build_rows(
                 session, SettingsStore(session, state.secrets), catalogue=load_catalogue(session)
             )
@@ -2277,28 +2268,28 @@ class TestScheduledRowVisibility:
             )
         ]
 
-    def test_a_turnover_a_failed_pass_missed_is_still_converged_the_following_nights(self, sessions, monkeypatch):
+    def test_a_turnover_a_failed_pass_missed_is_still_converged_the_following_nights(self, app_sessions, monkeypatch):
         """Halloween closed on 1 Nov. If that night's pass failed and its retry ran past the next midnight, a
         gate asking only about yesterday would drop the row and leave it up all of November."""
         calls: list = []
-        self._seed_seasonal(sessions, monkeypatch, today=datetime(2026, 11, 4, 0, 0))
-        state = self._state(sessions, calls=calls, rows=[self.OFF])
+        self._seed_seasonal(app_sessions, monkeypatch, today=datetime(2026, 11, 4, 0, 0))
+        state = self._state(app_sessions, calls=calls, rows=[self.OFF])
 
         assert jobs._HANDLERS["rows.visibility"](state, {})["changed"] == ["seasonal"]
 
-    def test_a_week_after_a_turnover_the_row_makes_no_work(self, sessions, monkeypatch):
-        self._seed_seasonal(sessions, monkeypatch, today=datetime(2026, 11, 9, 0, 0))
-        state = self._state(sessions, calls=[], rows=[self.OFF])
+    def test_a_week_after_a_turnover_the_row_makes_no_work(self, app_sessions, monkeypatch):
+        self._seed_seasonal(app_sessions, monkeypatch, today=datetime(2026, 11, 9, 0, 0))
+        state = self._state(app_sessions, calls=[], rows=[self.OFF])
         state.run_service.build_context = lambda dry_run, plex_only=False: (_ for _ in ()).throw(
             AssertionError("the turnover was more than a week ago")
         )
 
         assert jobs._HANDLERS["rows.visibility"](state, {})["changed"] == []
 
-    def test_the_night_a_season_opens_the_row_is_converged(self, sessions, monkeypatch):
+    def test_the_night_a_season_opens_the_row_is_converged(self, app_sessions, monkeypatch):
         calls: list = []
-        self._seed_seasonal(sessions, monkeypatch, today=datetime(2026, 10, 1, 0, 0))
-        state = self._state(sessions, calls=calls, rows=[self.ON])
+        self._seed_seasonal(app_sessions, monkeypatch, today=datetime(2026, 10, 1, 0, 0))
+        state = self._state(app_sessions, calls=calls, rows=[self.ON])
 
         result = jobs._HANDLERS["rows.visibility"](state, {})
 
@@ -2306,14 +2297,14 @@ class TestScheduledRowVisibility:
 
     # ---- the cheap night ------------------------------------------------------------------
 
-    def test_a_server_that_schedules_nothing_touches_nothing_at_all(self, sessions):
+    def test_a_server_that_schedules_nothing_touches_nothing_at_all(self, app_sessions):
         """The gate that keeps this free for everybody who does not use the feature — which is every
         server until somebody picks days. It has to sit before the Plex client is even built, or the
         "costs nothing" claim in the docs and the job description is false on every night."""
         calls: list = []
-        self._seed(sessions, rows={"picked": [], "gems": []})
+        self._seed(app_sessions, rows={"picked": [], "gems": []})
         built: list = []
-        state = self._state(sessions, calls=calls, rows=[self.ON, self.OFF])
+        state = self._state(app_sessions, calls=calls, rows=[self.ON, self.OFF])
         state.run_service.build_context = lambda dry_run, plex_only=False: (
             built.append(1)
             or (_ for _ in ()).throw(AssertionError("build_context must not be reached on a night with no work"))
@@ -2325,13 +2316,13 @@ class TestScheduledRowVisibility:
         assert built == [], "the Plex/plex.tv/TMDB clients must not be constructed for a no-op tick"
         assert calls == []
 
-    def test_a_row_with_no_schedule_never_makes_work(self, sessions):
+    def test_a_row_with_no_schedule_never_makes_work(self, app_sessions):
         """Every row carries `show_days=[]` straight after migration 0088, and a server where nobody
         has scheduled anything must do nothing at midnight — not build a Plex client, not merge a
         filter, nothing."""
         calls: list = []
-        self._seed(sessions, rows={"picked": []})
-        state = self._state(sessions, calls=calls, rows=[self.ON])
+        self._seed(app_sessions, rows={"picked": []})
+        state = self._state(app_sessions, calls=calls, rows=[self.ON])
         state.run_service.build_context = lambda dry_run, plex_only=False: (_ for _ in ()).throw(
             AssertionError("an unscheduled row must not converge anything")
         )
@@ -2340,7 +2331,7 @@ class TestScheduledRowVisibility:
 
     # ---- the write path -------------------------------------------------------------------
 
-    def test_a_row_that_turned_off_is_taken_off_every_surface(self, sessions):
+    def test_a_row_that_turned_off_is_taken_off_every_surface(self, app_sessions):
         """Asserted on the OFF row's OWN collection and its exact flags. An earlier version of this
         test only had a collection for the ON row, so it passed on that row's promotion and would
         have gone green with the off row left up."""
@@ -2349,13 +2340,13 @@ class TestScheduledRowVisibility:
         # `picked` shows on Monday and already did; `gems` shows on Tuesday and was up yesterday, so
         # today is its transition to hidden.
         self._seed(
-            sessions,
+            app_sessions,
             rows={"picked": [1], "gems": [2]},
             deliveries=(("picked", 42), ("gems", 43)),
         )
         # `gems` is scheduled off today: its spec placement is already `off`.
         state = self._state(
-            sessions,
+            app_sessions,
             calls=calls,
             rows=[self.ON, self.OFF],
             collections=[
@@ -2372,16 +2363,16 @@ class TestScheduledRowVisibility:
         on = next(c for c in self._promotes(calls) if "Picked for You" in c[1])
         assert on[2]["shared"] is True, "the row that IS on today must still be promoted"
 
-    def test_a_row_whose_collection_matches_no_spec_is_left_alone(self, sessions):
+    def test_a_row_whose_collection_matches_no_spec_is_left_alone(self, app_sessions):
         """The HIGH finding. A `{top_seed}` title cannot be re-rendered without picks, so if the
         delivery ledger has no key for it the collection matches nothing — and promotion's no-spec
         fallback PROMOTES, which would put a row scheduled OFF onto Home. Under-showing is the safe
         direction for this job, unlike a run."""
         calls: list = []
         marker = row_marker(self.ACCOUNT)
-        self._seed(sessions, rows={"seeded": [2]}, deliveries=())  # no ledger key
+        self._seed(app_sessions, rows={"seeded": [2]}, deliveries=())  # no ledger key
         state = self._state(
-            sessions,
+            app_sessions,
             calls=calls,
             rows=[self.SEEDED],
             collections=[("✨ Because you watched Heat" + marker, 77, "shortlist_sarah")],
@@ -2391,11 +2382,11 @@ class TestScheduledRowVisibility:
 
         assert self._promotes(calls) == [], "an unidentifiable collection must not be promoted onto Home"
 
-    def test_the_share_filters_are_merged_before_anything_is_promoted(self, sessions):
+    def test_the_share_filters_are_merged_before_anything_is_promoted(self, app_sessions):
         """plex-safety rule 1, asserted as ORDER rather than as "both happened"."""
         calls: list = []
-        self._seed(sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
-        state = self._state(sessions, calls=calls, rows=[self.ON])
+        self._seed(app_sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
+        state = self._state(app_sessions, calls=calls, rows=[self.ON])
 
         jobs._HANDLERS["rows.visibility"](state, {})
 
@@ -2403,10 +2394,10 @@ class TestScheduledRowVisibility:
         assert "merge" in kinds and "promote" in kinds
         assert kinds.index("merge") < kinds.index("promote"), "a row must never appear before its excludes"
 
-    def test_a_failed_filter_merge_promotes_nothing_at_all(self, sessions):
+    def test_a_failed_filter_merge_promotes_nothing_at_all(self, app_sessions):
         calls: list = []
-        self._seed(sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
-        state = self._state(sessions, calls=calls, rows=[self.ON], merge_fails=True)
+        self._seed(app_sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
+        state = self._state(app_sessions, calls=calls, rows=[self.ON], merge_fails=True)
 
         with pytest.raises(RuntimeError, match="503"):
             jobs._HANDLERS["rows.visibility"](state, {})
@@ -2415,42 +2406,42 @@ class TestScheduledRowVisibility:
 
     # ---- the exclusions -------------------------------------------------------------------
 
-    def test_pause_all_stops_it_like_every_other_scheduled_task(self, sessions):
+    def test_pause_all_stops_it_like_every_other_scheduled_task(self, app_sessions):
         """The Danger Zone kill switch. `enabled_profiles` returns [] when `paused_all` is set, and
         this job must go through it rather than hand-rolling the roster — it is the first scheduled
         task that writes to people's shelves, so a kill switch it ignores is the whole point."""
         calls: list = []
-        self._seed(sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
-        state = self._state(sessions, calls=calls, rows=[self.ON], paused_all=True)
+        self._seed(app_sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
+        state = self._state(app_sessions, calls=calls, rows=[self.ON], paused_all=True)
 
         jobs._HANDLERS["rows.visibility"](state, {})
 
         assert self._promotes(calls) == [], "pause all must stop the midnight tick too"
 
-    def test_a_paused_persons_rows_are_not_put_back_by_a_schedule(self, sessions):
+    def test_a_paused_persons_rows_are_not_put_back_by_a_schedule(self, app_sessions):
         """Two independent reasons a row is hidden, and only one of them is lifting."""
         calls: list = []
-        self._seed(sessions, rows={"picked": [1]}, paused=True, deliveries=(("picked", 42),))
-        state = self._state(sessions, calls=calls, rows=[self.ON])
+        self._seed(app_sessions, rows={"picked": [1]}, paused=True, deliveries=(("picked", 42),))
+        state = self._state(app_sessions, calls=calls, rows=[self.ON])
 
         jobs._HANDLERS["rows.visibility"](state, {})
 
         assert self._promotes(calls) == []
 
-    def test_a_restricted_managed_account_is_skipped(self, sessions):
+    def test_a_restricted_managed_account_is_skipped(self, app_sessions):
         """Plex refuses a label filter for an account with a parental profile, so it can never have a
         private row. `enabled_profiles` drops it; a hand-rolled roster did not."""
         from shortlist.server.db.models import Collection, User
 
         calls: list = []
-        self._seed(sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
-        with sessions() as session:
+        self._seed(app_sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
+        with app_sessions() as session:
             session.query(User).filter_by(slug="sarah").update(
                 {"user_type": "managed", "restricted": True, "restriction_profile": "little_kid"}
             )
             session.query(Collection).count()
             session.commit()
-        state = self._state(sessions, calls=calls, rows=[self.ON])
+        state = self._state(app_sessions, calls=calls, rows=[self.ON])
 
         jobs._HANDLERS["rows.visibility"](state, {})
 
@@ -2458,13 +2449,13 @@ class TestScheduledRowVisibility:
 
     # ---- shared rows, and the preview -----------------------------------------------------
 
-    def test_a_shared_row_is_converged_too(self, sessions):
+    def test_a_shared_row_is_converged_too(self, app_sessions):
         """A shared row is ONE public collection under its own label, so it goes through a different
         promote path than a per-person row — and nothing exercised it."""
         calls: list = []
-        self._seed(sessions, rows={"crowd": [2]})
+        self._seed(app_sessions, rows={"crowd": [2]})
         state = self._state(
-            sessions,
+            app_sessions,
             calls=calls,
             rows=[self.SHARED],
             collections=[("✨ Popular Here", 99, self.SHARED.label)],
@@ -2476,11 +2467,13 @@ class TestScheduledRowVisibility:
         assert promoted, "the shared row's public collection was never converged"
         assert promoted[0][2]["home"] is False and promoted[0][2]["shared"] is False
 
-    def _three_rows(self, sessions, calls: list):
+    def _three_rows(self, app_sessions, calls: list):
         marker = row_marker(self.ACCOUNT)
-        self._seed(sessions, rows={"picked": [1], "gems": [2], "crowd": [2]}, deliveries=(("picked", 42), ("gems", 43)))
+        self._seed(
+            app_sessions, rows={"picked": [1], "gems": [2], "crowd": [2]}, deliveries=(("picked", 42), ("gems", 43))
+        )
         return self._state(
-            sessions,
+            app_sessions,
             calls=calls,
             rows=[self.ON, self.OFF, self.SHARED],
             collections=[
@@ -2497,12 +2490,12 @@ class TestScheduledRowVisibility:
             pytest.param("crowd", "✨ Popular Here", id="shared-row"),
         ],
     )
-    def test_a_pass_queued_for_one_row_promotes_only_that_row(self, sessions, row: str, title: str):
+    def test_a_pass_queued_for_one_row_promotes_only_that_row(self, app_sessions, row: str, title: str):
         """Saving one row's seasons re-promoted every row on the server (seen live, 2026-09-27). The row editor
         queues this with the row it changed; the merge still runs first (an account added since the last run
         has no exclude yet), but only that row's collections are touched."""
         calls: list = []
-        state = self._three_rows(sessions, calls)
+        state = self._three_rows(app_sessions, calls)
 
         result = jobs._HANDLERS["rows.visibility"](state, {"row": row})
 
@@ -2510,59 +2503,59 @@ class TestScheduledRowVisibility:
         assert [c[1].removesuffix(row_marker(self.ACCOUNT)) for c in self._promotes(calls)] == [title]
         assert result["changed"] == [row]
 
-    def test_a_pass_for_a_seasonal_row_out_of_season_reports_it_hidden(self, sessions, monkeypatch):
+    def test_a_pass_for_a_seasonal_row_out_of_season_reports_it_hidden(self, app_sessions, monkeypatch):
         """Making a row seasonal in August queues a pass for it while it is out of season. A row with no day
         schedule is missing from `scheduled`, which the summary read as "shown"."""
-        self._seed_seasonal(sessions, monkeypatch, today=datetime(2026, 8, 15, 0, 0))
-        state = self._state(sessions, calls=[], rows=[self.OFF])
+        self._seed_seasonal(app_sessions, monkeypatch, today=datetime(2026, 8, 15, 0, 0))
+        state = self._state(app_sessions, calls=[], rows=[self.OFF])
 
         result = jobs._HANDLERS["rows.visibility"](state, {"row": "seasonal"})
 
         assert result["detail"] == "Today's schedule: hiding seasonal"
 
-    def test_a_pass_for_a_row_that_is_gone_applies_nothing(self, sessions):
+    def test_a_pass_for_a_row_that_is_gone_applies_nothing(self, app_sessions):
         """Disabled or deleted between being queued and running: its collections are another job's to remove."""
         calls: list = []
-        self._seed(sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
-        state = self._state(sessions, calls=calls, rows=[self.ON])
+        self._seed(app_sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
+        state = self._state(app_sessions, calls=calls, rows=[self.ON])
 
         result = jobs._HANDLERS["rows.visibility"](state, {"row": "gone"})
 
         assert calls == []
         assert result["changed"] == []
 
-    def test_the_midnight_pass_still_promotes_every_row(self, sessions):
+    def test_the_midnight_pass_still_promotes_every_row(self, app_sessions):
         calls: list = []
-        state = self._three_rows(sessions, calls)
+        state = self._three_rows(app_sessions, calls)
 
         jobs._HANDLERS["rows.visibility"](state, {})
 
         assert len(self._promotes(calls)) == 3
 
-    def test_a_dry_run_writes_nothing_and_still_records_what_it_would_do(self, sessions):
+    def test_a_dry_run_writes_nothing_and_still_records_what_it_would_do(self, app_sessions):
         """Rule 8 for the preview, rule 10 for the audit — a dry run that leaves no event is a
         visibility change nobody can account for."""
         calls: list = []
-        self._seed(sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
-        state = self._state(sessions, calls=calls, rows=[self.ON])
+        self._seed(app_sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
+        state = self._state(app_sessions, calls=calls, rows=[self.ON])
 
         result = jobs._HANDLERS["rows.visibility"](state, {"dry_run": True})
 
         assert calls == [], "a dry run must not merge filters or promote anything"
         assert result["dry_run"] is True
         assert result["changed"] == ["picked"]
-        with sessions() as session:
+        with app_sessions() as session:
             audited = [e.message.get("dry_run") for e in session.query(Event).filter_by(scope="rows.visibility")]
         assert audited == [True]
 
-    def test_every_scheduled_row_is_converged_on_the_same_pass(self, sessions):
+    def test_every_scheduled_row_is_converged_on_the_same_pass(self, app_sessions):
         """One pass settles every scheduled row, each with its OWN placement — the case that only
         exists once a server has more than one schedule."""
         calls: list = []
         marker = row_marker(self.ACCOUNT)
-        self._seed(sessions, rows={"picked": [1], "gems": [2]}, deliveries=(("picked", 42), ("gems", 43)))
+        self._seed(app_sessions, rows={"picked": [1], "gems": [2]}, deliveries=(("picked", 42), ("gems", 43)))
         state = self._state(
-            sessions,
+            app_sessions,
             calls=calls,
             rows=[self.ON, self.OFF],
             collections=[
@@ -2579,20 +2572,20 @@ class TestScheduledRowVisibility:
         assert on["shared"] is True, "the row on today"
         assert (off["shared"], off["home"], off["recommended"]) == (False, False, False), "the row off today"
 
-    def test_pause_all_leaves_the_work_owed_rather_than_recording_it_as_done(self, sessions):
+    def test_pause_all_leaves_the_work_owed_rather_than_recording_it_as_done(self, app_sessions):
         """Found by live testing. The pass must stop BEFORE the filter merge and record nothing, so
         lifting the pause simply recomputes and applies it. An earlier version cached the answer here
         and left the row visible on its off day for good."""
         calls: list = []
-        self._seed(sessions, rows={"picked": [2]}, deliveries=(("picked", 42),))
-        state = self._state(sessions, calls=calls, rows=[self.OFF], paused_all=True)
+        self._seed(app_sessions, rows={"picked": [2]}, deliveries=(("picked", 42),))
+        state = self._state(app_sessions, calls=calls, rows=[self.OFF], paused_all=True)
 
         result = jobs._HANDLERS["rows.visibility"](state, {})
 
         assert calls == [], "pause all must stop the merge too, not just the promote"
         assert "paused" in result["detail"].lower()
 
-    def test_the_owners_own_row_uses_the_owner_flags_not_the_friends_ones(self, sessions):
+    def test_the_owners_own_row_uses_the_owner_flags_not_the_friends_ones(self, app_sessions):
         """`_promote_one` branches three ways on user type and only the `shared` cell was covered.
 
         Asserted on a row that is ON today, because that is the only state where the branches differ:
@@ -2600,9 +2593,12 @@ class TestScheduledRowVisibility:
         """
         calls: list = []
         marker = row_marker(self.ACCOUNT)
-        self._seed(sessions, rows={"picked": [1]}, user_type="owner", deliveries=(("picked", 42),))
+        self._seed(app_sessions, rows={"picked": [1]}, user_type="owner", deliveries=(("picked", 42),))
         state = self._state(
-            sessions, calls=calls, rows=[self.ON], collections=[("✨ Picked for You" + marker, 42, "shortlist_sarah")]
+            app_sessions,
+            calls=calls,
+            rows=[self.ON],
+            collections=[("✨ Picked for You" + marker, 42, "shortlist_sarah")],
         )
 
         jobs._HANDLERS["rows.visibility"](state, {})
@@ -2611,15 +2607,18 @@ class TestScheduledRowVisibility:
         assert flags["home"] is True, "the owner's own row belongs on the OWNER's Home"
         assert flags["shared"] is False, "and never on Friends' Home"
 
-    def test_an_unrestricted_managed_user_goes_through_the_friends_flags(self, sessions):
+    def test_an_unrestricted_managed_user_goes_through_the_friends_flags(self, app_sessions):
         """Plex's own docs are explicit that Shared Users' Home covers managed users too, so a managed
         account without a parental profile is treated like a friend here, not like the owner. Routing
         it through the owner flag would hide its row from the person it belongs to."""
         calls: list = []
         marker = row_marker(self.ACCOUNT)
-        self._seed(sessions, rows={"picked": [1]}, user_type="managed", deliveries=(("picked", 42),))
+        self._seed(app_sessions, rows={"picked": [1]}, user_type="managed", deliveries=(("picked", 42),))
         state = self._state(
-            sessions, calls=calls, rows=[self.ON], collections=[("✨ Picked for You" + marker, 42, "shortlist_sarah")]
+            app_sessions,
+            calls=calls,
+            rows=[self.ON],
+            collections=[("✨ Picked for You" + marker, 42, "shortlist_sarah")],
         )
 
         jobs._HANDLERS["rows.visibility"](state, {})
@@ -2628,7 +2627,7 @@ class TestScheduledRowVisibility:
         assert flags["shared"] is True
         assert flags["home"] is False, "a managed user's row must never land on the OWNER's Home"
 
-    def test_a_collection_two_rows_claim_is_left_alone_rather_than_arbitrated(self, sessions):
+    def test_a_collection_two_rows_claim_is_left_alone_rather_than_arbitrated(self, app_sessions):
         """The midnight job is where guessing wrong is worst: arbitrating an ambiguous ledger key
         hands the collection the OTHER row's placement, which can show a row scheduled off.
 
@@ -2638,14 +2637,14 @@ class TestScheduledRowVisibility:
         calls: list = []
         marker = row_marker(self.ACCOUNT)
         self._seed(
-            sessions,
+            app_sessions,
             rows={"picked": [1], "gems": [2]},
             # Both rows name the SAME collection: a stale entry that survived an out-of-band delete,
             # plus Plex handing the freed rowid to a new collection.
             deliveries=(("picked", 42), ("gems", 42)),
         )
         state = self._state(
-            sessions,
+            app_sessions,
             calls=calls,
             rows=[self.ON, self.OFF],
             collections=[("✨ Because you watched Heat" + marker, 42, "shortlist_sarah")],
@@ -2655,16 +2654,19 @@ class TestScheduledRowVisibility:
 
         assert self._promotes(calls) == [], "an ambiguous key must not decide a row's surfaces"
 
-    def test_clearing_the_last_schedule_on_the_server_still_puts_that_row_back(self, sessions):
+    def test_clearing_the_last_schedule_on_the_server_still_puts_that_row_back(self, app_sessions):
         """The gate asks "does any row narrow its days" — and after a clear, none does. Without the
         row named in the payload the pass would skip, and the row it was meant to restore would stay
         hidden until 03:30. This is the ONLY path that covers it.
         """
         calls: list = []
         marker = row_marker(self.ACCOUNT)
-        self._seed(sessions, rows={"picked": []}, deliveries=(("picked", 42),))
+        self._seed(app_sessions, rows={"picked": []}, deliveries=(("picked", 42),))
         state = self._state(
-            sessions, calls=calls, rows=[self.ON], collections=[("✨ Picked for You" + marker, 42, "shortlist_sarah")]
+            app_sessions,
+            calls=calls,
+            rows=[self.ON],
+            collections=[("✨ Picked for You" + marker, 42, "shortlist_sarah")],
         )
 
         result = jobs._HANDLERS["rows.visibility"](state, {"row": "picked"})
@@ -2672,25 +2674,25 @@ class TestScheduledRowVisibility:
         assert self._promotes(calls), "the row whose schedule was just cleared was never put back"
         assert result["collections"] == 1
 
-    def test_without_the_row_in_the_payload_an_unscheduled_server_does_nothing(self, sessions):
+    def test_without_the_row_in_the_payload_an_unscheduled_server_does_nothing(self, app_sessions):
         """The other half of the pair: the midnight cron passes no row, so a server that schedules
         nothing must still cost one query."""
         calls: list = []
-        self._seed(sessions, rows={"picked": []}, deliveries=(("picked", 42),))
-        state = self._state(sessions, calls=calls, rows=[self.ON])
+        self._seed(app_sessions, rows={"picked": []}, deliveries=(("picked", 42),))
+        state = self._state(app_sessions, calls=calls, rows=[self.ON])
 
         assert jobs._HANDLERS["rows.visibility"](state, {})["changed"] == []
         assert calls == []
 
-    def test_the_shelf_order_is_left_to_the_nightly_run(self, sessions):
+    def test_the_shelf_order_is_left_to_the_nightly_run(self, app_sessions):
         """`engine_run` would otherwise run its ordering phase here EVERY night, writing the
         `shelf.order` events that the "something else is reordering your shelf" notification counts
         (3 in a day trips it) — and ordering before promoting, so a row shown today moves again at
         03:30. Position is the run's job; this pass only decides visibility."""
         calls: list = []
         seen: list = []
-        self._seed(sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
-        state = self._state(sessions, calls=calls, rows=[self.ON])
+        self._seed(app_sessions, rows={"picked": [1]}, deliveries=(("picked", 42),))
+        state = self._state(app_sessions, calls=calls, rows=[self.ON])
         inner = state.run_service.build_context
         state.run_service.build_context = lambda dry_run, plex_only=False: (
             seen.append(inner(dry_run=dry_run)) or seen[-1]
@@ -2707,7 +2709,7 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
 
     SCHEDULED: ClassVar[dict] = {"scheduled": True}
 
-    def _run(self, monkeypatch, sessions, payload: dict, **report_fields) -> dict:
+    def _run(self, monkeypatch, app_sessions, payload: dict, **report_fields) -> dict:
         from shortlist.engine import pipeline
         from shortlist.engine.models import RunReport
         from shortlist.server.services import jobs
@@ -2717,25 +2719,25 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
             setattr(report, name, value)
         monkeypatch.setattr(pipeline, "run", lambda ctx, users: report)
         ctx = SimpleNamespace(config=SimpleNamespace(dry_run=False, manage_shelf_order=True))
-        state = SimpleNamespace(run_service=SimpleNamespace(build_context=lambda dry_run: ctx), sessions=sessions)
+        state = SimpleNamespace(run_service=SimpleNamespace(build_context=lambda dry_run: ctx), sessions=app_sessions)
         return jobs._privacy_sync(state, payload)
 
-    def _previous_pass(self, sessions, result: dict) -> None:
+    def _previous_pass(self, app_sessions, result: dict) -> None:
         from shortlist.server.db.models import Job
 
-        with sessions() as session:
+        with app_sessions() as session:
             session.add(
                 Job(kind="privacy.sync", status="done", payload={}, result=result, finished_at=datetime.now(UTC))
             )
             session.commit()
 
-    def test_a_scheduled_pass_that_changed_nothing_is_quiet(self, monkeypatch, sessions):
-        assert self._run(monkeypatch, sessions, self.SCHEDULED)["quiet"] is True
+    def test_a_scheduled_pass_that_changed_nothing_is_quiet(self, monkeypatch, app_sessions):
+        assert self._run(monkeypatch, app_sessions, self.SCHEDULED)["quiet"] is True
 
-    def test_a_pass_started_without_the_schedule_is_not_quiet(self, monkeypatch, sessions):
+    def test_a_pass_started_without_the_schedule_is_not_quiet(self, monkeypatch, app_sessions):
         """The Jobs page button, the new-account pass and the crash-recovery pass carry no `scheduled`; the
         owner who pressed the button still needs to see it ran."""
-        assert self._run(monkeypatch, sessions, {})["quiet"] is False
+        assert self._run(monkeypatch, app_sessions, {})["quiet"] is False
 
     @pytest.mark.parametrize(
         "news",
@@ -2764,17 +2766,17 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
             "unhideable rows",
         ],
     )
-    def test_a_scheduled_pass_with_news_is_not_quiet(self, monkeypatch, sessions, news):
+    def test_a_scheduled_pass_with_news_is_not_quiet(self, monkeypatch, app_sessions, news):
         # `hub_orderings` has no row: this job switches shelf ordering off, so that list is always empty.
         payload = {**self.SCHEDULED, **({"reason": news.pop("reason")} if "reason" in news else {})}
-        assert self._run(monkeypatch, sessions, payload, **news)["quiet"] is False
+        assert self._run(monkeypatch, app_sessions, payload, **news)["quiet"] is False
 
-    def test_a_leftover_helper_it_deleted_is_said_apart_from_rows(self, monkeypatch, sessions):
+    def test_a_leftover_helper_it_deleted_is_said_apart_from_rows(self, monkeypatch, app_sessions):
         """This job writes no run, so its detail line is the only record of the delete (rule 10), and a helper
         is not a row of anyone's."""
         detail = self._run(
             monkeypatch,
-            sessions,
+            app_sessions,
             self.SCHEDULED,
             swept_rows={"freed-name helper:sarah": ["Shortlist freed name 0123456789ab"]},
         )["detail"]
@@ -2782,29 +2784,31 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
         assert "removed 1 leftover name-freeing helper" in detail
         assert "unhidable row" not in detail
 
-    def test_a_warning_the_last_pass_already_gave_is_not_news_again(self, monkeypatch, sessions):
+    def test_a_warning_the_last_pass_already_gave_is_not_news_again(self, monkeypatch, app_sessions):
         """A kid profile Plex will not take a hide-list for is reported by EVERY pass. Counting it as news each
         time would put all 48 passes a day in Recent on exactly the server that has one."""
-        first = self._run(monkeypatch, sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
-        self._previous_pass(sessions, first)
+        first = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        self._previous_pass(app_sessions, first)
 
-        again = self._run(monkeypatch, sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        again = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
 
         assert first["quiet"] is False
         assert again["quiet"] is True
 
-    def test_a_warning_about_someone_new_is_news(self, monkeypatch, sessions):
-        self._previous_pass(sessions, self._run(monkeypatch, sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]}))
+    def test_a_warning_about_someone_new_is_news(self, monkeypatch, app_sessions):
+        self._previous_pass(
+            app_sessions, self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        )
 
-        later = self._run(monkeypatch, sessions, self.SCHEDULED, unhideable_rows={"kid": [5001], "teen": [5002]})
+        later = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001], "teen": [5002]})
 
         assert later["quiet"] is False
 
-    def test_the_baseline_is_the_newest_successful_pass_not_a_failed_or_older_one(self, monkeypatch, sessions):
+    def test_the_baseline_is_the_newest_successful_pass_not_a_failed_or_older_one(self, monkeypatch, app_sessions):
         from shortlist.server.db.models import Job
 
         now = datetime.now(UTC)
-        with sessions() as session:
+        with app_sessions() as session:
             session.add(
                 Job(
                     kind="privacy.sync",
@@ -2826,7 +2830,7 @@ class TestAPrivacySyncSaysWhenItWasQuiet:
             session.add(Job(kind="privacy.sync", status="failed", payload={}, result={"standing": []}, finished_at=now))
             session.commit()
 
-        again = self._run(monkeypatch, sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
+        again = self._run(monkeypatch, app_sessions, self.SCHEDULED, unhideable_rows={"kid": [5001]})
 
         assert again["quiet"] is True
 
@@ -2846,7 +2850,7 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
         "filterTelevision": ("label!=shortlist__shared_gone&label!=shortlist_mike", "label!=shortlist_mike"),
     }
 
-    def _state(self, sessions, monkeypatch, *, filter_writes: dict, blocked: bool = False, swept_rows=None):
+    def _state(self, app_sessions, monkeypatch, *, filter_writes: dict, blocked: bool = False, swept_rows=None):
         """The real handler over a stub `engine_run` that returns a REAL `RunReport`, stamped with the
         context's dry-run flag the way `pipeline.run` stamps it."""
         import shortlist.engine.pipeline as pipeline_mod
@@ -2862,7 +2866,7 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
             return report
 
         monkeypatch.setattr(pipeline_mod, "run", fake_engine_run)
-        with sessions() as session:
+        with app_sessions() as session:
             # `user.restore` needs an un-paused person and `rows.visibility` an enabled row, or each
             # returns before its privacy pass.
             session.query(Collection).delete()
@@ -2883,10 +2887,10 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
             ),
             enabled_profiles=lambda session, user_ids=None: [],
         )
-        return SimpleNamespace(sessions=sessions, run_service=run_service, secrets=None)
+        return SimpleNamespace(sessions=app_sessions, run_service=run_service, secrets=None)
 
-    def _audited(self, sessions) -> list[tuple[str, dict]]:
-        with sessions() as session:
+    def _audited(self, app_sessions) -> list[tuple[str, dict]]:
+        with app_sessions() as session:
             return [(e.level, e.message) for e in session.query(Event).filter_by(scope="run.privacy_sync")]
 
     def _expected(self, kind: str, *, dry_run: bool) -> dict:
@@ -2906,47 +2910,47 @@ class TestRunlessPrivacyPassesAuditFilterWrites:
         }
 
     @pytest.mark.parametrize("kind", list(KINDS))
-    def test_each_filter_write_is_audited_with_its_diff(self, sessions, monkeypatch, kind):
+    def test_each_filter_write_is_audited_with_its_diff(self, app_sessions, monkeypatch, kind):
         writes = {300: {"username": "dave", "fields": dict(self.WRITTEN), "at": 12.5}}
-        state = self._state(sessions, monkeypatch, filter_writes=writes)
+        state = self._state(app_sessions, monkeypatch, filter_writes=writes)
 
         jobs._HANDLERS[kind](state, self.KINDS[kind])
 
-        assert self._audited(sessions) == [("info", self._expected(kind, dry_run=False))]
+        assert self._audited(app_sessions) == [("info", self._expected(kind, dry_run=False))]
 
     @pytest.mark.parametrize("kind", ["privacy.sync", "user.restore"])
-    def test_a_dry_run_pass_audits_the_write_it_would_have_made(self, sessions, monkeypatch, kind):
+    def test_a_dry_run_pass_audits_the_write_it_would_have_made(self, app_sessions, monkeypatch, kind):
         """`rows.visibility` has no cell: a dry run of it returns before the privacy pass runs at all."""
         writes = {300: {"username": "dave", "fields": dict(self.WRITTEN), "at": 12.5}}
-        state = self._state(sessions, monkeypatch, filter_writes=writes)
+        state = self._state(app_sessions, monkeypatch, filter_writes=writes)
 
         jobs._HANDLERS[kind](state, {**self.KINDS[kind], "dry_run": True})
 
-        assert self._audited(sessions) == [("info", self._expected(kind, dry_run=True))]
+        assert self._audited(app_sessions) == [("info", self._expected(kind, dry_run=True))]
 
     @pytest.mark.parametrize("kind", list(KINDS))
-    def test_a_filter_write_is_audited_when_another_account_blocked_the_pass(self, sessions, monkeypatch, kind):
+    def test_a_filter_write_is_audited_when_another_account_blocked_the_pass(self, app_sessions, monkeypatch, kind):
         """The handler raises on the blocker, but dave's write already landed on plex.tv and the retry will find
         nothing left to write for him — so a record written only on success would be lost for good. Driven
         through the queue and read back from a fresh session, so the failed job's close-out is in the path."""
         writes = {300: {"username": "dave", "fields": dict(self.WRITTEN), "at": 12.5}}
-        state = self._state(sessions, monkeypatch, filter_writes=writes, blocked=True)
-        job_id = jobs.enqueue(sessions, kind, self.KINDS[kind], max_attempts=1)
+        state = self._state(app_sessions, monkeypatch, filter_writes=writes, blocked=True)
+        job_id = jobs.enqueue(app_sessions, kind, self.KINDS[kind], max_attempts=1)
 
         drain(state)
 
-        assert _job(sessions, job_id).status == "failed"
-        assert self._audited(sessions) == [("info", self._expected(kind, dry_run=False))]
+        assert _job(app_sessions, job_id).status == "failed"
+        assert self._audited(app_sessions) == [("info", self._expected(kind, dry_run=False))]
 
     @pytest.mark.parametrize("kind", list(KINDS))
-    def test_a_pass_that_wrote_no_filter_adds_no_event(self, sessions, monkeypatch, kind):
+    def test_a_pass_that_wrote_no_filter_adds_no_event(self, app_sessions, monkeypatch, kind):
         """Nearly every scheduled `privacy.sync` writes nothing; at every 30 minutes the table must not fill
         with empty records."""
-        state = self._state(sessions, monkeypatch, filter_writes={})
+        state = self._state(app_sessions, monkeypatch, filter_writes={})
 
         jobs._HANDLERS[kind](state, self.KINDS[kind])
 
-        assert self._audited(sessions) == []
+        assert self._audited(app_sessions) == []
 
 
 class TestRunlessPrivacyPassesAuditTheirSweep:
@@ -2968,50 +2972,50 @@ class TestRunlessPrivacyPassesAuditTheirSweep:
         "left behind while freeing a row's name"
     )
 
-    def _audited(self, sessions) -> list[tuple[str, dict]]:
-        with sessions() as session:
+    def _audited(self, app_sessions) -> list[tuple[str, dict]]:
+        with app_sessions() as session:
             return [(e.level, e.message) for e in session.query(Event).filter_by(scope="run.sweep")]
 
     def _expected(self, kind: str, *, dry_run: bool) -> dict:
         return {"run_id": None, "dry_run": dry_run, "reason": self.REASON, "deleted": self.SWEPT, "job": kind}
 
     @pytest.mark.parametrize("kind", list(KINDS))
-    def test_each_sweep_is_audited_with_what_it_deleted(self, sessions, monkeypatch, kind):
-        state = self._state(sessions, monkeypatch, filter_writes={}, swept_rows=dict(self.SWEPT))
+    def test_each_sweep_is_audited_with_what_it_deleted(self, app_sessions, monkeypatch, kind):
+        state = self._state(app_sessions, monkeypatch, filter_writes={}, swept_rows=dict(self.SWEPT))
 
         jobs._HANDLERS[kind](state, self.KINDS[kind])
 
-        assert self._audited(sessions) == [("warning", self._expected(kind, dry_run=False))]
+        assert self._audited(app_sessions) == [("warning", self._expected(kind, dry_run=False))]
 
     @pytest.mark.parametrize("kind", ["privacy.sync", "user.restore"])
-    def test_a_dry_run_sweep_is_audited_as_a_preview(self, sessions, monkeypatch, kind):
+    def test_a_dry_run_sweep_is_audited_as_a_preview(self, app_sessions, monkeypatch, kind):
         """`rows.visibility` has no cell: a dry run of it returns before the privacy pass runs at all."""
-        state = self._state(sessions, monkeypatch, filter_writes={}, swept_rows=dict(self.SWEPT))
+        state = self._state(app_sessions, monkeypatch, filter_writes={}, swept_rows=dict(self.SWEPT))
 
         jobs._HANDLERS[kind](state, {**self.KINDS[kind], "dry_run": True})
 
-        assert self._audited(sessions) == [("warning", self._expected(kind, dry_run=True))]
+        assert self._audited(app_sessions) == [("warning", self._expected(kind, dry_run=True))]
 
     @pytest.mark.parametrize("kind", list(KINDS))
-    def test_a_sweep_is_audited_when_another_account_blocked_the_pass(self, sessions, monkeypatch, kind):
+    def test_a_sweep_is_audited_when_another_account_blocked_the_pass(self, app_sessions, monkeypatch, kind):
         """The rows are already gone from Plex when the blocker raises, and the retry's sweep finds nothing left
         to delete — so a record written only on success would be lost for good. Driven through the queue and
         read back from a fresh session."""
-        state = self._state(sessions, monkeypatch, filter_writes={}, swept_rows=dict(self.SWEPT), blocked=True)
-        job_id = jobs.enqueue(sessions, kind, self.KINDS[kind], max_attempts=1)
+        state = self._state(app_sessions, monkeypatch, filter_writes={}, swept_rows=dict(self.SWEPT), blocked=True)
+        job_id = jobs.enqueue(app_sessions, kind, self.KINDS[kind], max_attempts=1)
 
         drain(state)
 
-        assert _job(sessions, job_id).status == "failed"
-        assert self._audited(sessions) == [("warning", self._expected(kind, dry_run=False))]
+        assert _job(app_sessions, job_id).status == "failed"
+        assert self._audited(app_sessions) == [("warning", self._expected(kind, dry_run=False))]
 
     @pytest.mark.parametrize("kind", list(KINDS))
-    def test_a_pass_that_swept_nothing_adds_no_event(self, sessions, monkeypatch, kind):
-        state = self._state(sessions, monkeypatch, filter_writes={}, swept_rows={})
+    def test_a_pass_that_swept_nothing_adds_no_event(self, app_sessions, monkeypatch, kind):
+        state = self._state(app_sessions, monkeypatch, filter_writes={}, swept_rows={})
 
         jobs._HANDLERS[kind](state, self.KINDS[kind])
 
-        assert self._audited(sessions) == []
+        assert self._audited(app_sessions) == []
 
 
 class TestRunlessPrivacyPassesAuditTheirDemotions:
@@ -3033,12 +3037,12 @@ class TestRunlessPrivacyPassesAuditTheirDemotions:
         }
     ]
 
-    def _state(self, sessions, monkeypatch, *, demoted: list[dict], blocked: bool = False):
+    def _state(self, app_sessions, monkeypatch, *, demoted: list[dict], blocked: bool = False):
         """The filter-write harness, with the stub's report also carrying what converge demoted."""
         import shortlist.engine.pipeline as pipeline_mod
 
         state = TestRunlessPrivacyPassesAuditFilterWrites._state(
-            self, sessions, monkeypatch, filter_writes={}, blocked=blocked
+            self, app_sessions, monkeypatch, filter_writes={}, blocked=blocked
         )
         stub = pipeline_mod.run
 
@@ -3051,51 +3055,51 @@ class TestRunlessPrivacyPassesAuditTheirDemotions:
         monkeypatch.setattr(pipeline_mod, "run", engine_run_that_demoted)
         return state
 
-    def _audited(self, sessions) -> list[tuple[str, dict]]:
-        with sessions() as session:
+    def _audited(self, app_sessions) -> list[tuple[str, dict]]:
+        with app_sessions() as session:
             return [(e.level, e.message) for e in session.query(Event).filter_by(scope="run.demote")]
 
     def _expected(self, kind: str, *, dry_run: bool) -> dict:
         return {"run_id": None, "dry_run": dry_run, "demoted": self.DEMOTED, "job": kind}
 
     @pytest.mark.parametrize("kind", list(KINDS))
-    def test_each_demotion_is_audited_with_its_collection_and_reason(self, sessions, monkeypatch, kind):
-        state = self._state(sessions, monkeypatch, demoted=self.DEMOTED)
+    def test_each_demotion_is_audited_with_its_collection_and_reason(self, app_sessions, monkeypatch, kind):
+        state = self._state(app_sessions, monkeypatch, demoted=self.DEMOTED)
 
         jobs._HANDLERS[kind](state, self.KINDS[kind])
 
-        assert self._audited(sessions) == [("info", self._expected(kind, dry_run=False))]
+        assert self._audited(app_sessions) == [("info", self._expected(kind, dry_run=False))]
 
     @pytest.mark.parametrize("kind", ["privacy.sync", "user.restore"])
-    def test_a_dry_run_demotion_is_audited_as_a_preview(self, sessions, monkeypatch, kind):
+    def test_a_dry_run_demotion_is_audited_as_a_preview(self, app_sessions, monkeypatch, kind):
         """`rows.visibility` has no cell: a dry run of it returns before the privacy pass runs at all."""
-        state = self._state(sessions, monkeypatch, demoted=self.DEMOTED)
+        state = self._state(app_sessions, monkeypatch, demoted=self.DEMOTED)
 
         jobs._HANDLERS[kind](state, {**self.KINDS[kind], "dry_run": True})
 
-        assert self._audited(sessions) == [("info", self._expected(kind, dry_run=True))]
+        assert self._audited(app_sessions) == [("info", self._expected(kind, dry_run=True))]
 
     @pytest.mark.parametrize("kind", list(KINDS))
-    def test_a_demotion_is_audited_when_another_account_blocked_the_pass(self, sessions, monkeypatch, kind):
+    def test_a_demotion_is_audited_when_another_account_blocked_the_pass(self, app_sessions, monkeypatch, kind):
         """The row is already off Home when the blocker raises, and the retry's converge finds nothing left to
         demote — so a record written only on success would be lost for good. Driven through the queue and read
         back from a fresh session."""
-        state = self._state(sessions, monkeypatch, demoted=self.DEMOTED, blocked=True)
-        job_id = jobs.enqueue(sessions, kind, self.KINDS[kind], max_attempts=1)
+        state = self._state(app_sessions, monkeypatch, demoted=self.DEMOTED, blocked=True)
+        job_id = jobs.enqueue(app_sessions, kind, self.KINDS[kind], max_attempts=1)
 
         drain(state)
 
-        assert _job(sessions, job_id).status == "failed"
-        assert self._audited(sessions) == [("info", self._expected(kind, dry_run=False))]
+        assert _job(app_sessions, job_id).status == "failed"
+        assert self._audited(app_sessions) == [("info", self._expected(kind, dry_run=False))]
 
     @pytest.mark.parametrize("kind", list(KINDS))
-    def test_a_pass_that_demoted_nothing_adds_no_event(self, sessions, monkeypatch, kind):
+    def test_a_pass_that_demoted_nothing_adds_no_event(self, app_sessions, monkeypatch, kind):
         """`privacy.sync` can fire every 30 minutes; a pass that moved nothing must not add a record."""
-        state = self._state(sessions, monkeypatch, demoted=[])
+        state = self._state(app_sessions, monkeypatch, demoted=[])
 
         jobs._HANDLERS[kind](state, self.KINDS[kind])
 
-        assert self._audited(sessions) == []
+        assert self._audited(app_sessions) == []
 
 
 class TestSyncCheckAuditsWhatItConverged:
@@ -3128,7 +3132,7 @@ class TestSyncCheckAuditsWhatItConverged:
         "and the roster read was complete, so the collection was deleted"
     )
 
-    def _state(self, sessions, monkeypatch, *, orphan: bool, paused: bool, forced_dry_run: bool = False):
+    def _state(self, app_sessions, monkeypatch, *, orphan: bool, paused: bool, forced_dry_run: bool = False):
         from shortlist.engine import pipeline
 
         def fake_converge(ctx, promoted, report, *, may_delete=None):
@@ -3147,11 +3151,11 @@ class TestSyncCheckAuditsWhatItConverged:
         state = self._base_state(
             forced_dry_run=forced_dry_run, sections=[MagicMock(type="movie", key="1", title="Movies")]
         )
-        state.sessions = sessions
+        state.sessions = app_sessions
         return state
 
-    def _audited(self, sessions) -> list[tuple[str, str, dict]]:
-        with sessions() as session:
+    def _audited(self, app_sessions) -> list[tuple[str, str, dict]]:
+        with app_sessions() as session:
             events = session.query(Event).filter(Event.scope.in_(("run.demote", "run.orphan_delete")))
             return [(e.scope, e.level, e.message) for e in events.order_by(Event.id)]
 
@@ -3163,71 +3167,71 @@ class TestSyncCheckAuditsWhatItConverged:
     def _demoted(entries: list[dict], *, dry_run: bool) -> tuple[str, str, dict]:
         return ("run.demote", "info", {"run_id": None, "dry_run": dry_run, "demoted": entries, "job": "sync.check"})
 
-    def test_pressing_fix_audits_the_orphan_it_deleted(self, sessions, monkeypatch):
-        state = self._state(sessions, monkeypatch, orphan=True, paused=False)
+    def test_pressing_fix_audits_the_orphan_it_deleted(self, app_sessions, monkeypatch):
+        state = self._state(app_sessions, monkeypatch, orphan=True, paused=False)
 
         jobs._HANDLERS["sync.check"](state, {"confirmed": True})
 
-        assert self._audited(sessions) == [self._deleted(dry_run=False)]
+        assert self._audited(app_sessions) == [self._deleted(dry_run=False)]
 
-    def test_pressing_fix_audits_the_row_it_took_off_home(self, sessions, monkeypatch):
-        state = self._state(sessions, monkeypatch, orphan=False, paused=True)
+    def test_pressing_fix_audits_the_row_it_took_off_home(self, app_sessions, monkeypatch):
+        state = self._state(app_sessions, monkeypatch, orphan=False, paused=True)
 
         jobs._HANDLERS["sync.check"](state, {"confirmed": True})
 
-        assert self._audited(sessions) == [self._demoted([self.PAUSED], dry_run=False)]
+        assert self._audited(app_sessions) == [self._demoted([self.PAUSED], dry_run=False)]
 
-    def test_the_nightly_pass_audits_its_demotions_as_real_writes(self, sessions, monkeypatch):
+    def test_the_nightly_pass_audits_its_demotions_as_real_writes(self, app_sessions, monkeypatch):
         """No `confirmed` withholds the DELETE, not the write: the orphan is still taken off every surface, so
         it is audited as a demotion that happened — and there is no delete to record."""
-        state = self._state(sessions, monkeypatch, orphan=True, paused=True)
+        state = self._state(app_sessions, monkeypatch, orphan=True, paused=True)
 
         jobs._HANDLERS["sync.check"](state, {})
 
         demoted = [self.PAUSED, {**self.ORPHAN, "reason": "unknown_owner"}]
-        assert self._audited(sessions) == [self._demoted(demoted, dry_run=False)]
+        assert self._audited(app_sessions) == [self._demoted(demoted, dry_run=False)]
 
     @pytest.mark.parametrize(
         ("payload", "forced"),
         [({"dry_run": True}, False), ({"confirmed": True}, True)],
         ids=["preview", "fix-under-safe-mode"],
     )
-    def test_a_dry_run_audits_what_it_would_do_as_a_preview(self, sessions, monkeypatch, payload, forced):
+    def test_a_dry_run_audits_what_it_would_do_as_a_preview(self, app_sessions, monkeypatch, payload, forced):
         """Safe mode turns a pressed Fix into a preview, so the marking follows the flag that governed the
         writes, not the one the caller sent."""
-        state = self._state(sessions, monkeypatch, orphan=True, paused=True, forced_dry_run=forced)
+        state = self._state(app_sessions, monkeypatch, orphan=True, paused=True, forced_dry_run=forced)
 
         jobs._HANDLERS["sync.check"](state, payload)
 
-        assert self._audited(sessions) == [
+        assert self._audited(app_sessions) == [
             self._demoted([self.PAUSED], dry_run=True),
             self._deleted(dry_run=True),
         ]
 
-    def test_a_delete_is_audited_when_the_shelf_pass_after_it_fails(self, sessions, monkeypatch):
+    def test_a_delete_is_audited_when_the_shelf_pass_after_it_fails(self, app_sessions, monkeypatch):
         """The collection is gone from Plex before the shelf pass reads the libraries, and the retry's converge
         finds nothing left to delete — so a record written only on success would be lost for good. Driven
         through the queue and read back from a fresh session."""
         from shortlist.engine import pipeline
 
-        state = self._state(sessions, monkeypatch, orphan=True, paused=False)
+        state = self._state(app_sessions, monkeypatch, orphan=True, paused=False)
 
         def unreachable(*args, **kwargs):
             raise RuntimeError("PMS went away")
 
         monkeypatch.setattr(pipeline, "build_indexes", unreachable)
-        job_id = jobs.enqueue(sessions, "sync.check", {"confirmed": True}, max_attempts=1)
+        job_id = jobs.enqueue(app_sessions, "sync.check", {"confirmed": True}, max_attempts=1)
 
         drain(state)
 
-        assert _job(sessions, job_id).status == "failed"
-        assert self._audited(sessions) == [self._deleted(dry_run=False)]
+        assert _job(app_sessions, job_id).status == "failed"
+        assert self._audited(app_sessions) == [self._deleted(dry_run=False)]
 
     @pytest.mark.parametrize("payload", [{}, {"confirmed": True}, {"dry_run": True}], ids=["nightly", "fix", "preview"])
-    def test_a_check_with_nothing_to_fix_adds_no_event(self, sessions, monkeypatch, payload):
+    def test_a_check_with_nothing_to_fix_adds_no_event(self, app_sessions, monkeypatch, payload):
         """The nightly pass usually finds nothing; it must not add an empty record every night."""
-        state = self._state(sessions, monkeypatch, orphan=False, paused=False)
+        state = self._state(app_sessions, monkeypatch, orphan=False, paused=False)
 
         jobs._HANDLERS["sync.check"](state, payload)
 
-        assert self._audited(sessions) == []
+        assert self._audited(app_sessions) == []

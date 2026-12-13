@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -123,15 +123,16 @@ describe("LogsPage", () => {
     renderPage();
     await screen.findByText("shortlist server up");
 
-    await userEvent.type(screen.getByLabelText("Filter log lines"), "privacy");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      fireEvent.change(screen.getByLabelText("Filter log lines"), { target: { value: "privacy" } });
+      expect(getLogs).not.toHaveBeenLastCalledWith(expect.objectContaining({ q: "privacy" }));
+      await act(() => vi.advanceTimersByTimeAsync(300));
+    } finally {
+      vi.useRealTimers();
+    }
 
-    await waitFor(
-      () =>
-        expect(getLogs).toHaveBeenLastCalledWith(
-          expect.objectContaining({ q: "privacy" }),
-        ),
-      { timeout: 3000 },
-    );
+    await waitFor(() => expect(getLogs).toHaveBeenLastCalledWith(expect.objectContaining({ q: "privacy" })));
   });
 
   it("says why the list is empty, and distinguishes 'no match' from 'nothing logged'", async () => {

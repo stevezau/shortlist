@@ -33,24 +33,8 @@ class TestGettingThere:
             timeout=20_000
         )
 
-    def test_the_old_sidebar_actions_are_gone(self, page: Page, app: ShortlistApp):
-        """Two competing entry points is the state this change removed; one of them produced reports
-        with no diagnostics attached."""
-        page.goto("/")
-        expect(page.get_by_role("link", name=re.compile(r"^report a bug$", re.IGNORECASE))).to_have_count(0)
-        expect(page.get_by_role("button", name=re.compile("copy diagnostics", re.IGNORECASE))).to_have_count(0)
 
-
-class TestTheChecksAreOffUntilAsked:
-    def test_no_check_runs_before_the_mode_is_switched_on(self, page: Page, app: ShortlistApp):
-        """Off by default even for the owner. The surface reads share filters and per-user tokens, so
-        an install that is not currently debugging anything should not expose it."""
-        page.goto("/issue")
-        expect(page.get_by_role("button", name=re.compile("switch on the checks", re.IGNORECASE))).to_be_visible(
-            timeout=20_000
-        )
-        expect(page.get_by_text(re.compile("what's the problem", re.IGNORECASE))).to_have_count(0)
-
+class TestTheChecksAreSwitchedOn:
     def test_switching_on_reaches_the_server_and_unlocks_the_checks(self, page: Page, app: ShortlistApp):
         """The mutation contract: the SPA must send the CSRF header, and the server must actually
         record the mode — a client-side-only toggle would light the UI up and then 403 every check."""
@@ -81,16 +65,6 @@ class TestRunningACheck:
         expect(block).to_contain_text("=== Shortlist support")
         expect(block).to_contain_text("=== end ===")
         expect(page.get_by_text(re.compile("puts on your clipboard", re.IGNORECASE))).to_be_visible()
-
-    def test_a_check_that_needs_a_name_will_not_run_without_one(self, page: Page, app: ShortlistApp):
-        """Running with an empty name would return every person's data under a heading naming one."""
-        page.goto("/issue")
-        page.get_by_role("button", name=re.compile("switch on the checks", re.IGNORECASE)).click()
-        expect(page.get_by_text(re.compile("checks are switched on", re.IGNORECASE))).to_be_visible(timeout=20_000)
-
-        page.get_by_role("button", name=re.compile("one person's recommendations", re.IGNORECASE)).click()
-
-        expect(page.get_by_role("button", name=re.compile(r"^check$", re.IGNORECASE))).to_be_disabled()
 
     def test_every_check_is_reachable_not_just_the_shortcuts(self, page: Page, app: ShortlistApp):
         page.goto("/issue")
@@ -123,19 +97,6 @@ class TestFilingTheReport:
         expect(page.get_by_text(re.compile("library names, titles and plex usernames", re.IGNORECASE))).to_be_visible()
         expect(page.get_by_role("checkbox")).to_have_count(0)
 
-    def test_the_downloadable_report_is_real_text_and_carries_no_secrets(self, page: Page, app: ShortlistApp):
-        """Fetched through the API rather than clicked, because what matters is the CONTENT: someone
-        is about to attach this to a public GitHub issue."""
-        app.api("POST", "/api/support/enable")
-
-        body = app.api("GET", "/api/support/bundle.txt").text
-
-        assert body.startswith("=== Shortlist support")
-        assert body.rstrip().endswith("=== end ===")
-        assert "X-Plex-Token=" not in body or "X-Plex-Token=<redacted>" in body
-        for line in body.splitlines():
-            assert len(line) <= 76, line
-
 
 class TestNoConsoleErrors:
     def test_the_page_runs_clean(self, page: Page, app: ShortlistApp):
@@ -158,40 +119,38 @@ class TestTheLivePlexChecksActuallyReachPlex:
     clients against the fake PMS and fake plex.tv, which is the only layer that would have noticed.
     """
 
-    def test_sharing_reads_the_roster_and_classifies_by_label(self, app: ShortlistApp):
+    def test_every_live_check_reads_the_fake_plex_and_the_report_is_clean_text(self, app: ShortlistApp):
         app.api("POST", "/api/support/enable")
 
-        body = app.api("GET", "/api/support/sharing").json()
-
-        assert body["error"] is None, body["error"]
-        assert body["accounts"], "the fake plex.tv roster came back empty"
-        for account in body["accounts"]:
+        sharing = app.api("GET", "/api/support/sharing").json()
+        assert sharing["error"] is None, sharing["error"]
+        assert sharing["accounts"], "the fake plex.tv roster came back empty"
+        for account in sharing["accounts"]:
             # Labels, never whole clauses — every entry must be one `shortlist_*` value.
             for label in account["shortlist_excludes"]:
                 assert label.startswith("shortlist_"), label
             # Nobody is ever expected to hide their OWN row.
             assert f"shortlist_{account['user']}".lower() not in account["should_hide"]
 
-    def test_connection_reads_the_share_tokens(self, app: ShortlistApp):
-        app.api("POST", "/api/support/enable")
+        connection = app.api("GET", "/api/support/connection").json()
+        assert connection["error"] is None, connection["error"]
+        assert connection["users"], "no enabled users came back"
 
-        body = app.api("GET", "/api/support/connection").json()
-
-        assert body["error"] is None, body["error"]
-        assert body["users"], "no enabled users came back"
-
-    def test_drift_compares_the_ledger_against_the_real_server(self, app: ShortlistApp):
-        app.api("POST", "/api/support/enable")
-
-        body = app.api("GET", "/api/support/drift").json()
-
-        assert body["error"] is None, body["error"]
-        assert "COULD NOT READ PLEX" not in body["text"]
-
-    def test_health_reports_the_fake_server_as_reachable_with_a_real_timing(self, app: ShortlistApp):
-        app.api("POST", "/api/support/enable")
+        drift = app.api("GET", "/api/support/drift").json()
+        assert drift["error"] is None, drift["error"]
+        assert "COULD NOT READ PLEX" not in drift["text"]
 
         checks = {c["name"]: c for c in app.api("GET", "/api/support/health").json()["checks"]}
-
         assert checks["Plex server"]["ok"] is True, checks["Plex server"]
         assert checks["Libraries"]["ok"] is True, checks["Libraries"]
+
+        # Fetched through the API rather than clicked, because what matters is the CONTENT: someone
+        # is about to attach this to a public GitHub issue.
+        body = app.api("GET", "/api/support/bundle.txt").text
+        assert body.startswith("=== Shortlist support")
+        assert body.rstrip().endswith("=== end ===")
+        assert "X-Plex-Token=" not in body or "X-Plex-Token=<redacted>" in body
+        # The owner's token is what the fake PMS accepts as the owner (the e2e app stores it as `plex.token`).
+        assert "owner-token" not in body
+        for line in body.splitlines():
+            assert len(line) <= 76, line

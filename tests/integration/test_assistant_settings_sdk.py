@@ -112,7 +112,6 @@ SETTING_VALUES = {
 def test_the_roundtrip_cases_cover_exactly_every_advertised_writable_setting():
     writable = {item.key for item in get_settings_catalog() if item.assistant_writable}
     assert set(SETTING_VALUES) == writable
-    assert len(writable) == 83
 
 
 @pytest.mark.parametrize(
@@ -121,7 +120,7 @@ def test_the_roundtrip_cases_cover_exactly_every_advertised_writable_setting():
 def test_mcp_sdk_every_writable_setting_roundtrips_and_resets(tmp_path, monkeypatch, group):
     definitions = {item.key: item for item in get_settings_catalog() if item.group.value == group}
     values = {key: value for key, value in SETTING_VALUES.items() if key in definitions}
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, _state), wire.persistent():
         app.state.scheduler.pause()
         for key, value in values.items():
             plan = wire.exercise([("shortlist_plan_configuration", {"values": {key: value}})])[

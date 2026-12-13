@@ -90,15 +90,29 @@ class World:
         return [c.title for c in self.state.collections.values()]
 
 
-@pytest.fixture
-def world(monkeypatch, tmp_path):
+@pytest.fixture(scope="module")
+def _fake_servers():
+    """The fake PMS and plex.tv for the whole module. They read `state` on every request, so `world` resets it in
+    place rather than paying two server start-ups and shutdowns per test."""
     state = seed_state()
+    servers = [UvicornThread(make_fake_plex(state)).start(), UvicornThread(make_fake_plextv(state)).start()]
+    patches = pytest.MonkeyPatch()
+    patches.setattr("shortlist.engine.clients.plextv.PLEXTV", servers[1].url)
+    yield state, servers[0].url
+    patches.undo()
+    for server in servers:
+        server.stop()
+
+
+@pytest.fixture
+def world(_fake_servers, tmp_path):
+    state, pms_url = _fake_servers
+    state.__dict__.clear()
+    state.__dict__.update(seed_state().__dict__)
     state.users.pop(204)
     clock = [1000.0]
     state.clock = lambda: clock[0]
     state.write_gap_s = FLUSH_GAP_S
-    servers = [UvicornThread(make_fake_plex(state)).start(), UvicornThread(make_fake_plextv(state)).start()]
-    monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", servers[1].url)
     for account_id, code in CODES.items():
         state.collections[ROW_KEYS[account_id]] = FakeCollection(
             rating_key=ROW_KEYS[account_id],
@@ -109,9 +123,7 @@ def world(monkeypatch, tmp_path):
         others = {f"Shortlist_{n}" for a, n in NAMES.items() if a != account_id}
         excludes = f"label!={','.join(sorted(group_excludes(code) | others))}"
         state.users[account_id].filters.update({"filterMovies": excludes, "filterTelevision": excludes})
-    yield World(state, servers[0].url, clock, tmp_path)
-    for server in servers:
-        server.stop()
+    return World(state, pms_url, clock, tmp_path)
 
 
 def _run_step(world: World, ctx: EngineContext, profiles: list[UserProfile], report: RunReport) -> bool:

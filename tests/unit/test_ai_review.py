@@ -98,19 +98,17 @@ class TestDecide:
         assert verdict.passed and not verdict.run
         assert OWNER in verdict.message and AFTER_PUSH in verdict.message
 
-    def test_a_label_from_someone_else_is_ignored(self):
-        assert _decide(labels=[_label(actor="mallory")]).run
-
-    def test_a_label_added_before_the_push_is_ignored(self):
-        assert _decide(labels=[_label(at=BEFORE_PUSH)]).run
-
-    def test_a_label_that_was_removed_after_adding_is_ignored(self):
-        labels = [_label(), _label(action="unlabeled", at="2026-12-09T10:06:00Z")]
-
+    @pytest.mark.parametrize(
+        "labels",
+        [
+            pytest.param([_label(actor="mallory")], id="from_someone_else"),
+            pytest.param([_label(at=BEFORE_PUSH)], id="added_before_the_push"),
+            pytest.param([_label(), _label(action="unlabeled", at="2026-12-09T10:06:00Z")], id="removed_after_adding"),
+            pytest.param([_label(name="bug")], id="another_labels_events"),
+        ],
+    )
+    def test_a_label_that_is_not_the_owners_current_override_is_ignored(self, labels):
         assert _decide(labels=labels).run
-
-    def test_another_labels_events_are_ignored(self):
-        assert _decide(labels=[_label(name="bug")]).run
 
     def test_a_label_the_owner_added_again_after_removing_it_passes(self):
         labels = [_label(), _label(action="unlabeled", at="2026-12-09T10:06:00Z"), _label(at="2026-12-09T10:07:00Z")]

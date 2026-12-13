@@ -9,7 +9,7 @@ from pathlib import Path
 from alembic import command
 
 from shortlist.server.db.session import run_migrations
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config
 
 _NEW = frozenset({"theme_id", "ai_paused", "ai_tokens"})
 
@@ -50,7 +50,7 @@ class TestAiRowThemes0098:
         }
 
     def test_existing_collection_keeps_today_s_behaviour(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0097")
+        command.upgrade(alembic_config(tmp_path), "0097")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             before = con.execute("SELECT id, slug, name FROM collections").fetchall()
         assert before
@@ -74,14 +74,14 @@ class TestAiRowThemes0098:
 
     def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
         run_migrations(tmp_path)
-        command.stamp(_alembic(tmp_path), "0097")
+        command.stamp(alembic_config(tmp_path), "0097")
         run_migrations(tmp_path)
         assert "themes" in _tables(tmp_path)
         assert set(_collection_columns(tmp_path)) >= _NEW
 
     def test_the_downgrade_round_trips(self, tmp_path: Path):
         run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0097")
+        command.downgrade(alembic_config(tmp_path), "0097")
         assert "themes" not in _tables(tmp_path)
         assert not (_NEW & set(_collection_columns(tmp_path)))
         run_migrations(tmp_path)

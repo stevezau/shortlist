@@ -44,6 +44,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getJobs: () => getJobs(),
       getRunsSummary: () => getRunsSummary(),
       getSchedule: () => getSchedule(),
+      listCollections: () => Promise.resolve([]),
     },
   };
 });
