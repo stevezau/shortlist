@@ -152,8 +152,10 @@ def run(ctx: EngineContext, users: list[UserProfile]) -> RunReport:
     if owner_in_run:
         ctx.discover_watched = read_discover_watched(ctx, sections)
         logger.info(
-            "Discover watch state: checked {}, watched {}",
+            "Discover watch state: checked {}, answered {}, matched {}, watched {}",
             ctx.discover_watched.checked,
+            ctx.discover_watched.answered,
+            ctx.discover_watched.matched,
             len(ctx.discover_watched.movies) + len(ctx.discover_watched.shows),
         )
     else:
