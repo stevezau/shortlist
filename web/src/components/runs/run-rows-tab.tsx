@@ -239,8 +239,10 @@ function RowCard({
   const liveBySlug = run.finished_at
     ? undefined
     : startedLatest(liveLog ?? [], new Set(results.map((r) => r.slug)));
-  // A person's rows are built in one pass, so anyone started counts as building every row of theirs.
-  const building = !shared && group.pending > 0 && (liveBySlug?.size ?? 0) > 0;
+  // A person's rows are built in one pass, so an unfinished person the run has reached counts as
+  // building every row of theirs. Someone already finished has log lines too, and does not count.
+  const building =
+    !shared && results.some((r) => r.status === "pending" && (liveBySlug?.has(r.slug) ?? false));
   // Default to the first FAILED person — what you opened the row to see — else the first.
   const chosen =
     results.find((r) => r.slug === picked) ??

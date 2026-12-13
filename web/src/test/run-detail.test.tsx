@@ -859,8 +859,37 @@ describe("RunDetailPage — grouped by library", () => {
     expect(within(people).getByText("Waiting · 1")).toBeVisible();
     expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Curating with AI");
     expect(within(people).getByRole("tab", { name: /mike/ })).toHaveTextContent("Waiting");
-    expect(screen.getAllByText("Building").length).toBeGreaterThan(0);
+    // One on the row card and one on sam's panel.
+    expect(screen.getAllByText("Building")).toHaveLength(2);
     expect(screen.queryByText("Pending")).not.toBeInTheDocument();
+  });
+
+  it("says a row is waiting, not building, when its only started person has finished", async () => {
+    const base = run([]);
+    getRun.mockResolvedValue({
+      ...base,
+      finished_at: null,
+      status: "running",
+      stats: { ...base.stats, expected_users: [{ slug: "guest" }, { slug: "mike" }] },
+      users: [
+        base.users[0]!,
+        { ...base.users[0]!, slug: "mike", username: "mike", display_name: "mike", status: "pending" },
+      ],
+    });
+    getRunLog.mockResolvedValue(
+      [
+        { user: "guest", stage: "queued" },
+        { user: "mike", stage: "queued" },
+        { user: "guest", stage: "history" },
+        { user: "guest", stage: "done" },
+      ].map((line, seq) => ({ seq, ts: "2026-08-17T03:30:00Z", run_id: 2, counts: {}, ...line })),
+    );
+
+    renderDetail("");
+
+    const people = await screen.findByRole("tablist", { name: "Users in this run" });
+    expect(within(people).getByText("Waiting · 1")).toBeVisible();
+    expect(screen.queryByText("Building")).not.toBeInTheDocument();
   });
 
   it("does not call anyone waiting on a run that has stopped", async () => {
