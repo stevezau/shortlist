@@ -31,20 +31,19 @@ def _sync_and_open_history(page: Page, app: ShortlistApp, user_slug: str = "sara
     exactly the path they do in production — the nightly `sync.watched` job, not a hand-built call.
     """
     page.goto("/")
-    page.wait_for_timeout(1500)
     # The same endpoint the Jobs page's "Sync watch history" button calls, issued from the browser
     # context so it carries the real session cookie and CSRF header. Driving the button itself would
     # make every assertion below hostage to the Jobs page's layout, which is not what is under test.
     response = page.request.post(f"{app.url}/api/report/sync", headers={"x-shortlist-csrf": "1"})
     assert response.ok, f"the watch sync did not start: {response.status} {response.text()}"
-    page.wait_for_timeout(4000)
+    job = app.wait_for_job(response.json()["job_id"])
+    assert job["status"] == "done", f"the watch sync failed: {job['error']}"
 
     page.goto("/users")
     page.get_by_role("link", name=re.compile(user_slug, re.IGNORECASE)).first.click()
     # "Watched", not "Watch History": the tab now holds what they did with SHORTLIST'S picks as well
     # as their whole Plex history, and the old label described only the second.
     page.get_by_role("tab", name="Watched", exact=True).click(timeout=20_000)
-    page.wait_for_timeout(1500)
 
 
 class TestRatingsOnScreen:
@@ -101,16 +100,14 @@ class TestRatingsOnScreen:
 class TestRatingSettings:
     def test_the_switch_and_threshold_persist(self, page: Page, app: ShortlistApp):
         page.goto("/settings#recommendations")
-        page.wait_for_timeout(2000)
         page.get_by_text("More recommendation controls", exact=True).click()
         threshold = page.get_by_role("spinbutton", name=re.compile("didn.t like it", re.IGNORECASE))
         expect(threshold).to_be_visible()
 
         threshold.fill("3")
         threshold.blur()
-        page.wait_for_timeout(2000)
+        app.wait_for_setting("recommendations.dislike_threshold", 6.0)  # stored on Plex's 0..10 scale
         page.reload()
-        page.wait_for_timeout(2000)
         page.get_by_text("More recommendation controls", exact=True).click()
 
         expect(page.get_by_role("spinbutton", name=re.compile("didn.t like it", re.IGNORECASE))).to_have_value("3")
@@ -119,10 +116,9 @@ class TestRatingSettings:
         """The threshold is meaningless with the feature off, so it must not sit there inviting an
         edit that changes nothing."""
         page.goto("/settings#recommendations")
-        page.wait_for_timeout(2000)
         page.get_by_text("More recommendation controls", exact=True).click()
 
         page.get_by_label("Respect Plex ratings").click()
-        page.wait_for_timeout(1000)
+        app.wait_for_setting("recommendations.use_plex_ratings", False)
 
         expect(page.get_by_label(re.compile("didn.t like it", re.IGNORECASE))).to_have_count(0)

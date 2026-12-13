@@ -264,14 +264,15 @@ def test_a_large_audience_keeps_selections_across_pages_search_and_save(
     expect(page.get_by_role("button", name="Discard", exact=True)).to_be_disabled()
 
 
-def test_a_row_can_be_given_a_built_in_text_poster(page: Page, app: ShortlistApp):
+def test_a_saved_row_can_be_given_a_text_poster_description_and_sort_title_prefix(page: Page, app: ShortlistApp):
+    """Issue #120: the description is set beside the name, the prefix beside the row's placement.
+    The built-in text poster needs no AI provider, so it works on any setup."""
     _open_rows(page)
     _add_a_row(page)
     page.get_by_label("Name", exact=True).fill("Poster Row")
     page.get_by_role("button", name="Add row").click()
     expect(_saved_row(page, "Poster Row")).to_be_visible(timeout=LOAD)
 
-    # Re-open it and choose a built-in text poster — this needs no AI provider, so it works on any setup.
     _edit_row(page, "Poster Row")
     # A saved row's name is read-only now (it changes only through Rename on Plex), so the page
     # heading is what says this is the row just added.
@@ -279,38 +280,21 @@ def test_a_row_can_be_given_a_built_in_text_poster(page: Page, app: ShortlistApp
     # The poster sits in the open "Appearance" group, beside the name it belongs to.
     page.get_by_role("button", name="Text", exact=True).click()
     page.get_by_label("Title text").fill("Weekend Picks")
-    page.get_by_role("button", name="Save changes").click()
-
-    created = next(c for c in app.api("GET", "/api/collections").json() if c["name"] == "Poster Row")
-    assert created["poster"]["mode"] == "text"
-    assert created["poster"]["title"] == "Weekend Picks"
-    # The built-in renderer produces a real image with no AI provider configured.
-    image = app.api("GET", f"/api/collections/{created['id']}/poster/image")
-    assert image.status_code == 200
-    assert image.headers["content-type"].startswith("image/")
-
-
-def test_a_row_can_be_given_a_description_and_sort_title_prefix(page: Page, app: ShortlistApp):
-    """Issue #120: the description is set beside the name, the prefix beside the row's placement."""
-    _open_rows(page)
-    _add_a_row(page)
-    page.get_by_label("Name", exact=True).fill("Sorted Row")
-    page.get_by_role("button", name="Add row").click()
-    expect(_saved_row(page, "Sorted Row")).to_be_visible(timeout=LOAD)
-
-    _edit_row(page, "Sorted Row")
-    # A saved row's name is read-only now (it changes only through Rename on Plex), so the page
-    # heading is what says this is the row just added.
-    expect(page.get_by_role("heading", name="Sorted Row", level=1)).to_be_visible(timeout=LOAD)
     page.get_by_label("Description", exact=True).fill("Picked for {user}")
     _open_placement(page)
     page.get_by_label("Sort title prefix").fill("!010_")
-    expect(page.get_by_text("!010_Sorted Row")).to_be_visible()
+    expect(page.get_by_text("!010_Poster Row")).to_be_visible()
     page.get_by_role("button", name="Save changes").click()
     expect(page).to_have_url(re.compile(r"/rows$"), timeout=LOAD)
 
-    saved = next(c for c in app.api("GET", "/api/collections").json() if c["name"] == "Sorted Row")
+    saved = next(c for c in app.api("GET", "/api/collections").json() if c["name"] == "Poster Row")
+    assert saved["poster"]["mode"] == "text"
+    assert saved["poster"]["title"] == "Weekend Picks"
     assert (saved["description"], saved["sort_title_prefix"]) == ("Picked for {user}", "!010_")
+    # The built-in renderer produces a real image with no AI provider configured.
+    image = app.api("GET", f"/api/collections/{saved['id']}/poster/image")
+    assert image.status_code == 200
+    assert image.headers["content-type"].startswith("image/")
 
 
 def test_the_default_rows_name_can_be_edited_and_updates_the_global_template(page: Page, app: ShortlistApp):
@@ -385,12 +369,16 @@ PLACEMENT_SWITCHES = (
 )
 
 
-def test_every_surface_can_be_turned_off_and_reaches_the_api(page: Page, app: ShortlistApp):
+def test_placement_and_pick_order_chosen_in_the_editor_reach_the_api(page: Page, app: ShortlistApp):
     """Issue #6: all four "Where it shows" switches must be able to be off at once.
 
     The old encoder had no "neither" state and fell through to Library Recommended, so turning the
     second switch of a pair off silently turned the first back on — reported by two beta users as
     "the toggles are mutually exclusive".
+
+    The Order control is the only way to change how a row's titles are arranged on Plex, so its
+    round trip is checked end to end too: Plex offers no 'random' collection sort, and the value
+    saved here is what the engine turns into the custom order it writes.
     """
     _open_rows(page)
     _add_a_row(page)
@@ -402,21 +390,24 @@ def test_every_surface_can_be_turned_off_and_reaches_the_api(page: Page, app: Sh
     for name in PLACEMENT_SWITCHES:
         expect(page.get_by_role("switch", name=name)).not_to_be_checked()
 
+    # Default first, so a control that silently ignored the click couldn't pass this.
+    expect(page.get_by_role("button", name="Best match")).to_have_attribute("aria-pressed", "true")
+    page.get_by_role("button", name="Shuffled").click()
+    expect(page.get_by_text("Shuffles daily")).to_be_visible()
+
     page.get_by_role("button", name="Add row").click()
-    expect(page.get_by_text("Quiet Row").first).to_be_visible(timeout=LOAD)
+    expect(_saved_row(page, "Quiet Row")).to_be_visible(timeout=LOAD)
 
-    created = next(c for c in app.api("GET", "/api/collections").json() if c["name"] == "Quiet Row")
-    assert created["placement"] == "off"
-    assert created["placement_friends"] == "off"
+    rows = {c["slug"]: c for c in app.api("GET", "/api/collections").json()}
+    assert rows["quiet_row"]["placement"] == "off"
+    assert rows["quiet_row"]["placement_friends"] == "off"
+    assert rows["quiet_row"]["pick_order"] == "shuffle"
+    assert rows["picked"]["pick_order"] == "best", "an untouched row keeps the default"
 
-
-def test_the_two_placement_columns_are_saved_independently(page: Page, app: ShortlistApp):
-    """The owner keeps their own row on the Recommended shelf while friends' rows come off it —
-    the split that is only possible because every person gets their own Plex collection."""
-    _open_rows(page)
+    # The owner keeps their own row on the Recommended shelf while friends' rows come off it —
+    # the split that is only possible because every person gets their own Plex collection.
     _add_a_row(page)
     page.get_by_label("Name", exact=True).fill("Split Row")
-
     _open_placement(page)
     page.get_by_role("switch", name="Friends Library Recommended").click()
     page.get_by_role("button", name="Add row").click()
@@ -425,24 +416,3 @@ def test_the_two_placement_columns_are_saved_independently(page: Page, app: Shor
     created = next(c for c in app.api("GET", "/api/collections").json() if c["name"] == "Split Row")
     assert created["placement"] == "both"
     assert created["placement_friends"] == "home"
-
-
-def test_the_pick_order_chosen_in_the_editor_reaches_the_api(page: Page, app: ShortlistApp):
-    """The Order control is the only way to change how a row's titles are arranged on Plex, so its
-    round trip is worth an end-to-end check: Plex offers no 'random' collection sort, and the value
-    saved here is what the engine turns into the custom order it writes."""
-    _open_rows(page)
-    _add_a_row(page)
-    page.get_by_label("Name", exact=True).fill("Shuffled Row")
-
-    # Default first, so a control that silently ignored the click couldn't pass this.
-    expect(page.get_by_role("button", name="Best match")).to_have_attribute("aria-pressed", "true")
-    page.get_by_role("button", name="Shuffled").click()
-    expect(page.get_by_text("Shuffles daily")).to_be_visible()
-
-    page.get_by_role("button", name="Add row").click()
-
-    expect(page.get_by_text("Shuffled Row").first).to_be_visible(timeout=LOAD)
-    rows = {c["slug"]: c for c in app.api("GET", "/api/collections").json()}
-    assert rows["shuffled_row"]["pick_order"] == "shuffle"
-    assert rows["picked"]["pick_order"] == "best", "an untouched row keeps the default"

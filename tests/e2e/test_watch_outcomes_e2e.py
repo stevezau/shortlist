@@ -26,6 +26,11 @@ pytestmark = pytest.mark.e2e
 PHONE = {"width": 390, "height": 844}
 
 
+def hold_still(page: Page) -> None:
+    """Switch off transitions so a bar or card is measured at its final size, not mid-animation."""
+    page.add_style_tag(content="*, *::before, *::after { animation: none !important; transition: none !important; }")
+
+
 def verdict(page: Page):
     """The verdict card — the headline counts, whatever they are wrapped in.
 
@@ -138,9 +143,29 @@ class TestTheDashboardShowsBothNumbers:
         errors: list[str] = []
         page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
 
-        page.goto("/")
+        # Every data request the page makes, tracked from before it asks. A console error from one that
+        # resolves after the tiles render would otherwise land after the assertion. The SSE stream never
+        # finishes, so it is not counted.
+        in_flight: set = set()
+
+        def track(request) -> None:
+            if "/api/" in request.url and not request.url.endswith("/api/events"):
+                in_flight.add(request)
+
+        page.on("request", track)
+        page.on("requestfinished", in_flight.discard)
+        page.on("requestfailed", in_flight.discard)
+
+        with page.expect_response(lambda r: "/api/report?" in r.url, timeout=20_000):
+            page.goto("/")
         verdict(page).wait_for(timeout=20_000)
-        page.wait_for_timeout(1500)
+        expect(watched_count(page)).to_be_visible()
+        page.get_by_role("button", name="By row").click()
+        expect(page.locator("body")).to_contain_text("2 watched · 2 finished")
+        deadline = time.monotonic() + 10
+        while in_flight and time.monotonic() < deadline:
+            page.wait_for_timeout(50)
+        assert not in_flight, f"requests still pending: {[r.url for r in in_flight]}"
 
         assert not errors, errors
 
@@ -329,7 +354,8 @@ class TestTheSplitBarsAreHonest:
 
         page.goto("/")
         expect(watched_count(page)).to_be_visible(timeout=20_000)
-        page.wait_for_timeout(400)
+        expect(page.locator('[data-testid="trend-week"]').first).to_be_visible()
+        hold_still(page)
         assert page.locator('[data-testid="trend-week"]').count() >= 3, (
             "the chart collapsed to its under-three-weeks form, so the check below measures nothing"
         )
@@ -357,7 +383,7 @@ class TestItStillFitsAPhone:
         page.set_viewport_size(PHONE)
         page.goto("/")
         expect(watched_count(page)).to_be_visible(timeout=20_000)
-        page.wait_for_timeout(500)
+        hold_still(page)
 
         widths = page.evaluate(
             """() => {
@@ -395,7 +421,7 @@ class TestItStillFitsAPhone:
         page.set_viewport_size({"width": 1024, "height": 1000})
         page.goto("/")
         expect(page.get_by_text("By row", exact=True)).to_be_visible(timeout=20_000)
-        page.wait_for_timeout(400)
+        hold_still(page)
 
         overflow = page.evaluate(
             """() => {

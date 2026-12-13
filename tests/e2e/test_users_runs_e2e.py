@@ -168,7 +168,10 @@ class TestUsers:
         jess = page.get_by_role("switch", name="Shortlist row for jess")
         expect(jess).to_be_checked(timeout=LOAD)
 
-        jess.click()
+        # The SPA's own PATCH must carry the CSRF header (a 403 here means every UI mutation is dead).
+        with page.expect_response(lambda r: "/api/users/" in r.url and r.request.method == "PATCH") as patch:
+            jess.click()
+        assert patch.value.status == 200, f"the toggle's PATCH to /api/users/{{id}} returned {patch.value.status}"
         expect(jess).not_to_be_checked(timeout=LOAD)
 
         page.reload()
@@ -242,9 +245,11 @@ class TestUsers:
 
 
 class TestRuns:
-    def test_a_run_started_from_the_ui_lands_in_runs_with_per_user_rows(
+    def test_a_run_started_from_the_ui_lands_in_runs_and_its_detail_shows_what_changed(
         self, page: Page, app: ShortlistApp, reset_fake_plex
     ):
+        """The diff is the audit trail (rule 10): everything Added on the first run, and on the
+        next run the staleness guard rotates fresh titles in — without ever shrinking a row."""
         state = reset_fake_plex
 
         page.goto("/runs")
@@ -256,7 +261,7 @@ class TestRuns:
         expect(run_link).to_be_visible(timeout=LOAD)
         expect(page.get_by_role("cell", name="manual")).to_be_visible()
 
-        app.wait_for_run(1)
+        first = app.wait_for_run(1)
         page.reload()
         # The result cell leads with the title-cased status ("OK · 1 warning") — scoped to the table,
         # since the page's stats bar also shows "OK" as the last-run status. The users cell keeps "3 ok".
@@ -274,11 +279,6 @@ class TestRuns:
         for username in ("sarah", "mike", "jess"):
             expect(page.get_by_role("tab", name=re.compile(username, re.IGNORECASE))).to_be_visible()
 
-    def test_run_detail_shows_what_changed(self, page: Page, app: ShortlistApp, reset_fake_plex):
-        """The diff is the audit trail (rule 10): everything Added on the first run, and on the
-        next run the staleness guard rotates fresh titles in — without ever shrinking a row."""
-        state = reset_fake_plex
-        first = build_real_rows(app)
         # The engine must record a per-(row, library) breakdown — the whole run page is built from it.
         run = app.api("GET", f"/api/runs/{first['id']}").json()
         assert any(b["added"] for u in run["users"] for b in u["breakdown"]), "no per-library breakdown recorded"

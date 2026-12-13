@@ -175,6 +175,17 @@ class ShortlistApp:
             value = read()
         assert value == expected, f"{what} never became {expected!r} (last read {value!r})"
 
+    def wait_for_job(self, job_id: int, timeout_s: float = 60) -> dict:
+        """Block until a background job finishes ("done" or "failed"); returns the job."""
+        deadline = time.monotonic() + timeout_s
+        while time.monotonic() < deadline:
+            jobs = self.api("GET", "/api/system/jobs", params={"limit": 200}).json()
+            job = next((j for j in jobs if j["id"] == job_id), None)
+            if job and job["status"] in ("done", "failed"):
+                return job
+            time.sleep(0.1)
+        raise AssertionError(f"job {job_id} never finished")
+
     def wait_for_run(self, run_id: int, timeout_s: float = 120) -> dict:
         """Block until a run reaches a terminal state (runs execute as background tasks)."""
         deadline = time.monotonic() + timeout_s

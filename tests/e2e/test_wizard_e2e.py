@@ -318,11 +318,7 @@ def test_choosing_a_local_curator_saves_its_url(fresh_page: Page, fresh_app: Sho
     page.get_by_label("Server URL").fill("http://127.0.0.1:11434")
     page.get_by_role("button", name="Save & test").click()
 
-    for _ in range(20):
-        settings = app.api("GET", "/api/settings").json()
-        if settings.get("curator.provider") == "openai_compatible":
-            break
-        page.wait_for_timeout(250)
+    app.wait_for_setting("curator.provider", "openai_compatible", timeout_s=5)
     settings = app.api("GET", "/api/settings").json()
     assert settings["curator.provider"] == "openai_compatible"
     assert settings["curator.openai_base_url"] == "http://127.0.0.1:11434"

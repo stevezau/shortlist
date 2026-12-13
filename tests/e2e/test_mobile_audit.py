@@ -17,7 +17,8 @@ from __future__ import annotations
 import re
 
 import pytest
-from playwright.sync_api import Browser, Page
+from playwright.sync_api import Browser, Page, expect
+from playwright.sync_api import Error as PlaywrightError
 
 from tests.e2e.conftest import (
     OWNER_ACCOUNT_ID,
@@ -33,19 +34,14 @@ pytestmark = pytest.mark.e2e
 #: that survives 390 survives nearly every Android too; 320 (iPhone SE 1st gen) is a stretch goal.
 PHONE = {"width": 390, "height": 844}
 
-#: iPhone SE (1st gen) / iPhone 5 — measured, but not enforced. See `ENFORCED_WIDTHS`.
+#: iPhone SE (1st gen) / iPhone 5. Only the dialogs are held to it: two pages still exceed 320 (the
+#: dashboard's per-row counts by 13px, the row editor's two stat tiles by 60px) and fixing that is a
+#: layout decision, not a containment fix, so the route sweep is not run there.
 NARROW = {"width": 320, "height": 568}
 
-#: Which widths FAIL the build rather than just reporting.
-#:
-#: 390 is the floor we hold: every route, the wizard, the nav drawer and every dialog fit it exactly.
-#: 320 is measured because the numbers are useful, but two pages still exceed it — the dashboard's
-#: per-row counts by 13px, and the row editor's two stat tiles by 60px. Both now need a LAYOUT
-#: decision (stack what is currently side by side, at a breakpoint below `sm`), not another
-#: containment fix — the min-content causes have all been dealt with. That is a design call, and
-#: enforcing it would either block the build on a 2016 phone or invite someone to "fix" it by
-#: quietly widening the tolerance. Reported every run so it cannot be forgotten.
-ENFORCED_WIDTHS = {PHONE["width"]}
+#: Layout is measured after the page has settled; transitions and animations are switched off so a
+#: panel is never read mid-slide. `reduced_motion` covers what honours the media query, this the rest.
+NO_MOTION_CSS = "*, *::before, *::after { animation: none !important; transition: none !important; }"
 
 #: Apple's HIG says 44x44pt, Material says 48x48dp. 40 is the floor below which a control is a
 #: genuine miss-tap risk rather than merely tight — deliberately lenient so findings are real.
@@ -128,6 +124,17 @@ FIND_SMALL_TAPS = """
 """.replace("MIN_TAP", str(MIN_TAP))
 
 
+def _still_context(browser: Browser, base_url: str, viewport: dict[str, int]):
+    context = browser.new_context(
+        base_url=base_url, viewport=viewport, is_mobile=True, has_touch=True, reduced_motion="reduce"
+    )
+    context.add_init_script(
+        "document.addEventListener('DOMContentLoaded', () => {"
+        f"const s = document.createElement('style'); s.textContent = '{NO_MOTION_CSS}'; document.head.append(s); }});"
+    )
+    return context
+
+
 def _phone(browser: Browser, app: ShortlistApp, *, width: int = PHONE["width"]):
     """A phone-sized context carrying a valid owner session.
 
@@ -137,7 +144,7 @@ def _phone(browser: Browser, app: ShortlistApp, *, width: int = PHONE["width"]):
     """
     cookie = session_serializer(app.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
     viewport = {"width": width, "height": PHONE["height"]}
-    context = browser.new_context(base_url=app.url, viewport=viewport, is_mobile=True, has_touch=True)
+    context = _still_context(browser, app.url, viewport)
     context.add_cookies([{"name": SESSION_COOKIE, "value": cookie, "url": app.url}])
     return context
 
@@ -190,12 +197,18 @@ def _audit(page: Page, label: str, path: str, wait: str | None) -> tuple[list, l
             # Six of thirteen routes did that: 9.6s each instead of 0.5s, and the audit then ran on
             # whatever had rendered by then, so these routes were never really waiting for their
             # content at all. Measured 64.4s for this test at 390px, ~110s across both widths.
-            page.locator("main").get_by_text(re.compile(wait, re.I)).first.wait_for(timeout=8000)
-        except Exception:
-            page.wait_for_timeout(1200)  # audit whatever rendered; this is a layout check, not a content test
-    else:
-        page.wait_for_timeout(800)
-    page.wait_for_timeout(400)  # let entrance/slide animations settle — mid-transform is not a layout
+            # Visible matches only: a collapsed panel can hold the text in the DOM, hidden, ahead of the visible one.
+            page.locator("main").get_by_text(re.compile(wait, re.I)).locator("visible=true").first.wait_for(
+                timeout=8000
+            )
+            # The text above is often a heading that renders before the rows under it. Measuring while a
+            # skeleton still stands in for them would read "no overflow" before the content that could
+            # overflow exists.
+            expect(page.locator("main .animate-pulse.bg-muted")).to_have_count(0, timeout=8000)
+        except (PlaywrightError, AssertionError) as error:
+            raise AssertionError(
+                f"{label} ({path}) never finished rendering /{wait}/, so it was not measured"
+            ) from error
     scroll = page.evaluate(PAGE_SCROLLS)
     wide = page.evaluate(FIND_OVERFLOW) if scroll["overflowBy"] > SLOP else []
     return (scroll, wide), page.evaluate(FIND_SMALL_TAPS)
@@ -210,10 +223,9 @@ def _report(findings: dict[str, list], kind: str) -> str:
     return f"{kind} on {len(findings)} route(s):" + "".join(lines)
 
 
-@pytest.mark.parametrize("width", [PHONE["width"], NARROW["width"]], ids=["390px", "320px"])
-def test_no_page_scrolls_sideways_on_a_phone(browser: Browser, app: ShortlistApp, width: int) -> None:
+def test_no_page_scrolls_sideways_on_a_phone(browser: Browser, app: ShortlistApp) -> None:
     build_real_rows(app)  # real rows, picks and history, so pages carry real-length content
-    context = _phone(browser, app, width=width)
+    context = _phone(browser, app)
     page = context.new_page()
     overflow: dict[str, list] = {}
     taps: dict[str, list] = {}
@@ -232,16 +244,12 @@ def test_no_page_scrolls_sideways_on_a_phone(browser: Browser, app: ShortlistApp
     if taps:
         print("\nTAP TARGETS UNDER {}px — {}".format(MIN_TAP, _report(taps, "small controls")))
 
-    if width not in ENFORCED_WIDTHS:
-        if overflow:
-            print(f"\nKNOWN AT {width}px — {_report(overflow, 'horizontal overflow')}")
-        return
     assert not overflow, _report(overflow, "HORIZONTAL OVERFLOW")
 
 
 def test_the_wizard_does_not_scroll_sideways_on_a_phone(browser: Browser, fresh_app: ShortlistApp) -> None:
     """Setup is the first thing anyone sees, and plenty of people will run it from the sofa."""
-    context = browser.new_context(base_url=fresh_app.url, viewport=PHONE, is_mobile=True, has_touch=True)
+    context = _still_context(browser, fresh_app.url, PHONE)
     page = context.new_page()
     try:
         (scroll, wide), small = _audit(page, "wizard", "/setup", "Shortlist|Welcome|Get started")
@@ -268,7 +276,6 @@ def test_the_mobile_drawer_opens_and_covers_the_nav(browser: Browser, app: Short
         drawer_links.first.wait_for(timeout=4000)
         labels = [t.strip() for t in drawer_links.all_inner_texts() if t.strip()]
         assert any("Rows" in t for t in labels), f"drawer opened without the main nav: {labels}"
-        page.wait_for_timeout(500)  # the panel slides in; measuring mid-transform reports a phantom
         scroll = page.evaluate(PAGE_SCROLLS)
         assert scroll["overflowBy"] <= SLOP, _report(
             {"drawer open": [scroll, *page.evaluate(FIND_OVERFLOW)]}, "HORIZONTAL OVERFLOW"
@@ -324,10 +331,10 @@ def test_no_dialog_scrolls_sideways_on_a_phone(browser: Browser, app: ShortlistA
                 # test then measured the PAGE while believing it had a dialog open.
                 dialog = page.get_by_role("dialog")
                 dialog.get_by_text(re.compile(proof, re.I)).first.wait_for(timeout=5000)
-            except Exception:
-                continue  # could not open it; not this test's job to assert the interaction
+                expect(dialog.locator(".animate-pulse.bg-muted")).to_have_count(0, timeout=5000)
+            except (PlaywrightError, AssertionError) as error:
+                raise AssertionError(f"{label} ({path}) did not open or finish rendering /{proof}/") from error
             audited.append(label)
-            page.wait_for_timeout(400)  # the panel zooms in — measuring mid-transform reports a phantom
             scroll = page.evaluate(PAGE_SCROLLS)
             if scroll["overflowBy"] > SLOP:
                 overflow[label] = [
@@ -335,7 +342,6 @@ def test_no_dialog_scrolls_sideways_on_a_phone(browser: Browser, app: ShortlistA
                     *page.evaluate(FIND_OVERFLOW),
                 ]
             page.keyboard.press("Escape")
-            page.wait_for_timeout(200)
     finally:
         context.close()
 
