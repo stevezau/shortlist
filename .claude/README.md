@@ -38,7 +38,7 @@ Each agent uses the cheapest model that does its job well.
 - `hooks/`: scripts that enforce rules instead of asking. See below.
 - `skills/`: links to [`.agents/skills/`](../.agents/skills/), step-by-step procedures shared with other AI tools
   (`deliver-issue`, `review-pr`, `privacy-change`, `release`, `write-migration`, `scoped-tests`).
-- `docs/`: design records for features and the [AI plan](docs/plans/ai-modernisation-plan.md).
+- `docs/`: design records for features.
 - `settings.json`: wires up the hooks. `CLAUDE.md`: loads AGENTS.md into Claude Code.
 
 `shortlist/engine/` and `web/` have their own `AGENTS.md` for what is only true there.
