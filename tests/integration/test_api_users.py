@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +13,7 @@ import respx
 from fastapi.testclient import TestClient
 
 from shortlist.server.auth import SESSION_COOKIE, session_serializer
-from shortlist.server.db.models import Server, User
+from shortlist.server.db.models import Job, Server, User
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
 
@@ -793,18 +794,23 @@ class TestUserSync:
         response = client.post("/api/users/sync")
 
         assert response.status_code == 200
-        # `build_context` runs in the queued `privacy.sync` job, never in this request: the sync is
-        # already inside the drain, so the share-filter pass waits for the next one.
-        assert attempts == []
-        queued = [j for j in client.get("/api/system/jobs").json() if j["kind"] == "privacy.sync"]
-        assert [j["status"] for j in queued] == ["queued"]
 
-        # Drain it now. The job must reach `build_context`, fail there, and be recorded as failed
-        # (retried with backoff) — not read as done, and not take the drain down.
-        assert client.post("/api/system/jobs", json={"kind": "sync.check"}).status_code < 500
+        # The sync queues the share-filter job, and a drain of its own picks it up in the background as
+        # soon as the sync's drain ends. The job must reach `build_context`, fail there, and go back to the
+        # queue for a retry: not read as done, and not take the drain down.
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not self._attempted_filter_jobs(client):
+            time.sleep(0.05)
         assert attempts, "the share-filter job never reached build_context"
-        filters = [j for j in client.get("/api/system/jobs").json() if j["kind"] == "privacy.sync"]
-        assert filters and all(j["status"] != "done" for j in filters)
+        assert [job.status for job in self._attempted_filter_jobs(client)] == ["queued"]
+        assert client.post("/api/system/jobs", json={"kind": "sync.check"}).status_code < 500
+
+    @staticmethod
+    def _attempted_filter_jobs(client: TestClient) -> list[Job]:
+        """`privacy.sync` jobs that have finished at least one attempt."""
+        with client.app.state.sessions() as session:
+            jobs = session.query(Job).filter(Job.kind == "privacy.sync").all()
+            return [job for job in jobs if job.attempts and job.status != "running"]
 
     def test_a_home_read_blip_never_wipes_a_stored_restriction_profile(self, client: TestClient, plextv, monkeypatch):
         """`/api/home/users` is a best-effort enrichment: when it fails, every profile comes back "".
