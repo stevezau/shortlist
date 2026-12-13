@@ -83,9 +83,10 @@ describe("RunLogPanel — lines the run logged at a level", () => {
 });
 
 describe("RunLogPanel — Follow", () => {
-  it("jumps straight to the newest line, so its own scroll never switches Follow off", () => {
+  it("scrolls to the newest line instantly, never smoothly", () => {
     // A smooth scroll fired scroll events part-way down, which read as the reader scrolling up and
-    // turned Follow off the moment the tab opened.
+    // turned Follow off the moment the tab opened. jsdom fires no scroll events, so this pins the
+    // scroll's behaviour; the browser check is in the pull request.
     const calls: ScrollToOptions[] = [];
     const original = HTMLElement.prototype.scrollTo;
     HTMLElement.prototype.scrollTo = function (options?: ScrollToOptions | number) {

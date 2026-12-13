@@ -18,7 +18,7 @@ import { UserPanel } from "@/components/runs/user-panel";
 import { UserTabs } from "@/components/runs/user-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { errorBucket, friendlyError } from "@/lib/run-format";
+import { errorBucket, friendlyError, startedLatest } from "@/lib/run-format";
 import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
 import {
   groupRunByRow,
@@ -237,15 +237,11 @@ function RowCard({
   const notStarted = group.people.length === 0 && !shared && !run.finished_at;
 
   const results = group.people.map((person) => person.result);
-  // Each person's newest live-log line once the run has started on them; `queued` is not a start.
-  const liveBySlug = new Map<string, RunLogEntry>();
-  if (!run.finished_at) {
-    const slugs = new Set(results.map((r) => r.slug));
-    for (const entry of liveLog ?? []) {
-      if (slugs.has(entry.user) && entry.stage !== "queued") liveBySlug.set(entry.user, entry);
-    }
-  }
-  const building = !shared && !run.finished_at && group.pending > 0 && liveBySlug.size > 0;
+  const liveBySlug = run.finished_at
+    ? undefined
+    : startedLatest(liveLog ?? [], new Set(results.map((r) => r.slug)));
+  // A person's rows are built in one pass, so anyone started counts as building every row of theirs.
+  const building = !shared && group.pending > 0 && (liveBySlug?.size ?? 0) > 0;
   // Default to the first FAILED person — what you opened the row to see — else the first.
   const chosen =
     results.find((r) => r.slug === picked) ??

@@ -524,7 +524,7 @@ describe("inFlight — who the run is on right now, and what it is doing for eac
     } as unknown as RunDetail;
   }
 
-  it("lists each started, unfinished person with their latest line as a sentence", () => {
+  it("lists each started, unfinished person with their newest line", () => {
     const people = inFlight(runWithPending(["sam", "mike", "zoe", "ann"], ["ann"]), [
       entry({ user: "sam", stage: "queued" }),
       entry({ user: "mike", stage: "queued" }),
@@ -539,9 +539,9 @@ describe("inFlight — who the run is on right now, and what it is doing for eac
       entry({ user: "ann", stage: "delivering", counts: { row: "Picked", library: "Movies", creating: 2 } }),
     ]);
     // zoe is still queued: not started, so not "in progress"; ann has finished.
-    expect(people).toEqual([
-      { slug: "mike", name: "mike", text: "curating with AI: Picked" },
-      { slug: "sam", name: "Samantha", text: "writing the row to Plex: Picked · TV Shows · adding 1 title" },
+    expect(people.map((p) => [p.slug, p.name, p.entry.stage, p.entry.counts])).toEqual([
+      ["mike", "mike", "curating", { row: "Picked" }],
+      ["sam", "Samantha", "delivering", { row: "Picked", library: "TV Shows", adding: 1, removing: 0 }],
     ]);
   });
 

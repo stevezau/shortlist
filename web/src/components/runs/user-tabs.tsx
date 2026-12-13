@@ -4,8 +4,8 @@ import {
   CircleDashed,
   CircleSlash,
   Clock3,
-  Loader2,
 } from "lucide-react";
+import { PersonStatusIcon } from "@/components/runs/person-status-icon";
 import type { ReactNode } from "react";
 import { Fragment, useState } from "react";
 
@@ -39,8 +39,9 @@ function UserStatus({
   result: RunUserResult;
   cost?: RunRowCost | null;
   built?: boolean | null;
-  /** Their newest live-log line, once the run has started on them. */
-  live?: RunLogEntry;
+  /** Their newest live-log line once the run has reached them; null while it has not yet. Undefined
+   *  on a finished run, where a pending person is one the run never finished. */
+  live?: RunLogEntry | null;
 }) {
   if (result.error !== null) {
     return (
@@ -50,7 +51,15 @@ function UserStatus({
       </span>
     );
   }
-  if (result.status === "pending" && !live) {
+  if (result.status === "pending" && live === undefined) {
+    return (
+      <span className={STATUS_CLASS}>
+        Pending
+        <CircleDashed className="h-3.5 w-3.5" aria-hidden="true" />
+      </span>
+    );
+  }
+  if (result.status === "pending" && live === null) {
     return (
       <span className={STATUS_CLASS}>
         Waiting
@@ -63,13 +72,7 @@ function UserStatus({
     return (
       <span className={cn(STATUS_CLASS, "min-w-0", status.phase === "writing" && "text-primary")}>
         <span className="truncate">{status.text}</span>
-        {status.phase === "writing" ? (
-          <span className="size-1.5 shrink-0 rounded-full bg-primary" aria-hidden="true" />
-        ) : status.phase === "waiting" ? (
-          <Clock3 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        ) : (
-          <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-        )}
+        <PersonStatusIcon phase={status.phase} />
       </span>
     );
   }
@@ -119,7 +122,7 @@ function UserRow({
   result: RunUserResult;
   selected: string;
   onSelect: (slug: string) => void;
-  live?: RunLogEntry;
+  live?: RunLogEntry | null;
   /** THIS row's own cost for this person. `undefined` when the caller passed no per-row costs at
    *  all (a hypothetical non-row context); `null` on a legacy run that never measured it — either
    *  way this is "not recorded", not "0s", so both fall back to a plain "Done". */
@@ -195,8 +198,8 @@ export function UserTabs({
   newBySlug?: Map<string, number>;
   /** Lower-cased usernames the run's privacy measurement flagged. */
   notPrivate?: Set<string>;
-  /** Each started person's newest live-log line, keyed by slug. A pending person without one has not
-   *  started yet. */
+  /** While the run is going: each started person's newest live-log line, keyed by slug, so a pending
+   *  person missing from it has not started. Undefined once the run has finished. */
   liveBySlug?: Map<string, RunLogEntry>;
 }) {
   const [query, setQuery] = useState("");
@@ -228,9 +231,10 @@ export function UserTabs({
       )
     : byStatus;
   const failed = shown.filter((r) => r.error !== null);
-  const started = (r: RunUserResult) => liveBySlug?.has(r.slug) ?? false;
-  const inProgress = shown.filter((r) => isPending(r) && started(r));
-  const waiting = shown.filter((r) => isPending(r) && !started(r));
+  const running = liveBySlug !== undefined;
+  const inProgress = shown.filter((r) => isPending(r) && (liveBySlug?.has(r.slug) ?? false));
+  // On a finished run nobody is waiting: its unfinished people keep the plain "Pending".
+  const waiting = shown.filter((r) => isPending(r) && !inProgress.includes(r));
   const ok = shown.filter(isOk);
   const skipped = shown.filter(isSkipped);
   const many = results.length > 10;
@@ -243,7 +247,7 @@ export function UserTabs({
     { label: "In progress", results: inProgress, labelled: true },
     { label: "Succeeded", results: ok, labelled: bothGroups },
     { label: "Skipped", results: skipped, labelled: bothGroups },
-    { label: "Waiting", results: waiting, labelled: true },
+    { label: running ? "Waiting" : "Pending", results: waiting, labelled: true },
   ];
 
   return (
@@ -328,7 +332,7 @@ export function UserTabs({
                   built={builtBySlug?.get(result.slug)}
                   added={newBySlug?.get(result.slug)}
                   notPrivate={notPrivate?.has(result.username.toLowerCase())}
-                  live={liveBySlug?.get(result.slug)}
+                  live={liveBySlug ? (liveBySlug.get(result.slug) ?? null) : undefined}
                 />
               ))}
             </Fragment>

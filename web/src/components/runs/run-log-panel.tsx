@@ -103,9 +103,8 @@ export function RunLogPanel({
     // Scroll the BOX, never the page: scrollIntoView here walks up and drags the whole page to the
     // bottom every time a person completes.
     //
-    // `scrollTo` is optional-chained and falls back to assigning scrollTop, because jsdom does not
-    // implement it on elements — calling it unguarded threw and took the entire log panel down with
-    // it, which is a poor trade for a smooth scroll.
+    // `scrollTo` falls back to assigning scrollTop, because jsdom does not implement it on elements:
+    // calling it unguarded threw and took the entire log panel down with it.
     //
     // An instant jump, never `smooth`: a smooth scroll fires scroll events on its way down, and the
     // handler below read the first of them as the reader scrolling up and switched Follow off the

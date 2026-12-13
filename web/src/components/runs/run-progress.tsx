@@ -1,11 +1,12 @@
-import { Check, ChevronRight, Clock3, Info, Loader2, Minus, X } from "lucide-react";
+import { Check, ChevronRight, Info, Minus, X } from "lucide-react";
 import { Link } from "react-router";
 
 import { RowName } from "@/components/rows/row-name";
+import { PersonStatusIcon } from "@/components/runs/person-status-icon";
 import { rowDisplayName } from "@/lib/run-rows";
 import { formatDuration } from "@/lib/format";
 import { currentPhase, inFlight, peopleProgress } from "@/lib/run-format";
-import { describeCounts, personStatus, sentenceCase } from "@/lib/run-stages";
+import { personStatus, sentenceCase, writeChange } from "@/lib/run-stages";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
 import { useLiveClock } from "@/lib/use-live-clock";
 import { cn } from "@/lib/utils";
@@ -19,17 +20,14 @@ function personLink(slug: string): string {
 
 /** One person the run is building right now: who, which row, and the step it is on. The whole line
  *  opens their row below. */
-function WorkingPerson({ name, slug, entry }: { name: string; slug: string; entry: RunLogEntry | undefined }) {
-  const counts = entry?.counts ?? {};
+function WorkingPerson({ name, slug, entry }: { name: string; slug: string; entry: RunLogEntry }) {
+  const counts = entry.counts ?? {};
   const row = typeof counts.row === "string" ? counts.row : null;
   const library = typeof counts.library === "string" ? counts.library : undefined;
-  const status = personStatus(entry?.stage ?? "", counts);
+  const status = personStatus(entry.stage, counts);
   // What the write changes is the one count worth a line here: an in-place update on a big library
   // runs for minutes, and "adding 10 titles" says why.
-  const change =
-    status.phase === "writing"
-      ? describeCounts(Object.fromEntries(Object.entries(counts).filter(([key]) => key !== "row" && key !== "library")))
-      : "";
+  const change = status.phase === "writing" ? writeChange(counts) : "";
   return (
     <li>
       <Link
@@ -54,13 +52,7 @@ function WorkingPerson({ name, slug, entry }: { name: string; slug: string; entr
             status.phase === "writing" ? "text-primary" : "text-muted-foreground",
           )}
         >
-          {status.phase === "writing" ? (
-            <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" />
-          ) : status.phase === "waiting" ? (
-            <Clock3 aria-hidden="true" className="size-3.5 shrink-0" />
-          ) : (
-            <Loader2 aria-hidden="true" className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" />
-          )}
+          <PersonStatusIcon phase={status.phase} />
           {status.text}
         </span>
         <ChevronRight aria-hidden="true" className="hidden size-3.5 text-faint-foreground sm:block" />
@@ -76,14 +68,11 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
   const elapsed = Number.isFinite(began) ? Math.max(0, now - began) : null;
   const phase = currentPhase(run, entries);
   const progress = peopleProgress(run, entries);
-  const latest = new Map(entries.map((entry) => [entry.user, entry]));
-  const phaseOf = (slug: string) => {
-    const entry = latest.get(slug);
-    return personStatus(entry?.stage ?? "", entry?.counts ?? {}).phase;
-  };
   // Writes first: they are the slow part, and the people you are most likely watching.
-  const working = inFlight(run, entries).sort((a, b) => Number(phaseOf(b.slug) === "writing") - Number(phaseOf(a.slug) === "writing"));
-  const touchingPlex = working.some((person) => phaseOf(person.slug) !== "working");
+  const working = inFlight(run, entries)
+    .map((person) => ({ ...person, phase: personStatus(person.entry.stage, person.entry.counts ?? {}).phase }))
+    .sort((a, b) => Number(b.phase === "writing") - Number(a.phase === "writing"));
+  const touchingPlex = working.some((person) => person.phase !== "working");
   const processed = run.users.filter((person) => person.status !== "pending");
   const last = entries.at(-1);
   const percent = progress ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
@@ -145,7 +134,7 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
           <p className={SECTION_LABEL}>Working on now</p>
           <ul aria-label="In progress" className="mt-1">
             {working.map((person) => (
-              <WorkingPerson key={person.slug} name={person.name} slug={person.slug} entry={latest.get(person.slug)} />
+              <WorkingPerson key={person.slug} name={person.name} slug={person.slug} entry={person.entry} />
             ))}
           </ul>
         </div>

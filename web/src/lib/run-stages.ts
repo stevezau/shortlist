@@ -207,12 +207,28 @@ export function describeStage(
   counts: Record<string, number | string> = {},
 ): string {
   const label = STAGE_LABELS[stage] ?? stage;
-  if (stage === "delivering" && counts.library) {
-    return `${label}: ${describeCounts(counts)}`;
-  }
+  const delivery = deliveryPhase(stage, counts);
+  if (delivery === "writing") return `${label}: ${describeCounts(counts)}`;
   const row = rowName(counts.row);
-  const lead = stage === "delivering" ? "waiting for Plex" : label;
+  const lead = delivery === "waiting" ? "waiting for Plex" : label;
   return row ? `${lead}: ${row}` : lead;
+}
+
+/** Which of the two `delivering` lines this is (see describeStage): waiting on the write lock, or
+ *  the write itself, which names its library. Null for every other stage. */
+export function deliveryPhase(
+  stage: string,
+  counts: Record<string, number | string> = {},
+): "writing" | "waiting" | null {
+  if (stage !== "delivering") return null;
+  return typeof counts.library === "string" && counts.library ? "writing" : "waiting";
+}
+
+/** What a write changes, without the row and library it names: "adding 10 titles · removing 3 titles". */
+export function writeChange(counts: Record<string, number | string>): string {
+  return describeCounts(
+    Object.fromEntries(Object.entries(counts).filter(([key]) => key !== "row" && key !== "library")),
+  );
 }
 
 /** A lowercase log label as the start of a status line: "curating with AI…" → "Curating with AI". */
@@ -223,15 +239,16 @@ export function sentenceCase(text: string): string {
 
 type StageCounts = Record<string, number | string>;
 
+export type PersonPhase = "writing" | "waiting" | "working";
+
 /** Where one person's build is right now, in the few words that fit beside their name. */
 export function personStatus(
   stage: string,
   counts: StageCounts = {},
-): { text: string; phase: "writing" | "waiting" | "working" } {
-  if (stage === "delivering" && typeof counts.library === "string")
-    return { text: `Writing to ${counts.library}`, phase: "writing" };
-  // The first `delivering` line lands before the write lock (see describeStage).
-  if (stage === "delivering") return { text: "Waiting for Plex", phase: "waiting" };
+): { text: string; phase: PersonPhase } {
+  const delivery = deliveryPhase(stage, counts);
+  if (delivery === "writing") return { text: `Writing to ${String(counts.library)}`, phase: "writing" };
+  if (delivery === "waiting") return { text: "Waiting for Plex", phase: "waiting" };
   return { text: sentenceCase(STAGE_LABELS[stage] ?? stage), phase: "working" };
 }
 
@@ -254,10 +271,12 @@ const PERSON_STEPS = [
   { stage: "delivering", label: "Write the row to Plex" },
 ] as const;
 
+/** The step list has no row column, so the active step names the row, and for a write its library. */
 function activeDetail(stage: string, counts: StageCounts): string | undefined {
   const row = rowName(counts.row);
-  if (stage === "delivering" && counts.library) return describeCounts(counts);
-  if (stage === "delivering") return row ? `Waiting for Plex: ${row}` : "Waiting for Plex";
+  const delivery = deliveryPhase(stage, counts);
+  if (delivery === "writing") return describeCounts(counts);
+  if (delivery === "waiting") return row ? `Waiting for Plex: ${row}` : "Waiting for Plex";
   return row || undefined;
 }
 

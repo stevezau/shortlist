@@ -654,7 +654,7 @@ describe("RunDetailPage — grouped by library", () => {
     // Named in the header AND in Overview's latest-activity panel — both answer "what is it
     // doing right now", so both carry it.
     expect(
-      screen.getAllByText(/^checking for stranded rows$/i).length,
+      screen.getAllByText("Checking for stranded rows").length,
     ).toBeGreaterThan(0);
   });
 
@@ -861,6 +861,26 @@ describe("RunDetailPage — grouped by library", () => {
     expect(within(people).getByRole("tab", { name: /mike/ })).toHaveTextContent("Waiting");
     expect(screen.getAllByText("Building").length).toBeGreaterThan(0);
     expect(screen.queryByText("Pending")).not.toBeInTheDocument();
+  });
+
+  it("does not call anyone waiting on a run that has stopped", async () => {
+    const base = run([]);
+    getRun.mockResolvedValue({
+      ...base,
+      status: "aborted",
+      stats: { ...base.stats, expected_users: [{ slug: "sam" }] },
+      users: [{ ...base.users[0]!, slug: "sam", username: "sam", display_name: "sam", status: "pending" }],
+    });
+    getRunLog.mockResolvedValue([
+      { seq: 0, ts: "2026-08-17T03:30:00Z", run_id: 2, user: "sam", stage: "curating", counts: {} },
+    ]);
+
+    renderDetail("");
+    await expandRows();
+
+    expect(await screen.findByText("The run stopped before their row was built.")).toBeVisible();
+    expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
+    expect(screen.queryByText("Building")).not.toBeInTheDocument();
   });
 
   it("falls back to the flat pick list for legacy runs with no breakdown", async () => {

@@ -13,6 +13,7 @@ import {
   friendlyError,
   rankClass,
   rowTimingTitle,
+  startedLatest,
   tokenStepBreakdown,
   webSearchSummary,
 } from "@/lib/run-format";
@@ -338,11 +339,6 @@ function ResultsLegend() {
  * The button lives HERE and not on the tab that renders the panel, so every tab that shows the
  * panel carries the per-person trace with it.
  */
-/** Whether the run has started on this person: any live-log line of theirs past `queued`. */
-function isStarted(result: RunUserResult, liveLog: RunLogEntry[] | undefined): boolean {
-  return liveLog?.some((e) => e.user === result.slug && e.stage !== "queued") ?? false;
-}
-
 export function UserPanel({
   run,
   result,
@@ -370,7 +366,8 @@ export function UserPanel({
   // nothing to attribute, so the clause — and the pool parenthetical explaining the attribution —
   // must not render at all, the same guard `tokens` above already applies to the whole-person case.
   const poolTokens = setup ? sharedPoolsTokens(setup.pools) : 0;
-  const started = isStarted(result, liveLog);
+  const started =
+    !run.finished_at && startedLatest(liveLog ?? [], new Set([result.slug])).has(result.slug);
   return (
     <div className="space-y-3">
       {/* WHOSE result this is, and what it cost. Without it the trace button would float above the
@@ -390,7 +387,7 @@ export function UserPanel({
               personName(result)
             )}
           </span>
-          {result.status === "pending" && result.error === null ? (
+          {result.status === "pending" && result.error === null && !run.finished_at ? (
             started ? (
               <Badge variant="accent">
                 <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
@@ -553,7 +550,15 @@ function UserPanelBody({
     // row is written only when they FINISH. So this branch has to defer to the live log the moment
     // there is one, or the panel tells you nothing on their Plex has changed while the engine is
     // writing their collection — a false claim on the screen whose job is "what changed at 03:31".
-    if (result.status === "pending" && !isStarted(result, liveLog)) {
+    if (run.finished_at) {
+      return (
+        <p className="text-sm text-muted-foreground">
+          The run stopped before their row was built.
+        </p>
+      );
+    }
+    const started = startedLatest(liveLog ?? [], new Set([result.slug])).has(result.slug);
+    if (!started) {
       return (
         <div className="flex items-center gap-3 rounded-lg bg-muted/40 p-4 text-sm text-muted-foreground">
           <Clock3 className="size-4 shrink-0" aria-hidden="true" />
