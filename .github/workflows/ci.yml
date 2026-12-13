@@ -118,7 +118,21 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install playwright
-      - run: python -m playwright install --with-deps chromium
+      # Browser cache keyed on the resolved playwright version, as in e2e-shard.
+      - id: pw
+        run: |
+          echo "version=$(python -c 'import importlib.metadata as m; print(m.version("playwright"))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      # install-deps is the apt half (apt update + install, ~16s). The runner image usually already has
+      # chromium's libraries, so install them only when a headless launch proves they are missing.
+      - name: Install chromium and, only if it cannot launch, its system libraries
+        run: |
+          playwright install chromium
+          python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop()" \
+            || { playwright install-deps chromium && playwright install chromium; }
       - name: Build the published website
         run: bundle exec jekyll build --source docs --destination /tmp/shortlist-docs
         env:
@@ -315,10 +329,13 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      # install-deps is the apt half and must run every time (system libs aren't cached);
-      # the browser download itself is skipped when the cache above hits.
-      - run: playwright install-deps chromium
-      - run: playwright install chromium
+      # install-deps is the apt half (apt update + install, ~16s). The runner image usually already has
+      # chromium's libraries, so install them only when a headless launch proves they are missing.
+      - name: Install chromium and, only if it cannot launch, its system libraries
+        run: |
+          playwright install chromium
+          python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop()" \
+            || { playwright install-deps chromium && playwright install chromium; }
       # Its own durations file: tests/.test_durations covers the unit suite, which is collected under
       # `-m 'not e2e'` and so has no entry for any of these.
       - run: >-
