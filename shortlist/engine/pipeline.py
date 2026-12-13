@@ -656,9 +656,9 @@ def _load_watchlist_ledger(ctx: EngineContext, users: list[UserProfile]) -> None
     ctx.watchlist_ledger = ledger
 
 
-def _sweep(ctx: EngineContext, report: RunReport) -> None:
-    """One `sweep_broken_rows` pass over the whole server, recording every deletion on the report."""
-    # The accumulator is the report's own dict, so rows deleted before any mid-walk failure
+def _sweep(ctx: EngineContext, deleted: dict[str, list[str]]) -> None:
+    """One `sweep_broken_rows` pass over the whole server, recording every deletion in `deleted`."""
+    # The accumulator is filled as the walk goes, so rows deleted before any mid-walk failure
     # are still audited — a destructive write must never go unrecorded (rule 10).
     sweep_broken_rows(
         ctx.plex,
@@ -667,7 +667,7 @@ def _sweep(ctx: EngineContext, report: RunReport) -> None:
         # survive for any user who gets no picks tonight, still showing them other people's.
         markers={slug: row_marker(account_id) for account_id, slug in ctx.known_slugs.items()},
         dry_run=ctx.config.dry_run,
-        deleted=report.swept_rows,
+        deleted=deleted,
     )
 
 
@@ -683,7 +683,7 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
     times out; none of that may leave a row visible to everyone for another night.
     """
     try:
-        _sweep(ctx, report)
+        _sweep(ctx, report.swept_rows)
     except Exception as e:
         # Fail closed. We cannot prove the server has no unhidable rows, so we do not write more.
         report.error = f"unhidable-row sweep failed: {type(e).__name__}: {e}"
@@ -701,14 +701,22 @@ def _sweep_again_before_merge(ctx: EngineContext, report: RunReport) -> None:
     trim is skipped, until the next run's sweep deletes the stray. This pass deletes only; the merge still gates
     promotion, so a failure here is logged and the run goes on to a merge that fails safe as before.
     """
-    already_swept = sum(len(titles) for titles in report.swept_rows.values())
+    # A dry run's first sweep reported these rows without deleting them, so this pass finds them again: record
+    # only what it adds. Merged in `finally` so a mid-walk failure still leaves its deletes audited (rule 10).
+    fresh: dict[str, list[str]] = {}
     try:
-        _sweep(ctx, report)
+        _sweep(ctx, fresh)
     except Exception as e:
         # The type only: the message can carry a URL with a token (rule 9).
         logger.warning("the second unhidable-row sweep failed ({}); the merge goes on without it", type(e).__name__)
-        return
-    found = sum(len(titles) for titles in report.swept_rows.values()) - already_swept
+    finally:
+        found = 0
+        for slug, titles in fresh.items():
+            recorded = report.swept_rows.setdefault(slug, [])
+            for title in titles:
+                if title not in recorded:
+                    recorded.append(title)
+                    found += 1
     if found:
         logger.warning(
             "{}{} row(s) appeared during this run and could not be hidden; removed them before the merge",
