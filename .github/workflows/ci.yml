@@ -126,8 +126,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      # install-deps is the apt half (apt update + install, ~16s). The runner image usually already has
-      # chromium's libraries, so install them only when a headless launch proves they are missing.
+      # install-deps is the slow apt half. The runner image usually already has chromium's libraries,
+      # so install them only when a headless launch proves they are missing.
       - name: Install chromium and, only if it cannot launch, its system libraries
         run: |
           playwright install chromium
@@ -143,11 +143,7 @@ jobs:
   test-python-shard:
     needs: [already-green]
     if: needs.already-green.outputs.green != 'true'
-    # SHARDED, reversing the note that used to sit here. That note was right when it was written
-    # and its premise has since expired: it measured this job at 2m52 and off the critical path
-    # ("the critical path is e2e + docker"). The suite has since gone from 15k to 52k lines, this
-    # job to ~411s, and it is now the longest thing on the board by 165s — e2e is 246s. Three
-    # duration-balanced shards put it at ~185s, which hands the critical path back to e2e.
+    # Sharded three ways, balanced by recorded duration, so the python suite stays off the critical path.
     strategy:
       # Every shard reports. fail-fast would hide failures in shards 2 and 3 behind shard 1,
       # turning one red run into three re-runs.
@@ -176,14 +172,15 @@ jobs:
       - run: uv pip install --system -e ".[dev]"
       # Shards write coverage DATA, not a report: the report (and its fail_under gate) belongs to
       # the `coverage` job below, which combines all three. --cov-fail-under=0 is what stops a
-      # shard failing on its own partial ~35%.
-      # least_duration bin-packs by recorded cost; the default contiguous-chunk algorithm put
-      # 52% of the work in one shard (measured), which is no better than not sharding by much.
+      # shard failing on its own partial coverage.
+      # least_duration bin-packs by recorded cost; the default contiguous-chunk algorithm piles most
+      # of the work into one shard.
       # tests/.test_durations only affects BALANCE — a stale entry makes a shard uneven, never skips a
-      # test. Refresh it with: pytest --store-durations --durations-path tests/.test_durations
+      # test. Refresh it after adding, splitting or speeding up slow tests:
+      # pytest -n 4 --no-cov --store-durations --durations-path tests/.test_durations
       # --durations=25 costs nothing and makes every run self-diagnosing: when this job creeps up
-      # again, the log already says which tests did it. A laptop cannot measure this — local
-      # wall-clock here varied 106s-218s for the SAME code — so CI is the only honest instrument.
+      # again, the log already says which tests did it. Local wall-clock is too noisy to judge this
+      # job by; read the CI timings.
       # -n 4 overrides pyproject's -n 2, which is sized for shared dev hosts: a hosted runner has 4 cores.
       - run: >-
           pytest -n 4 --splits 3 --group ${{ matrix.shard }}
@@ -191,9 +188,8 @@ jobs:
           --cov-fail-under=0 --durations=25
         env:
           # PEP 669 sys.monitoring instead of sys.settrace for coverage — 3.12+ and coverage>=7.4,
-          # both of which this job pins. Verified locally to report the SAME 94.38%; it changes how
-          # coverage observes the interpreter, not what it records. (Local wall-clock here is too
-          # noisy to size the win — the same code timed 106s-218s — so this run is the measurement.)
+          # both of which this job pins. It changes how coverage observes the interpreter, not what
+          # it records.
           COVERAGE_CORE: sysmon
       # Renamed off the dotfile so upload-artifact keeps it — v4 silently drops hidden files, and
       # a missing shard here would combine into a QUIETLY LOWER coverage number, not an error.
@@ -205,9 +201,8 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The coverage gate the shards can no longer apply individually. Runs off the critical path —
-  # it starts when the shards finish (~185s) and lands well inside e2e's ~246s, so it costs the
-  # workflow nothing while keeping fail_under real.
+  # The coverage gate the shards can no longer apply individually. It runs for a few seconds after
+  # the shards finish, so it keeps fail_under real at almost no wall-clock cost.
   coverage:
     needs: [test-python-shard]
     runs-on: ubuntu-latest
@@ -247,8 +242,8 @@ jobs:
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
 
-  # vitest is ~4 minutes of a ~5 minute job, so it runs in three parallel shards; lint and the build
-  # get their own job (their ~40s is worth the extra ~13s of setup only because it runs alongside).
+  # vitest is most of the web job's time, so it runs in three parallel shards; lint and the build get
+  # their own job, which runs alongside them.
   # The `test-web` gate below keeps the required check name stable.
   test-web-shard:
     needs: [already-green]
@@ -319,18 +314,14 @@ jobs:
             && { echo "skipped: this commit already passed CI"; exit 0; }
           exit 1
 
-  # Deliberately NOT `needs: [test-web]`. It only ever needed that job's `web-dist` artifact, so the
-  # dependency put a ~1m30 wait in front of the longest job on the board for a build that takes
-  # seconds. Building the SPA here instead lets e2e start at t=0 and run alongside test-web, which
-  # takes that wait off the critical path. The cost is one extra `vite build` (and its install) —
-  # more CI minutes, less wall-clock, which is the trade asked for.
+  # Deliberately NOT `needs: [test-web]`. Waiting for that job's `web-dist` artifact would put the
+  # whole web job in front of e2e for a build that takes seconds. Building the SPA here lets e2e start
+  # at once and run alongside test-web: one extra `vite build`, more CI minutes, less wall-clock.
   e2e-shard:
     needs: [already-green]
     if: needs.already-green.outputs.green != 'true'
-    # Two shards, not three. Setup here is 58s of fixed cost per job (pnpm + vite build + the
-    # chromium apt deps), so shards stop paying quickly: measured 110s of pytest splits to 56s at
-    # two and 38s at three, i.e. 114s vs 96s per job. Two already puts e2e under test-web, which
-    # becomes the critical path, so a third shard would buy CI minutes and no wall-clock.
+    # Two shards, not three. Each job pays a fixed setup (pnpm, vite build, chromium), so a third shard
+    # saves less than that setup costs; check the job timings before adding one.
     strategy:
       fail-fast: false
       matrix:
@@ -343,9 +334,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      # uv, matching test-python. This job used pip with setup-python's cache and spent 16s on the
-      # two installs where test-python spends 3s for the same dependencies — a straight 13s off the
-      # longest job on the board, for no behaviour change.
+      # uv, matching test-python: much faster than pip for the same pinned dependencies.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
@@ -375,8 +364,8 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      # install-deps is the apt half (apt update + install, ~16s). The runner image usually already has
-      # chromium's libraries, so install them only when a headless launch proves they are missing.
+      # install-deps is the slow apt half. The runner image usually already has chromium's libraries,
+      # so install them only when a headless launch proves they are missing.
       - name: Install chromium and, only if it cannot launch, its system libraries
         run: |
           playwright install chromium
@@ -455,11 +444,10 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: shortlist:smoke
-          # SCOPED, and separate from the publish job's. Both used to share the default `type=gha`
-          # key, so this amd64-only build wrote `mode=max` over a cache holding amd64 AND arm64 —
-          # and the publish job then rebuilt arm64 from scratch under QEMU. Measured: publish went
-          # 1m04s to 4m51s the moment this job was added. Sharing a cache with a build of a
-          # different platform set costs far more than it saves.
+          # SCOPED, and separate from the publish job's. On the shared default `type=gha` key this
+          # amd64-only build writes `mode=max` over a cache holding amd64 AND arm64, and the publish
+          # job then rebuilds arm64 from scratch under QEMU. Never share a cache with a build of a
+          # different platform set.
           cache-from: type=gha,scope=smoke
           cache-to: type=gha,mode=max,scope=smoke
       - name: Boot the image and wait for it to report healthy
