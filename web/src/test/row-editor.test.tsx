@@ -45,6 +45,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSettings: () => (settingsPending.current ? new Promise(() => {}) : Promise.resolve(settingsData.current)),
       getLibraries: () => Promise.resolve(librariesData.current),
       getSeasons: () => Promise.resolve(BUILTINS),
+      listCollections: () => Promise.resolve([]),
       getSeasonPresets: () => Promise.resolve([]),
       getImageProvider: () =>
         Promise.resolve({ capable: false, provider: "", reason: "" }),

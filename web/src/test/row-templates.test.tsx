@@ -23,6 +23,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       createCollection: vi.fn(() => Promise.resolve({ id: 1 })),
       getSettings: () => Promise.resolve({}),
+      listCollections: () => Promise.resolve([]),
+      getSchedule: () => Promise.reject(new Error("no schedule")),
+      getPrivacyStatus: () => Promise.reject(new Error("no privacy read")),
       getLibraries: () => Promise.resolve([]),
       getImageProvider: () =>
         Promise.resolve({ capable: false, provider: "", reason: "" }),

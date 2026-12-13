@@ -20,7 +20,7 @@ const api = vi.hoisted(() => ({
   setAiPause: vi.fn(),
   getTmdbTags: vi.fn(),
   searchLibrary: vi.fn(),
-  listCollections: vi.fn(),
+  listCollections: vi.fn(() => Promise.resolve([])),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {

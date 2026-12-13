@@ -32,6 +32,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       ...api,
       getSettings: () => Promise.resolve({}),
+      listCollections: () => Promise.resolve([]),
       getLibraries: () => Promise.resolve([]),
       getSeasons: () => Promise.resolve(BUILTINS),
       getSeasonPresets: () => Promise.resolve([]),

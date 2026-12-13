@@ -15,6 +15,7 @@ const {
   getJobCatalog,
   runJob,
   getSchedule,
+  getUsers,
   getRuns,
   getSettings,
   putSettings,
@@ -24,9 +25,10 @@ const {
   getJobs: vi.fn(),
   getJobCatalog: vi.fn(),
   runJob: vi.fn(),
-  getSchedule: vi.fn(),
+  getSchedule: vi.fn((): Promise<unknown> => Promise.resolve({ rows: [], jobs: [] })),
+  getUsers: vi.fn(() => Promise.resolve([])),
   getRuns: vi.fn(),
-  getSettings: vi.fn(),
+  getSettings: vi.fn(() => Promise.resolve({})),
   putSettings: vi.fn(),
 }));
 
@@ -41,6 +43,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getJobCatalog,
       runJob,
       getSchedule,
+      getUsers,
       getRuns,
       getSettings,
       putSettings,

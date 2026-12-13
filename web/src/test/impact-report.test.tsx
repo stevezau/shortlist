@@ -38,6 +38,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getReport: (window: ReportWindow) => getReport(window),
       syncWatched: () => syncWatched(),
       getDeletedRows: () => getDeletedRows(),
+      getSchedule: () => Promise.reject(new Error("no schedule")),
       clearDeletedRows: (slug?: string) => clearDeletedRows(slug),
     },
   };
