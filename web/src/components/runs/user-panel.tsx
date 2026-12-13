@@ -1,8 +1,10 @@
-import { Check, CircleSlash, Clock, Copy, Telescope } from "lucide-react";
+import { Check, CircleSlash, Clock3, Copy, Telescope } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Link } from "react-router";
 
 import { PickList } from "@/components/pick-list";
+import { LiveStateBadge } from "@/components/runs/person-status-icon";
+import { PersonSteps } from "@/components/runs/person-steps";
 import { TitlePoster } from "@/components/title-poster";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
@@ -19,7 +21,6 @@ import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { githubIssueSnippet } from "@/lib/github";
 import { RATING_LABELS, type RatingSource } from "@/lib/rating-sources";
-import { describeStage } from "@/lib/run-stages";
 import { useCopy } from "@/lib/use-copy";
 import { cn } from "@/lib/utils";
 import type {
@@ -342,6 +343,7 @@ export function UserPanel({
   run,
   result,
   liveLog,
+  started,
   userId,
   cost,
   setup,
@@ -349,6 +351,8 @@ export function UserPanel({
   run: RunDetail;
   result: RunUserResult;
   liveLog?: RunLogEntry[];
+  /** The run is still going and has reached this person: the row card's startedLatest says so. */
+  started: boolean;
   /** This person's user id, for the trace link. Null when the run predates the user being known. */
   userId?: number | null;
   /** THIS row's cost when the panel is rendered inside a row. Omitted on a whole-person view. */
@@ -384,18 +388,22 @@ export function UserPanel({
               personName(result)
             )}
           </span>
-          <Badge
-            variant={
-              result.error !== null
-                ? "destructive"
-                : runStatusVariant(result.status)
-            }
-          >
-            {runStatusLabel(result.status)}
-          </Badge>
+          {result.status === "pending" && result.error === null && !run.finished_at ? (
+            <LiveStateBadge building={started} />
+          ) : (
+            <Badge
+              variant={
+                result.error !== null
+                  ? "destructive"
+                  : runStatusVariant(result.status)
+              }
+            >
+              {runStatusLabel(result.status)}
+            </Badge>
+          )}
         </div>
         <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
-          {cost !== undefined ? (
+          {result.status === "pending" ? null : cost !== undefined ? (
             cost === null ? (
               <p className="text-right text-sm text-muted-foreground">
                 Timing not recorded for this run
@@ -457,7 +465,7 @@ export function UserPanel({
           )}
         </div>
       </div>
-      <UserPanelBody run={run} result={result} liveLog={liveLog} />
+      <UserPanelBody run={run} result={result} liveLog={liveLog} started={started} />
     </div>
   );
 }
@@ -466,10 +474,13 @@ function UserPanelBody({
   run,
   result,
   liveLog,
+  started,
 }: {
   run: RunDetail;
   result: RunUserResult;
   liveLog?: RunLogEntry[];
+  /** The run has reached this person and is still going. */
+  started: boolean;
 }) {
   if (result.error !== null) {
     return (
@@ -533,33 +544,28 @@ function UserPanelBody({
     // row is written only when they FINISH. So this branch has to defer to the live log the moment
     // there is one, or the panel tells you nothing on their Plex has changed while the engine is
     // writing their collection — a false claim on the screen whose job is "what changed at 03:31".
-    const started = liveLog?.some((e) => e.user === result.slug) ?? false;
-    if (result.status === "pending" && !started) {
+    // Every finished status returned above; only an unfinished person gets the live views below.
+    if (result.status !== "pending") return null;
+    if (run.finished_at) {
       return (
-        <div className="flex gap-3 rounded-md bg-muted/40 p-3 text-sm">
-          <Clock
-            className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground"
-            aria-hidden="true"
-          />
-          <div>
-            <p className="font-medium text-foreground">Waiting their turn</p>
-            <p className="mt-1 text-muted-foreground">
-              Runs build a few people at a time. Their rows appear here when
-              they are built.
-            </p>
-          </div>
+        <p className="text-sm text-muted-foreground">
+          The run stopped before their row was built.
+        </p>
+      );
+    }
+    if (!started) {
+      return (
+        <div className="flex items-center gap-3 rounded-lg bg-muted/40 p-4 text-sm text-muted-foreground">
+          <Clock3 className="size-4 shrink-0" aria-hidden="true" />
+          <p>Waiting their turn. A few people are built at a time.</p>
         </div>
       );
     }
-    // Show the latest stage from the live log for this user.
-    const userLog = liveLog?.filter((e) => e.user === result.slug);
-    const latest = userLog?.at(-1);
     return (
-      <p className="text-sm text-muted-foreground">
-        {latest
-          ? `${describeStage(latest.stage, latest.counts ?? {})}…`
-          : "Working on this person…"}
-      </p>
+      <PersonSteps
+        name={personName(result)}
+        entries={(liveLog ?? []).filter((e) => e.user === result.slug)}
+      />
     );
   }
   const rows = new Map<string, RunLibraryBreakdown[]>();

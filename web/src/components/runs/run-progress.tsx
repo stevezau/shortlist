@@ -1,102 +1,175 @@
-import { Check, ChevronRight, Clock3, Info } from "lucide-react";
+import { Check, ChevronRight, Info, Minus, X } from "lucide-react";
 import { Link } from "react-router";
 
 import { RowName } from "@/components/rows/row-name";
+import { PersonStatusIcon } from "@/components/runs/person-status-icon";
 import { rowDisplayName } from "@/lib/run-rows";
 import { formatDuration } from "@/lib/format";
 import { currentPhase, inFlight, peopleProgress } from "@/lib/run-format";
-import { describeCounts, STAGE_LABELS } from "@/lib/run-stages";
+import { personStatus, sentenceCase, writeChange } from "@/lib/run-stages";
 import type { RunDetail, RunLogEntry } from "@/lib/types";
 import { useLiveClock } from "@/lib/use-live-clock";
+import { cn } from "@/lib/utils";
 import { clockTime } from "@/lib/when";
 
-/** Live roster and row results share the same people, states, titles and detail destinations. */
+const SECTION_LABEL = "text-xs font-semibold uppercase tracking-wide text-muted-foreground";
+
+function personLink(slug: string): string {
+  return `?user=${encodeURIComponent(slug)}#run-rows`;
+}
+
+/** One person the run is building right now: who, which row, and the step it is on. The whole line
+ *  opens their row below. */
+function WorkingPerson({ name, slug, entry }: { name: string; slug: string; entry: RunLogEntry }) {
+  const counts = entry.counts ?? {};
+  const row = typeof counts.row === "string" ? counts.row : null;
+  const library = typeof counts.library === "string" ? counts.library : undefined;
+  const status = personStatus(entry.stage, counts);
+  // What the write changes is the one count worth a line here: an in-place update on a big library
+  // runs for minutes, and "adding 10 titles" says why.
+  const change = status.phase === "writing" ? writeChange(counts) : "";
+  return (
+    <li>
+      <Link
+        to={personLink(slug)}
+        className="-mx-2 grid grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-x-3 rounded-lg px-2 py-2.5 transition-colors hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:grid-cols-[1.75rem_minmax(0,1fr)_14rem_0.875rem]"
+      >
+        <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-accent text-xs font-semibold text-accent-foreground">
+          {name.charAt(0).toUpperCase()}
+        </span>{" "}
+        <span className="min-w-0">
+          <span className="block truncate text-sm font-medium">{name}</span>{" "}
+          {row && (
+            <span className="block break-words text-sm text-muted-foreground">
+              <RowName name={library ? row : rowDisplayName(row)} libraryName={library} className="font-normal" />
+            </span>
+          )}
+          {change && (
+            <>
+              {" "}
+              <span className="block text-sm text-muted-foreground">{sentenceCase(change)}</span>
+            </>
+          )}
+        </span>{" "}
+        <span
+          className={cn(
+            "col-start-2 flex items-center gap-2 text-sm sm:col-start-auto",
+            status.phase === "writing" ? "text-primary" : "text-muted-foreground",
+          )}
+        >
+          <PersonStatusIcon phase={status.phase} />
+          {status.text}
+        </span>
+        <ChevronRight aria-hidden="true" className="hidden size-3.5 text-faint-foreground sm:block" />
+      </Link>
+    </li>
+  );
+}
+
+/** The live view of a run in flight: how far it has got, who it is building now, and who is done. */
 export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogEntry[] }) {
   const now = useLiveClock(!run.finished_at);
   const began = run.began_at ? Date.parse(run.began_at) : NaN;
   const elapsed = Number.isFinite(began) ? Math.max(0, now - began) : null;
   const phase = currentPhase(run, entries);
   const progress = peopleProgress(run, entries);
-  const latest = new Map(entries.map((entry) => [entry.user, entry]));
-  const isWriting = (slug: string) => latest.get(slug)?.stage === "delivering" && Boolean(latest.get(slug)?.counts?.library);
-  const working = inFlight(run, entries).sort((a, b) => Number(isWriting(b.slug)) - Number(isWriting(a.slug)));
+  // Writes first: they are the slow part, and the people you are most likely watching.
+  const working = inFlight(run, entries)
+    .map((person) => ({ ...person, phase: personStatus(person.entry.stage, person.entry.counts ?? {}).phase }))
+    .sort((a, b) => Number(b.phase === "writing") - Number(a.phase === "writing"));
+  const touchingPlex = working.some((person) => person.phase !== "working");
   const processed = run.users.filter((person) => person.status !== "pending");
   const last = entries.at(-1);
-  const percent = progress ? Math.min(100, Math.round(progress.done / progress.total * 100)) : null;
+  const percent = progress ? Math.min(100, Math.round((progress.done / progress.total) * 100)) : null;
   if (run.finished_at) return null;
 
+  const queued = run.status === "queued";
+  const title = queued
+    ? "Queued"
+    : phase?.tail
+      ? "Finishing up"
+      : progress
+        ? "Building rows"
+        : phase
+          ? sentenceCase(phase.label)
+          : run.began_at
+            ? "Starting"
+            : "Queued";
+  const subtitle = queued ? "Waiting to start" : phase?.tail ? sentenceCase(phase.label) : null;
+
   return (
-    <section aria-label="Live run progress" className="overflow-hidden rounded-xl border border-primary/15 bg-card">
-      <div className="space-y-3 px-4 py-4 sm:px-6">
-        <div className="flex items-center justify-between gap-4">
-          <div>
-            <p className="text-sm font-medium text-muted-foreground">
-              {run.status === "queued" ? "Waiting to start" : phase?.tail ? "Finishing up" : "In progress"}
-            </p>
-            <h2 className="mt-1 text-lg font-medium tracking-tight sm:text-xl">
-              {run.status === "queued" ? "Queued" : progress && !phase?.tail ? "Building your rows" : phase?.label ?? (run.began_at ? "Waiting for progress updates" : "Queued")}
-            </h2>
+    <section aria-label="Live run progress" className="overflow-hidden rounded-xl border bg-card">
+      <div className="space-y-3 px-4 py-5 sm:px-6">
+        <div className="flex items-end justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+            {subtitle && <p className="mt-0.5 text-sm text-muted-foreground">{subtitle}</p>}
           </div>
           {progress && (
-            <p className="shrink-0 text-3xl font-semibold leading-none tracking-tight tabular-nums">
-              {progress.done}<span className="ml-1.5 text-base font-normal text-muted-foreground">/ {progress.total}</span>
-              <span className="mt-0.5 block text-right text-xs font-normal leading-4 tracking-normal text-muted-foreground">people processed</span>
+            <p className="shrink-0 text-sm text-muted-foreground tabular-nums">
+              <span className="text-3xl font-semibold leading-none text-foreground">{progress.done}</span> of {progress.total}{" "}
+              {progress.total === 1 ? "person" : "people"}
             </p>
           )}
         </div>
         {progress && (
-          <div role="progressbar" aria-label="People processed" aria-valuenow={progress.done} aria-valuemax={progress.total} aria-valuemin={0} className="h-1.5 overflow-hidden rounded-full bg-muted">
+          <div
+            role="progressbar"
+            aria-label="People done"
+            aria-valuenow={progress.done}
+            aria-valuemax={progress.total}
+            aria-valuemin={0}
+            className="h-1.5 overflow-hidden rounded-full bg-secondary"
+          >
             <div className="h-full rounded-full bg-primary transition-[width] motion-reduce:transition-none" style={{ width: `${percent}%` }} />
           </div>
         )}
-        <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
-          <span>{percent !== null ? `${percent}% processed · ` : ""}{working.length} {working.length === 1 ? "person" : "people"} in progress</span>
-          <span className="flex flex-wrap gap-x-3">
-            {elapsed !== null && <span>{formatDuration(elapsed)} elapsed</span>}
+        {(elapsed !== null || last?.ts) && (
+          <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-sm text-muted-foreground tabular-nums">
+            {elapsed !== null ? <span>{formatDuration(elapsed)} elapsed</span> : <span />}
             {last?.ts && <time dateTime={last.ts}>Updated {clockTime(last.ts)}</time>}
-          </span>
-        </div>
-        {/* Preserve the precise server phase for assistive technology, including shared-row work. */}
+          </div>
+        )}
+        {/* The precise server phase for assistive technology, including shared-row work. */}
         {progress && !phase?.tail && <p className="sr-only">{phase?.label}</p>}
       </div>
 
       {working.length > 0 && (
-        <div className="border-t border-border/60 px-4 sm:px-6">
-          <p className="pb-1 pt-3 text-sm font-medium text-muted-foreground">Working on now</p>
-          <ul aria-label="In progress" className="divide-y divide-border/60">
-            {working.map((person) => {
-              const entry = latest.get(person.slug);
-              const counts = entry?.counts ?? {};
-              const row = typeof counts.row === "string" ? counts.row : null;
-              const library = typeof counts.library === "string" ? counts.library : undefined;
-              const waiting = entry?.stage === "delivering" && !library;
-              const writing = entry?.stage === "delivering" && Boolean(library);
-              const initials = person.name.split(/\s+/).slice(0, 2).map((part) => part[0]).join("").toUpperCase();
-              const destination = `?user=${encodeURIComponent(person.slug)}#run-rows`;
+        <div className="border-t px-4 pb-2 pt-4 sm:px-6">
+          <p className={SECTION_LABEL}>Working on now</p>
+          <ul aria-label="In progress" className="mt-1">
+            {working.map((person) => (
+              <WorkingPerson key={person.slug} name={person.name} slug={person.slug} entry={person.entry} />
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {processed.length > 0 && (
+        <div className="border-t px-4 py-4 sm:px-6">
+          <p className={SECTION_LABEL}>Done</p>
+          <ul aria-label="Processed people" className="mt-2.5 flex flex-wrap gap-2">
+            {processed.map((person) => {
+              const outcome = person.error ? "failed" : person.status === "skipped" ? "skipped" : null;
               return (
                 <li key={person.slug}>
-                  <details className="group" open={writing || undefined}>
-                    <summary className="grid cursor-pointer list-none grid-cols-[1.75rem_minmax(0,1fr)_auto_0.75rem] items-center gap-2 py-2 marker:content-none sm:grid-cols-[2rem_minmax(0,1fr)_9rem_0.75rem] sm:gap-3 sm:py-1.5 [&::-webkit-details-marker]:hidden">
-                      <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-primary/10 text-xs font-medium text-primary/80 sm:size-8">{initials}</span>
-                      <span className="min-w-0">
-                        <span className="block text-xs font-medium leading-4">{person.name}</span>
-                        <span className="mt-0.5 block break-words text-xs leading-4 text-muted-foreground">
-                          {row ? <RowName name={library ? row : rowDisplayName(row)} libraryName={library} className="font-normal" /> : library ?? "Preparing recommendations"}
-                        </span>
-                      </span>
-                      <span className={`flex items-center justify-end gap-1.5 text-xs sm:justify-start sm:text-xs ${writing ? "text-primary" : "text-muted-foreground"}`}>
-                        {waiting ? <Clock3 aria-hidden="true" className="size-3 shrink-0" /> : writing ? <span aria-hidden="true" className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
-                        {waiting ? "Waiting for Plex" : writing ? "Writing to Plex" : STAGE_LABELS[entry?.stage ?? ""] ?? entry?.stage}
-                      </span>
-                      <ChevronRight aria-hidden="true" className="size-3 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
-                    </summary>
-                    <div className="mb-2 ml-9 space-y-1 border-l-2 border-primary/35 pl-3 text-xs sm:ml-11">
-                      <p className="text-xs leading-relaxed text-muted-foreground">{waiting ? "Waiting for the Plex write to finish." : `${library ? `${library} · ` : ""}${describeCounts(Object.fromEntries(Object.entries(counts).filter(([key]) => key !== "row" && key !== "library"))) || (STAGE_LABELS[entry?.stage ?? ""] ?? entry?.stage)}`}</p>
-                      <Link to={destination} className="inline-flex items-center gap-1 font-medium text-primary hover:underline">
-                        Open {person.name}’s row and library details <ChevronRight aria-hidden="true" className="size-3" />
-                      </Link>
-                    </div>
-                  </details>
+                  <Link
+                    to={personLink(person.slug)}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-sm transition-colors hover:border-border-strong hover:bg-elevated focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                      outcome === "failed" ? "border-destructive/30 text-destructive-text" : outcome === "skipped" ? "text-muted-foreground" : "text-foreground",
+                    )}
+                  >
+                    {outcome === "failed" ? (
+                      <X aria-hidden="true" className="size-3.5" />
+                    ) : outcome === "skipped" ? (
+                      <Minus aria-hidden="true" className="size-3.5" />
+                    ) : (
+                      <Check aria-hidden="true" className="size-3.5 text-success" />
+                    )}
+                    {person.display_name || person.username || person.slug}
+                    {outcome && <>{" "}<span className="text-muted-foreground">· {outcome}</span></>}
+                  </Link>
                 </li>
               );
             })}
@@ -104,26 +177,18 @@ export function RunProgress({ run, entries }: { run: RunDetail; entries: RunLogE
         </div>
       )}
 
-      {processed.length > 0 && (
-        <div className="mx-4 border-t border-border/60 py-3 sm:mx-6">
-          <p className="mb-2.5 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-            <Check aria-hidden="true" className="size-3.5 text-success" />Processed <span className="ml-1 font-normal">{processed.length} people</span>
+      {touchingPlex && (
+        <details className="group border-t px-4 py-3 text-sm text-muted-foreground sm:px-6">
+          <summary className="flex cursor-pointer list-none items-center gap-2 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <Info aria-hidden="true" className="size-3.5" />
+            Why is this slow?
+            <ChevronRight aria-hidden="true" className="ml-auto size-3.5 transition-transform group-open:rotate-90 motion-reduce:transition-none" />
+          </summary>
+          <p className="max-w-3xl pl-5 pt-2 leading-relaxed">
+            Plex removes titles from a row one at a time. On a large TV library, removing several titles can take a few minutes. Rows that have not changed skip that work.
           </p>
-          <ul aria-label="Processed people" className="flex flex-wrap gap-1.5">
-            {processed.map((person) => (
-              <li key={person.slug}>
-                <Link to={`?user=${encodeURIComponent(person.slug)}#run-rows`} className={`inline-flex rounded-md border px-2 py-1 text-xs transition-colors hover:border-primary/40 hover:text-primary ${person.error ? "border-destructive/25 text-destructive-text" : person.status === "skipped" ? "border-border text-muted-foreground" : "border-success/15 bg-success/[0.035] text-foreground/80"}`}>
-                  {person.error ? "! " : person.status === "skipped" ? "- " : "✓ "}{person.display_name || person.username || person.slug}{person.error ? " · failed" : person.status === "skipped" ? " · skipped" : ""}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
+        </details>
       )}
-      <details className="mx-4 border-t border-border/60 py-3 text-xs text-muted-foreground sm:mx-6">
-        <summary className="flex cursor-pointer list-none items-center gap-2 [&::-webkit-details-marker]:hidden"><Info aria-hidden="true" className="size-3.5" />Why is this slow?<ChevronRight aria-hidden="true" className="ml-auto size-3" /></summary>
-        <p className="max-w-3xl pl-5 pt-2 leading-relaxed">Plex removes titles from a collection one at a time. On a large TV library, removing several titles can take a few minutes. Unchanged rows skip that work.</p>
-      </details>
     </section>
   );
 }

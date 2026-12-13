@@ -1,3 +1,5 @@
+import type { RunLogEntry } from "@/lib/types";
+
 /** Pipeline stages in build order + human labels — shared by the first-run
  * wizard step, the global activity pill, and anything else narrating a run. */
 
@@ -166,14 +168,15 @@ function titles(count: number | string): string {
 export function describeCounts(
   counts: Record<string, number | string>,
 ): string {
-  return (
-    progressLabel(counts) ??
-    Object.entries(counts)
-      // An update that only removes should not also claim to be "adding 0 titles".
-      .filter(([key, value]) => !(UPDATE_KEYS.has(key) && value === 0))
-      .map(([key, value]) => countLabel(key, value))
-      .join(" · ")
-  );
+  return progressLabel(counts) ?? countLabels(counts).join(" · ");
+}
+
+/** Each count in plain English, in order. An update that only removes does not also claim to be
+ *  "adding 0 titles". */
+function countLabels(counts: Record<string, number | string>, skip: string[] = []): string[] {
+  return Object.entries(counts)
+    .filter(([key, value]) => !skip.includes(key) && !(UPDATE_KEYS.has(key) && value === 0))
+    .map(([key, value]) => countLabel(key, value));
 }
 
 /** "3/5" for the phases that count out per-account work, so a long phase reads as moving rather
@@ -205,10 +208,109 @@ export function describeStage(
   counts: Record<string, number | string> = {},
 ): string {
   const label = STAGE_LABELS[stage] ?? stage;
-  if (stage === "delivering" && counts.library) {
-    return `${label}: ${describeCounts(counts)}`;
-  }
+  const delivery = deliveryPhase(stage, counts);
+  if (delivery === "writing") return `${label}: ${describeCounts(counts)}`;
   const row = rowName(counts.row);
-  const lead = stage === "delivering" ? "waiting for Plex" : label;
+  const lead = delivery === "waiting" ? WAITING_FOR_PLEX : label;
   return row ? `${lead}: ${row}` : lead;
+}
+
+/** The first `delivering` line, said one way everywhere it shows. */
+const WAITING_FOR_PLEX = "waiting for Plex";
+
+/** Which of the two `delivering` lines this is (see describeStage): waiting on the write lock, or
+ *  the write itself, which names its library. Null for every other stage. */
+export function deliveryPhase(
+  stage: string,
+  counts: Record<string, number | string> = {},
+): "writing" | "waiting" | null {
+  if (stage !== "delivering") return null;
+  return typeof counts.library === "string" && counts.library ? "writing" : "waiting";
+}
+
+/** What a write changes, as a clause: "adding 10 titles, removing 3 titles". */
+export function writeChange(counts: Record<string, number | string>): string {
+  return countLabels(counts, ["row", "library"]).join(", ");
+}
+
+/** A lowercase log label as the start of a status line: "curating with AI…" → "Curating with AI". */
+export function sentenceCase(text: string): string {
+  const trimmed = text.replace(/…$/, "");
+  return trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+type StageCounts = Record<string, number | string>;
+
+export type PersonPhase = "writing" | "waiting" | "working";
+
+/** Where one person's build is right now, in the few words that fit beside their name. */
+export function personStatus(
+  stage: string,
+  counts: StageCounts = {},
+): { text: string; phase: PersonPhase } {
+  const delivery = deliveryPhase(stage, counts);
+  if (delivery === "writing") return { text: `Writing to ${String(counts.library)}`, phase: "writing" };
+  if (delivery === "waiting") return { text: sentenceCase(WAITING_FOR_PLEX), phase: "waiting" };
+  return { text: sentenceCase(STAGE_LABELS[stage] ?? stage), phase: "working" };
+}
+
+export type PersonStepState = "done" | "active" | "todo";
+
+export interface PersonStep {
+  stage: string;
+  label: string;
+  state: PersonStepState;
+  /** When the step last reported; absent for a step not reached yet. */
+  ts?: string;
+  /** What the active step is working on: the row, and for a write what it changes. */
+  detail?: string;
+}
+
+/** Each per-person stage named as a step. The order is RUN_STAGES', so a new stage lands here too. */
+const STEP_LABELS: Record<(typeof RUN_STAGES)[number], string> = {
+  history: "Read watch history",
+  candidates: "Find candidates",
+  curating: "Curate with AI",
+  delivering: "Write the row to Plex",
+};
+const PERSON_STEPS = RUN_STAGES.map((stage) => ({ stage, label: STEP_LABELS[stage] }));
+
+/** The step list has no row column, so the active step names the row, and for a write its library. */
+function activeDetail(stage: string, counts: StageCounts): string | undefined {
+  const row = rowName(counts.row);
+  const delivery = deliveryPhase(stage, counts);
+  if (delivery === "writing") {
+    const change = writeChange(counts);
+    const where = row ? `${row} in ${String(counts.library)}` : String(counts.library);
+    return change ? `${where}: ${change}` : where;
+  }
+  if (delivery === "waiting") return sentenceCase(describeStage(stage, counts));
+  return row || undefined;
+}
+
+/**
+ * One person's build as a step list, from their own log lines. A person with several rows goes
+ * round the later steps once per row, so the newest step line decides which step is active.
+ * "Curate with AI" shows only once their log has it: rows without AI skip that step.
+ */
+export function personSteps(entries: RunLogEntry[]): PersonStep[] {
+  const order: string[] = PERSON_STEPS.map((step) => step.stage);
+  const seen = entries.filter((entry) => order.includes(entry.stage));
+  const latest = seen.at(-1);
+  const activeIndex = latest ? order.indexOf(latest.stage) : -1;
+  const curated = seen.some((entry) => entry.stage === "curating");
+  return PERSON_STEPS.filter((step) => step.stage !== "curating" || curated).map((step) => {
+    const index = order.indexOf(step.stage);
+    const state: PersonStepState =
+      index < activeIndex ? "done" : index === activeIndex ? "active" : "todo";
+    const last = [...seen].reverse().find((entry) => entry.stage === step.stage);
+    return {
+      stage: step.stage,
+      label: step.label,
+      state,
+      ts: state === "todo" ? undefined : (last?.ts ?? undefined),
+      detail:
+        state === "active" && latest ? activeDetail(latest.stage, latest.counts ?? {}) : undefined,
+    };
+  });
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { describeCounts, describeStage } from "@/lib/run-stages";
+import { deliveryPhase, describeCounts, describeStage, personStatus, personSteps, writeChange } from "@/lib/run-stages";
+import type { RunLogEntry } from "@/lib/types";
 
 describe("describeCounts", () => {
   it("says what an in-place update is about to add and remove, in which library", () => {
@@ -61,5 +62,80 @@ describe("describeStage — a person's latest line as one status sentence", () =
   it("falls back to the phase label", () => {
     expect(describeStage("history", {})).toBe("reading watch history");
     expect(describeStage("some_future_stage", {})).toBe("some_future_stage");
+  });
+});
+
+describe("personSteps", () => {
+  const line = (stage: string, ts: string, counts: Record<string, string | number> = {}) =>
+    ({ seq: 0, ts, run_id: 1, user: "sarah", stage, counts }) as RunLogEntry;
+
+  it("marks the steps before the newest line done, that line active, and the rest to do", () => {
+    const steps = personSteps([
+      line("queued", "2026-12-13T03:00:00Z"),
+      line("history", "2026-12-13T03:00:01Z"),
+      line("candidates", "2026-12-13T03:00:02Z"),
+    ]);
+    expect(steps.map((s) => [s.label, s.state])).toEqual([
+      ["Read watch history", "done"],
+      ["Find candidates", "active"],
+      ["Write the row to Plex", "todo"],
+    ]);
+    expect(steps[0]?.ts).toBe("2026-12-13T03:00:01Z");
+    expect(steps[2]?.ts).toBeUndefined();
+  });
+
+  it("shows the AI step only once the person's log has it, with the row it is curating", () => {
+    const steps = personSteps([
+      line("history", "t1"),
+      line("candidates", "t2"),
+      line("curating", "t3", { candidates: 160, row: "Picked for {top_seed}" }),
+    ]);
+    const active = steps.find((s) => s.state === "active");
+    expect(active?.label).toBe("Curate with AI");
+    expect(active?.detail).toBe("Picked for …");
+  });
+
+  it("says a row waiting on the write lock is waiting for Plex, not writing", () => {
+    const steps = personSteps([line("delivering", "t1", { row: "Picked", picks: 20 })]);
+    expect(steps.at(-1)).toMatchObject({ state: "active", detail: "Waiting for Plex: Picked" });
+  });
+
+  it("spells out what a write changes", () => {
+    const steps = personSteps([
+      line("delivering", "t1", { row: "Picked", library: "TV Shows", adding: 10, removing: 3 }),
+    ]);
+    expect(steps.at(-1)?.detail).toBe("Picked in TV Shows: adding 10 titles, removing 3 titles");
+  });
+
+  it("goes back to an earlier step when the person starts their next row", () => {
+    const steps = personSteps([
+      line("history", "t1"),
+      line("candidates", "t2"),
+      line("delivering", "t3", { row: "One", library: "Movies", adding: 1 }),
+      line("candidates", "t4"),
+    ]);
+    expect(steps.map((s) => s.state)).toEqual(["done", "active", "todo"]);
+  });
+});
+
+describe("personStatus", () => {
+  it("names the step in sentence case, and a write by its library", () => {
+    expect(personStatus("curating", { row: "Picked" })).toEqual({ text: "Curating with AI", phase: "working" });
+    expect(personStatus("delivering", { row: "Picked" })).toEqual({ text: "Waiting for Plex", phase: "waiting" });
+    expect(personStatus("delivering", { library: "TV Shows" })).toEqual({ text: "Writing to TV Shows", phase: "writing" });
+  });
+});
+
+describe("deliveryPhase and writeChange", () => {
+  it("tells the wait for the write lock from the write itself", () => {
+    expect(deliveryPhase("delivering", { row: "Picked", picks: 20 })).toBe("waiting");
+    expect(deliveryPhase("delivering", { row: "Picked", library: "Movies" })).toBe("writing");
+    expect(deliveryPhase("curating", { row: "Picked" })).toBeNull();
+  });
+
+  it("describes a write's change without its row or library", () => {
+    expect(writeChange({ row: "Picked", library: "Movies", adding: 2, removing: 1 })).toBe(
+      "adding 2 titles, removing 1 title",
+    );
   });
 });

@@ -54,6 +54,7 @@ describe("run report pick line", () => {
   it("shows the release year beside the title", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([{ ...BASE, year: 1999, rating: 8.2 }])}
       />,
@@ -66,6 +67,7 @@ describe("run report pick line", () => {
     // vote_average whatever that setting says, so any other label would misattribute it.
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([{ ...BASE, year: 1999, rating: 8.2 }])}
       />,
@@ -76,6 +78,7 @@ describe("run report pick line", () => {
   it("shows the score the row was sorted on, named, instead of TMDB's", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([
           {
@@ -96,6 +99,7 @@ describe("run report pick line", () => {
   it("says unrated when the chosen service had no score for the title", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([
           {
@@ -114,6 +118,7 @@ describe("run report pick line", () => {
   it("labels the TMDB score when the run recorded its source", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([
           {
@@ -132,6 +137,7 @@ describe("run report pick line", () => {
   it("keeps the provenance line alongside the score", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([{ ...BASE, year: 1999, rating: 8.2 }])}
       />,
@@ -144,6 +150,7 @@ describe("run report pick line", () => {
     // "(null)" or "(0)" there would read as a data error rather than an absent field.
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([{ ...BASE, year: null, rating: 7 }])}
       />,
@@ -155,6 +162,7 @@ describe("run report pick line", () => {
   it("does not render an unrated pick as a score of zero", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([{ ...BASE, year: 1999, rating: 0 }])}
       />,
@@ -163,7 +171,7 @@ describe("run report pick line", () => {
   });
 
   it("still renders a legacy pick that carries neither field", () => {
-    render(<UserPanel run={RUN} result={result([BASE])} />);
+    render(<UserPanel started={false} run={RUN} result={result([BASE])} />);
     expect(screen.getByText("The Matrix")).toBeInTheDocument();
   });
 });
@@ -172,6 +180,7 @@ describe("run report pick line — look-it-up links", () => {
   it("links a pick to TMDB, IMDb and Trakt", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([{ ...BASE, year: 1999, rating: 8.2 }])}
       />,
@@ -189,6 +198,7 @@ describe("run report pick line — look-it-up links", () => {
   it("shows the links as one muted text line, with no service logos", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([{ ...BASE, year: 1999, rating: 8.2 }])}
       />,
@@ -203,6 +213,7 @@ describe("run report pick line — look-it-up links", () => {
   it("searches IMDb by title, since a delivered pick carries no IMDb id", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([{ ...BASE, year: 1999, rating: 8.2 }])}
       />,
@@ -216,6 +227,7 @@ describe("run report pick line — look-it-up links", () => {
   it("uses the tv path for a show", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([
           { ...BASE, media_type: "show", year: 2008, rating: 9.4 },
@@ -232,7 +244,7 @@ describe("run report pick line — look-it-up links", () => {
     // A cold-start pick comes from the library, not TMDB. A link to /movie/undefined is worse than
     // no link — it looks like a working link and 404s.
     const { tmdb_id: _omitted, ...noId } = BASE;
-    render(<UserPanel run={RUN} result={result([{ ...noId, year: 1999 }])} />);
+    render(<UserPanel started={false} run={RUN} result={result([{ ...noId, year: 1999 }])} />);
     expect(
       screen.queryByRole("link", { name: "TMDB" }),
     ).not.toBeInTheDocument();
@@ -241,6 +253,7 @@ describe("run report pick line — look-it-up links", () => {
   it("opens them in a new tab without leaking the referrer", () => {
     render(
       <UserPanel
+        started={false}
         run={RUN}
         result={result([{ ...BASE, year: 1999, rating: 8.2 }])}
       />,

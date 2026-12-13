@@ -32,16 +32,12 @@ function LogLine({ entry }: { entry: RunLogEntry }) {
           {time}
         </span>
       )}
+      {/* A server-wide phase has no person: the column stays, empty, so the messages line up. */}
       <span
-        className={cn(
-          "max-w-32 shrink-0 truncate sm:w-32",
-          // The dash only keeps the desktop column aligned; on a phone it was a lone line.
-          server ? "hidden text-muted-foreground/50 sm:block" : "font-medium",
-        )}
+        aria-hidden={server || undefined}
+        className={cn("max-w-32 shrink-0 truncate font-medium sm:w-32", server && "hidden sm:block")}
       >
-        {/* A server-wide phase has no person; an em-dash keeps the column aligned without
-            inventing a subject for it. */}
-        {server ? "——" : entry.user}
+        {server ? "" : entry.user}
       </span>
       <span
         className={cn(
@@ -107,12 +103,14 @@ export function RunLogPanel({
     // Scroll the BOX, never the page: scrollIntoView here walks up and drags the whole page to the
     // bottom every time a person completes.
     //
-    // `scrollTo` is optional-chained and falls back to assigning scrollTop, because jsdom does not
-    // implement it on elements — calling it unguarded threw and took the entire log panel down with
-    // it, which is a poor trade for a smooth scroll.
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    // `scrollTo` falls back to assigning scrollTop, because jsdom does not implement it on elements:
+    // calling it unguarded threw and took the entire log panel down with it.
+    //
+    // An instant jump, never `smooth`: a smooth scroll fires scroll events on its way down, and the
+    // handler below read the first of them as the reader scrolling up and switched Follow off the
+    // moment the tab opened. The Logs page jumps the same way.
     if (typeof box.scrollTo === "function") {
-      box.scrollTo({ top: box.scrollHeight, behavior: reduce ? "auto" : "smooth" });
+      box.scrollTo({ top: box.scrollHeight, behavior: "auto" });
     } else {
       box.scrollTop = box.scrollHeight;
     }
@@ -158,6 +156,11 @@ export function RunLogPanel({
             />
             Follow
           </label>
+          {!follow && (
+            <Button variant="outline" size="sm" onClick={() => setFollow(true)}>
+              Jump to latest
+            </Button>
+          )}
           <Button asChild variant="ghost" size="sm">
             <a href={apiUrl(`/api/runs/${runId}/log?format=text`)} download>
               <Download className="h-3.5 w-3.5" aria-hidden />

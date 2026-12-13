@@ -12,11 +12,12 @@ import { PickList } from "@/components/pick-list";
 import { RowName } from "@/components/rows/row-name";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { Segmented } from "@/components/segmented";
+import { LiveStateBadge } from "@/components/runs/person-status-icon";
 import { UserPanel } from "@/components/runs/user-panel";
 import { UserTabs } from "@/components/runs/user-tabs";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { errorBucket, friendlyError } from "@/lib/run-format";
+import { errorBucket, friendlyError, startedLatest } from "@/lib/run-format";
 import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
 import {
   groupRunByRow,
@@ -235,6 +236,13 @@ function RowCard({
   const notStarted = group.people.length === 0 && !shared && !run.finished_at;
 
   const results = group.people.map((person) => person.result);
+  const liveBySlug = run.finished_at
+    ? undefined
+    : startedLatest(liveLog ?? [], new Set(results.map((r) => r.slug)));
+  // A person's rows are built in one pass, so an unfinished person the run has reached counts as
+  // building every row of theirs. Someone already finished has log lines too, and does not count.
+  const building =
+    !shared && results.some((r) => r.status === "pending" && (liveBySlug?.has(r.slug) ?? false));
   // Default to the first FAILED person — what you opened the row to see — else the first.
   const chosen =
     results.find((r) => r.slug === picked) ??
@@ -315,10 +323,8 @@ function RowCard({
           </Badge>
         ) : (
           <>
-            {notStarted && (
-              <Badge variant="outline" className="shrink-0">
-                Pending
-              </Badge>
+            {(notStarted || (group.pending > 0 && !run.finished_at)) && (
+              <LiveStateBadge building={building} className="shrink-0" />
             )}
             {personStatus && (
               <Badge variant={personStatus.variant} className="shrink-0">
@@ -369,6 +375,7 @@ function RowCard({
               builtBySlug={builtBySlug}
               newBySlug={newBySlug}
               notPrivate={notPrivate}
+              liveBySlug={liveBySlug}
             />
             <div className="min-w-0">
               {decision && decision !== "due" && (
@@ -382,6 +389,7 @@ function RowCard({
                   run={run}
                   result={chosen}
                   liveLog={liveLog}
+                  started={liveBySlug?.has(chosen.slug) ?? false}
                   userId={idBySlug.get(chosen.slug) ?? null}
                   cost={chosenPerson?.cost ?? null}
                   setup={chosenPerson?.setup ?? null}

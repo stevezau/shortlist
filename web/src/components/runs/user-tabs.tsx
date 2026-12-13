@@ -3,8 +3,9 @@ import {
   Check,
   CircleDashed,
   CircleSlash,
-  Loader2,
+  Clock3,
 } from "lucide-react";
+import { PersonStatusIcon } from "@/components/runs/person-status-icon";
 import type { ReactNode } from "react";
 import { Fragment, useState } from "react";
 
@@ -12,9 +13,10 @@ import { Segmented } from "@/components/segmented";
 import { Badge } from "@/components/ui/badge";
 import { UserAvatar } from "@/components/user-avatar";
 import { formatDuration } from "@/lib/format";
+import { personStatus } from "@/lib/run-stages";
 import { personName } from "@/lib/user-names";
 import { cn } from "@/lib/utils";
-import type { RunRowCost, RunUserResult } from "@/lib/types";
+import type { RunLogEntry, RunRowCost, RunUserResult } from "@/lib/types";
 
 /** A sticky section header inside the scrollable user list. */
 function GroupLabel({ children }: { children: ReactNode }) {
@@ -32,10 +34,16 @@ function UserStatus({
   result,
   cost,
   built,
+  running,
+  live,
 }: {
   result: RunUserResult;
   cost?: RunRowCost | null;
   built?: boolean | null;
+  /** The run is still going, so an unfinished person is waiting or in progress, not just pending. */
+  running: boolean;
+  /** Their newest live-log line, once the run has reached them. */
+  live?: RunLogEntry;
 }) {
   if (result.error !== null) {
     return (
@@ -45,11 +53,28 @@ function UserStatus({
       </span>
     );
   }
-  if (result.status === "pending") {
+  if (result.status === "pending" && !running) {
     return (
       <span className={STATUS_CLASS}>
         Pending
-        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+        <CircleDashed className="h-3.5 w-3.5" aria-hidden="true" />
+      </span>
+    );
+  }
+  if (result.status === "pending") {
+    if (!live) {
+      return (
+        <span className={STATUS_CLASS}>
+          Waiting
+          <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+        </span>
+      );
+    }
+    const status = personStatus(live.stage, live.counts ?? {});
+    return (
+      <span className={cn(STATUS_CLASS, "min-w-0", status.phase === "writing" && "text-primary")}>
+        <span className="truncate">{status.text}</span>
+        <PersonStatusIcon phase={status.phase} />
       </span>
     );
   }
@@ -94,10 +119,14 @@ function UserRow({
   built,
   added,
   notPrivate,
+  running,
+  live,
 }: {
   result: RunUserResult;
   selected: string;
   onSelect: (slug: string) => void;
+  running: boolean;
+  live?: RunLogEntry;
   /** THIS row's own cost for this person. `undefined` when the caller passed no per-row costs at
    *  all (a hypothetical non-row context); `null` on a legacy run that never measured it — either
    *  way this is "not recorded", not "0s", so both fall back to a plain "Done". */
@@ -139,7 +168,7 @@ function UserRow({
           not private
         </Badge>
       )}
-      <UserStatus result={result} cost={cost} built={built} />
+      <UserStatus result={result} cost={cost} built={built} running={running} live={live} />
     </button>
   );
 }
@@ -155,6 +184,7 @@ export function UserTabs({
   builtBySlug,
   newBySlug,
   notPrivate,
+  liveBySlug,
 }: {
   results: RunUserResult[];
   selected: string;
@@ -172,6 +202,9 @@ export function UserTabs({
   newBySlug?: Map<string, number>;
   /** Lower-cased usernames the run's privacy measurement flagged. */
   notPrivate?: Set<string>;
+  /** While the run is going: each started person's newest live-log line, keyed by slug, so a pending
+   *  person missing from it has not started. Undefined once the run has finished. */
+  liveBySlug?: Map<string, RunLogEntry>;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "failed" | "ok">("all");
@@ -202,19 +235,23 @@ export function UserTabs({
       )
     : byStatus;
   const failed = shown.filter((r) => r.error !== null);
-  const pending = shown.filter(isPending);
+  const running = liveBySlug !== undefined;
+  const inProgress = shown.filter((r) => isPending(r) && (liveBySlug?.has(r.slug) ?? false));
+  // On a finished run nobody is waiting: its unfinished people keep the plain "Pending".
+  const waiting = shown.filter((r) => isPending(r) && !inProgress.includes(r));
   const ok = shown.filter(isOk);
   const skipped = shown.filter(isSkipped);
   const many = results.length > 10;
   const bothGroups =
-    [failed.length, ok.length, skipped.length, pending.length].filter(Boolean)
+    [failed.length, ok.length, skipped.length, inProgress.length, waiting.length].filter(Boolean)
       .length > 1;
-  // Pending always carries its label; the others only when more than one group is showing.
+  // Unfinished groups always carry their label; the others only when more than one group is showing.
   const groups = [
     { label: "Failed", results: failed, labelled: bothGroups },
+    { label: "In progress", results: inProgress, labelled: true },
     { label: "Succeeded", results: ok, labelled: bothGroups },
     { label: "Skipped", results: skipped, labelled: bothGroups },
-    { label: "Pending", results: pending, labelled: true },
+    { label: running ? "Waiting" : "Pending", results: waiting, labelled: true },
   ];
 
   return (
@@ -299,6 +336,8 @@ export function UserTabs({
                   built={builtBySlug?.get(result.slug)}
                   added={newBySlug?.get(result.slug)}
                   notPrivate={notPrivate?.has(result.username.toLowerCase())}
+                  running={running}
+                  live={liveBySlug?.get(result.slug)}
                 />
               ))}
             </Fragment>
