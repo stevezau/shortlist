@@ -440,24 +440,22 @@ class TestCapabilities:
 
 
 class TestOwnerOnly:
-    @pytest.mark.parametrize(
-        ("method", "path", "body"),
-        [
+    def test_someone_who_is_not_the_owner_gets_403_on_every_theme_route(self, client: TestClient):
+        stranger = session_serializer(client.app.state.session_secret).dumps({"account_id": 42, "username": "x"})
+        client.cookies.set(SESSION_COOKIE, stranger)
+        cases = [
             ("get", "/api/themes/capabilities", None),
             ("get", "/api/themes/1", None),
             ("post", "/api/themes/preview", {"brief": "x", "media": "movie"}),
             ("post", "/api/themes", {"draft": _body(), "tokens": 0}),
             ("put", "/api/themes/1", {"draft": _body(), "tokens": 0}),
             ("post", "/api/collections/1/ai-pause", {"paused": True}),
-        ],
-    )
-    def test_someone_who_is_not_the_owner_gets_403(self, client: TestClient, method: str, path: str, body):
-        stranger = session_serializer(client.app.state.session_secret).dumps({"account_id": 42, "username": "x"})
-        client.cookies.set(SESSION_COOKIE, stranger)
+        ]
 
-        r = getattr(client, method)(path, **({"json": body} if body is not None else {}))
+        for method, path, body in cases:
+            r = getattr(client, method)(path, **({"json": body} if body is not None else {}))
 
-        assert r.status_code == 403
+            assert r.status_code == 403, f"{method} {path}: {r.status_code}"
 
 
 class TestAiRows:

@@ -564,14 +564,6 @@ class TestCopyBlocks:
 
         assert re.search(rf"^container\s+{word}$", body, re.MULTILINE), body
 
-    @pytest.mark.parametrize("path", ["/api/support/health", "/api/support/rows", "/api/support/libraries"])
-    def test_no_line_is_wide_enough_for_discord_or_reddit_to_mangle(self, client, path):
-        """Both destinations wrap or truncate wide text, which destroys the column alignment that
-        makes these readable at a glance."""
-        _enable(client)
-        for line in client.get(path).json()["text"].splitlines():
-            assert len(line) <= 76, line
-
     def test_the_bundle_concatenates_every_block_for_a_single_download(self, client):
         _enable(client)
         r = client.get("/api/support/bundle.txt")
@@ -1325,18 +1317,20 @@ ALL_TOOLS = [
 
 
 class TestEveryToolIsGatedAndFormatted:
-    @pytest.mark.parametrize("path", ALL_TOOLS)
-    def test_refused_while_support_mode_is_off(self, client, path):
-        assert client.get(path).status_code == 403, path
+    def test_every_tool_is_refused_while_support_mode_is_off(self, client):
+        for path in ALL_TOOLS:
+            assert client.get(path).status_code == 403, path
 
-    @pytest.mark.parametrize("path", ALL_TOOLS)
-    def test_stamped_terminated_and_narrow_enough_to_paste(self, client, path):
+    def test_every_tool_is_stamped_terminated_and_narrow_enough_to_paste(self, client):
+        """Both destinations wrap or truncate wide text, which destroys the column alignment that
+        makes these readable at a glance."""
         _enable(client)
-        text = client.get(path).json()["text"]
-        assert text.startswith("=== Shortlist support ·"), path
-        assert text.rstrip().endswith("=== end ==="), path
-        for line in text.splitlines():
-            assert len(line) <= 76, f"{path}: {line!r}"
+        for path in ALL_TOOLS:
+            text = client.get(path).json()["text"]
+            assert text.startswith("=== Shortlist support ·"), path
+            assert text.rstrip().endswith("=== end ==="), path
+            for line in text.splitlines():
+                assert len(line) <= 76, f"{path}: {line!r}"
 
     def test_the_bundle_survives_one_tool_failing(self, client, monkeypatch):
         """The bundle is most wanted when something is broken, which is exactly when a tool may

@@ -1,10 +1,7 @@
-"""The squashed initial migration must stay in lockstep with the models.
+"""The squashed initial migration: databases stamped at a removed revision heal, not crash.
 
-The 28 pre-release migrations were collapsed into a single `0001_initial`. This guards that the schema
-it builds still matches `Base.metadata` exactly (same tables, same columns) — so the day someone adds a
-column to a model and forgets the migration, this fails instead of a fresh install silently drifting
-from the ORM. Compares column SETS, not raw DDL (column order and backfill-era server_defaults differ
-harmlessly and aren't part of the model contract).
+The 28 pre-release migrations were collapsed into a single `0001_initial`. That the migrated schema
+matches the models is `test_migrations.py::TestTheMigratedSchemaMatchesTheORM`.
 """
 
 from __future__ import annotations
@@ -13,7 +10,7 @@ import sqlite3
 from pathlib import Path
 
 from shortlist.server.db.session import make_engine, run_migrations
-from tests.db_helpers import create_schema, disposing_engine
+from tests.db_helpers import disposing_engine
 
 
 def _head_revision() -> str:
@@ -42,24 +39,6 @@ def _columns(db_path: str) -> dict[str, set[str]]:
         return {t: {r[1] for r in conn.execute(f"pragma table_info('{t}')")} for t in tables}
     finally:
         conn.close()
-
-
-def test_initial_migration_schema_matches_the_models(tmp_path: Path):
-    migrated_dir = tmp_path / "migrated"
-    migrated_dir.mkdir()
-    run_migrations(migrated_dir)
-    from_migration = _columns(str(migrated_dir / "shortlist.db"))
-
-    model_dir = tmp_path / "model"
-    model_dir.mkdir()
-    with disposing_engine(make_engine(model_dir)) as engine:
-        create_schema(engine)
-    from_models = _columns(str(model_dir / "shortlist.db"))
-
-    assert from_migration == from_models, (
-        "The initial migration drifted from the models. A model changed without updating "
-        "shortlist/server/db/alembic/versions/0001_initial.py — regenerate or amend it."
-    )
 
 
 def test_a_db_stamped_at_a_squashed_revision_is_healed_not_crashed(tmp_path: Path):

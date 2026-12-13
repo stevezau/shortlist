@@ -2,27 +2,15 @@
 
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import pytest
-
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import library_index
-from tests.db_helpers import disposing_engine
 
 SECTIONS = [
     SimpleNamespace(key="1", type="movie", title="Movies"),
     SimpleNamespace(key="2", type="show", title="TV Shows"),
 ]
-
-
-@pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
 
 
 class _LockedCache:

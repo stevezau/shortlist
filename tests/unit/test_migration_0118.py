@@ -8,8 +8,8 @@ from contextlib import closing
 import pytest
 from alembic import command
 
+from tests.migration_helpers import alembic_config
 from tests.unit.test_migration_0115 import _insert_user
-from tests.unit.test_migrations import _alembic
 
 pytestmark = pytest.mark.real_migrations
 
@@ -20,7 +20,7 @@ def _columns(db_path) -> dict[str, tuple]:
 
 
 def test_0118_adds_seerr_identity_nullable(tmp_path):
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0117")
     db = tmp_path / "shortlist.db"
     with closing(sqlite3.connect(db)) as conn:
@@ -43,7 +43,7 @@ def test_0118_adds_seerr_identity_nullable(tmp_path):
 
 
 def test_0118_upgrade_is_idempotent_after_a_crash(tmp_path):
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0118")
     command.stamp(cfg, "0117")  # the column landed, the version write did not
 

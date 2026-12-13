@@ -166,6 +166,7 @@ class McpWire:
     url: str
     credential: str
     calls: set[str] = field(default_factory=set)
+    _held: tuple | None = field(default=None, repr=False)
 
     def schemas(self) -> dict[str, dict]:
         """Read the actual public tools/list schema clients use to construct nested requests."""
@@ -180,8 +181,55 @@ class McpWire:
 
         return asyncio.run(run())
 
+    @contextmanager
+    def persistent(self) -> Iterator[McpWire]:
+        """Hold one SDK session open for the block, so repeated calls skip the handshake and tool listing."""
+        loop = asyncio.new_event_loop()
+        ready = threading.Event()
+        holder: dict = {}
+
+        async def host() -> None:
+            headers = {"Authorization": f"Bearer {self.credential}"}
+            holder["stop"] = asyncio.Event()
+            async with (
+                httpx2.AsyncClient(headers=headers) as http,
+                Client(streamable_http_client(self.url, http_client=http), mode="auto") as session,
+            ):
+                listed = await session.list_tools()
+                holder["registered"] = {tool.name for tool in listed.tools}
+                holder["session"] = session
+                ready.set()
+                await holder["stop"].wait()
+
+        thread = threading.Thread(target=lambda: loop.run_until_complete(host()), daemon=True)
+        thread.start()
+        try:
+            assert ready.wait(30), "the SDK session did not open"
+            assert holder["registered"] == REGISTERED_TOOLS
+            self._held = (loop, holder["session"])
+            yield self
+        finally:
+            self._held = None
+            if "stop" in holder:
+                loop.call_soon_threadsafe(holder["stop"].set)
+            thread.join(30)
+            loop.close()
+
+    async def _call_all(self, session, cases: list[tuple[str, dict | None]]) -> dict[str, dict]:
+        results = {}
+        for name, request in cases:
+            result = await session.call_tool(name, {} if request is None else {"request": request})
+            assert not result.is_error, (name, result.content)
+            assert result.structured_content is not None, name
+            self.calls.add(name)
+            results[name] = result.structured_content
+        return results
+
     def exercise(self, cases: list[tuple[str, dict | None]]) -> dict[str, dict]:
         """Make real SDK calls and return only structured tool data."""
+        if self._held is not None:
+            loop, session = self._held
+            return asyncio.run_coroutine_threadsafe(self._call_all(session, cases), loop).result()
 
         async def run() -> dict[str, dict]:
             headers = {"Authorization": f"Bearer {self.credential}"}
@@ -191,14 +239,7 @@ class McpWire:
             ):
                 listed = await session.list_tools()
                 assert {tool.name for tool in listed.tools} == REGISTERED_TOOLS
-                results = {}
-                for name, request in cases:
-                    result = await session.call_tool(name, {} if request is None else {"request": request})
-                    assert not result.is_error, (name, result.content)
-                    assert result.structured_content is not None, name
-                    self.calls.add(name)
-                    results[name] = result.structured_content
-                return results
+                return await self._call_all(session, cases)
 
         return asyncio.run(run())
 
@@ -386,7 +427,7 @@ def _idempotency(name: str) -> str:
 
 def test_mcp_public_run_tool_uses_configured_policy_for_manage_and_rejects_budget_overrides(tmp_path, monkeypatch):
     """The public SDK request is selectors only; legacy grants keep their old run adapter."""
-    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, _state):
+    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, _state), wire.persistent():
         with app.state.sessions() as session:
             person_id = session.query(User).order_by(User.id).first().id
         selectors = {"row_ids": [10], "person_ids": [person_id], "dry_run": True}
@@ -436,7 +477,7 @@ def _approve_owner_change(wire: McpWire, app, change_id: str) -> None:
 def test_mcp_review_preview_is_useful_without_disclosing_ungranted_configuration(tmp_path, monkeypatch):
     """An inspect/propose client can explain a draft while values await exact owner review."""
     capabilities = frozenset({Capability.INSTANCE_READ, Capability.CHANGES_PREPARE})
-    with _wire_app(tmp_path, monkeypatch, capabilities=capabilities) as (wire, app, _state):
+    with _wire_app(tmp_path, monkeypatch, capabilities=capabilities) as (wire, app, _state), wire.persistent():
         with app.state.sessions() as session:
             session.get(Theme, 20).name = "UNGRANTED_THEME_NAME_SENTINEL"
             session.get(Collection, 10).name = "UNGRANTED_ROW_NAME_SENTINEL"
@@ -496,7 +537,7 @@ def test_mcp_review_preview_is_useful_without_disclosing_ungranted_configuration
 def test_mcp_sdk_discovery_connection_and_catalogue_matrix(tmp_path, monkeypatch):
     """Every read/connection tool reaches the real service through SDK framing."""
     _assert_inventory()
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
         with app.state.sessions() as session:
             SettingsStore(session, app.state.secrets).set("recommendations.max_seeds", 13)
             session.commit()
@@ -617,23 +658,25 @@ def test_mcp_setup_status_distinguishes_denied_readiness_from_missing_setup(tmp_
                 constraints=replace(grant.constraints, setting_groups=frozenset()),
                 expected_revision=grant.revision,
             )
-        result = wire.exercise([("shortlist_get_setup_status", None)])["shortlist_get_setup_status"]
-        data = result["data"]
-        checks = {item["id"]: item for item in data["checks"]}
-        hidden_ids = (
-            {"people"} if hidden == "people" else {"plex_ownership", "metadata", "libraries", "wizard_completion"}
-        )
-        for name in hidden_ids:
-            assert checks[name]["ready"] is None
-            assert checks[name]["blocked_by"] == "missing_permission"
-            assert "permission" in checks[name]["action"].lower() or "access" in checks[name]["action"].lower()
-        for name in set(checks) - hidden_ids:
-            assert checks[name]["ready"] is True
-        assert data["ready"] is None and data["discovery_ready"] is None
-        assert data["credentials_ready"] is (True if hidden == "people" else None)
-        assert data["setup_completed"] is (True if hidden == "people" else None)
-        assert result["next_action"] == "shortlist_get_instance"
-        assert "Complete Plex login" not in str(result)
+        # Revoked before the session opens, so the tool list it reads is the narrowed one.
+        with wire.persistent():
+            result = wire.exercise([("shortlist_get_setup_status", None)])["shortlist_get_setup_status"]
+            data = result["data"]
+            checks = {item["id"]: item for item in data["checks"]}
+            hidden_ids = (
+                {"people"} if hidden == "people" else {"plex_ownership", "metadata", "libraries", "wizard_completion"}
+            )
+            for name in hidden_ids:
+                assert checks[name]["ready"] is None
+                assert checks[name]["blocked_by"] == "missing_permission"
+                assert "permission" in checks[name]["action"].lower() or "access" in checks[name]["action"].lower()
+            for name in set(checks) - hidden_ids:
+                assert checks[name]["ready"] is True
+            assert data["ready"] is None and data["discovery_ready"] is None
+            assert data["credentials_ready"] is (True if hidden == "people" else None)
+            assert data["setup_completed"] is (True if hidden == "people" else None)
+            assert result["next_action"] == "shortlist_get_instance"
+            assert "Complete Plex login" not in str(result)
 
 
 def test_mcp_sdk_configured_choices_read_real_loopback_service_shapes(tmp_path, monkeypatch):
@@ -658,7 +701,7 @@ def test_mcp_sdk_configured_choices_read_real_loopback_service_shapes(tmp_path, 
     boundary.start()
     boundary.wait_until_up("/health")
     try:
-        with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
+        with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
             state.collections[8801] = FakeCollection(
                 rating_key=8801, title="SDK foreign shelf", section_id=1, promoted_recommended=True
             )
@@ -730,7 +773,7 @@ def test_mcp_sdk_curator_model_choices_use_real_saved_provider_http(tmp_path, mo
     boundary.wait_until_up("/v1/models")
     calls.clear()
     try:
-        with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
+        with _wire_app(tmp_path, monkeypatch) as (wire, app, _state), wire.persistent():
             url = f"http://127.0.0.1:{boundary.port}/v1"
             with app.state.sessions() as session:
                 store = SettingsStore(session, app.state.secrets)
@@ -806,7 +849,7 @@ def test_mcp_sdk_curator_models_never_follow_redirect_outside_approved_destinati
     # A redirect is itself the expected source response, not a readiness failure.
     boundary.wait_until_up("/docs")
     try:
-        with _wire_app(tmp_path, monkeypatch) as (wire, app, _state):
+        with _wire_app(tmp_path, monkeypatch) as (wire, app, _state), wire.persistent():
             url = f"http://127.0.0.1:{boundary.port}/v1"
             with app.state.sessions() as session:
                 store = SettingsStore(session, app.state.secrets)
@@ -838,7 +881,7 @@ def test_mcp_sdk_curator_models_never_follow_redirect_outside_approved_destinati
 
 def test_mcp_sdk_plan_apply_and_real_worker_matrix(tmp_path, monkeypatch):
     """Plans are reread and applied through the durable service, never a fake operation id."""
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
         catalog = wire.exercise(
             [
                 ("shortlist_list_people", {"limit": 100}),
@@ -1115,7 +1158,7 @@ def _wait_for_operation(wire: McpWire, operation_id: str, timeout_s: float = 60)
 
 def test_mcp_sdk_durable_monitoring_and_negative_matrix(tmp_path, monkeypatch):
     """Operation progress stays distinct from launch, and denied input has no state effect."""
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
         before_collections = dict(state.collections)
         with app.state.sessions() as session:
             collection_count_before_invalid = session.query(Collection).count()
@@ -1196,7 +1239,7 @@ def test_mcp_sdk_cancellation_stops_a_queued_run_before_worker_handoff(tmp_path,
     """Hold the worker queue until cancellation is durably visible, then release it."""
     from shortlist.server.services import jobs
 
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
         app.state.scheduler.pause()
         person_id = wire.exercise([("shortlist_list_people", {"limit": 100})])["shortlist_list_people"]["data"][
             "items"
@@ -1307,7 +1350,7 @@ def test_mcp_sdk_person_row_mute_requires_plex_write_authority_but_numeric_prefe
 
 def test_mcp_sdk_person_row_settings_roundtrip_inheritance_staleness_and_scope(tmp_path, monkeypatch):
     """An override is sparse stored configuration, with exact effective defaults and no taste data."""
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
         schemas = wire.schemas()
 
         def resolve(schema, node):
@@ -1518,7 +1561,7 @@ def test_mcp_sdk_person_row_settings_roundtrip_inheritance_staleness_and_scope(t
 
 def test_mcp_sdk_person_row_mute_removes_only_the_selected_persons_row(tmp_path, monkeypatch):
     """Dispatch the real reconcile worker against Plex's HTTP shape and inspect actual collections."""
-    with _wire_app(tmp_path, monkeypatch) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch) as (wire, app, state), wire.persistent():
         with app.state.sessions() as session:
             person, other = session.query(User).order_by(User.id).limit(2).all()
             person_id = person.id
@@ -1696,7 +1739,7 @@ def test_mcp_sdk_verified_paused_theme_setup_needs_no_ai_provider_or_capability(
 @pytest.mark.parametrize("contract_part", ["scope", "skip", "privacy"])
 def test_mcp_sdk_run_report_distinguishes_build_scope_and_safe_outcomes(tmp_path, monkeypatch, contract_part):
     """A completed real run explains safe blockers without exporting audience history or raw errors."""
-    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
         with app.state.sessions() as session:
             for person in session.query(User):
                 person.enabled = person.username in {"sarah", "mike"}
@@ -1809,7 +1852,7 @@ def test_mcp_sdk_seasonal_run_reports_zero_picks_and_delivers_only_qualifying_ti
         return fake
 
     monkeypatch.setattr(__name__ + ".make_fake_plex", plex_with_poster_boundary)
-    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
         with httpx.Client(base_url=state.pms_url) as external:
             for account in (201, 202):
                 response = external.get(
@@ -1885,7 +1928,7 @@ def test_mcp_sdk_seasonal_run_reports_zero_picks_and_delivers_only_qualifying_ti
 @pytest.mark.parametrize("sections_unavailable", [False, True])
 def test_mcp_sdk_library_scope_changes_use_verified_server_sections(tmp_path, monkeypatch, sections_unavailable):
     """The public row patch needs no internal snapshot and narrows only the removed library."""
-    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
         with app.state.sessions() as session:
             row = session.get(Collection, 10)
             row.theme_id = None
@@ -1976,7 +2019,7 @@ def test_mcp_sdk_narrowing_library_scope_requires_authority_for_removed_collecti
     tmp_path, monkeypatch, prior_library_keys
 ):
     """Narrowing is a write to the former library, even though it leaves the target scope."""
-    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
         # Isolate the authority regression using the supported verification seam;
         # the adjacent test separately proves fresh real PMS library discovery.
         app.state.assistant_library_snapshot = [{"key": "1", "type": "movie"}, {"key": "2", "type": "show"}]
@@ -2064,7 +2107,7 @@ def test_mcp_sdk_library_snapshot_drift_rejects_stale_cleanup_and_reuses_verifie
     """A new remote library changes the reviewed cleanup footprint before any local mutation."""
     from shortlist.engine.clients.plex_pms import PlexClient
 
-    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state):
+    with _wire_app(tmp_path, monkeypatch, configured_provider=False) as (wire, app, state), wire.persistent():
         with app.state.sessions() as session:
             row = session.get(Collection, 10)
             row.theme_id = None

@@ -398,7 +398,7 @@ def _populate(factory, users, rows, titles, deliveries, plays, sess):
                                     created_at=NOW - timedelta(days=d),
                                 )
                             )
-                            personal_delivery(s, run_id, user_id=u, slug=f"row{r}", library="1")
+                        personal_delivery(s, run_id, user_id=u, slug=f"row{r}", library="1")
         for i, (u, d) in enumerate(plays):
             if u > users:
                 continue
@@ -432,100 +432,108 @@ def _populate(factory, users, rows, titles, deliveries, plays, sess):
         s.commit()
 
 
+def _check_the_headline_numbers(factory) -> None:
+    from shortlist.server.services.report_service import effectiveness
+
+    with factory() as s:
+        for window in ("7", "30", "all"):
+            r = effectiveness(s, window)
+            o = r["overall"]
+            w = f"[{window}]"
+            assert o["finished"] <= o["watched"], f"{w} finished exceeds watched"
+            assert o["bounced"] + o["dropped"] <= o["watched"], f"{w} gave-up exceeds watched"
+            assert o["watched"] >= 0, w
+            assert r["coverage"]["users_watched"] <= r["coverage"]["users_enabled"], w
+            assert r["coverage"]["users_idle"] >= 0, w
+            assert r["coverage"]["users_idle"] <= r["coverage"]["users_with_picks"], w
+            for line in r["per_row"]:
+                assert line["finished"] <= line["watched"], f"{w} {line['slug']}"
+                assert line["name"], f"{w} nameless row"
+            for line in r["per_user"]:
+                assert line["finished"] <= line["watched"], f"{w} {line['username']}"
+            for week in r["trend"]:
+                assert week["finished"] <= week["watched"], f"{w} {week['week']}"
+            land = o["landing"]
+            assert land["watched"] <= land["delivered"], w
+            assert len(r["recent"]) <= 20, w
+            assert all(not k.startswith("_") for line in r["recent"] for k in line), w
+
+
+def _overall_counts(factory) -> dict:
+    """The COUNTS, not the whole payload: `landing.cohort_from`/`cohort_to` are derived from the
+    clock at call time, so they legitimately differ by microseconds between two calls and
+    comparing them compares the stopwatch rather than the answer."""
+    from shortlist.server.services.report_service import effectiveness
+
+    with factory() as s:
+        overall = effectiveness(s, "all")["overall"]
+    counts = {k: overall[k] for k in ("watched", "finished", "bounced", "dropped", "delivered")}
+    return {**counts, "landed": overall["landing"]["watched"]}
+
+
+def _empty_profiles(users: int, *, nothing_watched: bool = False) -> list[UserProfile]:
+    """Profiles whose watched set is empty, so a pass that reads them can only credit playback.
+
+    `nothing_watched` is the harshest full resync: Plex reports a complete history that holds none of our titles.
+    """
+    history = [WatchedItem(title="X", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=99999)]
+    return [
+        UserProfile(
+            username=f"u{u}",
+            plex_account_id=100 + u,
+            user_type=UserType.SHARED,
+            slug=f"u{u}",
+            history=history if nothing_watched else [],
+            history_complete=nothing_watched,
+        )
+        for u in range(1, users + 1)
+    ]
+
+
+#: A shared row beside a personal one, two people, plays and sessions on both: the shape most likely to
+#: expose a path that credits one kind of row and not the other.
+SHARED_AND_PERSONAL = (2, 2, 2, [3, 1], [(1, 0), (2, 2)], [(1, 0, 100), (2, 5, 50), (1, 1, 10)])
+
+
+def _copy_database(source: sessionmaker, target: sessionmaker) -> None:
+    """Make `target` an exact copy of `source`: populating twice costs more than the passes under test."""
+    with source.kw["bind"].connect() as src, target.kw["bind"].connect() as dst:
+        src.connection.driver_connection.backup(dst.connection.driver_connection)
+
+
 class TestTheReportMeansWhatItSays:
     """Generated servers, the real reconcile, the real report. Each assertion is a claim the
-    dashboard makes in words."""
+    dashboard makes in words.
 
-    @settings(max_examples=60, deadline=None)
+    One generated server answers all three claims in turn: building and populating it costs far more
+    than reading it, so checking the three on separate examples tripled the build for no extra reach.
+    """
+
+    @settings(max_examples=100, deadline=None)
+    @example(SHARED_AND_PERSONAL)
     @given(worlds())
-    def test_every_headline_invariant_holds_on_any_server(self, world):
-        from shortlist.server.services.report_service import effectiveness
-        from shortlist.server.services.run_persistence import reconcile_from_events
-
-        users, rows, titles, deliveries, plays, sess = world
-        with _world(users, rows) as factory:
-            _populate(factory, users, rows, titles, deliveries, plays, sess)
-            reconcile_from_events(factory)
-
-            with factory() as s:
-                for window in ("7", "30", "all"):
-                    r = effectiveness(s, window)
-                    o = r["overall"]
-                    w = f"[{window}]"
-                    assert o["finished"] <= o["watched"], f"{w} finished exceeds watched"
-                    assert o["bounced"] + o["dropped"] <= o["watched"], f"{w} gave-up exceeds watched"
-                    assert o["watched"] >= 0, w
-                    assert r["coverage"]["users_watched"] <= r["coverage"]["users_enabled"], w
-                    assert r["coverage"]["users_idle"] >= 0, w
-                    assert r["coverage"]["users_idle"] <= r["coverage"]["users_with_picks"], w
-                    for line in r["per_row"]:
-                        assert line["finished"] <= line["watched"], f"{w} {line['slug']}"
-                        assert line["name"], f"{w} nameless row"
-                    for line in r["per_user"]:
-                        assert line["finished"] <= line["watched"], f"{w} {line['username']}"
-                    for week in r["trend"]:
-                        assert week["finished"] <= week["watched"], f"{w} {week['week']}"
-                    land = o["landing"]
-                    assert land["watched"] <= land["delivered"], w
-                    assert len(r["recent"]) <= 20, w
-                    assert all(not k.startswith("_") for line in r["recent"] for k in line), w
-
-    @settings(max_examples=40, deadline=None)
-    @given(worlds())
-    def test_running_the_credit_pass_twice_changes_nothing(self, world):
-        """It runs every time anyone stops a video. Anything it does twice, it must do once."""
-        from shortlist.server.services.report_service import effectiveness
-        from shortlist.server.services.run_persistence import reconcile_from_events
-
-        users, rows, titles, deliveries, plays, sess = world
-        with _world(users, rows) as factory:
-            _populate(factory, users, rows, titles, deliveries, plays, sess)
-
-            reconcile_from_events(factory)
-            with factory() as s:
-                first = effectiveness(s, "all")["overall"]
-            reconcile_from_events(factory)
-            with factory() as s:
-                second = effectiveness(s, "all")["overall"]
-
-            # The COUNTS, not the whole payload: `landing.cohort_from`/`cohort_to` are derived from the
-            # clock at call time, so they legitimately differ by microseconds between two calls and
-            # comparing them compares the stopwatch rather than the answer.
-            keys = ("watched", "finished", "bounced", "dropped", "delivered")
-            assert {k: first[k] for k in keys} == {k: second[k] for k in keys}
-            assert first["landing"]["watched"] == second["landing"]["watched"]
-
-    @settings(max_examples=40, deadline=None)
-    @given(worlds())
-    def test_a_credit_is_never_silently_lost(self, world):
-        """The full pass may WITHDRAW a credit — deliberately, and only under its own rules. What it
-        must never do is quietly drop one that the event pass justified: every credit the event pass
-        made is backed by playback, and playback-backed credits are exactly what withdrawal spares."""
+    def test_the_headline_numbers_hold_the_pass_is_idempotent_and_no_credit_is_lost(self, world):
         from shortlist.server.db.models import PickRow as PR
         from shortlist.server.services.run_persistence import reconcile_from_events, reconcile_watched
 
         users, rows, titles, deliveries, plays, sess = world
         with _world(users, rows) as factory:
             _populate(factory, users, rows, titles, deliveries, plays, sess)
-
             reconcile_from_events(factory)
+
+            _check_the_headline_numbers(factory)
+
+            # It runs every time anyone stops a video. Anything it does twice, it must do once.
+            first = _overall_counts(factory)
             with factory() as s:
                 before = {p.id for p in s.query(PR).filter(PR.watched_at.isnot(None))}
+            reconcile_from_events(factory)
+            assert _overall_counts(factory) == first, "running the credit pass twice changed the numbers"
 
-            # A full resync where Plex reports nothing watched — the harshest input withdrawal can get.
-            profiles = [
-                UserProfile(
-                    username=f"u{u}",
-                    plex_account_id=100 + u,
-                    user_type=UserType.SHARED,
-                    slug=f"u{u}",
-                    history=[WatchedItem(title="X", media_type=MediaType.MOVIE, watched_at=NOW, tmdb_id=99999)],
-                    history_complete=True,
-                )
-                for u in range(1, users + 1)
-            ]
-            reconcile_watched(factory, profiles)
-
+            # The full pass may WITHDRAW a credit, deliberately and only under its own rules. What it must
+            # never do is quietly drop one that the event pass justified: every credit the event pass made
+            # is backed by playback, and playback-backed credits are exactly what withdrawal spares.
+            reconcile_watched(factory, _empty_profiles(users, nothing_watched=True))
             with factory() as s:
                 after = {p.id for p in s.query(PR).filter(PR.watched_at.isnot(None))}
             assert before <= after, "a playback-backed credit was withdrawn"
@@ -575,53 +583,29 @@ class TestTheTwoCreditPathsAgree:
     Those live in their own tests; this one is only ever evidence about DIVERGENCE.
     """
 
-    @settings(max_examples=80, deadline=None)
+    @settings(max_examples=100, deadline=None)
+    @example(SHARED_AND_PERSONAL)
     @given(worlds())
-    def test_the_live_pass_and_the_nightly_pass_credit_the_same_things(self, world):
+    def test_the_two_passes_agree_and_the_order_they_run_in_changes_nothing(self, world):
+        """They run in both orders in production: the nightly sync can land before or after a session
+        ends. Neither order may produce an answer the other does not."""
         from shortlist.server.services.run_persistence import reconcile_from_events, reconcile_watched
 
         users, rows, titles, deliveries, plays, sess = world
+        # An EMPTY history: whatever the nightly pass credits can only have come from playback, which is
+        # exactly the subset the live pass can see. Anything more would be the snapshot path, and
+        # that is the one thing the two are not supposed to agree on.
+        empty = _empty_profiles(users)
 
-        with _world(users, rows) as live:
+        with _world(users, rows) as live, _world(users, rows) as nightly:
             _populate(live, users, rows, titles, deliveries, plays, sess)
+            _copy_database(live, nightly)
+
             reconcile_from_events(live)
+            reconcile_watched(nightly, empty)
+            assert _stamps(live) == _stamps(nightly), "the two passes disagree about the same playback"
 
-            with _world(users, rows) as nightly:
-                _populate(nightly, users, rows, titles, deliveries, plays, sess)
-                # An EMPTY history: whatever this pass credits can only have come from playback, which is
-                # exactly the subset the live pass can see. Anything more would be the snapshot path, and
-                # that is the one thing the two are not supposed to agree on.
-                empty = [
-                    UserProfile(
-                        username=f"u{u}", plex_account_id=100 + u, user_type=UserType.SHARED, slug=f"u{u}", history=[]
-                    )
-                    for u in range(1, users + 1)
-                ]
-                reconcile_watched(nightly, empty)
-
-                assert _stamps(live) == _stamps(nightly), "the two passes disagree about the same playback"
-
-    @settings(max_examples=80, deadline=None)
-    @given(worlds())
-    def test_running_one_after_the_other_changes_nothing_either_way(self, world):
-        """They run in both orders in production — the nightly sync can land before or after a
-        session ends. Neither order may produce an answer the other does not."""
-        from shortlist.server.services.run_persistence import reconcile_from_events, reconcile_watched
-
-        users, rows, titles, deliveries, plays, sess = world
-        empty = [
-            UserProfile(username=f"u{u}", plex_account_id=100 + u, user_type=UserType.SHARED, slug=f"u{u}", history=[])
-            for u in range(1, users + 1)
-        ]
-
-        with _world(users, rows) as a:
-            _populate(a, users, rows, titles, deliveries, plays, sess)
-            reconcile_from_events(a)
-            reconcile_watched(a, empty)
-
-            with _world(users, rows) as b:
-                _populate(b, users, rows, titles, deliveries, plays, sess)
-                reconcile_watched(b, empty)
-                reconcile_from_events(b)
-
-                assert _stamps(a) == _stamps(b), "the order of the two passes changed the outcome"
+            # `live` already ran the live pass and `nightly` the nightly one: finish each with the other.
+            reconcile_watched(live, empty)
+            reconcile_from_events(nightly)
+            assert _stamps(live) == _stamps(nightly), "the order of the two passes changed the outcome"

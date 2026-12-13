@@ -9,13 +9,13 @@ from contextlib import closing
 import pytest
 from alembic import command
 
-from tests.unit.test_migrations import _alembic, _write_setting
+from tests.unit.test_migrations import _write_setting, alembic_config
 
 pytestmark = pytest.mark.real_migrations
 
 
 def _model_after_upgrade(tmp_path, provider: str, model: str) -> str:
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0116")
     _write_setting(tmp_path, "curator.provider", provider)
     _write_setting(tmp_path, "curator.model", model)
@@ -50,7 +50,7 @@ def test_other_providers_keep_a_model_with_the_same_name(tmp_path, provider: str
 
 
 def test_an_install_with_no_curator_settings_upgrades_cleanly(tmp_path):
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0116")
     command.upgrade(cfg, "0117")
     command.downgrade(cfg, "0116")

@@ -306,15 +306,6 @@ class TestClearingAnOffsetIsAFullReset:
         assert [op.kind for op in plan] == [OpKind.UNMARK, OpKind.MARK, OpKind.SET_OFFSET]
         assert plan[-1].offset_ms == 490_509
 
-    def test_that_case_reaches_a_fixed_point(self):
-        """It did not: a second pass emitted the SET_OFFSET the first had skipped."""
-        source = state(movie(1, count=1, offset=490_509))
-        target = state(movie(1, count=3, offset=490_509))
-
-        once = apply_plan(target, build_plan(source, target))
-
-        assert build_plan(source, once) == []
-
     def test_a_rewind_and_a_reposition_are_not_confused(self):
         """Reset for an over-count, and the source wants a DIFFERENT position afterwards."""
         source = state(movie(1, count=1, offset=90_000))

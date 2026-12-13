@@ -83,14 +83,16 @@ def _build(tmp_path: Path, monkeypatch, base_path: str | None):
     return main_module.create_app(config_dir=tmp_path / "config")
 
 
-@pytest.fixture
-def prefixed(tmp_path: Path, monkeypatch):
-    return _build(tmp_path, monkeypatch, "/shortlist")
+@pytest.fixture(scope="module")
+def prefixed(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        yield _build(tmp_path_factory.mktemp("prefixed"), monkeypatch, "/shortlist")
 
 
-@pytest.fixture
-def rooted(tmp_path: Path, monkeypatch):
-    return _build(tmp_path, monkeypatch, None)
+@pytest.fixture(scope="module")
+def rooted(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        yield _build(tmp_path_factory.mktemp("rooted"), monkeypatch, None)
 
 
 class TestServedUnderThePrefix:

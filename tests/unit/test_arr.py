@@ -23,6 +23,13 @@ from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
 
 pytestmark = pytest.mark.integration
 
+
+@pytest.fixture(autouse=True)
+def _no_write_spacing_wait(monkeypatch):
+    """Keep the write-spacing call, drop its one-second sleep between a client's consecutive writes."""
+    monkeypatch.setattr(arr_mod.http_retry, "throttle", lambda last_write, min_interval, on_wait=None: 0.0)
+
+
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures"
 
 RADARR = ArrTarget(url="http://radarr.test", api_key="rk", quality_profile_id=4, root_folder="/movies")
@@ -775,6 +782,18 @@ class TestTheWriteClockBelongsToTheServer:
         # The second client saw the first one's write, so it spaced itself against it.
         assert clock == [10.0]
         assert waits[1] == 1.0 - 10.0, "the second client throttled against the shared clock"
+
+    def test_every_write_waits_for_the_clock_before_it_is_sent(self, monkeypatch):
+        order: list[str] = []
+        monkeypatch.setattr(
+            arr_mod.http_retry, "throttle", lambda last, interval, on_wait=None: order.append("throttle") or 0.0
+        )
+        with respx.mock:
+            respx.post("http://radarr.test/api/v3/movie").mock(
+                side_effect=lambda request: order.append("post") or httpx.Response(201, json={})
+            )
+            RadarrClient(RADARR)._post("/api/v3/movie", {})
+        assert order == ["throttle", "post"]
 
     def test_a_lone_client_still_owns_its_clock(self):
         """Nothing else in the codebase passes one, so the default must keep working unchanged."""

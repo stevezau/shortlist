@@ -8,7 +8,7 @@ from contextlib import closing
 import pytest
 from alembic import command
 
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config
 
 pytestmark = pytest.mark.real_migrations
 
@@ -37,11 +37,11 @@ def _has_table(db: sqlite3.Connection) -> bool:
 
 
 def test_0110_drops_the_bootstrap_table(tmp_path):
-    command.upgrade(_alembic(tmp_path), "0109")
+    command.upgrade(alembic_config(tmp_path), "0109")
     with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
         assert _columns(db) == _COLUMNS
 
-    command.upgrade(_alembic(tmp_path), "0110")
+    command.upgrade(alembic_config(tmp_path), "0110")
 
     with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
         assert not _has_table(db)
@@ -49,8 +49,8 @@ def test_0110_drops_the_bootstrap_table(tmp_path):
 
 
 def test_0110_downgrade_recreates_the_table_as_0103_built_it(tmp_path):
-    command.upgrade(_alembic(tmp_path), "0110")
-    command.downgrade(_alembic(tmp_path), "0109")
+    command.upgrade(alembic_config(tmp_path), "0110")
+    command.downgrade(alembic_config(tmp_path), "0109")
 
     with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
         assert _columns(db) == _COLUMNS
@@ -61,6 +61,6 @@ def test_0110_downgrade_recreates_the_table_as_0103_built_it(tmp_path):
         table_sql = db.execute("SELECT sql FROM sqlite_master WHERE name='assistant_bootstrap_flows'").fetchone()[0]
         assert "UNIQUE" in table_sql.upper()
 
-    command.upgrade(_alembic(tmp_path), "0110")
+    command.upgrade(alembic_config(tmp_path), "0110")
     with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
         assert not _has_table(db)

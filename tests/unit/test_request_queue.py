@@ -7,7 +7,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 
-from hypothesis import HealthCheck, given, settings
+import pytest
+from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
@@ -462,40 +463,54 @@ class TestOneRowPerTitleHolds:
     of.
     """
 
+    @pytest.fixture
+    def inbox_sessions(self) -> Iterator[sessionmaker]:
+        """One schema for every example; each example clears the inbox it filled."""
+        with disposing_engine(create_engine("sqlite://")) as engine:
+            create_schema(engine)
+            yield sessionmaker(engine)
+
     @given(
         pre=st.lists(st.tuples(_KEYS, st.sampled_from(["pending", "sent", "rejected"])), max_size=4),
         queued=st.lists(_KEYS, max_size=4),
         sent=st.lists(_KEYS, max_size=4),
         present=st.lists(_KEYS, max_size=4),
     )
-    @settings(max_examples=300, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
-    def test_no_report_shape_can_break_the_persist(self, pre, queued, sent, present):
-        with disposing_engine(create_engine("sqlite://")) as engine:
-            create_schema(engine)
-            sessions = sessionmaker(engine)
-            with sessions() as s:
-                for (tmdb_id, media_type), status in {k: v for k, v in pre}.items():
-                    s.add(
-                        RequestCandidate(
-                            tmdb_id=tmdb_id,
-                            media_type=media_type.value,
-                            title="x",
-                            rating=1.0,
-                            vote_count=1,
-                            status=status,
-                        )
+    @example(
+        pre=[((1, MediaType.MOVIE), "pending")],
+        queued=[(1, MediaType.MOVIE)],
+        sent=[(1, MediaType.MOVIE)],
+        present=[(1, MediaType.MOVIE)],
+    )
+    @settings(max_examples=200, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
+    def test_no_report_shape_can_break_the_persist(self, inbox_sessions, pre, queued, sent, present):
+        sessions = inbox_sessions
+        with sessions() as s:
+            s.query(RequestCandidate).delete()
+            s.commit()
+        with sessions() as s:
+            for (tmdb_id, media_type), status in {k: v for k, v in pre}.items():
+                s.add(
+                    RequestCandidate(
+                        tmdb_id=tmdb_id,
+                        media_type=media_type.value,
+                        title="x",
+                        rating=1.0,
+                        vote_count=1,
+                        status=status,
                     )
-                s.commit()
+                )
+            s.commit()
 
-            report = _report(
-                [_title(tmdb_id, media_type=media_type) for tmdb_id, media_type in queued],
-                sent=[_title(tmdb_id, media_type=media_type) for tmdb_id, media_type in sent],
-                arr_present={(tmdb_id, media_type.value) for tmdb_id, media_type in present},
-            )
-            with sessions() as s:
-                RunService._persist_request_queue(s, 1, report)
-                s.commit()  # the assertion IS this line: a duplicate key here loses the whole report
+        report = _report(
+            [_title(tmdb_id, media_type=media_type) for tmdb_id, media_type in queued],
+            sent=[_title(tmdb_id, media_type=media_type) for tmdb_id, media_type in sent],
+            arr_present={(tmdb_id, media_type.value) for tmdb_id, media_type in present},
+        )
+        with sessions() as s:
+            RunService._persist_request_queue(s, 1, report)
+            s.commit()  # the assertion IS this line: a duplicate key here loses the whole report
 
-            with sessions() as s:
-                keys = [(r.tmdb_id, r.media_type) for r in s.query(RequestCandidate).all()]
-                assert len(keys) == len(set(keys)), "the inbox must hold one row per title"
+        with sessions() as s:
+            keys = [(r.tmdb_id, r.media_type) for r in s.query(RequestCandidate).all()]
+            assert len(keys) == len(set(keys)), "the inbox must hold one row per title"

@@ -7,6 +7,7 @@ every test that seeds the constant's own strings still passing.
 from __future__ import annotations
 
 import ast
+from functools import cache
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ SHORTLIST = Path(__file__).resolve().parents[2] / "shortlist"
 AUDIT = Path(audit.__file__).resolve()
 
 
+@cache
 def _source_outside_the_constant() -> str:
     """Every `.py` under `shortlist/`, minus the lines that define `PLEX_WRITE_SCOPES` itself."""
     texts = []

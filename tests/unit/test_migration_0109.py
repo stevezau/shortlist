@@ -29,13 +29,13 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.db.session import make_engine
 from tests.db_helpers import disposing_engine, insert_legacy
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config, upgrade_to
 
 pytestmark = pytest.mark.real_migrations
 
 
 def _legacy(tmp_path):
-    command.upgrade(_alembic(tmp_path), "0108")
+    upgrade_to(alembic_config(tmp_path), "0108")
     return make_engine(tmp_path)
 
 
@@ -139,7 +139,7 @@ def test_0109_sequence_exceeds_each_retained_historical_row_reference(tmp_path, 
             session.add(item)
             session.commit()
 
-        command.upgrade(_alembic(tmp_path), "head")
+        command.upgrade(alembic_config(tmp_path), "head")
 
         assert _insert_row(engine, "new-unrelated-row") > retired_id
 
@@ -193,7 +193,7 @@ def test_0109_preserves_existing_rows_indexes_and_foreign_keys_and_prevents_reus
             ).fetchall()
             foreign_keys = {table: db.execute(f"PRAGMA foreign_key_list({table})").fetchall() for table in tables}
 
-        command.upgrade(_alembic(tmp_path), "0109")
+        command.upgrade(alembic_config(tmp_path), "0109")
 
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
             assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0109",)
@@ -221,13 +221,13 @@ def test_0109_preserves_existing_rows_indexes_and_foreign_keys_and_prevents_reus
 
 def test_0109_downgrade_keeps_identity_protection_for_the_previous_binary(tmp_path):
     with disposing_engine(_legacy(tmp_path)) as engine:
-        command.upgrade(_alembic(tmp_path), "head")
+        command.upgrade(alembic_config(tmp_path), "head")
         first = _insert_row(engine, "created-by-new-version")
         with Session(engine) as session:
             session.delete(session.get(Collection, first))
             session.commit()
 
-        command.downgrade(_alembic(tmp_path), "0108")
+        command.downgrade(alembic_config(tmp_path), "0108")
 
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
             assert db.execute("SELECT version_num FROM alembic_version").fetchone() == ("0108",)
@@ -241,15 +241,15 @@ def test_0109_downgrade_keeps_identity_protection_for_the_previous_binary(tmp_pa
 
 def test_0109_preserves_a_preexisting_sequence_after_compatibility_downgrade(tmp_path):
     with disposing_engine(_legacy(tmp_path)) as engine:
-        command.upgrade(_alembic(tmp_path), "head")
+        command.upgrade(alembic_config(tmp_path), "head")
         with Session(engine) as session:
             session.execute(insert(Collection).values(id=2000, slug="retired-high-id", name="Retired"))
             session.commit()
             session.execute(delete(Collection).where(Collection.id == 2000))
             session.commit()
-        command.downgrade(_alembic(tmp_path), "0108")
+        command.downgrade(alembic_config(tmp_path), "0108")
 
-        command.upgrade(_alembic(tmp_path), "head")
+        command.upgrade(alembic_config(tmp_path), "head")
 
         assert _insert_row(engine, "after-second-upgrade") > 2000
 
@@ -264,7 +264,7 @@ def test_0109_failed_foreign_key_check_rolls_back_original_schema_and_rows(tmp_p
             before_rows = db.execute("SELECT * FROM collections ORDER BY id").fetchall()
 
         with pytest.raises(RuntimeError, match="inconsistent foreign keys"):
-            command.upgrade(_alembic(tmp_path), "head")
+            command.upgrade(alembic_config(tmp_path), "head")
 
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db:
             assert (
@@ -313,7 +313,7 @@ def test_0109_skips_unreadable_history_json_and_still_reserves_every_readable_re
             db.execute(f"UPDATE {table} SET {column} = 'not json {{' WHERE id = (SELECT max(id) FROM {table})")
             db.commit()
 
-        command.upgrade(_alembic(tmp_path), "0109")
+        command.upgrade(alembic_config(tmp_path), "0109")
 
         assert _insert_row(engine, "new-unrelated-row") > retired_id
 
@@ -374,4 +374,4 @@ def test_0109_still_refuses_an_unreadable_assistant_record(tmp_path, table, colu
             db.commit()
 
         with pytest.raises(RuntimeError, match=f"{table}.{column}"):
-            command.upgrade(_alembic(tmp_path), "0109")
+            command.upgrade(alembic_config(tmp_path), "0109")

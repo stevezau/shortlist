@@ -50,18 +50,25 @@ async def _asgi_get(app, raw_path: str) -> tuple[int, bytes]:
     return status.get("code", 0), b"".join(chunks), headers
 
 
-@pytest.fixture
-def spa_app(tmp_path: Path, monkeypatch):
-    """A built app whose web bundle is a temp dir, with a secret planted just outside it."""
-    web_dist = tmp_path / "web" / "dist"
+@pytest.fixture(scope="module")
+def spa_root(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """A web bundle in a temp dir, with a secret planted just outside it."""
+    root = tmp_path_factory.mktemp("spa")
+    web_dist = root / "web" / "dist"
     (web_dist / "assets").mkdir(parents=True)
     (web_dist / "index.html").write_text("<html>shortlist app shell</html>")
     (web_dist / "robots.txt").write_text("User-agent: *\n")
-    (tmp_path / "config").mkdir()
-    (tmp_path / "config" / "secret.key").write_text(SECRET)
+    (root / "config").mkdir()
+    (root / "config" / "secret.key").write_text(SECRET)
+    return root
 
-    monkeypatch.setattr(main_module, "WEB_DIST", web_dist)
-    return main_module.create_app(config_dir=tmp_path / "config")
+
+@pytest.fixture(scope="module")
+def spa_app(spa_root: Path):
+    """A built app serving `spa_root`'s bundle. Read-only: one app serves every test."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(main_module, "WEB_DIST", spa_root / "web" / "dist")
+        yield main_module.create_app(config_dir=spa_root / "config")
 
 
 class TestSpaTraversal:
@@ -80,13 +87,16 @@ class TestSpaTraversal:
         assert b"app shell" in body
         assert status == 200
 
-    def test_symlink_out_of_bundle_is_blocked(self, spa_app, tmp_path):
+    def test_symlink_out_of_bundle_is_blocked(self, spa_app, spa_root):
         # A symlink *inside* the bundle pointing at a secret outside it: `.resolve()` follows it to
         # the real target, so containment still rejects it. Guards against a future refactor that
         # swaps `.resolve()` for a purely lexical normalize (which would silently reopen this).
-        link = tmp_path / "web" / "dist" / "leak.key"
-        link.symlink_to(tmp_path / "config" / "secret.key")
-        status, body, _headers = asyncio.run(_asgi_get(spa_app, "/leak.key"))
+        link = spa_root / "web" / "dist" / "leak.key"
+        link.symlink_to(spa_root / "config" / "secret.key")
+        try:
+            status, body, _headers = asyncio.run(_asgi_get(spa_app, "/leak.key"))
+        finally:
+            link.unlink()
         assert SECRET.encode() not in body
         assert b"app shell" in body
         assert status == 200

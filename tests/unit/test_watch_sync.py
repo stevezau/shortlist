@@ -84,7 +84,8 @@ class FakePms:
     def __init__(self, accounts: list[int], *, gate_timeout: float = 5.0, jitter_seed: int | None = None) -> None:
         self.tokens = {account: f"token-{account}" for account in accounts}
         self._account_by_token = {token: account for account, token in self.tokens.items()}
-        self._gate_timeout = gate_timeout
+        # One account has no second reader to wait for, so the gate would only burn its whole timeout.
+        self._gate_timeout = gate_timeout if len(accounts) > 1 else 0
         self._rng = random.Random(jitter_seed) if jitter_seed is not None else None
         self._lock = threading.Lock()
         self._in_flight = 0
