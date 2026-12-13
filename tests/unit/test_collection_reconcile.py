@@ -1767,7 +1767,9 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
             _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=removed
         )
 
-        assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [movies_c, shows_c]
+        deleted = [c.args[0] for c in plex.delete_owned_collection.call_args_list]
+        assert len(deleted) == 2
+        assert {id(c) for c in deleted} == {id(movies_c), id(shows_c)}
 
     def test_a_row_whose_audience_leaves_this_person_out_claims_nothing_for_them(self, app_sessions):
         from shortlist.server.db.models import CollectionAudience

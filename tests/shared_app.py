@@ -6,8 +6,9 @@ about 4 minutes of a full run. `app_for` hands out the same app instead, already
 
 Isolation is the cost to manage, so every test still gets:
 
-- its own config dir, database and lifespan: everything the lifespan builds (sessions, scheduler,
-  run service, job worker) is built fresh at each startup, exactly as before;
+- its own config dir, database and lifespan: everything the lifespan builds (sessions, run service,
+  and, for a test marked `background_services`, the scheduler, job worker and playback listener)
+  is built fresh at each startup;
 - a new `app.state` and no `dependency_overrides`: `reset_shared_apps` puts both back to how
   `create_app` left them after every test;
 - a fresh app whenever sharing could be wrong: a second app in the same test, an app whose
@@ -40,6 +41,10 @@ class _Shared:
 
 _shared: dict[tuple, _Shared] = {}
 
+# Whether the next app starts the scheduler and playback listener. Off unless a test is marked
+# `background_services` (set per test by `_background_services` in tests/conftest.py).
+background_services = False
+
 
 def _environment_key() -> tuple:
     from shortlist.server import main
@@ -55,7 +60,7 @@ def _environment_key() -> tuple:
 def _build(config_dir: Path) -> _Shared:
     from shortlist.server.main import create_app
 
-    app = create_app(config_dir=config_dir)
+    app = create_app(config_dir=config_dir, background=False)
     shared = _Shared(app=app, pristine_state=dict(app.state._state), route_count=len(app.router.routes))
     lifespan = app.router.lifespan_context
 
@@ -85,8 +90,9 @@ def app_for(config_dir: Path) -> FastAPI:
     if shared is None:
         shared = _shared[key] = _build(config_dir)
     if shared.handed_out:
-        return create_app(config_dir=config_dir)
+        return create_app(config_dir=config_dir, background=background_services)
     shared.handed_out = True
+    shared.app.state.background = background_services
     config_dir.mkdir(parents=True, exist_ok=True)
     shared.app.state.config_dir = config_dir
     return shared.app

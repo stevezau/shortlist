@@ -2058,7 +2058,7 @@ class TestUsersListQueries:
         engine = client.app.state.sessions.kw["bind"]
         finished = datetime(2026, 6, 1, 12, tzinfo=UTC)
 
-        def statements_for_one_list() -> int:
+        def statements_for_list() -> int:
             count = 0
 
             def bump(*_args) -> None:
@@ -2071,12 +2071,6 @@ class TestUsersListQueries:
             finally:
                 event.remove(engine, "before_cursor_execute", bump)
             return count
-
-        def statements_for_list() -> int:
-            # The listener counts every thread on the engine, and the app's watch stream makes its first
-            # attempt from a pool thread just after startup. That can only add statements, so the fewest
-            # over three calls is the list's own count.
-            return min(statements_for_one_list() for _ in range(3))
 
         with client.app.state.sessions() as session:
             for i in range(1, 3):

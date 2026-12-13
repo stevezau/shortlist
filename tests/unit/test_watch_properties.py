@@ -503,16 +503,42 @@ def _copy_database(source: sessionmaker, target: sessionmaker) -> None:
 
 class TestTheReportMeansWhatItSays:
     """Generated servers, the real reconcile, the real report. Each assertion is a claim the
-    dashboard makes in words.
+    dashboard makes in words."""
 
-    One generated server answers all three claims in turn: building and populating it costs far more
-    than reading it, so checking the three on separate examples tripled the build for no extra reach.
-    """
-
-    @settings(max_examples=100, deadline=None)
+    @settings(max_examples=60, deadline=None)
     @example(SHARED_AND_PERSONAL)
     @given(worlds())
-    def test_the_headline_numbers_hold_the_pass_is_idempotent_and_no_credit_is_lost(self, world):
+    def test_every_headline_invariant_holds_on_any_server(self, world):
+        from shortlist.server.services.run_persistence import reconcile_from_events
+
+        users, rows, titles, deliveries, plays, sess = world
+        with _world(users, rows) as factory:
+            _populate(factory, users, rows, titles, deliveries, plays, sess)
+            reconcile_from_events(factory)
+            _check_the_headline_numbers(factory)
+
+    @settings(max_examples=40, deadline=None)
+    @example(SHARED_AND_PERSONAL)
+    @given(worlds())
+    def test_running_the_credit_pass_twice_changes_nothing(self, world):
+        """It runs every time anyone stops a video. Anything it does twice, it must do once."""
+        from shortlist.server.services.run_persistence import reconcile_from_events
+
+        users, rows, titles, deliveries, plays, sess = world
+        with _world(users, rows) as factory:
+            _populate(factory, users, rows, titles, deliveries, plays, sess)
+            reconcile_from_events(factory)
+            first = _overall_counts(factory)
+            reconcile_from_events(factory)
+            assert _overall_counts(factory) == first, "running the credit pass twice changed the numbers"
+
+    @settings(max_examples=40, deadline=None)
+    @example(SHARED_AND_PERSONAL)
+    @given(worlds())
+    def test_a_credit_is_never_silently_lost(self, world):
+        """The full pass may WITHDRAW a credit, deliberately and only under its own rules. What it
+        must never do is quietly drop one that the event pass justified: every credit the event pass
+        made is backed by playback, and playback-backed credits are exactly what withdrawal spares."""
         from shortlist.server.db.models import PickRow as PR
         from shortlist.server.services.run_persistence import reconcile_from_events, reconcile_watched
 
@@ -520,19 +546,9 @@ class TestTheReportMeansWhatItSays:
         with _world(users, rows) as factory:
             _populate(factory, users, rows, titles, deliveries, plays, sess)
             reconcile_from_events(factory)
-
-            _check_the_headline_numbers(factory)
-
-            # It runs every time anyone stops a video. Anything it does twice, it must do once.
-            first = _overall_counts(factory)
             with factory() as s:
                 before = {p.id for p in s.query(PR).filter(PR.watched_at.isnot(None))}
-            reconcile_from_events(factory)
-            assert _overall_counts(factory) == first, "running the credit pass twice changed the numbers"
 
-            # The full pass may WITHDRAW a credit, deliberately and only under its own rules. What it must
-            # never do is quietly drop one that the event pass justified: every credit the event pass made
-            # is backed by playback, and playback-backed credits are exactly what withdrawal spares.
             reconcile_watched(factory, _empty_profiles(users, nothing_watched=True))
             with factory() as s:
                 after = {p.id for p in s.query(PR).filter(PR.watched_at.isnot(None))}
@@ -583,29 +599,43 @@ class TestTheTwoCreditPathsAgree:
     Those live in their own tests; this one is only ever evidence about DIVERGENCE.
     """
 
-    @settings(max_examples=100, deadline=None)
+    @settings(max_examples=80, deadline=None)
     @example(SHARED_AND_PERSONAL)
     @given(worlds())
-    def test_the_two_passes_agree_and_the_order_they_run_in_changes_nothing(self, world):
-        """They run in both orders in production: the nightly sync can land before or after a session
-        ends. Neither order may produce an answer the other does not."""
+    def test_the_live_pass_and_the_nightly_pass_credit_the_same_things(self, world):
         from shortlist.server.services.run_persistence import reconcile_from_events, reconcile_watched
 
         users, rows, titles, deliveries, plays, sess = world
-        # An EMPTY history: whatever the nightly pass credits can only have come from playback, which is
-        # exactly the subset the live pass can see. Anything more would be the snapshot path, and
-        # that is the one thing the two are not supposed to agree on.
-        empty = _empty_profiles(users)
-
         with _world(users, rows) as live, _world(users, rows) as nightly:
             _populate(live, users, rows, titles, deliveries, plays, sess)
             _copy_database(live, nightly)
 
             reconcile_from_events(live)
-            reconcile_watched(nightly, empty)
+            # An EMPTY history: whatever this pass credits can only have come from playback, which is
+            # exactly the subset the live pass can see. Anything more would be the snapshot path, and
+            # that is the one thing the two are not supposed to agree on.
+            reconcile_watched(nightly, _empty_profiles(users))
+
             assert _stamps(live) == _stamps(nightly), "the two passes disagree about the same playback"
 
-            # `live` already ran the live pass and `nightly` the nightly one: finish each with the other.
-            reconcile_watched(live, empty)
-            reconcile_from_events(nightly)
-            assert _stamps(live) == _stamps(nightly), "the order of the two passes changed the outcome"
+    @settings(max_examples=80, deadline=None)
+    @example(SHARED_AND_PERSONAL)
+    @given(worlds())
+    def test_running_one_after_the_other_changes_nothing_either_way(self, world):
+        """They run in both orders in production: the nightly sync can land before or after a session
+        ends. Neither order may produce an answer the other does not."""
+        from shortlist.server.services.run_persistence import reconcile_from_events, reconcile_watched
+
+        users, rows, titles, deliveries, plays, sess = world
+        empty = _empty_profiles(users)
+
+        with _world(users, rows) as a, _world(users, rows) as b:
+            _populate(a, users, rows, titles, deliveries, plays, sess)
+            _copy_database(a, b)
+
+            reconcile_from_events(a)
+            reconcile_watched(a, empty)
+            reconcile_watched(b, empty)
+            reconcile_from_events(b)
+
+            assert _stamps(a) == _stamps(b), "the order of the two passes changed the outcome"

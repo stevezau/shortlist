@@ -130,6 +130,7 @@ markers = [
     "plex: requires a real Plex server (skipped in CI)",
     "slow: long-running",
     "real_migrations: needs an empty config dir, not the pre-seeded schema template",
+    "background_services: the test app starts its scheduler, job worker and playback listener",
     "e2e: Playwright vs an in-process app (uvicorn + built SPA) + fake_plex",
 ]
 

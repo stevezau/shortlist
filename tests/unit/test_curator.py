@@ -18,19 +18,15 @@ doesn't match the real API's schema fails at load time rather than silently pass
 from __future__ import annotations
 
 import contextlib
+import importlib
 import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
-import anthropic
 import httpx
-import openai
 import pytest
-from google.genai import errors as gerrors
-from google.genai import types as gtypes
 from loguru import logger
-from openai.types.responses import Response as OpenAIResponse
 
 from shortlist.engine.curator import NullCurator, make_curator
 from shortlist.engine.curator.anthropic import AnthropicCurator
@@ -45,6 +41,24 @@ from shortlist.engine.web_guidance import Guidance
 from tests.conftest import make_profile
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
+
+
+class _LazyModule:
+    """Import a provider SDK on first use: google.genai, anthropic and openai cost ~3 s to import, and
+    every xdist worker would pay it just to collect this file."""
+
+    def __init__(self, name: str) -> None:
+        self._name = name
+
+    def __getattr__(self, attr: str):
+        return getattr(importlib.import_module(self._name), attr)
+
+
+anthropic = _LazyModule("anthropic")
+openai = _LazyModule("openai")
+openai_responses = _LazyModule("openai.types.responses")
+gerrors = _LazyModule("google.genai.errors")
+gtypes = _LazyModule("google.genai.types")
 
 
 def _load(name: str) -> dict | list:
@@ -206,7 +220,7 @@ class TestOpenAIReasoningEffort:
     def _curator(model: str):
         curator = make_curator("openai", api_key="sk-test", model=model)
         curator._client = MagicMock()
-        curator._client.responses.create.return_value = OpenAIResponse.model_validate(
+        curator._client.responses.create.return_value = openai_responses.Response.model_validate(
             _load("curator_openai_responses_web_search.json")
         )
         curator._client.chat.completions.create.return_value = openai.types.chat.ChatCompletion.model_validate(
@@ -377,7 +391,7 @@ class TestOpenAISearchCap:
             ),
         )
         curator._client = MagicMock()
-        curator._client.responses.create.return_value = OpenAIResponse.model_validate(
+        curator._client.responses.create.return_value = openai_responses.Response.model_validate(
             _load("curator_openai_responses_web_search.json")
         )
 
@@ -396,7 +410,7 @@ class TestOpenAICurator:
     def test_recommend_web_parses_titles_and_records_tokens(self):
         curator = make_curator("openai", api_key="sk-test")
         curator._client = MagicMock()
-        curator._client.responses.create.return_value = OpenAIResponse.model_validate(
+        curator._client.responses.create.return_value = openai_responses.Response.model_validate(
             _load("curator_openai_responses_web_search.json")
         )
 
@@ -412,7 +426,7 @@ class TestOpenAICurator:
     def test_recommend_web_sends_the_rows_guidance_in_its_system_prompt(self):
         curator = make_curator("openai", api_key="sk-test")
         curator._client = MagicMock()
-        curator._client.responses.create.return_value = OpenAIResponse.model_validate(
+        curator._client.responses.create.return_value = openai_responses.Response.model_validate(
             _load("curator_openai_responses_web_search.json")
         )
 
@@ -465,7 +479,7 @@ class TestOpenAICurator:
                 response=httpx.Response(400, request=request),
                 body=None,
             ),
-            OpenAIResponse.model_validate(_load("curator_openai_responses_web_search.json")),
+            openai_responses.Response.model_validate(_load("curator_openai_responses_web_search.json")),
         ]
 
         assert curator.recommend_web(make_profile(), [], k=5)
@@ -620,20 +634,20 @@ class TestGoogleCurator:
         assert "The server owner adds, for this row: Nothing aimed at kids." in system
 
     @pytest.mark.parametrize(
-        "error",
+        "make_error",
         [
-            httpx.ReadTimeout("timed out"),
-            httpx.ConnectError("connection refused"),
-            gerrors.ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}}),
-            gerrors.ServerError(503, {"error": {"status": "UNAVAILABLE"}}),
+            lambda: httpx.ReadTimeout("timed out"),
+            lambda: httpx.ConnectError("connection refused"),
+            lambda: gerrors.ClientError(429, {"error": {"status": "RESOURCE_EXHAUSTED"}}),
+            lambda: gerrors.ServerError(503, {"error": {"status": "UNAVAILABLE"}}),
         ],
         ids=["timeout", "connection", "rate limit", "server error"],
     )
-    def test_a_request_that_got_no_answer_is_not_read_as_a_rejected_schema(self, error: Exception):
+    def test_a_request_that_got_no_answer_is_not_read_as_a_rejected_schema(self, make_error):
         """The same misreading as OpenAI's (#198): a second full call, and the schema off for the run."""
         curator = make_curator("google", api_key="AIzaTest")
         curator._client = MagicMock()
-        curator._client.models.generate_content.side_effect = error
+        curator._client.models.generate_content.side_effect = make_error()
 
         assert curator.recommend_web(make_profile(), [], k=5) == []
 
