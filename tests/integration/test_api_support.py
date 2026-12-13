@@ -564,14 +564,6 @@ class TestCopyBlocks:
 
         assert re.search(rf"^container\s+{word}$", body, re.MULTILINE), body
 
-    @pytest.mark.parametrize("path", ["/api/support/health", "/api/support/rows", "/api/support/libraries"])
-    def test_no_line_is_wide_enough_for_discord_or_reddit_to_mangle(self, client, path):
-        """Both destinations wrap or truncate wide text, which destroys the column alignment that
-        makes these readable at a glance."""
-        _enable(client)
-        for line in client.get(path).json()["text"].splitlines():
-            assert len(line) <= 76, line
-
     def test_the_bundle_concatenates_every_block_for_a_single_download(self, client):
         _enable(client)
         r = client.get("/api/support/bundle.txt")
@@ -1325,18 +1317,20 @@ ALL_TOOLS = [
 
 
 class TestEveryToolIsGatedAndFormatted:
-    @pytest.mark.parametrize("path", ALL_TOOLS)
-    def test_refused_while_support_mode_is_off(self, client, path):
-        assert client.get(path).status_code == 403, path
+    def test_every_tool_is_refused_while_support_mode_is_off(self, client):
+        for path in ALL_TOOLS:
+            assert client.get(path).status_code == 403, path
 
-    @pytest.mark.parametrize("path", ALL_TOOLS)
-    def test_stamped_terminated_and_narrow_enough_to_paste(self, client, path):
+    def test_every_tool_is_stamped_terminated_and_narrow_enough_to_paste(self, client):
+        """Both destinations wrap or truncate wide text, which destroys the column alignment that
+        makes these readable at a glance."""
         _enable(client)
-        text = client.get(path).json()["text"]
-        assert text.startswith("=== Shortlist support ·"), path
-        assert text.rstrip().endswith("=== end ==="), path
-        for line in text.splitlines():
-            assert len(line) <= 76, f"{path}: {line!r}"
+        for path in ALL_TOOLS:
+            text = client.get(path).json()["text"]
+            assert text.startswith("=== Shortlist support ·"), path
+            assert text.rstrip().endswith("=== end ==="), path
+            for line in text.splitlines():
+                assert len(line) <= 76, f"{path}: {line!r}"
 
     def test_the_bundle_survives_one_tool_failing(self, client, monkeypatch):
         """The bundle is most wanted when something is broken, which is exactly when a tool may
@@ -1505,6 +1499,66 @@ class TestSharingCountsLabelsNotClauses:
 
         assert "The removal has not gone through" not in text
         assert "Left alone by choice" in text
+
+    def test_a_trimmed_account_is_not_a_problem_and_its_group_excludes_are_not_other_conditions(
+        self, client, monkeypatch
+    ):
+        from types import SimpleNamespace
+
+        import shortlist.server.api.support as support
+        from shortlist.engine.models import OwnedRow
+        from shortlist.engine.privacy import group_excludes, row_group_labels
+        from shortlist.server.db.models import User
+
+        excludes = ",".join(sorted(group_excludes(3)))
+        self._accounts(monkeypatch, {"sarah": {"filterMovies": f"label!={excludes}", "filterTelevision": ""}})
+        owned = {
+            "mike": OwnedRow(
+                label="Shortlist_mike",
+                section_types={"movie"},
+                rating_keys=[1],
+                group_labels=[frozenset(row_group_labels(4))],
+                section_keys=["1"],
+            )
+        }
+        monkeypatch.setattr(
+            support,
+            "_plex_client",
+            lambda _store: SimpleNamespace(
+                owned_collections=lambda _prefix: owned, owned_row_surfaces=lambda flags=False: []
+            ),
+        )
+        _enable(client)
+        with client.app.state.sessions() as session:
+            sarah = session.query(User).filter_by(username="sarah").one()
+            sarah.plex_account_id = 1000
+            sarah.group_code = 3
+            sarah.group_verified_code = 3
+            session.commit()
+
+        body = client.get("/api/support/sharing").json()
+
+        assert body["missing_excludes_for"] == []
+        assert "PROBLEM" not in body["text"]
+        assert body["accounts"][0]["other_conditions"] == []
+
+    def test_group_excludes_left_behind_on_a_left_alone_account_are_reported_as_held(self, client, monkeypatch):
+        from shortlist.engine.privacy import group_excludes
+        from shortlist.server.db.models import User
+
+        excludes = ",".join(sorted(group_excludes(3)))
+        self._accounts(monkeypatch, {"sarah": {"filterMovies": f"label!={excludes}", "filterTelevision": ""}})
+        _rows_on_plex(monkeypatch, ["mike"])
+        _enable(client)
+        with client.app.state.sessions() as session:
+            sarah = session.query(User).filter_by(username="sarah").one()
+            sarah.plex_account_id = 1000
+            sarah.manage_sharing = False
+            session.commit()
+
+        text = client.get("/api/support/sharing").json()["text"]
+
+        assert "The removal has not gone through" in text
 
     def test_a_per_person_exclude_left_behind_IS_reported(self, client, monkeypatch):
         """The other half of the same split: a left-alone account still carrying a per-person exclude

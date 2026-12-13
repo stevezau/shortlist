@@ -12,7 +12,7 @@ import hashlib
 import time
 import zlib
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
@@ -42,6 +42,7 @@ from shortlist.engine.delivery import (
     seed_source,
     target_sections,
 )
+from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.history import RatingsPolicy, derive_seeds, ratings_policy
 from shortlist.engine.models import _KEEP_FRACTION as _KEEP_FRACTION
 from shortlist.engine.models import (
@@ -60,6 +61,7 @@ from shortlist.engine.models import (
     UserType,
     WatchedItem,
     WrittenDetails,
+    plex_sort,
 )
 from shortlist.engine.over_time import apply_exclusions, excluded_titles
 from shortlist.engine.placeholders import fill_season, fill_theme, names_a_seed
@@ -341,7 +343,7 @@ def _engaged_floor(total: int) -> float:
 
 def watched_titles(
     watched_movies: set[int],
-    watched_shows: dict[int, tuple[int, int | None]],
+    watched_shows: Mapping[int, tuple[int, int | None]],
     show_pct: float,
 ) -> set[tuple[int, MediaType]]:
     """The (tmdb_id, media_type) titles this person has already watched — the ones a watched-cap counts.
@@ -640,7 +642,7 @@ def _rewatch_candidates(
     return out, reasons
 
 
-def started_shows(watched_shows: dict[int, tuple[int, int | None]]) -> set[tuple[int, MediaType]]:
+def started_shows(watched_shows: Mapping[int, tuple[int, int | None]]) -> set[tuple[int, MediaType]]:
     """Shows this person has watched ANY episode of — what an "unstarted only" row must exclude.
 
     Deliberately not ``watched_titles``: that one asks "have they finished it", so a show they are
@@ -1705,7 +1707,7 @@ def _record_history_trace(
     specs: list[RowSpec],
     seeds_for,
     watched_movies: set[int],
-    watched_shows: dict[int, tuple[int, int | None]],
+    watched_shows: Mapping[int, tuple[int, int | None]],
     library_of_watch=lambda _item: "",
     library_of_seed=lambda _seed: "",
     ratings: RatingsPolicy | None = None,
@@ -2037,17 +2039,41 @@ def _why_cold_skipped(user: UserProfile, cfg: EngineConfig, specs: list[RowSpec]
     )
 
 
-def _ledger_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> dict[str, int]:
+def _ledger_entries(ctx: EngineContext, user: UserProfile) -> Iterator[tuple[str, str, int]]:
+    """(row slug, section key, ratingKey) for every collection the delivery ledger gives this user."""
+    for (slug, row_slug, section_key), key in ctx.delivered_keys.items():
+        if slug == user.slug:
+            yield row_slug, section_key, key
+
+
+def _ledger_keys(
+    ctx: EngineContext, user: UserProfile, spec: RowSpec, *, claimed_this_run: set[tuple[str, int]] | None = None
+) -> dict[str, int]:
     """{section key -> ratingKey} for THIS user's copy of THIS row, from the delivery ledger.
 
     The only handle on a `{top_seed}` row, whose title was different every run and so matches nothing
-    computed from config. See `remove_row` for why identity is safe here.
+    computed from config. See `remove_row` for why identity is safe here. `claimed_this_run` drops what this
+    run has already delivered to (`_claimed_this_run`).
     """
+    skip = claimed_this_run or set()
     return {
         section_key: key
-        for (slug, row_slug, section_key), key in ctx.delivered_keys.items()
-        if slug == user.slug and row_slug == spec.slug
+        for row_slug, section_key, key in _ledger_entries(ctx, user)
+        if row_slug == spec.slug and (section_key, key) not in skip
     }
+
+
+def _other_rows_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> dict[str, frozenset[int]]:
+    """{section key -> ratingKeys} the delivery ledger gives this user's OTHER rows.
+
+    Delivery's duplicate cleanup never deletes one of these: two rows rendering one title in a library look
+    like each other's strays, and deleting would make them rebuild each other every night.
+    """
+    keys: dict[str, set[int]] = {}
+    for row_slug, section_key, key in _ledger_entries(ctx, user):
+        if row_slug != spec.slug:
+            keys.setdefault(section_key, set()).add(key)
+    return {section_key: frozenset(found) for section_key, found in keys.items()}
 
 
 def _own_titles_tonight(ctx: EngineContext, spec: RowSpec) -> frozenset[tuple[MediaType, int]]:
@@ -2270,6 +2296,9 @@ class RowPolicy:
     # 0% row hard-excludes them) and by the per-row watched cap (>0). Left empty on the cold path,
     # which builds no pool and applies no cap.
     watched_titles: set[tuple[int, MediaType]] = field(default_factory=set)
+    # Shows the OWNER started on Plex Discover while the server holds only their trailer, filled by
+    # `mark_finished_titles`. Joins `started()` so a 0% or unstarted-only row leaves them out, and nothing else.
+    discover_started: frozenset[tuple[int, MediaType]] = frozenset()
 
     # A candidate pool per DISTINCT effective source-set among this user's rows. Rows that share
     # sources (the common case — every row inheriting the global set) reuse one pool; a row that
@@ -2404,6 +2433,19 @@ class RowPolicy:
     def mark_finished_titles(self) -> None:
         """Derive the finished-title set from the breakdown, once. Must run before any pool is built."""
         self.watched_titles |= watched_titles(self.watched_movies, self.watched_shows, self.cfg.watched_show_pct)
+        if (discover := self.owner_discover()) is not None and discover.checked:
+            # Kept apart from `watched_movies`/`watched_shows`: a Discover play is not history, so it
+            # must seed nothing and count toward no rewatch or hit rate. It only keeps a title out.
+            self.watched_titles |= watched_titles(set(discover.movies), discover.shows, self.cfg.watched_show_pct)
+            self.discover_started = frozenset(started_shows(discover.shows))
+            self.report.trace["discover_watched"] = {
+                "checked": discover.checked,
+                "watched": len(discover.movies) + len(discover.shows),
+            }
+
+    def owner_discover(self) -> DiscoverWatched | None:
+        """The owner's Discover watch state, or None for anyone else: Discover answers for the owner's token only."""
+        return self.ctx.discover_watched if self.user.user_type is UserType.OWNER else None
 
     def effective_watched_pct(self, spec: RowSpec) -> float:
         return spec.watched_pct if spec.watched_pct is not None else self.cfg.watched_pct
@@ -2440,7 +2482,11 @@ class RowPolicy:
 
     def started(self) -> set[tuple[int, MediaType]]:
         """Shows this person has started: an episode watched now, or plays Plex still records (#173)."""
-        return started_shows(self.watched_shows) | {(tid, MediaType.SHOW) for tid in self.played_earlier}
+        return (
+            started_shows(self.watched_shows)
+            | {(tid, MediaType.SHOW) for tid in self.played_earlier}
+            | self.discover_started
+        )
 
     def pool_exclusions(self, spec: RowSpec) -> set[tuple[int, MediaType]] | None:
         """Titles this row's pool must not contain, or None when this row has no exclusion rule.
@@ -3547,6 +3593,19 @@ def _cold_section_picks(
     return ordered
 
 
+def _ratings_for_row(
+    ranked: list[Pick], spec: RowSpec, ctx: EngineContext
+) -> dict[tuple[int, MediaType], float] | None:
+    """The ratings Shortlist sorts a "highest rated" row by, or None when nothing is looked up.
+
+    Only a row Shortlist sorts on rating pays for the lookups. A row Plex sorts is ordered by Plex's own
+    rating, so nothing is looked up for it.
+    """
+    if spec.pick_order == "rating" and plex_sort(spec) is None:
+        return _rated_by_source(ranked, ctx)
+    return None
+
+
 def _warm_section_picks(
     policy: RowPolicy,
     spec: RowSpec,
@@ -3830,8 +3889,9 @@ def _warm_section_picks(
         )
         for i, p in enumerate(sec_picks[:k])
     ]
-    # Only a row actually sorting on rating pays for the lookups, and only for its own k picks.
-    ratings = _rated_by_source(ranked, ctx) if spec.pick_order == "rating" else None
+    # Only a row actually sorting on rating pays for the lookups, and only for its own k picks. A row Plex
+    # sorts is ordered by Plex's own rating, so nothing here is looked up for it.
+    ratings = _ratings_for_row(ranked, spec, ctx)
     ctx.built_this_run.setdefault((user.slug, spec.slug), set()).update((p.media_type, p.tmdb_id) for p in ranked)
     # Derived from the FINAL list rather than from the refresh branch's `new_picks`, because the
     # watched cap and the rewatch reordering above can both backfill titles from `sub` that the
@@ -4001,11 +4061,8 @@ def _deliver_row(
                 # be handed it, and row A then match B's brand-new collection and retitle it. The
                 # breakdown is the record of what this run has already written, so excluding it
                 # closes that window outright.
-                delivered_keys={
-                    section_key: key
-                    for (u, r, section_key), key in ctx.delivered_keys.items()
-                    if u == user.slug and r == spec.slug and (section_key, key) not in claimed_this_run
-                },
+                delivered_keys=_ledger_keys(ctx, user, spec, claimed_this_run=claimed_this_run),
+                other_rows_keys=_other_rows_keys(ctx, user, spec),
                 dry_run=cfg.dry_run,
                 stored_labels=stored_labels,
                 diff=user_report.diff,
@@ -4020,6 +4077,7 @@ def _deliver_row(
                 on_label_stored=on_first_row,
                 written_details=_written_details(ctx, user.slug, spec.slug),
                 retry_state=retry_state,
+                plex_sort=plex_sort(spec),
             )
             logger.debug(
                 "{}: row '{}' delivery — waited {:.1f}s for write-lock, wrote {} librar(ies) in {:.1f}s",
@@ -4813,6 +4871,7 @@ def _shared_row(
         on_write=lambda counts: _emit(ctx, slug, "delivering", counts),
         on_label_stored=on_first_row,
         written_details=_written_details(ctx, slug, spec.slug),
+        plex_sort=plex_sort(spec),
     )
     return agg if picks else None
 

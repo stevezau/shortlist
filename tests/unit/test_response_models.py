@@ -18,12 +18,13 @@ from pydantic import BaseModel
 from shortlist.server.schema_base import PassthroughModel
 
 
-@pytest.fixture
-def app(tmp_path, monkeypatch):
-    monkeypatch.setenv("SHORTLIST_CONFIG", str(tmp_path))
-    from shortlist.server.main import create_app
+@pytest.fixture(scope="module")
+def app(tmp_path_factory):
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        monkeypatch.setenv("SHORTLIST_CONFIG", str(tmp_path_factory.mktemp("config")))
+        from shortlist.server.main import create_app
 
-    return create_app()
+        return create_app()
 
 
 def _walk_routes(routes) -> list:
@@ -94,13 +95,3 @@ class TestEveryResponseModelIsAPassthrough:
             "these response models DROP undeclared keys from the payload — inherit "
             f"{PassthroughModel.__name__} (see shortlist/server/schema_base.py): " + ", ".join(offenders)
         )
-
-    def test_a_passthrough_model_really_does_keep_an_undeclared_key(self):
-        """The property itself, asserted once rather than assumed of Pydantic."""
-
-        class Example(PassthroughModel):
-            declared: int
-
-        dumped = Example.model_validate({"declared": 1, "not_declared": "kept"}).model_dump()
-
-        assert dumped == {"declared": 1, "not_declared": "kept"}

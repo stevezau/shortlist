@@ -42,19 +42,9 @@ def _hold_movie_03_in_two_libraries(state: FakePlexState) -> None:
 
 
 class TestATitleInTwoLibraries:
-    def test_it_is_one_row_naming_both_libraries(self, page: Page, app: ShortlistApp, fake_plex):
-        _, _, state = fake_plex
-        _hold_movie_03_in_two_libraries(state)
-
-        _sync_and_open_history(page, app)
-
-        expect(page.get_by_text(DUPLICATED_TITLE, exact=True)).to_have_count(1, timeout=15_000)
-        # Scoped to the row: every other film on this server also carries a "Movies" tag.
-        row = page.locator("li").filter(has_text=DUPLICATED_TITLE)
-        expect(row.get_by_title("4K Movies")).to_be_visible()
-        expect(row.get_by_title("Movies", exact=True)).to_be_visible()
-
-    def test_a_title_in_one_library_still_names_it(self, page: Page, app: ShortlistApp, fake_plex):
+    def test_it_is_one_row_naming_both_libraries_and_every_row_names_its_own(
+        self, page: Page, app: ShortlistApp, fake_plex
+    ):
         """The library line is on every row, not only the duplicated ones — otherwise the column
         appears and disappears down the list.
 
@@ -66,10 +56,15 @@ class TestATitleInTwoLibraries:
         _hold_movie_03_in_two_libraries(state)
 
         _sync_and_open_history(page, app)
-        row = page.locator("li").filter(has_text=movie_title(4))
 
-        expect(row).to_have_count(1, timeout=15_000)
+        expect(page.get_by_text(DUPLICATED_TITLE, exact=True)).to_have_count(1, timeout=15_000)
+        row = page.locator("li").filter(has_text=DUPLICATED_TITLE)
+        expect(row.get_by_title("4K Movies")).to_be_visible()
         expect(row.get_by_title("Movies", exact=True)).to_be_visible()
+
+        other = page.locator("li").filter(has_text=movie_title(4))
+        expect(other).to_have_count(1)
+        expect(other.get_by_title("Movies", exact=True)).to_be_visible()
 
     def test_no_library_filter_appears_on_a_one_library_per_type_server(self, page: Page, app: ShortlistApp, fake_plex):
         """`seed_state`'s default layout — one "Movies", one "TV Shows" — is the common server, and
@@ -99,14 +94,13 @@ class TestATitleInTwoLibraries:
         library_filter = page.get_by_label(re.compile("filter by library", re.IGNORECASE))
         expect(library_filter).to_be_visible(timeout=15_000)
         library_filter.select_option("4K Movies")
-        page.wait_for_timeout(1500)
 
+        # Every other title sarah watched lives only in "Movies" or "TV Shows", so the filter leaves
+        # exactly one row — proof it narrowed rather than merely reordering.
+        expect(page.get_by_text(movie_title(4), exact=True)).to_have_count(0)
         expect(page.get_by_text(DUPLICATED_TITLE, exact=True)).to_have_count(1)
         expect(page.get_by_title("4K Movies")).to_be_visible()
         expect(page.get_by_title("Movies", exact=True)).to_be_visible()
-        # Every other title sarah watched lives only in "Movies" or "TV Shows", so the filter left
-        # exactly one row — proof it narrowed rather than merely reordering.
-        expect(page.get_by_text(movie_title(4), exact=True)).to_have_count(0)
 
 
 class TestBlockingAMergedRow:
@@ -145,17 +139,13 @@ def _wait_for_sync(app: ShortlistApp) -> None:
     `POST /api/report/sync` returns 202 — it queues. Measuring before it lands gives a panel with no
     tags on it, which passes every overflow assertion for the wrong reason.
     """
-    import time
-
-    assert app.api("POST", "/api/report/sync").status_code in (200, 202)
+    response = app.api("POST", "/api/report/sync")
+    assert response.status_code in (200, 202)
+    assert app.wait_for_job(response.json()["job_id"])["status"] == "done"
     users = app.api("GET", "/api/users").json()
     sarah = next(u for u in users if u["username"] == "sarah")
-    for _ in range(60):
-        page = app.api("GET", f"/api/users/{sarah['id']}/watched?limit=1").json()
-        if len(page.get("libraries") or []) >= 4:
-            return
-        time.sleep(0.5)
-    raise AssertionError("the watch sync never recorded the library names")
+    page = app.api("GET", f"/api/users/{sarah['id']}/watched?limit=1").json()
+    assert len(page.get("libraries") or []) >= 4, "the watch sync never recorded the library names"
 
 
 class TestTheTagsOnAPhone:
@@ -195,7 +185,6 @@ class TestTheTagsOnAPhone:
             # test and passes for the wrong reason — the sync is queued, so without waiting for the
             # long name to appear the page can render before any library is recorded.
             page.get_by_title(self.LONG_LIBRARY).first.wait_for(timeout=20_000)
-            page.wait_for_timeout(500)
             tags = page.locator("li span[title]").count()
             assert tags >= 4, f"only {tags} library tags rendered — nothing to measure"
             return {
@@ -218,18 +207,3 @@ class TestTheTagsOnAPhone:
             f"the Watched panel scrolls sideways at 390px by {result['scroll']['overflowBy']}px; "
             f"widest offenders: {result['offenders']}"
         )
-
-    def test_320_is_measured_and_reported(self, browser, app: ShortlistApp, fake_plex, capsys):
-        """320 (iPhone SE 1st gen) is measured, not enforced — the same policy the mobile audit
-        applies, where two other pages already exceed it and the fix is a layout decision."""
-        _, _, state = fake_plex
-        self._busy_libraries(state)
-        _wait_for_sync(app)
-
-        result = self._measure(browser, app, 320)
-
-        with capsys.disabled():
-            over = result["scroll"]["overflowBy"]
-            print(f"\n  Watched panel at 320px: overflow {over}px")
-            for offender in result["offenders"]:
-                print(f"    {offender['tag']}.{offender['cls'][:60]} w={offender['width']} {offender['text'][:40]!r}")

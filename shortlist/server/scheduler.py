@@ -598,7 +598,9 @@ def build_scheduler(app) -> AsyncIOScheduler:
 def rebuild_schedule(app) -> None:
     """Re-derive every scheduled job from the DB. Call after any row's schedule or sync cron
     changes so the live scheduler matches the settings exactly."""
-    scheduler = app.state.scheduler
+    scheduler = getattr(app.state, "scheduler", None)
+    if scheduler is None:  # a test app started without background services
+        return
     groups = schedule_groups(app)
     wanted = {_job_id(cron) for cron in groups}
     for job in scheduler.get_jobs():

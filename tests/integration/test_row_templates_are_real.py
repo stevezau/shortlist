@@ -137,7 +137,7 @@ class TestEveryTemplateSaves:
     # round-trip bare. Its create/validate path is covered by the API tests for AI rows, and its delivery
     # by test_describe_a_row_fills_from_its_theme_with_no_curator_call below.
     @pytest.mark.parametrize("template_id", sorted(EXPECTED_IDS))
-    def test_the_api_accepts_it_and_gives_it_back_unchanged(self, template_id: str, client):
+    def test_the_api_accepts_it_gives_it_back_unchanged_and_persists_it(self, template_id: str, client):
         values = TEMPLATES[template_id]
 
         created = client.post("/api/collections", json=values)
@@ -150,14 +150,9 @@ class TestEveryTemplateSaves:
         for field, expected in values.items():
             assert body[field] == expected, f"{template_id}: {field} came back as {body[field]!r}, sent {expected!r}"
 
-    @pytest.mark.parametrize("template_id", sorted(EXPECTED_IDS))
-    def test_it_survives_a_reload(self, template_id: str, client):
-        """Round-tripping through the response object alone would pass even if the column didn't
-        exist — the value could be echoed from the request. Re-reading proves it was persisted."""
-        values = TEMPLATES[template_id]
-        cid = client.post("/api/collections", json=values).json()["id"]
-
-        reloaded = next(c for c in client.get("/api/collections").json() if c["id"] == cid)
+        # Round-tripping through the response object alone would pass even if the column didn't
+        # exist — the value could be echoed from the request. Re-reading proves it was persisted.
+        reloaded = next(c for c in client.get("/api/collections").json() if c["id"] == body["id"])
         assert reloaded["audience"] == "everyone"
         assert reloaded["audience_user_ids"] == []
         for field, expected in values.items():

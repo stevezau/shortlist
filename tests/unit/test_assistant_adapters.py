@@ -1,0 +1,372 @@
+"""The assistant's adapters: each turns an intent into a prepared, approved, atomic change."""
+
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
+import time
+from types import SimpleNamespace
+
+import pytest
+from fastapi import HTTPException
+from pydantic import ValidationError
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session, sessionmaker
+
+from shortlist.engine.models import ArrTarget, RequestConfig
+from shortlist.server.assistant.changes import ChangeError, ChangeService
+from shortlist.server.assistant.maintenance_adapter import MaintenanceAdapter, MaintenanceIntent
+from shortlist.server.assistant.monitoring import MonitoringService
+from shortlist.server.assistant.request_adapter import RequestAdapter, RequestIntent
+from shortlist.server.assistant.settings_adapter import SettingsAdapter, SettingsIntent, validate_assistant_values
+from shortlist.server.assistant.setup_adapter import SetupAdapter, ThemeRowIntent
+from shortlist.server.assistant.theme_adapter import ThemeAdapter, ThemeIntent
+from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantContext, GrantPreset
+from shortlist.server.db.models import CacheRow, Collection, Job, RequestCandidate, Run, RunUser, Setting, Theme, User
+from shortlist.server.services.request_actions import apply_request_action_in_session
+from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
+from tests.db_helpers import create_schema, disposing_engine
+from tests.unit.assistant_fixtures import (
+    candidate,
+    setup_env,  # noqa: F401
+)
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"api.token": "secret"},
+        {"tmdb.apikey": "secret"},
+        {"new.unknown": True},
+        {"row.size": True},
+        {"row.size": "20"},
+        {"requests.target": "arbitrary"},
+    ],
+)
+def test_unknown_secret_or_wrong_typed_fields_are_refused(values):
+    with pytest.raises(ValueError):
+        validate_assistant_values(SettingsIntent(values=values))
+
+
+def test_no_setting_commits_before_its_owed_effects():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        with Session(engine) as session:
+            mutation = prepare_settings_in_session(session, None, {"privacy.hide_shared_from_disabled": False})
+            assert any(step["kind"] == "privacy.sync" for step in mutation.steps)
+            apply_settings_in_session(session, None, mutation)
+            session.rollback()
+        with Session(engine) as session:
+            assert session.get(Setting, "privacy.hide_shared_from_disabled") is None
+
+
+def test_one_invalid_field_prevents_every_write():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        with Session(engine) as session:
+            with pytest.raises(HTTPException):
+                prepare_settings_in_session(session, None, {"row.size": 20, "unclassified": 1})
+            assert session.get(Setting, "row.size") is None
+
+
+def test_provider_configuration_requires_explicit_recurring_review():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        with Session(engine) as session:
+            plan = SettingsAdapter(None).prepare(session, {"values": {"curator.model": "reviewed-model"}})
+            assert plan.requirements.requires_approval
+            assert plan.summary["recurring_external_effects"]
+            assert "does not cap" in plan.summary["quota_policy"]
+
+
+@pytest.mark.parametrize(("backend", "destinations"), [("keenable", ("https://api.keenable.ai",)), ("native", ())])
+def test_choosing_keenable_names_its_destination_for_approval(backend, destinations):
+    """Keenable needs no key or address, so choosing it is the moment a new host starts getting queries."""
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        with Session(engine) as session:
+            session.add(Setting(key="llm_web.search_provider", value={"v": "exa"}))
+            session.flush()
+            plan = SettingsAdapter(None).prepare(session, {"values": {"llm_web.search_provider": backend}})
+            assert plan.requirements.destination_ids == destinations
+            assert plan.requirements.requires_approval
+
+
+def test_assistant_service_url_cannot_smuggle_credentials():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        with Session(engine) as session:
+            with pytest.raises((ValueError, HTTPException)):
+                SettingsAdapter(None).prepare(
+                    session, {"values": {"requests.radarr.url": "https://example.test/?apikey=secret"}}
+                )
+            assert session.get(Setting, "requests.radarr.url") is None
+
+
+def draft():
+    return {
+        "action": "create",
+        "draft": {
+            "name": "A short evening",
+            "media": ["movie"],
+            "picks": [{"tmdb_id": 12, "media": "movie", "title": "Unverified caller title"}],
+        },
+    }
+
+
+def test_theme_tool_does_not_accept_claimed_costs():
+    with pytest.raises(ValidationError):
+        ThemeIntent.model_validate({**draft(), "tokens": 9999})
+
+
+def test_theme_nested_fields_do_not_coerce_malformed_values():
+    value = draft()
+    value["draft"]["picks"][0]["tmdb_id"] = "12"
+    with pytest.raises(ValidationError):
+        ThemeIntent.model_validate(value)
+
+
+def test_title_must_be_resolved_and_authoritative_metadata_wins():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        adapter = ThemeAdapter(None)
+        with Session(engine) as session:
+            with pytest.raises(ValueError, match="Resolve"):
+                adapter.prepare(session, draft())
+            session.add(
+                CacheRow(
+                    kind="assistant_titles",
+                    key="movie:12",
+                    expires_at=time.time() + 3600,
+                    value={"tmdb_id": 12, "media": "movie", "title": "Verified title", "year": 2003},
+                )
+            )
+            session.flush()
+            plan = adapter.prepare(session, draft())
+            assert "ai.generate" not in plan.requirements.capabilities
+            result = adapter.apply(session, plan.normalized_intent)
+            row = session.get(Theme, result.result["theme_id"])
+            assert row.ai_tokens == 0
+            assert row.origin == "assistant"
+            assert row.picks[0]["title"] == "Verified title"
+            session.rollback()
+
+
+def intent():
+    return {
+        "theme": {"name": "Quiet comedy", "media": ["movie"], "genres": ["Comedy"]},
+        "row": {"action": "create", "template_id": "picked-for-you", "values": {"name": "Quiet night"}},
+    }
+
+
+def test_setup_requires_new_inactive_unscheduled_row():
+    for fields in [{"enabled": True}, {"schedule": "0 1 * * *"}, {"theme_id": 1}]:
+        value = intent()
+        value["row"]["values"].update(fields)
+        with pytest.raises(ValidationError):
+            ThemeRowIntent.model_validate(value)
+
+
+def test_setup_prepare_is_pure_and_apply_rolls_back_both_objects():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        adapter = SetupAdapter(SimpleNamespace(secrets=None))
+        with Session(engine) as session:
+            plan = adapter.prepare(session, intent())
+            assert not session.new and not session.dirty
+            assert session.scalars(select(Theme)).all() == []
+            assert session.scalars(select(Collection)).all() == []
+            assert len(plan.effects) == 1
+            assert [step["kind"] for step in plan.effects[0].payload["steps"]] == ["schedule.rebuild"]
+            result = adapter.apply(session, plan.normalized_intent)
+            row = session.get(Collection, result.result["row_id"])
+            assert row.theme_id == result.result["theme_id"]
+            assert row.enabled is False and row.schedule == ""
+            assert result.created_row_ids == (row.id,)
+            session.rollback()
+        with Session(engine) as session:
+            assert session.scalars(select(Theme)).all() == []
+            assert session.scalars(select(Collection)).all() == []
+
+
+def test_setup_can_pause_future_topups_atomically_with_saved_theme():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        adapter = SetupAdapter(SimpleNamespace(secrets=None))
+        definition = intent()
+        definition["row"]["values"]["ai_paused"] = True
+        with Session(engine) as session:
+            plan = adapter.prepare(session, definition)
+            assert not session.new and not session.dirty
+            result = adapter.apply(session, plan.normalized_intent)
+            row = session.get(Collection, result.result["row_id"])
+            assert row.ai_paused and row.theme_id == result.result["theme_id"]
+            session.rollback()
+
+
+@pytest.mark.parametrize(
+    "intent",
+    [
+        {"task": "shell", "command": "echo test"},
+        {"task": "row.cleanup"},
+        {"task": "row.cleanup", "row_id": True},
+        {"task": "cache.refresh", "row_id": 1},
+        {"task": "delivery.reconcile", "row_id": 1, "payload": {"all": True}},
+    ],
+)
+def test_maintenance_rejects_arbitrary_dispatch_and_ambiguous_targets(intent):
+    with pytest.raises(ValueError):
+        MaintenanceIntent.model_validate(intent)
+
+
+def test_maintenance_requires_exact_approval_and_leaves_configuration_intact(setup_env):
+    env = setup_env
+    state = SimpleNamespace(sessions=env.sessions, secrets=None)
+    service = ChangeService(env.sessions, {"maintenance": MaintenanceAdapter(state)})
+    with env.sessions() as session:
+        session.add(Collection(id=10, slug="owned-row", name="Owned row", library_keys=["1"]))
+        session.commit()
+    plan = service.prepare(env.principal, "maintenance", {"task": "row.cleanup", "row_id": 10})
+    assert plan["authorization"]["can_apply"] is False
+    with pytest.raises(ChangeError, match="approval"):
+        service.apply(env.principal, plan["change_id"], "cleanup-approved-once")
+    service.approve(plan["change_id"], owner_account_id=42)
+    receipt = service.apply(env.principal, plan["change_id"], "cleanup-approved-once")
+    assert receipt["authorization_basis"] == "operation_approval"
+    assert service.apply(env.principal, plan["change_id"], "cleanup-replay") == receipt
+    with env.sessions() as session:
+        row = session.get(Collection, 10)
+        assert row.name == "Owned row" and row.enabled
+        job = session.scalars(select(Job)).one()
+        assert job.operation_id == receipt["operation_id"]
+        assert job.payload["steps"][0]["kind"] == "row.reconcile"
+        assert job.payload["steps"][0]["payload"]["slug"] == "owned-row"
+
+
+def test_uninstall_has_no_hidden_assistant_execution_path(setup_env):
+    env = setup_env
+    adapter = MaintenanceAdapter(SimpleNamespace(sessions=env.sessions, secrets=None))
+    service = ChangeService(env.sessions, {"maintenance": adapter})
+    with pytest.raises(ChangeError, match="browser"):
+        service.prepare(env.principal, "maintenance", {"task": "uninstall"})
+    with env.sessions() as session:
+        with pytest.raises(ChangeError, match="browser"):
+            adapter.apply(session, {"task": "uninstall"})
+        assert list(session.scalars(select(Job))) == []
+
+
+def test_cache_refresh_is_bounded_and_cannot_smuggle_a_job_payload(setup_env):
+    env = setup_env
+    adapter = MaintenanceAdapter(SimpleNamespace(sessions=env.sessions, secrets=None))
+    with env.sessions() as session:
+        plan = adapter.prepare(session, {"task": "cache.refresh"})
+        assert not session.new and not session.dirty
+        assert plan.requirements.requires_approval is True
+        assert plan.requirements.row_ids == ()
+        assert plan.effects[0].payload["steps"] == [{"kind": "cache.invalidate", "payload": {}}]
+    with pytest.raises(ValueError):
+        MaintenanceIntent.model_validate(
+            {"task": "cache.refresh", "kind": "user.cleanup", "payload": {"slug": "other"}}
+        )
+
+
+def test_request_intent_rejects_duplicates_and_unbounded_batches():
+    with pytest.raises(ValueError):
+        RequestIntent(action="send", candidate_ids=[1, 1])
+    with pytest.raises(ValueError):
+        RequestIntent(action="send", candidate_ids=list(range(1, 27)))
+
+
+def test_local_action_is_transaction_owned():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        with Session(engine) as session:
+            session.add(candidate())
+            session.commit()
+            assert apply_request_action_in_session(session, "reject", [1])["changed"] == 1
+            assert session.get(RequestCandidate, 1).status == "rejected"
+            session.rollback()
+        with Session(engine) as session:
+            assert session.get(RequestCandidate, 1).status == "pending"
+
+
+def test_send_plan_freezes_destination_body_and_resource_scope(monkeypatch):
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        cfg = RequestConfig(
+            enabled=True,
+            target="arr",
+            radarr=ArrTarget("http://radarr", "secret", 7, "/movies", "shortlist"),
+        )
+        state = SimpleNamespace(secrets=None)
+        monkeypatch.setattr("shortlist.server.assistant.request_adapter._request_config", lambda state, session: cfg)
+        adapter = RequestAdapter(state)
+        with Session(engine) as session:
+            person = User(slug="sarah", username="sarah", nickname="Sarah", plex_account_id=10)
+            row = Collection(slug="movies", name="Movies", build="per_person")
+            request = candidate()
+            request.row_slug = "movies"
+            session.add_all([person, row, request])
+            session.commit()
+            plan = adapter.prepare(session, {"action": "send", "candidate_ids": [request.id]})
+            assert plan.requirements.capabilities == ("requests.send",)
+            assert plan.requirements.row_ids == (row.id,)
+            assert plan.requirements.person_ids == (person.id,)
+            assert plan.requirements.destination_ids == ("http://radarr",)
+            assert plan.effects[0].max_attempts == 1
+            entry = plan.effects[0].payload["entries"][0]
+            assert entry["target"] == {
+                "destination": "http://radarr",
+                "service": "radarr",
+                "configured": True,
+                "quality_profile_id": 7,
+                "root_folder": "/movies",
+                "tag": "shortlist",
+                "monitor": None,
+            }
+            assert "secret" not in repr(entry)
+
+
+def test_report_filters_people_rows_and_free_text():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        sessions = sessionmaker(engine)
+        with sessions() as session:
+            session.add_all(
+                [
+                    User(id=1, plex_account_id=1, username="Allowed", slug="one"),
+                    User(id=2, plex_account_id=2, username="Other", slug="two"),
+                    Collection(id=1, slug="one", name="One"),
+                    Collection(id=2, slug="two", name="Two"),
+                    Run(id=1, trigger="manual", status="ok"),
+                ]
+            )
+            session.flush()
+            session.add_all(
+                [
+                    RunUser(
+                        run_id=1,
+                        user_id=1,
+                        rows_considered={"one": "due", "two": "not_due"},
+                        error="Private failure text",
+                        trace={"history": "Secret seed"},
+                    ),
+                    RunUser(run_id=1, user_id=2, rows_considered={"two": "due"}, trace={"history": "Other history"}),
+                ]
+            )
+            session.commit()
+        principal = GrantContext(
+            "grant",
+            1,
+            "client",
+            "Assistant",
+            GrantPreset.INSPECT,
+            frozenset({Capability.ACTIVITY_READ}),
+            GrantConstraints(row_ids=frozenset({1}), person_ids=frozenset({1})),
+            1,
+        )
+        result = MonitoringService(SimpleNamespace(sessions=sessions)).run(principal, 1)
+        assert result.data["people"] == [
+            {"person_id": 1, "status": "pending", "rows_considered": {"one": "due"}, "has_error": True}
+        ]
+        assert "Private failure" not in result.model_dump_json()
+        assert "Secret seed" not in result.model_dump_json()
+        assert "Other history" not in result.model_dump_json()

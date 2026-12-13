@@ -547,6 +547,26 @@ class TestUsersApi:
         client.patch(f"/api/users/{target['id']}", json={"manage_sharing": True, "nickname": "Michael"})
         assert len(privacy_steps()) == before + 2
 
+    def test_leaving_a_users_sharing_alone_clears_the_verified_group_code(self, client: TestClient, monkeypatch):
+        """Their filter is about to lose our group excludes, so the record that vouched for them goes with it."""
+        from shortlist.server.services import jobs
+
+        async def no_drain(state, reason):
+            return None
+
+        monkeypatch.setattr(jobs, "drain_now", no_drain)
+        target = next(u for u in client.get("/api/users").json() if u["username"] == "mike")
+        with client.app.state.sessions() as session:
+            user = session.get(User, target["id"])
+            user.group_code, user.group_verified_code = 5, 5
+            session.commit()
+
+        client.patch(f"/api/users/{target['id']}", json={"manage_sharing": False})
+
+        with client.app.state.sessions() as session:
+            user = session.get(User, target["id"])
+            assert (user.group_code, user.group_verified_code) == (5, None)
+
     def test_the_owner_cannot_be_marked_left_alone(self, client: TestClient):
         """Plex has no share filters for the account that owns the server (rule 5), so the flag can
         never mean anything for them. The UI hides the switch; the API has to agree, or the Users

@@ -21,11 +21,13 @@ import contextlib
 import io
 import os
 import re
+import time
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
-from urllib.parse import unquote
+from urllib.parse import parse_qs, unquote, urlsplit
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -33,9 +35,11 @@ from fastapi.responses import JSONResponse
 
 FILTER_FIELDS = ("filterAll", "filterMovies", "filterTelevision", "filterMusic", "filterPhotos")
 _LABEL_PARAM = re.compile(r"^label\[\d+\]\.tag\.tag$")
+_LABEL_REMOVE_PARAM = "label[].tag.tag-"
 _SORT_KEYS = {
     "addedAt": lambda m: m.added_at,
     "audienceRating": lambda m: m.audience_rating,
+    "originallyAvailableAt": lambda m: m.originally_available_at,
     "titleSort": lambda m: m.title,
 }
 
@@ -68,8 +72,9 @@ class FakeMovie:
     #: A movie EDITION ("Director's Cut", or Agregarr's "Trailer" stand-in). Each edition is its own
     #: Plex item carrying the film's own `tmdb://` guid; a real PMS serves `editionTitle` inline.
     edition_title: str = ""
-    #: Serve the item with no `addedAt` attribute at all.
-    omit_added_at: bool = False
+    #: ISO release date, as a real PMS serves `originallyAvailableAt` (pms_smart_id_list_row.json). Empty
+    #: means the attribute is omitted. Seeded movies get dates that do NOT follow ratingKey order.
+    originally_available_at: str = ""
 
 
 def share_filter_admits(raw: str, labels, content_rating: str) -> bool:
@@ -159,6 +164,15 @@ class FakeCollection:
     #: so a same-named twin in another library, which shares it, keeps its title while its tag moves.
     #: None until the fake first writes it: a collection seeded straight into state is tagged as titled.
     tag: str | None = None
+    #: A SMART collection built from a fixed id list (`pms_smart_id_list_row.json`): the ids it names and the
+    #: sort Plex applies. None for a hand-picked collection. A smart one keeps no `item_keys`; its children
+    #: are evaluated from this list each time they are read.
+    smart_ids: list[int] | None = None
+    smart_sort: str = ""
+    #: How many PUTs to /items replaced this smart row's rule; a no-op delivery must leave it unchanged.
+    smart_rule_writes: int = 0
+    #: The `uri` the collection was created or last replaced with, which Plex echoes back as `content`.
+    content: str = ""
 
     def __post_init__(self) -> None:
         if self.title_sort is None:
@@ -199,6 +213,21 @@ class FakeUser:
     #: Library keys this account is shared. None = every library, which every existing test assumes. A
     #: library it is not shared reads like a filtered one (`pms_share_filter_allow_lists.json`).
     shared_sections: set[int] | None = None
+    #: The filters this account had before its last plex.tv write, and how many collection listings still
+    #: answer from them: Plex applies a filter change seconds after the write
+    #: (`pms_share_filter_boolean_semantics.json`).
+    stale_filters: dict[str, str] | None = None
+    lag_reads_left: int = 0
+    #: What the PMS still applies after plex.tv stored a write it never pushed (`FakePlexState.write_gap_s`).
+    #: None = the PMS applies what plex.tv holds.
+    unpushed_filters: dict[str, str] | None = None
+
+    @property
+    def effective_filters(self) -> dict[str, str]:
+        """The filters the PMS is applying right now, which trail `filters` while a change is settling."""
+        if self.unpushed_filters is not None:
+            return self.unpushed_filters
+        return self.stale_filters if self.stale_filters is not None and self.lag_reads_left > 0 else self.filters
 
     def __post_init__(self) -> None:
         # DERIVED, not a free field: plex.tv reports `restricted="1"` for EVERY Plex Home account,
@@ -276,6 +305,28 @@ class FakePlexState:
     #: a parameter it ignores (the whole library, 200). The real PMS honours both (measured,
     #: `pms_label_filter.json`); this exists to prove a reader does not trust an ignored one.
     ignores_label_filter: bool = False
+    #: Collection LISTINGS (one request per library) an account keeps answering from its previous share filter
+    #: after a plex.tv write. 0 applies a change at once, which is what every older test assumes.
+    filter_lag_reads: int = 0
+    #: A plex.tv filter write arriving less than this many seconds after the previous one is stored but never
+    #: pushed to the PMS (measured live: a second write 4 s after the first was never applied, none at 34 s or
+    #: more). The next write outside the gap pushes, and the PMS then re-reads EVERY account. 0 pushes every write.
+    write_gap_s: float = 0.0
+    #: The clock `write_gap_s` is measured on; a test hands the engine and the fake the same virtual one.
+    clock: Callable[[], float] = time.monotonic
+    last_filter_write_at: float | None = None
+
+    def filter_written(self, user: FakeUser, applied_before: dict[str, str]) -> None:
+        """A plex.tv filter write for `user` was just stored: push it to the PMS, or leave it unpushed."""
+        now = self.clock()
+        within_gap = self.last_filter_write_at is not None and now - self.last_filter_write_at < self.write_gap_s
+        self.last_filter_write_at = now
+        if within_gap:
+            if user.unpushed_filters is None:
+                user.unpushed_filters = applied_before
+            return
+        for other in self.users.values():
+            other.unpushed_filters = None
 
     def rate(self, account_id: int, rating_key: int, rating: float) -> None:
         """Record that one account rated one title — what tapping the stars in Plex does."""
@@ -396,14 +447,31 @@ class FakePlexState:
         This is why every user's row must have a title no other row in that library uses. Modelling
         collections as independent objects is exactly what let the bug ship.
         """
+        if collection.smart_ids is not None:
+            return self.smart_members(collection)
         keys: list[int] = []
         for other in self.collections.values():
             if other.section_id != collection.section_id or other.title != collection.title:
                 continue
+            if other.smart_ids is not None:
+                continue  # a smart row is its own rule, never part of a tag's shared membership
             for key in other.item_keys:
                 if key not in keys:
                     keys.append(key)
         return keys
+
+    def smart_members(self, collection: FakeCollection) -> list[int]:
+        """A smart id-list collection's children: the listed ids that still exist, in the rule's sort.
+
+        Missing ids are skipped, as the recorded server does. `audienceRating` and `originallyAvailableAt`
+        sort by the item's own field; `random` keeps listed-id order (a real PMS shuffles, which no test
+        can assert on).
+        """
+        items = [item for key in collection.smart_ids or [] if (item := self.item(key)) is not None]
+        fieldname, _, direction = collection.smart_sort.partition(":")
+        if fieldname in _SORT_KEYS:
+            items = sorted(items, key=_SORT_KEYS[fieldname], reverse=direction == "desc")
+        return [item.rating_key for item in items]
 
     def filterable(self, collection: FakeCollection) -> bool:
         """Whether a real PMS could hide this collection with a `label!=` share filter.
@@ -566,8 +634,10 @@ class FakePlexState:
         """
         if user is None or not self.filterable(collection):
             return True
+        if user.shared_sections is not None and collection.section_id not in user.shared_sections:
+            return False
         fieldname = "filterMovies" if self.section_type(collection.section_id) == "movie" else "filterTelevision"
-        return share_filter_admits(user.filters.get(fieldname) or "", collection.labels, "")
+        return share_filter_admits(user.effective_filters.get(fieldname) or "", collection.labels, "")
 
     def admits_item(self, user: FakeUser | None, item: FakeMovie) -> bool:
         """Whether this account's share filter lets it see one library item (recorded: a batch read AS a
@@ -579,7 +649,7 @@ class FakePlexState:
             return False
         kind = section.type if section else ("movie" if item.media_type == "movie" else "show")
         fieldname = "filterMovies" if kind == "movie" else "filterTelevision"
-        return share_filter_admits(user.filters.get(fieldname) or "", item.labels, item.content_rating)
+        return share_filter_admits(user.effective_filters.get(fieldname) or "", item.labels, item.content_rating)
 
 
 #: The demo library the docs screenshots are taken against. Real titles, because every one of
@@ -690,6 +760,7 @@ def seed_state() -> FakePlexState:
             added_at=base_added + i * 86_400,
             tmdb_id=9000 + i,
             audience_rating=5.0 + (i * 7) % 40 / 10,
+            originally_available_at=f"2020-{1 + (i * 5) % 12:02d}-{1 + (i * 3) % 28:02d}",
         )
     # 30 shows, like the movie library: a TV catalog barely bigger than what a user has already
     # watched starves the candidate pool and makes row sizes a property of the fixture, not the
@@ -800,6 +871,7 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
         title=movie.title,
         year=movie.year,
         audienceRating=movie.audience_rating,
+        **({"originallyAvailableAt": movie.originally_available_at} if movie.originally_available_at else {}),
         # Artwork, in the shape a real PMS serves it — a server-relative path whose trailing segment
         # is the artwork's own stamp (recorded: `pms_play_history.xml.txt`,
         # `pms_collections_listing.json`). The poster proxy reads exactly this and builds its ETag
@@ -809,8 +881,10 @@ def _movie_xml(parent: Element, state: FakePlexState, movie: FakeMovie, *, watch
         # library's items would all claim to live in the first one.
         librarySectionID=section.key if section else state.section_id,
     )
-    if not movie.omit_added_at:
-        element.set("addedAt", str(movie.added_at))
+    element.set("addedAt", str(movie.added_at))
+    # A real PMS serves each item's Plex guid inline in a listing. Discover knows an item by the hex in it.
+    if movie.media_type in ("movie", "show"):
+        element.set("guid", f"plex://{movie.media_type}/{movie.rating_key:024x}")
     if movie.edition_title:
         element.set("editionTitle", movie.edition_title)
     if is_show and watched_by is None:
@@ -867,11 +941,14 @@ def _collection_xml(
         # Always present in a real listing, empty or not (pms_collections_listing.json). Leaving it off
         # would make plexapi re-read the collection behind `collection.summary`.
         summary=collection.summary,
-        smart="0",
+        smart="1" if collection.smart_ids is not None else "0",
         collectionMode=collection.mode,
         collectionSort=collection.sort,
         librarySectionID=collection.section_id,
     )
+    if collection.smart_ids is not None:
+        directory.set("content", collection.content)
+        directory.set("childCount", str(len(state.smart_members(collection))))
     # A real PMS returns NO <Label> children in the section LISTING — verified against 1.43.3.10861:
     # 103 collections, zero with labels. They appear only on the per-collection detail read. Serving
     # them inline made every test prove label identity against a shape Plex does not produce, and hid
@@ -1077,9 +1154,16 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         return _xml(_container(size=1, title1="Plex Library", identifier="com.plexapp.plugins.library"))
 
     @app.get("/library/sections")
-    def sections() -> Response:
-        root = _container(size=len(state.sections), allowSync="0", title1="Plex Library")
-        for section in state.sections.values():
+    def sections(request: Request) -> Response:
+        # A shared account's token lists only the libraries it is shared.
+        user = state.user_for_token(request.headers.get("X-Plex-Token", ""))
+        listed = [
+            s
+            for s in state.sections.values()
+            if user is None or user.shared_sections is None or s.key in user.shared_sections
+        ]
+        root = _container(size=len(listed), allowSync="0", title1="Plex Library")
+        for section in listed:
             _el(
                 root,
                 "Directory",
@@ -1099,7 +1183,11 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         if query.get("includeMeta") == "1":
             return _xml(_meta_xml(state, section_id, len(items)))
         if query.get("type") == "18" or request.url.path.endswith("/collections"):
-            owned = [c for c in state.collections.values() if c.section_id == section_id]
+            # Answered AS the requesting account: its share filter hides collections from this listing too.
+            user = state.user_for_token(request.headers.get("X-Plex-Token", ""))
+            owned = [c for c in state.collections.values() if c.section_id == section_id and state.sees(user, c)]
+            if user is not None and user.lag_reads_left > 0:
+                user.lag_reads_left -= 1
             root = _container(size=len(owned), totalSize=len(owned), librarySectionID=section_id)
             for collection in owned:
                 _collection_xml(root, state, collection, labels=False)
@@ -1247,6 +1335,7 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
         """plexapi's tag/field edit endpoint (addLabel, editTitle, edit): type=18&id=...&label[0].tag.tag=..."""
         query = request.query_params
         labels = [value for key, value in query.multi_items() if _LABEL_PARAM.match(key)]
+        removed = {value.casefold() for key, value in query.multi_items() if key == _LABEL_REMOVE_PARAM}
         for raw_id in (query.get("id") or "").split(","):
             collection = state.collections.get(int(raw_id)) if raw_id.isdigit() else None
             if collection is None:
@@ -1260,9 +1349,12 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                 )
                 if wanted != own and taken:
                     return Response(RENAME_CONFLICT_BODY, status_code=409, media_type="text/html")
-            if labels:
-                existing = {label.lower(): label for label in collection.labels}
-                collection.labels = [existing.get(v.lower(), state.store_label(v)) for v in labels]
+            # A label write ADDS and `label[].tag.tag-` removes only what it names
+            # (pms_collection_label_batch_edit.json).
+            for value in labels:
+                if value.casefold() not in {label.casefold() for label in collection.labels}:
+                    collection.labels.append(state.store_label(value))
+            collection.labels = [label for label in collection.labels if label.casefold() not in removed]
             if "summary.value" in query:
                 collection.summary = query["summary.value"]
                 collection.summary_locked = query.get("summary.locked") == "1"
@@ -1283,9 +1375,31 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
                     collection.title_sort = plex_sort_title(collection.title)
         return Response(status_code=200)
 
+    def _parse_smart_uri(uri: str) -> tuple[list[int], str]:
+        """The id list and sort out of `server://<id>/com.plexapp.plugins.library/library/sections/1/all?...`."""
+        rule = parse_qs(urlsplit(uri).query)
+        ids = [int(k) for k in (rule.get("id") or [""])[0].split(",") if k.isdigit()]
+        return ids, (rule.get("sort") or [""])[0]
+
     @app.post("/library/collections")
     def create_collection(request: Request) -> Response:
         query = request.query_params
+        if query.get("smart") == "1":
+            ids, sort = _parse_smart_uri(query["uri"])
+            smart = FakeCollection(
+                rating_key=state.new_rating_key(),
+                title=query.get("title", ""),
+                section_id=int(query.get("sectionId") or state.section_id),
+                subtype="show" if query.get("type") == "2" else "movie",
+                smart_ids=ids,
+                smart_sort=sort,
+                content=query["uri"],
+            )
+            state.orphaned_titles.discard(collection_tag(smart))
+            state.collections[smart.rating_key] = smart
+            root = _container(size=1)
+            _collection_xml(root, state, smart)
+            return _xml(root)
         item_keys = [int(k) for k in query["uri"].rsplit("/library/metadata/", 1)[-1].split(",")]
         kept = [k for k in item_keys if state.item(k)]
         types = {state.item(k).media_type for k in kept}
@@ -1370,6 +1484,12 @@ def make_fake_plex(state: FakePlexState) -> FastAPI:
     @app.put("/library/metadata/{rating_key}/items")
     def collection_add_items(rating_key: int, request: Request) -> Response:
         collection = _collection(rating_key)
+        if collection.smart_ids is not None:
+            # Replaces the rule in place and keeps the ratingKey (pms_smart_id_list_row.json).
+            collection.smart_ids, collection.smart_sort = _parse_smart_uri(request.query_params["uri"])
+            collection.content = request.query_params["uri"]
+            collection.smart_rule_writes += 1
+            return Response(status_code=200)
         for raw in request.query_params["uri"].rsplit("/library/metadata/", 1)[-1].split(","):
             key = int(raw)
             if state.item(key) and key not in collection.item_keys:
@@ -1699,9 +1819,15 @@ def make_fake_plextv(state: FakePlexState) -> FastAPI:
         user = state.users.get(account_id)
         if user is None:
             raise HTTPException(status_code=404, detail=f"user {account_id} not found")
+        if state.filter_lag_reads and any(f in request.query_params for f in FILTER_FIELDS):
+            user.stale_filters = dict(user.effective_filters)
+            user.lag_reads_left = state.filter_lag_reads
+        applied_before = dict(user.effective_filters)
         for fieldname in FILTER_FIELDS:
             if fieldname in request.query_params:
                 user.filters[fieldname] = request.query_params[fieldname]
+        if any(f in request.query_params for f in FILTER_FIELDS):
+            state.filter_written(user, applied_before)
         return Response(status_code=200, content="<Response code='200'/>", media_type="text/xml")
 
     @app.get("/api/home/users")

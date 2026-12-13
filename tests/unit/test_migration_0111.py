@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 from shortlist.server.db.models import Collection, User
 from shortlist.server.db.session import make_engine
 from tests.db_helpers import disposing_engine, insert_legacy
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config
 
 pytestmark = pytest.mark.real_migrations
 
@@ -34,7 +34,7 @@ def _keys(db_path) -> tuple[list, list]:
 
 
 def test_0111_drops_prompt_and_keeps_the_other_columns(tmp_path):
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0110")
     db = tmp_path / "shortlist.db"
     with disposing_engine(make_engine(tmp_path)) as engine, Session(engine) as session:
@@ -68,7 +68,7 @@ def test_0111_drops_prompt_and_keeps_the_other_columns(tmp_path):
 
 def test_0036_still_clears_a_filled_override_prompt_below_0111(tmp_path):
     """0036 gained a column-exists guard for replays at head; on a real pre-0036 database it must still clear."""
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0035")
     db = tmp_path / "shortlist.db"
     with closing(sqlite3.connect(db)) as conn:

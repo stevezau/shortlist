@@ -5,7 +5,7 @@ import contextlib
 import anyio
 import pytest
 
-from shortlist.server.assistant.stdio_bridge import BridgeSettings, relay_streams
+from shortlist.server.assistant.stdio_bridge import BridgeSettings, main, relay_streams
 
 
 def test_bridge_settings_require_named_assistant_credential_and_canonical_endpoint() -> None:
@@ -73,24 +73,17 @@ def test_relay_forwards_both_directions_without_interpreting_messages() -> None:
 
 
 @pytest.mark.parametrize("credential", [None, "ordinary-owner-token-must-never-be-used"])
-def test_cli_rejects_missing_or_owner_credentials_without_protocol_output(credential):
-    import os
-    import subprocess
-    import sys
-
-    environment = {**os.environ, "SHORTLIST_MCP_URL": "http://127.0.0.1:1/mcp"}
-    environment.pop("SHORTLIST_MCP_CREDENTIAL", None)
+def test_cli_rejects_missing_or_owner_credentials_without_protocol_output(credential, monkeypatch, capfd):
+    monkeypatch.setenv("SHORTLIST_MCP_URL", "http://127.0.0.1:1/mcp")
+    monkeypatch.delenv("SHORTLIST_MCP_CREDENTIAL", raising=False)
     if credential is not None:
-        environment["SHORTLIST_MCP_CREDENTIAL"] = credential
-    result = subprocess.run(
-        [sys.executable, "-m", "shortlist.server.assistant.stdio_bridge"],
-        env=environment,
-        capture_output=True,
-        text=True,
-        timeout=10,
-        check=False,
-    )
-    assert result.returncode == 2
-    assert result.stdout == ""
-    assert "named local assistant credential" in result.stderr
-    assert credential is None or credential not in result.stderr
+        monkeypatch.setenv("SHORTLIST_MCP_CREDENTIAL", credential)
+
+    with pytest.raises(SystemExit) as exit_info:
+        main()
+
+    captured = capfd.readouterr()
+    assert exit_info.value.code == 2
+    assert captured.out == ""
+    assert "named local assistant credential" in captured.err
+    assert credential is None or credential not in captured.err

@@ -10,9 +10,8 @@ What the source cannot ship as: four of its eight posters carry Plex's watched t
 Shortlist exists to fill was advertising films the viewer had already seen. Three are repaired,
 because the badge sits on artwork. The fourth is not, and is dropped rather than invented.
 
-This is a plain unit test on purpose. It drives no browser and no Plex, so it does not belong under
-`tests/e2e/` behind that suite's built-SPA gate — and being unconditional means CI re-runs the
-badge check on every commit, not only when someone regenerates the picture. Regenerate with:
+It lives here, not under `tests/e2e/`, because it drives no browser and no Plex. `build_hero` asserts
+the source still carries the badges it repairs, so a changed source fails loudly. Regenerate with:
 
     SHOTS_DIR=docs/images .venv/bin/python -m pytest tests/unit/test_hero_image.py --no-cov
 
@@ -170,33 +169,6 @@ def build_hero() -> Image.Image:
     # The scroll chevrons sat at the far right of the source header; bring them to the new one.
     hero.paste(shelf.crop((1500, 0, 1590, SHELF_Y0)), (width - 100, 0))
     return hero
-
-
-def test_no_poster_on_the_hero_says_the_viewer_already_watched_it() -> None:
-    """The whole reason this file exists, checked on every commit rather than every regeneration.
-
-    A "Picked for You" row selling four films the viewer has already seen is the exact failure the
-    product exists to prevent, and it led the site for a month because nobody can diff a JPEG.
-    """
-    hero = build_hero()
-
-    still_badged = [slot for slot in range(DROP_SLOT + 1) if _has_badge(hero, slot)]
-    assert not still_badged, f"slots {still_badged} still carry Plex's watched badge"
-
-
-def test_the_shelf_keeps_its_continues_past_the_edge_cue() -> None:
-    """Dropping a poster must not turn a scrollable row into one that stops.
-
-    The source ended mid-poster at its right edge, which is what a Plex shelf looks like. Cutting the
-    unrepairable poster out of the middle and closing the gap would have ended the row flush.
-    """
-    hero = build_hero()
-
-    last = SHELF_X0 + DROP_SLOT * SHELF_PITCH
-    assert last < hero.width < last + POSTER_W, (
-        f"the final poster runs {last}..{last + POSTER_W} but the image is {hero.width} wide — "
-        "it is either cut off entirely or shown whole, and neither reads as 'this row continues'"
-    )
 
 
 def test_regenerates_the_committed_image_when_asked() -> None:

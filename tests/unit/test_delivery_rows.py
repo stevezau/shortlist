@@ -14,6 +14,7 @@ from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient
 from shortlist.engine.delivery import DEFAULT_ROW_NAME, deliver_rows, render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, CollectionDiff, EngineConfig, MediaType, Pick
+from shortlist.engine.privacy import row_group_labels
 from tests.conftest import make_profile
 from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
 
@@ -557,6 +558,27 @@ class TestDeliverRows:
         assert (existing, [1001, 1002]) in order_work  # still queued so a freshness re-rank applies
         assert diff.added == [] and diff.removed == []
         assert stored == "Shortlist_sarah"
+
+    @pytest.mark.parametrize("current_keys", [[1001, 1002], [1001]], ids=["unchanged", "membership_changes"])
+    def test_an_existing_row_that_reads_unlabelled_gets_its_group_labels_in_the_same_write(
+        self, engine_config, movies, shows, current_keys
+    ):
+        """An in-memory label read of [] makes plexapi's addLabel PUT only what it is handed. Trimmed accounts
+        hide the row by its group labels alone, so they must ride in that write and be there afterwards."""
+        plex = self._plex(movies, shows)
+        profile = make_profile(group_code=5)
+        existing = MagicMock()
+        existing.title = "✨ Movies Picked for You" + row_marker(profile.plex_account_id)
+        existing._labels = []
+        existing.labels = []
+        existing.items.return_value = [MagicMock(title=f"Movie {k}", ratingKey=k) for k in current_keys]
+        plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
+
+        deliver_rows(plex, profile, picks(), engine_config)
+
+        owner_writes = [c for c in plex.stored_label.call_args_list if c.args[1] != LABEL_PREFIX]
+        assert owner_writes and all(c.kwargs["required"] == row_group_labels(5) for c in owner_writes)
+        assert {tag.tag.lower() for tag in existing.labels} >= {name.lower() for name in row_group_labels(5)}
 
     def test_diff_matches_by_rating_key_not_title(self, engine_config, movies, shows):
         """A show's Plex title can carry a year suffix ('Archer (2009)') the pick title ('Archer')

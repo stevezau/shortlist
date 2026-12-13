@@ -20,26 +20,17 @@ import pytest
 import sqlalchemy as sa
 from alembic import command
 from alembic.autogenerate import compare_metadata
-from alembic.config import Config as AlembicConfig
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 
 from shortlist.server.db.models import Base
 from shortlist.server.db.session import (
-    ALEMBIC_DIR,
     MigrationBackupError,
-    db_url,
     make_engine,
-    run_migrations,
 )
+from shortlist.server.db.session import run_migrations as _migrate
 from tests.db_helpers import disposing_engine
-
-
-def _alembic(config_dir: Path) -> AlembicConfig:
-    cfg = AlembicConfig()
-    cfg.set_main_option("script_location", str(ALEMBIC_DIR))
-    cfg.set_main_option("sqlalchemy.url", db_url(config_dir))
-    return cfg
+from tests.migration_helpers import alembic_config, run_migrations, upgrade_to
 
 
 def _write_setting(config_dir: Path, key: str, value) -> None:
@@ -95,7 +86,7 @@ class TestTheMigratedSchemaMatchesTheORM:
         RESTRICT in the schema, and a future migration that quietly turned one into a CASCADE (or an
         ORM edit that did) would land here as a diff rather than as a lost snapshot table.
         """
-        run_migrations(tmp_path)
+        _migrate(tmp_path)
 
         assert _diffs(tmp_path) == []
 
@@ -153,7 +144,7 @@ class TestMigration0038DropsTheWatchHistoryMirror:
 
     @staticmethod
     def _settings_at_0037(config_dir: Path) -> None:
-        command.upgrade(_alembic(config_dir), "0037")
+        upgrade_to(alembic_config(config_dir), "0037")
         _write_setting(config_dir, "plex.db_path", "/config/Library/…/com.plexapp.plugins.library.db")
         _write_setting(config_dir, "plex.url", "http://pms:32400")
 
@@ -169,7 +160,7 @@ class TestMigration0038DropsTheWatchHistoryMirror:
         self._settings_at_0037(tmp_path)
         assert "plex.db_path" in self._setting_keys(tmp_path), "the fixture must seed what it claims to"
 
-        command.upgrade(_alembic(tmp_path), "0038")
+        upgrade_to(alembic_config(tmp_path), "0038")
 
         keys = self._setting_keys(tmp_path)
         assert "plex.db_path" not in keys, "the mount path outlived the code that read it"
@@ -178,7 +169,7 @@ class TestMigration0038DropsTheWatchHistoryMirror:
     def test_the_mirror_table_and_its_high_water_mark_are_gone(self, tmp_path: Path):
         self._settings_at_0037(tmp_path)
 
-        command.upgrade(_alembic(tmp_path), "0038")
+        upgrade_to(alembic_config(tmp_path), "0038")
 
         con = sqlite3.connect(tmp_path / "shortlist.db")
         try:
@@ -192,10 +183,10 @@ class TestMigration0038DropsTheWatchHistoryMirror:
         """The `stamp` is what gives this teeth: winding the version back with the table already gone
         is the shape a `dev` build lands on, and it is what the existence guards are for."""
         self._settings_at_0037(tmp_path)
-        command.upgrade(_alembic(tmp_path), "0038")
-        command.stamp(_alembic(tmp_path), "0037")
+        upgrade_to(alembic_config(tmp_path), "0038")
+        command.stamp(alembic_config(tmp_path), "0037")
 
-        command.upgrade(_alembic(tmp_path), "0038")
+        upgrade_to(alembic_config(tmp_path), "0038")
 
         assert "plex.db_path" not in self._setting_keys(tmp_path)
 
@@ -203,9 +194,9 @@ class TestMigration0038DropsTheWatchHistoryMirror:
         """The docstring's own claim: the mirrored plays cannot be reconstructed, the structure can.
         The setting is deliberately not re-seeded — absence reads as the app default."""
         self._settings_at_0037(tmp_path)
-        command.upgrade(_alembic(tmp_path), "0038")
+        upgrade_to(alembic_config(tmp_path), "0038")
 
-        command.downgrade(_alembic(tmp_path), "0037")
+        command.downgrade(alembic_config(tmp_path), "0037")
 
         con = sqlite3.connect(tmp_path / "shortlist.db")
         try:
@@ -224,7 +215,7 @@ class TestMigration0053BackfillsBeforeItTightens:
 
     @staticmethod
     def _seed_at_0052(config_dir: Path) -> None:
-        command.upgrade(_alembic(config_dir), "0052")
+        upgrade_to(alembic_config(config_dir), "0052")
         con = sqlite3.connect(config_dir / "shortlist.db")
         try:
 
@@ -347,7 +338,7 @@ class TestMigration0053BackfillsBeforeItTightens:
         self._seed_at_0052(tmp_path)
         run_migrations(tmp_path)
 
-        command.downgrade(_alembic(tmp_path), "0052")
+        command.downgrade(alembic_config(tmp_path), "0052")
 
         flags = _not_null(tmp_path, "watched_titles")
         assert not any(flags[column] for column in TIGHTENED["watched_titles"])
@@ -373,7 +364,7 @@ class TestMigration0055RestrictsUserDeletes:
 
     @classmethod
     def _seed_at_0054(cls, config_dir: Path) -> None:
-        command.upgrade(_alembic(config_dir), "0054")
+        upgrade_to(alembic_config(config_dir), "0054")
         con = sqlite3.connect(config_dir / "shortlist.db")
         try:
             con.execute(
@@ -459,7 +450,7 @@ class TestMigration0055RestrictsUserDeletes:
         # Stops at 0055 rather than running to head: this asserts what 0055's REBUILD preserved, and
         # a later migration that legitimately adds a column to one of these tables (0056 adds
         # `picks.rating`/`picks.year`) would otherwise fail it for the wrong reason.
-        command.upgrade(_alembic(tmp_path), "0055")
+        upgrade_to(alembic_config(tmp_path), "0055")
 
         assert self._shape(tmp_path) == before
         # Named explicitly, not just covered by the dict compare above: this is the value uninstall
@@ -498,7 +489,7 @@ class TestMigration0055RestrictsUserDeletes:
         before = self._shape(tmp_path)
         run_migrations(tmp_path)
 
-        command.downgrade(_alembic(tmp_path), "0054")
+        command.downgrade(alembic_config(tmp_path), "0054")
 
         assert {t: self._user_fk(tmp_path, t) for t in self.TABLES} == dict.fromkeys(self.TABLES, "NO ACTION")
         assert self._shape(tmp_path) == before
@@ -523,7 +514,7 @@ class TestThePreMigrationBackup:
 
     def test_a_pending_migration_still_takes_one(self, tmp_path: Path):
         run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0052")
+        command.downgrade(alembic_config(tmp_path), "0052")
 
         run_migrations(tmp_path)
 
@@ -550,7 +541,7 @@ def _stamp(config_dir: Path) -> str:
 
 
 def _head(config_dir: Path) -> str:
-    return ScriptDirectory.from_config(_alembic(config_dir)).get_current_head()
+    return ScriptDirectory.from_config(alembic_config(config_dir)).get_current_head()
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes through directory permissions")
@@ -570,7 +561,7 @@ class TestAnUpgradeNeedsItsBackup:
             return any(row[1] == "requests_row" for row in con.execute("PRAGMA table_info(collections)"))
 
     def test_a_pending_migration_is_refused_when_its_backup_cannot_be_written(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0093")
+        upgrade_to(alembic_config(tmp_path), "0093")
 
         with _unwritable_backups(tmp_path), pytest.raises(MigrationBackupError) as refused:
             run_migrations(tmp_path)
@@ -583,7 +574,7 @@ class TestAnUpgradeNeedsItsBackup:
     def test_a_pending_migration_is_refused_when_the_backups_folder_cannot_be_created(self, tmp_path: Path):
         """A first upgrade with no `backups/` yet and a config folder that cannot be written: creating
         the folder RAISES inside `take_backup`, rather than answering None. Same refusal either way."""
-        command.upgrade(_alembic(tmp_path), "0093")
+        upgrade_to(alembic_config(tmp_path), "0093")
         files_before = sorted(os.listdir(tmp_path))
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             schema_before = sorted(con.execute("SELECT type, name, sql FROM sqlite_master").fetchall())
@@ -603,7 +594,7 @@ class TestAnUpgradeNeedsItsBackup:
         assert str(tmp_path / "backups") in str(refused.value)
 
     def test_a_pending_migration_runs_when_its_backup_is_written(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0093")
+        upgrade_to(alembic_config(tmp_path), "0093")
 
         run_migrations(tmp_path)
 
@@ -614,7 +605,7 @@ class TestAnUpgradeNeedsItsBackup:
     def test_a_fresh_install_boots_without_a_backup(self, tmp_path: Path):
         """Nothing to back up yet, so a backup that cannot be written must not stop the first boot."""
         with _unwritable_backups(tmp_path):
-            run_migrations(tmp_path)
+            _migrate(tmp_path)
 
         assert _stamp(tmp_path) == _head(tmp_path)
 
@@ -644,8 +635,8 @@ class TestUpgradingAnOldInstall:
 
     def _seed_at_oldest(self, config_dir: Path) -> None:
         """Bring a database up to the oldest revision and put representative rows in it."""
-        cfg = _alembic(config_dir)
-        command.upgrade(cfg, self.OLDEST)
+        cfg = alembic_config(config_dir)
+        upgrade_to(cfg, self.OLDEST)
         con = sqlite3.connect(config_dir / "shortlist.db")
         try:
             # Only the tables 0001 created, and only the columns it declared — anything newer would
@@ -694,7 +685,7 @@ class TestUpgradingAnOldInstall:
         """
         self._seed_at_oldest(tmp_path)
 
-        run_migrations(tmp_path)
+        _migrate(tmp_path)
 
         assert _diffs(tmp_path) == []
 
@@ -730,7 +721,7 @@ class TestRecencyDefaultAppliesToEveryInstall:
     def test_a_server_already_in_use_gets_it_too(self, tmp_path: Path):
         """Nothing may write a row behind the owner's back: an upgraded server has to reach the same
         effective value a new one does, or the default silently means two different things."""
-        command.upgrade(_alembic(tmp_path), "0061")
+        upgrade_to(alembic_config(tmp_path), "0061")
         _write_setting(tmp_path, "setup.completed", True)
 
         run_migrations(tmp_path)
@@ -741,7 +732,7 @@ class TestRecencyDefaultAppliesToEveryInstall:
 
     def test_an_explicit_choice_is_never_overwritten(self, tmp_path: Path):
         """Someone who turned it down keeps exactly what they chose, upgrade or not."""
-        command.upgrade(_alembic(tmp_path), "0061")
+        upgrade_to(alembic_config(tmp_path), "0061")
         _write_setting(tmp_path, "recommendations.recency", 0.0)
 
         run_migrations(tmp_path)
@@ -773,7 +764,7 @@ class TestDroppingTheAutoWebSearchBackend:
         assert self._provider(tmp_path) == "native"
 
     def test_a_configured_searxng_wins(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0062")
+        upgrade_to(alembic_config(tmp_path), "0062")
         _write_setting(tmp_path, "llm_web.search_provider", "auto")
         _write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
 
@@ -788,7 +779,7 @@ class TestDroppingTheAutoWebSearchBackend:
         than a friendlier one (0032 was a no-op on every real database for exactly this reason)."""
         from shortlist.server.services.secrets import SecretBox
 
-        command.upgrade(_alembic(tmp_path), "0062")
+        upgrade_to(alembic_config(tmp_path), "0062")
         _write_setting(tmp_path, "llm_web.search_provider", "auto")
         _write_setting(tmp_path, "exa.apikey", SecretBox(tmp_path).encrypt("exa-key"))
 
@@ -798,7 +789,7 @@ class TestDroppingTheAutoWebSearchBackend:
 
     def test_searxng_beats_exa_when_both_are_set_up(self, tmp_path: Path):
         """Auto's own tie-break, kept: the free local one, so an upgrade never starts a bill."""
-        command.upgrade(_alembic(tmp_path), "0062")
+        upgrade_to(alembic_config(tmp_path), "0062")
         _write_setting(tmp_path, "llm_web.search_provider", "auto")
         _write_setting(tmp_path, "exa.apikey", "exa-key")
         _write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
@@ -808,7 +799,7 @@ class TestDroppingTheAutoWebSearchBackend:
         assert self._provider(tmp_path) == "searxng"
 
     def test_an_install_with_no_external_backend_falls_back_to_native(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0062")
+        upgrade_to(alembic_config(tmp_path), "0062")
         _write_setting(tmp_path, "llm_web.search_provider", "auto")
 
         run_migrations(tmp_path)
@@ -818,7 +809,7 @@ class TestDroppingTheAutoWebSearchBackend:
     def test_an_install_that_never_wrote_the_row_is_pinned_too(self, tmp_path: Path):
         """No row meant "the default", and the default WAS auto — so these installs need pinning as
         much as the explicit ones, or they silently land on the new default instead."""
-        command.upgrade(_alembic(tmp_path), "0062")
+        upgrade_to(alembic_config(tmp_path), "0062")
         _write_setting(tmp_path, "exa.apikey", "exa-key")
 
         run_migrations(tmp_path)
@@ -827,7 +818,7 @@ class TestDroppingTheAutoWebSearchBackend:
 
     def test_an_explicit_choice_is_never_rewritten(self, tmp_path: Path):
         """Someone who already picked a backend by name keeps it, whatever else is configured."""
-        command.upgrade(_alembic(tmp_path), "0062")
+        upgrade_to(alembic_config(tmp_path), "0062")
         _write_setting(tmp_path, "llm_web.search_provider", "native")
         _write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
 
@@ -839,12 +830,12 @@ class TestDroppingTheAutoWebSearchBackend:
         """An explicit `native` was legal on 0062 too, so it belongs to the owner. Deleting it sent
         the install back to 0062's `auto` default — which, with an Exa key on file, silently resumed
         Exa searches and billing on the next run."""
-        command.upgrade(_alembic(tmp_path), "0062")
+        upgrade_to(alembic_config(tmp_path), "0062")
         _write_setting(tmp_path, "llm_web.search_provider", "native")
         _write_setting(tmp_path, "exa.apikey", "exa-key")
         run_migrations(tmp_path)
 
-        command.downgrade(_alembic(tmp_path), "0062")
+        command.downgrade(alembic_config(tmp_path), "0062")
 
         con = sqlite3.connect(tmp_path / "shortlist.db")
         try:
@@ -854,12 +845,12 @@ class TestDroppingTheAutoWebSearchBackend:
         assert row is not None and json.loads(row[0])["v"] == "native"
 
     def test_the_downgrade_does_clear_what_the_upgrade_pinned(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0062")
+        upgrade_to(alembic_config(tmp_path), "0062")
         _write_setting(tmp_path, "llm_web.search_provider", "auto")
         _write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
         run_migrations(tmp_path)
 
-        command.downgrade(_alembic(tmp_path), "0062")
+        command.downgrade(alembic_config(tmp_path), "0062")
 
         con = sqlite3.connect(tmp_path / "shortlist.db")
         try:
@@ -906,22 +897,12 @@ class TestFreshnessBecomesADayCount:
     def test_every_stored_fraction_keeps_the_cadence_it_already_had(
         self, tmp_path: Path, freshness: float, days: int, why: str
     ):
-        command.upgrade(_alembic(tmp_path), "0064")
+        upgrade_to(alembic_config(tmp_path), "0064")
         _write_setting(tmp_path, "recommendations.freshness", freshness)
 
         run_migrations(tmp_path)
 
         assert self._days(tmp_path) == days, why
-
-    def test_the_maintainers_stored_value_keeps_its_cadence(self, tmp_path: Path):
-        """0.55 was live on the maintainer's server and resolved to 7 days. Called out separately
-        from the matrix because it is the one value a real upgrade was observed to convert."""
-        command.upgrade(_alembic(tmp_path), "0064")
-        _write_setting(tmp_path, "recommendations.freshness", 0.55)
-
-        run_migrations(tmp_path)
-
-        assert self._days(tmp_path) == 7
 
     def test_an_install_that_never_set_it_lands_on_the_same_cadence_it_had(self, tmp_path: Path):
         """No stored row means the OLD default (0.5) was in force, which meant 8 days. The new
@@ -934,7 +915,7 @@ class TestFreshnessBecomesADayCount:
     def test_a_per_row_override_is_converted_too(self, tmp_path: Path):
         """The column, not just the global. A row carrying its own fraction must come out carrying
         the day count that fraction meant."""
-        command.upgrade(_alembic(tmp_path), "0064")
+        upgrade_to(alembic_config(tmp_path), "0064")
         with disposing_engine(make_engine(tmp_path)) as engine, engine.begin() as conn:
             conn.execute(sa.text("UPDATE collections SET freshness = 0.25 WHERE slug = 'picked'"))
 
@@ -947,7 +928,7 @@ class TestFreshnessBecomesADayCount:
     def test_a_row_that_inherits_still_inherits(self, tmp_path: Path):
         """NULL means "use the global" and is NOT the same as 0 ("frozen"). Converting it to a number
         would silently pin every inheriting row to whatever the global happened to be that night."""
-        command.upgrade(_alembic(tmp_path), "0064")
+        upgrade_to(alembic_config(tmp_path), "0064")
         with disposing_engine(make_engine(tmp_path)) as engine, engine.begin() as conn:
             conn.execute(sa.text("UPDATE collections SET freshness = NULL WHERE slug = 'picked'"))
 
@@ -962,11 +943,11 @@ class TestFreshnessBecomesADayCount:
         return the exact original — it returns a fraction that resolves to the SAME day count, which
         is the only thing the engine ever read from it. Round-tripping must therefore be a no-op in
         behaviour, not in bytes."""
-        command.upgrade(_alembic(tmp_path), "0064")
+        upgrade_to(alembic_config(tmp_path), "0064")
         _write_setting(tmp_path, "recommendations.freshness", 0.55)
         run_migrations(tmp_path)
 
-        command.downgrade(_alembic(tmp_path), "0064")
+        command.downgrade(alembic_config(tmp_path), "0064")
         run_migrations(tmp_path)
 
         assert self._days(tmp_path) == 7
@@ -984,7 +965,7 @@ class TestFreshnessBecomesADayCount:
         run_migrations(tmp_path)
         _write_setting(tmp_path, "recommendations.refresh_days", days)
 
-        command.downgrade(_alembic(tmp_path), "0064")
+        command.downgrade(alembic_config(tmp_path), "0064")
         run_migrations(tmp_path)
 
         assert self._days(tmp_path) == 14, "a slow row must come back slow, never frozen"
@@ -995,7 +976,7 @@ class TestFreshnessBecomesADayCount:
         run_migrations(tmp_path)
         _write_setting(tmp_path, "recommendations.refresh_days", 0)
 
-        command.downgrade(_alembic(tmp_path), "0064")
+        command.downgrade(alembic_config(tmp_path), "0064")
         run_migrations(tmp_path)
 
         assert self._days(tmp_path) == 0
@@ -1012,7 +993,7 @@ class TestRunsBeganAt:
 
     @staticmethod
     def _seed_at_0067(config_dir: Path) -> None:
-        command.upgrade(_alembic(config_dir), "0067")
+        upgrade_to(alembic_config(config_dir), "0067")
         con = sqlite3.connect(config_dir / "shortlist.db")
         try:
 
@@ -1077,7 +1058,7 @@ class TestRunsBeganAt:
         finally:
             con.close()
 
-        command.stamp(_alembic(tmp_path), "0067")
+        command.stamp(alembic_config(tmp_path), "0067")
         run_migrations(tmp_path)
 
         assert self._began(tmp_path)[1] == "2026-05-05 05:05:05"
@@ -1102,7 +1083,7 @@ class TestRowFallbackName:
         # carrying `{top_seed}`, so the DELETED backfill would have matched nothing and this test
         # would pass against it too — pinning nothing. Build the state it WOULD have acted on.
         run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0069")
+        command.downgrade(alembic_config(tmp_path), "0069")
         _write_setting(tmp_path, "row.name_template", "Spécifiquement pour le grand {user}")
         con = sqlite3.connect(tmp_path / "shortlist.db")
         try:
@@ -1110,7 +1091,7 @@ class TestRowFallbackName:
             con.commit()
         finally:
             con.close()
-        command.upgrade(_alembic(tmp_path), "0070")
+        upgrade_to(alembic_config(tmp_path), "0070")
 
         flags = _not_null(tmp_path, "collections")
         assert "fallback_name" in flags
@@ -1165,7 +1146,7 @@ class TestPickFinishedAtBackfill:
 
     def test_a_watched_film_is_backfilled_with_its_own_watch_time(self, tmp_path: Path):
         """A film's watched flag IS completion, so copying it is exact rather than a guess."""
-        command.upgrade(_alembic(tmp_path), "0071")
+        upgrade_to(alembic_config(tmp_path), "0071")
         self._seed_pick(tmp_path, pick_id=1, media_type="movie", watched="2026-07-10 09:30:00")
 
         run_migrations(tmp_path)
@@ -1175,7 +1156,7 @@ class TestPickFinishedAtBackfill:
     def test_a_watched_series_is_left_empty_to_fill_in_going_forward(self, tmp_path: Path):
         """We know which shows are past the bar today but not WHEN they crossed it, and inventing
         that date would file old watches in the wrong week of the trend chart permanently."""
-        command.upgrade(_alembic(tmp_path), "0071")
+        upgrade_to(alembic_config(tmp_path), "0071")
         self._seed_pick(tmp_path, pick_id=2, media_type="show", watched="2026-07-10 09:30:00")
 
         run_migrations(tmp_path)
@@ -1183,7 +1164,7 @@ class TestPickFinishedAtBackfill:
         assert self._finished(tmp_path, 2) is None
 
     def test_an_unwatched_film_stays_empty(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0071")
+        upgrade_to(alembic_config(tmp_path), "0071")
         self._seed_pick(tmp_path, pick_id=3, media_type="movie", watched=None)
 
         run_migrations(tmp_path)
@@ -1210,7 +1191,7 @@ class TestManageSharingDefaultsToManaged:
             )
 
     def test_an_existing_account_is_still_managed_after_the_upgrade(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0072")
+        upgrade_to(alembic_config(tmp_path), "0072")
         self._seed_user(tmp_path)
 
         run_migrations(tmp_path)
@@ -1289,13 +1270,6 @@ class TestPerRowRequestSettings0074:
         assert "row_slug" in candidates
         assert not candidates["row_slug"]
 
-    def test_the_downgrade_removes_them_again(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0073")
-        collections = self._columns(tmp_path, "collections")
-        assert not [name for name in self._ROW_COLUMNS if name in collections]
-        assert "row_slug" not in self._columns(tmp_path, "request_candidates")
-
 
 class TestRowAutoUserTag0075:
     """0075 adds the per-row override for tagging requests with the wanting person's slug.
@@ -1325,11 +1299,6 @@ class TestRowAutoUserTag0075:
             con.close()
         assert rows, "expected the seeded default row"
         assert {r[0] for r in rows} == {None}
-
-    def test_the_downgrade_removes_it_again(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0074")
-        assert "req_auto_user_tag" not in self._columns(tmp_path)
 
 
 class TestRowSonarrMonitor0084:
@@ -1361,18 +1330,6 @@ class TestRowSonarrMonitor0084:
             con.close()
         assert rows, "expected the seeded default row"
         assert {r[0] for r in rows} == {None}
-
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        """The maintainer's server runs `dev` builds, so this migration lands on databases that may
-        already carry the column from an earlier build of the same change."""
-        run_migrations(tmp_path)
-        run_migrations(tmp_path)
-        assert "req_sonarr_monitor" in self._columns(tmp_path)
-
-    def test_the_downgrade_removes_it_again(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0083")
-        assert "req_sonarr_monitor" not in self._columns(tmp_path)
 
 
 class TestSharedPickMediaTypeBackfill0081:
@@ -1419,9 +1376,9 @@ class TestSharedPickMediaTypeBackfill0081:
         return json.loads(blob)
 
     def _run_0081(self, tmp_path: Path, picks: list[dict], pick_rows: list[tuple]) -> list[dict]:
-        command.upgrade(_alembic(tmp_path), "0080")
+        upgrade_to(alembic_config(tmp_path), "0080")
         self._seed(tmp_path, picks, pick_rows)
-        command.upgrade(_alembic(tmp_path), "0081")
+        upgrade_to(alembic_config(tmp_path), "0081")
         return self._picks_back(tmp_path)
 
     def test_a_typed_pick_is_recovered_from_its_rating_key(self, tmp_path: Path):
@@ -1544,28 +1501,6 @@ class TestRequestLanguagePreference0085:
         assert "language" in columns
         assert columns["language"], "NOT NULL — the code treats '' as unknown, never None"
 
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        """The maintainer's server runs `dev` builds, so this lands on databases that may already
-        carry the columns from an earlier build of the same change.
-
-        The `stamp` is what gives this test teeth. Without it the second `run_migrations` sees the
-        version already at head and executes no script at all — so it would pass just as happily with
-        every `if name not in existing` guard deleted. Winding the version back while LEAVING the
-        columns in place is the actual shape of the problem: a database that already has them under a
-        revision it no longer claims."""
-        run_migrations(tmp_path)
-        command.stamp(_alembic(tmp_path), "0084")
-        run_migrations(tmp_path)
-        assert "req_language_mode" in self._columns(tmp_path, "collections")
-        assert "language" in self._columns(tmp_path, "request_candidates")
-
-    def test_the_downgrade_removes_them_again(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0084")
-        rows = self._columns(tmp_path, "collections")
-        assert not ({"req_language_mode", "req_preferred_languages", "req_min_rating_other"} & set(rows))
-        assert "language" not in self._columns(tmp_path, "request_candidates")
-
 
 class TestRowDescriptionAndSortPrefix0091:
     """0091 adds a row's Plex summary + sort-title prefix, and the ledger's record of what was written.
@@ -1599,21 +1534,6 @@ class TestRowDescriptionAndSortPrefix0091:
         assert seeded, "expected the seeded default row"
         assert set(seeded) == {("", "")}
 
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        """Stamped back with the columns left in place — see TestRequestLanguagePreference0085 for why
-        the stamp is what gives this teeth."""
-        run_migrations(tmp_path)
-        command.stamp(_alembic(tmp_path), "0090")
-        run_migrations(tmp_path)
-        assert "sort_title_prefix" in self._columns(tmp_path, "collections")
-        assert "title_sort_written" in self._columns(tmp_path, "deliveries")
-
-    def test_the_downgrade_removes_them_again(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0090")
-        assert not ({"description", "sort_title_prefix"} & set(self._columns(tmp_path, "collections")))
-        assert not ({"summary_written", "title_sort_written"} & set(self._columns(tmp_path, "deliveries")))
-
 
 class TestSeasonalRows0092:
     """0092 adds a row's seasons (discussion #124). [] is "not a seasonal row", so every existing row comes
@@ -1642,17 +1562,6 @@ class TestSeasonalRows0092:
         assert seeded, "expected the seeded default row"
         assert set(seeded) == {("[]", 30, 0)}
 
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.stamp(_alembic(tmp_path), "0091")
-        run_migrations(tmp_path)
-        assert "seasons" in self._columns(tmp_path)
-
-    def test_the_downgrade_removes_them_again(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0091")
-        assert not ({"seasons", "season_lead_days", "season_after_days"} & set(self._columns(tmp_path)))
-
 
 class TestPickLeadSeed0093:
     """0093 records on each pick the watch its `{top_seed}` row was built from (issue #133). NULL is
@@ -1670,17 +1579,6 @@ class TestPickLeadSeed0093:
     def test_it_adds_the_lead_seed_columns(self, tmp_path: Path):
         run_migrations(tmp_path)
         assert {"lead_seed_tmdb_id", "lead_seed_title"} <= self._columns(tmp_path)
-
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.stamp(_alembic(tmp_path), "0092")
-        run_migrations(tmp_path)
-        assert {"lead_seed_tmdb_id", "lead_seed_title"} <= self._columns(tmp_path)
-
-    def test_the_downgrade_removes_them_again(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0092")
-        assert not ({"lead_seed_tmdb_id", "lead_seed_title"} & self._columns(tmp_path))
 
 
 class TestCustomSeasons0095:
@@ -1735,13 +1633,13 @@ class TestCustomSeasons0095:
 
     def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
         run_migrations(tmp_path)
-        command.stamp(_alembic(tmp_path), "0094")
+        command.stamp(alembic_config(tmp_path), "0094")
         run_migrations(tmp_path)
         assert "slug" in self._columns(tmp_path)
 
     def test_the_downgrade_drops_the_table(self, tmp_path: Path):
         run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0094")
+        command.downgrade(alembic_config(tmp_path), "0094")
         assert self._columns(tmp_path) == {}
 
 
@@ -1761,7 +1659,7 @@ class TestDeliverySeason0096:
 
     def test_an_existing_delivery_comes_out_unrecorded(self, tmp_path: Path):
         run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0095")
+        command.downgrade(alembic_config(tmp_path), "0095")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             con.execute(
                 "INSERT INTO deliveries (collection_slug, user_slug, library_key, rating_key, title, updated_at) "
@@ -1773,17 +1671,6 @@ class TestDeliverySeason0096:
 
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             assert con.execute("SELECT season FROM deliveries").fetchall() == [(None,)]
-
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.stamp(_alembic(tmp_path), "0095")
-        run_migrations(tmp_path)
-        assert "season" in self._columns(tmp_path)
-
-    def test_the_downgrade_drops_the_column(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0095")
-        assert "season" not in self._columns(tmp_path)
 
 
 class TestRowLimits0097:
@@ -1807,17 +1694,6 @@ class TestRowLimits0097:
             row = con.execute("SELECT max_runtime, min_year, max_year, min_rating FROM collections").fetchone()
         assert row == (None, None, None, None)
 
-    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.stamp(_alembic(tmp_path), "0096")
-        run_migrations(tmp_path)
-        assert set(self._columns(tmp_path)) >= self._LIMITS
-
-    def test_the_downgrade_removes_them_again(self, tmp_path: Path):
-        run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0096")
-        assert not (self._LIMITS & set(self._columns(tmp_path)))
-
 
 class TestPicksReportIndexes0101:
     """0101 adds the two composite `picks` indexes the dashboard report reads through."""
@@ -1837,13 +1713,13 @@ class TestPicksReportIndexes0101:
 
     def test_running_it_again_over_an_already_migrated_database_is_a_no_op(self, tmp_path: Path):
         run_migrations(tmp_path)
-        command.stamp(_alembic(tmp_path), "0100")
+        command.stamp(alembic_config(tmp_path), "0100")
         run_migrations(tmp_path)
         assert "ix_picks_user_created" in self._indexes(tmp_path)
 
     def test_the_downgrade_drops_both_and_keeps_the_single_column_indexes(self, tmp_path: Path):
         run_migrations(tmp_path)
-        command.downgrade(_alembic(tmp_path), "0100")
+        command.downgrade(alembic_config(tmp_path), "0100")
 
         indexes = self._indexes(tmp_path)
         assert not {"ix_picks_user_title_dates", "ix_picks_user_created"} & set(indexes)
@@ -1864,6 +1740,94 @@ class TestPicksReportIndexes0101:
         assert "TEMP B-TREE" not in plan
 
 
+#: (revision a migration adds, the revision before it, the columns it added by table). Each is a plain
+#: additive migration, so one shape of test covers its downgrade and its replay.
+_ADDED_COLUMNS = [
+    (
+        "0074",
+        "0073",
+        {
+            "collections": {
+                "req_min_rating",
+                "req_min_votes",
+                "req_min_demand",
+                "req_min_year",
+                "req_max_year",
+                "req_auto_send",
+                "req_auto_min_demand",
+                "req_auto_min_rating",
+                "req_max_per_row",
+                "req_radarr_quality_profile_id",
+                "req_radarr_root_folder",
+                "req_sonarr_quality_profile_id",
+                "req_sonarr_root_folder",
+            },
+            "request_candidates": {"row_slug"},
+        },
+    ),
+    ("0075", "0074", {"collections": {"req_auto_user_tag"}}),
+    ("0084", "0083", {"collections": {"req_sonarr_monitor"}}),
+    (
+        "0085",
+        "0084",
+        {
+            "collections": {"req_language_mode", "req_preferred_languages", "req_min_rating_other"},
+            "request_candidates": {"language"},
+        },
+    ),
+    (
+        "0091",
+        "0090",
+        {
+            "collections": {"description", "sort_title_prefix"},
+            "deliveries": {"summary_written", "title_sort_written"},
+        },
+    ),
+    ("0092", "0091", {"collections": {"seasons", "season_lead_days", "season_after_days"}}),
+    ("0093", "0092", {"picks": {"lead_seed_tmdb_id", "lead_seed_title"}}),
+    ("0096", "0095", {"deliveries": {"season"}}),
+    ("0097", "0096", {"collections": {"max_runtime", "min_year", "max_year", "min_rating"}}),
+]
+#: 0074 and 0075 never had a replay test; their guards are the same shape as the rest.
+_REPLAYED = [case for case in _ADDED_COLUMNS if case[0] not in ("0074", "0075")]
+
+
+def _column_names(config_dir: Path, table: str) -> set[str]:
+    with closing(sqlite3.connect(config_dir / "shortlist.db")) as con:
+        return {row[1] for row in con.execute(f"PRAGMA table_info({table})")}
+
+
+class TestAdditiveColumnMigrations:
+    @pytest.mark.parametrize(("added_at", "before", "columns"), _ADDED_COLUMNS, ids=[c[0] for c in _ADDED_COLUMNS])
+    def test_the_downgrade_removes_what_the_migration_added(self, tmp_path: Path, added_at, before, columns):
+        run_migrations(tmp_path)
+
+        command.downgrade(alembic_config(tmp_path), before)
+
+        for table, names in columns.items():
+            assert not names & _column_names(tmp_path, table), f"{added_at} left columns on {table}"
+
+    @pytest.mark.parametrize(("added_at", "before", "columns"), _REPLAYED, ids=[c[0] for c in _REPLAYED])
+    def test_running_it_again_over_an_already_migrated_database_is_a_no_op(
+        self, tmp_path: Path, added_at, before, columns
+    ):
+        """The maintainer's server runs `dev` builds, so a migration lands on databases that may already
+        carry its columns from an earlier build of the same change.
+
+        The `stamp` is what gives this teeth. Without it the second `run_migrations` sees the version
+        already at head and executes no script at all, so it would pass with every
+        `if name not in existing` guard deleted. Winding the version back while LEAVING the columns in
+        place is the actual shape of the problem: a database that already has them under a revision it
+        no longer claims."""
+        run_migrations(tmp_path)
+        command.stamp(alembic_config(tmp_path), before)
+
+        run_migrations(tmp_path)
+
+        for table, names in columns.items():
+            assert names <= _column_names(tmp_path, table), f"{added_at} lost columns on {table}"
+
+
 class TestRowShowDaysDowngrade0088:
     """0089's downgrade re-creates `shown_state` for any install that had it, and 0088's downgrade has to
     take it out again, or a database downgraded past 0088 keeps a column no revision below it defines."""
@@ -1871,7 +1835,7 @@ class TestRowShowDaysDowngrade0088:
     def test_downgrading_past_0088_leaves_no_day_schedule_columns(self, tmp_path: Path):
         run_migrations(tmp_path)
 
-        command.downgrade(_alembic(tmp_path), "0087")
+        command.downgrade(alembic_config(tmp_path), "0087")
 
         con = sqlite3.connect(tmp_path / "shortlist.db")
         try:

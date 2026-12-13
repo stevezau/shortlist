@@ -360,8 +360,10 @@ under the count.
   <figure><a href="https://shortlistapp.dev/images/preview-run-live.webp"><img src="https://shortlistapp.dev/images/preview-run-live.webp" alt="A run's summary strip with Privacy and each person's progress" loading="lazy"></a></figure>
 </div>
 
-A live activity log streams each person through history, candidates, ranking and delivering as the
-run happens. A reload replays it. Warnings and errors appear in the same log, highlighted (errors
+While a run is going, the page shows who it is working on and who is done. Open a person to see
+their steps (watch history, candidates, AI, writing to Plex) and what a Plex write is changing.
+The **Log** tab streams every step as it happens and follows the newest line until you scroll up or
+turn **Follow** off. A reload replays it. Warnings and errors appear in the same log, highlighted (errors
 also under the **Errors** filter), when the run finishes or on a reload. Per-person diffs are grouped
 by row, then library ("added X to Movies, Y to TV Shows"), each library showing its ranked picks.
 Errors have copy-for-GitHub buttons, and the page shows LLM token usage.
@@ -619,9 +621,9 @@ what will be copied, asks you to confirm, and can undo the copy.
 
 ## Leaving someone's Plex sharing alone
 
-To keep a person's row private, Shortlist adds `label!=` exclusions to every other account's share
-filter. That can fight a restriction you set yourself, most often an **allow only** label list on a
-child's account.
+To keep a person's row private, Shortlist adds exclusions to every other account's share filter (see
+[How rows stay private](https://shortlistapp.dev/reference/concepts/#how-rows-stay-private)). That can fight a restriction
+you set yourself, most often an **allow only** label list on a child's account.
 
 Open that person, go to **Settings → Plex sharing**, and turn off **Manage their Plex sharing
 settings**. Shortlist takes back out the exclusions it added and never touches that account again.
@@ -654,7 +656,9 @@ them from the list. It keeps a copy of their original Plex share settings from b
 touched them, so uninstalling can still restore their account.
 
 You don't have to clean up their share filters. Once two reads agree their row is gone from the
-server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters.
+server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters. With
+[group labels](https://shortlistapp.dev/reference/concepts/#group-labels) on, those entries come off only after Shortlist has
+verified the group labels on a later run.
 
 ## Accounts Plex restricts
 
@@ -989,14 +993,14 @@ unaffected.
 
 **Row editor → Order** decides how a row's titles are arranged in Plex:
 
-| Order               | What you get                                                                 |
-| ------------------- | ---------------------------------------------------------------------------- |
-| **Best match**      | Strongest suggestions first, by how well each title matches their viewing    |
-| **Highest rated**   | Highest score first, from whichever service you configured                   |
-| **Newest released** | Most recently released first                                                 |
-| **Shuffled**        | A different order every day, from the same titles                            |
-| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order |
-| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there    |
+| Order               | What you get                                                                              |
+| ------------------- | ----------------------------------------------------------------------------------------- |
+| **Best match**      | Strongest suggestions first, by how well each title matches their viewing                 |
+| **Highest rated**   | Highest score first, from whichever service you configured                    |
+| **Newest released** | Most recently released first                                                              |
+| **Shuffled**        | A different order every day, from the same titles                                            |
+| **Just added**      | Whatever is new to the row goes to the front, the rest follow in match order              |
+| **Taking turns**    | The front moves along by one title a day, so every pick gets a turn there                 |
 
 **Newest released** is about when a film or show came out. **Just added** is about when it joined this
 row.
@@ -1017,6 +1021,15 @@ people's copies of one row shuffle differently.
 **Just added** only moves on the nights a row refreshes, because on other nights nothing has arrived.
 If the front of a row feels stuck, lower **How often rows rebuild**, or use **Taking turns**, which
 moves the front every night.
+
+### Who sorts this row
+
+Set **Who sorts this row** to **Plex** to let Plex sort the row, which makes it faster to build, most of
+all in large libraries. **Shortlist** is the default and can use any order above. Plex can only sort by
+rating, release date or shuffle, so choosing **Plex** fades the other three orders. **Highest rated** then
+uses Plex's audience rating (the one Plex shows) and ignores **Rated by**, and **Shuffled** reshuffles
+whenever Plex rebuilds the row. Switching rebuilds the row once, so any Plex tool that keeps settings per
+collection, such as Agregarr, loses them for this row.
 
 ## Length, year and rating limits
 
@@ -2452,8 +2465,9 @@ Work down this list:
 1. Check they aren't badged **Sharing untouched** in Users. That means you asked Shortlist to leave their
    Plex account alone, so it writes no exclusions for them. Turn **Manage their Plex sharing settings**
    back on for them.
-2. Run Shortlist again (Run now). Every run re-merges the `label!=` exclusions into each account's share
-   filters.
+2. Run Shortlist again (Run now). Every run re-merges the exclusions into each account's share filters. A filter
+   may hold group exclusions instead of one per person, which is normal (see
+   [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels)).
 3. Check whether the share was edited by hand in plex.tv. Shortlist re-merges but never deletes filter
    conditions it didn't add.
 4. Confirm Plex Media Server is 1.43.2.10687 or newer. Older builds ignore the exclusion.
@@ -2986,11 +3000,22 @@ receiver needs a key, give a header name and value on the same card. See the
 [settings reference](https://shortlistapp.dev/reference/settings/).
 
 Agregarr can add a trailer to Plex as a stand-in for a title the server doesn't have yet, labelled
-`trailer-placeholder`. Shortlist reads that label with nothing to set up. Playing a trailer doesn't
-count as watching the title. A watch from before Agregarr added the trailer still counts. When a title
-has both the real copy and a trailer, rows point at the real copy. A title with only a trailer can still
-go in a row so people can ask for it, but a "Your requests" row never shows a trailer as the title
-someone asked for. A TV trailer stops counting once the show's real episodes are in Plex.
+`trailer-placeholder`. Shortlist reads that label with nothing to set up.
+
+If someone watched a film or show and it is later removed, Shortlist still counts it as watched, so its
+Agregarr trailer is not added to their rows. A watch also stays when the title is still on the server but
+only in a library they can't see. This only keeps watches Shortlist read while the title was in a library
+they could see. A play of a trailer never counts as watching it.
+
+When a title has both the real copy and a trailer, rows point at the real copy. A title with only a trailer
+can still go in a row so people can ask for it, but a "Your requests" row never shows a trailer as the
+title someone asked for. A TV trailer stops counting once the show's real episodes are in Plex.
+
+Shortlist counts a title the server owner watched elsewhere as watched, even while the server holds only its
+Agregarr trailer: on each run that serves the owner, it asks Plex Discover about those titles. A film they
+watched counts as watched, and a show's watched episodes count the same as episodes watched here. This
+needs no setup and writes nothing to Plex. Other people's watches can't be read this way, so their rows still
+count a trailer as unwatched.
 
 ## What Shortlist does not work with
 
@@ -3172,7 +3197,7 @@ The default row, shelf order, and how titles are found and ranked.
 | `recommendations.max_seeds` | `30` | How many of a person's watched titles every discovery source (not only `llm_web`) searches from. Fewer gives a tighter row about a couple of things; more gives broader coverage of their taste. Minimum 5 globally (5-100); rows can go down to 1 (1-100), which a `{top_seed}` row wants. |
 | `recommendations.min_history` | `10` | How many titles someone must have watched before Shortlist recommends from their taste (1-100). Below it they are a cold start and get what `recommendations.cold_start` says. |
 | `recommendations.cold_start` | `popular` | What a cold-start person gets. `popular` is a row of the server's highest-rated titles. `skip` builds no row for them and removes any row they already have. Overridable per row. A `{top_seed}` row is not built for a cold-start person either way unless it has a `fallback_name`, because it still needs a title. |
-| `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, or once the daily quota is spent, the row falls back to TMDB for its whole ordering. |
+| `recommendations.rating_source` | `tmdb` | Whose score a row ordered by **Highest rated** sorts on. `tmdb` is already on every candidate and costs no lookups. `imdb`, `trakt`, `tomatoes` and `metacritic` come from MDBList (one cached lookup per title, shared by every row and person) and need `requests.mdblist.apikey`. Without a key, or once the daily quota is spent, the row falls back to TMDB for its whole ordering. A row Plex sorts uses Plex's own audience rating instead (see [Who sorts this row](https://shortlistapp.dev/guides/rows/what-goes-in/#who-sorts-this-row)). |
 | `candidates.sources` | `["tmdb_similar","tmdb_discover"]` | Sources to pool: `tmdb_similar`, `tmdb_discover`, `trakt`, `llm_web`. Each enabled source gets a fair share of the pooled candidates. A row can override this with `collections.candidate_sources` (`[]` inherits). |
 | `recommendations.blocked_shared_seeds` | `[]` | TMDB ids that must never seed a shared row. Separate from each person's own blocked seeds. |
 | `recommendations.use_plex_ratings` | `true` | When on, a title someone rated low in Plex stops being used to find similar things for them. The rating arrives on the watched read Shortlist already makes, so it costs no extra calls, and one person's rating never reaches another's row. Never applied to a shared row. Ratings that look tool-written (Kometa and similar tools sync IMDb scores into the same field) are ignored: Plex's own controls write whole numbers only, and if an account's ratings are mostly fractional, all of them are ignored. |
@@ -3183,6 +3208,7 @@ The default row, shelf order, and how titles are found and ranked.
 | Key | Default | Notes |
 | --- | --- | --- |
 | `privacy.hide_shared_from_disabled` | `true` | When on, disabling a person hides every shared row from them too, even public "Popular on this server" rows, so a disabled person sees nothing from Shortlist. When off, disabled people still see public shared rows like any account with library access. Changing it, or re-enabling someone, rewrites the share filters immediately. |
+| `privacy.group_labels` | `auto` | `auto` keeps each account's share filter short with group exclusions instead of one per person. `off` goes back to one exclusion per person. Changing it queues a share-filter rewrite for every account. See [Group labels](https://shortlistapp.dev/reference/concepts/#group-labels). |
 
 ### Requests
 
@@ -3263,7 +3289,7 @@ Cron expressions for the background jobs. Empty means the default shown. See
 | `backup.cron` | `""` (daily 03:00) | Automatic database backup, written to `/config/backups`. |
 | `backup.max_keep` | `10` | How many automatic database backups to keep on disk. Older ones are deleted. |
 | `plex.orphan_confirm_delay_s` | `30` | Seconds between the two independent reads that must both find a Shortlist collection unlabelled before Shortlist may delete it as an orphan (0-300). A single empty read never deletes anything. |
-| `sync.watch_full_days` | `7` | How often the reconcile pass runs, in days (1-90). Reconcile drops cached titles for libraries removed from the server, and asks the server twice before dropping more than half a library. Every watch-history read already reads each library in full. See [Schedules](https://shortlistapp.dev/guides/schedules/). |
+| `sync.watch_full_days` | `7` | How often the reconcile pass runs, in days (1-90). Reconcile drops the cached watches of removed libraries. It keeps watches of titles no longer in any library the person can see or present only as an Agregarr trailer (see [Agregarr](https://shortlistapp.dev/integrations/#everything-else)), and watch history copied with **copy watch history**. It asks the server twice before dropping more than half a library. See [Schedules](https://shortlistapp.dev/guides/schedules/). |
 | `paused_all` | `false` | The **Pause all users** switch under System → Run speed. While on, nobody is processed on any run, so no row is rebuilt and nobody's picks change. Nobody is disabled, and rows already on Plex stay. |
 
 ### Per-row request overrides
@@ -3572,8 +3598,8 @@ POST   /api/users/set-enabled {enabled}
 
 `manage_sharing` (default true) is separate from `enabled`. `enabled` decides whether someone gets a row.
 `manage_sharing` decides whether Shortlist may edit that account's Plex share filters. When it is false,
-Shortlist adds no `label!=shortlist_*` exclusions for that account and removes the ones it added. Every
-other account still excludes that person's row label. Changing it rewrites the filters immediately.
+Shortlist adds no exclusions for that account and removes the ones it added. Every
+other account still hides that person's row. Changing it rewrites the filters immediately.
 `enabled=false` still writes the account's filters unless `manage_sharing` is also false, and then nothing is
 written. The exclusion for a restricted shared row is not removed, and later changes to that row's audience
 don't reach an account that is left alone. Switching management back on resyncs it. See
@@ -3666,6 +3692,7 @@ Selection:
 - `cold_start`: what the row does for someone below `recommendations.min_history` (`popular` or `skip`; null inherits `recommendations.cold_start`).
 - `fallback_name`: what to call this row for someone whose name can't be filled in, such as a `{top_seed}` row for a person with nothing watched. `""` (the default) means the row is not built for them. A value containing `{top_seed}` is refused.
 - `seed_window`: how many recent watches a one-title row cycles between, one per run (1-20, default 1 = always their most recent; no global to inherit).
+- `sorted_by`: who sorts the delivered row (default `shortlist`). `plex` makes it a Plex smart collection that Plex sorts, and needs `pick_order` of `rating`, `newest` or `shuffle`; any other pairing is a 422. Requests and watchlist rows take only `shortlist`; `plex` is a 422 for them.
 - `pick_order`: how the delivered collection is ordered (default `best`). Values are `best`, `rating`, `newest`, `shuffle`, `new_first` (titles that arrived this run lead) and `rotate` (the front advances by one title a day).
 
 Schedule and seasons:
@@ -4548,10 +4575,10 @@ For the four-step build of a row and the one part AI does, see [AI web search](h
 
 ## How rows stay private
 
-Each row is a Plex collection labelled `shortlist_<userslug>`. Every other account's share filter gets a
-`label!=shortlist_<userslug>` exclusion, merged into its existing `filterMovies` and `filterTelevision`
-and never rebuilt, so only the row's owner sees it. If you have set restrictions of your own on an
-account (a content rating, or a label allow-list), Shortlist joins its exclusion to them with **and**,
+Each row is a Plex collection labelled `shortlist_<userslug>`. Every other account's share filter gets
+exclusions for that label, merged into its existing share filter and never rebuilt, so only the row's
+owner sees it. On a server with many people, [group labels](#group-labels) keep those filters short. If you
+have set conditions of your own on an account's share filter (a content rating, or a label allow-list), Shortlist joins its exclusion to them with **and**,
 so both apply. Shortlist also picks only titles that person can see, checking as them, so an allow-list
 gives a row of the titles it admits and a narrow one gives a short row.
 
@@ -4560,7 +4587,8 @@ A collection is listed in the library's Collections tab, even unpromoted, for an
 doesn't exclude it. So when someone gets their first row, its exclusion is merged into every other
 account as soon as that row is written, before any other row is. If plex.tv is failing, the privacy
 step at the end of the run hides the row instead. Rows Plex cannot hide
-(the wrong media type for their library) are removed first.
+(the wrong media type for their library, or one that appears during the run without its label) are removed
+first, and again just before the share filters are updated.
 
 Every row also carries a constant `shortlist` label (Plex stores it title-cased, as `Shortlist`). It
 hides nothing. Use it to tell Agregarr (_Exclude from Ordering (Plex Label)_) or Kometa to skip all
@@ -4570,8 +4598,32 @@ Before Shortlist first edits an account's filters it saves them, so **Uninstall*
 as it found it. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
 the label exclusion.
 
-Shortlist does not verify the hiding after writing it. The Privacy page shows what Plex reports for each
-account.
+Apart from the group label check below, Shortlist does not verify the hiding after writing it. The
+Privacy page shows what Plex reports for each account.
+
+### Group labels
+
+On a server with many shared people, one exclusion per person makes every share filter long. Group labels
+keep filters short. Each person gets
+a code, and each of their rows carries group labels that spell it. An account's filter excludes the
+labels that differ from its own code, so any row with another person's code is hidden from it. On most
+accounts a filter holds only a few group exclusions, however many people there are.
+
+The exclusion for each person stays in an account's filter until Shortlist has
+confirmed that Plex hides rows from that account with the group exclusions alone. It checks this on one run
+and removes the person exclusions on a later run. If a private row is still visible after a removal, the exclusions go back and the run logs an
+error. An account keeps one exclusion per person when Shortlist can't safely trim it. Examples are an account
+left alone (see
+[Leaving someone's Plex sharing alone](https://shortlistapp.dev/guides/people-and-sharing/#leaving-someones-plex-sharing-alone)),
+an account with a restriction profile, an account whose share filter has an allow list (a label or content
+rating), and an account Shortlist can't read or write.
+
+When a run that writes to Plex has an account whose group exclusions haven't been checked yet, it creates a
+collection titled "Shortlist privacy check" followed by a code, uses it to test the hiding, and removes it.
+You may see it in Plex's Collections tab while a run is in progress. The audit log lists it as "Privacy check".
+
+Set `privacy.group_labels` to `off` to go back to one exclusion per person. See
+[Settings](https://shortlistapp.dev/reference/settings/#key-privacy-group-labels).
 
 ## Why shelf order is set from the bottom up
 

@@ -259,6 +259,7 @@ class TestRun:
         remote = plextv_user(100, "sarah", filters={"filterMovies": "label!=Shortlist_mike"})
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
         report.filter_writes[100] = {"username": "sarah", "fields": {}}
+        report.unflushed_filter_writes[100] = ctx.clock()
         ctx.token_for_user = MagicMock(return_value="server-100")
         owned = {"mike": OwnedRow(label="Shortlist_mike", rating_keys=[2])}
 
@@ -279,6 +280,7 @@ class TestRun:
         }
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
         report.filter_writes[300] = {"username": "dan", "fields": {}}
+        report.unflushed_filter_writes[300] = ctx.clock()
         ctx.token_for_user = MagicMock(return_value="server-100")
         ctx.plex.user_hubs.return_value = []
         owned = {"mike": OwnedRow(label="Shortlist_mike", rating_keys=[2])}

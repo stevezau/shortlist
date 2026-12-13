@@ -27,7 +27,7 @@ under every grouping the recording allows.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Protocol
@@ -35,7 +35,17 @@ from urllib.parse import unquote
 
 from loguru import logger
 
-from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, FilterSnapshot, UserProfile, UserType
+from shortlist.engine.models import (
+    GROUP_BITS,
+    GROUP_LABEL_PREFIX,
+    LABEL_PREFIX,
+    SHARED_LABEL_PREFIX,
+    FilterSnapshot,
+    OwnedRow,
+    UserProfile,
+    UserType,
+    is_group_label,
+)
 
 if TYPE_CHECKING:
     from shortlist.engine.clients.plex_pms import PlexClient
@@ -227,10 +237,128 @@ def _is_exclude(condition: FilterCondition) -> bool:
     return condition.field == "label" and condition.op == "!="
 
 
-def _is_ours(value: str, label_prefix: str) -> bool:
+_GROUP_LABEL = re.compile(rf"^{GROUP_LABEL_PREFIX}_(\d+)_([01])$")
+
+
+#: The code a verification record holds for an account with no code, which excludes the 2-entry pair.
+PAIR_CODE = -1
+
+
+def expected_verified_code(code: int | None) -> int:
+    """The record value that vouches for an account with this code."""
+    return PAIR_CODE if code is None else code
+
+
+def row_group_labels(code: int) -> tuple[str, ...]:
+    """The 7 group labels a private row carries for `code`: one per bit, holding that bit's value."""
+    return tuple(f"{GROUP_LABEL_PREFIX}_{bit}_{(code >> bit) & 1}" for bit in range(GROUP_BITS))
+
+
+def group_excludes(code: int | None) -> frozenset[str]:
+    """What an account with `code` excludes: the opposite of each of its bits, so any row with another code
+    carries one of them and its own rows carry none. No code excludes both values of bit 0, which hides every
+    coded row (each carries one of the two)."""
+    if code is None:
+        return frozenset({f"{GROUP_LABEL_PREFIX}_0_0", f"{GROUP_LABEL_PREFIX}_0_1"})
+    return frozenset(f"{GROUP_LABEL_PREFIX}_{bit}_{1 - ((code >> bit) & 1)}" for bit in range(GROUP_BITS))
+
+
+def complete_code(labels: Iterable[str]) -> int | None:
+    """The code a set of labels spells, or None unless it holds exactly one value for each of the 7 bits.
+
+    Labels that are not group labels are ignored. A malformed group label, a bit out of range or both values
+    of one bit make the code unreadable, never a guess.
+    """
+    values: dict[int, int] = {}
+    for label in labels:
+        decoded = unquote(label).casefold()
+        match = _GROUP_LABEL.match(decoded)
+        if match is None:
+            if is_group_label(decoded):
+                return None
+            continue
+        bit, value = int(match[1]), int(match[2])
+        if bit >= GROUP_BITS or values.setdefault(bit, value) != value:
+            return None
+    if len(values) != GROUP_BITS:
+        return None
+    return sum(value << bit for bit, value in values.items())
+
+
+def enforced_excludes(raw: str) -> set[str]:
+    """Every `label!=` value of this filter that Plex applies, decoded and case-folded."""
+    return {unquote(value).casefold() for value in _enforced_exclude_values(parse_filter(raw))}
+
+
+def has_allow_list(raw: str) -> bool:
+    """Whether the filter holds any `=` condition (a label or contentRating allow list). One can hide a row on its
+    own, so a row's absence from such an account is no proof that its excludes apply."""
+    return any(condition.op == "=" for condition in parse_filter(raw))
+
+
+def rows_hidden(row_groups: Sequence[frozenset[str]], enforced: Set[str]) -> bool:
+    """Whether every row of a person carries a label this filter enforces. No rows is not hidden: a person
+    with nothing to hide behind a group label keeps their own label."""
+    return bool(row_groups) and all(row & enforced for row in row_groups)
+
+
+def row_groups_of(rows: Iterable[OwnedRow]) -> dict[str, list[frozenset[str]]]:
+    """Lowercased person label -> the group labels of each of that person's rows."""
+    return {row.label.lower(): list(row.group_labels) for row in rows}
+
+
+def verified_row_groups(
+    row_groups: Mapping[str, Sequence[frozenset[str]]] | None, *, group_code: int | None, verified_code: int | None
+) -> Mapping[str, Sequence[frozenset[str]]] | None:
+    """`row_groups` when the server verified this account's CURRENT code in an earlier run, else nothing, so no
+    person label earns credit from group excludes the server was never seen to apply. None (group labels off)
+    stays None."""
+    if row_groups is None:
+        return None
+    return row_groups if verified_code == expected_verified_code(group_code) else {}
+
+
+def credited_for_account(
+    row_groups: Mapping[str, Sequence[frozenset[str]]] | None, *, group_code: int | None, verified_code: int | None
+) -> tuple[int | None, Mapping[str, Sequence[frozenset[str]]] | None]:
+    """`(group_code, row_groups)` to hand the share-filter writer for one account: the code only when group labels
+    are in play (`row_groups` not None), and the rows only when the server verified this account's CURRENT code
+    in an earlier run. The one place a filter write or a status read decides what a group exclude may be credited
+    for."""
+    return (
+        group_code if row_groups is not None else None,
+        verified_row_groups(row_groups, group_code=group_code, verified_code=verified_code),
+    )
+
+
+def covered_person_labels(
+    labels: Iterable[str],
+    row_groups: Mapping[str, Sequence[frozenset[str]]],
+    enforced: Set[str],
+    group_code: int | None,
+) -> set[str]:
+    """The person `labels` an account's group excludes already hide, so its filter may leave them out.
+
+    The one answer behind the merge (`_group_field_plan`), the trim (`plan_trim`) and the privacy status. A label
+    is covered only when the filter enforces ALL of the account's group excludes (`enforced`, decoded and
+    case-folded), and every row of that person carries one of them and spells a complete code. A row whose code
+    cannot be read is never credited, even where an exclude happens to match it.
+    """
+    if not {label.casefold() for label in group_excludes(group_code)} <= enforced:
+        return set()
+    covered = set()
+    for label in labels:
+        rows = row_groups.get(unquote(label).lower(), ())
+        if rows_hidden(rows, enforced) and all(complete_code(row) is not None for row in rows):
+            covered.add(label)
+    return covered
+
+
+def is_ours(value: str, label_prefix: str) -> bool:
     """Matched decoded and case-folded, WITH the underscore — `shortlist` alone would claim the constant
-    label and every foreign label that merely starts with the word (plex-safety rule 4)."""
-    return unquote(value).lower().startswith(f"{label_prefix}_".lower())
+    label and every foreign label that merely starts with the word (plex-safety rule 4). Group labels are
+    ours too, though their prefix is not `shortlist_`."""
+    return unquote(value).lower().startswith(f"{label_prefix}_".lower()) or is_group_label(value)
 
 
 def _enforced_exclude_values(conditions: list[FilterCondition]) -> list[str]:
@@ -296,7 +424,7 @@ def voids_owner_restriction(raw: str, label_prefix: str) -> bool:
         return False
     conditions = parse_filter(raw)
     ours_only = [
-        _is_exclude(c) and bool(c.values) and all(_is_ours(v, label_prefix) for v in c.values) for c in conditions
+        _is_exclude(c) and bool(c.values) and all(is_ours(v, label_prefix) for v in c.values) for c in conditions
     ]
     owner_condition = any(not flag for flag in ours_only)
     or_joined = any(
@@ -340,12 +468,12 @@ def _lift_unenforced_labels(
     carried: list[str] = []
     changed = False
     for i, condition in enumerate(conditions):
-        mine = [value for value in condition.values if _is_ours(value, label_prefix)]
+        mine = [value for value in condition.values if is_ours(value, label_prefix)]
         if enforced[i] or not _is_exclude(condition) or not mine:
             kept.append(condition)
             continue
         carried.extend(mine)
-        remainder = _without_values(condition, lambda value: _is_ours(value, label_prefix))
+        remainder = _without_values(condition, lambda value: is_ours(value, label_prefix))
         if remainder is not None:
             kept.append(remainder)
             changed = True
@@ -499,7 +627,7 @@ def allowed_shortlist_labels(raw: str, label_prefix: str = LABEL_PREFIX) -> set[
         for c in parse_filter(raw)
         if c.field == "label" and _is_allow(c)
         for v in c.values
-        if _is_ours(v, label_prefix)
+        if is_ours(v, label_prefix)
     }
 
 
@@ -551,7 +679,7 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
         that switching an owner's own exclude off — so the drop waits for `plan_share_filter`'s next pass."""
         group = next(g for g in _allow_groups(conditions) if index in g)
         return len(group) > 1 and any(
-            _is_exclude(conditions[j]) and any(_is_ours(v, label_prefix) for v in conditions[j].values) for j in group
+            _is_exclude(conditions[j]) and any(is_ours(v, label_prefix) for v in conditions[j].values) for j in group
         )
 
     def owners_allow(condition: FilterCondition) -> bool:
@@ -659,7 +787,54 @@ def shortlist_labels_in(raw: str, label_prefix: str) -> set[str]:
     that encodes everything still hands them back percent-encoded, and reading them as foreign made
     Shortlist blind to its OWN excludes — so it could neither count them nor remove them at uninstall.
     """
-    return {v for cond in parse_filter(raw) if _is_exclude(cond) for v in cond.values if _is_ours(v, label_prefix)}
+    return {v for cond in parse_filter(raw) if _is_exclude(cond) for v in cond.values if is_ours(v, label_prefix)}
+
+
+def _base_and_enforced_groups(raw: str, group_code: int | None) -> tuple[str, set[str]]:
+    """`raw` without the labels this account's own code spells, and the group excludes it still enforces.
+
+    The first step of both the merge and the trim, so they agree on what a group exclude may cover."""
+    base = raw if group_code is None else remove_label_excludes(raw, set(row_group_labels(group_code)))
+    return base, {label for label in enforced_excludes(base) if is_group_label(label)}
+
+
+def plan_trim(
+    raw: str,
+    row_groups: Mapping[str, Sequence[frozenset[str]]],
+    *,
+    group_code: int | None,
+    label_prefix: str = LABEL_PREFIX,
+) -> tuple[str, set[str]]:
+    """The filter with every person label dropped that this account's group excludes already hide, and what went.
+
+    An account with no code excludes the 2-entry pair, which hides every coded row.
+
+    Only when the filter enforces ALL of the account's group excludes; otherwise nothing is trimmed. Never a
+    shared-row label or a group label. A person label whose rows are not all covered stays, and so does one the
+    removal could not take out without regrouping the owner's conditions (`remove_label_excludes`). Labels the
+    account's own code spells come out too: they hide its own rows and only a code change leaves them behind.
+
+    Returns:
+        The trimmed filter (`raw` itself when nothing goes) and the person labels removed from it.
+    """
+    base, enforced = _base_and_enforced_groups(raw, group_code)
+    covered = covered_person_labels(
+        (
+            label
+            for label in shortlist_labels_in(base, label_prefix)
+            if not is_group_label(label) and not unquote(label).lower().startswith(SHARED_LABEL_PREFIX.lower())
+        ),
+        row_groups,
+        enforced,
+        group_code,
+    )
+    if not covered:
+        return raw, set()
+    trimmed = remove_label_excludes(base, covered)
+    if trimmed == raw:
+        return raw, set()
+    left = {unquote(label).lower() for label in shortlist_labels_in(trimmed, label_prefix)}
+    return trimmed, {label for label in covered if unquote(label).lower() not in left}
 
 
 class SnapshotStore(Protocol):
@@ -744,6 +919,22 @@ def desired_excludes(
     return excludes
 
 
+def _group_field_plan(
+    current: str, wanted: set[str], group_code: int | None, row_groups: Mapping[str, Sequence[frozenset[str]]]
+) -> tuple[str, set[str]]:
+    """One field's starting filter and wanted labels when rows carry group labels.
+
+    An account that has just been given a code may still exclude labels its OWN rows carry (the no-code pair, or the
+    labels of an earlier code); group excludes are never removed otherwise, so those come out in the same write that
+    adds the right ones. Credit for a person's label comes only from group excludes this fresh read ALREADY enforces
+    in full, never from the ones this write adds, and the caller passes `row_groups` only for an account whose
+    server verification covers its code. Anything less keeps the person label.
+    """
+    base, enforced = _base_and_enforced_groups(current, group_code)
+    uncovered = wanted - covered_person_labels(wanted, row_groups, enforced, group_code)
+    return base, set(group_excludes(group_code)) | uncovered
+
+
 def sync_user_restrictions(
     plextv: PlexTvClient,
     user: UserProfile,
@@ -767,6 +958,11 @@ def sync_user_restrictions(
     # {field: why} filled with every field Plex itself cannot read; that field is skipped and the rest
     # written. None raises `AmbiguousFilterError` instead.
     refused: dict[str, str] | None = None,
+    # This account's group code, and per lowercased person label the group labels of each of that person's
+    # rows. `row_groups=None` is the one-exclude-per-person behaviour. With it, a person label is left out
+    # of a field when the group excludes ALREADY enforced there hide all of that person's rows.
+    group_code: int | None = None,
+    row_groups: Mapping[str, Sequence[frozenset[str]]] | None = None,
     dry_run: bool = False,
 ) -> dict[str, tuple[str, str]] | None:
     """Merge the desired shortlist excludes into one user's share filters.
@@ -888,6 +1084,10 @@ def sync_user_restrictions(
     prunable: set[str] = set()
     for fieldname in RESTRICTED_FILTER_FIELDS:
         for lbl in shortlist_labels_in(remote.filters[fieldname], label_prefix):
+            # A group label has no owner slug (`shortlistgroup_0_1` would read as `roup_0_1`), and nothing
+            # here may remove one: the trim is the only thing that narrows a filter.
+            if is_group_label(lbl):
+                continue
             stale_shared = (
                 existing_lower is not None and lbl.lower() in shared_lower and lbl.lower() not in wanted_lower
             )
@@ -972,8 +1172,11 @@ def sync_user_restrictions(
     for fieldname in RESTRICTED_FILTER_FIELDS:
         current = remote.filters[fieldname]
         try:
+            base, field_wanted = current, wanted
+            if row_groups is not None:
+                base, field_wanted = _group_field_plan(current, wanted, group_code, row_groups)
             merged = plan_share_filter(
-                current, wanted, own_row_label=admit_label, show=own_label is not None, label_prefix=label_prefix
+                base, field_wanted, own_row_label=admit_label, show=own_label is not None, label_prefix=label_prefix
             )
         except AmbiguousFilterError as e:
             # Per field: the other one may be perfectly readable, and leaving it unwritten would promote
@@ -1409,10 +1612,4 @@ def unhidden_rows_visible_to(pms_as_user: PlexClient, owned: dict[str, object], 
             theirs |= keys
     if not ours:
         return []
-    visible: set[int] = set()
-    for section in pms_as_user.sections():
-        for collection in pms_as_user._section_collections(section):
-            key = getattr(collection, "rating_key", None) or getattr(collection, "ratingKey", None)
-            if key is not None:
-                visible.add(int(key))
-    return sorted((ours & visible) - theirs)
+    return sorted((ours & pms_as_user.visible_collection_keys()) - theirs)

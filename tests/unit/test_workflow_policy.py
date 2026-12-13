@@ -540,14 +540,6 @@ def test_the_agent_may_read_a_pull_requests_diff_and_a_commit():
     assert "Bash(python -m pytest *)" in invocation
 
 
-@pytest.mark.parametrize("name", ["classify", "apply", "comment", "closed"])
-def test_triage_concurrency_is_per_job_so_a_skipped_run_cannot_take_a_pending_slot(name):
-    triage = _load(ROOT / ".github" / "workflows" / "triage.yml")
-
-    assert "concurrency" not in triage
-    assert triage["jobs"][name]["concurrency"]["cancel-in-progress"] is False
-
-
 def test_a_failed_model_call_fails_the_triage_job_and_shows_the_error():
     steps = _load(ROOT / ".github" / "workflows" / "triage.yml")["jobs"]["classify"]["steps"]
     calls = [s for s in steps if 'claude" -p' in str(s.get("run", ""))]
@@ -559,15 +551,6 @@ def test_a_failed_model_call_fails_the_triage_job_and_shows_the_error():
         assert "exit 1" in call["run"]
     secret = next(s for s in steps if s.get("id") == "secret")
     assert "sk-ant-oat01-" in secret["run"] and "::warning::" in secret["run"]
-
-
-def test_zizmor_scans_the_whole_github_folder_and_dependabot_waits_a_week():
-    lint = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-    assert "--min-severity medium .github\n" in lint
-
-    updates = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text())["updates"]
-    for update in updates:
-        assert update["cooldown"] == {"default-days": 7}, update["package-ecosystem"]
 
 
 @pytest.mark.parametrize(

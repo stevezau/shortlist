@@ -8,7 +8,7 @@ from contextlib import closing
 import pytest
 from alembic import command
 
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config
 
 pytestmark = pytest.mark.real_migrations
 
@@ -29,7 +29,7 @@ def _insert_collection(conn: sqlite3.Connection) -> None:
 
 
 def test_0116_adds_the_column_on_for_existing_rows_and_downgrade_removes_it(tmp_path):
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0115")
     db = tmp_path / "shortlist.db"
     with closing(sqlite3.connect(db)) as conn:

@@ -75,6 +75,13 @@ beforeEach(() => {
   listCollections.mockResolvedValue([row({})]);
 });
 
+// The button is in the DOM, disabled, until the collections query answers; a click before that does nothing.
+async function enabledShelfButton() {
+  const button = await screen.findByRole("button", { name: /off the library shelf/i });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
+}
+
 describe("rowsOnTheSharedShelf", () => {
   it("counts only enabled per-person rows that claim the friends' library shelf", () => {
     const rows = [
@@ -106,9 +113,7 @@ describe("WatchingAccountPage", () => {
     // `placement_friends` is next-run-only (jobs-and-runs-design.md §12) — a green tick with no
     // timing reads as "your shelf is clear now", which it is not.
     renderPage();
-    await userEvent.click(
-      await screen.findByRole("button", { name: /off the library shelf/i }),
-    );
+    await userEvent.click(await enabledShelfButton());
 
     expect(
       await screen.findByText(/plex keeps showing the rows until each is rebuilt/i),
@@ -126,9 +131,7 @@ describe("WatchingAccountPage", () => {
       .mockRejectedValueOnce(new Error("boom"));
     renderPage();
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: /off the library shelf/i }),
-    );
+    await userEvent.click(await enabledShelfButton());
 
     expect(await screen.findByText(/Changed 1 of 2/i)).toBeInTheDocument();
   });
@@ -140,9 +143,7 @@ describe("WatchingAccountPage", () => {
     ]);
     renderPage();
 
-    await userEvent.click(
-      await screen.findByRole("button", { name: /off the library shelf/i }),
-    );
+    await userEvent.click(await enabledShelfButton());
 
     await waitFor(() => expect(updateCollection).toHaveBeenCalledTimes(2));
     // The contract this page is responsible for: only `placement_friends` moves, and it drops the

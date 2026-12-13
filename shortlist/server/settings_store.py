@@ -247,6 +247,9 @@ DEFAULTS: dict[str, Any] = {
     # this server" rows), so a disabled user sees nothing from Shortlist. Off = disabled users still see
     # public shared rows like any other account with library access.
     "privacy.hide_shared_from_disabled": True,
+    # "auto": private rows carry group labels and share filters are trimmed to a few group excludes. "off" stops
+    # claims, backfill and trim, and the merge re-adds every person's exclude. Switching it queues a privacy sync.
+    "privacy.group_labels": "auto",
     # How long (seconds) to wait on a single PMS call before giving up and retrying. Reads are near-
     # instant on a LAN, but rebuilding a big library's collection (a TV row on a large server) legitimately
     # takes 15-20s+, so too low a value times those out and forces a wasteful retry. 20 proved too tight

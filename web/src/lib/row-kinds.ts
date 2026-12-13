@@ -7,6 +7,7 @@ import {
   type RowKind,
   type RowKindChoice,
 } from "@/lib/row-kind-meta";
+import { GENERATED_PLEX_SORTABLE_ORDERS } from "@/lib/row-templates.generated";
 import { findRowTemplate } from "@/lib/row-templates";
 import { withoutWebSearchWhenSeasonal } from "@/lib/seasonal-sources";
 import type { CollectionInput, RowSources } from "@/lib/types";
@@ -381,6 +382,7 @@ export const ROW_SETTING_KEYS = [
   "requests_tag_pattern",
   "libraries",
   "size",
+  "sorted_by",
   "pick_order",
   "rated_by",
   "max_seeds",
@@ -427,6 +429,7 @@ export const SETTING_LABELS: Readonly<Record<RowSettingKey, string>> = {
   requests_tag_pattern: "Use my own tags",
   libraries: "Libraries",
   size: "Row size",
+  sorted_by: "Who sorts this row",
   pick_order: "Pick order",
   rated_by: "Rated by",
   max_seeds: "Recent watches to match",
@@ -507,6 +510,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   min_rating: "limits",
   cold_start: "cold_start",
   seed_window: "seed_window",
+  sorted_by: "sorted_by",
   pick_order: "pick_order",
   placement: "placement",
   placement_friends: "placement",
@@ -552,6 +556,16 @@ function fieldsOf(key: RowSettingKey): (keyof CollectionInput)[] {
   return (Object.keys(FIELD_SETTING) as (keyof CollectionInput)[]).filter((field) => FIELD_SETTING[field] === key);
 }
 
+/** Whether Plex can apply this order itself. */
+export function plexCanSort(order: string): boolean {
+  return (GENERATED_PLEX_SORTABLE_ORDERS as readonly string[]).includes(order);
+}
+
+/** A row Plex sorts that is still set to an order only Shortlist can apply: it has no valid order yet. */
+export function needsPlexOrder(input: Pick<CollectionInput, "sorted_by" | "pick_order">): boolean {
+  return input.sorted_by === "plex" && !plexCanSort(input.pick_order);
+}
+
 const ALWAYS_VISIBLE: readonly RowSettingKey[] = [
   "kind",
   "name",
@@ -560,6 +574,7 @@ const ALWAYS_VISIBLE: readonly RowSettingKey[] = [
   "audience",
   "libraries",
   "size",
+  "sorted_by",
   "pick_order",
   "schedule",
   "placement",
@@ -665,8 +680,12 @@ export function visibleSettings(
   if (ctx.isDefault) shown.delete("size");
   if (kind === "seasonal") shown.add("seasons");
   // A requests row is newest arrival first, always: the engine never reads its pick order.
-  if (fill === "requests" || fill === "watchlist") shown.delete("pick_order");
-  if (input.pick_order === "rating" && shown.has("pick_order")) shown.add("rated_by");
+  if (fill === "requests" || fill === "watchlist") {
+    shown.delete("pick_order");
+    shown.delete("sorted_by");
+  }
+  // Plex sorts by its own rating, so there is no score of ours to choose.
+  if (input.pick_order === "rating" && shown.has("pick_order") && input.sorted_by !== "plex") shown.add("rated_by");
   // The engine rotates the fill-up's seed list like any other (`history.py`), so Watch it again
   // offers rotation while its new picks match 1 or 2 watches.
   if (fill === "again" && takeTurnsEnabled(input, ctx)) shown.add("seed_window");

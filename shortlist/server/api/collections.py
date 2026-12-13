@@ -61,6 +61,7 @@ from shortlist.server.services.row_editing import (
     ORDERS,
     PLACEMENTS,
     POSTER_MODES,
+    SORTERS,
     TITLE_MOVING_FIELDS,
     CollectionIn,
     PosterIn,
@@ -288,6 +289,7 @@ class CollectionOut(PassthroughModel):
         ),
     )
     pick_order: str = closed_set_out(ORDERS, "How the delivered collection is ordered.")
+    sorted_by: str = closed_set_out(SORTERS, "Who sorts the delivered row: Shortlist or Plex.")
     placement: str = closed_set_out(PLACEMENTS, "Where the owner's own collection appears.")
     placement_friends: str = closed_set_out(PLACEMENTS, "Where each friend's own collection appears.")
     show_days: list[int] = Field(

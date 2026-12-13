@@ -12,21 +12,12 @@ from unittest.mock import AsyncMock
 import pytest
 
 from shortlist.server.db.models import Collection, Event
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.scheduler import schedule_groups
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def app(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        # The migration seeds the default 'picked' row with a cron; clear it so each test owns the set.
-        with factory() as session:
-            session.query(Collection).delete()
-            session.commit()
-        yield SimpleNamespace(state=SimpleNamespace(sessions=factory))
+def app(threaded_sessions):
+    return SimpleNamespace(state=SimpleNamespace(sessions=threaded_sessions))
 
 
 def _add(factory, slug: str, schedule: str, *, enabled: bool = True) -> None:
@@ -502,7 +493,7 @@ class TestScheduledWorkIsDurable:
     else's rows, and the backup is the one thing nobody checks until they need it.
     """
 
-    @pytest.fixture(autouse=True)
+    @pytest.fixture
     def _app_state(self, tmp_path: Path):
         """A real `app.state` — sessions, run_service, config_dir — so the handlers run for real."""
         from starlette.testclient import TestClient
@@ -626,7 +617,7 @@ class TestScheduledWorkIsDurable:
             assert session.query(Job).filter_by(kind="privacy.sync", status="queued").count() == 1
 
     @pytest.mark.parametrize("kind", ["sync.users", "sync.history", "backup.take", "maintenance.prune"])
-    def test_each_handler_actually_runs(self, kind):
+    def test_each_handler_actually_runs(self, kind, _app_state):
         """Mocking `enqueue`/`drain_now` proves the scheduler CALLS the queue and nothing more — it
         passes whether the handler exists, is registered, or raises on its first line.
 

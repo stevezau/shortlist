@@ -8,7 +8,7 @@ from contextlib import closing
 import pytest
 from alembic import command
 
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config
 
 pytestmark = pytest.mark.real_migrations
 
@@ -36,7 +36,7 @@ def _insert_user(conn: sqlite3.Connection, plex_id: int, seerr_user_id: int | No
 
 
 def test_0115_adds_the_column_defaulting_to_automatic_and_downgrade_removes_it(tmp_path):
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0114")
     db = tmp_path / "shortlist.db"
     with closing(sqlite3.connect(db)) as conn:
@@ -59,7 +59,7 @@ def test_0115_adds_the_column_defaulting_to_automatic_and_downgrade_removes_it(t
 
 
 def test_the_unique_index_covers_chosen_accounts_only(tmp_path):
-    cfg = _alembic(tmp_path)
+    cfg = alembic_config(tmp_path)
     command.upgrade(cfg, "0115")
     db = tmp_path / "shortlist.db"
     with closing(sqlite3.connect(db)) as conn:

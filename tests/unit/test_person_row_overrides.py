@@ -6,9 +6,9 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
-from sqlalchemy import Engine, create_engine
+from sqlalchemy import Engine, create_engine, update
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.people_seasons import PeopleAdapter, PeopleIntent
@@ -204,7 +204,7 @@ def test_people_plan_requires_runs_execute_only_for_immediate_mute_cleanup(sessi
         assert plan.effects[0].payload["steps"][0]["payload"]["only_user_ids"] == [1]
 
 
-@settings(max_examples=40, deadline=None)
+@settings(max_examples=40, deadline=None, suppress_health_check=[HealthCheck.function_scoped_fixture])
 @given(
     supplied=st.sets(st.sampled_from(("muted", "row_size", "recent_count")), min_size=1),
     muted=st.one_of(st.none(), st.booleans()),
@@ -212,31 +212,35 @@ def test_people_plan_requires_runs_execute_only_for_immediate_mute_cleanup(sessi
     recent_count=st.one_of(st.none(), st.integers(min_value=1, max_value=25)),
 )
 def test_sparse_override_patch_preserves_omitted_values_and_declares_only_narrow_mute_cleanup(
-    supplied, muted, row_size, recent_count
+    sessions, supplied, muted, row_size, recent_count
 ):
     """PATCH field presence, rather than defaults, decides stored inheritance and Plex work."""
-    with _seed_sessions() as (_engine, sessions):
-        payload = {
-            name: {"muted": muted, "row_size": row_size, "recent_count": recent_count}[name] for name in supplied
-        }
-        with sessions() as session:
-            mutation = prepare_person_row_override_in_session(session, 1, 1, RowOverridePatch.model_validate(payload))
-            apply_person_row_override_in_session(session, mutation)
-            override = session.get(CollectionUserOverride, (1, 1))
+    with sessions() as session:
+        session.execute(
+            update(CollectionUserOverride)
+            .where(CollectionUserOverride.collection_id == 1, CollectionUserOverride.user_id == 1)
+            .values(muted=False, row_size=20, recent_count=4)
+        )
+        session.commit()
+    payload = {name: {"muted": muted, "row_size": row_size, "recent_count": recent_count}[name] for name in supplied}
+    with sessions() as session:
+        mutation = prepare_person_row_override_in_session(session, 1, 1, RowOverridePatch.model_validate(payload))
+        apply_person_row_override_in_session(session, mutation)
+        override = session.get(CollectionUserOverride, (1, 1))
 
-            expected = {"muted": False, "row_size": 20, "recent_count": 4}
-            for name, value in payload.items():
-                expected[name] = bool(value) if name == "muted" else value
-            assert (override.muted, override.row_size, override.recent_count) == (
-                expected["muted"],
-                expected["row_size"],
-                expected["recent_count"],
-            )
-            if payload.get("muted") is True:
-                assert mutation.steps[0]["payload"]["only_user_ids"] == [1]
-                assert len(mutation.steps) == 1
-            else:
-                assert mutation.steps == ()
+        expected = {"muted": False, "row_size": 20, "recent_count": 4}
+        for name, value in payload.items():
+            expected[name] = bool(value) if name == "muted" else value
+        assert (override.muted, override.row_size, override.recent_count) == (
+            expected["muted"],
+            expected["row_size"],
+            expected["recent_count"],
+        )
+        if payload.get("muted") is True:
+            assert mutation.steps[0]["payload"]["only_user_ids"] == [1]
+            assert len(mutation.steps) == 1
+        else:
+            assert mutation.steps == ()
 
 
 def test_history_mix_counts_round_trip_and_zero_is_a_choice_not_inheritance(sessions):

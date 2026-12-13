@@ -272,6 +272,7 @@ const ALWAYS: RowSettingKey[] = [
   "audience",
   "libraries",
   "size",
+  "sorted_by",
   "pick_order",
   "schedule",
   "placement",
@@ -346,7 +347,7 @@ function expected(
   return [
     ...ALWAYS.filter((key) => !(opts.isDefault && key === "size"))
       // Newest arrival first, always: a requests row offers no order.
-      .filter((key) => !(fixture === "requests" && key === "pick_order")),
+      .filter((key) => !(fixture === "requests" && (key === "pick_order" || key === "sorted_by"))),
     ...EXTRA[fixture].filter((key) => !(media === "movie" && key === "unstarted_only")),
     ...(opts.seasonal ? (["seasons"] as const) : []),
   ].sort();
@@ -391,6 +392,13 @@ describe("visibleSettings", () => {
   it("offers a requests row no order, and so no Rated by either: it is newest arrival first", () => {
     const shown = visibleSettings({ ...FIXTURES.requests, pick_order: "rating" }, CTX);
     expect(shown.has("pick_order")).toBe(false);
+    expect(shown.has("sorted_by")).toBe(false);
+    expect(shown.has("rated_by")).toBe(false);
+  });
+
+  it("offers no Rated by when Plex sorts, because Plex uses its own rating", () => {
+    const shown = visibleSettings(row({ pick_order: "rating", sorted_by: "plex" }), CTX);
+    expect(shown.has("pick_order")).toBe(true);
     expect(shown.has("rated_by")).toBe(false);
   });
 

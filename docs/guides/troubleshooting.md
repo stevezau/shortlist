@@ -89,8 +89,9 @@ Work down this list:
 1. Check they aren't badged **Sharing untouched** in Users. That means you asked Shortlist to leave their
    Plex account alone, so it writes no exclusions for them. Turn **Manage their Plex sharing settings**
    back on for them.
-2. Run Shortlist again (Run now). Every run re-merges the `label!=` exclusions into each account's share
-   filters.
+2. Run Shortlist again (Run now). Every run re-merges the exclusions into each account's share filters. A filter
+   may hold group exclusions instead of one per person, which is normal (see
+   [Group labels](../reference/concepts.md#group-labels)).
 3. Check whether the share was edited by hand in plex.tv. Shortlist re-merges but never deletes filter
    conditions it didn't add.
 4. Confirm Plex Media Server is 1.43.2.10687 or newer. Older builds ignore the exclusion.

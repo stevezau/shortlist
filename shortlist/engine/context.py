@@ -8,6 +8,7 @@ modules from importing each other.
 from __future__ import annotations
 
 import threading
+import time
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -24,6 +25,7 @@ from shortlist.engine.clients.search import WebSearchProvider
 from shortlist.engine.clients.tmdb import Cache, NullCache, TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator import Curator
+from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.history import HistorySource
 from shortlist.engine.models import EngineConfig, Pick, TitleKey, UserProfile, UserRunReport, WrittenDetails
 from shortlist.engine.over_time import PickHistory
@@ -113,6 +115,9 @@ class EngineContext:
     # section key -> {tmdb_id: ratingKey}: per-library index so a row delivered into a specific
     # library uses that library's ratingKeys. Built by build_indexes each run.
     section_index: dict[str, dict[int, int]] = field(default_factory=dict)
+    # What the owner watched of the titles the server holds only as an Agregarr trailer, read once per run
+    # from Plex Discover (`discover_watched`). Empty unless the owner is among the people being served.
+    discover_watched: DiscoverWatched = field(default_factory=DiscoverWatched)
     # Every library rows may be delivered to (all movie + show sections), for resolving a row's
     # library_keys to real sections. Built by build_indexes each run.
     delivery_sections: list = field(default_factory=list)
@@ -140,6 +145,17 @@ class EngineContext:
     # cannot be derived from `known_slugs` (which carries no type) or from the plex.tv roster (which
     # never returns the owner). Empty = unknown, and converge then does nothing rather than guess.
     owner_slug: str = ""
+    # plex account id -> the group code that account's private rows carry. Filled from the server's store and
+    # by `group_labels.claim_codes`.
+    group_codes: dict[int, int] = field(default_factory=dict)
+    # plex account id -> the code the server verified for that account in an EARLIER run (`privacy.PAIR_CODE` for
+    # an account with no code, which excludes the 2-entry pair): after a flush, a privacy-check collection was
+    # absent from its own collections listing while present for the owner. Group excludes earn credit, and a trim
+    # is allowed, only for an account whose entry equals its current code. Covers every account on the server.
+    group_verified: dict[int, int] = field(default_factory=dict)
+    # (account id, codes already taken) -> a free code for that account, or None when none is free. Persists the
+    # claim; None on direct engine runs, which then claim nothing.
+    claim_group_code: Callable[[int, frozenset[int]], int | None] | None = None
     # Slugs of PAUSED users. Pause means "stop showing their row", not "delete it": their collection
     # and label stay on the server so everyone else's exclude still matches, and unpausing is a
     # re-promote rather than a full LLM rebuild. They are absent from every run by definition, so
@@ -207,6 +223,10 @@ class EngineContext:
     # promote still run for the users already delivered, so the server stays consistent. Default:
     # never cancels (direct engine runs and tests can't be cancelled).
     cancelled: Callable[[], bool] = lambda: False
+    # The clock and the sleep the share-filter waits use (`filter_flush`, `group_labels`). Seconds on a monotonic
+    # clock, kept out of every persisted report; a test swaps both for a virtual clock.
+    clock: Callable[[], float] = time.monotonic
+    sleep: Callable[[float], None] = time.sleep
     # Built once per run by the pipeline when any row is a requests row; None otherwise.
     request_ledger: RequestLedger | None = None
     # Built once per run when a watchlist row is due and Seerr is configured; None otherwise.

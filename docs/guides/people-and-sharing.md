@@ -64,9 +64,9 @@ what will be copied, asks you to confirm, and can undo the copy.
 
 ## Leaving someone's Plex sharing alone
 
-To keep a person's row private, Shortlist adds `label!=` exclusions to every other account's share
-filter. That can fight a restriction you set yourself, most often an **allow only** label list on a
-child's account.
+To keep a person's row private, Shortlist adds exclusions to every other account's share filter (see
+[How rows stay private](../reference/concepts.md#how-rows-stay-private)). That can fight a restriction
+you set yourself, most often an **allow only** label list on a child's account.
 
 Open that person, go to **Settings → Plex sharing**, and turn off **Manage their Plex sharing
 settings**. Shortlist takes back out the exclusions it added and never touches that account again.
@@ -99,7 +99,9 @@ them from the list. It keeps a copy of their original Plex share settings from b
 touched them, so uninstalling can still restore their account.
 
 You don't have to clean up their share filters. Once two reads agree their row is gone from the
-server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters.
+server, the next privacy pass drops the leftover `label!=` entry from everyone else's filters. With
+[group labels](../reference/concepts.md#group-labels) on, those entries come off only after Shortlist has
+verified the group labels on a later run.
 
 ## Accounts Plex restricts
 

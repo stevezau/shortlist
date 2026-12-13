@@ -213,28 +213,24 @@ class TestImageProviderStatus:
         def get(self, key: str):
             return self._values.get(key)
 
-    def test_anthropic_cannot(self):
+    @pytest.mark.parametrize(
+        ("values", "capable"),
+        [
+            pytest.param({"curator.provider": "anthropic", "curator.api_key": "k"}, False, id="anthropic"),
+            pytest.param({"curator.provider": "ollama"}, False, id="ollama"),
+            pytest.param({"curator.provider": ""}, False, id="no-provider"),
+            pytest.param({"curator.provider": "openai", "curator.api_key": ""}, False, id="openai-without-key"),
+            pytest.param({"curator.provider": "google", "curator.api_key": ""}, False, id="google-without-key"),
+            pytest.param({"curator.provider": "openai", "curator.api_key": "k"}, True, id="openai-with-key"),
+            pytest.param({"curator.provider": "google", "curator.api_key": "k"}, True, id="google-with-key"),
+        ],
+    )
+    def test_only_openai_or_google_with_a_key_is_capable(self, values: dict, capable: bool):
+        assert image_provider_status(self._Store(values))["capable"] is capable
+
+    def test_anthropic_says_which_providers_can(self):
         status = image_provider_status(self._Store({"curator.provider": "anthropic", "curator.api_key": "k"}))
-        assert status["capable"] is False
         assert "OpenAI or Google" in status["reason"]
-
-    def test_ollama_cannot(self):
-        assert not image_provider_status(self._Store({"curator.provider": "ollama"}))["capable"]
-
-    def test_no_provider_cannot(self):
-        assert not image_provider_status(self._Store({"curator.provider": ""}))["capable"]
-
-    def test_openai_needs_a_key(self):
-        assert not image_provider_status(self._Store({"curator.provider": "openai", "curator.api_key": ""}))["capable"]
-
-    def test_google_needs_a_key(self):
-        assert not image_provider_status(self._Store({"curator.provider": "google", "curator.api_key": ""}))["capable"]
-
-    def test_openai_with_key_is_capable(self):
-        assert image_provider_status(self._Store({"curator.provider": "openai", "curator.api_key": "k"}))["capable"]
-
-    def test_google_with_key_is_capable(self):
-        assert image_provider_status(self._Store({"curator.provider": "google", "curator.api_key": "k"}))["capable"]
 
 
 class TestImageStorage:
@@ -473,7 +469,7 @@ class TestNormalizeUpload:
         from shortlist.server.services.poster_service import normalize_upload
 
         buf = io.BytesIO()
-        Image.new("RGB", (4000, 6000), "navy").save(buf, format="PNG")
+        Image.new("RGB", (1600, 2400), "navy").save(buf, format="PNG")
         image, content_type = normalize_upload(buf.getvalue())
         assert content_type == "image/jpeg"
         with Image.open(io.BytesIO(image)) as out:

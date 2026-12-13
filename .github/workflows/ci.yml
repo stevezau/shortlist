@@ -35,6 +35,7 @@ jobs:
   # check itself fails, the gates fail and nothing publishes.
   already-green:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     permissions:
       actions: read
       contents: read # the commit lookup that gives this commit's tree
@@ -52,10 +53,53 @@ jobs:
           bash scripts/ci_already_green.sh "${{ github.repository }}" "${{ github.sha }}" "${{ github.run_id }}"
           "${{ github.event_name }}" >> "$GITHUB_OUTPUT"
 
+  # Which areas a pull request touches, so a docs-only or web-only change skips the suites it cannot affect.
+  # Plain git, no third-party action. This is a job-level skip and never workflow-level `on.paths`: a
+  # path-filtered workflow leaves the required lint/test-python/test-web/e2e contexts "expected" for ever
+  # and blocks every PR that skips them (the v1.7.0 incident). The gates below accept a skipped shard only
+  # when this job said the area is untouched. Anything unexpected (not a pull request, git failing, an empty
+  # list) answers true, so everything runs. The python shards always run: they also cover the docs and tooling
+  # tests.
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      web: ${{ steps.areas.outputs.web }}
+      e2e: ${{ steps.areas.outputs.e2e }}
+      docker: ${{ steps.areas.outputs.docker }}
+      website: ${{ steps.areas.outputs.website }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0 # the diff needs the base commit
+          persist-credentials: false
+      - id: areas
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -uo pipefail
+          all_true() { printf '%s=true\n' web e2e docker website >> "$GITHUB_OUTPUT"; exit 0; }
+          [ "$EVENT" = pull_request ] || all_true
+          files=$(git diff -z --name-only "$BASE_SHA"...HEAD | tr '\0' '\n') || all_true
+          [ -n "$files" ] || all_true
+          # A workflow change reruns every area it gates.
+          ci='^\.github/workflows/ci\.yml$'
+          touches() { if grep -qE "$1|$ci" <<<"$files"; then echo true; else echo false; fi; }
+          {
+            echo "web=$(touches '^web/')"
+            echo "e2e=$(touches '^(shortlist|web)/|^tests/(e2e|fakes)/|^tests/(conftest|uvicorn_thread)\.py$|^(pyproject\.toml|requirements\.lock)$')"
+            # What the Dockerfile copies into the image.
+            echo "docker=$(touches '^(Dockerfile|\.dockerignore|docker/|shortlist/|web/)|^(pyproject\.toml|requirements\.lock|README\.md|LICENSE)$')"
+            echo "website=$(touches '^docs/|^scripts/check_docs_site\.py$')"
+          } >> "$GITHUB_OUTPUT"
+          cat "$GITHUB_OUTPUT"
+
   lint:
     needs: [already-green]
     if: needs.already-green.outputs.green != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -101,9 +145,10 @@ jobs:
 
   docs:
     name: Website
-    needs: [already-green]
-    if: needs.already-green.outputs.green != 'true'
+    needs: [already-green, changes]
+    if: needs.already-green.outputs.green != 'true' && needs.changes.outputs.website != 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -118,7 +163,21 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install playwright
-      - run: python -m playwright install --with-deps chromium
+      # Browser cache keyed on the resolved playwright version, as in e2e-shard.
+      - id: pw
+        run: |
+          echo "version=$(python -c 'import importlib.metadata as m; print(m.version("playwright"))')" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+      # install-deps is the slow apt half. The runner image usually already has chromium's libraries,
+      # so install them only when a headless launch proves they are missing.
+      - name: Install chromium and, only if it cannot launch, its system libraries
+        run: |
+          playwright install chromium
+          python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop()" \
+            || { playwright install-deps chromium && playwright install chromium; }
       - name: Build the published website
         run: bundle exec jekyll build --source docs --destination /tmp/shortlist-docs
         env:
@@ -129,11 +188,7 @@ jobs:
   test-python-shard:
     needs: [already-green]
     if: needs.already-green.outputs.green != 'true'
-    # SHARDED, reversing the note that used to sit here. That note was right when it was written
-    # and its premise has since expired: it measured this job at 2m52 and off the critical path
-    # ("the critical path is e2e + docker"). The suite has since gone from 15k to 52k lines, this
-    # job to ~411s, and it is now the longest thing on the board by 165s — e2e is 246s. Three
-    # duration-balanced shards put it at ~185s, which hands the critical path back to e2e.
+    # Sharded three ways, balanced by recorded duration, so the python suite stays off the critical path.
     strategy:
       # Every shard reports. fail-fast would hide failures in shards 2 and 3 behind shard 1,
       # turning one red run into three re-runs.
@@ -141,6 +196,7 @@ jobs:
       matrix:
         shard: [1, 2, 3]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -162,23 +218,24 @@ jobs:
       - run: uv pip install --system -e ".[dev]"
       # Shards write coverage DATA, not a report: the report (and its fail_under gate) belongs to
       # the `coverage` job below, which combines all three. --cov-fail-under=0 is what stops a
-      # shard failing on its own partial ~35%.
-      # least_duration bin-packs by recorded cost; the default contiguous-chunk algorithm put
-      # 52% of the work in one shard (measured), which is no better than not sharding by much.
+      # shard failing on its own partial coverage.
+      # least_duration bin-packs by recorded cost; the default contiguous-chunk algorithm piles most
+      # of the work into one shard.
       # tests/.test_durations only affects BALANCE — a stale entry makes a shard uneven, never skips a
-      # test. Refresh it with: pytest --store-durations --durations-path tests/.test_durations
+      # test. Refresh it after adding, splitting or speeding up slow tests:
+      # pytest -n 4 --no-cov --store-durations --durations-path tests/.test_durations
       # --durations=25 costs nothing and makes every run self-diagnosing: when this job creeps up
-      # again, the log already says which tests did it. A laptop cannot measure this — local
-      # wall-clock here varied 106s-218s for the SAME code — so CI is the only honest instrument.
+      # again, the log already says which tests did it. Local wall-clock is too noisy to judge this
+      # job by; read the CI timings.
+      # -n 4 overrides pyproject's -n 2, which is sized for shared dev hosts: a hosted runner has 4 cores.
       - run: >-
-          pytest --splits 3 --group ${{ matrix.shard }}
+          pytest -n 4 --splits 3 --group ${{ matrix.shard }}
           --splitting-algorithm least_duration --durations-path tests/.test_durations
           --cov-fail-under=0 --durations=25
         env:
           # PEP 669 sys.monitoring instead of sys.settrace for coverage — 3.12+ and coverage>=7.4,
-          # both of which this job pins. Verified locally to report the SAME 94.38%; it changes how
-          # coverage observes the interpreter, not what it records. (Local wall-clock here is too
-          # noisy to size the win — the same code timed 106s-218s — so this run is the measurement.)
+          # both of which this job pins. It changes how coverage observes the interpreter, not what
+          # it records.
           COVERAGE_CORE: sysmon
       # Renamed off the dotfile so upload-artifact keeps it — v4 silently drops hidden files, and
       # a missing shard here would combine into a QUIETLY LOWER coverage number, not an error.
@@ -190,12 +247,12 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The coverage gate the shards can no longer apply individually. Runs off the critical path —
-  # it starts when the shards finish (~185s) and lands well inside e2e's ~246s, so it costs the
-  # workflow nothing while keeping fail_under real.
+  # The coverage gate the shards can no longer apply individually. It runs for a few seconds after
+  # the shards finish, so it keeps fail_under real at almost no wall-clock cost.
   coverage:
     needs: [test-python-shard]
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -232,10 +289,43 @@ jobs:
           fail_ci_if_error: false
           token: ${{ secrets.CODECOV_TOKEN }}
 
-  test-web:
-    needs: [already-green]
-    if: needs.already-green.outputs.green != 'true'
+  # vitest is most of the web job's time, so it runs in three parallel shards; lint and the build get
+  # their own job, which runs alongside them.
+  # The `test-web` gate below keeps the required check name stable.
+  test-web-shard:
+    needs: [already-green, changes]
+    if: needs.already-green.outputs.green != 'true' && needs.changes.outputs.web != 'false'
     runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      # No `version:` — the action reads `packageManager` from web/package.json, the same field
+      # corepack honours in the Dockerfile. Keeping one source of truth is deliberate: CI used to
+      # pin pnpm 10 while the image build floated to latest, so pnpm 11's minimumReleaseAge default
+      # (1440min, 0 before v11) rejected fresh transitive deps in the publish job that all four PR
+      # checks had passed. Green CI must mean the image builds.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          package_json_file: web/package.json
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7 # zizmor: ignore[cache-poisoning] test job, publishes nothing
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm -C web install --frozen-lockfile
+      - run: pnpm -C web test --run --shard=${{ matrix.shard }}/3
+
+  test-web-check:
+    needs: [already-green, changes]
+    if: needs.already-green.outputs.green != 'true' && needs.changes.outputs.web != 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -255,26 +345,41 @@ jobs:
           cache-dependency-path: web/pnpm-lock.yaml
       - run: pnpm -C web install --frozen-lockfile
       - run: pnpm -C web lint
-      - run: pnpm -C web test --run
       - run: pnpm -C web build
 
-  # Deliberately NOT `needs: [test-web]`. It only ever needed that job's `web-dist` artifact, so the
-  # dependency put a ~1m30 wait in front of the longest job on the board for a build that takes
-  # seconds. Building the SPA here instead lets e2e start at t=0 and run alongside test-web, which
-  # takes that wait off the critical path. The cost is one extra `vite build` (and its install) —
-  # more CI minutes, less wall-clock, which is the trade asked for.
+  # Keeps the required check name `test-web` whatever the matrix does; see the `test-python` gate.
+  test-web:
+    needs: [already-green, changes, test-web-shard, test-web-check]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Every web shard and the lint and build passed
+        run: |
+          shards="${{ needs.test-web-shard.result }}"
+          check="${{ needs.test-web-check.result }}"
+          echo "shards: $shards, lint and build: $check"
+          [[ "$shards" == success && "$check" == success ]] && exit 0
+          [[ "$shards" == skipped && "$check" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
+            && { echo "skipped: this commit already passed CI"; exit 0; }
+          [[ "$shards" == skipped && "$check" == skipped && "${{ needs.changes.outputs.web }}" == false ]] \
+            && { echo "skipped: this pull request does not touch web/"; exit 0; }
+          exit 1
+
+  # Deliberately NOT `needs: [test-web]`. Waiting for that job's `web-dist` artifact would put the
+  # whole web job in front of e2e for a build that takes seconds. Building the SPA here lets e2e start
+  # at once and run alongside test-web: one extra `vite build`, more CI minutes, less wall-clock.
   e2e-shard:
-    needs: [already-green]
-    if: needs.already-green.outputs.green != 'true'
-    # Two shards, not three. Setup here is 58s of fixed cost per job (pnpm + vite build + the
-    # chromium apt deps), so shards stop paying quickly: measured 110s of pytest splits to 56s at
-    # two and 38s at three, i.e. 114s vs 96s per job. Two already puts e2e under test-web, which
-    # becomes the critical path, so a third shard would buy CI minutes and no wall-clock.
+    needs: [already-green, changes]
+    if: needs.already-green.outputs.green != 'true' && needs.changes.outputs.e2e != 'false'
+    # Two shards, not three. Each job pays a fixed setup (pnpm, vite build, chromium), so a third shard
+    # saves less than that setup costs; check the job timings before adding one.
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2]
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -282,9 +387,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.12"
-      # uv, matching test-python. This job used pip with setup-python's cache and spent 16s on the
-      # two installs where test-python spends 3s for the same dependencies — a straight 13s off the
-      # longest job on the board, for no behaviour change.
+      # uv, matching test-python: much faster than pip for the same pinned dependencies.
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.0 # zizmor: ignore[cache-poisoning] test job, publishes nothing
         with:
           enable-cache: true
@@ -314,10 +417,13 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
-      # install-deps is the apt half and must run every time (system libs aren't cached);
-      # the browser download itself is skipped when the cache above hits.
-      - run: playwright install-deps chromium
-      - run: playwright install chromium
+      # install-deps is the slow apt half. The runner image usually already has chromium's libraries,
+      # so install them only when a headless launch proves they are missing.
+      - name: Install chromium and, only if it cannot launch, its system libraries
+        run: |
+          playwright install chromium
+          python -c "from playwright.sync_api import sync_playwright as s; p = s().start(); p.chromium.launch().close(); p.stop()" \
+            || { playwright install-deps chromium && playwright install chromium; }
       # Its own durations file: tests/.test_durations covers the unit suite, which is collected under
       # `-m 'not e2e'` and so has no entry for any of these.
       - run: >-
@@ -339,6 +445,7 @@ jobs:
     needs: [already-green, test-python-shard]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Every python shard passed
         run: |
@@ -350,9 +457,10 @@ jobs:
           exit 1
 
   e2e:
-    needs: [already-green, e2e-shard]
+    needs: [already-green, changes, e2e-shard]
     if: always()
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Every e2e shard passed
         run: |
@@ -361,18 +469,22 @@ jobs:
           [[ "$result" == success ]] && exit 0
           [[ "$result" == skipped && "${{ needs.already-green.outputs.green }}" == true ]] \
             && { echo "skipped: this commit already passed CI"; exit 0; }
+          [[ "$result" == skipped && "${{ needs.changes.outputs.e2e }}" == false ]] \
+            && { echo "skipped: this pull request touches nothing e2e covers"; exit 0; }
           exit 1
 
   docker-smoke:
-    needs: [already-green]
-    if: needs.already-green.outputs.green != 'true'
+    needs: [already-green, changes]
+    if: needs.already-green.outputs.green != 'true' && (github.event_name != 'pull_request' || needs.changes.outputs.docker != 'false')
     # The ONLY thing that runs the actual image. Every other job tests the source: e2e boots
     # uvicorn in-process, so nothing else would notice the PUID/PGID drop failing, web/dist
     # landing somewhere the app doesn't look, or a missing runtime package — all of which are
     # invisible until a user pulls the tag. Single-arch and load-only on purpose: this exists to
     # boot the thing, not to publish it, and it primes the layer cache the publish job reuses.
-    # Runs on PRs too, where the publish job deliberately never does.
+    # Runs on PRs too, where the publish job deliberately never does. Only a pull request may skip it by path:
+    # on a push the publish job needs it, and a skipped need blocks publishing.
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -391,11 +503,10 @@ jobs:
           platforms: linux/amd64
           load: true
           tags: shortlist:smoke
-          # SCOPED, and separate from the publish job's. Both used to share the default `type=gha`
-          # key, so this amd64-only build wrote `mode=max` over a cache holding amd64 AND arm64 —
-          # and the publish job then rebuilt arm64 from scratch under QEMU. Measured: publish went
-          # 1m04s to 4m51s the moment this job was added. Sharing a cache with a build of a
-          # different platform set costs far more than it saves.
+          # SCOPED, and separate from the publish job's. On the shared default `type=gha` key this
+          # amd64-only build writes `mode=max` over a cache holding amd64 AND arm64, and the publish
+          # job then rebuilds arm64 from scratch under QEMU. Never share a cache with a build of a
+          # different platform set.
           cache-from: type=gha,scope=smoke
           cache-to: type=gha,mode=max,scope=smoke
       - name: Boot the image and wait for it to report healthy
@@ -471,6 +582,7 @@ jobs:
       && !contains(needs.*.result, 'cancelled')
       && (needs.already-green.outputs.green == 'true' || !contains(needs.*.result, 'skipped'))
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     # Publishes must not overlap: two in-flight builds pushing the same tag can
     # interleave a partial manifest. This is the ONLY thing that needs serialising,
     # which is why the workflow-level group no longer queues pushes.
@@ -572,6 +684,7 @@ jobs:
       && needs.docker.result == 'success'
       && startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

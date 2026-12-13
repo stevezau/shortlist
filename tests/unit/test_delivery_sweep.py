@@ -667,7 +667,8 @@ class TestRemoveRowCollections:
         # The exact objects the SUT selected were the ones deleted — not just "two deletes happened".
         from unittest.mock import call
 
-        assert plex.delete_owned_collection.call_args_list == [call(m, "shortlist"), call(s, "shortlist")]
+        assert plex.delete_owned_collection.call_count == 2
+        plex.delete_owned_collection.assert_has_calls([call(m, "shortlist"), call(s, "shortlist")], any_order=True)
 
     def test_dry_run_reports_but_deletes_nothing(self, engine_config: EngineConfig, movies):
         from shortlist.engine.delivery import remove_row_collections

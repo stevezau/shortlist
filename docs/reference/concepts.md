@@ -141,10 +141,10 @@ For the four-step build of a row and the one part AI does, see [AI web search](.
 
 ## How rows stay private
 
-Each row is a Plex collection labelled `shortlist_<userslug>`. Every other account's share filter gets a
-`label!=shortlist_<userslug>` exclusion, merged into its existing `filterMovies` and `filterTelevision`
-and never rebuilt, so only the row's owner sees it. If you have set restrictions of your own on an
-account (a content rating, or a label allow-list), Shortlist joins its exclusion to them with **and**,
+Each row is a Plex collection labelled `shortlist_<userslug>`. Every other account's share filter gets
+exclusions for that label, merged into its existing share filter and never rebuilt, so only the row's
+owner sees it. On a server with many people, [group labels](#group-labels) keep those filters short. If you
+have set conditions of your own on an account's share filter (a content rating, or a label allow-list), Shortlist joins its exclusion to them with **and**,
 so both apply. Shortlist also picks only titles that person can see, checking as them, so an allow-list
 gives a row of the titles it admits and a narrow one gives a short row.
 
@@ -153,7 +153,8 @@ A collection is listed in the library's Collections tab, even unpromoted, for an
 doesn't exclude it. So when someone gets their first row, its exclusion is merged into every other
 account as soon as that row is written, before any other row is. If plex.tv is failing, the privacy
 step at the end of the run hides the row instead. Rows Plex cannot hide
-(the wrong media type for their library) are removed first.
+(the wrong media type for their library, or one that appears during the run without its label) are removed
+first, and again just before the share filters are updated.
 
 Every row also carries a constant `shortlist` label (Plex stores it title-cased, as `Shortlist`). It
 hides nothing. Use it to tell Agregarr (_Exclude from Ordering (Plex Label)_) or Kometa to skip all
@@ -163,8 +164,32 @@ Before Shortlist first edits an account's filters it saves them, so **Uninstall*
 as it found it. Plex Media Server **1.43.2.10687 or newer** is required, because older builds ignore
 the label exclusion.
 
-Shortlist does not verify the hiding after writing it. The Privacy page shows what Plex reports for each
-account.
+Apart from the group label check below, Shortlist does not verify the hiding after writing it. The
+Privacy page shows what Plex reports for each account.
+
+### Group labels
+
+On a server with many shared people, one exclusion per person makes every share filter long. Group labels
+keep filters short. Each person gets
+a code, and each of their rows carries group labels that spell it. An account's filter excludes the
+labels that differ from its own code, so any row with another person's code is hidden from it. On most
+accounts a filter holds only a few group exclusions, however many people there are.
+
+The exclusion for each person stays in an account's filter until Shortlist has
+confirmed that Plex hides rows from that account with the group exclusions alone. It checks this on one run
+and removes the person exclusions on a later run. If a private row is still visible after a removal, the exclusions go back and the run logs an
+error. An account keeps one exclusion per person when Shortlist can't safely trim it. Examples are an account
+left alone (see
+[Leaving someone's Plex sharing alone](../guides/people-and-sharing.md#leaving-someones-plex-sharing-alone)),
+an account with a restriction profile, an account whose share filter has an allow list (a label or content
+rating), and an account Shortlist can't read or write.
+
+When a run that writes to Plex has an account whose group exclusions haven't been checked yet, it creates a
+collection titled "Shortlist privacy check" followed by a code, uses it to test the hiding, and removes it.
+You may see it in Plex's Collections tab while a run is in progress. The audit log lists it as "Privacy check".
+
+Set `privacy.group_labels` to `off` to go back to one exclusion per person. See
+[Settings](settings.md#key-privacy-group-labels).
 
 ## Why shelf order is set from the bottom up
 

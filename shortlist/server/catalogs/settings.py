@@ -634,6 +634,22 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         capabilities=(Capability.AUDIENCES_WRITE,),
     ),
     _setting(
+        "privacy.group_labels",
+        "Group labels",
+        "Keeps share filters short on servers with many people.",
+        SettingGroup.ROW_DEFAULTS,
+        options=_options(("auto", "off"), {"auto": "Automatic", "off": "Off"}),
+        effects=(
+            LOCAL,
+            _effect(
+                Effect.PLEX_PRIVACY_WRITE,
+                EffectTiming.QUEUED,
+                "Queues share-filter reconciliation for every account.",
+            ),
+        ),
+        capabilities=(Capability.AUDIENCES_WRITE,),
+    ),
+    _setting(
         "requests.enabled",
         "Find missing titles",
         "Whether recommendation runs may create candidates for titles not yet available in Plex.",

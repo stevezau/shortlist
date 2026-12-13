@@ -150,6 +150,13 @@ class User(Base):
     # NULL for a choice made before this was recorded; the first complete Overseerr read of a run fills it in.
     seerr_identity: Mapped[dict | None] = mapped_column(JSON, default=None, nullable=True)
     prefs: Mapped[dict] = mapped_column(JSON, default=dict)
+    # The 7-bit code (0..127) this person's private rows carry as `shortlistgroup_<bit>_<value>` labels. NULL until
+    # one is claimed; unique, so two people never share one. Kept for removed and disabled people too: their rows
+    # persist on the server and must still read as theirs.
+    group_code: Mapped[int | None] = mapped_column(Integer, nullable=True, unique=True, index=True)
+    # The code the server saw this account's share filter hide, from the account's own collections listing. NULL
+    # until verified; cleared when `group_code` changes or `manage_sharing` goes off.
+    group_verified_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
     run_users: Mapped[list[RunUser]] = relationship(back_populates="user")
 
@@ -256,6 +263,11 @@ class Collection(Base):
     # inheritable — unlike refresh_days/max_seeds there is no global default to fall back to, because the
     # right order belongs to what a row IS rather than to the server.
     pick_order: Mapped[str] = mapped_column(String(16), default="best")
+    # Who SORTS the delivered collection: "shortlist" (the order above, written item by item) or "plex" (a
+    # Plex smart collection over a fixed id list, sorted by Plex; only rating, newest and shuffle map to a
+    # Plex sort). Not nullable and not inheritable, like pick_order.
+    # Server default only, like `watchlist_row`: an insert at an older revision (migration tests) must not name it.
+    sorted_by: Mapped[str] = mapped_column(String(16), nullable=False, server_default="shortlist")
     # Specific Plex library section keys this row builds in; [] -> every library of its media type.
     library_keys: Mapped[list] = mapped_column(JSON, default=list)
     min_watchers: Mapped[int] = mapped_column(Integer, default=2)  # shared: aggregate-privacy threshold
@@ -871,9 +883,8 @@ class WatchedTitle(Base):
 
     Caching it makes the nightly read incremental — back to the cursor, applied client-side against
     `sort=lastViewedAt:desc` because the PMS silently ignores a `lastViewedAt>=` filter. The cache is
-    not the source of truth: an incremental read that provably covered its window can notice an
-    un-watch INSIDE it (`watch_cache._drop_vanished_since`), but nothing further back, so
-    `watch_sync_state.last_full_at` still drives a periodic complete re-read.
+    not the source of truth: an incremental read deletes nothing, so
+    `watch_sync_state.last_full_at` drives the periodic complete re-read that reconciles.
     """
 
     __tablename__ = "watched_titles"
@@ -917,8 +928,8 @@ class WatchedTitle(Base):
     # timestamp, i.e. an arbitrary order. Recommendations quietly become noise.
     #
     # So the transfer writes the true date HERE and `watch_cache` protects it three ways: `_upsert`
-    # never writes the column, the FULL read's replace skips rows that have one, and
-    # `_drop_vanished_since` ignores them. That last pair matters most — a non-scrobbled transfer
+    # never writes the column, and the FULL read's replace skips rows that have one. That
+    # exemption matters most — a non-scrobbled transfer
     # leaves rows the PMS has never heard of, so a blind replace deletes the whole transfer on the
     # very first sync. Everything asking "how recently?" then reads this first.
     source_viewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

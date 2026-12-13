@@ -28,8 +28,8 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import NullCurator
 from shortlist.engine.delivery import row_marker, strip_marker
 from shortlist.engine.history import ShareTokenWatchSource
+from shortlist.engine.models import EngineConfig as _EngineConfig
 from shortlist.engine.models import (
-    EngineConfig,
     HubAnchor,
     MediaType,
     RowOverride,
@@ -57,6 +57,12 @@ from tests.fakes.fake_plex import (
 from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
 
+
+def EngineConfig(**kwargs) -> _EngineConfig:
+    """The engine config with no share-filter waits: the engine defaults are a real server's 30 s and 45 s."""
+    return _EngineConfig(filter_flush_gap_s=0.0, filter_apply_wait_s=0.0, **kwargs)
+
+
 pytestmark = pytest.mark.integration
 
 _COLLECTION_KEY = re.compile(r"/library/collections/(\d+)")
@@ -81,10 +87,9 @@ def _make_fake_tmdb(state: FakePlexState) -> FastAPI:
     # RAISE out of TmdbClient. A fake that can only express the polite one hides every bug that
     # lives on the raised path — which is exactly what happened here.
     app.state.tv_status = "ok"  # "ok" | "empty" | 429 | 500
-    movies = sorted(state.movies.values(), key=lambda m: m.tmdb_id)
-    shows = sorted(state.shows.values(), key=lambda m: m.tmdb_id)
 
-    def _suggest(catalog: list, tmdb_id: int, key: str) -> dict:
+    def _suggest(items, tmdb_id: int, key: str) -> dict:
+        catalog = sorted(items.values(), key=lambda m: m.tmdb_id)
         index = {item.tmdb_id: i for i, item in enumerate(catalog)}
         base = index.get(tmdb_id, 0)
         results = []
@@ -108,13 +113,13 @@ def _make_fake_tmdb(state: FakePlexState) -> FastAPI:
 
     @app.get("/movie/{tmdb_id}/{endpoint}")
     def movie_suggestions(tmdb_id: int, endpoint: str) -> dict:
-        return _suggest(movies, tmdb_id, "title")
+        return _suggest(state.movies, tmdb_id, "title")
 
     @app.get("/tv/{tmdb_id}/{endpoint}")
     def tv_suggestions(tmdb_id: int, endpoint: str) -> Response:
         status = app.state.tv_status
         if status == "ok":
-            return JSONResponse(_suggest(shows, tmdb_id, "name"))
+            return JSONResponse(_suggest(state.shows, tmdb_id, "name"))
         if status == "empty":
             return JSONResponse({"results": []})
         return JSONResponse({"status_message": "the api is unhappy"}, status_code=int(status))
@@ -122,9 +127,13 @@ def _make_fake_tmdb(state: FakePlexState) -> FastAPI:
     return app
 
 
-@pytest.fixture
-def fakes(monkeypatch):
-    """Seeded state + three live fake servers, with the engine's absolute URLs pointed at them."""
+@pytest.fixture(scope="module")
+def _fake_servers():
+    """Three live fake servers for the whole module, with the engine's absolute URLs pointed at them.
+
+    The servers read `state` on every request, so `fakes` resets it in place rather than paying
+    three server start-ups and shutdowns per test.
+    """
     state = seed_state()
     tmdb_app = _make_fake_tmdb(state)
     servers = [
@@ -133,11 +142,23 @@ def fakes(monkeypatch):
         UvicornThread(tmdb_app).start(),
     ]
     pms, plextv, tmdb = servers
-    monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plextv.url)
-    monkeypatch.setattr("shortlist.engine.clients.tmdb.API", tmdb.url)
+    patches = pytest.MonkeyPatch()
+    patches.setattr("shortlist.engine.clients.plextv.PLEXTV", plextv.url)
+    patches.setattr("shortlist.engine.clients.tmdb.API", tmdb.url)
     yield state, pms.url, tmdb_app
+    patches.undo()
     for server in servers:
         server.stop()
+
+
+@pytest.fixture
+def fakes(_fake_servers):
+    """The seeded state, as `seed_state` builds it, behind the module's fake servers."""
+    state, pms_url, tmdb_app = _fake_servers
+    state.__dict__.clear()
+    state.__dict__.update(seed_state().__dict__)
+    tmdb_app.state.tv_status = "ok"
+    return state, pms_url, tmdb_app
 
 
 def test_engine_run_end_to_end(fakes, tmp_path):

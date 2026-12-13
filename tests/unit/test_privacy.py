@@ -9,6 +9,7 @@ from hypothesis import given
 from hypothesis import strategies as st
 
 from shortlist.engine import privacy
+from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.models import UserType
 from shortlist.engine.privacy import (
@@ -1259,6 +1260,9 @@ class TestRowsWeCannotHide:
         def _section_collections(self, section):
             return [SimpleNamespace(rating_key=rk, title=f"row {rk}") for rk in self._visible[section.key]]
 
+        def visible_collection_keys(self):
+            return PlexClient.visible_collection_keys(self)
+
     @staticmethod
     def _owned():
         """What `PlexClient.owned_collections` returns: label-slug -> the ratingKeys carrying it.
@@ -1311,6 +1315,9 @@ class TestRowsWeCannotHide:
         class _Broken:
             def sections(self):
                 raise RuntimeError("PMS unreachable")
+
+            def visible_collection_keys(self):
+                return PlexClient.visible_collection_keys(self)
 
         with pytest.raises(RuntimeError):
             unhidden_rows_visible_to(_Broken(), self._owned(), "kid")

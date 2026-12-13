@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 
 import httpx
@@ -9,7 +10,7 @@ import pytest
 import respx
 
 import shortlist.engine.clients.plextv as plextv_mod
-from shortlist.engine.clients.plextv import PlexTvClient
+from shortlist.engine.clients.plextv import DiscoverState, PlexTvClient
 from shortlist.engine.models import UserType
 from tests.unit.clients_support import FIXTURES
 
@@ -448,3 +449,63 @@ class TestPlexTvClient:
         )
         tokens = self._client().shared_server_tokens()
         assert tokens == {100: "SARAH-TOK", 200: "KID-TOK"}
+
+
+DISCOVER_FIXTURE = json.loads((FIXTURES / "plex_discover_user_state.json").read_text())
+DISCOVER_URL = re.compile(r"https://discover\.provider\.plex\.tv/library/metadata/.+")
+FILM_A, FILM_B, SHOW_C = (m["ratingKey"] for m in DISCOVER_FIXTURE["body"]["MediaContainer"]["Metadata"])
+
+
+class TestDiscoverUserState:
+    def _client(self) -> PlexTvClient:
+        return PlexTvClient("owner-tok", "machine1")
+
+    @respx.mock
+    def test_the_recorded_answer_is_parsed_for_films_and_shows(self):
+        respx.get(DISCOVER_URL).mock(return_value=httpx.Response(200, json=DISCOVER_FIXTURE["body"]))
+
+        states = self._client().discover_user_state([FILM_A, FILM_B, SHOW_C])
+
+        assert states[FILM_A] == DiscoverState(kind="movie", tmdb_ids=frozenset({111111}), view_count=1)
+        assert states[FILM_B] == DiscoverState(kind="movie", tmdb_ids=frozenset({222222}), view_count=0)
+        assert states[SHOW_C] == DiscoverState(
+            kind="show", tmdb_ids=frozenset({333333}), viewed_leaf_count=2, leaf_count=23
+        )
+
+    @respx.mock
+    def test_the_request_names_every_key_asks_for_user_state_and_carries_the_owner_token(self):
+        route = respx.get(DISCOVER_URL).mock(return_value=httpx.Response(200, json=DISCOVER_FIXTURE["body"]))
+
+        self._client().discover_user_state([FILM_A, FILM_B])
+
+        request = route.calls.last.request
+        assert request.url.path == f"/library/metadata/{FILM_A},{FILM_B}"
+        assert request.url.params["includeUserState"] == "1"
+        assert request.headers["Accept"] == "application/json"
+        assert request.headers["X-Plex-Token"] == "owner-tok"
+
+    @respx.mock
+    def test_a_hundred_and_fifty_keys_take_two_requests(self):
+        route = respx.get(DISCOVER_URL).mock(
+            return_value=httpx.Response(200, json={"MediaContainer": {"Metadata": []}})
+        )
+        keys = [f"{n:024x}" for n in range(150)]
+
+        assert self._client().discover_user_state(keys) == {}
+
+        sizes = [len(call.request.url.path.rsplit("/", 1)[1].split(",")) for call in route.calls]
+        assert sizes == [100, 50]
+
+    @respx.mock
+    def test_no_keys_make_no_request(self):
+        route = respx.get(DISCOVER_URL).mock(return_value=httpx.Response(200, json={}))
+        assert self._client().discover_user_state([]) == {}
+        assert route.call_count == 0
+
+    @pytest.mark.parametrize("status", [401, 500])
+    @respx.mock
+    def test_an_error_status_raises(self, status, monkeypatch):
+        monkeypatch.setattr(plextv_mod.http_retry.time, "sleep", lambda _: None)
+        respx.get(DISCOVER_URL).mock(return_value=httpx.Response(status))
+        with pytest.raises(httpx.HTTPStatusError):
+            self._client().discover_user_state([FILM_A])

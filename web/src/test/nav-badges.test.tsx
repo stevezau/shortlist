@@ -38,6 +38,7 @@ function renderNav() {
 beforeEach(() => {
   listCollections.mockReset();
   getUsers.mockReset();
+  getUsers.mockResolvedValue([]);
 });
 
 it("shows the Rows count on first render without visiting the Rows page", async () => {

@@ -66,7 +66,7 @@ def _labelling_plex_mock(plex: MagicMock) -> MagicMock:
     # would quietly yield nothing — the mock must carry the real shape.
     plex.fetch_items.return_value = ([], [])
 
-    def stored_label(collection, label, *, extra=None):
+    def stored_label(collection, label, *, required=(), extra=None):
         # `extra` lands in the SAME write, exactly as the real client does on a create — so the
         # constant label is already present when `_apply_shortlist_label` runs and that call
         # short-circuits without a write. A fake that ignored `extra` would leave the label absent
@@ -80,6 +80,8 @@ def _labelling_plex_mock(plex: MagicMock) -> MagicMock:
             return stored_name
 
         stored = _put(label)  # the CRITICAL label's casing is what the caller reports
+        for name in required:
+            _put(name)
         if extra is not None:
             _put(extra)
         collection._labels = current

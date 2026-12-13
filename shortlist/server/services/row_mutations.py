@@ -177,6 +177,7 @@ def create_row_in_session(session: Session, secrets, body) -> Collection:
         cold_start=body.cold_start,
         seed_window=body.seed_window,
         pick_order=body.pick_order,
+        sorted_by=body.sorted_by,
         placement=body.placement,
         show_days=body.show_days,
         seasons=body.seasons,

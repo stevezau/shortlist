@@ -627,6 +627,7 @@ def _profile_of(udata: dict) -> UserProfile:
         user_type=UserType(udata["user_type"]),
         slug=udata["slug"],
         nickname=udata["nickname"],
+        group_code=udata.get("group_code"),
     )
 
 
@@ -654,6 +655,7 @@ def _users_data(session) -> list[dict]:
             "username": u.username,
             "nickname": u.nickname or u.friendly_name,
             "plex_account_id": u.plex_account_id,
+            "group_code": u.group_code,
             "user_type": u.user_type,
             "prefs": u.prefs or {},
         }

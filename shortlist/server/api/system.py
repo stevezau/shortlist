@@ -682,6 +682,14 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
                         if not body.dry_run:
                             emit(f"Deleting collection “{collection.title}” from Plex…")
                             ctx.plex.delete_owned_collection(collection, "shortlist")
+            # Privacy-check collections an interrupted run left behind carry no `shortlist_` label, so the walk
+            # above never matched them. `delete_privacy_sentinel` accepts nothing else.
+            for sentinel in ctx.plex.privacy_sentinels():
+                deleted.append(sentinel.title)
+                deleted_detail.append({"library": "Privacy check", "person": "Shortlist", "title": sentinel.title})
+                if not body.dry_run:
+                    emit(f"Deleting privacy check collection “{sentinel.title}” from Plex…")
+                    ctx.plex.delete_privacy_sentinel(sentinel)
         except Exception as e:
             return report(), per_user_events, e
 

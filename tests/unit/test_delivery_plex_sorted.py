@@ -1,0 +1,632 @@
+"""Rows Plex sorts: delivery creates, updates and switches smart id-list rows."""
+
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+from __future__ import annotations
+
+from unittest.mock import MagicMock
+
+import pytest
+
+from shortlist.engine import delivery
+from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.delivery import deliver_rows as _deliver_rows
+from shortlist.engine.delivery import row_marker
+from shortlist.engine.models import EngineConfig, MediaType, RowSpec, plex_sort
+from tests.conftest import make_profile
+from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
+
+RATING = "audienceRating:desc"
+
+
+def deliver_rows(plex, profile, picks, config, spec, **kw):
+    """Deliver as `rows.py` does: the row's own spec decides the sort Plex is asked for."""
+    return _deliver_rows(plex, profile, picks, config, spec, plex_sort=plex_sort(spec), **kw)
+
+
+def _uri(sort: str) -> str:
+    return f"server://M/com.plexapp.plugins.library/library/sections/1/all?type=1&id=1001,1002&sort={sort}"
+
+
+def _spec(**kw) -> RowSpec:
+    kw.setdefault("sorted_by", "plex")
+    kw.setdefault("pick_order", "rating")
+    return RowSpec(slug="gems", name_template="Gems", size=5, **kw)
+
+
+def _plex(movies: MagicMock, shows: MagicMock) -> MagicMock:
+    plex = MagicMock(spec=PlexClient)
+    plex.sections.return_value = [movies, shows]
+    plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
+    plex.find_owned_collections.return_value = []
+    plex.matches_section.return_value = True
+    _labelling_plex_mock(plex)
+    # fetch_items hands back what Plex holds for the keys asked for, nothing missing.
+    plex.fetch_items.side_effect = lambda keys: ([MagicMock(ratingKey=k) for k in keys], [])
+    plex.create_smart_collection.return_value = MagicMock(ratingKey=7001, labels=[])
+    plex.create_smart_collection.return_value.labels = []
+    return plex
+
+
+def _existing(profile, *, smart: bool, keys=(1001, 1002), sort: str = RATING, title: str = "Gems") -> MagicMock:
+    row = MagicMock(ratingKey=555)
+    row.title = title + row_marker(profile.plex_account_id)
+    row.smart = smart
+    row.content = _uri(sort) if smart else None
+    row.items.return_value = [MagicMock(ratingKey=k, title=f"Movie {k - 1000}") for k in keys]
+    return row
+
+
+def _with_existing(plex: MagicMock, row: MagicMock, library) -> None:
+    plex.find_owned_collections.side_effect = lambda section, label: [row] if section is library else []
+
+
+def _log_lines(run, level: str = "INFO") -> list[str]:
+    from loguru import logger
+
+    lines: list[str] = []
+    sink = logger.add(lambda m: lines.append(str(m)), level=level)
+    try:
+        run()
+    finally:
+        logger.remove(sink)
+    return lines
+
+
+class TestCreate:
+    def test_a_new_plex_row_is_created_smart_from_the_fetched_keys(self, engine_config: EngineConfig, movies, shows):
+        plex = _plex(movies, shows)
+        order_work: list = []
+
+        diff, stored = deliver_rows(plex, make_profile(), picks(), engine_config, _spec(), order_work=order_work)
+
+        call = plex.create_smart_collection.call_args
+        assert call.args[0] is movies
+        assert call.args[1] == "Gems" + row_marker(make_profile().plex_account_id)
+        assert list(call.args[2]) == [1001, 1002]
+        assert call.args[3] == RATING
+        plex.create_collection.assert_not_called()
+        assert diff.created is True
+        assert stored == "Shortlist_sarah"
+
+    def test_a_new_plex_row_is_labelled_and_browse_hidden_like_any_row(self, engine_config, movies, shows):
+        plex = _plex(movies, shows)
+        row = plex.create_smart_collection.return_value
+
+        deliver_rows(plex, make_profile(), picks(), engine_config, _spec())
+
+        assert [(c.args[1], c.kwargs.get("extra")) for c in plex.stored_label.call_args_list] == [
+            ("shortlist_sarah", "shortlist")
+        ]
+        assert plex.stored_label.call_args.args[0] is row
+        plex.hide_from_browse.assert_called_once_with(row)
+
+    def test_a_new_plex_row_is_never_queued_for_the_ordering_pass(self, engine_config, movies, shows):
+        plex = _plex(movies, shows)
+        order_work: list = []
+
+        deliver_rows(plex, make_profile(), picks(), engine_config, _spec(), order_work=order_work)
+
+        assert order_work == []
+
+    def test_a_plex_row_whose_label_does_not_stick_is_deleted(self, engine_config, movies, shows):
+        plex = _plex(movies, shows)
+        row = plex.create_smart_collection.return_value
+        plex.stored_label.side_effect = RuntimeError("label write failed")
+
+        with pytest.raises(RuntimeError):
+            deliver_rows(plex, make_profile(), picks(), engine_config, _spec())
+
+        row.delete.assert_called_once()
+
+    @pytest.mark.parametrize("order", ["best", "new_first", "rotate"])
+    def test_an_order_plex_cannot_apply_is_created_by_hand_and_ordered_by_us(self, engine_config, movies, shows, order):
+        plex = _plex(movies, shows)
+        order_work: list = []
+
+        deliver_rows(plex, make_profile(), picks(), engine_config, _spec(pick_order=order), order_work=order_work)
+
+        plex.create_smart_collection.assert_not_called()
+        plex.create_collection.assert_called_once()
+        assert len(order_work) == 1
+
+
+class TestUpdateInPlace:
+    def test_a_membership_change_replaces_the_rule_and_keeps_the_row(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=True, keys=(1001, 1003))
+        _with_existing(plex, row, movies)
+        order_work: list = []
+
+        breakdown: list[dict] = []
+        diff, _ = deliver_rows(
+            plex, profile, picks(), engine_config, _spec(), order_work=order_work, breakdown=breakdown
+        )
+
+        assert plex.set_smart_items.call_args.args == (row, [1001, 1002], RATING)
+        plex.set_items.assert_not_called()
+        plex.create_smart_collection.assert_not_called()
+        plex.delete_owned_collection.assert_not_called()
+        assert order_work == []
+        assert diff.created is False
+        assert diff.added == ["Movie 2"]
+        assert diff.removed == ["Movie 3"]
+        assert breakdown[0]["rating_key"] == 555
+
+    def test_a_changed_sort_alone_rewrites_the_rule(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=True, sort="random")
+        _with_existing(plex, row, movies)
+
+        deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[])
+
+        assert plex.set_smart_items.call_args.args == (row, [1001, 1002], RATING)
+
+    def test_a_row_that_already_matches_is_not_written(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=True)
+        _with_existing(plex, row, movies)
+        order_work: list = []
+
+        diff, _ = deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=order_work)
+
+        plex.set_smart_items.assert_not_called()
+        plex.set_items.assert_not_called()
+        assert order_work == []
+        assert diff.kept == ["Movie 1", "Movie 2"]
+
+    def test_a_pick_that_vanished_is_reported_and_left_out_of_the_rule(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=True, keys=(1001,))
+        _with_existing(plex, row, movies)
+        plex.fetch_items.side_effect = lambda keys: ([], list(keys))
+
+        breakdown: list[dict] = []
+        diff, _ = deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], breakdown=breakdown)
+
+        assert plex.set_smart_items.call_args.args == (row, [1001], RATING)
+        assert diff.added == []
+        assert [p["rating_key"] for p in breakdown[0]["picks"]] == [1001]
+
+    def test_a_row_the_owner_moved_back_to_shortlist_sorting_does_not_use_the_smart_write(
+        self, engine_config, movies, shows
+    ):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=False, keys=(1001, 1003))
+        _with_existing(plex, row, movies)
+
+        deliver_rows(plex, profile, picks(), engine_config, _spec(sorted_by="shortlist"), order_work=[])
+
+        plex.set_smart_items.assert_not_called()
+        plex.set_items.assert_called_once()
+
+
+class TestSwitchingWhoSorts:
+    def _calls(self, plex: MagicMock) -> list[str]:
+        return [
+            c[0]
+            for c in plex.mock_calls
+            if c[0] in {"create_smart_collection", "create_collection", "delete_owned_collection"}
+        ]
+
+    def test_a_row_moved_to_plex_is_created_smart_before_the_old_one_is_deleted(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        old = _existing(profile, smart=False)
+        _with_existing(plex, old, movies)
+
+        breakdown: list[dict] = []
+        diff, _ = deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], breakdown=breakdown)
+
+        assert self._calls(plex) == ["create_smart_collection", "delete_owned_collection"]
+        assert plex.delete_owned_collection.call_args.args[0] is old
+        assert plex.create_smart_collection.call_args.args[3] == RATING
+        plex.set_items.assert_not_called()
+        assert diff.created is True
+        assert breakdown[0]["rating_key"] == 7001
+
+    def test_a_row_moved_to_shortlist_is_created_by_hand_before_the_old_one_is_deleted(
+        self, engine_config, movies, shows
+    ):
+        plex, profile = _plex(movies, shows), make_profile()
+        old = _existing(profile, smart=True)
+        _with_existing(plex, old, movies)
+        order_work: list = []
+
+        diff, _ = deliver_rows(
+            plex, profile, picks(), engine_config, _spec(sorted_by="shortlist"), order_work=order_work
+        )
+
+        assert self._calls(plex) == ["create_collection", "delete_owned_collection"]
+        assert plex.delete_owned_collection.call_args.args[0] is old
+        plex.create_smart_collection.assert_not_called()
+        assert len(order_work) == 1
+        assert diff.created is True
+
+    def test_the_new_row_is_labelled_before_the_old_one_is_deleted(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=False), movies)
+
+        deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[])
+
+        names = [c[0] for c in plex.mock_calls]
+        assert names.index("stored_label") < names.index("delete_owned_collection")
+
+    def test_a_failed_create_keeps_the_old_row_and_deletes_nothing(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        old = _existing(profile, smart=False)
+        _with_existing(plex, old, movies)
+        plex.create_smart_collection.side_effect = RuntimeError("PMS refused")
+
+        breakdown: list[dict] = []
+        diff, stored = deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], breakdown=breakdown)
+
+        plex.delete_owned_collection.assert_not_called()
+        assert diff.created is False
+        assert breakdown[0]["rating_key"] == 555
+        assert stored == "Shortlist_sarah"
+
+    def test_a_failed_create_names_the_reason_in_the_warning(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=False), movies)
+        plex.create_smart_collection.side_effect = RuntimeError("PMS refused")
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[]), level="WARNING"
+        )
+
+        assert any("RuntimeError" in line and "PMS refused" not in line for line in lines)
+
+    def test_a_dry_run_switch_writes_nothing(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=False), movies)
+
+        diff, _ = deliver_rows(plex, profile, picks(), engine_config, _spec(), dry_run=True, order_work=[])
+
+        plex.create_smart_collection.assert_not_called()
+        plex.create_collection.assert_not_called()
+        plex.delete_owned_collection.assert_not_called()
+        plex.set_smart_items.assert_not_called()
+        assert diff.created is True
+
+    def test_a_dry_run_switch_is_logged(self, engine_config, movies, shows):
+        from loguru import logger
+
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=False), movies)
+        lines: list[str] = []
+        sink = logger.add(lambda m: lines.append(str(m)), level="INFO")
+        try:
+            deliver_rows(plex, profile, picks(), engine_config, _spec(), dry_run=True, order_work=[])
+        finally:
+            logger.remove(sink)
+
+        assert any("would rebuild" in line and "so Plex sorts it" in line for line in lines), lines
+
+    def test_a_dry_run_switch_to_shortlist_names_shortlist(self, engine_config, movies, shows):
+        from loguru import logger
+
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=True), movies)
+        lines: list[str] = []
+        sink = logger.add(lambda m: lines.append(str(m)), level="INFO")
+        try:
+            deliver_rows(
+                plex, profile, picks(), engine_config, _spec(sorted_by="shortlist"), dry_run=True, order_work=[]
+            )
+        finally:
+            logger.remove(sink)
+
+        assert any("would rebuild" in line and "so Shortlist sorts it" in line for line in lines), lines
+
+    def test_a_rename_rebuild_of_a_plex_row_stays_smart(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        old = _existing(profile, smart=True)
+
+        rebuilt = delivery._rebuild_under_name(
+            plex,
+            movies,
+            profile,
+            picks(),
+            old,
+            title="Gems" + row_marker(profile.plex_account_id),
+            label="shortlist_sarah",
+            display="Gems",
+            label_prefix="shortlist",
+            poster=None,
+            artist=None,
+            order_work=[],
+            on_write=None,
+            plex_sort=RATING,
+        )
+
+        assert rebuilt is not None
+        plex.create_smart_collection.assert_called_once()
+        plex.create_collection.assert_not_called()
+
+
+class TestACopyOfEachKindWithTheSameTitle:
+    """A switch whose old-row delete failed leaves a hand-picked and a smart row under one title."""
+
+    def _both(self, plex, profile, movies, *, smart_keys=(1001, 1003)):
+        hand = _existing(profile, smart=False, keys=(1001, 1003))
+        hand.ratingKey = 555
+        smart = _existing(profile, smart=True, keys=smart_keys)
+        smart.ratingKey = 777
+        plex.find_owned_collections.side_effect = lambda section, label: [hand, smart] if section is movies else []
+        return hand, smart
+
+    def test_the_copy_the_ledger_names_is_updated_and_the_other_kind_is_deleted(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand, smart = self._both(plex, profile, movies)
+
+        deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], delivered_keys={"1": 777})
+
+        assert plex.set_smart_items.call_args.args == (smart, [1001, 1002], RATING)
+        assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [hand]
+        plex.create_smart_collection.assert_not_called()
+        plex.create_collection.assert_not_called()
+
+    def test_without_a_ledger_key_the_copy_of_the_wanted_kind_is_still_the_row(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand, smart = self._both(plex, profile, movies)
+
+        breakdown: list[dict] = []
+        deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], breakdown=breakdown)
+
+        assert plex.set_smart_items.call_args.args[0] is smart
+        assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [hand]
+        plex.create_smart_collection.assert_not_called()
+        assert breakdown[0]["rating_key"] == 777
+        assert breakdown[0]["duplicates_removed"] == ["Gems"]
+
+    def test_a_row_moved_to_shortlist_keeps_the_hand_picked_copy(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand, smart = self._both(plex, profile, movies)
+
+        deliver_rows(plex, profile, picks(), engine_config, _spec(sorted_by="shortlist"), order_work=[])
+
+        assert plex.set_items.call_args.args[0] is hand
+        assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [smart]
+        plex.create_collection.assert_not_called()
+
+    def test_a_dry_run_deletes_nothing(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        self._both(plex, profile, movies)
+
+        deliver_rows(plex, profile, picks(), engine_config, _spec(), dry_run=True, order_work=[])
+
+        plex.delete_owned_collection.assert_not_called()
+
+    def test_a_failed_delete_of_the_other_copy_does_not_fail_the_row(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _hand, smart = self._both(plex, profile, movies)
+        plex.delete_owned_collection.side_effect = RuntimeError("PMS busy")
+
+        deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[])
+
+        assert plex.set_smart_items.call_args.args[0] is smart
+
+
+class TestAnotherRowsCollectionIsNeverAStray:
+    """Two of one person's rows can render one title in one library; each is the other's look-alike."""
+
+    def _both(self, plex, profile, movies):
+        hand = _existing(profile, smart=False)
+        hand.ratingKey = 555
+        smart = _existing(profile, smart=True)
+        smart.ratingKey = 777
+        plex.find_owned_collections.side_effect = lambda section, label: [hand, smart] if section is movies else []
+        return hand, smart
+
+    def test_the_other_kind_is_deleted_when_no_other_row_holds_it(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand, _smart = self._both(plex, profile, movies)
+
+        deliver_rows(
+            plex, profile, picks(), engine_config, _spec(), order_work=[], other_rows_keys={"1": frozenset({9})}
+        )
+
+        assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [hand]
+
+    def test_a_collection_another_row_holds_in_this_library_is_kept(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        self._both(plex, profile, movies)
+
+        deliver_rows(
+            plex, profile, picks(), engine_config, _spec(), order_work=[], other_rows_keys={"1": frozenset({555})}
+        )
+
+        plex.delete_owned_collection.assert_not_called()
+        # The smart copy is the row: taking the other row's hand-picked one would rebuild it as smart.
+        plex.create_smart_collection.assert_not_called()
+        plex.create_collection.assert_not_called()
+        plex.set_items.assert_not_called()
+
+    def test_a_key_another_row_holds_in_a_different_library_does_not_protect_a_stray(
+        self, engine_config, movies, shows
+    ):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand, _smart = self._both(plex, profile, movies)
+
+        deliver_rows(
+            plex, profile, picks(), engine_config, _spec(), order_work=[], other_rows_keys={"2": frozenset({555})}
+        )
+
+        assert [c.args[0] for c in plex.delete_owned_collection.call_args_list] == [hand]
+
+
+class TestAnEmptyRuleIsNeverWritten:
+    def test_a_row_whose_every_pick_vanished_is_left_as_it_is(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=True, keys=(1003,))
+        _with_existing(plex, row, movies)
+        plex.fetch_items.side_effect = lambda keys: ([], list(keys))
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[]), "WARNING"
+        )
+
+        plex.set_smart_items.assert_not_called()
+        plex.set_items.assert_not_called()
+        plex.create_smart_collection.assert_not_called()
+        plex.delete_owned_collection.assert_not_called()
+        assert any(
+            profile.username in line and "Gems" in line and "Movies" in line and "empty" in line for line in lines
+        )
+
+
+class TestTheAuditSaysWhatChanged:
+    def test_a_sort_only_change_is_in_the_diff_the_breakdown_and_the_log(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=True, sort="originallyAvailableAt:desc")
+        _with_existing(plex, row, movies)
+        breakdown: list[dict] = []
+
+        seen: list = []
+        lines = _log_lines(
+            lambda: seen.append(
+                deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], breakdown=breakdown)[0]
+            )
+        )
+
+        change = "release date -> Plex rating"
+        assert seen[0].sort_change == change
+        assert breakdown[0]["sort_change"] == change
+        assert any(change in line for line in lines), lines
+
+    def test_a_dry_run_names_the_sort_change(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=True, sort="random"), movies)
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), dry_run=True, order_work=[])
+        )
+
+        assert any("shuffle -> Plex rating" in line for line in lines), lines
+
+    def test_an_unchanged_sort_reports_no_change(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=True, keys=(1001, 1003)), movies)
+
+        diff, _ = deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[])
+
+        assert diff.sort_change == ""
+
+    def test_a_switch_reports_what_the_old_row_held_and_names_the_replaced_row(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        old = _existing(profile, smart=False, keys=(1001, 1003))
+        _with_existing(plex, old, movies)
+        breakdown: list[dict] = []
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], breakdown=breakdown)
+        )
+
+        assert breakdown[0]["removed"] == ["Movie 3"]
+        assert any("555" in line and "so Plex sorts it" in line for line in lines), lines
+
+
+class TestAClaimedCollectionIsNeverRebuilt:
+    def test_a_claimed_twin_of_the_wanted_kind_is_never_swapped_in(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand = _existing(profile, smart=False)
+        twin = _existing(profile, smart=True)
+        twin.ratingKey = 777
+        plex.find_owned_collections.side_effect = lambda section, label: [hand, twin] if section is movies else []
+
+        delivery_args = (plex, profile, picks(), engine_config, _spec())
+        deliver_rows(*delivery_args, order_work=[], delivered_keys={"1": 555}, other_rows_keys={"1": frozenset({777})})
+
+        plex.set_smart_items.assert_not_called()
+        assert all(c.args[0] is not twin for c in plex.delete_owned_collection.call_args_list)
+
+    def test_a_collection_another_row_holds_is_not_switched_or_deleted(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        other_row = _existing(profile, smart=False)
+        _with_existing(plex, other_row, movies)
+
+        diff, _ = deliver_rows(
+            plex, profile, picks(), engine_config, _spec(), order_work=[], other_rows_keys={"1": frozenset({555})}
+        )
+
+        plex.delete_owned_collection.assert_not_called()
+        assert plex.create_smart_collection.call_args.args[3] == RATING
+        assert diff.created is True
+
+
+class TestAPlexErrorNeverReachesTheLog:
+    SECRET = "(500) server error; http://pms/library/collections?X-Plex-Token=abc123"
+
+    def _rebuild_args(self, plex, movies, profile, old, **kw):
+        return dict(
+            plex=plex, section=movies, profile=profile, picks=picks(), old=old,
+            title="Gems" + row_marker(profile.plex_account_id), label="shortlist_sarah", display="Gems",
+            label_prefix="shortlist", poster=None, artist=None, order_work=[], on_write=None, **kw,
+        )  # fmt: skip
+
+    def test_a_failed_rebuild_logs_its_type_and_status_only(self, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        plex.create_smart_collection.side_effect = RuntimeError(self.SECRET)
+        plex.create_collection.side_effect = RuntimeError(self.SECRET)
+        reasons: list[str] = []
+
+        lines = _log_lines(
+            lambda: delivery._rebuild_under_name(
+                **self._rebuild_args(plex, movies, profile, _existing(profile, smart=True), on_failure=reasons.append)
+            ),
+            level="DEBUG",
+        )
+
+        assert reasons == ["RuntimeError, HTTP 500"]
+        assert not any("abc123" in line or "X-Plex-Token" in line for line in lines), lines
+
+    def test_a_failed_switch_does_not_log_the_message(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=False), movies)
+        plex.create_smart_collection.side_effect = RuntimeError(self.SECRET)
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[]), level="DEBUG"
+        )
+
+        assert any("could not rebuild" in line and "HTTP 500" in line for line in lines), lines
+        assert not any("abc123" in line for line in lines), lines
+
+    def test_a_failed_duplicate_delete_does_not_log_the_message(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        hand, smart = _existing(profile, smart=False), _existing(profile, smart=True)
+        hand.ratingKey, smart.ratingKey = 555, 777
+        plex.find_owned_collections.side_effect = lambda section, label: [hand, smart] if section is movies else []
+        plex.delete_owned_collection.side_effect = RuntimeError(self.SECRET)
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[]), level="DEBUG"
+        )
+
+        assert any("could not delete a duplicate" in line and "HTTP 500" in line for line in lines), lines
+        assert not any("abc123" in line for line in lines), lines
+
+
+class TestSortsInPlainWords:
+    @pytest.mark.parametrize(
+        ("current", "wanted", "words"),
+        [
+            ("audienceRating:desc", "originallyAvailableAt:desc", "Plex rating -> release date"),
+            ("originallyAvailableAt:desc", "random", "release date -> shuffle"),
+            (None, "random", "none -> shuffle"),
+            ("someFutureSort:asc", "random", "someFutureSort:asc -> shuffle"),
+        ],
+    )
+    def test_a_change_reads_as_words(self, current, wanted, words):
+        assert delivery._sort_change_words(current, wanted) == words
+
+    def test_a_changed_sort_is_logged_in_words(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        row = _existing(profile, smart=True, sort="random")
+        _with_existing(plex, row, movies)
+
+        lines = _log_lines(
+            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[], dry_run=True)
+        )
+
+        assert any("shuffle -> Plex rating" in line for line in lines), lines
+        assert not any("audienceRating" in line for line in lines), lines

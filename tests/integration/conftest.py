@@ -2,16 +2,35 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
-from shortlist.server.db.models import Server, User
+from shortlist.server.db.models import Job, Server, User
 from tests.shared_app import app_for
 
 OWNER_ID = 555000001
+
+
+def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
+    """Let jobs queued after a run (watch sync, prune) finish: they write settings the plan fingerprint covers."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        with app.state.sessions() as session:
+            busy = session.query(Job).filter(Job.status.in_(("queued", "running"))).count()
+        if not busy:
+            return
+        time.sleep(0.1)
+    raise AssertionError("background jobs still running")
+
+
+@pytest.fixture(autouse=True)
+def _no_share_filter_waits(no_share_filter_waits) -> None:
+    """Every run an integration test starts skips the share-filter waits (see tests/conftest.py)."""
+
 
 # plex.tv `GET /api/v2/user` — the same payload the PIN login (auth.py) and the wizard's capability
 # probe already read from a live server; `thumb` is the one key the user sync adds on top.

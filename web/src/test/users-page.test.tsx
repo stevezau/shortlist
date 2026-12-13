@@ -76,6 +76,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getUsers: () => getUsers(),
+      getNotifications: () => Promise.reject(new Error("no notifications")),
       getRequestRowSources: (pattern: string) => getRequestRowSources(pattern),
       getPrivacyStatus: () => getPrivacyStatus(),
       listCollections: () => listCollections(),

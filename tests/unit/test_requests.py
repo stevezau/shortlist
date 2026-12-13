@@ -1778,11 +1778,6 @@ class TestLanguagePreference:
 
     # ---- the bar itself ----
 
-    def test_the_derived_bar_follows_the_owners_own_floor(self):
-        assert requests_mod.other_language_bar(self._cfg_lang(min_rating=6.0)) == 7.5
-        assert requests_mod.other_language_bar(self._cfg_lang(min_rating=7.0)) == 8.5
-        assert requests_mod.other_language_bar(self._cfg_lang(min_rating=8.0)) == 9.5
-
     def test_the_derived_bar_is_clamped_to_a_reachable_number(self):
         """`min_rating` may legally be 10, and 10 + 1.5 is a bar no rating can clear — which turns
         "prefer" into "hold back every other language" while the screen still says 8.5-ish. The

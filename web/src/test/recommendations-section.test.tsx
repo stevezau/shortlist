@@ -14,7 +14,8 @@ const { putSettings, previewWebPrompt } = vi.hoisted(() => ({
 
 vi.mock("@/lib/api", () => ({
   apiErrorMessage: (_error: unknown, fallback: string) => fallback,
-  api: { putSettings, previewWebPrompt, testConnection: vi.fn() },
+  // Never answers: these tests render with no defaults loaded, as they did before the call was mocked.
+  api: { putSettings, previewWebPrompt, testConnection: vi.fn(), getSettingDefaults: () => new Promise(() => {}) },
 }));
 
 function renderSection(settings: Settings, expand = true) {
@@ -34,6 +35,13 @@ function renderSection(settings: Settings, expand = true) {
     const summary = screen.getAllByText(title).map((node) => node.closest("summary")).find(Boolean);
     if (summary && !(summary.parentElement as HTMLDetailsElement).open) fireEvent.click(summary);
   }
+}
+
+// "Write your own" stays disabled until the built-in template has loaded; a click before that does nothing.
+async function enabledWriteYourOwn() {
+  const button = await screen.findByRole("button", { name: "Write your own" });
+  await waitFor(() => expect(button).toBeEnabled());
+  return button;
 }
 
 describe("RecommendationsSection", () => {
@@ -396,7 +404,7 @@ describe("RecommendationsSection", () => {
       inert: false,
     });
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["llm_web"] });
-    await userEvent.click(await screen.findByRole("button", { name: "Write your own" }));
+    await userEvent.click(await enabledWriteYourOwn());
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     expect(putSettings.mock.calls.at(-1)?.[0]["llm_web.instructions"]).toBe("");
     // Trailing whitespace is still the template.
@@ -414,7 +422,7 @@ describe("RecommendationsSection", () => {
       inert: false,
     });
     renderSection({ "llm_web.instructions": "", "candidates.sources": ["llm_web"] });
-    await userEvent.click(await screen.findByRole("button", { name: "Write your own" }));
+    await userEvent.click(await enabledWriteYourOwn());
     await userEvent.type(screen.getByLabelText("AI instructions"), " No horror.");
     await waitFor(() =>
       expect(putSettings).toHaveBeenCalledWith(

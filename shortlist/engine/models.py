@@ -9,6 +9,9 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote
+
+from loguru import logger
 
 from shortlist.engine.web_guidance import AiInstructions
 
@@ -32,6 +35,25 @@ class UserType(StrEnum):
 # the literal separately — one knob nobody turned, and one hardcode that could drift from it. This
 # constant is now the single place either could change.
 LABEL_PREFIX = "shortlist"
+# Group labels (`shortlistgroup_<bit>_<value>`) on a private row let a share filter hide it with 7 shared excludes
+# instead of one per person. The prefix deliberately does not start with `shortlist_`, so nothing that resolves an
+# owner from a `shortlist_` label can read one as a person (plex-safety rule 4).
+GROUP_LABEL_PREFIX = "shortlistgroup"
+GROUP_BITS = 7
+
+
+def is_group_label(value: str) -> bool:
+    """Decoded and case-folded, because Plex title-cases what it stores."""
+    return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
+
+
+#: Seconds a share-filter write must trail the previous one for the PMS to be pushed a notice and apply it. A
+#: narrowing written 8, 15, 25 and 40 s after the previous write all applied; the losses were at 4 s, so 30 is
+#: generous and is paid once per pass (`filter_flush`).
+FLUSH_GAP_S = 30.0
+#: Seconds a check waits after a share-filter flush before it trusts a read of what an account can list: the PMS
+#: applies a change about 25 s after the push (`pms_share_filter_boolean_semantics.json`), and this adds margin.
+APPLY_WAIT_S = 45.0
 
 
 def is_human_rating(value: float | None) -> bool:
@@ -441,6 +463,8 @@ class UserProfile:
     # What identified that account when it was chosen (``{"created_at", "plex_id"}``); None for a choice made
     # before it was recorded, which is trusted until a run reads Overseerr and records it.
     seerr_identity: dict | None = None
+    # The 7-bit group code this account's rows carry as group labels; None until one is claimed.
+    group_code: int | None = None
 
     def __post_init__(self) -> None:
         if not self.slug:
@@ -702,9 +726,9 @@ class RowSpec:
     # How this row's picks are ORDERED in the delivered collection — "best" (our ranking), "rating"
     # (highest TMDB score first), "newest" (most recent release first), "shuffle" (a different order
     # each day), "new_first" (titles that arrived this run lead) or "rotate" (the front advances by one
-    # title a day, so every pick gets a turn there). Plex only sorts a collection by release date,
-    # alphabetically, or by the custom order we write, so every one of these is applied here and
-    # delivered as that custom order.
+    # title a day, so every pick gets a turn there). Plex only sorts a hand-picked collection by release
+    # date, alphabetically, or by the custom order we write, so with `sorted_by == "shortlist"` every one of
+    # these is applied here and delivered as that custom order.
     #
     # "new_first" and "rotate" are issue #63's two asks. Both are PRESENTATION, like the rest of this
     # setting: neither changes which titles the row holds or which ones leave it, so neither can be
@@ -714,6 +738,12 @@ class RowSpec:
     # like `refresh_days`): the right order is a property of what a row IS, so a server-wide default
     # would be a setting nobody sets.
     pick_order: str = "best"
+    # Who sorts the delivered collection: "shortlist" (today's behaviour) or "plex", a smart collection over a
+    # fixed id list that Plex sorts by `PLEX_SORTS[pick_order]`. Migration 0056 ruled smart rows out because it
+    # assumed a label filter, which Plex re-evaluates over the whole library; an id list is built by Plex in
+    # milliseconds, and share filters hide it exactly like a hand-picked row
+    # (tests/fixtures/pms_smart_id_list_row.json). Only the orders in `PLEX_SORTS` can be Plex's.
+    sorted_by: str = "shortlist"
     # Which surfaces the OWNER's own collection appears on: "both" (Home + Library Recommended, the
     # default), "home", "library", or "off" (neither — the Collections tab only, since promote()
     # always browse-hides). "off" is a STRING, not None: `placement_friends=None` already means
@@ -827,6 +857,35 @@ class RowSpec:
     def label(self) -> str | None:
         """The privacy label for a shared row; per-person rows use the user's own label instead."""
         return f"{SHARED_LABEL_PREFIX}{self.slug}" if self.shared else None
+
+
+#: Who sorts a row's delivered collection. "plex" makes it a Plex smart collection, which only the orders in
+#: `PLEX_SORTS` can use.
+SORTED_BY_SHORTLIST = "shortlist"
+SORTED_BY_PLEX = "plex"
+SORTERS = frozenset({SORTED_BY_SHORTLIST, SORTED_BY_PLEX})
+#: The only orders Plex can apply itself, as the `sort=` of a smart row's rule. "best", "new_first" and "rotate"
+#: are Shortlist's own and have no Plex sort; "shuffle" is `random`, which Plex keeps between ordinary Home loads
+#: and reshuffles when it rebuilds the hub.
+PLEX_SORTS = {"rating": "audienceRating:desc", "newest": "originallyAvailableAt:desc", "shuffle": "random"}
+
+
+def plex_sort(spec: RowSpec) -> str | None:
+    """The Plex sort for a row Plex sorts, or None when Shortlist sorts it.
+
+    The API refuses "plex" with an order Plex cannot apply, so a "plex" row with no Plex sort reached the
+    database another way: it is logged, and Shortlist sorts it.
+    """
+    if spec.sorted_by != SORTED_BY_PLEX:
+        return None
+    sort = PLEX_SORTS.get(spec.pick_order)
+    if sort is None:
+        logger.warning(
+            "Row '{}' asks Plex to sort it by '{}', which Plex cannot apply. Shortlist sorts it instead.",
+            spec.slug,
+            spec.pick_order,
+        )
+    return sort
 
 
 # How much of a show Sonarr takes, as `addOptions.monitor` (MonitorTypes in Sonarr's
@@ -1581,6 +1640,13 @@ class EngineConfig:
     # None, NOT an empty default: an empty catalogue read as "no such season" everywhere, which silently
     # emptied the #121 title claim. Read it through `season_catalogue`, which refuses a missing one.
     seasons: Mapping[str, Any] | None = None  # seasons.Catalogue; Any avoids an import cycle
+    # Group labels on private rows, and share filters trimmed to group excludes. False keeps one exclude per person.
+    group_labels: bool = False
+    # Seconds to wait for Plex to apply a share-filter write before a check reads it back.
+    filter_apply_wait_s: float = APPLY_WAIT_S
+    # Seconds that must pass after the last share-filter write of a pass before it is re-sent unchanged so the PMS
+    # applies every write of the pass (`filter_flush`). 0 turns the flush off.
+    filter_flush_gap_s: float = FLUSH_GAP_S
 
     def season_catalogue(self) -> Mapping[str, Any]:
         """The season catalogue, for a reader that needs one: a row in season, or a name using the season.
@@ -1662,6 +1728,8 @@ class CollectionDiff:
     delivered_keys: list[int] | None = None
     # True only after delivery reread the existing collection and needed no membership write.
     membership_unchanged: bool = False
+    # A Plex-sorted row whose sort changed: "<old sort> -> <new sort>"; "" when it did not.
+    sort_change: str = ""
 
 
 @dataclass
@@ -1678,6 +1746,10 @@ class OwnedRow:
     # The TYPES of library the rows are in ("movie", "show"). A share filter is per type
     # (`filterMovies`, `filterTelevision`), so this is which filters have a row of theirs to hide.
     section_types: set[str] = field(default_factory=set)
+    # Parallel to `rating_keys`: that collection's lowercased group labels, and its library section's key.
+    # Left out of equality so a row compares by what it has always compared by.
+    group_labels: list[frozenset[str]] = field(default_factory=list, compare=False)
+    section_keys: list[str] = field(default_factory=list, compare=False)
 
 
 @dataclass
@@ -1816,6 +1888,26 @@ class RunReport:
     # any run's user list — so without this, "what changed on whose share at 03:31" would have no
     # answer for them at all (plex-safety rule 10).
     filter_writes: dict[int, dict] = field(default_factory=dict)
+    # plex account id -> `ctx.clock()` of its latest share-filter write that no flush has covered yet.
+    unflushed_filter_writes: dict[int, float] = field(default_factory=dict)
+    # plex account id -> (`ctx.clock()` of its last write, `ctx.clock()` when the flush covering it finished).
+    # Plex applies a write ~25s after it, flushed or not, so the spot-check still needs the write time.
+    flushed_filter_writes: dict[int, tuple[float, float]] = field(default_factory=dict)
+    # Group-label writes of this run, in call order: {"action": "add" | "remove" | "delete_sentinel" | "conflict",
+    # "section_key", "label", "rating_keys", "applied", "error"?}; a conflict entry is {"action": "conflict",
+    # "code", "slugs"}. In a dry run filled with what WOULD happen, `applied` False.
+    group_label_writes: list[dict] = field(default_factory=list)
+    # plex account id -> the group code the server verified this run (the server persists it). Accounts whose
+    # sharing is left alone are listed in `group_verifications_cleared`: their record must be deleted.
+    group_verifications: dict[int, int] = field(default_factory=dict)
+    group_verifications_cleared: list[int] = field(default_factory=list)
+    # The trim: plex account id -> {username, fields: {field: (before, after)}, removed, verified, undone};
+    # username -> why an account was not trimmed; whether a trim pass ran at all.
+    filter_trims: dict[int, dict] = field(default_factory=dict)
+    trim_skipped: dict[str, str] = field(default_factory=dict)
+    trim_ran: bool = False
+    # Whether a flush of share-filter writes ran this pass (`filter_flush.flush_filters`).
+    filter_flushed: bool = False
     # Managed-recommendation shelf outcomes for this run — a run-level audit of a server-wide Plex
     # write (plex-safety rule 10). TWO kinds of entry, and a consumer has to branch on them:
     #   * a MOVE — `moved` (the row titles) and `verified` (did the shelf actually end up that way);

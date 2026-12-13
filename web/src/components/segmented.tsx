@@ -19,7 +19,8 @@ export function Segmented<T extends string>({
   ariaLabel,
   joined = false,
 }: {
-  value: T;
+  /** `null` when nothing is selected yet. */
+  value: T | null;
   options: {
     value: T;
     label: ReactNode;

@@ -119,9 +119,10 @@ describe("RowSourcesField", () => {
   it("says the row has fallen back to the global set when Custom is left with nothing ticked", async () => {
     renderLive(["tmdb_similar"]);
 
-    await userEvent.click(
-      screen.getByLabelText(/Enable TMDB similar titles for this row/i),
-    );
+    // The switches stay locked until the settings arrive; a click before that does nothing.
+    const tmdb = screen.getByLabelText(/Enable TMDB similar titles for this row/i);
+    await waitFor(() => expect(tmdb).toBeEnabled());
+    await userEvent.click(tmdb);
 
     // It used to snap silently back to the global view, switches and all.
     expect(await screen.findByRole("status")).toHaveTextContent(

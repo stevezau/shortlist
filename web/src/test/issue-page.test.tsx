@@ -61,6 +61,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
+      getVersion: () => Promise.reject(new Error("no version")),
       supportStatus: () => supportStatus(),
       enableSupport: () => enableSupport(),
       disableSupport: () => disableSupport(),
@@ -104,7 +105,7 @@ const TEACUP_BUG: SupportTitleLookup = {
   query: "Teacup",
   rows: [
     {
-      user: "chris35352",
+      user: "robin_test",
       title: "Teacup",
       tmdb_id: 226637,
       watched_record: false,
@@ -118,8 +119,8 @@ const TEACUP_BUG: SupportTitleLookup = {
       problem: true,
     },
   ],
-  flagged: ["chris35352"],
-  flagged_detail: ["chris35352 (Teacup)"],
+  flagged: ["robin_test"],
+  flagged_detail: ["robin_test (Teacup)"],
   capped: false,
   text: "=== Shortlist support · title lookup ===\nPROBLEM\n=== end ===",
 };
@@ -150,6 +151,8 @@ beforeEach(() => {
   } satisfies SupportRows);
   supportLibraries.mockResolvedValue({ libraries: [], error: null, text: "l" });
   supportTitle.mockResolvedValue(TEACUP_BUG);
+  // Never answers: the per-person tests only check the request is made.
+  supportPerson.mockReturnValue(new Promise(() => {}));
   supportSurfaces.mockResolvedValue({
     rows: [],
     on_owner_home: [],
@@ -172,7 +175,7 @@ beforeEach(() => {
   supportTimeline.mockResolvedValue({ entries: [], text: "t" });
   supportSuggestions.mockResolvedValue({
     people: [
-      { slug: "chris35352", display_name: "Chris", enabled: true },
+      { slug: "robin_test", display_name: "Chris", enabled: true },
       { slug: "svoiss", display_name: "svoiss", enabled: false },
     ],
     titles: ["Teacup", "Severance"],
@@ -230,7 +233,7 @@ describe("IssuePage — the title check", () => {
 
     expect(
       await screen.findByText(
-        /given even though the row is set to show nothing they've watched: chris35352 \(Teacup\)/i,
+        /given even though the row is set to show nothing they've watched: robin_test \(Teacup\)/i,
       ),
     ).toBeTruthy();
     expect(supportTitle).toHaveBeenCalledWith("Teacup");
@@ -248,7 +251,7 @@ describe("IssuePage — the title check", () => {
     );
     await userEvent.type(screen.getByLabelText(/title/i), "Teacup");
     await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
-    await screen.findByText(/chris35352 \(Teacup\)/i);
+    await screen.findByText(/robin_test \(Teacup\)/i);
 
     const copyButtons = await screen.findAllByRole("button", {
       name: /copy for support/i,
@@ -390,11 +393,11 @@ describe("IssuePage — every check is reachable", () => {
     ).toBe(true);
     expect(supportPerson).not.toHaveBeenCalled();
 
-    await userEvent.type(screen.getByLabelText(/plex username/i), "chris35352");
+    await userEvent.type(screen.getByLabelText(/plex username/i), "robin_test");
     await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
 
     await waitFor(() =>
-      expect(supportPerson).toHaveBeenCalledWith("chris35352"),
+      expect(supportPerson).toHaveBeenCalledWith("robin_test"),
     );
   });
 
@@ -566,7 +569,7 @@ describe("IssuePage — the inputs help you get them right", () => {
     );
     const options = [...document.querySelectorAll(`#${listId} option`)];
     expect(options.map((o) => o.getAttribute("value"))).toEqual([
-      "chris35352",
+      "robin_test",
       "svoiss",
     ]);
     expect(options[0]!.textContent).toContain("Chris");
@@ -964,10 +967,10 @@ describe("IssuePage — the timeline can be narrowed to one person", () => {
     await userEvent.click(run);
     await waitFor(() => expect(supportTimeline).toHaveBeenCalledWith(""));
 
-    await userEvent.type(screen.getByLabelText(/plex username/i), "chris35352");
+    await userEvent.type(screen.getByLabelText(/plex username/i), "robin_test");
     await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
     await waitFor(() =>
-      expect(supportTimeline).toHaveBeenCalledWith("chris35352"),
+      expect(supportTimeline).toHaveBeenCalledWith("robin_test"),
     );
   });
 });

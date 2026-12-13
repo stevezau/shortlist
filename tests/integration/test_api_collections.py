@@ -96,6 +96,7 @@ COLLECTION_KEYS = {
     "req_skip_library_keys",
     "req_auto_user_tag",
     "pick_order",
+    "sorted_by",
     "placement",
     "placement_friends",
     "show_days",

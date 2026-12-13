@@ -9,7 +9,7 @@ from pathlib import Path
 from alembic import command
 
 from shortlist.server.db.session import run_migrations
-from tests.unit.test_migrations import _alembic
+from tests.migration_helpers import alembic_config
 
 
 def _theme_columns(config_dir: Path) -> dict[str, bool]:
@@ -24,7 +24,7 @@ class TestToppedUpAt0100:
         assert _theme_columns(tmp_path)["topped_up_at"] is False
 
     def test_an_existing_theme_is_never_topped_up(self, tmp_path: Path):
-        command.upgrade(_alembic(tmp_path), "0099")
+        command.upgrade(alembic_config(tmp_path), "0099")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             con.execute("INSERT INTO themes (slug, name) VALUES ('t', 'T')")
             con.commit()
@@ -37,6 +37,6 @@ class TestToppedUpAt0100:
     def test_downgrade_drops_the_column(self, tmp_path: Path):
         run_migrations(tmp_path)
 
-        command.downgrade(_alembic(tmp_path), "0099")
+        command.downgrade(alembic_config(tmp_path), "0099")
 
         assert "topped_up_at" not in _theme_columns(tmp_path)

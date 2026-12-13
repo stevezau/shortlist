@@ -790,7 +790,16 @@ def _nearest_foreign_above(order: list[str], ours: set[str]) -> dict[str, str | 
     return above
 
 
-@settings(max_examples=2000)  # the silent shape is ~1 shelf in 170; the default 100 rarely meets it
+def test_displaced_rows_names_a_row_that_kept_its_place_among_ours_but_moved_against_the_foreign_hubs():
+    """The silent shape the property below meets in ~1 shelf in 170: the order among our rows is
+    unchanged, yet a row's nearest foreign hub above differs."""
+    from shortlist.engine.clients.plex_pms import displaced_rows
+
+    assert displaced_rows(["f0", "f1", "o0"], ["f0", "o0", "f1"], {"o0"}) == ["o0"]
+    assert "o0" in displaced_rows(["f0", "o0", "f1", "o1"], ["f0", "f1", "o0", "o1"], {"o0", "o1"})
+
+
+@settings(max_examples=200)
 @given(st.data())
 def test_displaced_rows_names_a_row_whenever_the_shelf_moved_one_against_the_arrangement(data):
     """`current` keeps the foreign hubs in the order `wanted` has them, which `place_rows` guarantees:

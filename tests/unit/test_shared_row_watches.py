@@ -158,6 +158,29 @@ def profile(history=(), *, slug="alex", account=99):
     )
 
 
+def the_title_is_on_a_personal_row_too(world) -> None:
+    """Put the shared row's title (tmdb 550) on a second, personal row of the same person."""
+    with world() as s:
+        s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
+        s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
+        s.add(
+            PickRow(
+                run_id=1,
+                user_id=1,
+                collection_slug="mine",
+                section_key="1",
+                library="Movies",
+                tmdb_id=550,
+                media_type="movie",
+                rating_key=9001,
+                rank=1,
+                created_at=NOW - timedelta(days=1),
+            )
+        )
+        personal_delivery(s, 1, user_id=1, slug="mine", library="1")
+        s.commit()
+
+
 class TestASharedRowCanBeCredited:
     def test_a_start_on_a_shared_row_is_credited_with_no_pick_row_of_their_own(self, world):
         """The headline case, and the one that was silently impossible before."""
@@ -379,25 +402,7 @@ class TestTheTwoPathsDoNotCrossCredit:
 
     def test_one_title_on_both_kinds_of_row_is_one_outcome_in_the_report(self, world):
         """`resolve_outcomes` promises one outcome per person-title. Two tallies would double-count."""
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=9001,
-                    rank=1,
-                    created_at=NOW - timedelta(days=1),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
+        the_title_is_on_a_personal_row_too(world)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
 
         reconcile_watched(world, [profile()])
@@ -660,25 +665,7 @@ class TestTheTilesCannotContradictEachOther:
         """A UNION, not a sum — adding two counts would report one person-title twice."""
         from shortlist.server.services.report_service import _watched_count
 
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=9001,
-                    rank=1,
-                    created_at=NOW - timedelta(days=1),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
+        the_title_is_on_a_personal_row_too(world)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
         reconcile_watched(world, [profile()])
 
@@ -740,25 +727,7 @@ class TestTheBreakdownsAgreeWithTheTiles:
         """A SUM would report this person as watching two titles. The union counts the pair once."""
         from shortlist.server.services.report_service import effectiveness
 
-        with world() as s:
-            s.add(Collection(id=2, slug="mine", name="Mine", enabled=True))
-            s.add(Delivery(collection_slug="mine", user_slug="alex", library_key="1", rating_key=600))
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="mine",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=550,
-                    media_type="movie",
-                    rating_key=9001,
-                    rank=1,
-                    created_at=NOW - timedelta(days=1),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="mine", library="1")
-            s.commit()
+        the_title_is_on_a_personal_row_too(world)
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
         reconcile_watched(world, [profile()])
 
