@@ -270,6 +270,69 @@ class TestPlexContention:
         assert drain(idle) == 1
 
 
+class TestAJobQueuedDuringADrainStillRuns:
+    def test_a_job_queued_while_the_drain_finishes_runs_without_waiting_for_the_tick(self, state):
+        """A drain that finds another drain running returns at once. The running one had already
+        finished claiming, so without a second pass the new job waited for the scheduler tick, and
+        for ever in a test that pauses the scheduler."""
+        import threading
+
+        started, release = threading.Event(), threading.Event()
+
+        @jobs.handler("t.slow")
+        def slow(st, payload) -> dict:
+            started.set()
+            release.wait(10)
+            return {}
+
+        jobs.handler("t.late")(lambda st, payload: {})
+        jobs.enqueue(state.sessions, "t.slow")
+
+        async def scenario() -> int:
+            first = asyncio.create_task(jobs.run_pending(state))
+            assert await asyncio.to_thread(started.wait, 5)
+            late = jobs.enqueue(state.sessions, "t.late")
+            assert await jobs.run_pending(state) == 0  # the drain is busy, so this caller leaves at once
+            release.set()
+            await asyncio.wait_for(first, timeout=10)
+            await jobs.shutdown_background(state)
+            return late
+
+        late = asyncio.run(scenario())
+
+        assert _job(state.sessions, late).status == "done"
+
+    def test_a_playback_wake_during_a_drain_starts_nothing_else(self, state):
+        """A playback event may only run the read-only kind it asked for, so finding the drain busy must not
+        turn into a full drain of everything queued behind it."""
+        import threading
+
+        started, release = threading.Event(), threading.Event()
+
+        @jobs.handler("t.slow")
+        def slow(st, payload) -> dict:
+            started.set()
+            release.wait(10)
+            return {}
+
+        jobs.handler("t.late")(lambda st, payload: {})
+        jobs.enqueue(state.sessions, "t.slow")
+
+        async def scenario() -> int:
+            first = asyncio.create_task(jobs.run_pending(state))
+            assert await asyncio.to_thread(started.wait, 5)
+            late = jobs.enqueue(state.sessions, "t.late")
+            assert await jobs.drain_kind(state, "watch.reconcile") == 0
+            release.set()
+            await asyncio.wait_for(first, timeout=10)
+            await jobs.shutdown_background(state)
+            return late
+
+        late = asyncio.run(scenario())
+
+        assert _job(state.sessions, late).status == "queued"
+
+
 class TestReaderWriterConcurrency:
     """Read-only jobs run together; anything that writes to Plex does not.
 

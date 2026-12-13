@@ -529,6 +529,9 @@ async def drain_now(state, reason: str) -> None:
 class _DrainLifecycle:
     tasks: set[asyncio.Task] = field(default_factory=set)
     closing: bool = False
+    # Set by a drain that found the loop busy. The running drain may have finished claiming already,
+    # so it claims once more before it lets the lock go; otherwise the job waits for the next tick.
+    rerun: bool = False
 
 
 def _drain_lifecycle(state) -> _DrainLifecycle:
@@ -908,7 +911,8 @@ async def run_pending(state) -> int:
     `jobs.max_parallel_readonly`; anything that writes to Plex takes `plex_writer_lock`.
 
     A caller that finds the loop already running returns immediately rather than queueing behind it
-    in a request path.
+    in a request path; the running loop then claims once more before it stops, so the caller's job
+    still runs now.
 
     Note this no longer bails on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up
     the database or re-reading the roster while a run is on is harmless, and refusing to was why a
@@ -923,10 +927,19 @@ async def _run_tracked_drain(state, only_kind: str | None = None) -> int:
         return 0
 
     async def run() -> int:
-        if lifecycle.closing or _DRAIN_LOCK.locked():
+        if lifecycle.closing:
+            return 0
+        if _DRAIN_LOCK.locked():
+            # Only a full drain asks for one: a playback wake may start nothing but its own read-only kind.
+            lifecycle.rerun = lifecycle.rerun or only_kind is None
             return 0
         async with _DRAIN_LOCK:
-            return await _drain(state, state.sessions, only_kind=only_kind)
+            lifecycle.rerun = False  # this drain claims everything queued so far
+            ran = await _drain(state, state.sessions, only_kind=only_kind)
+            while lifecycle.rerun and not lifecycle.closing:
+                lifecycle.rerun = False
+                ran += await _drain(state, state.sessions)
+            return ran
 
     task = asyncio.create_task(run())
     _track_drain(lifecycle, task)
