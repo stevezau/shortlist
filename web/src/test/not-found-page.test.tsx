@@ -14,5 +14,8 @@ describe("NotFoundPage", () => {
     expect(screen.getByRole("heading", { name: "Page not found" })).toBeInTheDocument();
     expect(screen.getByText("/rows/nope?tab=x")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to Dashboard" })).toHaveAttribute("href", "/");
+    // On a phone the nav is a drawer behind a hamburger, so "use the navigation on the left" names
+    // something the reader cannot see.
+    expect(screen.queryByText(/navigation on the left/i)).toBeNull();
   });
 });
