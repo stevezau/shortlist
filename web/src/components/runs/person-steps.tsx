@@ -1,5 +1,6 @@
-import { Check, Circle, Loader2 } from "lucide-react";
+import { Check, Circle } from "lucide-react";
 
+import { PersonStatusIcon } from "@/components/runs/person-status-icon";
 import { personSteps } from "@/lib/run-stages";
 import type { RunLogEntry } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -20,7 +21,7 @@ export function PersonSteps({ name, entries }: { name: string; entries: RunLogEn
             {step.state === "done" ? (
               <Check aria-hidden="true" className="mt-0.5 size-4 text-success" />
             ) : step.state === "active" ? (
-              <Loader2 aria-hidden="true" className="mt-0.5 size-4 animate-spin text-primary motion-reduce:animate-none" />
+              <PersonStatusIcon phase="working" className="mt-0.5 size-4 text-primary" />
             ) : (
               <Circle aria-hidden="true" className="mt-0.5 size-4 text-border-strong" />
             )}

@@ -1,8 +1,9 @@
-import { Check, CircleSlash, Clock3, Copy, Loader2, Telescope } from "lucide-react";
+import { Check, CircleSlash, Clock3, Copy, Telescope } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Link } from "react-router";
 
 import { PickList } from "@/components/pick-list";
+import { LiveStateBadge } from "@/components/runs/person-status-icon";
 import { PersonSteps } from "@/components/runs/person-steps";
 import { TitlePoster } from "@/components/title-poster";
 import { Segmented } from "@/components/segmented";
@@ -388,17 +389,7 @@ export function UserPanel({
             )}
           </span>
           {result.status === "pending" && result.error === null && !run.finished_at ? (
-            started ? (
-              <Badge variant="accent">
-                <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
-                Building
-              </Badge>
-            ) : (
-              <Badge variant="outline" className="font-medium text-muted-foreground">
-                <Clock3 aria-hidden="true" className="size-3" />
-                Waiting
-              </Badge>
-            )
+            <LiveStateBadge building={started} />
           ) : (
             <Badge
               variant={
@@ -474,7 +465,7 @@ export function UserPanel({
           )}
         </div>
       </div>
-      <UserPanelBody run={run} result={result} liveLog={liveLog} />
+      <UserPanelBody run={run} result={result} liveLog={liveLog} started={started} />
     </div>
   );
 }
@@ -483,10 +474,13 @@ function UserPanelBody({
   run,
   result,
   liveLog,
+  started,
 }: {
   run: RunDetail;
   result: RunUserResult;
   liveLog?: RunLogEntry[];
+  /** The run has reached this person and is still going. */
+  started: boolean;
 }) {
   if (result.error !== null) {
     return (
@@ -557,7 +551,6 @@ function UserPanelBody({
         </p>
       );
     }
-    const started = startedLatest(liveLog ?? [], new Set([result.slug])).has(result.slug);
     if (!started) {
       return (
         <div className="flex items-center gap-3 rounded-lg bg-muted/40 p-4 text-sm text-muted-foreground">

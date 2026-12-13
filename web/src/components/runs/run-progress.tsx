@@ -42,8 +42,13 @@ function WorkingPerson({ name, slug, entry }: { name: string; slug: string; entr
           {row && (
             <span className="block break-words text-sm text-muted-foreground">
               <RowName name={library ? row : rowDisplayName(row)} libraryName={library} className="font-normal" />
-              {change && <>{" "}<span>· {change}</span></>}
             </span>
+          )}
+          {change && (
+            <>
+              {" "}
+              <span className="block text-sm text-muted-foreground">{sentenceCase(change)}</span>
+            </>
           )}
         </span>{" "}
         <span

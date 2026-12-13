@@ -104,7 +104,7 @@ describe("personSteps", () => {
     const steps = personSteps([
       line("delivering", "t1", { row: "Picked", library: "TV Shows", adding: 10, removing: 3 }),
     ]);
-    expect(steps.at(-1)?.detail).toBe("Picked · TV Shows · adding 10 titles · removing 3 titles");
+    expect(steps.at(-1)?.detail).toBe("Picked in TV Shows: adding 10 titles, removing 3 titles");
   });
 
   it("goes back to an earlier step when the person starts their next row", () => {
@@ -135,7 +135,7 @@ describe("deliveryPhase and writeChange", () => {
 
   it("describes a write's change without its row or library", () => {
     expect(writeChange({ row: "Picked", library: "Movies", adding: 2, removing: 1 })).toBe(
-      "adding 2 titles · removing 1 title",
+      "adding 2 titles, removing 1 title",
     );
   });
 });

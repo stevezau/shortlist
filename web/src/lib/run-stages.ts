@@ -224,11 +224,12 @@ export function deliveryPhase(
   return typeof counts.library === "string" && counts.library ? "writing" : "waiting";
 }
 
-/** What a write changes, without the row and library it names: "adding 10 titles · removing 3 titles". */
+/** What a write changes, as a clause: "adding 10 titles, removing 3 titles". */
 export function writeChange(counts: Record<string, number | string>): string {
-  return describeCounts(
-    Object.fromEntries(Object.entries(counts).filter(([key]) => key !== "row" && key !== "library")),
-  );
+  return Object.entries(counts)
+    .filter(([key, value]) => key !== "row" && key !== "library" && !(UPDATE_KEYS.has(key) && value === 0))
+    .map(([key, value]) => countLabel(key, value))
+    .join(", ");
 }
 
 /** A lowercase log label as the start of a status line: "curating with AI…" → "Curating with AI". */
@@ -275,7 +276,11 @@ const PERSON_STEPS = [
 function activeDetail(stage: string, counts: StageCounts): string | undefined {
   const row = rowName(counts.row);
   const delivery = deliveryPhase(stage, counts);
-  if (delivery === "writing") return describeCounts(counts);
+  if (delivery === "writing") {
+    const change = writeChange(counts);
+    const where = row ? `${row} in ${String(counts.library)}` : String(counts.library);
+    return change ? `${where}: ${change}` : where;
+  }
   if (delivery === "waiting") return row ? `Waiting for Plex: ${row}` : "Waiting for Plex";
   return row || undefined;
 }

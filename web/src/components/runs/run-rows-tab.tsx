@@ -1,6 +1,4 @@
 import {
-  Clock3,
-  Loader2,
   AlertCircle,
   ChevronRight,
   CircleSlash,
@@ -14,6 +12,7 @@ import { PickList } from "@/components/pick-list";
 import { RowName } from "@/components/rows/row-name";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { Segmented } from "@/components/segmented";
+import { LiveStateBadge } from "@/components/runs/person-status-icon";
 import { UserPanel } from "@/components/runs/user-panel";
 import { UserTabs } from "@/components/runs/user-tabs";
 import { Badge } from "@/components/ui/badge";
@@ -322,17 +321,9 @@ function RowCard({
           </Badge>
         ) : (
           <>
-            {notStarted || (group.pending > 0 && !building && !run.finished_at) ? (
-              <Badge variant="outline" className="shrink-0 font-medium text-muted-foreground">
-                <Clock3 aria-hidden="true" className="size-3" />
-                Waiting
-              </Badge>
-            ) : building ? (
-              <Badge variant="accent" className="shrink-0">
-                <Loader2 aria-hidden="true" className="size-3 animate-spin motion-reduce:animate-none" />
-                Building
-              </Badge>
-            ) : null}
+            {(notStarted || (group.pending > 0 && !run.finished_at)) && (
+              <LiveStateBadge building={building} className="shrink-0" />
+            )}
             {personStatus && (
               <Badge variant={personStatus.variant} className="shrink-0">
                 {personStatus.label}

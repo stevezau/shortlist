@@ -750,7 +750,7 @@ describe("RunDetailPage — grouped by library", () => {
       .getAllByRole("listitem")
       .find((step) => step.getAttribute("aria-current") === "step");
     expect(active).toHaveTextContent("Write the row to Plex");
-    expect(active).toHaveTextContent("Picked · TV Shows · adding 10 titles · removing 3 titles");
+    expect(active).toHaveTextContent("Picked in TV Shows: adding 10 titles, removing 3 titles");
   });
 
   it("names only the row for a person's other stages", async () => {
@@ -820,7 +820,7 @@ describe("RunDetailPage — grouped by library", () => {
     const people = within(list).getAllByRole("listitem");
     expect(within(people[0]!).getByText("Samantha")).toBeVisible();
     expect(people[0]).toHaveTextContent("Because you watched Dune");
-    expect(within(people[0]!).getByText(/adding 3 titles · removing 2 titles/)).toBeVisible();
+    expect(within(people[0]!).getByText("Adding 3 titles, removing 2 titles")).toBeVisible();
     expect(within(people[1]!).getByText("mike")).toBeVisible();
     expect(people[1]).toHaveTextContent("Waiting for Plex");
   });

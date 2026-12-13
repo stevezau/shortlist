@@ -34,14 +34,16 @@ function UserStatus({
   result,
   cost,
   built,
+  running,
   live,
 }: {
   result: RunUserResult;
   cost?: RunRowCost | null;
   built?: boolean | null;
-  /** Their newest live-log line once the run has reached them; null while it has not yet. Undefined
-   *  on a finished run, where a pending person is one the run never finished. */
-  live?: RunLogEntry | null;
+  /** The run is still going, so an unfinished person is waiting or in progress, not just pending. */
+  running: boolean;
+  /** Their newest live-log line, once the run has reached them. */
+  live?: RunLogEntry;
 }) {
   if (result.error !== null) {
     return (
@@ -51,7 +53,7 @@ function UserStatus({
       </span>
     );
   }
-  if (result.status === "pending" && live === undefined) {
+  if (result.status === "pending" && !running) {
     return (
       <span className={STATUS_CLASS}>
         Pending
@@ -59,15 +61,15 @@ function UserStatus({
       </span>
     );
   }
-  if (result.status === "pending" && live === null) {
-    return (
-      <span className={STATUS_CLASS}>
-        Waiting
-        <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
-      </span>
-    );
-  }
-  if (result.status === "pending" && live) {
+  if (result.status === "pending") {
+    if (!live) {
+      return (
+        <span className={STATUS_CLASS}>
+          Waiting
+          <Clock3 className="h-3.5 w-3.5" aria-hidden="true" />
+        </span>
+      );
+    }
     const status = personStatus(live.stage, live.counts ?? {});
     return (
       <span className={cn(STATUS_CLASS, "min-w-0", status.phase === "writing" && "text-primary")}>
@@ -117,12 +119,14 @@ function UserRow({
   built,
   added,
   notPrivate,
+  running,
   live,
 }: {
   result: RunUserResult;
   selected: string;
   onSelect: (slug: string) => void;
-  live?: RunLogEntry | null;
+  running: boolean;
+  live?: RunLogEntry;
   /** THIS row's own cost for this person. `undefined` when the caller passed no per-row costs at
    *  all (a hypothetical non-row context); `null` on a legacy run that never measured it — either
    *  way this is "not recorded", not "0s", so both fall back to a plain "Done". */
@@ -164,7 +168,7 @@ function UserRow({
           not private
         </Badge>
       )}
-      <UserStatus result={result} cost={cost} built={built} live={live} />
+      <UserStatus result={result} cost={cost} built={built} running={running} live={live} />
     </button>
   );
 }
@@ -332,7 +336,8 @@ export function UserTabs({
                   built={builtBySlug?.get(result.slug)}
                   added={newBySlug?.get(result.slug)}
                   notPrivate={notPrivate?.has(result.username.toLowerCase())}
-                  live={liveBySlug ? (liveBySlug.get(result.slug) ?? null) : undefined}
+                  running={running}
+                  live={liveBySlug?.get(result.slug)}
                 />
               ))}
             </Fragment>
