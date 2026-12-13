@@ -170,8 +170,9 @@ jobs:
       # --durations=25 costs nothing and makes every run self-diagnosing: when this job creeps up
       # again, the log already says which tests did it. A laptop cannot measure this — local
       # wall-clock here varied 106s-218s for the SAME code — so CI is the only honest instrument.
+      # -n 4 overrides pyproject's -n 2, which is sized for shared dev hosts: a hosted runner has 4 cores.
       - run: >-
-          pytest --splits 3 --group ${{ matrix.shard }}
+          pytest -n 4 --splits 3 --group ${{ matrix.shard }}
           --splitting-algorithm least_duration --durations-path tests/.test_durations
           --cov-fail-under=0 --durations=25
         env:
