@@ -151,6 +151,8 @@ beforeEach(() => {
   } satisfies SupportRows);
   supportLibraries.mockResolvedValue({ libraries: [], error: null, text: "l" });
   supportTitle.mockResolvedValue(TEACUP_BUG);
+  // Never answers: the per-person tests only check the request is made.
+  supportPerson.mockReturnValue(new Promise(() => {}));
   supportSurfaces.mockResolvedValue({
     rows: [],
     on_owner_home: [],
