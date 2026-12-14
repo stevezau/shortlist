@@ -270,6 +270,101 @@ class TestPlexContention:
         assert drain(idle) == 1
 
 
+class TestAJobQueuedDuringADrainStillRuns:
+    def test_a_job_queued_while_the_drain_finishes_runs_without_waiting_for_the_tick(self, state):
+        """A drain that finds another drain running returns at once. The running one had already
+        finished claiming, so without a second pass the new job waited for the scheduler tick, and
+        for ever in a test that pauses the scheduler."""
+        import threading
+
+        started, release = threading.Event(), threading.Event()
+
+        @jobs.handler("t.slow")
+        def slow(st, payload) -> dict:
+            started.set()
+            release.wait(10)
+            return {}
+
+        jobs.handler("t.late")(lambda st, payload: {})
+        jobs.enqueue(state.sessions, "t.slow")
+
+        async def scenario() -> int:
+            first = asyncio.create_task(jobs.run_pending(state))
+            try:
+                assert await asyncio.to_thread(started.wait, 5)
+                late = jobs.enqueue(state.sessions, "t.late")
+                assert await jobs.run_pending(state) == 0  # the drain is busy, so this caller leaves at once
+            finally:
+                release.set()
+            await asyncio.wait_for(first, timeout=10)
+            # The extra pass runs in its own task, so the caller above did not wait for it.
+            await asyncio.wait_for(asyncio.gather(*jobs._drain_lifecycle(state).tasks), timeout=10)
+            await jobs.shutdown_background(state)
+            return late
+
+        late = asyncio.run(scenario())
+
+        assert _job(state.sessions, late).status == "done"
+
+    def test_a_playback_wake_during_a_drain_starts_nothing_else(self, state):
+        """A playback event may only run the read-only kind it asked for, so finding the drain busy must not
+        turn into a full drain of everything queued behind it."""
+        import threading
+
+        started, release = threading.Event(), threading.Event()
+
+        @jobs.handler("t.slow")
+        def slow(st, payload) -> dict:
+            started.set()
+            release.wait(10)
+            return {}
+
+        jobs.handler("t.late")(lambda st, payload: {})
+        jobs.enqueue(state.sessions, "t.slow")
+
+        async def scenario() -> int:
+            first = asyncio.create_task(jobs.run_pending(state))
+            try:
+                assert await asyncio.to_thread(started.wait, 5)
+                late = jobs.enqueue(state.sessions, "t.late")
+                assert not jobs._plex_busy(state)  # so drain_kind reaches the busy drain, not its own run check
+                assert await jobs.drain_kind(state, "watch.reconcile") == 0
+            finally:
+                release.set()
+            await asyncio.wait_for(first, timeout=10)
+            await jobs.shutdown_background(state)
+            return late
+
+        late = asyncio.run(scenario())
+
+        assert _job(state.sessions, late).status == "queued"
+
+
+class TestShutdown:
+    def test_a_drain_that_has_just_finished_does_not_hang_shutdown(self):
+        """A task that finished in the same loop step as shutdown began is done, but its tracking callback has not
+        run yet. Python 3.12 completes a gather of done tasks at once, so shutdown never handed the loop back to
+        run that callback, and spun for ever: the CI worker hangs in `shutdown_background` (2026-12-14)."""
+        import threading
+
+        state = SimpleNamespace()
+
+        async def scenario() -> None:
+            async def finished_drain() -> None:
+                return None
+
+            jobs._track_drain(jobs._drain_lifecycle(state), asyncio.create_task(finished_drain()))
+            await asyncio.sleep(0)  # the task finishes here; its tracking callback is queued behind this step
+            await jobs.shutdown_background(state)
+
+        worker = threading.Thread(target=asyncio.run, args=(scenario(),), daemon=True)
+        worker.start()
+        worker.join(timeout=5)
+
+        assert not worker.is_alive(), "shutdown_background never returned"
+        assert not jobs._drain_lifecycle(state).tasks
+
+
 class TestReaderWriterConcurrency:
     """Read-only jobs run together; anything that writes to Plex does not.
 

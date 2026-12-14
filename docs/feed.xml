@@ -5,8 +5,19 @@
   <link href="https://shortlistapp.dev/feed.xml" rel="self" type="application/atom+xml"/>
   <link href="https://shortlistapp.dev/" rel="alternate" type="text/html"/>
   <id>https://shortlistapp.dev/feed.xml</id>
-  <updated>2026-12-13T00:00:00Z</updated>
+  <updated>2026-12-14T00:00:00Z</updated>
   <author><name>Steven Adams</name></author>
+  <entry>
+    <title>Shortlist 1.18.1</title>
+    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.18.1" rel="alternate" type="text/html"/>
+    <id>https://github.com/stevezau/shortlist/releases/tag/v1.18.1</id>
+    <updated>2026-12-14T00:00:00Z</updated>
+    <content type="text">### Fixed
+
+- Titles the server owner watched elsewhere count as watched while the server holds only their Agregarr trailer, but Shortlist read only the first 20 titles of each Plex Discover answer, so some were still picked. It now reads them all, and the run log shows how many titles Discover answered. ([#260](https://github.com/stevezau/shortlist/issues/260))
+- Work queued while another job is finishing, such as the share-filter update after **Sync now**, now runs straight away instead of waiting up to a minute. ([#278](https://github.com/stevezau/shortlist/pull/278))
+- Stopping the container no longer hangs when a background job finishes at the same moment. ([#280](https://github.com/stevezau/shortlist/pull/280))</content>
+  </entry>
   <entry>
     <title>Shortlist 1.18.0</title>
     <link href="https://github.com/stevezau/shortlist/releases/tag/v1.18.0" rel="alternate" type="text/html"/>
@@ -444,23 +455,5 @@
 
 - Copying your watch history to a watching account is now accurate. It used to mark whole shows watched when you were part-way through, so 400 episodes into One Piece became all 1,100. Shortlist now copies the exact episodes, rewatch counts, and part-watched positions (back in Continue Watching). It also removes anything watched on the new account that you haven't watched, so it can repair an account an earlier version over-marked. The preview lists what would be removed by name and asks you to confirm. Your own account is never written to.
 - Copying watch history can be undone. The new account's state is saved before the first write and **Undo** restores it. The exception is an account that can't see all your libraries, and the preview says so first. Afterwards Shortlist re-reads the account and reports what did not land. Plex still records everything as watched today, but Shortlist keeps your real dates, so recommendations are unaffected.</content>
-  </entry>
-  <entry>
-    <title>Shortlist 1.7.0</title>
-    <link href="https://github.com/stevezau/shortlist/releases/tag/v1.7.0" rel="alternate" type="text/html"/>
-    <id>https://github.com/stevezau/shortlist/releases/tag/v1.7.0</id>
-    <updated>2026-08-18T00:00:00Z</updated>
-    <content type="text">### Added
-
-- Each row can have its own Sonarr and Radarr settings. Open a row, go to **Requests**, and override rating and vote floors, year bounds, how many titles it may ask for, whether it sends automatically, and its quality profile and root folder. Anything you leave alone is inherited from the global settings. **Max per run** and the rating source stay global, and a row can only ask for less than the run's maximum. When several rows want titles in one run, the slots are split evenly, a row that wants fewer hands the rest back, and a title two rows want costs one slot.
-- Each run now looks at one account's home screen as that account and reports it if rows belonging to other people show, which means Plex stored a share filter but isn't applying it. It never blocks anything. ([#88](https://github.com/stevezau/shortlist/discussions/88))
-
-### Fixed
-
-- Nothing was reaching Sonarr or Radarr and nothing said why. A lookup budget was being spent on cached answers. Rating lookups are now counted only when they cost something, and rejections are remembered instead of re-fetched nightly.
-- Screens that said "0 requested" now say whether nothing cleared the bar or titles are waiting for you to approve.
-- A row's delivery no longer fails because one title was deleted from Plex. Runs report what Plex accepted, so a partial delivery reads as partial.
-- Copying a watching account's history moved nothing, because the owner's own history was never read.
-- Approving titles from different rows uses each row's own Radarr or Sonarr connection.</content>
   </entry>
 </feed>

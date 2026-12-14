@@ -60,7 +60,7 @@ class TestReadDiscoverWatched:
 
         found = read_discover_watched(ctx, [MOVIES, SHOWS])
 
-        assert found == DiscoverWatched(movies=frozenset({10}), shows={20: (2, 23)}, checked=2)
+        assert found == DiscoverWatched(movies=frozenset({10}), shows={20: (2, 23)}, checked=2, answered=2, matched=2)
         ctx.plextv.discover_user_state.assert_called_once()
         assert sorted(ctx.plextv.discover_user_state.call_args.args[0]) == sorted([HEX["film"], HEX["show"]])
 
@@ -77,6 +77,21 @@ class TestReadDiscoverWatched:
         ctx = _trailer_only_ctx({HEX["film"]: _film(tmdb=999), HEX["show"]: _show(tmdb=999)})
         found = read_discover_watched(ctx, [MOVIES, SHOWS])
         assert (found.movies, found.shows) == (frozenset(), {})
+
+    def test_titles_discover_left_out_or_named_differently_are_counted_apart(self):
+        ctx = _ctx(
+            section_index={"1": {10: 100, 11: 101, 12: 102}},
+            guids={
+                "1": {
+                    100: f"plex://movie/{HEX['film']}",
+                    101: f"plex://movie/{HEX['other']}",
+                    102: f"plex://movie/{'d' * 24}",
+                }
+            },
+            answer={HEX["film"]: _film(), HEX["other"]: _film(tmdb=999)},
+        )
+        found = read_discover_watched(ctx, [MOVIES])
+        assert (found.checked, found.answered, found.matched, found.movies) == (3, 2, 1, frozenset({10}))
 
     def test_an_answer_of_the_wrong_type_is_skipped(self):
         ctx = _trailer_only_ctx({HEX["film"]: _film(kind="show")})

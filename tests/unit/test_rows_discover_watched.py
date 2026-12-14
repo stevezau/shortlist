@@ -25,6 +25,8 @@ DISCOVER = DiscoverWatched(
     movies=frozenset({10}),
     shows={20: (23, 23), 30: (2, 23), 40: (1, 14)},
     checked=5,
+    answered=5,
+    matched=4,
 )
 
 
@@ -83,9 +85,9 @@ class TestOwner:
         assert policy.watched_shows == {}
         assert policy.played_earlier == set()
 
-    def test_the_trace_counts_what_was_checked_and_what_was_watched(self):
+    def test_the_trace_counts_what_was_checked_answered_matched_and_watched(self):
         policy = _finished(UserType.OWNER)
-        assert policy.report.trace["discover_watched"] == {"checked": 5, "watched": 4}
+        assert policy.report.trace["discover_watched"] == {"checked": 5, "answered": 5, "matched": 4, "watched": 4}
 
     def test_an_empty_read_changes_nothing(self):
         policy = _finished(UserType.OWNER, discover=DiscoverWatched())

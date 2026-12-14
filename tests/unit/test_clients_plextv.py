@@ -496,6 +496,59 @@ class TestDiscoverUserState:
         sizes = [len(call.request.url.path.rsplit("/", 1)[1].split(",")) for call in route.calls]
         assert sizes == [100, 50]
 
+    @staticmethod
+    def _paging_discover(cap: int, unknown: frozenset[str] = frozenset()):
+        """Discover as measured live on 2026-12-14: 20 per page unless X-Plex-Container-Size asks for more, up
+        to `cap`. Keys it does not know are dropped, `totalSize` counts the titles it found, and
+        X-Plex-Container-Start indexes those results, not the keys."""
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            found = [k for k in request.url.path.rsplit("/", 1)[1].split(",") if k not in unknown]
+            start = int(request.headers.get("X-Plex-Container-Start", 0))
+            size = min(int(request.headers.get("X-Plex-Container-Size", 20)), cap)
+            page = found[start : start + size]
+            items = [{"ratingKey": k, "type": "movie", "Guid": [{"id": "tmdb://1"}], "viewCount": 1} for k in page]
+            return httpx.Response(
+                200,
+                json={
+                    "MediaContainer": {"offset": start, "size": len(page), "totalSize": len(found), "Metadata": items}
+                },
+            )
+
+        return answer
+
+    @respx.mock
+    def test_every_key_is_answered_past_discovers_default_page_of_twenty(self):
+        route = respx.get(DISCOVER_URL).mock(side_effect=self._paging_discover(cap=100))
+        keys = [f"{n:024x}" for n in range(41)]
+
+        states = self._client().discover_user_state(keys)
+
+        assert sorted(states) == keys
+        assert route.call_count == 1
+        assert route.calls.last.request.headers["X-Plex-Container-Size"] == "100"
+
+    @respx.mock
+    def test_a_smaller_page_than_asked_for_is_followed_to_the_end(self):
+        route = respx.get(DISCOVER_URL).mock(side_effect=self._paging_discover(cap=20))
+        keys = [f"{n:024x}" for n in range(41)]
+
+        states = self._client().discover_user_state(keys)
+
+        assert sorted(states) == keys
+        assert [call.request.headers["X-Plex-Container-Start"] for call in route.calls] == ["0", "20", "40"]
+
+    @respx.mock
+    def test_keys_discover_does_not_know_neither_skip_a_title_nor_cost_a_request(self):
+        keys = [f"{n:024x}" for n in range(45)]
+        unknown = frozenset({keys[0], keys[1], keys[30], keys[44]})
+        route = respx.get(DISCOVER_URL).mock(side_effect=self._paging_discover(cap=20, unknown=unknown))
+
+        states = self._client().discover_user_state(keys)
+
+        assert sorted(states) == [k for k in keys if k not in unknown]
+        assert [call.request.headers["X-Plex-Container-Start"] for call in route.calls] == ["0", "20", "40"]
+
     @respx.mock
     def test_no_keys_make_no_request(self):
         route = respx.get(DISCOVER_URL).mock(return_value=httpx.Response(200, json={}))

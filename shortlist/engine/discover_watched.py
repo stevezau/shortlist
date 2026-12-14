@@ -29,6 +29,10 @@ class DiscoverWatched:
     shows: Mapping[int, tuple[int, int]] = field(default_factory=dict)
     #: How many titles Discover was asked about.
     checked: int = 0
+    #: How many of them Discover returned.
+    answered: int = 0
+    #: How many returned answers named the same type and TMDB id, so their watch state was read.
+    matched: int = 0
 
 
 def read_discover_watched(ctx: EngineContext, sections: list) -> DiscoverWatched:
@@ -50,15 +54,22 @@ def read_discover_watched(ctx: EngineContext, sections: list) -> DiscoverWatched
 
     movies: set[int] = set()
     shows: dict[int, tuple[int, int]] = {}
+    answered = matched = 0
     for (tmdb_id, kind), hex_key in candidates.items():
         state = states.get(hex_key)
-        if state is None or state.kind != _DISCOVER_KIND[kind] or tmdb_id not in state.tmdb_ids:
+        if state is None:
             continue
+        answered += 1
+        if state.kind != _DISCOVER_KIND[kind] or tmdb_id not in state.tmdb_ids:
+            continue
+        matched += 1
         if kind is MediaType.MOVIE and state.view_count > 0:
             movies.add(tmdb_id)
         elif kind is MediaType.SHOW and state.viewed_leaf_count > 0 and state.leaf_count > 0:
             shows[tmdb_id] = (state.viewed_leaf_count, state.leaf_count)
-    return DiscoverWatched(movies=frozenset(movies), shows=shows, checked=len(candidates))
+    return DiscoverWatched(
+        movies=frozenset(movies), shows=shows, checked=len(candidates), answered=answered, matched=matched
+    )
 
 
 def _trailer_only_titles(ctx: EngineContext, sections: list) -> dict[tuple[int, MediaType], str]:
