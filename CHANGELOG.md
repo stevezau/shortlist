@@ -6,6 +6,14 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+## [1.18.1] - 2026-12-14
+
+### Fixed
+
+- Titles the server owner watched elsewhere count as watched while the server holds only their Agregarr trailer, but Shortlist read only the first 20 titles of each Plex Discover answer, so some were still picked. It now reads them all, and the run log shows how many titles Discover answered. ([#260](https://github.com/stevezau/shortlist/issues/260))
+- Work queued while another job is finishing, such as the share-filter update after **Sync now**, now runs straight away instead of waiting up to a minute. ([#278](https://github.com/stevezau/shortlist/pull/278))
+- Stopping the container no longer hangs when a background job finishes at the same moment. ([#280](https://github.com/stevezau/shortlist/pull/280))
+
 ## [1.18.0] - 2026-12-13
 
 ### Added
