@@ -133,6 +133,70 @@ describe("usePlexPin", () => {
     expect(result.current.error).toMatch(/timed out/i);
   });
 
+  it("stops, closes the Plex window and shows the reason when the account is refused", async () => {
+    const message = "That Plex account doesn't own this server.";
+    createPin.mockResolvedValue(PIN);
+    getPin.mockRejectedValue(new ApiError(403, message));
+    const close = vi.fn();
+    vi.stubGlobal(
+      "open",
+      vi.fn(() => ({ close })),
+    );
+
+    const { result } = renderHook(() => usePlexPin());
+    act(() => result.current.start());
+    await tick(0);
+    await tick(POLL_MS * 3);
+
+    expect(result.current.phase).toBe("error");
+    expect(result.current.error).toBe(message);
+    expect(getPin).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("ignores a refusal of the old PIN after the Plex window is reopened", async () => {
+    createPin.mockResolvedValue(PIN);
+    let refuseOldPin: (error: Error) => void = () => {};
+    getPin
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          refuseOldPin = reject;
+        }),
+      )
+      .mockResolvedValue({ linked: true, username: "steve", account_id: 7 });
+
+    const { result } = renderHook(() => usePlexPin());
+    act(() => result.current.start());
+    await tick(0);
+    await tick(POLL_MS); // the old PIN's poll is now in flight
+
+    act(() => result.current.start());
+    await tick(0);
+    refuseOldPin(new ApiError(403, "That Plex account doesn't own this server."));
+    await tick(0);
+    expect(result.current.phase).toBe("waiting");
+
+    await tick(POLL_MS);
+    expect(result.current.phase).toBe("linked");
+  });
+
+  // 0 is what the API client reports for a dropped connection.
+  it.each([0, 404, 429, 502, 503])("keeps polling after a passing %i and still links", async (status) => {
+    createPin.mockResolvedValue(PIN);
+    getPin
+      .mockRejectedValueOnce(new ApiError(status, "Try again."))
+      .mockResolvedValue({ linked: true, username: "steve", account_id: 7 });
+
+    const { result } = renderHook(() => usePlexPin());
+    act(() => result.current.start());
+    await tick(0);
+    await tick(POLL_MS);
+    expect(result.current.phase).toBe("waiting");
+
+    await tick(POLL_MS);
+    expect(result.current.phase).toBe("linked");
+  });
+
   it("surfaces a createPin failure as an error phase", async () => {
     createPin.mockRejectedValue(new ApiError(500, "Plex is down"));
 

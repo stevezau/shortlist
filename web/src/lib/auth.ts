@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, apiErrorMessage } from "./api";
+import { api, ApiError, apiErrorMessage } from "./api";
 import type { PinStatus } from "./types";
 
 type AppArea = "login" | "setup" | "app";
@@ -140,7 +140,7 @@ export function usePlexPin(
 
       const startedAt = Date.now();
       let inFlight = false;
-      timersRef.current.poll = setInterval(() => {
+      const poll = setInterval(() => {
         if (inFlight) return;
         if (Date.now() - startedAt > PIN_TIMEOUT_MS) {
           stopPolling();
@@ -161,13 +161,23 @@ export function usePlexPin(
               onLinkedRef.current?.(pinStatus);
             }
           })
-          .catch(() => {
-            // Transient poll failure — keep polling until the timeout.
+          .catch((caught: unknown) => {
+            // Reopening the Plex window or leaving the page replaced this poll; its PIN no longer counts.
+            if (timersRef.current.poll !== poll) return;
+            // A 403 (not the owner's account) is final. Anything else may pass, a 404 included: plex.tv
+            // and reverse proxies return those during an outage. Keep polling until the timeout.
+            if (caught instanceof ApiError && caught.status === 403) {
+              stopPolling();
+              closePopup();
+              setPhase("error");
+              setError(caught.message);
+            }
           })
           .finally(() => {
             inFlight = false;
           });
       }, POLL_INTERVAL_MS);
+      timersRef.current.poll = poll;
     })();
   }, [stopPolling, closePopup]);
 

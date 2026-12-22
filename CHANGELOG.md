@@ -15,6 +15,10 @@ All notable changes to this project are documented here. This project follows
 - Only the browser that starts a Plex sign-in can finish it.
 - You stay signed in while you keep using Shortlist. The 14 days restart when you open it, and you sign in again about every three months. ([#289](https://github.com/stevezau/shortlist/issues/289))
 
+### Fixed
+
+- Signing in with a Plex account that doesn't own the server now shows why straight away, and how to switch accounts.
+
 ## [1.18.1] - 2026-12-14
 
 ### Fixed
