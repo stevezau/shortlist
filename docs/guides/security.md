@@ -37,11 +37,12 @@ To end every sign-in, for example after losing a laptop:
 
 1. In Plex, remove the laptop under **Authorized Devices**. If you use single sign-on, sign it out at your provider
    too.
-2. If you use single sign-on, select **Disconnect** under **Settings → System → Single sign-on**.
-3. Delete `/config/session.secret` and restart the container. This also disconnects any connected assistant, so
-   connect it again afterwards.
-4. Sign in and regenerate the API token if you have one.
-5. To use single sign-on again, check the provider address is still yours, then connect your account.
+2. Delete `/config/session.secret` and restart the container.
+3. Sign in with Plex and open **Settings → System → Single sign-on**. If it shows a connected account, select
+   **Disconnect**, even if you never set it up.
+4. Regenerate the API token, or revoke it if you don't use it.
+5. Reconnect your assistants. Restarting with a new secret disconnected them.
+6. To use single sign-on again, check the provider address is yours, then connect your account.
 
 The API token is owner-level access. Anything holding it can do anything you can, including deleting rows
 and rewriting share filters. If it leaks, rotate it from Settings → System → API access. The old one
