@@ -34,7 +34,7 @@ SOURCES = tuple(
             ROOT / "docs" / "_config.yml",
             ROOT / "README.md",
             ROOT / "unraid-templates" / "shortlist.xml",
-            ROOT / "unraid-templates" / "ca_profile.xml",
+            ROOT / "ca_profile.xml",
         ]
     )
 )

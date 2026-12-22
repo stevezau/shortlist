@@ -6,6 +6,7 @@ paths:
   - "web/src/**"
   - "shortlist/**"
   - ".github/dockerhub-overview.md"
+  - "ca_profile.xml"
   - "unraid-templates/**"
 ---
 
