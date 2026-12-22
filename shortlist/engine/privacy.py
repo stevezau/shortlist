@@ -30,6 +30,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Protocol
 from urllib.parse import unquote
 
@@ -935,52 +936,26 @@ def _group_field_plan(
     return base, set(group_excludes(group_code)) | uncovered
 
 
-def sync_user_restrictions(
-    plextv: PlexTvClient,
+def _plan_restrictions(
     user: UserProfile,
     remote: PlexTvUser | None,
     stored_labels: dict[str, str],
-    snapshots: SnapshotStore,
     *,
-    own_label: str | None = None,
-    # The label this account's rows WOULD carry (`shortlist_<slug>`), known even when it has none, so a
-    # row that is gone takes its allow label with it (#115). None: the caller does not know the slug.
-    own_row_label: str | None = None,
-    label_prefix: str = LABEL_PREFIX,
-    shared_labels: dict[str, set[int] | None] | None = None,
-    hide_all_shared: bool = False,
-    collections_known: bool = False,
-    departed_slugs: set[str] | None = None,
-    # Slugs whose collection is still on the server according to the TITLE MARKER — the second,
-    # independent source `dead_private` needs before it removes another account's private exclude
-    # (rule 4). None = "we could not read it", which never licenses a removal.
-    marker_present_slugs: set[str] | None = None,
-    # {field: why} filled with every field Plex itself cannot read; that field is skipped and the rest
-    # written. None raises `AmbiguousFilterError` instead.
-    refused: dict[str, str] | None = None,
-    # This account's group code, and per lowercased person label the group labels of each of that person's
-    # rows. `row_groups=None` is the one-exclude-per-person behaviour. With it, a person label is left out
-    # of a field when the group excludes ALREADY enforced there hide all of that person's rows.
-    group_code: int | None = None,
-    row_groups: Mapping[str, Sequence[frozenset[str]]] | None = None,
-    dry_run: bool = False,
+    own_label: str | None,
+    own_row_label: str | None,
+    label_prefix: str,
+    shared_labels: dict[str, set[int] | None] | None,
+    hide_all_shared: bool,
+    collections_known: bool,
+    departed_slugs: set[str] | None,
+    marker_present_slugs: set[str] | None,
+    refused: dict[str, str] | None,
+    group_code: int | None,
+    row_groups: Mapping[str, Sequence[frozenset[str]]] | None,
 ) -> dict[str, tuple[str, str]] | None:
-    """Merge the desired shortlist excludes into one user's share filters.
+    """The ``{field: (before, after)}`` merge `sync_user_restrictions` would write over `remote`, or None.
 
-    `remote` is this user's CURRENT plex.tv record, passed in rather than fetched: the caller
-    already holds the whole roster, and re-fetching it per user would mean a full `GET /api/users`
-    for every account on the server (~96 of them on a 48-user server) every night.
-
-    Steady state (already correct) makes ZERO writes. Returns the {field: (before, after)} diff of
-    what was written — or would be, in dry-run — and None when nothing needed changing. The diff
-    is the audit record: changing someone's Plex share permissions is the most sensitive write
-    Shortlist makes (rule 10).
-
-    `collections_known` says whether `stored_labels` is a COMPLETE enumeration of what is on the
-    server. Only then may a dead shared-row exclude be pruned — see the prune block below. It defaults
-    to False so a caller that hasn't thought about it gets the fail-safe behaviour.
-
-    The owner is never restricted (Plex limitation — skipped, not an error).
+    Reads and writes nothing. The arguments are `sync_user_restrictions`'s own.
     """
     if user.user_type is UserType.OWNER:
         logger.debug("{}: owner is never restricted — skipping", user.username)
@@ -1190,7 +1165,87 @@ def sync_user_restrictions(
         if merged != current:
             desired_fields[fieldname] = merged
 
-    if not desired_fields:
+    return {k: (remote.filters[k], v) for k, v in desired_fields.items()} or None
+
+
+def sync_user_restrictions(
+    plextv: PlexTvClient,
+    user: UserProfile,
+    remote: PlexTvUser | None,
+    stored_labels: dict[str, str],
+    snapshots: SnapshotStore,
+    *,
+    own_label: str | None = None,
+    # The label this account's rows WOULD carry (`shortlist_<slug>`), known even when it has none, so a
+    # row that is gone takes its allow label with it (#115). None: the caller does not know the slug.
+    own_row_label: str | None = None,
+    label_prefix: str = LABEL_PREFIX,
+    shared_labels: dict[str, set[int] | None] | None = None,
+    hide_all_shared: bool = False,
+    collections_known: bool = False,
+    departed_slugs: set[str] | None = None,
+    # Slugs whose collection is still on the server according to the TITLE MARKER — the second,
+    # independent source `dead_private` needs before it removes another account's private exclude
+    # (rule 4). None = "we could not read it", which never licenses a removal.
+    marker_present_slugs: set[str] | None = None,
+    # {field: why} filled with every field Plex itself cannot read; that field is skipped and the rest
+    # written. None raises `AmbiguousFilterError` instead.
+    refused: dict[str, str] | None = None,
+    # This account's group code, and per lowercased person label the group labels of each of that person's
+    # rows. `row_groups=None` is the one-exclude-per-person behaviour. With it, a person label is left out
+    # of a field when the group excludes ALREADY enforced there hide all of that person's rows.
+    group_code: int | None = None,
+    row_groups: Mapping[str, Sequence[frozenset[str]]] | None = None,
+    dry_run: bool = False,
+) -> dict[str, tuple[str, str]] | None:
+    """Merge the desired shortlist excludes into one user's share filters.
+
+    `remote` is this user's plex.tv record from the roster the caller read once for the whole pass. It only
+    decides whether there is anything to change: a pass writes for minutes, so an account that needs a write
+    is read again first (`PlexTvClient.current_user`) and the merge starts from that copy, or a filter the
+    owner edited meanwhile would be overwritten.
+
+    Steady state (already correct) makes ZERO writes. Returns the {field: (before, after)} diff of
+    what was written — or would be, in dry-run — and None when nothing needed changing. The diff
+    is the audit record: changing someone's Plex share permissions is the most sensitive write
+    Shortlist makes (rule 10).
+
+    `collections_known` says whether `stored_labels` is a COMPLETE enumeration of what is on the
+    server. Only then may a dead shared-row exclude be pruned — see `_plan_restrictions`. It defaults
+    to False so a caller that hasn't thought about it gets the fail-safe behaviour.
+
+    The owner is never restricted (Plex limitation — skipped, not an error).
+
+    Raises whatever the second read or the write raises, and `LookupError` when the second read does not list
+    the account; nothing is written when the read fails.
+    """
+    plan = partial(
+        _plan_restrictions,
+        user,
+        stored_labels=stored_labels,
+        own_label=own_label,
+        own_row_label=own_row_label,
+        label_prefix=label_prefix,
+        shared_labels=shared_labels,
+        hide_all_shared=hide_all_shared,
+        collections_known=collections_known,
+        departed_slugs=departed_slugs,
+        marker_present_slugs=marker_present_slugs,
+        refused=refused,
+        group_code=group_code,
+        row_groups=row_groups,
+    )
+    diff = plan(remote)
+    if diff and not dry_run:
+        remote = plextv.current_user(user.plex_account_id)
+        if remote is None:
+            # Not "it left, nothing to do": plex.tv can answer 200 with a partial list, and this account still
+            # lacks its excludes. Raising blocks promotion; the next pass's roster settles which it was.
+            raise LookupError("plex.tv listed this account when the pass began and not when its filter was due")
+        if refused is not None:
+            refused.clear()  # what the older copy could not read may be repaired by now
+        diff = plan(remote)
+    if not diff or remote is None:  # `remote` is never None with a diff; this is for the type checker
         return None
 
     if snapshots.get(user.plex_account_id) is None:
@@ -1206,12 +1261,11 @@ def sync_user_restrictions(
             snapshots.save(snapshot)
             logger.info("{}: snapshot persisted before first restriction write", user.username)
 
-    diff = {k: (remote.filters[k], v) for k, v in desired_fields.items()}
     if dry_run:
         logger.info("[dry-run] {}: would merge filters — {}", user.username, summarise_filter_diff(diff, label_prefix))
         return diff
 
-    plextv.update_user_filters(user.plex_account_id, desired_fields)
+    plextv.update_user_filters(user.plex_account_id, {k: after for k, (_before, after) in diff.items()})
     # Verification is NOT done per-user here: each read-back was a full GET /api/users, so on a night
     # that writes A accounts it cost A full-roster fetches (~O(A²)). The caller instead reads the roster
     # ONCE after all writes and verifies every written account's shortlist excludes persisted, still
@@ -1221,54 +1275,8 @@ def sync_user_restrictions(
     return diff
 
 
-def clear_our_excludes(
-    plextv: PlexTvClient,
-    user: UserProfile,
-    remote: PlexTvUser | None,
-    *,
-    label_prefix: str = LABEL_PREFIX,
-    dry_run: bool = False,
-) -> dict[str, tuple[str, str]] | None:
-    """Take every Shortlist exclude back out of one account's share filters, and add none.
-
-    The "leave this account's Plex sharing alone" path. It is the only write in this module that makes
-    the server LESS private, and it does so because the owner asked: an account whose own Plex
-    restrictions conflict with our excludes (an "allow only" label list, discussion #92) needs its
-    filters left as its owner wrote them, and the price is that the account can see other people's
-    rows. Every OTHER account still excludes this one's label, so nothing here exposes a row to anyone
-    but the person the owner named.
-
-    Idempotent by construction — it converges on "no per-person `shortlist_<slug>` value anywhere in
-    this filter", so the steady state writes nothing and a single pass after the switch is flipped is
-    enough. Foreign conditions are byte-preserved (`remove_label_excludes`), so a filter that holds
-    only somebody else's rules comes back untouched.
-
-    A RESTRICTED shared row's exclude is deliberately NOT removed — see the loop below.
-
-    No snapshot is taken (rule 2 covers writes that RESTRICT). An account with our labels in its
-    filter has been through `sync_user_restrictions`, which snapshotted the true pre-Shortlist value
-    already; an account without them is a no-op here. Taking one now would capture our own pollution
-    and hand uninstall the wrong thing to restore.
-
-    Args:
-        plextv: The plex.tv client.
-        user: The account to leave alone.
-        remote: Their current plex.tv record, or None if they no longer share the server.
-        label_prefix: The label prefix Shortlist owns.
-        dry_run: Log the would-be diff instead of writing (rule 8).
-
-    Returns:
-        The ``{field: (before, after)}`` diff written, or None when there was nothing of ours to
-        remove.
-
-    Raises:
-        FilterParseError: If a filter cannot be parsed — the caller decides, and refusing to touch it
-            is the safe answer here too.
-    """
-    if user.user_type is UserType.OWNER:
-        return None
-    if remote is None:
-        return None
+def _plan_clear(remote: PlexTvUser, label_prefix: str) -> dict[str, tuple[str, str]]:
+    """The ``{field: (before, after)}`` that `clear_our_excludes` would write over `remote`; empty for none."""
     changed: dict[str, tuple[str, str]] = {}
     for fieldname in RESTRICTED_FILTER_FIELDS:
         current = remote.filters.get(fieldname, "")
@@ -1316,6 +1324,62 @@ def clear_our_excludes(
         # suggests it — and keeping it hides nothing from anyone: it only lets this person see their row.
         if cleaned != current:
             changed[fieldname] = (current, cleaned)
+    return changed
+
+
+def clear_our_excludes(
+    plextv: PlexTvClient,
+    user: UserProfile,
+    remote: PlexTvUser | None,
+    *,
+    label_prefix: str = LABEL_PREFIX,
+    dry_run: bool = False,
+) -> dict[str, tuple[str, str]] | None:
+    """Take every Shortlist exclude back out of one account's share filters, and add none.
+
+    The "leave this account's Plex sharing alone" path. It is the only write in this module that makes
+    the server LESS private, and it does so because the owner asked: an account whose own Plex
+    restrictions conflict with our excludes (an "allow only" label list, discussion #92) needs its
+    filters left as its owner wrote them, and the price is that the account can see other people's
+    rows. Every OTHER account still excludes this one's label, so nothing here exposes a row to anyone
+    but the person the owner named.
+
+    Idempotent by construction — it converges on "no per-person `shortlist_<slug>` value anywhere in
+    this filter", so the steady state writes nothing and a single pass after the switch is flipped is
+    enough. Foreign conditions are byte-preserved (`remove_label_excludes`), so a filter that holds
+    only somebody else's rules comes back untouched.
+
+    A RESTRICTED shared row's exclude is deliberately NOT removed — see `_plan_clear`.
+
+    No snapshot is taken (rule 2 covers writes that RESTRICT). An account with our labels in its
+    filter has been through `sync_user_restrictions`, which snapshotted the true pre-Shortlist value
+    already; an account without them is a no-op here. Taking one now would capture our own pollution
+    and hand uninstall the wrong thing to restore.
+
+    Args:
+        plextv: The plex.tv client.
+        user: The account to leave alone.
+        remote: Their plex.tv record from the caller's roster, or None if they no longer share the server. It
+            decides whether to write; the write starts from a second read made just before it.
+        label_prefix: The label prefix Shortlist owns.
+        dry_run: Log the would-be diff instead of writing (rule 8).
+
+    Returns:
+        The ``{field: (before, after)}`` diff written, or None when there was nothing of ours to
+        remove.
+
+    Raises:
+        FilterParseError: If a filter cannot be parsed — the caller decides, and refusing to touch it
+            is the safe answer here too.
+    """
+    if user.user_type is UserType.OWNER:
+        return None
+    if remote is None:
+        return None
+    changed = _plan_clear(remote, label_prefix)
+    if changed and not dry_run:
+        remote = plextv.current_user(user.plex_account_id)
+        changed = _plan_clear(remote, label_prefix) if remote is not None else {}
     if not changed:
         return None
     if dry_run:

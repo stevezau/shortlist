@@ -139,6 +139,7 @@ class TestRowsHidden:
 def _sync(raw: str, *, code, row_groups, stored, own_label=None, raw_tv=None, **kw):
     plextv = MagicMock()
     user = plextv_user(1, "me", filters={"filterMovies": raw, "filterTelevision": raw if raw_tv is None else raw_tv})
+    plextv.current_user.return_value = user
     result = sync_user_restrictions(
         plextv,
         make_profile("me", account_id=1),
@@ -288,6 +289,7 @@ class TestTheMerge:
         plextv = MagicMock()
         both = "label!=Shortlist_ann,shortlistgroup_1_1&contentRating=G"
         user = plextv_user(1, "me", filters={"filterMovies": both})
+        plextv.current_user.return_value = user
 
         clear_our_excludes(plextv, make_profile("me", account_id=1), user)
 

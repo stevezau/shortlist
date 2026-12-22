@@ -498,6 +498,25 @@ def _plan_trims(
     return planned
 
 
+def _replan_trim(
+    ctx: EngineContext, user: UserProfile, row_groups: Mapping[str, Sequence[frozenset[str]]], report: RunReport
+) -> tuple[_Candidate, dict[str, tuple[str, str]], dict[str, list[str]]] | None:
+    """This account's trim planned again from its filter as plex.tv holds it now, or None when it must not be
+    trimmed any more. The verify step and the canary's wait put minutes between the plan and the write, and the owner
+    may have edited the filter in Plex Web since."""
+    try:
+        fresh = ctx.plextv.current_user(user.plex_account_id)
+        roster = {} if fresh is None else {user.plex_account_id: fresh}
+        # Inside the try: it opens Plex as this account, and a raise from here would end the step with the
+        # accounts already trimmed neither flushed nor checked for a leak.
+        planned = _plan_trims(_candidates(ctx, [user], roster, report), row_groups, report)
+    except Exception as exc:
+        logger.warning("{}: could not re-read the account before the trim ({})", user.username, _why(exc))
+        report.trim_skipped[user.username] = "read_failed"
+        return None
+    return planned[0] if planned else None
+
+
 def _trim_was_stored(ctx: EngineContext, account_id: int, written: Mapping[str, tuple[str, str]]) -> bool | None:
     """Whether plex.tv holds the trimmed filters after a write that raised: a timeout can follow a stored write, and
     an unflushed, unchecked trim is the one thing that must not pass as a failure. None when the re-read also
@@ -512,6 +531,7 @@ def _trim_was_stored(ctx: EngineContext, account_id: int, written: Mapping[str, 
 def _apply_trims(
     ctx: EngineContext,
     planned: list[tuple[_Candidate, dict[str, tuple[str, str]], dict[str, list[str]]]],
+    row_groups: Mapping[str, Sequence[frozenset[str]]],
     owned: Mapping[str, OwnedRow],
     report: RunReport,
 ) -> tuple[bool, bool]:
@@ -523,6 +543,11 @@ def _apply_trims(
     unconfirmed = False
     for candidate, written, removed_by_field in planned:
         user = candidate.user
+        if not ctx.config.dry_run:
+            replanned = _replan_trim(ctx, user, row_groups, report)
+            if replanned is None:
+                continue
+            candidate, written, removed_by_field = replanned
         report.filter_trims[user.plex_account_id] = {
             "username": user.username,
             "fields": written,
@@ -601,22 +626,23 @@ def _trim(
     verified = [c for c in candidates if ctx.group_verified.get(c.user.plex_account_id) == c.record]
     planned = _plan_trims(verified, row_groups, report)
     if ctx.config.dry_run:
-        _apply_trims(ctx, planned, owned, report)
+        _apply_trims(ctx, planned, row_groups, owned, report)
         return True
     canary, rest = planned[:1], planned[1:]
-    flushed, leaked = _apply_trims(ctx, canary, owned, report)
+    flushed, leaked = _apply_trims(ctx, canary, row_groups, owned, report)
     if leaked or not flushed:
         reason = "canary_leaked" if leaked else "canary_unflushed"
         for candidate, _written, _removed in rest:
             report.trim_skipped[candidate.user.username] = reason
         return False
-    if canary and report.trim_skipped.get(canary[0][0].user.username) == "write_failed":
+    if canary and canary[0][0].user.plex_account_id not in report.filter_trims:
         # Nothing was written, so nothing was checked: the rest would go without a canary.
+        failed = report.trim_skipped.get(canary[0][0].user.username) == "write_failed"
         for candidate, _written, _removed in rest:
-            report.trim_skipped[candidate.user.username] = "canary_write_failed"
+            report.trim_skipped[candidate.user.username] = "canary_write_failed" if failed else "canary_skipped"
         return True
     if rest:
-        rest_flushed, leaked = _apply_trims(ctx, rest, owned, report)
+        rest_flushed, leaked = _apply_trims(ctx, rest, row_groups, owned, report)
         flushed = flushed and rest_flushed
     return flushed and not leaked
 

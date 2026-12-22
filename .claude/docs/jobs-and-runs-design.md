@@ -37,10 +37,11 @@ account's filter is written the moment it is seen; runs and jobs stay separate.
   filter, so their Home is the one surface an exclude cannot cover: it clears `promotedToOwnHome` on everything except
   the owner's own row and shared rows set to show on Home. It takes a paused person's rows and switched-off shared rows
   off every surface.
-- **Open gap: an owner's filter edit can be lost.** `_privacy_sync_phase` reads the plex.tv roster once, then merges
-  each account against that copy. A share filter edited in Plex Web after the read and before that account's write is
-  overwritten by a merge that started from the old value. The later read-back only checks that Shortlist's own excludes
-  landed. The fix, not built, is to re-read each account just before its write, one more plex.tv call per account.
+- **Each account is read again just before its filter is written.** A pass reads the plex.tv roster once to find who
+  needs a change, then can write for over a minute. Merging from that first read overwrote a share filter the owner
+  edited in Plex Web meanwhile. The re-read fetches the whole list, so only accounts about to be written pay for it,
+  and one read serves a few seconds of writes. If it fails, or no longer lists the account, that account is not
+  written and the pass reports it like any failed write.
 
 ## Jobs
 

@@ -297,9 +297,9 @@ class TestLeftAloneAccountsAreRepairedToo:
         from tests.conftest import make_profile
 
         kid = make_profile("kid", account_id=500)
-        written = privacy.clear_our_excludes(
-            mock_plextv, kid, self._remote("contentRating!=R|label!=shortlist_a,shortlist__shared_x")
-        )
+        remote = self._remote("contentRating!=R|label!=shortlist_a,shortlist__shared_x")
+        mock_plextv.users = [remote]
+        written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
         after = written["filterMovies"][1]
         assert after == "contentRating!=R&label!=shortlist__shared_x"
@@ -313,6 +313,7 @@ class TestLeftAloneAccountsAreRepairedToo:
 
         kid = make_profile("kid", account_id=500)
         remote = self._remote("contentRating!=R&label!=shortlist_bob|label=Kids&label!=shortlist__shared_x")
+        mock_plextv.users = [remote]
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
         after = written["filterMovies"][1] if written else remote.filters["filterMovies"]
@@ -327,7 +328,7 @@ class TestLeftAloneAccountsAreRepairedToo:
 
         kid = make_profile("kid", account_id=500)
         remote = self._remote("label=Kids & Family|label!=shortlist__shared_s,shortlist_a")
-
+        mock_plextv.users = [remote]
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
         assert written["filterMovies"][1] == "label=Kids & Family|label!=shortlist__shared_s"
@@ -337,9 +338,9 @@ class TestLeftAloneAccountsAreRepairedToo:
         from tests.conftest import make_profile
 
         kid = make_profile("kid", account_id=500)
-        written = privacy.clear_our_excludes(
-            mock_plextv, kid, self._remote("contentRating!=R&label!=shortlist_bob|label=Kids")
-        )
+        remote = self._remote("contentRating!=R&label!=shortlist_bob|label=Kids")
+        mock_plextv.users = [remote]
+        written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
         assert written is None
 
@@ -348,9 +349,9 @@ class TestLeftAloneAccountsAreRepairedToo:
         from tests.conftest import make_profile
 
         kid = make_profile("kid", account_id=500)
-        written = privacy.clear_our_excludes(
-            mock_plextv, kid, self._remote("contentRating!=R|label!=shortlist__shared_x")
-        )
+        remote = self._remote("contentRating!=R|label!=shortlist__shared_x")
+        mock_plextv.users = [remote]
+        written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
         assert written["filterMovies"][1] == "contentRating!=R&label!=shortlist__shared_x"
 

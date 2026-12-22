@@ -88,6 +88,9 @@ _RETRYABLE_SERVER_STATUS = frozenset({500, 502, 503, 504})
 #: ladder: the privacy phase writes a filter for EVERY account, so any per-account wait is paid ~46
 #: times over on a bad night, and after the first hard failure the run cannot promote regardless.
 _SERVER_5XX_TRIES = 2
+#: Seconds `current_user` reuses the last list read. plex.tv returns every account each time, and a new
+#: person's first row writes to all of them while it holds the Plex write lock.
+CURRENT_USERS_REUSE_S = 5.0
 
 
 class PlexTvClient:
@@ -108,6 +111,12 @@ class PlexTvClient:
     # and the identical manual re-run seconds later succeeded. Six attempts spans ~30s of backoff,
     # which covers a DNS/link that is merely late rather than absent.
     _ROSTER_ATTEMPTS = 6
+    # `current_user()`: about 7s of backoff. One failure blocks promotion for the whole server, so it rides out a
+    # blip; an outage costs it again for every account the pass still has to write, so no longer than that.
+    _CURRENT_USER_ATTEMPTS = 4
+    # Its own timeout for the same reason: the read takes 1 to 2s with 51 accounts, and a plex.tv that hangs would
+    # otherwise cost two minutes per account.
+    _CURRENT_USER_TIMEOUT_S = 10.0
 
     def __init__(
         self,
@@ -129,6 +138,8 @@ class PlexTvClient:
         # called several times (privacy sync, the read-back verification, uninstall's per-user restore).
         # Without this, every one of those paid a second plex.tv GET for a value most never read.
         self._home_profiles: dict[int, str] | None = None
+        # The last list read by anyone: when, and each account not written since.
+        self._last_read: tuple[float, dict[int, PlexTvUser]] = (0.0, {})
 
     def _slow_down(self) -> None:
         """A 429 means we're going too fast — widen the spacing for the writes that follow."""
@@ -162,11 +173,49 @@ class PlexTvClient:
         luckier (rule 6) — so it retries transient failures (429, 5xx, timeouts) on the extended
         `_ROSTER_ATTEMPTS` ladder rather than the default three.
         """
+        read_at = time.monotonic()
+        users = self._read_users(self._ROSTER_ATTEMPTS, self._timeout)
+        # Fold in the one field `/api/users` does not carry. Best-effort: a failure here leaves every
+        # profile blank, which reads as "no preset" — so the caller ATTEMPTS the write and plex.tv gets
+        # the final say (a 422 is already handled). Failing the whole roster read over an enrichment
+        # would be far worse than trying a write that might be refused.
+        users = self._with_profiles(users, self.home_restriction_profiles())
+        # Every read replaces the last one, so `current_user` can never answer from a list older than the roster
+        # its caller planned from.
+        self._last_read = (read_at, {user.id: user for user in users})
+        return users
+
+    def current_user(self, plex_account_id: int) -> PlexTvUser | None:
+        """One account as plex.tv holds it now, or None when plex.tv does not list it.
+
+        Read just before a filter write, so the write starts from the owner's latest edit and not from a
+        roster read minutes earlier. No single-account read is known, so this fetches the whole list, unless
+        the last list read is under `CURRENT_USERS_REUSE_S` old. An account written since that read, or
+        missing from it, is always read again. It reuses the restriction profiles the run already read.
+        Raises when plex.tv cannot be read.
+
+        Callers hold the run's write lock, or are the only thread using this client: a read that started before
+        another thread's write would put that account's old filter back into the list.
+        """
+        read_at, unwritten = self._last_read
+        if plex_account_id not in unwritten or time.monotonic() - read_at > CURRENT_USERS_REUSE_S:
+            read_at = time.monotonic()
+            users = self._read_users(self._CURRENT_USER_ATTEMPTS, min(self._timeout, self._CURRENT_USER_TIMEOUT_S))
+            users = self._with_profiles(users, self._home_profiles or {})
+            unwritten = {user.id: user for user in users}
+            self._last_read = (read_at, unwritten)
+        return unwritten.get(plex_account_id)
+
+    @staticmethod
+    def _with_profiles(users: list[PlexTvUser], profiles: dict[int, str]) -> list[PlexTvUser]:
+        return [replace(u, restriction_profile=profiles.get(u.id, "")) for u in users] if profiles else users
+
+    def _read_users(self, attempts: int, timeout: float) -> list[PlexTvUser]:
         r = http_retry.get(
             f"{PLEXTV}/api/users",
-            attempts=self._ROSTER_ATTEMPTS,
+            attempts=attempts,
             headers=self._headers(),
-            timeout=self._timeout,
+            timeout=timeout,
         )
         r.raise_for_status()
         users = []
@@ -194,13 +243,6 @@ class PlexTvClient:
                     },
                 )
             )
-        # Fold in the one field `/api/users` does not carry. Best-effort: a failure here leaves every
-        # profile blank, which reads as "no preset" — so the caller ATTEMPTS the write and plex.tv gets
-        # the final say (a 422 is already handled). Failing the whole roster read over an enrichment
-        # would be far worse than trying a write that might be refused.
-        profiles = self.home_restriction_profiles()
-        if profiles:
-            users = [replace(u, restriction_profile=profiles.get(u.id, "")) for u in users]
         return users
 
     def home_restriction_profiles(self) -> dict[int, str]:
@@ -359,6 +401,8 @@ class PlexTvClient:
         retries — the next ``_throttle`` at the loop top enforces the new, larger spacing, so repeated
         429s back off exponentially. A clean write eases the pace back toward the floor.
         """
+        # Before the first attempt, not after a clean one: a write that raised may still have been stored.
+        self._last_read[1].pop(plex_account_id, None)
         url = f"{PLEXTV}/api/users/{plex_account_id}"
         net_backoff = 2.0
         # What the LAST attempt actually failed with — reported if every attempt is exhausted, so the

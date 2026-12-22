@@ -98,6 +98,9 @@ def _fake_servers():
     servers = [UvicornThread(make_fake_plex(state)).start(), UvicornThread(make_fake_plextv(state)).start()]
     patches = pytest.MonkeyPatch()
     patches.setattr("shortlist.engine.clients.plextv.PLEXTV", servers[1].url)
+    # The waits between two trims (45 s for the canary) are faked here, so a list read before them would still count
+    # as fresh.
+    patches.setattr("shortlist.engine.clients.plextv.CURRENT_USERS_REUSE_S", 0.0)
     yield state, servers[0].url
     patches.undo()
     for server in servers:
@@ -714,6 +717,108 @@ class TestTheCanary:
         assert report.filter_trims[attempted[0]]["verified"] is False
         assert attempted[0] in report.group_verifications_cleared
         assert {"mike", "jess"} <= set(report.trim_skipped)
+
+    def test_a_filter_the_owner_edits_while_the_canary_is_checked_keeps_the_edit(self, world, monkeypatch):
+        ctx, report = world.ctx(verified=tuple(CODES)), _report()
+        put = ctx.plextv.update_user_filters
+
+        def edit_mike_after_the_first_write(account_id, fields):
+            put(account_id, fields)
+            if account_id == 201 and "contentRating" not in world.filter_of(202):
+                world.state.users[202].filters["filterMovies"] = f"contentRating!=R&{world.filter_of(202)}"
+
+        monkeypatch.setattr(ctx.plextv, "update_user_filters", edit_mike_after_the_first_write)
+
+        assert _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert world.filter_of(202).startswith("contentRating!=R&label!=")
+        assert "Shortlist_sarah" not in world.filter_of(202), "still trimmed"
+        assert report.filter_trims[202]["fields"]["filterMovies"][0].startswith("contentRating!=R&")
+
+    @pytest.mark.parametrize(
+        ("edit", "why"),
+        [
+            pytest.param("label=Kids", "allow_list", id="gained-an-allow-list"),
+            pytest.param("", "group_excludes_missing", id="lost-its-group-excludes"),
+        ],
+    )
+    def test_an_edit_that_makes_the_trim_unsafe_stops_that_account_only(self, world, monkeypatch, edit, why):
+        ctx, report = world.ctx(verified=tuple(CODES)), _report()
+        put = ctx.plextv.update_user_filters
+
+        def edit_mike_after_the_first_write(account_id, fields):
+            put(account_id, fields)
+            if account_id == 201:
+                kept = f"{edit}&{world.filter_of(202)}" if edit else ""
+                world.state.users[202].filters["filterMovies"] = kept
+
+        monkeypatch.setattr(ctx.plextv, "update_user_filters", edit_mike_after_the_first_write)
+
+        _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert set(report.filter_trims) == {201, 203}
+        assert report.trim_skipped["mike"] == why
+
+    def test_an_account_that_cannot_be_read_again_is_not_trimmed(self, world, monkeypatch):
+        ctx, report = world.ctx(verified=tuple(CODES)), _report()
+        before = {a: world.filter_of(a) for a in CODES}
+
+        def down(_account_id):
+            raise RuntimeError("plex.tv down")
+
+        monkeypatch.setattr(ctx.plextv, "current_user", down)
+
+        assert _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert {a: world.filter_of(a) for a in CODES} == before
+        assert report.filter_trims == {}
+        assert set(report.trim_skipped) == {"sarah", "mike", "jess"}
+
+    @pytest.mark.parametrize("why", ["read_failed", "allow_list"])
+    def test_a_canary_that_was_not_written_stops_the_rest(self, world, monkeypatch, why):
+        """Only the canary is refused here; the others could be trimmed, but nobody would have gone first."""
+        ctx, report = world.ctx(verified=tuple(CODES)), _report()
+        before = {a: world.filter_of(a) for a in (202, 203)}
+        current_user = ctx.plextv.current_user
+
+        def refuse_the_canary(account_id):
+            if account_id == 201 and why == "read_failed":
+                raise RuntimeError("plex.tv down")
+            return current_user(account_id)
+
+        monkeypatch.setattr(ctx.plextv, "current_user", refuse_the_canary)
+        plan_trims = group_labels._plan_trims
+
+        def edit_sarah_after_the_plan(candidates, row_groups, report_):
+            planned = plan_trims(candidates, row_groups, report_)
+            if why == "allow_list" and len(candidates) > 1:
+                world.state.users[201].filters["filterMovies"] = f"label=Kids&{world.filter_of(201)}"
+            return planned
+
+        monkeypatch.setattr(group_labels, "_plan_trims", edit_sarah_after_the_plan)
+
+        assert _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert report.filter_trims == {}
+        assert {a: world.filter_of(a) for a in (202, 203)} == before
+        assert report.trim_skipped == {"sarah": why, "mike": "canary_skipped", "jess": "canary_skipped"}
+
+    def test_an_account_whose_plex_cannot_be_opened_is_skipped_and_the_trimmed_ones_are_still_checked(self, world):
+        ctx, report = world.ctx(verified=tuple(CODES)), _report()
+        pms_for_user = ctx.pms_for_user
+
+        def down_for_jess_once_mike_is_trimmed(user):
+            if user.plex_account_id == 203 and 202 in report.filter_trims:
+                raise RuntimeError("Plex timed out")
+            return pms_for_user(user)
+
+        ctx.pms_for_user = down_for_jess_once_mike_is_trimmed
+
+        assert _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert {a: trim["verified"] for a, trim in report.filter_trims.items()} == {201: True, 202: True}
+        assert report.trim_skipped == {"jess": "read_failed"}
+        assert not report.unflushed_filter_writes
 
     def test_a_clean_canary_lets_the_rest_be_trimmed(self, world):
         ctx, report = world.ctx(verified=tuple(CODES)), _report()

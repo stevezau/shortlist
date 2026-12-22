@@ -337,6 +337,7 @@ class TestLeavingSharingAlone:
             filters={"filterMovies": "label=Kids,Shortlist__shared_popular,Shortlist_me&label!=Shortlist_other"},
         )
 
+        mock_plextv.users = [remote]
         written = clear_our_excludes(mock_plextv, kid, remote)
 
         assert written["filterMovies"][1] == "label=Kids,Shortlist__shared_popular,Shortlist_me"
