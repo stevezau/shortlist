@@ -1161,7 +1161,7 @@ describe("RunDetail — shows the display name, not the bare username", () => {
         ...skippedUser("guest", 1),
         status: "ok",
         reason: null,
-        display_name: "Joe - Dad's Mate",
+        display_name: "Alex - Sam's Mate",
       },
     ] as unknown as RunDetail["users"];
     getRun.mockResolvedValue(r);
@@ -1174,7 +1174,7 @@ describe("RunDetail — shows the display name, not the bare username", () => {
     // even for a single user), so assert it's present rather than unique — the point is the bare
     // Plex login "guest" never renders as text (it's kept only for the avatar + search).
     expect(
-      (await screen.findAllByText("Joe - Dad's Mate")).length,
+      (await screen.findAllByText("Alex - Sam's Mate")).length,
     ).toBeGreaterThan(0);
     expect(screen.queryByText("guest")).toBeNull();
   });

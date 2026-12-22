@@ -1370,6 +1370,9 @@ def _privacy_sync_phase(
     #
     # We ask plex.tv who can see the server rather than trusting our own user table, because the
     # audience is Plex's fact, not ours.
+    #
+    # Known gap: every account below is merged against this one read, so a filter the owner edits in Plex
+    # Web before that account's write is overwritten.
     try:
         roster = {remote.id: remote for remote in ctx.plextv.list_users()}
     except Exception as e:

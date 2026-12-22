@@ -28,12 +28,19 @@ account's filter is written the moment it is seen; runs and jobs stay separate.
 
 ## Runs
 
-- Rows are delivered unpromoted, filters are merged, then rows are promoted. A run killed at any point leaves rows
-  visible to nobody, which is why there is no mid-run resume.
-- On boot, an interrupted run is marked aborted and one `privacy.sync` is queued. Not a rebuild: a crash loop would
-  re-curate the whole server each time.
-- `converge_phase` runs after promotion and clears `promotedToOwnHome` on any Shortlist collection promotion did not
-  reach. The owner has no share filter, so that flag is the one surface an exclude cannot cover.
+- Rows are delivered unpromoted, filters are merged, then rows are promoted. A run killed part way leaves its new rows
+  off every Home, but a person's first row can be seen in the Collections tab until an exclude for it lands.
+- On boot, an interrupted run is marked aborted and one `privacy.sync` is queued to write those excludes. A scheduled
+  run also gets one `resume` run, for only the people it never reached (`missed_by_restart`). A resumed run is never
+  resumed again, or a crash loop would re-curate the whole server each time.
+- `converge_phase` runs after promotion, over the Shortlist collections promotion did not reach. The owner has no share
+  filter, so their Home is the one surface an exclude cannot cover: it clears `promotedToOwnHome` on everything except
+  the owner's own row and shared rows set to show on Home. It takes a paused person's rows and switched-off shared rows
+  off every surface.
+- **Open gap: an owner's filter edit can be lost.** `_privacy_sync_phase` reads the plex.tv roster once, then merges
+  each account against that copy. A share filter edited in Plex Web after the read and before that account's write is
+  overwritten by a merge that started from the old value. The later read-back only checks that Shortlist's own excludes
+  landed. The fix, not built, is to re-read each account just before its write, one more plex.tv call per account.
 
 ## Jobs
 
@@ -61,7 +68,10 @@ a screen or summary claiming something it never verified.
 | Change | What reaches Plex |
 | --- | --- |
 | Shared row's audience changes, either way | `privacy.sync`. One collection, so only a filter write can hide it |
-| Row deleted, disabled, or its audience shrinks | `row.reconcile`; also `privacy.sync` for a shared row |
+| Row deleted | `row.reconcile`; also `privacy.sync` for a shared row |
+| Row disabled | `row.reconcile` |
+| Per-person row's audience shrinks | `row.reconcile` for the people dropped |
+| Row's days or seasons change, and every midnight | `rows.visibility`, which merges filters, then hides or promotes |
 | Row switched between per-person and shared | `row.reconcile` and `privacy.sync` |
 | Row's media or libraries narrowed | `stranded_sections` finds the libraries it left; only those are swept. An unreadable Plex removes nothing |
 | Row name template changed | Renamed in place, keyed on the previous template |
@@ -77,11 +87,13 @@ a screen or summary claiming something it never verified.
 
 **`privacy.sync` is safe from any handler** because it merges every account's filter and creates, promotes and
 delivers nothing. The one exception is an account the owner asked to be left alone (`manage_sharing`): the pass removes
-Shortlist's excludes from that account. Anything else that widens visibility from a handler needs its own argument.
+the per-person excludes from that account. It keeps a restricted shared row's exclude, the only thing hiding that row
+from them. Anything else that widens visibility from a handler needs its own argument.
 
 **The roster sweep refuses a suspicious read.** An empty roster changes nothing. If half or more of the accounts would
-go at once, it refuses and writes a `user.departed.refused` event. The ratio is checked twice: against enabled people
-for turning them off, and against everyone for marking them departed, which unlocks Remove and so loses history.
+go at once, it refuses and writes a `user.departed.refused` event. One person leaving always goes through. There are two
+separate checks, and either can refuse alone: turning people off is measured against enabled people, and marking them
+departed, which unlocks Remove and so loses history, against accounts not already marked departed.
 
 **Uninstall** follows three ordering rules:
 
@@ -105,10 +117,10 @@ everyone else for one account's Plex settings.
 leaving it would keep watched titles in it. That is gated on `RequestLedger.complete`: if any source failed to read, the
 row is left alone, or one outage would remove everyone's row.
 
-**A seasonal row never shows last season's collection (#137).** Every path that promotes passes
-`pipeline.built_seasons`, and a collection recorded for another season is hidden, never deleted. "This season" means
-the same season with a recorded day no further from tonight's than the window is wide. Comparing the year instead was
-wrong for a moving date such as Diwali.
+**A seasonal row never shows last season's collection (#137).** Three paths promote: a run's `_promote_phase`,
+`rows.visibility` and `user.restore`. Each passes `pipeline.built_seasons`, and a collection recorded for another
+season is hidden, never deleted. "This season" means the same season with a recorded day no further from tonight's
+than the window is wide. Comparing the year instead was wrong for a moving date such as Diwali.
 
 **Jobs that persist no run still audit what they changed** through `_audit_runless_pass`, which commits its events
 before any check that can raise (rule 10).
