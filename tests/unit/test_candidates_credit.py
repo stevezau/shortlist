@@ -3,10 +3,13 @@
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.clients.search import SearchResult, TitleCandidate
 from shortlist.engine.curator.base import build_web_pick_prompt, build_web_prompt, build_web_rag_prompt
 from shortlist.engine.models import MediaType
+from shortlist.engine.ranking import WEB_ONLY_SCALE
 from tests.unit.test_candidates_favourites import TASTE, _Cache, _Curator, seed
 
 
@@ -132,8 +135,8 @@ def test_a_credited_title_takes_the_genre_coherence_a_similar_title_gets(mock_tm
         [seed(1, "R1")],
         genres={"Inside": [18], "Straying": [18, 35]},
     )
-    assert pool["Inside"].affinity == 1.0
-    assert pool["Straying"].affinity == 0.75
+    assert pool["Inside"].affinity == WEB_ONLY_SCALE
+    assert pool["Straying"].affinity == pytest.approx(0.75 * WEB_ONLY_SCALE)
 
 
 def test_a_title_the_model_invented_stays_uncredited(mock_tmdb):
@@ -355,11 +358,10 @@ def test_a_title_discover_also_found_is_priced_like_one_the_web_found_alone(mock
         web_search_mode="exa",
         web_search_cache=_Cache(),
         credit_web_titles=True,
-        web_credit_mode="full",
     )
     straying = next(c for c in pool if c.title == "Straying")
     assert straying.sources == {"tmdb_discover", "llm_web"}
-    assert straying.affinity == 0.75 and straying.pre_web_affinity is None
+    assert straying.affinity == pytest.approx(0.75 * WEB_ONLY_SCALE) and straying.pre_web_affinity is None
 
 
 def test_the_because_prompt_asks_for_every_title():

@@ -144,16 +144,18 @@ def test_a_favourite_search_shares_the_cache_with_a_recent_one(mock_tmdb):
 
 def test_a_favourite_title_is_not_suggested_back(mock_tmdb):
     search = _Search(_titles("F1", "Silo"))
-    stats = GatherStats()
-    _gather(mock_tmdb, search, _Curator(), [seed(1, "R1")], stats, favourite_seeds=[seed(10, "F1")], favourite_count=1)
-    assert [t.title for t in stats.web_found] == ["Silo"]
+    stats, curator = GatherStats(), _Curator()
+    _gather(mock_tmdb, search, curator, [seed(1, "R1")], stats, favourite_seeds=[seed(10, "F1")], favourite_count=1)
+    offered = curator.user.split("Titles recommended")[1]
+    assert "Silo" in offered and "F1" not in offered
 
 
-def test_web_found_is_the_full_deduped_extraction(mock_tmdb):
+def test_a_title_found_twice_is_offered_once(mock_tmdb):
     search = _Search(_titles("Silo", "Silo", "Counterpart"))
-    stats = GatherStats()
-    _gather(mock_tmdb, search, _Curator(), [seed(1, "R1"), seed(2, "R2")], stats)
-    assert [t.title for t in stats.web_found] == ["Silo", "Counterpart"]
+    curator = _Curator()
+    _gather(mock_tmdb, search, curator, [seed(1, "R1"), seed(2, "R2")], GatherStats())
+    offered = curator.user.split("Titles recommended")[1]
+    assert offered.count("Silo") == 1 and offered.count("Counterpart") == 1
 
 
 def test_the_taste_text_reaches_the_pick_prompt(mock_tmdb):

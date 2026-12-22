@@ -1435,7 +1435,6 @@ def _gather_pool(
         older_seeds=older_seeds,
         older_count=older_count,
         credit_web_titles=ctx.config.credit_web_titles,
-        web_credit_mode=ctx.config.web_credit_mode,
     )
     # `dropped` collects (candidate, reason) as filter_candidates works — observation only, it does
     # not change which candidates are kept.

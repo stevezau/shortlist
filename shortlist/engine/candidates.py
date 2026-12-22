@@ -41,7 +41,7 @@ from shortlist.engine.curator.base import (
     try_parse_web_titles,
 )
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
-from shortlist.engine.ranking import apply_web_credit_mode
+from shortlist.engine.ranking import discount_web_only
 from shortlist.engine.taste import TastePrompt
 from shortlist.engine.title_match import TitleSet
 from shortlist.engine.web_guidance import Guidance
@@ -136,12 +136,6 @@ class GatherStats:
     # never reads it back. Shape: {"sources": [{source, status, contributed, sample, detail}],
     # "web": {mode, searches, rag_system, rag_user, proposed, resolved}}.
     trace: dict = field(default_factory=dict)
-    # Everything the web search extracted, deduped, before the AI picked from it. Not persisted and not in
-    # the trace: it exists so the replay can tell "the search found it" from "the AI picked it" (#152).
-    web_found: list[TitleCandidate] = field(default_factory=list)
-    # The same extraction per search, as (kind, titles) in search order, so the replay can tell which kind of
-    # search found a title. Not persisted either.
-    web_found_by_search: list[tuple[str, list[TitleCandidate]]] = field(default_factory=list)
 
     def add_tokens(self, source: str, n: int, output: int = 0) -> None:
         """Add a source's token spend, `output` of it being output (a no-op for 0, e.g. NullCurator or a
@@ -457,8 +451,6 @@ def _web_via_search(
     results = _interleave(per_seed)
     deduped = _dedupe_titles(_interleave(per_seed_titles))
     candidates = _drop_watched_titles(deduped, watched)
-    stats.web_found = list(candidates)
-    stats.web_found_by_search = list(zip((kind for _, kind in searched), per_seed_titles, strict=True))
     if web_trace is not None:
         web_trace["searches"] = trace_queries
         web_trace["watched_before_prompt"] = len(deduped) - len(candidates)
@@ -588,13 +580,11 @@ def _credit_proposals(
     as it always did.
     """
     found_by: dict[tuple[str, str], list[Seed]] = {}
-    places: dict[tuple[tuple[str, str], int], float] = {}  # (title, id(seed)) -> place in that seed's list
     for (seed, _), titles in zip(searched, per_seed_titles, strict=True):
-        for index, title in enumerate(titles):
+        for title in titles:
             credited = found_by.setdefault(_title_key(title), [])
             if seed not in credited:
                 credited.append(seed)
-                places[(_title_key(title), id(seed))] = index / max(1, len(titles) - 1)
     for rec in recs:
         key = (str(rec.get("title", "")).strip().lower(), "show" if rec.get("media") == "show" else "movie")
         credited = list(found_by.get(key, []))
@@ -604,9 +594,6 @@ def _credit_proposals(
                     credited.append(seed)
         if credited:
             rec["for"] = credited[:_MAX_CREDITED_SEEDS]
-            held = [places[(key, id(seed))] for seed in rec["for"] if (key, id(seed)) in places]
-            if held:
-                rec["position"] = min(held)
     _credit_by_because([r for r in recs if "for" not in r], [seed for seed, _ in searched])
 
 
@@ -1123,7 +1110,6 @@ def gather_candidates(
     older_seeds: list[Seed] | None = None,
     older_count: int = 0,
     credit_web_titles: bool = False,
-    web_credit_mode: str = "full",
 ) -> list[Candidate]:
     """Pool candidates from every enabled source, deduped by (tmdb_id, media_type).
 
@@ -1139,8 +1125,8 @@ def gather_candidates(
     ``taste`` and the favourite and older seeds and counts widen what the AI sees of the person's history
     (#152); see `web_recommendations`. The defaults send exactly what this source has always sent.
     ``credit_web_titles`` credits each AI-search title to the watches that found it, so it ranks and spreads
-    like a similar title from those watches (#152); ``web_credit_mode`` prices that credit (see
-    `ranking.apply_web_credit_mode`).
+    like a similar title from those watches (#152), at the price
+    `ranking.discount_web_only` sets.
 
     Pass a ``stats`` (a :class:`GatherStats`) to have the AI token spend of the ``llm_web`` source
     (and Exa searches) accumulated into it, for per-run AI accounting.
@@ -1362,8 +1348,6 @@ def gather_candidates(
                         web_title = add(found, media_type, "llm_web", coherence)
                         if first_web_touch:
                             web_title.pre_web_affinity = before
-                            web_title.web_coherence = coherence
-                            web_title.web_position = rec.get("position")
                         known = {(s.tmdb_id, s.media_type) for s in web_title.seeds}
                         for seed in credit_seeds:
                             if (seed.tmdb_id, seed.media_type) not in known:
@@ -1463,7 +1447,7 @@ def gather_candidates(
         }
         for source in sorted(attempted)
     ]
-    return apply_web_credit_mode(list(pool.values()), web_credit_mode)
+    return discount_web_only(list(pool.values()))
 
 
 def _dominant_genre_ids(tmdb: TmdbClient, seeds: list[Seed], media_type: MediaType) -> list[int]:

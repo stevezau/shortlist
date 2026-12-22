@@ -161,7 +161,7 @@ class TestTheModelIsNotOfferedWhatWasWatched:
 
 
 class TestSearchedSeedsAreFilteredToo:
-    def test_a_searched_favourite_and_the_history_are_both_left_out_of_the_prompt_and_web_found(self, mock_tmdb):
+    def test_a_searched_favourite_and_the_history_are_both_left_out_of_the_prompt(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: []
         mock_tmdb.genre_names.return_value = {}
         mock_tmdb.search.side_effect = lambda title, mt, year=None: None
@@ -192,5 +192,4 @@ class TestSearchedSeedsAreFilteredToo:
         offered = curator.last_user.split("Titles recommended")[1]
         assert "Silo" in offered
         assert "Severance" not in offered and "Bluey" not in offered
-        assert [c.title for c in stats.web_found] == ["Silo"]
         assert stats.trace["web"]["watched_before_prompt"] == 2

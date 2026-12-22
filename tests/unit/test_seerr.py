@@ -828,7 +828,7 @@ class TestRequestReads:
             got = _client().user_identities()
         first = users["results"][0]
         assert got[first["id"]] == {"created_at": first["createdAt"], "plex_id": first["plexId"]}
-        assert {u["id"] for u in users["results"]} == set(got)
+        assert {uid: v["plex_id"] for uid, v in got.items()} == {u["id"]: u["plexId"] for u in users["results"]}
         assert any(v["plex_id"] is None for v in got.values())  # the local (non-Plex) account
 
     def test_arr_settings_returns_both_lists_with_tag_requests(self):

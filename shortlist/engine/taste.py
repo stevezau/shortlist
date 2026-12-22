@@ -216,9 +216,9 @@ def history_mix(
 ) -> HistoryMix:
     """The rendered taste text for the pick prompt, and the favourite and older titles to search for.
 
-    The one place a row (`rows.RowPolicy.taste_for`), the history-mix endpoint and the replay all turn a
-    history into the wide profile. A row builds it from its own libraries and media; the replay from the
-    whole history. A title that resolves to no TMDB id is left out of the seeds.
+    The one place a row (`rows.RowPolicy.taste_for`) and the history-mix endpoint turn a history into the wide
+    profile. A row builds it from its own libraries and media. A title that resolves to no TMDB id is left out of
+    the seeds.
 
     "Don't seed" holds TMDB ids, and a watch on a legacy agent carries none until it is resolved, so a
     title the profile picked is resolved and, if blocked, taken out and the profile rebuilt, until none is.
