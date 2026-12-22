@@ -16,7 +16,7 @@ All notable changes to this project are documented here. This project follows
 
 ### Fixed
 
-- Signing in with a Plex account that doesn't own the server now says so and tells you how to switch. The page used to wait for Plex until it timed out.
+- Signing in with a Plex account that doesn't own the server now shows why straight away, and how to switch accounts.
 
 ## [1.18.1] - 2026-12-14
 

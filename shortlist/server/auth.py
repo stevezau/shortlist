@@ -525,7 +525,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
     if owner_id is not None:
         if account_id != owner_id:
             logger.warning("login rejected: Plex account {} is not the owner of the linked server", account_id)
-            name = info.get("username") or info.get("title") or "another account"
+            name = info.get("username") or "another account"
             raise HTTPException(
                 status_code=403,
                 detail=f"You're signed in to Plex as {name}, which doesn't own this server. "

@@ -140,7 +140,7 @@ export function usePlexPin(
 
       const startedAt = Date.now();
       let inFlight = false;
-      timersRef.current.poll = setInterval(() => {
+      const poll = setInterval(() => {
         if (inFlight) return;
         if (Date.now() - startedAt > PIN_TIMEOUT_MS) {
           stopPolling();
@@ -162,13 +162,11 @@ export function usePlexPin(
             }
           })
           .catch((caught: unknown) => {
-            if (disposedRef.current) return;
-            // 403 (not the owner's account) and 404 (PIN gone) are final for this PIN. Anything else
-            // is a passing failure, so keep polling until the timeout.
-            if (
-              caught instanceof ApiError &&
-              (caught.status === 403 || caught.status === 404)
-            ) {
+            // Reopening the Plex window or leaving the page replaced this poll; its PIN no longer counts.
+            if (timersRef.current.poll !== poll) return;
+            // A 403 (not the owner's account) is final. Anything else may pass, a 404 included: plex.tv
+            // and reverse proxies return those during an outage. Keep polling until the timeout.
+            if (caught instanceof ApiError && caught.status === 403) {
               stopPolling();
               closePopup();
               setPhase("error");
@@ -179,6 +177,7 @@ export function usePlexPin(
             inFlight = false;
           });
       }, POLL_INTERVAL_MS);
+      timersRef.current.poll = poll;
     })();
   }, [stopPolling, closePopup]);
 
