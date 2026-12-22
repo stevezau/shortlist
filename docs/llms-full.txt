@@ -2616,6 +2616,9 @@ Only `/api/system/health` and the sign-in routes answer without a login, and the
 [single sign-on](https://shortlistapp.dev/guides/single-sign-on/), re-checked on every request. Login is rate-limited, and so are failed API-token
 attempts.
 
+Only approve a Plex sign-in you started yourself. If you approve one from a link somebody sent you, they are signed
+in to Shortlist as you.
+
 If your proxy adds a login of its own, Shortlist still asks for one. It never trusts a username header from a proxy,
 because anyone who can reach the container could send the same header.
 
