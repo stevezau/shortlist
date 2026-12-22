@@ -7340,6 +7340,8 @@ export interface components {
             username?: string | null;
             /** Via */
             via?: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * SettingDefinitionOut

@@ -441,7 +441,8 @@ class PinOut(BaseModel):
     without the same `client_id`, and is not a Shortlist credential.
     """
 
-    # extra="allow", because a strict Pydantic response model drops any key it does not declare.
+    # extra="allow" is on every response model in this file: a strict Pydantic response model drops any key it
+    # does not declare.
 
     model_config = ConfigDict(extra="allow")
 
@@ -582,6 +583,8 @@ class SessionOut(BaseModel):
     `account_id` and `username` are set only once signed in, and `via` only for a single sign-on session.
     `sso_name` is the single sign-on button's name, or null when no account is connected.
     """
+
+    model_config = ConfigDict(extra="allow")
 
     authenticated: bool
     # Not "has someone claimed it": an instance holding a Plex token seeded from the environment has
