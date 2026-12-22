@@ -9,7 +9,14 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from shortlist.server.auth import CSRF_HEADER, PIN_COOKIE, PIN_MAX_AGE_S, SESSION_COOKIE, session_serializer
+from shortlist.server.auth import (
+    CSRF_HEADER,
+    PIN_COOKIE,
+    PIN_MAX_AGE_S,
+    SESSION_COOKIE,
+    pin_serializer,
+    session_serializer,
+)
 from shortlist.server.db.models import Setting, User
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
@@ -297,7 +304,7 @@ class TestAuthResponses:
         assert r.status_code == 403
         assert "set-cookie" not in r.headers
 
-    def test_a_pin_signs_in_once(self, client: TestClient):
+    def test_signing_in_clears_the_pin_cookie(self, client: TestClient):
         _start_sign_in(client)
         with respx.mock:
             respx.get("https://plex.tv/api/v2/pins/42").mock(
@@ -305,12 +312,17 @@ class TestAuthResponses:
             )
             respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
             assert client.get("/api/auth/pin/42").status_code == 200
-            assert client.get("/api/auth/pin/42").status_code == 403
+
+        assert PIN_COOKIE not in client.cookies
+        assert client.get("/api/auth/pin/42").status_code == 403
 
     def test_a_pin_cookie_stops_working_when_it_expires(self, client: TestClient, monkeypatch: pytest.MonkeyPatch):
-        _start_sign_in(client)
-        later = int(time.time()) + PIN_MAX_AGE_S + 5
-        monkeypatch.setattr("itsdangerous.TimestampSigner.get_timestamp", lambda self: later)
+        """The server refuses an old cookie itself, whatever the browser did with its Max-Age."""
+        issued = time.time() - PIN_MAX_AGE_S - 5
+        with monkeypatch.context() as earlier:
+            earlier.setattr(time, "time", lambda: issued)
+            cookie = pin_serializer(client.app.state.session_secret).dumps(42)
+        client.cookies.set(PIN_COOKIE, cookie)
 
         assert client.get("/api/auth/pin/42").status_code == 403
 
