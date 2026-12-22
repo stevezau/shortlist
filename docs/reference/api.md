@@ -18,6 +18,10 @@ POST /api/auth/pin
 GET  /api/auth/pin/{id}
 GET  /api/auth/session
 POST /api/auth/logout
+GET/PUT /api/auth/sso/settings
+POST/DELETE /api/auth/sso/connect
+POST /api/auth/sso/login
+GET  /api/auth/sso/callback
 POST /api/setup/probe
 POST /api/setup/link
 GET  /api/setup/servers
@@ -30,6 +34,8 @@ Sign-in is owner-only.
 - Before it is claimed, plex.tv is asked directly. An account that owns no Plex server gets 403, so someone with only a share can never sign in.
 - If plex.tv can't be reached or answers with something that isn't a resources list, sign-in fails with 503.
 - Known gap: before the instance is claimed the test is "owns a Plex server", not "owns this one". Someone running their own PMS can claim an instance with environment-seeded credentials and no server linked. Linking your server in step 1 closes it.
+
+The `/api/auth/sso` routes are [single sign-on](../guides/single-sign-on.md). `settings` and `connect` need the owner's browser sign-in and refuse the API token. Saving and connecting also refuse a sign-in made through single sign-on. The client secret is never returned, only `has_secret`.
 
 `/servers` is the Plex server picker. It lists shared servers alongside owned ones, and the wizard shows shared ones but won't let you select one. `/link` checks with plex.tv that `machine_id` is a server the caller's account owns (403 otherwise). The body's `owner_account_id` is only the caller vouching for themselves, so the plex.tv check is what stops a friend with a share from linking your PMS.
 

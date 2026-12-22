@@ -2,7 +2,7 @@
 title: "Exposing Shortlist to the internet"
 description: "What to know before publishing Shortlist outside your network: TLS, proxies, assistant access, the API token, and what's in a backup."
 heading: Putting it on the internet
-updated: 2026-10-05
+updated: 2026-12-23
 ---
 
 ## Exposing Shortlist to the internet
@@ -22,9 +22,27 @@ If you publish the container port directly, set it to your proxy's address.
 
 ### Login and API access
 
-Only `/api/system/health` answers without a login, and it returns just `{"status": "ok"}`. Everything
-else requires the owner's Plex account, re-checked on every request. Login is rate-limited, and so are
-failed API-token attempts.
+Only `/api/system/health` and the sign-in routes answer without a login, and the health check returns just
+`{"status": "ok"}`. Everything else requires the owner's Plex account, or the one account connected through
+[single sign-on](single-sign-on.md), re-checked on every request. Login is rate-limited, and so are failed API-token
+attempts.
+
+If your proxy adds a login of its own, Shortlist still asks for one. It never trusts a username header from a proxy,
+because anyone who can reach the container could send the same header.
+
+A sign-in lasts 14 days and restarts when you open Shortlist. After 90 days it stops restarting, so you sign in
+again within the next 14. **Sign out** clears the sign-in from that browser only.
+
+To end every sign-in, for example after losing a laptop:
+
+1. In Plex, remove the laptop under **Authorized Devices**. If you use single sign-on, sign it out at your provider
+   too.
+2. Delete `/config/session.secret` and restart the container.
+3. Sign in with Plex and open **Settings → System → Single sign-on**. If it shows a connected account, select
+   **Disconnect**, even if you never set it up.
+4. Regenerate the API token, or revoke it if you don't use it.
+5. Reconnect your assistants. Restarting with a new secret disconnected them.
+6. To use single sign-on again, check the provider address is yours, then connect your account.
 
 The API token is owner-level access. Anything holding it can do anything you can, including deleting rows
 and rewriting share filters. If it leaks, rotate it from Settings → System → API access. The old one

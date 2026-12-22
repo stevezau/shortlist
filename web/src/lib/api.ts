@@ -92,6 +92,9 @@ import type {
   Session,
   Settings,
   SetupState,
+  SsoSettings,
+  SsoSettingsInput,
+  SsoStart,
   TestableService,
   TitleMatch,
   UninstallResult,
@@ -253,6 +256,18 @@ export const api = {
   getSession: (): Promise<Session> => request("/api/auth/session"),
 
   logout: (): Promise<void> => request("/api/auth/logout", { method: "POST" }),
+
+  // --- Single sign-on ---
+  getSsoSettings: (): Promise<SsoSettings> => request("/api/auth/sso/settings"),
+
+  putSsoSettings: (body: SsoSettingsInput): Promise<SsoSettings> =>
+    request("/api/auth/sso/settings", { method: "PUT", body: JSON.stringify(body) }),
+
+  connectSso: (): Promise<SsoStart> => request("/api/auth/sso/connect", { method: "POST" }),
+
+  disconnectSso: (): Promise<SsoSettings> => request("/api/auth/sso/connect", { method: "DELETE" }),
+
+  startSsoLogin: (): Promise<SsoStart> => request("/api/auth/sso/login", { method: "POST" }),
 
   // --- Assistant access (browser owner session only) ---
   getAssistantStatus: (): Promise<AssistantStatus> =>

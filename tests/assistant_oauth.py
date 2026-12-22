@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from shortlist.server.assistant_auth.authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
 from shortlist.server.assistant_auth.oauth import OAuthService
-from shortlist.server.assistant_auth.routes import BrowserOwner
+from shortlist.server.auth import BrowserOwner
 
 
 @dataclass(frozen=True, slots=True)

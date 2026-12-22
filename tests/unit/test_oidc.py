@@ -1,0 +1,172 @@
+"""The single sign-on provider rules: which addresses are accepted, and every discovery document that is refused."""
+
+from __future__ import annotations
+
+import asyncio
+
+import pytest
+
+from shortlist.server.oidc import OidcError, client, discover, normalise_issuer
+from shortlist.server.sso_store import SsoConfig
+from tests.fakes.fake_oidc import FakeOidc
+
+SIGNING_KEY_MESSAGE = (
+    "Your provider signs with the client secret. Choose a signing key for this application, then try again."
+)
+
+
+@pytest.fixture
+def provider():
+    with FakeOidc() as running:
+        yield running
+
+
+def _discover(issuer: str) -> dict:
+    return asyncio.run(discover(issuer))
+
+
+class TestNormaliseIssuer:
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("  https://auth.example.com  ", "https://auth.example.com"),
+            ("https://auth.example.com/application/o/app/", "https://auth.example.com/application/o/app/"),
+            ("https://auth.example.com/.well-known/openid-configuration", "https://auth.example.com"),
+            ("http://localhost:9000/o", "http://localhost:9000/o"),
+            ("http://127.0.0.1:9000", "http://127.0.0.1:9000"),
+            ("http://[::1]:9000", "http://[::1]:9000"),
+        ],
+    )
+    def test_an_acceptable_address_is_tidied(self, raw: str, expected: str):
+        assert normalise_issuer(raw) == expected
+
+    @pytest.mark.parametrize(
+        "raw",
+        [
+            "",
+            "auth.example.com",
+            "http://auth.example.com",
+            "http://192.168.1.10:9000",
+            "http://localhost.example.com",
+            "ftp://auth.example.com",
+            "https://",
+            "https://user:password@auth.example.com",
+            "https://auth.example.com?x=1",
+            "https://auth.example.com#x",
+            "https://[::1",
+        ],
+    )
+    def test_anything_else_is_refused(self, raw: str):
+        with pytest.raises(OidcError):
+            normalise_issuer(raw)
+
+
+class TestDiscover:
+    def test_keeps_only_what_the_sign_in_needs(self, provider: FakeOidc):
+        provider.metadata = {"client_id": "someone-else", "verify": False}
+
+        metadata = _discover(provider.issuer)
+
+        assert set(metadata) == {
+            "issuer",
+            "authorization_endpoint",
+            "token_endpoint",
+            "jwks_uri",
+            "userinfo_endpoint",
+            "id_token_signing_alg_values_supported",
+        }
+        assert metadata["id_token_signing_alg_values_supported"] == ["RS256"]
+
+    @pytest.mark.parametrize("ours", ["", "/"])
+    def test_one_trailing_slash_is_ignored_and_the_providers_own_value_kept(self, provider: FakeOidc, ours: str):
+        assert _discover(provider.issuer.rstrip("/") + ours)["issuer"] == provider.issuer
+
+    def test_a_missing_algorithm_list_means_rs256(self, provider: FakeOidc):
+        provider.metadata = {"id_token_signing_alg_values_supported": None}
+
+        assert _discover(provider.issuer)["id_token_signing_alg_values_supported"] == ["RS256"]
+
+    def test_every_asymmetric_algorithm_is_kept_and_nothing_else(self, provider: FakeOidc):
+        offered = ["none", "HS256", "RS512", "PS256", "ES256", "EdDSA", "HS512", "RSA-made-up", 7]
+        provider.metadata = {"id_token_signing_alg_values_supported": offered}
+
+        metadata = _discover(provider.issuer)
+
+        assert metadata["id_token_signing_alg_values_supported"] == ["RS512", "PS256", "ES256", "EdDSA"]
+
+    @pytest.mark.parametrize("offered", [["HS256"], ["none"], [], "RS256", 7])
+    def test_a_provider_that_only_signs_with_the_secret_is_refused(self, provider: FakeOidc, offered):
+        provider.metadata = {"id_token_signing_alg_values_supported": offered}
+
+        with pytest.raises(OidcError) as refused:
+            _discover(provider.issuer)
+
+        assert str(refused.value) == SIGNING_KEY_MESSAGE
+
+    def test_post_authentication_is_chosen_when_it_is_the_only_one_listed(self, provider: FakeOidc):
+        provider.metadata = {"token_endpoint_auth_methods_supported": ["client_secret_post"]}
+
+        metadata = _discover(provider.issuer)
+
+        assert metadata["token_endpoint_auth_method"] == "client_secret_post"
+        app = client(SsoConfig(provider.issuer, "id", "secret"), metadata)
+        assert app.client_kwargs["token_endpoint_auth_method"] == "client_secret_post"
+
+    def test_the_client_asks_for_pkce_and_fetches_no_discovery_of_its_own(self, provider: FakeOidc):
+        app = client(SsoConfig(provider.issuer, "id", "secret"), _discover(provider.issuer))
+
+        assert app.client_kwargs == {"scope": "openid profile", "code_challenge_method": "S256", "timeout": 15}
+        assert app.server_metadata["issuer"] == provider.issuer
+
+    @pytest.mark.parametrize("status", [302, 404, 500])
+    def test_anything_but_a_200_is_refused_and_no_redirect_is_followed(self, provider: FakeOidc, status: int):
+        provider.metadata_status = status
+
+        with pytest.raises(OidcError):
+            _discover(provider.issuer)
+
+        assert "/elsewhere" not in provider.requests
+
+    @pytest.mark.parametrize("body", [b"<html>sign in</html>", b"[]", b'"text"'])
+    def test_a_body_that_is_not_a_json_object_is_refused(self, provider: FakeOidc, body: bytes):
+        provider.metadata_body = body
+
+        with pytest.raises(OidcError):
+            _discover(provider.issuer)
+
+    @pytest.mark.parametrize("issuer", [None, 7, "https://someone-else.example.com"])
+    def test_a_document_for_another_issuer_is_refused(self, provider: FakeOidc, issuer):
+        provider.metadata = {"issuer": issuer}
+
+        with pytest.raises(OidcError):
+            _discover(provider.issuer)
+
+    @pytest.mark.parametrize("endpoint", ["authorization_endpoint", "token_endpoint", "jwks_uri"])
+    @pytest.mark.parametrize(
+        "value", [None, 7, "http://provider.example.com/x", "file:///etc/passwd", "https://169.254.169.254/x"]
+    )
+    def test_a_missing_or_unsafe_endpoint_is_refused(self, provider: FakeOidc, endpoint: str, value):
+        provider.metadata = {endpoint: value}
+
+        with pytest.raises(OidcError):
+            _discover(provider.issuer)
+
+    def test_an_unsafe_userinfo_endpoint_is_dropped(self, provider: FakeOidc):
+        provider.metadata = {"userinfo_endpoint": "https://169.254.169.254/x"}
+
+        assert "userinfo_endpoint" not in _discover(provider.issuer)
+
+    def test_a_blocked_issuer_is_never_requested(self):
+        with pytest.raises(OidcError, match="metadata address"):
+            _discover("https://169.254.169.254")
+
+    def test_an_unreachable_provider_is_refused(self):
+        with pytest.raises(OidcError, match="Couldn't reach"):
+            _discover("http://127.0.0.1:1")
+
+    @pytest.mark.parametrize(
+        "issuer", ["https://auth..example.com", "https://auth.example.com:99999", "https://auth\x00.example.com"]
+    )
+    def test_a_malformed_address_is_refused_rather_than_crashing(self, issuer: str):
+        with pytest.raises(OidcError):
+            _discover(issuer)

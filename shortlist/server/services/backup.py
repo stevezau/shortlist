@@ -13,6 +13,7 @@ import re
 import shutil
 import sqlite3
 import threading
+from contextlib import closing
 from datetime import UTC, datetime, timedelta
 from fnmatch import fnmatch
 from pathlib import Path
@@ -258,6 +259,8 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int = DEFAUL
         )
         return False
 
+    _drop_sso_connection(staged)
+
     # The pre-restore backup is the ONLY way back from a restore chosen by mistake, so a restore
     # that could not take one does not proceed. `take_backup` returns None on a full disk, a
     # permission problem, or a locked database — and the next two steps unlink the WAL and replace
@@ -282,6 +285,16 @@ def restore_backup(config_dir: Path, backup_name: str, *, max_keep: int = DEFAUL
     os.replace(staged, db_path)
     logger.info("restored from backup: {}", backup_name)
     return True
+
+
+def _drop_sso_connection(staged: Path) -> None:
+    """Leave out the single sign-on account the backup held, which the owner may have disconnected since.
+
+    Done to the copy and not after the swap: a boot stopped in between would start with that account connected.
+    """
+    with closing(sqlite3.connect(staged)) as con, con:
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'settings'").fetchone():
+            con.execute("DELETE FROM settings WHERE key = 'sso.connection'")
 
 
 #: A restore the owner asked for, waiting for the restart that applies it. In /config, not /config/backups,

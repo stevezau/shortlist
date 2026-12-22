@@ -10,11 +10,13 @@ behind a spinner.
 from __future__ import annotations
 
 import contextlib
+import time
 
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
-from tests.e2e.conftest import ShortlistApp
+from shortlist.server.auth import SESSION_COOKIE, SESSION_MAX_AGE_S, session_serializer
+from tests.e2e.conftest import OWNER_ACCOUNT_ID, ShortlistApp
 
 pytestmark = pytest.mark.e2e
 
@@ -109,3 +111,25 @@ def test_the_plex_token_never_reaches_the_browser(anonymous_page: Page, app: Sho
     assert bodies, "no auth response was captured, so the token check below would pass vacuously"
     for body in bodies:
         assert '"token"' not in body, f"an auth response carried a Plex token to the browser: {body[:200]}"
+
+
+def test_opening_the_app_renews_the_sign_in(browser: Browser, app: ShortlistApp, monkeypatch: pytest.MonkeyPatch):
+    """A sign-in that is 13 days old, one day from ending, is good for 14 more once the app is opened."""
+    with monkeypatch.context() as earlier:
+        signed_in = time.time() - 13 * 24 * 3600
+        earlier.setattr(time, "time", lambda: signed_in)
+        cookie = session_serializer(app.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
+    context = browser.new_context(base_url=app.url)
+    context.add_cookies([{"name": SESSION_COOKIE, "value": cookie, "url": app.url}])
+    page = context.new_page()
+    try:
+        page.goto("/")
+        expect(page.get_by_text("Signed in as")).to_be_visible(timeout=LOAD)
+
+        held = next(c for c in context.cookies() if c["name"] == SESSION_COOKIE)
+        assert held["value"] != cookie
+        assert held["expires"] == pytest.approx(time.time() + SESSION_MAX_AGE_S, abs=120)
+        page.reload()
+        expect(page.get_by_text("Signed in as")).to_be_visible(timeout=LOAD)
+    finally:
+        context.close()

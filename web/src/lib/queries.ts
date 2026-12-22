@@ -31,6 +31,7 @@ import type {
   User,
   UserPatch,
   WatchedFilters,
+  SsoSettingsInput,
 } from "./types";
 
 /** What a picker search reads: the season editor's three, plus the request holds' show tags and studios. */
@@ -78,6 +79,7 @@ export const queryKeys = {
   session: ["auth", "session"] as const,
   setupState: ["setup", "state"] as const,
   apiToken: ["api-token"] as const,
+  ssoSettings: ["sso-settings"] as const,
   logs: (level: string, q: string, limit: number) =>
     ["logs", level, q, limit] as const,
   // The base key covers every window ("30", "90", …) for broad invalidation; `reportWindow` is
@@ -475,6 +477,42 @@ export function useRevokeApiToken() {
     mutationFn: () => api.revokeApiToken(),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: queryKeys.apiToken }),
+  });
+}
+
+export function useSsoSettings() {
+  return useQuery({ queryKey: queryKeys.ssoSettings, queryFn: api.getSsoSettings });
+}
+
+/** Save the provider, then leave for it to sign in. The save stands even when connecting can't start. */
+export function useSaveAndConnectSso() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: SsoSettingsInput) => {
+      const saved = await api.putSsoSettings(body);
+      queryClient.setQueryData(queryKeys.ssoSettings, saved);
+      const { url } = await api.connectSso();
+      window.location.assign(url);
+    },
+  });
+}
+
+export function useDisconnectSso() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.disconnectSso(),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(queryKeys.ssoSettings, saved);
+      // A single sign-on session ends with the connection, so this is what sends it to the login page.
+      return queryClient.invalidateQueries({ queryKey: queryKeys.session });
+    },
+  });
+}
+
+export function useStartSsoLogin() {
+  return useMutation({
+    mutationFn: () => api.startSsoLogin(),
+    onSuccess: ({ url }) => window.location.assign(url),
   });
 }
 

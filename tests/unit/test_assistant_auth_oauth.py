@@ -254,7 +254,8 @@ def test_an_approval_without_a_grant_does_not_burn_the_pending_consent_flow(tmp_
 
     from fastapi import HTTPException
 
-    from shortlist.server.assistant_auth.routes import BrowserOwner, ConsentDecisionIn, create_oauth_router
+    from shortlist.server.assistant_auth.routes import ConsentDecisionIn, create_oauth_router
+    from shortlist.server.auth import BrowserOwner
 
     with _service(tmp_path) as service:
         flow_id, csrf = service.repository.create_consent_flow(

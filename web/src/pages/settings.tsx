@@ -16,6 +16,7 @@ import { SaveBar, SaveBarProvider } from "@/components/settings/save-bar";
 import { SectionsWithJumps, SettingsTabs } from "@/components/settings/section-layout";
 import { DEFAULTS_SECTIONS } from "@/components/settings/sections";
 import { SettingsSearch } from "@/components/settings/settings-search";
+import { SingleSignOnCard } from "@/components/settings/single-sign-on-card";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useSettings } from "@/lib/queries";
@@ -36,18 +37,24 @@ function DefaultsTab({ settings }: { settings: Settings }) {
   );
 }
 
-/** System: how Shortlist runs, the API token, and the danger zone. */
+/** System: how Shortlist runs, single sign-on, the API token, and the danger zone. Only the first saves itself, so
+ *  the save bar stays with it: the cards below have their own buttons. */
 function SystemTab({ settings }: { settings: Settings }) {
   return (
-    <SaveBarProvider>
-      <div className="space-y-10">
-        <AdvancedSection settings={settings} />
-        <ApiAccessCard />
-        <AssistantAccessCard />
-        <DangerZoneSection />
-      </div>
-      <SaveBar />
-    </SaveBarProvider>
+    <div className="space-y-10">
+      <SaveBarProvider>
+        <div>
+          <div className="space-y-10">
+            <AdvancedSection settings={settings} />
+          </div>
+          <SaveBar />
+        </div>
+      </SaveBarProvider>
+      <SingleSignOnCard />
+      <ApiAccessCard />
+      <AssistantAccessCard />
+      <DangerZoneSection />
+    </div>
   );
 }
 

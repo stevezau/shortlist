@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-import ipaddress
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 from sqlalchemy.orm import sessionmaker
+
+from shortlist.server.net_guard import is_loopback
 
 from .credentials import CredentialHasher
 from .oauth import OAuthService
@@ -32,7 +33,7 @@ class AssistantAuthSettings:
                 raise ValueError(f"assistant OAuth {label} must be an absolute HTTP URL without query or fragment")
             if parsed.username or parsed.password:
                 raise ValueError(f"assistant OAuth {label} must not contain user information")
-            if parsed.scheme == "http" and not _is_loopback(parsed.hostname):
+            if parsed.scheme == "http" and not is_loopback(parsed.hostname):
                 raise ValueError(f"assistant OAuth {label} requires HTTPS outside loopback")
         if self.issuer.endswith("/"):
             raise ValueError("assistant OAuth issuer must not end with a slash")
@@ -64,14 +65,3 @@ def build_assistant_auth_runtime(
         oauth=oauth,
         token_verifier=AssistantTokenVerifier(oauth),
     )
-
-
-def _is_loopback(hostname: str | None) -> bool:
-    if hostname == "localhost":
-        return True
-    if hostname is None:
-        return False
-    try:
-        return ipaddress.ip_address(hostname).is_loopback
-    except ValueError:
-        return False

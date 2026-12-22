@@ -106,6 +106,8 @@ nav:
         url: /guides/security/
       - title: Connect an assistant
         url: /guides/assistant-access/
+      - title: Single sign-on
+        url: /guides/single-sign-on/
   - title: What it works with
     url: /integrations/
   - title: Reference

@@ -48,6 +48,12 @@ describe("searchSettings", () => {
   it.each(["AI assistants", "MCP", "ChatGPT", "Claude", "Codex"])("finds assistant connections by %s", (query) => {
     expect(searchSettings(query)).toContainEqual(expect.objectContaining({ label: "AI assistants", to: "/assistant-access" }));
   });
+  it.each(["sso", "oidc", "openid", "authentik", "authelia", "login"])("finds single sign-on by %s", (query) => {
+    expect(searchSettings(query)).toContainEqual(
+      expect.objectContaining({ label: "Single sign-on", to: "/settings/system#single-sign-on" }),
+    );
+  });
+
   it("matches by name first, then by what it does", () => {
     const hits = searchSettings("trakt");
     expect(hits[0]?.label).toBe("Trakt");
