@@ -114,6 +114,9 @@ class PlexTvClient:
     # `current_user()`: about 7s of backoff. One failure blocks promotion for the whole server, so it rides out a
     # blip; an outage costs it again for every account the pass still has to write, so no longer than that.
     _CURRENT_USER_ATTEMPTS = 4
+    # Its own timeout for the same reason: the read takes 1 to 2s with 51 accounts, and a plex.tv that hangs would
+    # otherwise cost two minutes per account.
+    _CURRENT_USER_TIMEOUT_S = 10.0
 
     def __init__(
         self,
@@ -171,7 +174,7 @@ class PlexTvClient:
         `_ROSTER_ATTEMPTS` ladder rather than the default three.
         """
         read_at = time.monotonic()
-        users = self._read_users(self._ROSTER_ATTEMPTS)
+        users = self._read_users(self._ROSTER_ATTEMPTS, self._timeout)
         # Fold in the one field `/api/users` does not carry. Best-effort: a failure here leaves every
         # profile blank, which reads as "no preset" — so the caller ATTEMPTS the write and plex.tv gets
         # the final say (a 422 is already handled). Failing the whole roster read over an enrichment
@@ -190,11 +193,15 @@ class PlexTvClient:
         the last list read is under `CURRENT_USERS_REUSE_S` old. An account written since that read, or
         missing from it, is always read again. It reuses the restriction profiles the run already read.
         Raises when plex.tv cannot be read.
+
+        Callers hold the run's write lock, or are the only thread using this client: a read that started before
+        another thread's write would put that account's old filter back into the list.
         """
         read_at, unwritten = self._last_read
         if plex_account_id not in unwritten or time.monotonic() - read_at > CURRENT_USERS_REUSE_S:
             read_at = time.monotonic()
-            users = self._with_profiles(self._read_users(self._CURRENT_USER_ATTEMPTS), self._home_profiles or {})
+            users = self._read_users(self._CURRENT_USER_ATTEMPTS, min(self._timeout, self._CURRENT_USER_TIMEOUT_S))
+            users = self._with_profiles(users, self._home_profiles or {})
             unwritten = {user.id: user for user in users}
             self._last_read = (read_at, unwritten)
         return unwritten.get(plex_account_id)
@@ -203,12 +210,12 @@ class PlexTvClient:
     def _with_profiles(users: list[PlexTvUser], profiles: dict[int, str]) -> list[PlexTvUser]:
         return [replace(u, restriction_profile=profiles.get(u.id, "")) for u in users] if profiles else users
 
-    def _read_users(self, attempts: int) -> list[PlexTvUser]:
+    def _read_users(self, attempts: int, timeout: float) -> list[PlexTvUser]:
         r = http_retry.get(
             f"{PLEXTV}/api/users",
             attempts=attempts,
             headers=self._headers(),
-            timeout=self._timeout,
+            timeout=timeout,
         )
         r.raise_for_status()
         users = []

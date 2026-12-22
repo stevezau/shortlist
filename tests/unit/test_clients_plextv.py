@@ -95,6 +95,17 @@ class TestPlexTvClient:
                 self._client().current_user(555000100)
 
     @respx.mock
+    def test_a_hanging_plex_tv_costs_the_second_read_less_than_the_roster(self):
+        route = respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=USERS_XML))
+        respx.get("https://plex.tv/api/home/users").mock(return_value=httpx.Response(500))
+        client = self._client()
+
+        client.current_user(555000100)
+        client.list_users()
+
+        assert [call.request.extensions["timeout"]["read"] for call in route.calls] == [10.0, 30.0]
+
+    @respx.mock
     def test_accounts_written_within_seconds_share_one_read(self, monkeypatch):
         now = [100.0]
         monkeypatch.setattr(plextv_mod.time, "monotonic", lambda: now[0])
