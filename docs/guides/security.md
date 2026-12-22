@@ -26,9 +26,10 @@ Only `/api/system/health` answers without a login, and it returns just `{"status
 else requires the owner's Plex account, re-checked on every request. Login is rate-limited, and so are
 failed API-token attempts.
 
-A sign-in lasts 14 days and restarts when you open Shortlist. After 90 days it stops restarting and you sign
-in with Plex again. **Sign out** clears the sign-in from that browser only. To end every sign-in, for example
-after losing a laptop, delete `/config/session.secret` and restart the container.
+A sign-in lasts 14 days and restarts when you open Shortlist. After 90 days it stops restarting, so you sign in
+with Plex again within the next 14. **Sign out** clears the sign-in from that browser only. To end every sign-in,
+for example after losing a laptop, delete `/config/session.secret` and restart the container. This also
+disconnects any connected assistant, so connect it again afterwards.
 
 The API token is owner-level access. Anything holding it can do anything you can, including deleting rows
 and rewriting share filters. If it leaks, rotate it from Settings → System → API access. The old one
