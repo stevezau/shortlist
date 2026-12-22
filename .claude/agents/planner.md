@@ -18,9 +18,7 @@ tools:
 
 **Input:** the issue (number or text), the scout's findings, and any owner notes. Read the rules files for the
 paths involved and the code the findings point at. Read code, not old plans. For the design behind it, read
-the relevant part of `.claude/docs/shortlist-design.md` (product, UX, privacy), `shortlist-architecture.md`
-(layout, DB schema, API) or `jobs-and-runs-design.md` (runs, jobs, delivery), and the feature's own design
-record in `.claude/docs/` if it has one.
+`ARCHITECTURE.md`, and `.claude/docs/jobs-and-runs-design.md` when the change touches runs, jobs or delivery.
 
 **Output:** a plan in this shape, under ~80 lines:
 

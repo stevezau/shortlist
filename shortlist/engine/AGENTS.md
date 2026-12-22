@@ -30,9 +30,3 @@ Rules for `shortlist/engine/` that the root `AGENTS.md` does not cover.
   `.github/workflows/ci.yml`). `.basedpyright/baseline.json` holds the errors that existed when it was added.
 - A new type error fails CI. Fix it. Run `basedpyright --writebaseline` only after fixing errors, never to hide
   a new one.
-
-## Eval tools
-
-- `eval/replay.py` and `scripts/replay_eval.py` replay held-out watches against the AI search (issue #152).
-  They spend real money unless the AI is local. Run them only on a COPY of the config, and ask first.
-- `scripts/recheck_pms_assumptions.py` is a maintenance tool. CI does not run it and the image does not ship it.

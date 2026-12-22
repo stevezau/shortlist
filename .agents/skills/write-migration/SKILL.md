@@ -6,7 +6,8 @@ description: Use when a change needs an Alembic migration (any schema change, or
 # Write an Alembic migration
 
 Every schema change ships a migration. A migration that has run on a database is never replayed there, so
-editing it later changes fresh installs only. The design is in `.claude/docs/migration-ci-design.md`.
+editing it later changes fresh installs only. The rules are in the docstring of
+`scripts/check_migration_freeze.py`.
 
 ## Steps
 
