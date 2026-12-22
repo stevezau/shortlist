@@ -257,18 +257,18 @@ class TestAuthResponses:
     def test_another_browser_cannot_finish_the_owners_sign_in(self, client: TestClient, started: int | None):
         """The PIN id alone must not be enough: whoever polls an approved PIN gets the owner's session."""
         _start_sign_in(client)
-        with TestClient(client.app, headers={CSRF_HEADER: "1"}) as stranger:
-            if started is not None:
-                assert _start_sign_in(stranger, started).status_code == 200
-            with respx.mock:
-                approved = respx.get("https://plex.tv/api/v2/pins/42").mock(
-                    return_value=httpx.Response(200, json={"authToken": "plex-auth-token"})
-                )
-                respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
-                r = stranger.get("/api/auth/pin/42")
+        stranger = TestClient(client.app, headers={CSRF_HEADER: "1"})
+        if started is not None:
+            assert _start_sign_in(stranger, started).status_code == 200
+        with respx.mock:
+            approved = respx.get("https://plex.tv/api/v2/pins/42").mock(
+                return_value=httpx.Response(200, json={"authToken": "plex-auth-token"})
+            )
+            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            r = stranger.get("/api/auth/pin/42")
 
-            assert r.status_code == 403
-            assert SESSION_COOKIE not in stranger.cookies
+        assert r.status_code == 403
+        assert SESSION_COOKIE not in stranger.cookies
         # Refused before plex.tv is asked, so guessing also costs the owner none of the poll allowance.
         assert not approved.called
 
@@ -278,9 +278,34 @@ class TestAuthResponses:
         assert cookie.startswith(f"{PIN_COOKIE}=")
         assert "HttpOnly" in cookie and "SameSite=lax" in cookie
         assert "Path=/api/auth/pin" in cookie and f"Max-Age={PIN_MAX_AGE_S}" in cookie
-        with TestClient(client.app) as stranger:
-            stranger.cookies.set(SESSION_COOKIE, cookie.split(";")[0].split("=", 1)[1])
-            assert stranger.get("/api/users").status_code == 401
+        stranger = TestClient(client.app)
+        stranger.cookies.set(SESSION_COOKIE, cookie.split(";")[0].split("=", 1)[1])
+        assert stranger.get("/api/users").status_code == 401
+
+    def test_the_pin_cookie_reaches_the_poll_under_a_base_path(
+        self, client: TestClient, monkeypatch: pytest.MonkeyPatch
+    ):
+        """The browser matches the path against the URL it holds, so the prefix has to be on it."""
+        monkeypatch.setattr(client.app.state, "base_path", "/shortlist")
+
+        assert "Path=/shortlist/api/auth/pin;" in _start_sign_in(client).headers["set-cookie"]
+
+    def test_another_site_cannot_replace_the_pin_cookie(self, client: TestClient):
+        del client.headers[CSRF_HEADER]
+        r = _start_sign_in(client)
+
+        assert r.status_code == 403
+        assert "set-cookie" not in r.headers
+
+    def test_a_pin_signs_in_once(self, client: TestClient):
+        _start_sign_in(client)
+        with respx.mock:
+            respx.get("https://plex.tv/api/v2/pins/42").mock(
+                return_value=httpx.Response(200, json={"authToken": "plex-auth-token"})
+            )
+            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            assert client.get("/api/auth/pin/42").status_code == 200
+            assert client.get("/api/auth/pin/42").status_code == 403
 
     def test_a_pin_cookie_stops_working_when_it_expires(self, client: TestClient, monkeypatch: pytest.MonkeyPatch):
         _start_sign_in(client)

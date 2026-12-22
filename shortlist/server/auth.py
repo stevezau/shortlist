@@ -263,6 +263,10 @@ def _cookie_path(request: Request) -> str:
     return getattr(request.app.state, "base_path", "") or "/"
 
 
+def _pin_cookie_path(request: Request) -> str:
+    return _cookie_path(request).rstrip("/") + "/api/auth/pin"
+
+
 def set_session_cookie(request: Request, response: Response, payload: dict) -> None:
     """Sign ``payload`` into the session cookie, good for ``SESSION_MAX_AGE_S`` from now."""
     response.set_cookie(
@@ -470,6 +474,7 @@ class PinOut(BaseModel):
 
 @router.post("/pin", response_model=PinOut)
 async def create_pin(request: Request, response: Response) -> dict:
+    check_csrf(request)
     rate_limit_pin(request)
     try:
         async with httpx.AsyncClient() as client:
@@ -495,7 +500,7 @@ async def create_pin(request: Request, response: Response) -> dict:
         httponly=True,
         samesite="lax",
         secure=request.url.scheme == "https",
-        path=f"{request.app.state.base_path}/api/auth/pin",
+        path=_pin_cookie_path(request),
     )
     return {"id": data["id"], "code": data["code"], "client_id": request.app.state.client_id}
 
@@ -600,6 +605,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
 
     payload = {"account_id": account_id, "username": info.get("username") or info.get("title") or ""}
     set_session_cookie(request, response, payload)
+    response.delete_cookie(PIN_COOKIE, path=_pin_cookie_path(request))
     # The Plex token NEVER goes to the browser. During first-time setup we hold it server-side,
     # keyed to this session, so the wizard can enumerate/probe/link servers without the SPA ever
     # touching it (an XSS anywhere in the UI must not be able to steal the owner's Plex token).
