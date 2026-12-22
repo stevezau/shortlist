@@ -2,7 +2,7 @@
 title: "Exposing Shortlist to the internet"
 description: "What to know before publishing Shortlist outside your network: TLS, proxies, assistant access, the API token, and what's in a backup."
 heading: Putting it on the internet
-updated: 2026-10-05
+updated: 2026-12-23
 ---
 
 ## Exposing Shortlist to the internet
@@ -25,6 +25,10 @@ If you publish the container port directly, set it to your proxy's address.
 Only `/api/system/health` answers without a login, and it returns just `{"status": "ok"}`. Everything
 else requires the owner's Plex account, re-checked on every request. Login is rate-limited, and so are
 failed API-token attempts.
+
+A sign-in lasts 14 days and restarts when you open Shortlist. After 90 days it stops restarting and you sign
+in with Plex again. **Sign out** clears the sign-in from that browser only. To end every sign-in, for example
+after losing a laptop, delete `/config/session.secret` and restart the container.
 
 The API token is owner-level access. Anything holding it can do anything you can, including deleting rows
 and rewriting share filters. If it leaks, rotate it from Settings → System → API access. The old one

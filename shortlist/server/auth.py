@@ -21,6 +21,10 @@ PLEXTV = "https://plex.tv"
 PRODUCT = "Shortlist"
 SESSION_COOKIE = "shortlist_session"
 SESSION_MAX_AGE_S = 14 * 24 * 3600
+# A sign-in is renewed while it is used, at most once a day, until it is 90 days old. The limit is there because
+# the cookie is the whole session: signing out clears the browser's copy, and nothing else ends one somebody copied.
+SESSION_RENEW_AFTER_S = 24 * 3600
+SESSION_RENEW_FOR_S = 90 * 24 * 3600
 CSRF_HEADER = "x-shortlist-csrf"
 
 # Programmatic API access: an owner-generated Bearer token. Stored ENCRYPTED at rest (Fernet, same as
@@ -233,6 +237,36 @@ def _cookie_path(request: Request) -> str:
     attribute subdivides it. `getattr` because the unit-level auth tests build `app.state` by hand.
     """
     return getattr(request.app.state, "base_path", "") or "/"
+
+
+def _set_session_cookie(request: Request, response: Response, payload: dict) -> None:
+    """Sign ``payload`` into the session cookie, good for ``SESSION_MAX_AGE_S`` from now."""
+    response.set_cookie(
+        SESSION_COOKIE,
+        session_serializer(request.app.state.session_secret).dumps(payload),
+        max_age=SESSION_MAX_AGE_S,
+        httponly=True,
+        samesite="lax",
+        secure=request.url.scheme == "https",
+        path=_cookie_path(request),
+    )
+    # Both routes that set the cookie are GETs, which a shared cache may store, cookie included.
+    response.headers["Cache-Control"] = "no-store"
+
+
+def _renew_session(request: Request, response: Response, session: dict) -> None:
+    """Restart the owner's 14 days if their cookie is over a day old and their sign-in is not past the limit."""
+    if session.get("account_id") != request.app.state.owner_account_id():
+        return
+    _, stamped = session_serializer(request.app.state.session_secret).loads(
+        request.cookies[SESSION_COOKIE], return_timestamp=True
+    )
+    issued = int(stamped.timestamp())
+    # Only a renewed cookie carries the date: one without it was set by the sign-in itself.
+    signed_in_at = session.get("signed_in_at", issued)
+    now = time.time()
+    if now - issued > SESSION_RENEW_AFTER_S and now - signed_in_at < SESSION_RENEW_FOR_S:
+        _set_session_cookie(request, response, {**session, "signed_in_at": signed_in_at})
 
 
 def _plextv_unreachable(what: str, error: httpx.HTTPError) -> HTTPException:
@@ -491,16 +525,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
                 )
 
     payload = {"account_id": account_id, "username": info.get("username") or info.get("title") or ""}
-    cookie = session_serializer(state.session_secret).dumps(payload)
-    response.set_cookie(
-        SESSION_COOKIE,
-        cookie,
-        max_age=SESSION_MAX_AGE_S,
-        httponly=True,
-        samesite="lax",
-        secure=request.url.scheme == "https",
-        path=_cookie_path(request),
-    )
+    _set_session_cookie(request, response, payload)
     # The Plex token NEVER goes to the browser. During first-time setup we hold it server-side,
     # keyed to this session, so the wizard can enumerate/probe/link servers without the SPA ever
     # touching it (an XSS anywhere in the UI must not be able to steal the owner's Plex token).
@@ -529,7 +554,7 @@ class SessionOut(BaseModel):
 
 
 @router.get("/session", response_model=SessionOut)
-async def get_session(request: Request) -> dict:
+async def get_session(request: Request, response: Response) -> dict:
     # `login_required` is what tells the SPA whether to open the wizard or the login screen. It is
     # NOT "has someone claimed it" — an instance with a secret seeded from the environment has no
     # owner and still holds something worth stealing, so it demands a sign-in too.
@@ -537,7 +562,9 @@ async def get_session(request: Request) -> dict:
     session = read_session(request)
     if session is None:
         return {"authenticated": False, "login_required": login_required}
-    return {"authenticated": True, "login_required": login_required, **session}
+    _renew_session(request, response, session)
+    identity = {key: value for key, value in session.items() if key != "signed_in_at"}
+    return {"authenticated": True, "login_required": login_required, **identity}
 
 
 class LogoutOut(BaseModel):
