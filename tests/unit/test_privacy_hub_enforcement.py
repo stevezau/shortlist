@@ -7,8 +7,8 @@ read a shape this repo does not control, and a mock would only prove it reads th
 
 The clean case is the weak half — a detector that always returned `[]` would pass it. The one that
 matters is `test_it_fires_when_another_persons_row_is_on_this_home`, which replays the SAME real
-response and re-attributes it, and is the offline twin of the live check run against the maintainer's
-server on 2026-08-18 (Guest: clean under their own slug, four ratingKeys under another's).
+response and re-attributes it, and is the offline twin of the live check run against a
+real server on 2026-08-18 (Guest: clean under their own slug, four ratingKeys under another's).
 """
 
 from __future__ import annotations

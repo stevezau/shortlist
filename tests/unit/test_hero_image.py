@@ -1,4 +1,4 @@
-"""The docs hero: the maintainer's own Plex shelf, with Plex's watched badges taken off it.
+"""The docs hero: a real Plex shelf, with Plex's watched badges taken off it.
 
 `docs/images/plex-picked-for-you.jpg` is the first thing a visitor sees, on the site and in the
 README. It is derived from `tests/e2e/assets/plex-shelf-source.jpg` — a real screenshot of a real

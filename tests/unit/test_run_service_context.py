@@ -173,7 +173,7 @@ class TestBuildContext:
 
         Everything else about this feature is tested with `ctx.unmanaged_account_ids` set BY HAND, so
         an inverted or missing query here would leave every one of those tests green while the switch
-        did nothing on a real server — the "settings PATCH was inert" shape from §12's mutation audit.
+        did nothing on a real server — the "settings PATCH was inert" shape.
 
         The two flags are asserted together because they are different axes that this builder reads
         from the same table: the account that is switched OFF must not turn up as left-alone, and the
@@ -1282,7 +1282,7 @@ class TestSyncWatched:
         """The two #108 changes interact on the FIRST sync after upgrading, and this is that cell.
 
         The show read moved from `unwatched=0` to `viewedLeafCount!=0`, which stops returning shows
-        Plex flags but that have no episode watched — 62 of 533 on the maintainer's server. Deletion
+        Plex flags but that have no episode watched — 62 of 533 on a real server. Deletion
         also moved to every sync. So the first pass drops ~12% of a show library in one go.
 
         That is correct (they have nothing watched, and nothing downstream counted them), and it must

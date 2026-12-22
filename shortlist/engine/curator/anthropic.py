@@ -14,7 +14,7 @@ from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, 
 from shortlist.engine.taste import TastePrompt
 from shortlist.engine.web_guidance import Guidance
 
-# Design doc §3: cheap tier is plenty for a web-search title lookup.
+# A cheap tier is plenty for a web-search title lookup.
 #
 # The UNDATED alias, deliberately, and it must stay that way. `gemini-2.5-flash` was pinned here's
 # sibling until Google retired it and every fresh Google install 404'd on its first run with nothing

@@ -178,11 +178,6 @@ export function buildPrompt(guidance: string, defaultGuidance: string, mechanics
   return `${guidance.trim() || defaultGuidance.trim()} ${mechanics}`;
 }
 
-/** How many titles the AI named that the server doesn't have (found on TMDB, absent from the libraries). */
-export function missingFromServer(stats: Pick<ThemeStats, "resolved" | "in_library">): number {
-  return Math.max(0, stats.resolved - stats.in_library);
-}
-
 /** Whether a theme would select nothing: the server refuses it, so the editor says so first. */
 export function selectsNothing(theme: Pick<Theme, "tags" | "genres" | "collections" | "picks">): boolean {
   return (

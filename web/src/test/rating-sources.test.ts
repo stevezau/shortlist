@@ -3,17 +3,7 @@ import {
   RATING_LABELS,
   RATING_SOURCES,
   asRatingSource,
-  needsMdbList,
 } from "@/lib/rating-sources";
-
-describe("needsMdbList", () => {
-  it("is false only for TMDB", () => {
-    expect(needsMdbList("tmdb")).toBe(false);
-    for (const source of RATING_SOURCES.filter((s) => s !== "tmdb")) {
-      expect(needsMdbList(source)).toBe(true);
-    }
-  });
-});
 
 describe("asRatingSource", () => {
   it("keeps every known source", () => {

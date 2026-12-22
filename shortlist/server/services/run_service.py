@@ -624,8 +624,8 @@ class RunService:
                 # and it stops existing the moment the run persists tonight's picks — so it has to be
                 # read here, not at the reconcile below. See `reconcile_watched`.
                 live_picks = await loop.run_in_executor(None, self._live_pick_ids)
-                # The ONE-WRITER lock, held for the whole engine run (plex-safety rule 3 + design
-                # doc §2 principle 6). Jobs deferring to runs via `_plex_busy` is only half of it:
+                # The ONE-WRITER lock, held for the whole engine run (plex-safety rule 3 and
+                # jobs-and-runs-design.md, "Principles"). Jobs deferring to runs via `_plex_busy` is only half of it:
                 # without this, a writer job already mid-flight kept merging share filters straight
                 # through the start of a run, and the second of two read-modify-write merges drops
                 # the first's `label!=shortlist_<slug>` excludes with nothing left to catch it.

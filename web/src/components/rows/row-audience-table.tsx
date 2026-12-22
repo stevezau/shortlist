@@ -72,7 +72,7 @@ function Hides({ answer }: { answer: HidesAnswer }) {
 
 /**
  * Who the row reaches, one line per person: where they get a copy, and whether their account keeps
- * everyone else's rows off their Home. The owner can't see as these people (PRODUCT.md principle 2),
+ * everyone else's rows off their Home. The owner can't see as these people,
  * so this is the closest the editor gets to "what will Sarah see".
  */
 export function RowAudienceTable({

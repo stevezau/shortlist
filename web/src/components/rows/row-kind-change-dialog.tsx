@@ -22,7 +22,7 @@ import {
 } from "@/lib/row-kinds";
 
 /**
- * "Change this row to X?" — shown before a SAVED row switches kind (design §4.1).
+ * "Change this row to X?" — shown before a SAVED row switches kind.
  *
  * Everything it says comes from `describeKindChange`, the same module that decides what the switch
  * writes, so the dialog cannot promise one thing while the patch does another. Nothing changes

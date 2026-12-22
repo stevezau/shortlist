@@ -170,7 +170,7 @@ function offers(
  *  auto-tests on every visit to Settings. The old standalone card could afford it by suppressing
  *  autoTest for exactly that case; one merged card cannot without losing the auto-probe for the
  *  external backends, which is the more useful of the two. The cost is that "your plan may not
- *  allow the web-search tool" is no longer caught until a run — see the design doc. */
+ *  allow the web-search tool" is no longer caught until a run. */
 function testableSearchService(settings: Settings): TestableService {
   const chosen = settingString(settings, "llm_web.search_provider") || "native";
   if (chosen === "exa" && hasExa(settings)) return "exa";

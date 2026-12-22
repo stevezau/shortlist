@@ -62,7 +62,7 @@ function RadioRow({
 }
 
 /**
- * "Based on": which of their watches a Because you watched row follows (design §5). It writes the
+ * "Based on": which of their watches a Because you watched row follows. It writes the
  * watch count (`max_seeds`), offered as the choices that make sense for the row's media instead of
  * a bare number.
  *

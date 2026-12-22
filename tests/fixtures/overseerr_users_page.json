@@ -54,7 +54,7 @@
     },
     {
       "id": 7,
-      "email": "moo@example.test",
+      "email": "guest@example.test",
       "username": null,
       "plexUsername": "guest",
       "displayName": "Guest",

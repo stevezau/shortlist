@@ -968,7 +968,7 @@ describe("TransferSteps does not re-claim a restored copy when the selection cha
 });
 
 /** The source picker. The capability existed over the API from the start; the page did not offer it,
- *  which made the maintainer's own case — his watching lives on a shared account, not the admin one
+ *  which made one real case — watching that lives on a shared account, not the admin one
  *  — unreachable from the UI. */
 describe("TransferSteps can copy from an account other than the owner", () => {
   beforeEach(() => {

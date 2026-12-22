@@ -175,7 +175,7 @@ def tmdb_by_rating_key(session: Session) -> dict[int, tuple[int, str]]:
     Everything downstream keys on TMDB ids rather than rating keys, and this is why. A pick CARRIED
     FORWARD from a previous run is persisted with `rating_key = 0`: `context_builder._previous_picks`
     rebuilds it from the database with a placeholder and delivery remaps it to the library's real key,
-    which never gets written back. On the maintainer's server that is **110,801 of 158,737 picks —
+    which never gets written back. On a real server that is **110,801 of 158,737 picks —
     70%**, and 3,122 of the 4,539 in the current delivery.
 
     So matching a watch event to a row on `rating_key` is blind to two thirds of what is actually on

@@ -28,11 +28,6 @@ export const RATING_LABELS: Record<RatingSource, string> = {
   trakt: "Trakt",
 };
 
-/** Whether this source needs an MDBList key to work at all. TMDB never does. */
-export function needsMdbList(source: RatingSource): boolean {
-  return source !== "tmdb";
-}
-
 /** Coerce a stored setting to a known source, falling back to TMDB — the one that always works. */
 export function asRatingSource(value: unknown): RatingSource {
   return RATING_SOURCES.includes(value as RatingSource)

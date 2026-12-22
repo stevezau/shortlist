@@ -844,16 +844,6 @@
                 }
             }
         ],
-        "./shortlist/engine/eval/replay.py": [
-            {
-                "code": "reportArgumentType",
-                "range": {
-                    "startColumn": 60,
-                    "endColumn": 108,
-                    "lineCount": 1
-                }
-            }
-        ],
         "./shortlist/engine/history.py": [
             {
                 "code": "reportArgumentType",

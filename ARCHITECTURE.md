@@ -39,7 +39,7 @@ shortlist/engine/     pure library; takes config dataclasses and clients, return
 shortlist/server/     FastAPI, SQLAlchemy and Alembic, APScheduler, SSE: the adapter over the engine
 web/                  React, Vite, TypeScript, Tailwind, shadcn/ui
 tests/                unit, integration and e2e, with fakes for the outside world
-scripts/              dev server, CI helpers, repo checks, offline evaluation tools
+scripts/              dev server, CI helpers, repo checks
 docs/                 user docs and the GitHub Pages site
 .claude/ .agents/     the AI agent team, rules and skills (see the section on agents)
 ```
@@ -60,7 +60,6 @@ Engine, `shortlist/engine/`:
 - `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,
   `google.py`, `null.py`).
 - `clients/`: thin wrappers for the PMS, plex.tv, TMDB, Tautulli, Radarr and Sonarr, Seerr, Trakt, MDBList and search.
-- `eval/`: leave-one-out replay, which asks whether a config would have surfaced a title someone later watched.
 
 Server, `shortlist/server/`:
 
@@ -81,7 +80,7 @@ Tests and scripts:
 - `tests/fakes/fake_plex.py`: a stub PMS and plex.tv. `fake_arr.py` stubs Radarr and Sonarr.
 - `tests/fixtures/`: recorded PMS and plex.tv responses.
 - `scripts/devrun.sh`: a throwaway dev server in safe mode. `scripts/ci_already_green.sh`: the CI shortcut below.
-  `scripts/check_*.py`: repo checks run in CI. `scripts/replay_eval.py`: offline evaluation.
+  `scripts/check_*.py`: repo checks run in CI.
 
 ## Key design decisions
 
@@ -155,10 +154,9 @@ publishes an image only from the owner's push, and hooks enforce the coding rule
 ## Where to read next
 
 - [README.md](README.md): what it does and how to run it.
-- [.claude/docs/shortlist-architecture.md](.claude/docs/shortlist-architecture.md): full layout, DB schema, API
-  surface and CI detail.
-- [.claude/docs/shortlist-design.md](.claude/docs/shortlist-design.md): product, wizard and engine design.
-- [.claude/docs/jobs-and-runs-design.md](.claude/docs/jobs-and-runs-design.md): runs, jobs and the delivery ledger.
+- `shortlist/server/db/models.py`: the database schema, with what each table and column means.
+- [.claude/docs/jobs-and-runs-design.md](.claude/docs/jobs-and-runs-design.md): runs, jobs, the delivery ledger
+  and whether each change reaches Plex.
 - [.claude/rules/plex-safety.md](.claude/rules/plex-safety.md): the privacy write rules.
 - [docs/reference/api.md](docs/reference/api.md): the API reference.
 - [CONTRIBUTING.md](CONTRIBUTING.md) and [AI_POLICY.md](AI_POLICY.md): how to contribute.

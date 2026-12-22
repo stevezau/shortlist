@@ -129,8 +129,8 @@ describe("OwnerNote", () => {
     // The bug the split ids fix, and the reason the test above is not simply symmetric. Clearing a
     // bell alert is "yep, seen it"; retiring an inline explainer is a deliberate choice. Coupling
     // them BOTH ways meant one casual bell click permanently deleted the explanation from the Users
-    // page, with no way in the UI to bring it back — within an hour of shipping, on the maintainer's
-    // own server.
+    // page, with no way in the UI to bring it back — within an hour of shipping, on a
+    // real server.
     getNotifications.mockResolvedValue({
       notifications: [],
       dismissed: [OWNER_SHELF_ALERT_ID],

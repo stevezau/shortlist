@@ -5,7 +5,7 @@ import { UserAvatar } from "@/components/user-avatar";
 
 describe("UserAvatar initials", () => {
   it("takes initials from the name's words, not from bracketed notes or punctuation", () => {
-    // Plex display names carry notes: "Joe - Dad's Mate (P)" rendered "J(", and "Katey (Sarah/Eric
+    // Plex display names carry notes: "Joe - Dad's Mate (P)" rendered "J(", and "Kara (Sam/Jo
     // Friend) (P)" rendered "K(" — a bracket where a letter belongs.
     render(<UserAvatar name="Joe - Dad's Mate (P)" labelled />);
     expect(screen.getByRole("img", { name: "Joe - Dad's Mate (P)" })).toHaveTextContent(/^JM$/);

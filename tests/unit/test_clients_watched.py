@@ -854,7 +854,7 @@ class TestWatchedWindowCoverage:
     def test_the_show_filter_reaches_the_wire_UNENCODED(self, mock_plex):
         """Plex's filter OPERATOR lives in the key, and httpx percent-encodes keys.
 
-        `params={"viewedLeafCount!": 0}` goes out as `viewedLeafCount%21=0`. The maintainer's server
+        `params={"viewedLeafCount!": 0}` goes out as `viewedLeafCount%21=0`. A real server
         decodes that and answers identically (measured, 491 either way), but plexapi's own `joinArgs`
         encodes only the VALUE for exactly this reason, and a server that did not decode it would
         ignore the filter and return the WHOLE library — 4,880 rows against 491, per person, per

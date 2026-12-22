@@ -610,7 +610,7 @@ def _playback_state(session: Session) -> tuple[set[tuple[int, int, str]], dict[t
     The "last touched" half is what makes the settling window mean anything. It used to settle from
     `picks.watched_at`, which is pinned to the FIRST play and deliberately never moves — so someone
     who started a film last week, resumed tonight and paused again was judged against a week-old
-    timestamp and reported as "gave up". Measured on the maintainer's server: 92% of resumes happen
+    timestamp and reported as "gave up". Measured on a real server: 92% of resumes happen
     within an hour and 96% within six, so the clock that matters is the one since they last touched
     it, and it has to restart every time they do.
     """

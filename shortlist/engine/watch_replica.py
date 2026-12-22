@@ -5,17 +5,17 @@ them, or show them to someone) without this module knowing what a PMS is.
 
 **Why this exists.** Scrobbling a SHOW's rating key marks every episode
 watched. Someone 400 episodes into One Piece arrived on their new account with all 1,100 finished.
-On the maintainer's own account 342 of 535 watched shows are partial, so that is the common case.
+On one real account 342 of 535 watched shows are partial, so that is the common case.
 The cache cannot do better: `watched_titles` is built from `?unwatched=0`,
 which is show-level and completions-only — it knows how MANY episodes were watched, never which.
 
-Three rules, each measured against a real server (see
-`.claude/docs/watching-account-transfer-design.md`):
+Three rules, each measured against a real server:
 
 * **Only leaves are ever written.** Never a show key, never a season key. A show-key scrobble does
   mark all the episodes, but leaves the SHOW's own `viewCount` unset — and `?type=2&unwatched=0`
   filters on exactly that, so the show goes missing from the read Shortlist's own watch cache is
   built from. Scrobbling the episodes instead reproduces the source exactly and cost 0.46s for 47.
+  Season keys were measured too and need MORE writes, because partial shows are scattered viewing.
 * **It mirrors, it does not merge.** State the source lacks is REMOVED. Add-only cannot repair an
   account the old transfer already spoiled: its 1,098 spurious episodes are already marked, so
   re-running changes nothing and the result is not a replica.

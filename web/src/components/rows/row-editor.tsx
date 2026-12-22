@@ -950,7 +950,7 @@ export function RowEditor({
             title="What goes in"
             description="Kind, sources, size and order."
           >
-            {/* First: the kind decides every setting after it (design §3). Folded to its one line,
+            {/* First: the kind decides every setting after it. Folded to its one line,
                 because the six kinds with their descriptions are a page of their own. */}
             {aiRow ? (
               <>

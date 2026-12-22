@@ -844,7 +844,7 @@ def _seed_genre_ids(tmdb: TmdbClient, seed: Seed) -> set[int]:
 #: movie genres. A flat additive constant cannot serve both ends of this range: tuned to steady a
 #: 3-watch estimate it swamps a 30-watch one, and tuned for 30 it barely touches 3. `n / (n + K)`
 #: does both with one number, trusting a 3-watch history for 23% of the estimate and a 30-watch one
-#: for 75%. NOT VALIDATED against live data — check with scripts/replay_eval.py before moving it.
+#: for 75%. NOT VALIDATED against live data.
 GENRE_SHRINK_K = 10.0
 #: +/- 2 in log2, i.e. a 4x ratio. Past this a genre with almost no presence in the library stops
 #: carrying information and starts carrying noise.
@@ -900,7 +900,7 @@ TOP_CAST_N = 5
 #: Summed IDF at which cast overlap counts as "as related as it gets". With the smoothed IDF below,
 #: one shared lead who appears in 1 of 50 pooled titles scores ~4.2 and saturates alone, while the
 #: prolific-actor case (40 of 50) scores ~1.2 and contributes barely a third — which is the whole
-#: point of discounting. NOT VALIDATED against live data; check with scripts/replay_eval.py.
+#: point of discounting. NOT VALIDATED against live data.
 CAST_NORMALIZER = 3.0
 
 

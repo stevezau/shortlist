@@ -24,7 +24,7 @@ import { cn } from "@/lib/utils";
 import type { StepProps } from "./step-props";
 
 /**
- * Step 3 — five provider cards (design doc §3 step 3). Keys are BYO, stored
+ * Step 3 — five provider cards. Keys are BYO, stored
  * encrypted at rest server-side, and redacted in the UI after save. "None"
  * is a proudly first-class choice, not a degraded mode.
  */

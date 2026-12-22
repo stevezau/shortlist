@@ -174,8 +174,8 @@ function ProgressCard({
 }
 
 /**
- * Step 7 — fire the first real run and stream per-user progress via SSE
- * (design doc §3 step 7). Every user card walks the pipeline stages live
+ * Step 7 — fire the first real run and stream per-user progress via SSE.
+ * Every user card walks the pipeline stages live
  * (queued → history → candidates → curating → delivering → done), and the
  * owner can leave at any point — the run keeps going server-side.
  */

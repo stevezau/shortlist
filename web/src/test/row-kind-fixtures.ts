@@ -3,7 +3,7 @@ import type { RowKindContext } from "@/lib/row-kinds";
 import type { Collection } from "@/lib/types";
 
 /**
- * Every shape of row the owner's server could hold, one per kind and one per edge (design §2).
+ * Every shape of row the owner's server could hold, one per kind and one per edge.
  * Shared by the editor's kind tests and the "What this row will do" tests, so both hold the same rows
  * to the same kind→settings map.
  */

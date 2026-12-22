@@ -357,7 +357,7 @@ class TestTheSharedPathNeverCreditsAPersonalRow:
 
 
 class TestStartsCountEvenWhenTheFinishComesLater:
-    """The maintainer's case, end to end: watch 20% of something from your row, finish it four days later once
+    """The common case, end to end: watch 20% of something from your row, finish it four days later once
     the row has moved on. The START is what the row earned, so the START is what counts."""
 
     def _session(self, sessions, rating_key, started, *, offset, duration, ended=None):
@@ -629,7 +629,7 @@ class TestBothCreditPathsAreNeeded:
     """The event path does not replace the snapshot path, and nearly was deleted as though it did.
 
     A title Plex flags as watched with no play behind it — marked by hand, bulk-marked, or watched
-    before the log existed — generates no event ever. On the maintainer's server that is 893 of one
+    before the log existed — generates no event ever. On a real server that is 893 of one
     user's 1,840 watched titles. The snapshot is the only thing that can credit them.
     """
 
@@ -661,7 +661,7 @@ class TestCarriedForwardPicksCarryNoRatingKey:
 
     A pick carried forward from a previous run is rebuilt from the database by
     `context_builder._previous_picks` with `rating_key = 0` — delivery remaps it to the library's real
-    key and never writes that back. On the maintainer's server that is **110,801 of 158,737 picks
+    key and never writes that back. On a real server that is **110,801 of 158,737 picks
     (70%)**, and 3,122 of the 4,539 in the current delivery.
 
     Matching a watch event to a row on `rating_key` is therefore blind to two thirds of what is on
@@ -743,7 +743,7 @@ class TestAnAccountWeDoNotKnowCreditsNobody:
 
     Skipping them is the safe direction and the current behaviour; this pins it, because the unsafe
     alternative — guessing which user an unknown id belongs to — credits the wrong person, and that
-    is worse than crediting nobody. See §8 of the watch-signals design for the evidence."""
+    is worse than crediting nobody."""
 
     def test_an_unknown_account_id_credits_nothing(self, world):
         deliver(world, 1, [10])

@@ -456,7 +456,7 @@ def _row_effects(change, sent: set[str], library_sections: list | None, current:
 
     Shared by the preview, the REST-validated apply and the full apply so the three can never plan
     different effects for one change: a step one path forgets is a visibility change that never reaches
-    Plex (jobs-and-runs-design section 12).
+    Plex (jobs-and-runs-design.md, "Mutation audit").
     """
 
     def stranded() -> set[str]:

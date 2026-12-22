@@ -64,7 +64,6 @@ def _seerr(requests=None, users=None, media=None, identities=None) -> MagicMock:
     plex_ids = (
         users if users is not None else {r["requestedBy"]["id"]: r["requestedBy"]["plexId"] for r in REQS["results"]}
     )
-    c.user_plex_ids.return_value = plex_ids
     c.user_identities.return_value = (
         identities
         if identities is not None
@@ -187,7 +186,7 @@ class TestCollectFromSeerr:
         assert "Overseerr" in ledger.unreadable
 
     def test_a_plex_id_serialised_as_a_string_still_maps(self):
-        """`requestedBy.plexId` is read like `user_plex_ids` reads it — through `int_or_none` — so a
+        """`requestedBy.plexId` is read like `user_identities` reads it — through `int_or_none` — so a
         server that serialises it as a string does not silently drop every request."""
         req = dict(REQS["results"][0])
         req["requestedBy"] = {**req["requestedBy"], "plexId": str(req["requestedBy"]["plexId"])}

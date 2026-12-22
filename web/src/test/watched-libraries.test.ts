@@ -4,7 +4,7 @@ import { libraryOptions } from "@/lib/watched-libraries";
 
 const lib = (name: string, media_type: string) => ({ name, media_type });
 
-/** One "Movies", one "TV Shows" — the layout most Plex servers have, and the maintainer's. */
+/** One "Movies", one "TV Shows" — the layout most Plex servers have. */
 const ONE_PER_TYPE = [lib("Movies", "movie"), lib("TV Shows", "show")];
 
 /** Four movie libraries and three TV ones. The "some people have seven or more" case. */

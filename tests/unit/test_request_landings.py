@@ -388,9 +388,6 @@ class FakeSeerr:
             raise RuntimeError("seerr down")
         return type(self).completed
 
-    def user_plex_ids(self):
-        return {i: 100 + i for i in range(1, 100)}
-
     def user_identities(self):
         return {i: {"created_at": None, "plex_id": 100 + i} for i in range(1, 100)}
 

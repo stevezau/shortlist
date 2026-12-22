@@ -379,15 +379,6 @@ class SeerrClient:
             }
         return out
 
-    def user_plex_ids(self) -> dict[int, int | None]:
-        """Seerr user id -> ``plexId`` (None for a local account never linked to Plex).
-
-        Built from ``user_identities``. The only identity Shortlist trusts for matching a request to a
-        person: ``plexId`` is the same number as ``users.plex_account_id`` (fixture
-        ``overseerr_requests_page.json``), so a request maps to a person with no name match.
-        """
-        return {uid: identity["plex_id"] for uid, identity in self.user_identities().items()}
-
     def arr_settings(self) -> dict[str, list[dict]]:
         """The Radarr and Sonarr servers Seerr sends to, with each one's ``tagRequests`` switch.
 

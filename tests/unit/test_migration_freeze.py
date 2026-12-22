@@ -3,7 +3,7 @@
 `test_migrations.py` proves the migrated schema matches the ORM on a FRESH database. That can never
 see this bug: a database already stamped at a revision does not replay it, so an edited migration is
 correct on every fresh install and wrong only where it already ran. These tests guard the one
-mechanism that can see it. See `.claude/docs/migration-ci-design.md`.
+mechanism that can see it. The rules are in the script's docstring.
 
 Nothing here writes to the real `versions/` directory. The checker resolves its paths from
 `__file__`, so every mutation test copies the script and the real migrations into a sandbox and runs

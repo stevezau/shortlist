@@ -263,7 +263,7 @@ describe("kindDisabledReason", () => {
   });
 });
 
-// Literal on purpose: these are the design's §5 lists, not a copy of the module's tables.
+// Literal on purpose: these are the lists each kind should show, not a copy of the module's tables.
 const ALWAYS: RowSettingKey[] = [
   "kind",
   "name",
@@ -485,10 +485,10 @@ describe("the setting register", () => {
   const NOT_EDITOR_CONTROLLED: Partial<Record<keyof CollectionInput, string>> = {
     defer_rename: "Always false here; only the rename screen defers a rename.",
     sort_order: "Row order is set on the Rows page, not in the editor.",
-    req_min_votes: "No control; follows Settings > Requests (design §7).",
-    req_auto_min_demand: "No control; follows Settings > Requests (design §7).",
-    req_auto_min_rating: "No control; follows Settings > Requests (design §7).",
-    req_min_rating_other: "No control; the language toggle only clears it back to Settings (design §7).",
+    req_min_votes: "No control; follows Settings > Requests.",
+    req_auto_min_demand: "No control; follows Settings > Requests.",
+    req_auto_min_rating: "No control; follows Settings > Requests.",
+    req_min_rating_other: "No control; the language toggle only clears it back to Settings.",
   };
 
   // Every state the fixtures can be in, so "visible somewhere" is checked against real rows.

@@ -3,9 +3,13 @@
 
 A migration that has already been applied to a database is never replayed there. Editing the file
 therefore changes what FRESH installs get and nothing else — the machine it was developed against
-keeps the old behaviour for ever, which is how 0070's withdrawn backfill stayed on the maintainer's
-server and how 0082 shipped without the column it had gained. See
-`.claude/docs/migration-ci-design.md`.
+keeps the old behaviour for ever, which is how 0070's withdrawn backfill stayed on a live
+server and how 0082 shipped without the column it had gained.
+
+A migration is frozen from the first database stamped with it, not from the merge: booting the app
+once locally is enough. CI cannot see that, so run `--write` when you create the file, before it runs
+anywhere. The manifest is used instead of git history because a rebase or rename lies about content,
+and because the check then needs no fetch depth and runs before a push.
 
 The fingerprint is the parsed AST with docstrings stripped, so docstrings, comments and
 `ruff format` never trip this — only executable content does.
@@ -43,7 +47,7 @@ _DOCSTRINGABLE = (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDe
 
 HEADER = """\
 # Executable-content fingerprints for every Alembic migration. Generated and checked by
-# scripts/check_migration_freeze.py; see .claude/docs/migration-ci-design.md.
+# scripts/check_migration_freeze.py; its docstring explains the rules.
 #
 # A migration already applied to a database is never replayed there, so editing one changes fresh
 # installs ONLY. A fingerprint change is therefore a question that has to be answered in writing:
@@ -99,7 +103,7 @@ def _canonical(node: object) -> str:
     `ast.dump` is NOT stable across Python minors — 3.9 and 3.14 disagree on every file in this
     repo, because later versions add `_fields` entries that render as empty values. Skipping empty
     fields makes the two agree, which matters because the fingerprint has to mean the same thing on
-    the maintainer's laptop as it does on CI's pinned 3.12.
+    a developer's laptop as it does on CI's pinned 3.12.
     """
     if isinstance(node, ast.AST):
         parts = []

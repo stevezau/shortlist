@@ -74,7 +74,7 @@ class EngineContext:
     # delivery ledger. Delivery's ONE identity question is "is the collection in front of me this
     # row's, under a title it no longer renders to?" — a rename in place versus a fresh build. It used
     # to answer that by COUNTING ("if this user has one row, the one collection here must be it"),
-    # which is a guess that was wrong in three separate ways (see jobs-and-runs-design.md §17).
+    # which is a guess that was wrong in three separate ways (see jobs-and-runs-design.md, "Row identity").
     # A ratingKey answers it outright, and works for a multi-row user, which counting never could.
     # Empty for direct engine runs and for rows delivered before the ledger existed — the count-based
     # fallback still covers those.

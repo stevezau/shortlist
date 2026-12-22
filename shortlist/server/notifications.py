@@ -106,7 +106,7 @@ def _runs_paused(store: SettingsStore) -> dict | None:
 
 
 def _spell_duration(minutes: float) -> str:
-    """A duration the way the design doc's voice says one: "50 minutes", "an hour", "3 days".
+    """A duration in plain words: "50 minutes", "an hour", "3 days".
 
     The unit is chosen from the ROUNDED value, not the raw one. Choosing it from the raw value and
     then rounding independently produced "1 hours" for anything from 60 to 89 minutes, and "60
@@ -391,7 +391,7 @@ def exposed_accounts(session: Session) -> set[str]:
 
 
 def privacy_exposure_alert(accounts: int) -> dict:
-    """Accounts can see rows that aren't theirs (`privacy.exposure`). A count, never names (design §6).
+    """Accounts can see rows that aren't theirs (`privacy.exposure`). A count, never names.
 
     Args:
         accounts: How many accounts are exposed.
@@ -620,7 +620,7 @@ def _requests_found_nothing(session: Session) -> dict | None:
     quiet night — genuinely common — never nags.
 
     Two shapes of that zero are NOT evidence and are filtered out before counting, because both
-    fired this alert on the maintainer's server while the nightly run was requesting normally
+    fired this alert on a real server while the nightly run was requesting normally
     (2026-09-03: six events, every one of them from a one-user manual run):
 
     * a **dry run** asked for nothing by definition, so it can't be short of things to ask for;
@@ -944,7 +944,7 @@ def _shelf_contention(session: Session) -> dict | None:
     """Something OUTSIDE Shortlist is reordering the Recommended shelf, and we keep undoing each other.
 
     This cannot be detected from a single ordering pass, which is why it went unnoticed for weeks on
-    the maintainer's server: each pass moved its rows, re-read the shelf, confirmed the new order and
+    a real server: each pass moved its rows, re-read the shelf, confirmed the new order and
     reported success. It was right. Ten minutes later another tool moved them back. `verified` answers
     "did our write land", and the answer was yes every time — the question that matters is "did it
     STAY", and only the next pass can answer it.
@@ -974,7 +974,7 @@ def _shelf_contention(session: Session) -> dict | None:
         if message.get("verified") is not True:
             # We asked, and the re-read said the shelf did NOT end up as asked — so the row was never
             # put back, and there is nothing here for another tool to have undone. Counting these was
-            # reading our own failures as somebody else's interference: on the maintainer's server
+            # reading our own failures as somebody else's interference: on a real server
             # (2026-09-08) all 50 records in the window were `verified: False`, Plex was answering 200
             # to every move and applying none, and the bell reported "Shortlist has had to put the same
             # row back 50 times ... so something else is moving it" and named Kometa and Agregarr.
@@ -993,8 +993,8 @@ def _shelf_contention(session: Session) -> dict | None:
         # `{top_seed}` row renders the SAME title for everyone who watched that title, so two people
         # who both watched one film give one pass two entries for "one row". Two ordinary passes then
         # crossed a threshold meant for three genuine re-moves, and the notification named Kometa and
-        # Agregarr as the likely cause of something neither had done. Measured on the maintainer's
-        # server: two rows over the line on three consecutive days, with no other tool involved.
+        # Agregarr as the likely cause of something neither had done. Measured on a
+        # real server: two rows over the line on three consecutive days, with no other tool involved.
         for title in set(moved):
             counts[title] = counts.get(title, 0) + 1
 

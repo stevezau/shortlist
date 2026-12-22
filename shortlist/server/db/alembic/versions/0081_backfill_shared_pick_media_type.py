@@ -5,7 +5,7 @@ carries none — correctly, because TMDB ids are namespaced per type and matchin
 credit the wrong title. `_pick_dicts` writes `media_type` now, but the rows already stored predate it,
 so every watch off a shared row before that fix credits nothing.
 
-Measured on the maintainer's server before this ran: 28 plays by five people fell in the window one
+Measured on a real server before this ran: 28 plays by five people fell in the window one
 un-keyed run governed, resolving to 9 distinct credits that the dashboard could not see. Those are
 real shared-row watches reported as nothing.
 
@@ -46,7 +46,7 @@ def upgrade() -> None:
     # not a leak, but a statement on their own page about something they opted out of.
     #
     # Skipped per collection rather than globally, so a server with one muted row still gets every
-    # other row repaired. The maintainer's server has no mutes at all (checked before shipping), so
+    # other row repaired. That server had no mutes at all (checked before shipping), so
     # this costs nothing there and makes the migration safe on a server that does.
     muted_collections = {
         slug

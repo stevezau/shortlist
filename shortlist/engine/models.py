@@ -63,7 +63,7 @@ def is_human_rating(value: float | None) -> bool:
     scale, and thumbs, which land on the same grid. Nothing a user can press produces 6.2.
 
     Tools do. Kometa's rating sync writes IMDb/TMDB scores straight into ``userRating``, and those
-    carry a decimal: measured on the maintainer's server, 1,455 of the owner's 1,630 watched titles
+    carry a decimal: measured on a real server, 1,455 of the owner's 1,630 watched titles
     were rated this way and 90.7% of the values were fractional, against 0 of 36 among the 49 real
     viewers. Treating those as opinions would have silently stopped dozens of the owner's own seeds
     on IMDb's say-so. Coexisting with Kometa is a standing rule here (plex-safety 4), and this is
@@ -1153,7 +1153,7 @@ class RequestConfig:
     # its own floor carries the bar up with it ONLY while this is None. Pin a number here and every
     # inheriting row takes that number instead, exactly as the other overrides behave.
     min_rating_other: float | None = None
-    # Tag every request with the wanting person's slug (`moo_house` -> `moo-house`, the Arr charset),
+    # Tag every request with the wanting person's slug (`guest_user` -> `guest-user`, the Arr charset),
     # so the owner can see IN Sonarr/Radarr who a title was added for — the Requests inbox why-line
     # never reaches the Arr. Off by default. A row may override it either way (`RowSpec.auto_user_tag`),
     # and an explicit per-user tag replaces the slug rather than stacking with it.
@@ -1363,7 +1363,7 @@ class RequestReport:
     # to reach the rating gate through the most permissive row. Recorded so a zero can be told apart
     # from a zero that was arithmetically GUARANTEED: demand counts distinct people, so a run covering
     # fewer people than this floor can never fill the pool, whatever the owner's settings say. Six
-    # such events on the maintainer's server (2026-09-02..03, all `users_ok=1` manual runs) raised
+    # such events on a real server (2026-09-02..03, all `users_ok=1` manual runs) raised
     # "loosen your floors" while the nightly 46-user run was requesting normally.
     demand_floor: int = 0
     examined: int = 0  # of those, how many the rating gate actually rated
@@ -1937,8 +1937,8 @@ class RunReport:
     unhideable_rows: dict[str, list[int]] = field(default_factory=dict)
     # {plex account id: why} — accounts the owner asked us to LEAVE ALONE whose excludes we could not
     # actually take back off. Not a blocker (failing to remove an exclude leaves them more private
-    # than asked, never less), but it is a state change the owner made that did not reach Plex, and
-    # §12's whole register is that shape. `pipeline._leave_sharing_alone` fills it.
+    # than asked, never less), but it is a state change the owner made that did not reach Plex, so it is
+    # reported. `pipeline._leave_sharing_alone` fills it.
     left_alone_failures: dict[int, str] = field(default_factory=dict)
     # {plex account id: username} — accounts whose filter held one of our excludes where Plex ORs it with a
     # restriction the OWNER set (`X|label!=shortlist_*`), which this run moved to where Plex applies it.

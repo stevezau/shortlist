@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import {
   buildPrompt,
-  missingFromServer,
   selectsNothing,
   themeGuidance,
   toSaveBody,
@@ -161,13 +160,6 @@ describe("buildPrompt", () => {
   it("joins the guidance and the locked mechanics the way the server does, falling back to the default", () => {
     expect(buildPrompt("", " Default. ", "Reply in JSON.")).toBe("Default. Reply in JSON.");
     expect(buildPrompt(" Mine. ", "Default.", "Reply in JSON.")).toBe("Mine. Reply in JSON.");
-  });
-});
-
-describe("missingFromServer", () => {
-  it("counts what TMDB knew but the libraries lack, never below zero", () => {
-    expect(missingFromServer({ resolved: 40, in_library: 30 })).toBe(10);
-    expect(missingFromServer({ resolved: 10, in_library: 14 })).toBe(0);
   });
 });
 

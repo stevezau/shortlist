@@ -249,7 +249,7 @@ describe("ActivityIndicator — not announcing the same decision twice", () => {
 
   it("stays quiet when a per-user job SUCCEEDS — the page already said so by name", async () => {
     // Turning someone off already toasts "Turning off sarah…" then "sarah is off". Adding "Remove a
-    // disabled person's rows · Removed 0 row(s) for s_flix" is a second, vaguer toast for one
+    // disabled person's rows · Removed 0 row(s) for sarah" is a second, vaguer toast for one
     // decision, naming the machinery instead of the person.
     const { poll } = await renderIndicator();
 
