@@ -12,7 +12,7 @@ verifies privacy after a write (the old Privacy Check was removed), so the write
 thing standing between a row and the wrong viewer. The measurements, fixtures and history behind each rule are
 in `.claude/docs/plex-safety-evidence.md`; read a rule's section there before changing the code it governs.
 Before touching any handler that changes who can see what, follow the `privacy-change` skill: it walks
-`.claude/docs/jobs-and-runs-design.md` §12, the audit of whether each state change actually reaches Plex. That
+the "Mutation audit" in `.claude/docs/jobs-and-runs-design.md`: whether each state change reaches Plex. That
 is where this codebase's recurring bug lives.
 
 1. **Leak-safe write ordering.** A person's row must never be visible to anyone else before the exclude that

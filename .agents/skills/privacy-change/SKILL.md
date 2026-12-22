@@ -13,13 +13,13 @@ A wrong change can show one person's row to someone else, and nothing checks it 
 1. `.claude/rules/plex-safety.md`, all of it.
 2. The section of `.claude/docs/plex-safety-evidence.md` for each rule your change touches. It holds the
    measurements and fixtures behind the rule.
-3. `.claude/docs/jobs-and-runs-design.md` section 12, the mutation audit. It is where this codebase's recurring
+3. "Mutation audit" in `.claude/docs/jobs-and-runs-design.md`. It is where this codebase's recurring
    bug lives: a state change that never reaches Plex, or a screen that claims a guarantee it did not read.
 
 ## Steps
 
 1. Find the state change. Name what changes who can see what, and which code path writes it to Plex or plex.tv.
-2. Ask section 12's question of it: does the Plex action actually happen, and when? Check the paths a row
+2. Ask the mutation audit's question of it: does the Plex action actually happen, and when? Check the paths a row
    delete, a rename, an audience change, a disabled account and a failed run each take.
 3. If it adds a status or summary, ask what it actually read. A summary must not hide a failure its sibling list
    reports.

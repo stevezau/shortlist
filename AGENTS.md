@@ -10,7 +10,7 @@ explains them in code, and writes a per-person Plex collection that share filter
 server runs the engine on its own nightly schedule (APScheduler). MCP assistant access
 (`shortlist/server/assistant*`) is off unless `SHORTLIST_MCP_URL` is set.
 
-[ARCHITECTURE.md](ARCHITECTURE.md) is the ten-minute tour. Design records live in `.claude/docs/`; the planner
+[ARCHITECTURE.md](ARCHITECTURE.md) is the ten-minute tour. Deeper notes live in `.claude/docs/`; the planner
 and scout read the ones a task needs.
 
 Environment-specific notes live in the gitignored `CLAUDE.local.md` and `.claude/docs/local/`. Keep hostnames,
