@@ -27,7 +27,7 @@ attrs==26.1.0
     #   referencing
 authlib==1.9.11
     # via shortlist (pyproject.toml)
-certifi==2026.7.22
+certifi==2026.11.20
     # via
     #   httpcore
     #   httpx
@@ -89,7 +89,7 @@ jiter==0.16.0
     # via
     #   anthropic
     #   openai
-joserfc==1.7.5
+joserfc==1.8.0
     # via authlib
 jsonschema==4.26.0
     # via mcp
@@ -107,13 +107,13 @@ mcp-types==2.3.0
     # via mcp
 openai==2.49.0
     # via shortlist (pyproject.toml)
-opentelemetry-api==1.45.0
+opentelemetry-api==1.46.2
     # via mcp
-pillow==12.3.0
+pillow==13.0.0
     # via shortlist (pyproject.toml)
 plexapi==4.18.2
     # via shortlist (pyproject.toml)
-pyasn1==0.6.4
+pyasn1==0.6.5
     # via pyasn1-modules
 pyasn1-modules==0.4.2
     # via google-auth
