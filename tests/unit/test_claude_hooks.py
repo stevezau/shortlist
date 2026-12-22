@@ -24,7 +24,9 @@ sys.path.insert(0, str(HOOKS))
 needs_ruff = pytest.mark.skipif(RUFF is None, reason="ruff is not installed")
 
 
-def run_hook(name: str, payload: dict, project: Path, tmp: Path, **env_extra: str) -> subprocess.CompletedProcess[str]:
+def run_hook(
+    name: str, payload: dict, project: Path, tmp: Path, timeout: int = 120, **env_extra: str
+) -> subprocess.CompletedProcess[str]:
     env = {
         k: v
         for k, v in os.environ.items()
@@ -42,7 +44,7 @@ def run_hook(name: str, payload: dict, project: Path, tmp: Path, **env_extra: st
         text=True,
         env=env,
         cwd=project,
-        timeout=120,
+        timeout=timeout,
     )
 
 
@@ -511,6 +513,17 @@ class TestNoMergeGuard:
             'gh "pr" merge 5',
             "gh pr 'merge' 5",
             "git push origin d\\ev",
+            # An empty or spaced value still belongs to its flag; it doesn't hide the word after it.
+            'git -C "" push origin dev',
+            "git --namespace '' push origin dev",
+            'gh pr -R "" merge 5',
+            'bash -lc "git -C \\"\\" push origin dev"',
+            'sh -c "gh -R \\"\\" pr merge 5"',
+            'gh pr --repo="" merge 5',
+            'git -C "" checkout dev && git push',
+            'git -C "a b" checkout dev && git push',
+            # What sits between two quoted words is not quoted.
+            'echo "a" && cd x && git push "origin"',
             # A branch switch earlier in the command moves the checkout the cwd branch was read from.
             "git checkout dev && git push",
             "git switch dev && git push origin HEAD",
@@ -523,6 +536,7 @@ class TestNoMergeGuard:
             "time cd x; git push",
             "if true; then git checkout dev; git push; fi",
             "env -C x git push",
+            "env -u FOO -C x git push",
             # Only a new agent/ branch is exempt from the move rule.
             "git checkout -b feature/x && git push",
             "git switch -c dev && git push -u origin HEAD",
@@ -604,6 +618,29 @@ class TestNoMergeGuard:
         result = self.run(cwd, tmp_path, command, "agent/x")
 
         assert result.returncode == 0, result.stderr
+
+    @pytest.mark.parametrize(
+        "repeated",
+        [
+            "git" + " --git-dir ---" * 100,
+            "git" + " -C" * 100,
+            "gh" + " -R" * 100,
+            "gh" + " --draft" * 100,
+            "env" + " -a" * 100,
+            "env -x " * 100,
+            "env -x time " * 100,
+            "env -c " * 900,
+            '\\" ' * 2000,
+        ],
+    )
+    def test_a_repetitive_command_does_not_stall_the_guard(self, cwd, tmp_path, repeated):
+        """A hook that runs past its limit in settings.json (10 s) blocks nothing, so the push would go through."""
+        command = f"{repeated} !; git push origin dev"
+        payload = {"tool_name": "Bash", "tool_input": {"command": command}, "cwd": str(cwd)}
+
+        result = run_hook("no_merge_guard", payload, cwd, tmp_path, timeout=10)
+
+        assert result.returncode == 2
 
     @pytest.mark.parametrize("command", ["git -C {other} push origin HEAD", "git -C {other} push"])
     def test_a_push_through_dash_c_is_judged_on_that_directory_branch(self, cwd, tmp_path, command):
