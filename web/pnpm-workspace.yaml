@@ -48,3 +48,6 @@ overrides:
   # only via eslint-plugin-react-hooks (lint time, never the runtime image). 4.6.6 is a same-major
   # patch of the 4.x line the plugin already accepts.
   zod@<4.6.6: ">=4.6.6"
+  # GHSA-rfgr-cjwv-66j6: semver burns CPU parsing a crafted range. Reached only via eslint-plugin-react-hooks
+  # -> @babel/core (lint time, never the runtime image), which asks for ^6.3.1. 6.3.2 is the fix on that line.
+  semver@>=6.0.0 <6.3.2: 6.3.2
