@@ -75,7 +75,7 @@ Shortlist refuses ones signed with the client secret. The provider address is th
 ## Connect your account
 
 1. In **Settings → System → Single sign-on**, fill in the provider address, client ID and client secret. The button
-   name is optional: "Authentik" gives you **Sign in with Authentik**.
+   name is optional: "Authentik" gives you **Sign in with Authentik**, and blank gives you **Sign in with SSO**.
 2. Select **Save and connect my account**, and sign in at your provider as yourself.
 3. You come back to the same page, which now says who you are connected as.
 
@@ -86,7 +86,11 @@ The login page has the new button from then on.
 **Disconnect** removes the button and ends every sign-in made with it, on every device. Blocking your account at the
 provider stops new sign-ins, but a browser that is already signed in stays signed in until you disconnect.
 
-Changing the provider address or client ID also disconnects your account, so connect it again afterwards.
+Changing the provider address or client ID, or restoring a backup, also disconnects your account. Connect it again
+afterwards.
+
+Signing in this way gives full access to Shortlist, the same as Plex. If someone else got into your provider account,
+also regenerate the API token and check your assistant connections, because those keep working after you disconnect.
 
 ## Troubleshooting
 

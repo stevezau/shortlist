@@ -202,8 +202,10 @@ looked before Shortlist touched it. Everything else you could rebuild by hand.
 - If the backup before an upgrade can't be written, Shortlist doesn't start the upgrade, leaves the
   database unchanged and says why in the container log. Free some disk space or fix the permissions
   on the config folder, then restart.
+- Restoring a backup disconnects [single sign-on](single-sign-on.md). Sign in with Plex and connect your account
+  again.
 - Backups sit beside the database in the `/config` volume. They survive recreating the container but
   not losing the volume. Copy them off the host if that matters to you.
-- `/config/secret.key` is not in a backup. It encrypts your Plex token and AI keys, so restoring a
-  database without that same file leaves those credentials unreadable and you have to re-enter them.
+- `/config/secret.key` is not in a backup. It encrypts your Plex token, AI keys and the other passwords and
+  keys you saved, so restoring a database without that same file leaves them unreadable and you have to re-enter them.
   Keep a copy of it alongside your backups.

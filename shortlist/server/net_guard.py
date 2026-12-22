@@ -38,6 +38,16 @@ class BlockedUrl(ValueError):
     """A URL the server refuses to fetch on a user's behalf."""
 
 
+def is_loopback(host: str | None) -> bool:
+    """Whether ``host`` names this machine, where plain http is as private as https."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host or "").is_loopback
+    except ValueError:
+        return False
+
+
 def _is_blocked_ip(host: str) -> bool:
     """Is this an address we refuse to fetch, resolving a hostname if needed?
 

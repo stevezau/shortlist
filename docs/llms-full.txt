@@ -2579,10 +2579,12 @@ looked before Shortlist touched it. Everything else you could rebuild by hand.
 - If the backup before an upgrade can't be written, Shortlist doesn't start the upgrade, leaves the
   database unchanged and says why in the container log. Free some disk space or fix the permissions
   on the config folder, then restart.
+- Restoring a backup disconnects [single sign-on](https://shortlistapp.dev/guides/single-sign-on/). Sign in with Plex and connect your account
+  again.
 - Backups sit beside the database in the `/config` volume. They survive recreating the container but
   not losing the volume. Copy them off the host if that matters to you.
-- `/config/secret.key` is not in a backup. It encrypts your Plex token and AI keys, so restoring a
-  database without that same file leaves those credentials unreadable and you have to re-enter them.
+- `/config/secret.key` is not in a backup. It encrypts your Plex token, AI keys and the other passwords and
+  keys you saved, so restoring a database without that same file leaves them unreadable and you have to re-enter them.
   Keep a copy of it alongside your backups.
 
 ---
@@ -2609,17 +2611,25 @@ If you publish the container port directly, set it to your proxy's address.
 
 ### Login and API access
 
-Only `/api/system/health` answers without a login, and it returns just `{"status": "ok"}`. Everything
-else requires the owner's Plex account, or the one account connected through [single sign-on](https://shortlistapp.dev/guides/single-sign-on/),
-re-checked on every request. Login is rate-limited, and so are failed API-token attempts.
+Only `/api/system/health` and the sign-in routes answer without a login, and the health check returns just
+`{"status": "ok"}`. Everything else requires the owner's Plex account, or the one account connected through
+[single sign-on](https://shortlistapp.dev/guides/single-sign-on/), re-checked on every request. Login is rate-limited, and so are failed API-token
+attempts.
 
 If your proxy adds a login of its own, Shortlist still asks for one. It never trusts a username header from a proxy,
 because anyone who can reach the container could send the same header.
 
 A sign-in lasts 14 days and restarts when you open Shortlist. After 90 days it stops restarting, so you sign in
-again within the next 14. **Sign out** clears the sign-in from that browser only. To end every sign-in,
-for example after losing a laptop, delete `/config/session.secret`, restart the container, then regenerate the
-API token if you have one. This also disconnects any connected assistant, so connect it again afterwards.
+again within the next 14. **Sign out** clears the sign-in from that browser only.
+
+To end every sign-in, for example after losing a laptop:
+
+1. Delete `/config/session.secret` and restart the container. This also disconnects any connected assistant, so
+   connect it again afterwards.
+2. If you use single sign-on, select **Disconnect** under **Settings → System → Single sign-on**. Sign the laptop out
+   at your provider, then check the provider address is still yours and connect again.
+3. Regenerate the API token if you have one.
+4. In Plex, remove the laptop under **Authorized Devices**.
 
 The API token is owner-level access. Anything holding it can do anything you can, including deleting rows
 and rewriting share filters. If it leaks, rotate it from Settings → System → API access. The old one
@@ -3012,7 +3022,7 @@ Shortlist refuses ones signed with the client secret. The provider address is th
 ## Connect your account
 
 1. In **Settings → System → Single sign-on**, fill in the provider address, client ID and client secret. The button
-   name is optional: "Authentik" gives you **Sign in with Authentik**.
+   name is optional: "Authentik" gives you **Sign in with Authentik**, and blank gives you **Sign in with SSO**.
 2. Select **Save and connect my account**, and sign in at your provider as yourself.
 3. You come back to the same page, which now says who you are connected as.
 
@@ -3023,7 +3033,11 @@ The login page has the new button from then on.
 **Disconnect** removes the button and ends every sign-in made with it, on every device. Blocking your account at the
 provider stops new sign-ins, but a browser that is already signed in stays signed in until you disconnect.
 
-Changing the provider address or client ID also disconnects your account, so connect it again afterwards.
+Changing the provider address or client ID, or restoring a backup, also disconnects your account. Connect it again
+afterwards.
+
+Signing in this way gives full access to Shortlist, the same as Plex. If someone else got into your provider account,
+also regenerate the API token and check your assistant connections, because those keep working after you disconnect.
 
 ## Troubleshooting
 

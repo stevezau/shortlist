@@ -6,7 +6,6 @@ Authlib does state, nonce, PKCE, the code exchange, signing keys and the ID-toke
 from __future__ import annotations
 
 import asyncio
-from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -15,10 +14,10 @@ from authlib.integrations.starlette_client import StarletteIntegration, Starlett
 from loguru import logger
 from starlette.requests import Request
 
-from shortlist.server.net_guard import BlockedUrl, check_url
+from shortlist.server.net_guard import BlockedUrl, check_url, is_loopback
+from shortlist.server.sso_store import SsoConfig
 
 DISCOVERY_PATH = "/.well-known/openid-configuration"
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 # An allowlist: HS* would let anyone holding the client secret write an ID token, and `none` anyone at all.
 _ASYMMETRIC_ALGORITHMS = frozenset(
     {"RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"}
@@ -29,21 +28,13 @@ class OidcError(Exception):
     """A single sign-on failure whose message is safe to show the owner."""
 
 
-@dataclass(frozen=True)
-class SsoConfig:
-    name: str
-    issuer: str
-    client_id: str
-    client_secret: str
-
-
 def _require_secure(url: str, what: str) -> None:
     try:
         parts = urlsplit(url)
         host = parts.hostname
     except ValueError as e:
         raise OidcError(f"{what} is not a valid address.") from e
-    if not host or not (parts.scheme == "https" or (parts.scheme == "http" and host in _LOOPBACK_HOSTS)):
+    if not host or not (parts.scheme == "https" or (parts.scheme == "http" and is_loopback(host))):
         raise OidcError(f"{what} must start with https://")
 
 
@@ -125,8 +116,9 @@ async def discover(issuer: str) -> dict[str, Any]:
         pass  # Optional: it only supplies a display name.
 
     offered = document.get("id_token_signing_alg_values_supported", ["RS256"])
-    algorithms = [a for a in offered if isinstance(a, str) and a in _ASYMMETRIC_ALGORITHMS] if offered else []
-    if not isinstance(offered, list) or not algorithms:
+    offered = offered if isinstance(offered, list) else []
+    algorithms = [a for a in offered if isinstance(a, str) and a in _ASYMMETRIC_ALGORITHMS]
+    if not algorithms:
         raise OidcError(
             "Your provider signs with the client secret. Choose a signing key for this application, then try again."
         )

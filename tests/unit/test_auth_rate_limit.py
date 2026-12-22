@@ -88,20 +88,20 @@ class TestPollRateLimit:
 
     def test_global_cap_bounds_poll_amplification(self):
         for _ in range(auth._POLL_MAX_GLOBAL):
-            auth.rate_limit_poll()  # the first N in the window are fine
+            auth._rate_limit_poll()  # the first N in the window are fine
         with pytest.raises(HTTPException) as exc:
-            auth.rate_limit_poll()  # the (N+1)th trips the global ceiling
+            auth._rate_limit_poll()  # the (N+1)th trips the global ceiling
         assert exc.value.status_code == 429
 
     def test_poll_budget_recovers_after_the_window(self, monkeypatch):
         clock = {"now": 1000.0}
         monkeypatch.setattr(auth.time, "monotonic", lambda: clock["now"])
         for _ in range(auth._POLL_MAX_GLOBAL):
-            auth.rate_limit_poll()
+            auth._rate_limit_poll()
         with pytest.raises(HTTPException):
-            auth.rate_limit_poll()
+            auth._rate_limit_poll()
         clock["now"] += auth._PIN_WINDOW_S + 1  # window elapses
-        auth.rate_limit_poll()  # allowed again
+        auth._rate_limit_poll()  # allowed again
 
 
 class TestApiTokenBruteForce:

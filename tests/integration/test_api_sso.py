@@ -13,9 +13,11 @@ from fastapi.testclient import TestClient
 from loguru import logger
 
 from shortlist.server import auth
+from shortlist.server.api import sso
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, SESSION_RENEW_AFTER_S, session_serializer
 from shortlist.server.db.models import Event, Server, Setting
-from shortlist.server.main import _RedactSsoCallback
+from shortlist.server.services.secrets import SecretBox
+from shortlist.server.settings_store import SettingsStore
 from tests.fakes.fake_oidc import CLIENT_ID, CLIENT_SECRET, FakeOidc
 from tests.integration.conftest import OWNER_ID
 from tests.shared_app import app_for
@@ -34,10 +36,10 @@ REFUSED = "/login?sso=refused"
 
 @pytest.fixture(autouse=True)
 def _fresh_rate_limits() -> Iterator[None]:
-    for hits in (auth._PIN_HITS, auth._PIN_ALL, auth._POLL_ALL):
+    for hits in (auth._PIN_HITS, auth._PIN_ALL, sso._REDEEMED):
         hits.clear()
     yield
-    for hits in (auth._PIN_HITS, auth._PIN_ALL, auth._POLL_ALL):
+    for hits in (auth._PIN_HITS, auth._PIN_ALL, sso._REDEEMED):
         hits.clear()
 
 
@@ -140,7 +142,7 @@ class TestSettings:
         assert not [key for key in general if key.startswith("sso.")]
 
     def test_the_general_settings_route_cannot_write_a_connection(self, client: TestClient):
-        for key in ("sso.issuer", "sso.connected_subject", "sso.client_secret"):
+        for key in ("sso.issuer", "sso.connection", "sso.client_secret"):
             assert client.put("/api/settings", json={"values": {key: "x"}}).status_code == 422
 
     def test_a_blank_secret_keeps_the_stored_one(self, client: TestClient, provider: FakeOidc):
@@ -173,6 +175,36 @@ class TestSettings:
         assert response.status_code == 422
         assert "Choose a signing key" in response.json()["detail"]
         assert client.get(SETTINGS).json()["issuer"] == ""
+
+    def test_a_save_that_lands_during_another_never_mixes_their_secrets(self, client: TestClient, provider: FakeOidc):
+        """A blank secret means the one stored for this address, which must still be true when the save is written."""
+        _configure(client, provider)
+        with FakeOidc() as other, client.app.state.sessions() as session:
+
+            def the_other_save() -> None:
+                store = SettingsStore(session, client.app.state.secrets)
+                store.set("sso.issuer", other.issuer)
+                store.set("sso.client_secret", "the-other-providers-secret")
+
+            provider.during["/application/o/shortlist/.well-known/openid-configuration"] = the_other_save
+
+            assert client.put(SETTINGS, json=_details(provider, client_secret="")).status_code == 422
+            assert client.get(SETTINGS).json()["issuer"] == other.issuer
+
+    def test_a_secret_that_cannot_be_read_counts_as_missing(self, client: TestClient, provider: FakeOidc, tmp_path):
+        """After `/config/secret.key` is replaced, the card is where the owner has to enter the secret again."""
+        _connected(client, provider)
+        elsewhere = tmp_path / "another-install"
+        elsewhere.mkdir()
+        with client.app.state.sessions() as session:
+            session.get(Setting, "sso.client_secret").value = {"v": SecretBox(elsewhere).encrypt(CLIENT_SECRET)}
+            session.commit()
+
+        assert client.get(SETTINGS).json()["has_secret"] is False
+        assert client.put(SETTINGS, json=_details(provider, client_secret="")).status_code == 422
+        assert client.post(LOGIN).status_code == 404
+        _configure(client, provider)
+        assert _login(client).headers["location"] == "/"
 
     def test_connecting_before_the_provider_is_saved_is_refused(self, client: TestClient):
         assert client.post(CONNECT).status_code == 409
@@ -233,8 +265,7 @@ class TestConnectAndSignIn:
             "account_id": OWNER_ID,
             "username": "steve",
             "via": "oidc",
-            "iss": provider.issuer,
-            "sub": provider.subject,
+            "connection": client.app.state.sso_connection().id,
         }
         _hold(client, response.cookies[SESSION_COOKIE])
         assert client.get("/api/settings").status_code == 200
@@ -309,7 +340,8 @@ class TestConnectAndSignIn:
         renewed = client.get("/api/auth/session").cookies[SESSION_COOKIE]
 
         payload = session_serializer(client.app.state.session_secret).loads(renewed)
-        assert (payload["via"], payload["iss"], payload["sub"]) == ("oidc", provider.issuer, provider.subject)
+        assert (payload["via"], payload["connection"]) == ("oidc", client.app.state.sso_connection().id)
+        assert client.get("/api/settings").status_code == 200
 
 
 def _tampered(provider: FakeOidc, knob: str) -> None:
@@ -423,7 +455,39 @@ class TestRefusals:
 
         assert _follow(client, callback).headers["location"] == FAILED
 
-    def test_a_replayed_callback_is_refused_even_with_its_cookie(self, client: TestClient, provider: FakeOidc):
+    def test_the_provider_being_changed_during_a_connect_refuses_it(self, client: TestClient, provider: FakeOidc):
+        _configure(client, provider)
+        callback = _visit_provider(client.post(CONNECT))
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            provider.during["/token"] = lambda: store.set("sso.client_id", "another-app")
+
+            assert _follow(client, callback).headers["location"] == NOT_CONNECTED
+        assert client.app.state.sso_connection() is None
+
+    def test_one_flow_cannot_be_replayed_to_flood_the_provider(self, client: TestClient, provider: FakeOidc):
+        _connected(client, provider)
+        client.cookies.clear()
+        start = client.post(LOGIN)
+        flow = start.cookies[FLOW_COOKIE]
+        state = parse_qs(urlsplit(start.json()["url"]).query)["state"][0]
+        provider.requests.clear()
+
+        for _ in range(sso._REDEEM_MAX_PER_MINUTE + 5):
+            client.cookies.set(FLOW_COOKIE, flow)
+            assert _follow(client, f"/api/auth/sso/callback?code=made-up&state={state}").headers["location"] == FAILED
+
+        assert provider.requests.count("/token") <= sso._REDEEM_MAX_PER_MINUTE
+
+    def test_starting_a_sign_in_is_rate_limited(self, client: TestClient, provider: FakeOidc):
+        _connected(client, provider)
+        client.cookies.clear()
+
+        answers = [client.post(LOGIN).status_code for _ in range(auth._PIN_MAX_PER_WINDOW + 1)]
+
+        assert answers == [200] * auth._PIN_MAX_PER_WINDOW + [429]
+
+    def test_the_providers_single_use_code_stops_a_replayed_callback(self, client: TestClient, provider: FakeOidc):
         _connected(client, provider)
         client.cookies.clear()
         start = client.post(LOGIN)
@@ -486,7 +550,7 @@ class TestRefusals:
 
         assert response.headers["location"] == NOT_CONNECTED
         with client.app.state.sessions() as session:
-            assert session.get(Setting, "sso.connected_subject").value["v"] == "provider-subject-owner"
+            assert session.get(Setting, "sso.connection").value["v"]["subject"] == "provider-subject-owner"
 
     def test_an_unclaimed_instance_lets_nobody_in(self, client: TestClient, provider: FakeOidc):
         cookie = _sso_session(client, provider)
@@ -517,6 +581,34 @@ class TestEndingAConnection:
         _hold(client, cookie)
         assert client.get("/api/settings").status_code == 401
         assert client.post(LOGIN).status_code == 404
+
+    def test_connecting_the_same_account_again_does_not_revive_them(self, client: TestClient, provider: FakeOidc):
+        """A lost laptop's cookie must stay dead after the owner disconnects and sets it up again."""
+        lost = _sso_session(client, provider)
+        _plex_session(client)
+        client.delete(CONNECT)
+
+        assert _connect(client, provider).headers["location"] == CONNECTED
+
+        _hold(client, lost)
+        assert client.get("/api/settings").status_code == 401
+        assert client.get("/api/auth/session").json()["authenticated"] is False
+        assert _login(client).headers["location"] == "/"
+
+    def test_restoring_a_backup_does_not_bring_a_connection_back(self, client: TestClient, provider: FakeOidc):
+        lost = _sso_session(client, provider)
+        _plex_session(client)
+        name = client.post("/api/system/backups", json={}).json()["name"]
+        client.delete(CONNECT)
+        assert client.post("/api/system/backups/restore", json={"name": name}).status_code == 200
+
+        with TestClient(app_for(client.app.state.config_dir), headers={CSRF_HEADER: "1"}) as restarted:
+            assert restarted.app.state.sso_connection() is None
+            _hold(restarted, lost)
+            assert restarted.get("/api/settings").status_code == 401
+            _plex_session(restarted)
+            saved = restarted.get(SETTINGS).json()
+        assert (saved["issuer"], saved["connected_as"]) == (provider.issuer, None)
 
     @pytest.mark.parametrize("changed", ["issuer", "client_id"])
     def test_changing_the_provider_ends_them_too(self, client: TestClient, provider: FakeOidc, changed: str):
@@ -592,7 +684,20 @@ class TestNothingSecretGetsOut:
             assert secret not in logged
             assert secret not in "".join(answers)
 
-    def test_the_access_log_drops_the_callbacks_query(self):
+    def test_the_log_says_why_a_provider_was_refused(self, client: TestClient, provider: FakeOidc):
+        _connected(client, provider)
+        client.cookies.clear()
+        provider.metadata = {"issuer": "https://someone-else.example.com"}
+        lines: list[str] = []
+        sink = logger.add(lines.append, level="WARNING", format="{message}")
+        try:
+            assert client.post(LOGIN).status_code == 502
+        finally:
+            logger.remove(sink)
+
+        assert "Your provider names a different address" in "".join(lines)
+
+    def test_the_access_log_drops_the_callbacks_query(self, client: TestClient):
         def logged(path: str) -> str:
             record = logging.LogRecord(
                 "uvicorn.access",
@@ -603,7 +708,7 @@ class TestNothingSecretGetsOut:
                 ("1.2.3.4:5", "GET", path, "1.1", 303),
                 None,
             )
-            assert _RedactSsoCallback().filter(record)
+            assert logging.getLogger("uvicorn.access").filter(record)
             return record.getMessage()
 
         assert "secret" not in logged("/shortlist/api/auth/sso/callback?code=secret&state=secret")

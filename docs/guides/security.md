@@ -22,17 +22,25 @@ If you publish the container port directly, set it to your proxy's address.
 
 ### Login and API access
 
-Only `/api/system/health` answers without a login, and it returns just `{"status": "ok"}`. Everything
-else requires the owner's Plex account, or the one account connected through [single sign-on](single-sign-on.md),
-re-checked on every request. Login is rate-limited, and so are failed API-token attempts.
+Only `/api/system/health` and the sign-in routes answer without a login, and the health check returns just
+`{"status": "ok"}`. Everything else requires the owner's Plex account, or the one account connected through
+[single sign-on](single-sign-on.md), re-checked on every request. Login is rate-limited, and so are failed API-token
+attempts.
 
 If your proxy adds a login of its own, Shortlist still asks for one. It never trusts a username header from a proxy,
 because anyone who can reach the container could send the same header.
 
 A sign-in lasts 14 days and restarts when you open Shortlist. After 90 days it stops restarting, so you sign in
-again within the next 14. **Sign out** clears the sign-in from that browser only. To end every sign-in,
-for example after losing a laptop, delete `/config/session.secret`, restart the container, then regenerate the
-API token if you have one. This also disconnects any connected assistant, so connect it again afterwards.
+again within the next 14. **Sign out** clears the sign-in from that browser only.
+
+To end every sign-in, for example after losing a laptop:
+
+1. Delete `/config/session.secret` and restart the container. This also disconnects any connected assistant, so
+   connect it again afterwards.
+2. If you use single sign-on, select **Disconnect** under **Settings → System → Single sign-on**. Sign the laptop out
+   at your provider, then check the provider address is still yours and connect again.
+3. Regenerate the API token if you have one.
+4. In Plex, remove the laptop under **Authorized Devices**.
 
 The API token is owner-level access. Anything holding it can do anything you can, including deleting rows
 and rewriting share filters. If it leaks, rotate it from Settings → System → API access. The old one

@@ -6,7 +6,8 @@ import asyncio
 
 import pytest
 
-from shortlist.server.oidc import OidcError, SsoConfig, client, discover, normalise_issuer
+from shortlist.server.oidc import OidcError, client, discover, normalise_issuer
+from shortlist.server.sso_store import SsoConfig
 from tests.fakes.fake_oidc import FakeOidc
 
 SIGNING_KEY_MESSAGE = (
@@ -93,7 +94,7 @@ class TestDiscover:
 
         assert metadata["id_token_signing_alg_values_supported"] == ["RS512", "PS256", "ES256", "EdDSA"]
 
-    @pytest.mark.parametrize("offered", [["HS256"], ["none"], [], "RS256"])
+    @pytest.mark.parametrize("offered", [["HS256"], ["none"], [], "RS256", 7])
     def test_a_provider_that_only_signs_with_the_secret_is_refused(self, provider: FakeOidc, offered):
         provider.metadata = {"id_token_signing_alg_values_supported": offered}
 
@@ -108,11 +109,11 @@ class TestDiscover:
         metadata = _discover(provider.issuer)
 
         assert metadata["token_endpoint_auth_method"] == "client_secret_post"
-        app = client(SsoConfig("SSO", provider.issuer, "id", "secret"), metadata)
+        app = client(SsoConfig(provider.issuer, "id", "secret"), metadata)
         assert app.client_kwargs["token_endpoint_auth_method"] == "client_secret_post"
 
     def test_the_client_asks_for_pkce_and_fetches_no_discovery_of_its_own(self, provider: FakeOidc):
-        app = client(SsoConfig("SSO", provider.issuer, "id", "secret"), _discover(provider.issuer))
+        app = client(SsoConfig(provider.issuer, "id", "secret"), _discover(provider.issuer))
 
         assert app.client_kwargs == {"scope": "openid profile", "code_challenge_method": "S256", "timeout": 15}
         assert app.server_metadata["issuer"] == provider.issuer

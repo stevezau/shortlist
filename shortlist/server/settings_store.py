@@ -352,10 +352,7 @@ PRIVATE_KEYS = {
     "sso.issuer",
     "sso.client_id",
     "sso.client_secret",
-    "sso.connected_owner",
-    "sso.connected_issuer",
-    "sso.connected_subject",
-    "sso.connected_name",
+    "sso.connection",
 }
 
 # Dropped keys purged from the settings table on boot, so stale rows don't linger.

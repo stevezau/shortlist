@@ -9779,7 +9779,6 @@
         "type": "object"
       },
       "SessionOut": {
-        "additionalProperties": true,
         "description": "Who the caller is, and whether this instance requires a sign-in.\n\n`account_id` and `username` are set only once signed in, and `via` only for a single sign-on session.\n`sso_name` is the single sign-on button's name, or null when no account is connected.",
         "properties": {
           "account_id": {

@@ -13,6 +13,7 @@ import json
 import secrets
 import threading
 import time
+from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qsl, unquote, urlencode, urlsplit
@@ -51,6 +52,8 @@ class FakeOidc:
         self.metadata: dict[str, Any] = {}
         self.metadata_body: bytes | None = None
         self.metadata_status = 200
+        #: Called once, on the next request for that path, before it is answered.
+        self.during: dict[str, Callable[[], None]] = {}
         self.requests: list[str] = []
         self.issued: list[str] = []
         self.codes: dict[str, dict[str, str]] = {}
@@ -130,6 +133,7 @@ class _Handler(BaseHTTPRequestHandler):
         url = urlsplit(self.path)
         provider = self.provider
         provider.requests.append(url.path)
+        provider.during.pop(url.path, lambda: None)()
         if url.path.endswith("/.well-known/openid-configuration"):
             body = provider.metadata_body
             if body is None:
@@ -177,6 +181,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         provider = self.provider
         provider.requests.append(self.path)
+        provider.during.pop(self.path, lambda: None)()
         form = dict(parse_qsl(self.rfile.read(int(self.headers.get("Content-Length", 0))).decode()))
         if self.path != "/token":
             return self._json(404, {"error": "not_found"})

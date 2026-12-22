@@ -24,7 +24,7 @@ from starlette.responses import FileResponse, HTMLResponse, Response
 
 import shortlist
 from shortlist.logging_config import configure_logging, normalize_level
-from shortlist.server import auth, whats_new
+from shortlist.server import auth, sso_store, whats_new
 from shortlist.server.api import (
     ai,
     collections,
@@ -224,18 +224,14 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
             return False
         return bool(stored) and hmac.compare_digest(str(stored), token)
 
-    def sso_identity() -> tuple[str, str] | None:
-        """The provider account the current owner connected, as `(iss, sub)`, or None."""
+    def sso_connection() -> sso_store.SsoConnection | None:
+        """The provider account the current owner connected, or None."""
         owner = owner_account_id()
         with sessions() as session:
-            store = SettingsStore(session, secret_box)
-            if owner is None or store.get("sso.connected_owner") != owner:
-                return None
-            issuer, subject = store.get("sso.connected_issuer"), store.get("sso.connected_subject")
-        return (issuer, subject) if issuer and subject else None
+            return sso_store.read_connection(SettingsStore(session, secret_box), owner)
 
     app.state.owner_account_id = owner_account_id
-    app.state.sso_identity = sso_identity
+    app.state.sso_connection = sso_connection
     app.state.holds_secrets = holds_secrets
     app.state.verify_api_token = verify_api_token
     return restore, closed_notes, engine
@@ -260,6 +256,8 @@ def _seed_settings_and_configure_logging(
     if restore is not None:
         if restore["status"] == "restored":
             whats_new.keep_closed(store, closed_notes)
+            # The backup may hold an account the owner has since disconnected.
+            sso_store.disconnect(store)
         # Audited in the database the boot ended up on: the restored one, or the one it kept (rule 10).
         scope, level = _RESTORE_AUDIT[restore["status"]]
         session.add(

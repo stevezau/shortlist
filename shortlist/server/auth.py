@@ -90,7 +90,7 @@ _POLL_ALL: deque[float] = deque()
 _POLL_MAX_GLOBAL = 600
 
 
-def rate_limit_poll() -> None:
+def _rate_limit_poll() -> None:
     now = time.monotonic()
     while _POLL_ALL and now - _POLL_ALL[0] > _PIN_WINDOW_S:
         _POLL_ALL.popleft()
@@ -222,9 +222,11 @@ def read_session(request: Request) -> dict | None:
         session = session_serializer(request.app.state.session_secret).loads(raw, max_age=SESSION_MAX_AGE_S)
     except BadSignature:
         return None
-    # A single sign-on session lasts only while the account it came from is still the connected one.
-    if session.get("via") == "oidc" and (session.get("iss"), session.get("sub")) != request.app.state.sso_identity():
-        return None
+    # A single sign-on session ends with the connection it was made through.
+    if session.get("via") == "oidc":
+        connection = request.app.state.sso_connection()
+        if connection is None or session.get("connection") != connection.id:
+            return None
     return session
 
 
@@ -489,7 +491,7 @@ class PinStatusOut(BaseModel):
 @router.get("/pin/{pin_id}", response_model=PinStatusOut)
 async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
     """Poll the PIN; once linked, verify the account is the server owner and set the session."""
-    rate_limit_poll()
+    _rate_limit_poll()
     state = request.app.state
     try:
         async with httpx.AsyncClient() as client:
@@ -582,8 +584,6 @@ class SessionOut(BaseModel):
     `sso_name` is the single sign-on button's name, or null when no account is connected.
     """
 
-    model_config = ConfigDict(extra="allow")
-
     authenticated: bool
     # Not "has someone claimed it": an instance holding a Plex token seeded from the environment has
     # no owner and still holds something worth stealing, so it demands a sign-in too.
@@ -595,12 +595,13 @@ class SessionOut(BaseModel):
 
 
 def _sso_button_name(request: Request) -> str | None:
-    if request.app.state.sso_identity() is None:
+    if request.app.state.sso_connection() is None:
         return None
     from shortlist.server.settings_store import SettingsStore
+    from shortlist.server.sso_store import button_name
 
     with request.app.state.sessions() as session:
-        return SettingsStore(session, request.app.state.secrets).get("sso.name") or "SSO"
+        return button_name(SettingsStore(session, request.app.state.secrets))
 
 
 @router.get("/session", response_model=SessionOut)
