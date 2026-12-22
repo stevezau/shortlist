@@ -220,7 +220,7 @@ class TestLoginRejectsNonOwners:
         with pytest.raises(HTTPException) as caught:
             asyncio.run(poll_pin(1, _request(owner=None), response))
         assert caught.value.status_code == 403
-        assert "does not own one" in caught.value.detail
+        assert "doesn't own one" in caught.value.detail
         # Rejected means rejected: no session cookie was minted on the way out.
         assert not response.headers.get("set-cookie")
 
@@ -280,7 +280,7 @@ class TestASeededTokenNamesWhoMayClaimTheInstance:
         with pytest.raises(HTTPException) as caught:
             asyncio.run(poll_pin(1, _request(owner=None, seeded_token="seed-tok"), response))
         assert caught.value.status_code == 403
-        assert "another account" in caught.value.detail
+        assert "another Plex account" in caught.value.detail
         assert not response.headers.get("set-cookie")
 
     @respx.mock

@@ -529,7 +529,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
             raise HTTPException(
                 status_code=403,
                 detail=f"You're signed in to Plex as {name}, which doesn't own this server. "
-                "Switch to the owner's account at app.plex.tv, then try again.",
+                "Sign out at app.plex.tv, then try again with the owner's account.",
             )
     else:
         # Unclaimed instance: there is no stored owner to compare against, so who may claim it is
@@ -548,7 +548,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
                 )
                 raise HTTPException(
                     status_code=403,
-                    detail="This Shortlist was set up with another account's Plex token. Sign in as that account.",
+                    detail="This Shortlist was set up with another Plex account. Sign in with that account.",
                 )
         else:
             # Nothing here identifies an owner (no seeded token, or the seeded one is dead and so
@@ -568,7 +568,8 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
                 raise HTTPException(
                     status_code=403,
                     detail=(
-                        "Shortlist has to be set up by the owner of a Plex server, and this account does not own one."
+                        "Shortlist has to be set up by the owner of a Plex server, and this account doesn't own one. "
+                        "Sign in with the account that owns your server."
                     ),
                 )
 
