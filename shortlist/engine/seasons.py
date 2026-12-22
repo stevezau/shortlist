@@ -843,8 +843,8 @@ def _curated_preset(
     )
 
 
-# The spec's table (`.claude/docs/issue-137-custom-seasons.md`, "Presets"): tag ids verified against TMDB on
-# 2 Oct 2026, and measured against a 10,030-film library. A wrong id is silent: it matches real, unrelated films.
+# Tag ids verified against TMDB on 2 Oct 2026, and measured against a 10,030-film library.
+# A wrong id is silent: it matches real, unrelated films.
 PRESETS: tuple[Preset, ...] = (
     _preset(
         "new_years_eve",

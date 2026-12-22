@@ -710,7 +710,7 @@ class TestAWatchIsNotJudgedTheMomentItStarts:
         judged a resumed title against a week-old timestamp — someone who paused a film last week,
         resumed tonight and paused again was reported as having given up. The window has to measure
         from the LAST time they were seen watching, so the clock restarts every time they touch it.
-        Measured on the maintainer's server: 92% of resumes land within an hour, 96% within six.
+        Measured on a real server: 92% of resumes land within an hour, 96% within six.
         """
         from shortlist.server.db.models import WatchSession
 

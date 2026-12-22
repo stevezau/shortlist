@@ -53,15 +53,3 @@ export function mergeRunLog(
     return (a.ts ?? "").localeCompare(b.ts ?? "");
   });
 }
-
-/** The highest `seq` seen, for asking the server only for what's new. Null before anything with a
- *  seq has arrived, which means "fetch the whole log". */
-export function latestSeq(entries: RunLogEntry[]): number | null {
-  let max: number | null = null;
-  for (const entry of entries) {
-    if (typeof entry.seq === "number" && (max === null || entry.seq > max)) {
-      max = entry.seq;
-    }
-  }
-  return max;
-}

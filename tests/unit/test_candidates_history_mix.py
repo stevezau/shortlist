@@ -80,9 +80,10 @@ def test_older_is_capped_and_never_repeats_a_title_already_searched(mock_tmdb):
 
 
 def test_an_older_title_is_not_suggested_back(mock_tmdb):
-    stats = GatherStats()
-    _run(mock_tmdb, _PerQuerySearch({"R1": ["O1", "Silo"]}), _Curator(), stats)
-    assert [t.title for t in stats.web_found] == ["Silo"]
+    curator = _Curator()
+    _run(mock_tmdb, _PerQuerySearch({"R1": ["O1", "Silo"]}), curator, GatherStats())
+    offered = curator.user.split("Titles recommended")[1]
+    assert "Silo" in offered and "O1" not in offered
 
 
 def test_the_pick_prompt_lists_each_kind_under_its_heading_and_says_how_many_to_take(mock_tmdb):

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { latestSeq, mergeRunLog, stageBelongsToRun } from "@/lib/run-log";
+import { mergeRunLog, stageBelongsToRun } from "@/lib/run-log";
 import type { RunLogEntry } from "@/lib/types";
 
 function entry(patch: Partial<RunLogEntry>): RunLogEntry {
@@ -129,18 +129,5 @@ describe("stageBelongsToRun", () => {
 
   it("rejects a different run's id", () => {
     expect(stageBelongsToRun({ run_id: 40 }, 2)).toBe(false);
-  });
-});
-
-describe("latestSeq", () => {
-  it("finds the highest seq, for asking the server only for what's new", () => {
-    expect(
-      latestSeq([entry({ seq: 3 }), entry({ seq: 11 }), entry({ seq: 7 })]),
-    ).toBe(11);
-  });
-
-  it("is null when nothing carries a seq, meaning fetch the whole log", () => {
-    expect(latestSeq([])).toBeNull();
-    expect(latestSeq([legacyEntry({})])).toBeNull();
   });
 });

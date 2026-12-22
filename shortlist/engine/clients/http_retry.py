@@ -225,7 +225,7 @@ def _send(
 def jittered(delay: float) -> float:
     """A delay spread by ±20%, for any retry loop that does its own backoff.
 
-    Runs process `run.concurrency` users at once (8 on the maintainer's server), so when a service
+    Runs process `run.concurrency` users at once (8 on a real server), so when a service
     wobbles it wobbles for all of them within the same second. Without jitter every thread computes
     the identical ladder and re-hits the service in lockstep, which is what turns a blip into a
     thundering herd — and each synchronised wave makes the next failure more likely, not less.

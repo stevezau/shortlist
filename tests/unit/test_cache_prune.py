@@ -2,7 +2,7 @@
 
 Renaming a cache key prefix strands every row under the old name: the rows are live by their TTL
 and unreachable by their key, so expiry alone leaves them sitting in the file the nightly backup
-copies whole. Measured on the maintainer's 46-user server after `websearch:` became `websearch2:`:
+copies whole. Measured on a real 46-user server after `websearch:` became `websearch2:`:
 711 stranded rows, none of them expired.
 """
 

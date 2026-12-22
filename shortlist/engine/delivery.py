@@ -1782,7 +1782,7 @@ def _find_this_rows_collection(
        `sole_row` now counts every row that could HAVE a collection here. Counting was the sole answer
        once, and it was wrong three ways: it read the run's SCOPE rather than the user's rows, it
        ignored muted rows whose unrenderable collections cannot be removed, and it could not help a
-       multi-row user at all. See jobs-and-runs-design.md §16-§17.
+       multi-row user at all. See jobs-and-runs-design.md, "Row identity".
 
     The key is exactly as right as the ledger is — it is not magic. Both fallbacks bound the damage to
     ANOTHER ROW OF THE SAME PERSON (every candidate comes from `owned`, this user's own label), never

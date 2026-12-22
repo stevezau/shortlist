@@ -522,8 +522,8 @@ class TestARunAuditsItsOrphanDeletes:
 class TestTheZeroRequestedEventSaysWhetherItWasReachable:
     """`_emit_request_events` — "0 requested" has two shapes and only one is about the owner's
     settings. `min_demand` counts DISTINCT wanters, so a run covering fewer people than the floor
-    could never have filled the pool, whatever the settings were. Six such events on the
-    maintainer's server (2026-09-03, every one a one-user manual run) raised "Nothing is being
+    could never have filled the pool, whatever the settings were. Six such events on a
+    real server (2026-09-03, every one a one-user manual run) raised "Nothing is being
     requested — loosen your floors" while the nightly 46-user run was requesting normally."""
 
     @staticmethod

@@ -67,11 +67,9 @@ docs/Gemfile.local.lock
 # posters: the repo ships the finished screenshots, never a library of them.
 tests/e2e/assets/posters/
 
-# Impeccable working files: review captures, critique snapshots and approval mockups stay local.
-# PRODUCT.md, DESIGN.md, .impeccable/design.json and .impeccable/surfaces/ are committed.
-.impeccable/review/
-.impeccable/critique/
-.impeccable/mocks/
+# Impeccable (a design plugin) keeps its working files here. Only DESIGN.md is committed.
+.impeccable/
+/PRODUCT.md
 
 # Personal deployment notes moved out of CLAUDE.local.md — never commit
 .claude/docs/local/
@@ -86,10 +84,6 @@ playwright-report/
 Thumbs.db
 desktop.ini
 .superpowers/
-
-# Impeccable live-iteration scratch (any depth); web/.impeccable/ is the frontend's local copy
-**/.impeccable/live/
-web/.impeccable/
 
 # Secrets that must never be committed (the live ones sit in /config, but a stray copy is one cp away)
 secret.key

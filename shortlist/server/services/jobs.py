@@ -86,7 +86,7 @@ class JobKind:
     #
     # Share-filter writes are read-modify-write MERGES (plex-safety rule 3): two of them running at
     # once both read the same "before" and the second silently drops the first's excludes — the bug
-    # class §12 of jobs-and-runs-design.md exists to track. Writers therefore take an exclusive lock
+    # class the mutation audit in jobs-and-runs-design.md tracks. Writers therefore take an exclusive lock
     # that engine runs also hold; read-only kinds run concurrently up to `jobs.max_parallel_readonly`.
     #
     # Every kind must declare this deliberately. A test asserts the catalogue is exhaustive, so

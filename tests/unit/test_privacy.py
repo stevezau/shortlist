@@ -855,11 +855,11 @@ class TestFilterDiffSummary:
         return "label!=" + ",".join(labels)
 
     def test_it_names_only_what_changed(self):
-        before, after = self._long_filter(47), self._long_filter(47, f"{self.PREFIX}_s_flix")
+        before, after = self._long_filter(47), self._long_filter(47, f"{self.PREFIX}_guest_user")
 
         summary = summarise_filter_diff({"filterMovies": (before, after)}, self.PREFIX)
 
-        assert summary == "filterMovies +1 (Shortlist_s_flix)"
+        assert summary == "filterMovies +1 (Shortlist_guest_user)"
         assert "user0" not in summary, "the 47 unchanged labels are noise"
         assert len(summary) < 100, f"a log line, not a dump: {len(summary)} chars"
 

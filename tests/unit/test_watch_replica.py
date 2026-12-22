@@ -2,11 +2,8 @@
 
 The bug this module exists to prevent is concrete and shipped: the old transfer scrobbled a SHOW's
 rating key, so a person 400 episodes into One Piece arrived on their new account with all 1,100
-marked watched. On the maintainer's own account 342 of 535 watched shows are partial, so that was
+marked watched. On one real account 342 of 535 watched shows are partial, so that was
 the majority case, not an edge.
-
-See .claude/docs/watching-account-transfer-design.md for the probed Plex behaviour these rules
-encode.
 """
 
 from __future__ import annotations

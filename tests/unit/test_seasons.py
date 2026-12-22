@@ -673,9 +673,9 @@ class TestCatalogueArgument:
 
 
 class TestPresets:
-    """The ready-made seasons the editor offers (#137 D9), exactly as the spec's table measured them."""
+    """The ready-made seasons the editor offers (#137 D9), with the tag ids they were measured with."""
 
-    #: The spec's table (`.claude/docs/issue-137-custom-seasons.md`, "Presets"), tag ids verified on TMDB.
+    #: Tag ids verified on TMDB, written out so a typo in the presets fails here.
     SPEC_TAGS: ClassVar[dict[str, tuple[int, ...]]] = {
         "new_years_eve": (613, 252123),
         "fourth_of_july": (235503, 159743, 282190, 190024, 2407),

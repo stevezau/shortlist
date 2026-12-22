@@ -1254,7 +1254,7 @@ class TestAnOffsetPastTheEndIsNeverProgress:
 
     `_open` assigned the opening offset straight onto `_Live.max_offset_ms`, so a session first seen
     mid-flight stored a bad reading as its high-water mark — and `_flush` only ever raises that mark.
-    Found on the maintainer's live server 2026-08-24: `watch_sessions` row 257 held 3,244,592 ms
+    Found on a real server 2026-08-24: `watch_sessions` row 257 held 3,244,592 ms
     against a 2,938,496 ms runtime (110%), written four hours after the guard was deployed. Capped at
     100 by `WatchSession.percent`, it reads as "they finished it" — exactly the claim the guard exists
     to stop.
@@ -1378,7 +1378,7 @@ class TestACreditIsAskedForWhileStillWatching:
 class TestTheWorkerIsWokenNotWaitedFor:
     """A queued credit pass used to sit out the job worker's 60s tick.
 
-    Measured on the maintainer's server: 87 seconds from pressing play to the dashboard, of which
+    Measured on a real server: 87 seconds from pressing play to the dashboard, of which
     58.6s was queue wait and 0.5s was the actual work. The queue itself is right — it survives a
     crash, coalesces a household stopping four streams into one pass, and keeps the credit scan off
     the socket's thread. The TRIGGER was what was lazy.

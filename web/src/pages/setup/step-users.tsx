@@ -38,8 +38,8 @@ function offReason(user: User): string {
 
 /**
  * Step 4 — pick users. Syncs the user list from plex.tv on entry, then a
- * toggle per user with select-all, plus the owner caveat surfaced up front
- * (design doc §3 step 4). Takes no wizard props — the step is always
+ * toggle per user with select-all, plus the owner caveat surfaced up front.
+ * Takes no wizard props — the step is always
  * leaveable and edits users directly via the API.
  */
 export function StepUsers() {

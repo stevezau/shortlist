@@ -1370,6 +1370,9 @@ def _privacy_sync_phase(
     #
     # We ask plex.tv who can see the server rather than trusting our own user table, because the
     # audience is Plex's fact, not ours.
+    #
+    # Known gap: every account below is merged against this one read, so a filter the owner edits in Plex
+    # Web before that account's write is overwritten.
     try:
         roster = {remote.id: remote for remote in ctx.plextv.list_users()}
     except Exception as e:
@@ -2076,7 +2079,7 @@ def converge_phase(
     Promotion is write-only and reaches a collection ONLY when its owner is in tonight's run. So a
     row belonging to anyone paused, disabled, deselected in a scoped run, errored, cancelled — or
     simply promoted by an older build with different rules — keeps whatever flags it last got, for
-    ever. That is how 5 other people's rows ended up parked on the maintainer's Home screen (a large production server,
+    ever. That is how 5 other people's rows ended up parked on the owner's Home screen (a large production server,
     2026-07-28): the user-type-aware promote landed on 2026-07-27, but nothing went back for the
     collections it no longer visits.
 

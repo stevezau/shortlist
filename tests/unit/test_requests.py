@@ -740,7 +740,7 @@ class TestRequestMissing:
     def test_records_the_lowest_demand_floor_any_row_gated_on(self, monkeypatch):
         """`demand_floor` is what lets the server tell "your floors are too tight" from "this run
         covered fewer people than its own floor, so the pool could never fill" — the second of which
-        raised the "Nothing is being requested" alert six times on the maintainer's server while the
+        raised the "Nothing is being requested" alert six times on a real server while the
         nightly run was requesting normally. The LOWEST floor, because a title passing through any
         one row is enough to make the floor reachable."""
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: FakeArr())

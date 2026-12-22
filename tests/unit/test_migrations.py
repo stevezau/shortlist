@@ -868,7 +868,7 @@ class TestFreshnessBecomesADayCount:
     night before (`round(1 + (1 - f) * 13)`), and these pin the cells that curve actually lands on —
     including the two ends, where "frozen" and "nightly" are exact rather than approximate.
 
-    The maintainer's own server sat at 0.55 -> 7 days; verified against a copy of that database
+    A real server sat at 0.55 -> 7 days; verified against a copy of that database
     before release, and `test_the_maintainers_stored_value_keeps_its_cadence` is that case in the
     suite so it cannot regress unnoticed.
     """
@@ -890,7 +890,7 @@ class TestFreshnessBecomesADayCount:
             (0.0, 0, "frozen stays frozen — 0 is a choice, not an absent value"),
             (1.0, 1, "nightly stays nightly"),
             (0.5, 8, "the OLD default resolved to 8, so the new default must be 8, not a tidy 7"),
-            (0.55, 7, "the maintainer's own server"),
+            (0.55, 7, "a real server"),
             (0.25, 11, "a slow row keeps its pace"),
         ],
     )
@@ -1811,7 +1811,7 @@ class TestAdditiveColumnMigrations:
     def test_running_it_again_over_an_already_migrated_database_is_a_no_op(
         self, tmp_path: Path, added_at, before, columns
     ):
-        """The maintainer's server runs `dev` builds, so a migration lands on databases that may already
+        """Some servers run `dev` builds, so a migration lands on databases that may already
         carry its columns from an earlier build of the same change.
 
         The `stamp` is what gives this teeth. Without it the second `run_migrations` sees the version

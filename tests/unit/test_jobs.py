@@ -655,7 +655,7 @@ class TestHandlers:
         """The flag that keeps share-filter merges correct.
 
         A read-modify-write merge running twice at once loses one of the two sets of excludes — the
-        bug class §12 of jobs-and-runs-design.md tracks. Adding a kind without thinking about this
+        bug class the audit in jobs-and-runs-design.md tracks. Adding a kind without thinking about this
         must fail here rather than defaulting quietly.
         """
         readers = {e.kind for e in jobs.CATALOG if not e.writes_plex}
@@ -893,8 +893,8 @@ class TestRestoreAfterUnpause:
 
         `rows.visibility` already says so of itself and turns ordering off; this handler was missed.
         It is on a `*/30 * * * *` cron AND fires on every who-sees-what change, so it ran the whole
-        placement phase 48 times a day on top of the run — ~7,000 hub-move requests a day against the
-        maintainer's Plex (2026-09-08) for a position that only changes when a row is built.
+        placement phase 48 times a day on top of the run — ~7,000 hub-move requests a day against a
+        real Plex (2026-09-08) for a position that only changes when a row is built.
         """
         seen: list[bool] = []
         state = self._state(app_sessions, promoted=[], merged=[])

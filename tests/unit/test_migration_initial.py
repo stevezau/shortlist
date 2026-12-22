@@ -42,7 +42,7 @@ def _columns(db_path: str) -> dict[str, set[str]]:
 
 
 def test_a_db_stamped_at_a_squashed_revision_is_healed_not_crashed(tmp_path: Path):
-    # The maintainer's pre-release DB is stamped at a now-removed revision (e.g. 0028). Booting must
+    # A pre-release DB can be stamped at a now-removed revision (e.g. 0028). Booting must
     # re-stamp it to the baseline, not crash on "Can't locate revision".
     run_migrations(tmp_path)  # full schema, stamped at head
     db = tmp_path / "shortlist.db"

@@ -137,7 +137,7 @@ export function ActivityIndicator({
     for (const job of finished) {
       // The page that caused these already said what was happening, by name — "Turning off sarah…"
       // then "sarah is off". Announcing the machinery behind it as well ("Remove a disabled person's
-      // rows · Removed 0 row(s) for s_flix") is a second, vaguer toast for one decision. Failures
+      // rows · Removed 0 row(s) for sarah") is a second, vaguer toast for one decision. Failures
       // still speak: nothing else would say the cleanup didn't work.
       if (ANNOUNCED_BY_THE_PAGE.has(job.kind)) continue;
       toast.success(labelFor(job.kind), {

@@ -517,7 +517,7 @@ class TestUsersApi:
         """PATCH manage_sharing=false persists AND fires the pass that takes our excludes back out.
 
         Storing the flag without queueing anything would leave the account exactly as polluted as
-        before until the next nightly run — the "settings PATCH was inert" shape from §12's audit.
+        before until the next nightly run — the "settings PATCH was inert" shape.
         """
         from shortlist.server.db.models import Job
         from shortlist.server.services import jobs
@@ -848,7 +848,7 @@ class TestUserSync:
         This endpoint used to call it directly, bypassing the two things that make it safe: the claim
         gate that refuses to start a writer while a run is in flight, and the writer lock. A rename
         landing mid-converge makes a live collection look orphaned to a run matching by rendered
-        title, and converge DELETES orphans (jobs-and-runs-design.md §12).
+        title, and converge DELETES orphans.
         """
         from shortlist.server.db.models import Job
 

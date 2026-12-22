@@ -110,7 +110,7 @@ describe("WatchingAccountPage", () => {
   });
 
   it("says the shelf only clears on each row's next run", async () => {
-    // `placement_friends` is next-run-only (jobs-and-runs-design.md §12) — a green tick with no
+    // `placement_friends` is next-run-only — a green tick with no
     // timing reads as "your shelf is clear now", which it is not.
     renderPage();
     await userEvent.click(await enabledShelfButton());

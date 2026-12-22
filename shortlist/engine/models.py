@@ -63,7 +63,7 @@ def is_human_rating(value: float | None) -> bool:
     scale, and thumbs, which land on the same grid. Nothing a user can press produces 6.2.
 
     Tools do. Kometa's rating sync writes IMDb/TMDB scores straight into ``userRating``, and those
-    carry a decimal: measured on the maintainer's server, 1,455 of the owner's 1,630 watched titles
+    carry a decimal: measured on a real server, 1,455 of the owner's 1,630 watched titles
     were rated this way and 90.7% of the values were fractional, against 0 of 36 among the 49 real
     viewers. Treating those as opinions would have silently stopped dozens of the owner's own seeds
     on IMDb's say-so. Coexisting with Kometa is a standing rule here (plex-safety 4), and this is
@@ -294,18 +294,12 @@ class Candidate:
     # in engine/requests.py (and `_language_allowed`, its base-gate wrapper).
     language: str = ""
     seeds: list[Seed] = field(default_factory=list)  # every seed that suggested it
-    # The seeds the AI web search was credited to this title (#152): also in `seeds`, kept apart so the
-    # replay can rank the same pool with the credit taken off.
+    # The seeds the AI web search was credited to this title (#152): also in `seeds`, kept apart so
+    # `naming_seed` can leave them out.
     web_seeds: list[Seed] = field(default_factory=list)
-    # The affinity this title had before the web search credited it; None when the search found it alone.
-    # The replay restores it to rank the pool without the credit.
+    # The affinity this title had before the web search credited it; None when the search found it alone,
+    # which is what `ranking.discount_web_only` prices.
     pre_web_affinity: float | None = None
-    # The genre coherence the credit priced a title the search found alone with (it is then the title's
-    # affinity); None when another source had already scored it or nothing credited it.
-    web_coherence: float | None = None
-    # Structured (Exa) path only: the best place the title held in a crediting seed's extraction list,
-    # 0 = first, 1 = last. None for RAG, native and `because` credit. Calibration input for the replay.
-    web_position: float | None = None
     rating_key: int | None = None  # set once matched to the library
     # Which candidate source(s) produced it. Ranking needs this: seedless sources (tmdb_discover,
     # llm_web) would otherwise be crowded out wholesale by the seeded ones — see ranking.pre_rank,
@@ -1153,7 +1147,7 @@ class RequestConfig:
     # its own floor carries the bar up with it ONLY while this is None. Pin a number here and every
     # inheriting row takes that number instead, exactly as the other overrides behave.
     min_rating_other: float | None = None
-    # Tag every request with the wanting person's slug (`moo_house` -> `moo-house`, the Arr charset),
+    # Tag every request with the wanting person's slug (`guest_user` -> `guest-user`, the Arr charset),
     # so the owner can see IN Sonarr/Radarr who a title was added for — the Requests inbox why-line
     # never reaches the Arr. Off by default. A row may override it either way (`RowSpec.auto_user_tag`),
     # and an explicit per-user tag replaces the slug rather than stacking with it.
@@ -1363,7 +1357,7 @@ class RequestReport:
     # to reach the rating gate through the most permissive row. Recorded so a zero can be told apart
     # from a zero that was arithmetically GUARANTEED: demand counts distinct people, so a run covering
     # fewer people than this floor can never fill the pool, whatever the owner's settings say. Six
-    # such events on the maintainer's server (2026-09-02..03, all `users_ok=1` manual runs) raised
+    # such events on a real server (2026-09-02..03, all `users_ok=1` manual runs) raised
     # "loosen your floors" while the nightly 46-user run was requesting normally.
     demand_floor: int = 0
     examined: int = 0  # of those, how many the rating gate actually rated
@@ -1485,13 +1479,10 @@ class EngineConfig:
     favourite_count: int = 0
     older_count: int = 0
     older_lookback_years: int = 0
-    # Whether an AI web-search title is credited to the watches that found it (#152). Internal, not a setting:
+    # Whether an AI web-search title is credited to the watches that found it (#152), at the price
+    # `ranking.discount_web_only` sets. Internal, not a setting:
     # False sends and ranks exactly as it did before the credit existed.
     credit_web_titles: bool = True
-    # How that credit is priced, see `ranking.apply_web_credit_mode`. Internal, not a setting. Replay of 230
-    # held-out discoveries (2026-10-11): full credit cost 2-4 hits; 0.7 kept them and still roughly doubled
-    # the AI search's share of row titles.
-    web_credit_mode: str = "scaled:0.7"
     # When True (default), a DISABLED (opted-out) Shortlist user has EVERY shared row hidden too — even
     # public "Popular on this server" rows — so disabling someone removes them from Shortlist entirely.
     hide_shared_from_disabled: bool = True
@@ -1937,8 +1928,8 @@ class RunReport:
     unhideable_rows: dict[str, list[int]] = field(default_factory=dict)
     # {plex account id: why} — accounts the owner asked us to LEAVE ALONE whose excludes we could not
     # actually take back off. Not a blocker (failing to remove an exclude leaves them more private
-    # than asked, never less), but it is a state change the owner made that did not reach Plex, and
-    # §12's whole register is that shape. `pipeline._leave_sharing_alone` fills it.
+    # than asked, never less), but it is a state change the owner made that did not reach Plex, so it is
+    # reported. `pipeline._leave_sharing_alone` fills it.
     left_alone_failures: dict[int, str] = field(default_factory=dict)
     # {plex account id: username} — accounts whose filter held one of our excludes where Plex ORs it with a
     # restriction the OWNER set (`X|label!=shortlist_*`), which this run moved to where Plex applies it.

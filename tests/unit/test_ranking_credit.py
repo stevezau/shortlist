@@ -42,6 +42,14 @@ def _row(web: list[Candidate], keep: int = 15) -> list[Candidate]:
     return ranking.diversify_by_seed(ranked, keep)
 
 
+def test_only_a_credited_title_no_other_source_scored_is_discounted():
+    alone, uncredited, shared = _web(1, credited=True), _web(2, credited=False), _web(3, credited=True)
+    shared.affinity = shared.pre_web_affinity = 0.6
+    out = ranking.discount_web_only([alone, uncredited, shared])
+    assert [c.affinity for c in out] == [0.7, 1.0, 0.6]
+    assert alone.affinity == 1.0, "the gathered pool is left as it was"
+
+
 def test_an_uncredited_web_title_gets_no_slot_among_seeded_ones():
     row = _row([_web(n, credited=False) for n in range(4)])
     assert not [c for c in row if "llm_web" in c.sources]

@@ -5,7 +5,7 @@ The PMS half of the watching-account transfer. The plan itself is pure and lives
 endpoints that change one.
 
 Every response shape here was taken from a live probe against a large production server (PMS 1.43.3.10896) on
-2026-08-25 — see `.claude/docs/watching-account-transfer-design.md`.
+2026-08-25.
 """
 
 from __future__ import annotations
@@ -280,8 +280,8 @@ class TestApplyingOneWrite:
 
 class TestItemStateFromRealRows:
     def test_a_missing_view_count_reads_as_zero_not_one(self):
-        """`viewCount` is absent, not "0", on a row that was only ever started — 72 films on the
-        maintainer's account. Defaulting it to 1 would mark every one of them finished."""
+        """`viewCount` is absent, not "0", on a row that was only ever started — 72 films on a
+        real account. Defaulting it to 1 would mark every one of them finished."""
         state = PlexClient._leaf_state(
             __import__("xml.etree.ElementTree", fromlist=["ET"]).fromstring(MOVIE_PARTIAL_ONLY), "movie"
         )
@@ -342,7 +342,7 @@ class TestTheRecordedResponses:
     @respx.mock
     def test_a_real_in_progress_movie_read_has_offsets_and_no_view_count(self, mock_plex: PlexClient):
         """These rows are invisible to `unwatched=0`, which is why the old transfer dropped every
-        part-watched film — 72 of them on the maintainer's own account."""
+        part-watched film — 72 of them on one real account."""
         mock_plex._server.url.return_value = MOVIES_URL
         route_for(MOVIES_URL, container(), self._fixture("pms_in_progress_movies"))
 

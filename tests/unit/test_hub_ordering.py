@@ -223,7 +223,7 @@ class TestPlaceRows:
 
     Plex keeps each hub's position in a float (`hub_templates."order"`). `move?after=X` inserts by
     halving the gap between X and its neighbour, so a gap dies after ~50 inserts and Plex then
-    accepts every move and applies none — measured on the maintainer's server, 83 of 131 Movies hubs
+    accepts every move and applies none — measured on a real server, 83 of 131 Movies hubs
     collapsed onto the single value 1000. `move()` with no anchor takes a value below the minimum
     instead, so it never subdivides. These tests pin that only the safe move is ever issued.
     """
@@ -268,7 +268,7 @@ class TestPlaceRows:
 
         The rows are still directly after the anchor the owner named, which is what was asked for.
         Demanding an absolute position instead means rewriting every row whenever anything else
-        appears above them — 93 writes a night on the maintainer's server, for nothing.
+        appears above them — 93 writes a night on a real server, for nothing.
         """
         other1, other2 = FakeHub("Trending", "t1"), FakeHub("New to You", "t2")
         anchor = FakeHub("Recently Added", "ra", collection=False)
@@ -1287,7 +1287,7 @@ class TestRowChainsOnTheShelf:
 
         Every other test here hands `place_rows` a sequence written by hand, so a regression in which
         marker `_shelf_sequence` chooses cannot fail them — and that is exactly the regression this
-        area has had twice. The config below is the maintainer's own: one row after a collection, the
+        area has had twice. The config below is a real one: one row after a collection, the
         next after that row, the third after the second.
         """
         from datetime import UTC, datetime
@@ -1339,7 +1339,7 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
 
         Tightening `can_anchor` to require promotion widened the trigger from "a foreign collection
         promoted nowhere" to "any built-in the owner switched off in Manage Recommendations" — and the
-        recorded capture shows two of those on the maintainer's own server. So one row pointed at a
+        recorded capture shows two of those on a real server. So one row pointed at a
         switched-off hub stopped every other row in that library from being placed, silently.
         """
         good = FakeHub("Kometa Picks", "kp")

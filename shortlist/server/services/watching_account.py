@@ -12,7 +12,7 @@ Watching shelf.
 
 **Why it works per episode.** A naive transfer would copy the `watched_titles` cache and scrobble each
 row's rating key. For a show that key is the SHOW's, and a show-key scrobble marks every episode — so someone 400
-episodes into One Piece arrived with all 1,100 finished. On the maintainer's own account 342 of 535
+episodes into One Piece arrived with all 1,100 finished. On one real account 342 of 535
 watched shows are partial, so that is the common case, not an edge. The cache cannot do
 better: it is built from `?unwatched=0`, which is show-level and completions-only, and knows how MANY
 episodes were watched but never which. So the source of truth is a live per-EPISODE read of the
@@ -372,8 +372,7 @@ def _clear_emptied_shows(
 
     Un-scrobbling an episode does not clear its show: the show row keeps its own `viewCount` and
     `lastViewedAt`, so the account is left flagged as having watched a show it has none of. It is the
-    same residue that explains the 63 zero-episode shows found on a real account, and §2 of the
-    design records the behaviour that causes it.
+    same residue that explains the 63 zero-episode shows found on a real account.
 
     Two reasons. The person's own library: 62 phantom shows in their Recently Watched is exactly what
     "Put back exactly as it was" promises not to leave behind. And Shortlist's own watched set: since
@@ -483,7 +482,7 @@ def _copy_play_events(session: Session, source: User, target: User, plex, source
 
     # --- and the fallback, which on a real server turned out to be the MAIN path ---------------
     #
-    # Measured on the maintainer's own account: 10,948 watched leaves and ZERO usable play-log rows,
+    # Measured on one real account: 10,948 watched leaves and ZERO usable play-log rows,
     # because the log only reaches back so far and because a bulk "mark as watched" never writes one
     # at all. Copying the log alone therefore carried no dates whatsoever, and `source_viewed_at`
     # stayed NULL — which is precisely the failure the column exists to prevent.

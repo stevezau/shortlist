@@ -791,8 +791,7 @@ async def sync_users(request: Request) -> dict:
     """
     # sync.users is a writer despite its name. The job runner's _claimable refuses to start a writer while a run
     # is in flight, and the runner holds plex_writer_lock() for the duration. Calling the function directly
-    # bypassed both, so a rename mid-run could make a live row look orphaned, and converge deletes orphans (jobs-
-    # and-runs-design.md section 12).
+    # bypassed both, so a rename mid-run could make a live row look orphaned, and converge deletes orphans.
     from shortlist.server.db.models import Job
     from shortlist.server.services.jobs import enqueue, run_pending
 

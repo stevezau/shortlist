@@ -83,7 +83,7 @@ def _is_overshoot(offset: int, duration_ms: int | None) -> bool:
     the SECOND and later events of a session — `_open` assigned the opening offset straight onto
     `_Live.max_offset_ms`, unchecked. A session first seen mid-flight (the listener reconnecting, or
     adopting what `/status/sessions` already shows) therefore stored the bad reading as its high-water
-    mark, and `_flush` only ever raises that mark. Caught on the maintainer's server 2026-08-24:
+    mark, and `_flush` only ever raises that mark. Caught on a real server 2026-08-24:
     session 257 held 3,244,592 ms against a 2,938,496 ms runtime — 110% — recorded four hours after
     this guard was supposedly live.
 
@@ -731,7 +731,7 @@ class WatchStream:
         The queue is right and stays: it survives a crash, it coalesces a household stopping four
         streams into one pass, and it keeps the credit scan off this socket's thread. What was wrong
         was the TRIGGER — a job queued one second after a 60s tick waited the other 59 doing nothing.
-        Measured on the maintainer's server: 87s from pressing play to the dashboard, of which 58.6s
+        Measured on a real server: 87s from pressing play to the dashboard, of which 58.6s
         was queue wait and 0.5s was work.
 
         `drain_now` is the same call the API handlers make for exactly this reason ("an operator who

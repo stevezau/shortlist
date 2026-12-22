@@ -2237,7 +2237,7 @@ class PlexClient:
         Plex 404s only when NOT ONE requested key exists — so a ``NotFound`` here means every one has
         been deleted, and the honest answer is nothing found, everything missing. That case is
         ordinary and must not fail the run: ``to_add_keys`` is the DELTA, so on a steady night whose
-        only change was a deletion, the delta IS the dead keys. Live on the maintainer's server
+        only change was a deletion, the delta IS the dead keys. Live on a real server
         (2026-08-18, run #17) that raised, taking down one person's whole delivery and the shared row
         while the other 45 were fine.
 
@@ -2644,7 +2644,7 @@ class PlexClient:
         This is `/status/sessions/history/all`, the durable log Shortlist never read. It is the only
         source of an exact per-play timestamp: the library read exposes `lastViewedAt`, which is the
         LATEST view, so a rewatch erases the date of the first one. It is also self-healing — the log
-        lives on the server (101,604 rows reaching back to 2020-10-26 on the maintainer's box), so
+        lives on the server (101,604 rows reaching back to 2020-10-26 on a real server), so
         anything missed while Shortlist was down is still there afterwards.
 
         It records COMPLETIONS only. Probed live: an episode at 73% with no `viewCount` had no entry.

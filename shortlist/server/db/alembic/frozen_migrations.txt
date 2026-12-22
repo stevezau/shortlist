@@ -1,5 +1,5 @@
 # Executable-content fingerprints for every Alembic migration. Generated and checked by
-# scripts/check_migration_freeze.py; see .claude/docs/migration-ci-design.md.
+# scripts/check_migration_freeze.py; its docstring explains the rules.
 #
 # A migration already applied to a database is never replayed there, so editing one changes fresh
 # installs ONLY. A fingerprint change is therefore a question that has to be answered in writing:

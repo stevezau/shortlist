@@ -1,4 +1,4 @@
-"""SQLAlchemy models — schema v1 per the architecture doc §3."""
+"""SQLAlchemy models: the whole database schema."""
 
 from __future__ import annotations
 
@@ -1131,7 +1131,7 @@ class WatchEvent(Base):
     """One play Plex's own history log recorded — who, what, and exactly when.
 
     The log (`/status/sessions/history/all`) is the signal Shortlist never read. It is server-side and
-    deep (101,604 rows back to 2020-10-26 on the maintainer's box), it carries the plex.tv
+    deep (101,604 rows back to 2020-10-26 on a real server), it carries the plex.tv
     `accountID` rather than a display name, and `viewedAt>` filtering works on it — which the library
     read's equivalent does not. So it survives our downtime completely: whatever we miss is still
     there on the next sweep, with the right timestamps.

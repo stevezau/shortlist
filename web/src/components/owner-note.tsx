@@ -13,7 +13,7 @@ export const OWNER_SHELF_ALERT_ID = "owner-sees-all-rows";
  *  was wrong: clearing a bell alert is a light "yep, seen it", while retiring an inline explainer is
  *  a deliberate choice you make once. Coupling them meant one casual bell click permanently deleted
  *  the explanation from the Users page, with no way to bring it back — which is exactly what
- *  happened on the maintainer's own server within an hour of shipping. */
+ *  happened on a real server within an hour of shipping. */
 export const OWNER_SHELF_NOTE_ID = "owner-sees-all-rows-note";
 
 /**
@@ -88,8 +88,8 @@ export function OwnerNote({ className }: { className?: string }) {
             // again" is a considered gesture made while reading the full explanation; leaving the
             // same message sitting in the bell afterwards is just nagging someone who has already
             // said they understand. The other direction still does NOT hold: a bell click is a light
-            // "seen it", and letting it delete this explainer is what wiped it off the maintainer's
-            // own Users page within an hour of shipping (see OWNER_SHELF_NOTE_ID).
+            // "seen it", and letting it delete this explainer is what wiped it off a
+            // real Users page within an hour of shipping (see OWNER_SHELF_NOTE_ID).
             //
             // Sequential, not parallel: the second write reads the dismissed list the first one
             // wrote, so firing them together loses one to a last-write-wins race.

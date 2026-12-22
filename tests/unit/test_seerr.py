@@ -821,15 +821,6 @@ class TestRequestReads:
         assert route.calls[0].request.url.params["sort"] == "added"
         assert got[0]["requestedBy"]["plexId"] == page["results"][0]["requestedBy"]["plexId"]
 
-    def test_user_plex_ids_maps_seerr_id_to_plex_id_and_none_when_unlinked(self):
-        users = _fixture("overseerr_users_page.json")
-        with respx.mock:
-            respx.get(f"{BASE}/user").mock(return_value=httpx.Response(200, json=users))
-            got = _client().user_plex_ids()
-        linked = {u["id"]: u["plexId"] for u in users["results"]}
-        assert got == linked
-        assert None in got.values()  # the fixture's local (non-Plex) account
-
     def test_user_identities_reads_created_at_and_plex_id(self):
         users = _fixture("overseerr_users_page.json")
         with respx.mock:
@@ -837,7 +828,7 @@ class TestRequestReads:
             got = _client().user_identities()
         first = users["results"][0]
         assert got[first["id"]] == {"created_at": first["createdAt"], "plex_id": first["plexId"]}
-        assert {u["id"] for u in users["results"]} == set(got)
+        assert {uid: v["plex_id"] for uid, v in got.items()} == {u["id"]: u["plexId"] for u in users["results"]}
         assert any(v["plex_id"] is None for v in got.values())  # the local (non-Plex) account
 
     def test_arr_settings_returns_both_lists_with_tag_requests(self):
@@ -877,7 +868,7 @@ class TestRequestReads:
 
 
 class TestPartialReads:
-    """The two reads that can take a row DOWN (`requests`, `user_plex_ids`) refuse a partial page.
+    """The two reads that can take a row DOWN (`requests`, `user_identities`) refuse a partial page.
 
     `media_state`, `media_dates` and `blocklisted` keep tolerating one — they only ever hold a request
     back or leave a date blank — so `test_a_server_that_caps_take_is_reported_rather_than_believed`
@@ -900,11 +891,11 @@ class TestPartialReads:
             with pytest.raises(PartialRead, match="1 of the 3"):
                 _client().requests()
 
-    def test_user_plex_ids_raises_when_page_info_promises_more_than_arrived(self):
+    def test_user_identities_raises_when_page_info_promises_more_than_arrived(self):
         with respx.mock:
             respx.get(f"{BASE}/user").mock(side_effect=self._short("/user"))
             with pytest.raises(PartialRead):
-                _client().user_plex_ids()
+                _client().user_identities()
 
     def test_requests_raises_when_the_page_cap_trips(self):
         client = _client()
@@ -948,7 +939,7 @@ class TestMalformedPages:
 
     READS = (
         pytest.param("/request", "requests", id="requests"),
-        pytest.param("/user", "user_plex_ids", id="user_plex_ids"),
+        pytest.param("/user", "user_identities", id="user_identities"),
     )
 
     @pytest.mark.parametrize("path,method", READS)

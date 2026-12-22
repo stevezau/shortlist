@@ -547,7 +547,7 @@ function FillBlock({ fill, ...props }: KindBlockProps & { fill: RowFill }) {
 }
 
 /**
- * The settings that belong to the row's kind, under the kind picker (design §5). A Seasonal row gets
+ * The settings that belong to the row's kind, under the kind picker. A Seasonal row gets
  * "Seasons" and "How it's filled" first, then exactly what that fill shows on its own — which
  * is what keeps every seasonal combination reachable.
  */

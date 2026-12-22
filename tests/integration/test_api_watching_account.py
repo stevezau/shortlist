@@ -461,8 +461,8 @@ class TestTheSnapshotListing:
 class TestTheSourceCanBeAnAccountOtherThanTheOwner:
     """Someone who already moved to a watching account once, and is moving again.
 
-    Their history is on THAT account, not on the admin one they abandoned — which is the maintainer's
-    own situation. The service always took any `from_user_id`; only the endpoint hardcoded the owner.
+    Their history is on THAT account, not on the admin one they abandoned — which is a common
+    situation. The service always took any `from_user_id`; only the endpoint hardcoded the owner.
 
     The token is the load-bearing part: reading a shared account with the ADMIN token would replicate
     the owner's watching onto the target while claiming to copy that person's — one account's history

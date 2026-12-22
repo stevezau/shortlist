@@ -1056,7 +1056,7 @@ class TestAFinishedRunStartsTheWorkItWasBlocking:
     """A run holds the Plex writer lock, so `_plex_busy` parks every writer job behind it.
 
     Nothing used to tell the queue when that ended, so the jobs sat idle until the worker's next
-    60-second tick — measured at 29 seconds of nothing on the maintainer's server, which is what he
+    60-second tick — measured at 29 seconds of nothing on a real server, which is what the owner
     noticed when a manual run appeared to do nothing for 10-20s.
     """
 

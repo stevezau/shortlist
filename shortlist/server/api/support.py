@@ -1846,7 +1846,7 @@ async def connection(request: Request) -> dict:
             [14, 8, 6, 16, 12],
         )
         block.rule()
-        # NOT stated as a fault, because it may not be one — and this ran on the maintainer's own
+        # NOT stated as a fault, because it may not be one — and this ran on a real
         # healthy server and flagged two people whose only "problem" was a Sports library never
         # shared with them. An unshared library and a failing one are indistinguishable from here:
         # `watch_sync` skips a 403 without recording state, and `force_full_next_time` only touches a

@@ -882,7 +882,7 @@ class TestStampingTheTrueDates:
 class TestDatesWhenThereIsNoPlayLog:
     """The case a live run exposed, and the one that matters most in practice.
 
-    The maintainer's own account carries 10,948 watched titles and effectively NO play-log rows: the
+    One real account carries 10,948 watched titles and effectively NO play-log rows: the
     log does not reach back far enough, and a bulk "mark as watched" never writes one at all. Copying
     the log alone therefore carried zero dates, `source_viewed_at` stayed NULL, and every replicated
     title read as watched today — exactly the failure that column exists to prevent.

@@ -13,8 +13,7 @@ import { withoutWebSearchWhenSeasonal } from "@/lib/seasonal-sources";
 import type { CollectionInput, RowSources } from "@/lib/types";
 
 /**
- * Row kinds: what a row IS, worked out from the fields it already has (design:
- * `.claude/docs/row-editor-cleanup-design.md` §3–§5, §11).
+ * Row kinds: what a row IS, worked out from the fields it already has.
  *
  * No kind is stored. Everything that decides which settings the editor shows, what a kind switch
  * changes, and what the confirm dialog says reads this one module, so the three cannot disagree.
@@ -126,7 +125,7 @@ function fillOf(input: CollectionInput, ctx: KindGlobals): RowFill {
   return "picked";
 }
 
-/** The row's kind, and for a seasonal row how it's filled (design §3.1). Reads, never writes. */
+/** The row's kind, and for a seasonal row how it's filled. Reads, never writes. */
 export function rowKindOf(input: CollectionInput, ctx: KindGlobals): RowKindChoice {
   const fill = fillOf(input, ctx);
   return { kind: input.seasons.length > 0 ? "seasonal" : fill, fill };
@@ -267,7 +266,7 @@ export function baselineTakes(
   return showing(baselineRow).some((key) => now.includes(key));
 }
 
-/** What each fill writes when a row switches to it (design §4). Only ever `KIND_FIELDS`. */
+/** What each fill writes when a row switches to it. Only ever `KIND_FIELDS`. */
 function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): Partial<KindBaseline> {
   switch (fill) {
     case "picked":
@@ -329,7 +328,7 @@ function fillPatch(input: CollectionInput, fill: RowFill, ctx: RowKindContext): 
 }
 
 /**
- * The row switched to another kind (design §4). Returns a new object; the input is never changed.
+ * The row switched to another kind. Returns a new object; the input is never changed.
  *
  * A fill the row already has writes nothing, so switching only in or out of Seasonal never touches
  * the fill's settings. Fields the new kind hides but the engine ignores are left as they are, so
@@ -389,7 +388,7 @@ export const ROW_SETTING_KEYS = [
   "based_on",
   "seed_window",
   "cold_start",
-  // Directly under cold start: it is only used for someone with nothing watched (design §5).
+  // Directly under cold start: it is only used for someone with nothing watched.
   "fallback_name",
   "rewatch_cooldown_days",
   "candidate_sources",
@@ -537,7 +536,7 @@ export const FIELD_SETTING: { readonly [K in keyof CollectionInput]-?: RowSettin
   req_skip_library_keys: "requests",
   req_preferred_languages: "requests",
   req_auto_user_tag: "requests",
-  // No control today; they follow Settings (design §7).
+  // No control today; they follow Settings.
   req_min_votes: null,
   req_auto_min_demand: null,
   req_auto_min_rating: null,
@@ -584,7 +583,7 @@ const ALWAYS_VISIBLE: readonly RowSettingKey[] = [
   "enabled",
 ];
 
-/** Each fill's own settings (design §5), before the conditions `visibleSettings` applies. */
+/** Each fill's own settings, before the conditions `visibleSettings` applies. */
 const FILL_SETTINGS: Readonly<Record<RowFill, readonly RowSettingKey[]>> = {
   picked: [
     "max_seeds",
@@ -663,7 +662,7 @@ function rowSources(input: CollectionInput, ctx: Pick<RowKindContext, "globalSou
 }
 
 /**
- * The settings the editor shows for this row as it stands (design §5). Reads, never writes.
+ * The settings the editor shows for this row as it stands. Reads, never writes.
  *
  * Beyond the kind's list, a setting the engine would ignore on this row is left out: a control
  * the engine ignores promises a behaviour.
@@ -721,7 +720,7 @@ export function withoutHiddenInstructions(
 
 /**
  * Settings the editor can't use as things stand but the engine still applies, holding a value other
- * than their default — shown with a Reset until they are back at it (design §4). Reads, never writes.
+ * than their default — shown with a Reset until they are back at it. Reads, never writes.
  *
  * Today that is only rotation: the engine rotates any per-person row's seed list. It counts when the
  * kind hides it, and when Because you watched shows it disabled on a blend of 3 or more watches.
@@ -764,7 +763,7 @@ export interface KindChange {
   title: string;
   /** "This will:" — one plain sentence per consequence. */
   lines: string[];
-  /** What saving does on Plex (design §4.1, §11). */
+  /** What saving does on Plex. */
   plexNote: string;
   /** Where the new name reaches Plex once saved (`renameAtNote`); null when there's no new name. */
   renameNote: string | null;
@@ -796,7 +795,7 @@ function waitsOnARun(note: string, ctx: Pick<RowKindContext, "pausedAll">): stri
 }
 
 /**
- * Where a kind switch's new name reaches Plex once saved (design §4.2):
+ * Where a kind switch's new name reaches Plex once saved:
  * - `rebuild`: the build flips, deleting the collections at save; the row is rebuilt under it.
  * - `turned_on`: the row is off, with nothing on Plex; it's named so when it next runs.
  * - `next_run`: either name has `{top_seed}`. A new one has no title until a run picks the seed, and the
@@ -877,7 +876,7 @@ function watches(count: number): string {
   return `${count} watch${count === 1 ? "" : "es"}`;
 }
 
-/** "Based on …", in the words of the Based on choices (design §5). */
+/** "Based on …", in the words of the Based on choices. */
 export function basedOn(maxSeeds: number, media: string): string {
   if (media === "both") {
     if (maxSeeds === 2) return "their latest film and their latest show";
@@ -988,7 +987,7 @@ function plexNote(saved: CollectionInput, after: CollectionInput, ctx: Pick<RowK
   return waitsOnARun(after.seasons.length > 0 ? PLEX_NOTE_SEASONS : PLEX_NOTE_LEAVING_SEASONS, ctx);
 }
 
-/** The rename a switch calls for (design §4.2), before deciding where it happens. */
+/** The rename a switch calls for, before deciding where it happens. */
 function renameFor(
   before: CollectionInput,
   after: CollectionInput,
@@ -1024,7 +1023,7 @@ function renameFor(
 export const NIGHTLY_LINE = "Picks new titles every night.";
 
 /**
- * What switching this row to another kind will do, for the confirm dialog (design §4.1, §4.2, §11).
+ * What switching this row to another kind will do, for the confirm dialog.
  * Reads, never writes: once the owner confirms, the caller applies the same switch (`kindSwitchBase`,
  * `applyRowKind`, then `normalizeKindResult`).
  *

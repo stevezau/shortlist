@@ -439,7 +439,7 @@ class TestTheCreditIsTheEarliestPlay:
 
 
 class TestPicksWrittenBeforeMediaTypeWasCarried:
-    """The shape EVERY shared row on the maintainer's server carried when this shipped.
+    """The shape EVERY shared row on a real server carried when this shipped.
 
     `_pick_dicts` did not write `media_type`, so the pool keyed `(tmdb_id, "")` while the play log
     resolves to `(tmdb_id, "movie")` — the two never intersected and shared crediting was a silent

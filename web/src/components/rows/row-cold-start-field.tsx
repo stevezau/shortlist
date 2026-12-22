@@ -22,7 +22,7 @@ function minHistory(settings: Settings | undefined): number | null {
 
 /**
  * "Fallback for new people" and, directly under it, "Name for new people" — the
- * name is only ever used in that case (design §5). Each renders only when the row's kind shows it.
+ * name is only ever used in that case. Each renders only when the row's kind shows it.
  */
 export function ColdStartFields({
   input,

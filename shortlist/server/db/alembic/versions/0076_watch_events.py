@@ -14,10 +14,10 @@ between "nobody opened this pick" and "the row got them to press play and the ti
 only one of those is a fact about the recommendation.
 
 Two sources fill these tables, both probed against a real server (PMS 1.43.3.10793) before this was
-written; see `.claude/docs/watch-signals-design.md`:
+written:
 
 * `watch_events` — Plex's own history log (`/status/sessions/history/all`), which is server-side,
-  reaches back to 2020 on the maintainer's box, carries `accountID` and an exact `viewedAt`, and
+  reaches back to 2020 on a real server, carries `accountID` and an exact `viewedAt`, and
   survives Shortlist being down. It records COMPLETIONS only.
 * `watch_sessions` — the PMS notification websocket, the only place a partial play exists. A session
   is a span, not a point, which is why it is not folded into `watch_events`: conflating "we watched

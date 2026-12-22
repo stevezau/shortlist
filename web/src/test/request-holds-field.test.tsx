@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RequestHoldsField } from "@/components/request-holds-field";
 import {
-  EMPTY_HOLDS,
   exceptionCount,
   joinTitles,
   readHoldTags,
@@ -31,6 +30,8 @@ vi.mock("@/lib/api", () => ({
     getTmdbCompanies: (q: string) => getTmdbCompanies(q),
   },
 }));
+
+const EMPTY_HOLDS: HoldDraft = { genres: [], tags: [], companies: [], minRating: null };
 
 /** Each panel's draft as the field last handed it back. */
 const latest: { movies: HoldDraft; shows: HoldDraft } = { movies: EMPTY_HOLDS, shows: EMPTY_HOLDS };

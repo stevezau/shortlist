@@ -1136,7 +1136,7 @@ class TestShelfSequence:
         ], "the follower adopts the landmark at the head of its chain, or it has no landmark at all"
 
     def test_a_chain_of_row_anchors_is_resolved_in_dependency_order(self):
-        """The maintainer's own config: picked after a collection, because after picked, popular
+        """A real config: picked after a collection, because after picked, popular
         after because. Declared in a different order than they must appear."""
         from shortlist.engine.models import HubAnchor
 

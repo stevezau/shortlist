@@ -24,7 +24,7 @@ type TemplateChoice = "static" | "dynamic" | "custom";
 
 /**
  * Step 6 — row name template with a live fake-Plex-row preview, row size,
- * and the schedule time (design doc §3 step 6). Writes settings on save.
+ * and the schedule time. Writes settings on save.
  */
 export function StepCustomize({ update, next, back }: StepProps) {
   const queryClient = useQueryClient();

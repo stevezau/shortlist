@@ -16,7 +16,7 @@ backwards.
 the max a session can report shrinks over time, and a fresh short session must not overwrite a real
 earlier one). That guard means the already-wrong values would have survived for ever.
 
-Observed on the maintainer's server before this ran: both of the two picks carrying a percentage were
+Observed on a real server before this ran: both of the two picks carrying a percentage were
 series — 99% and 100% — and both would have rendered as near-complete abandonments.
 
 Films are untouched: for a film the offset IS the title's progress, and those values are correct.

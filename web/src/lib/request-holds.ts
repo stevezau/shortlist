@@ -21,8 +21,6 @@ export interface HoldDraft {
   minRating: number | null;
 }
 
-export const EMPTY_HOLDS: HoldDraft = { genres: [], tags: [], companies: [], minRating: null };
-
 /** TMDB's TV genre list (`/genre/tv/list`) — its own, not the movie one: shows have one genre for
  *  what films split in two (Action & Adventure, Sci-Fi & Fantasy), and five genres films never get. */
 export const TMDB_SHOW_GENRES: readonly { id: number; name: string }[] = [

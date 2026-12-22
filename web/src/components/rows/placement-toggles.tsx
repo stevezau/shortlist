@@ -129,7 +129,7 @@ export function PlacementToggles({
       {/* The two audience columns are EQUAL fixed widths, not `auto`. On a shared row the Recommended
           control is one switch spanning both (Plex has a single promotedToRecommended flag per
           collection, so it cannot differ by audience) — and with auto columns "Everyone else · 49
-          other people" is far wider than "Just me · S_FLIX", so the centred switch drifted under the
+          other people" is far wider than "Just me · sarah", so the centred switch drifted under the
           right-hand header and read as applying to everyone-but-you. */}
       {/* Narrower columns and gap below `sm`: at 7.5rem each the two fixed columns plus the
           gaps plus the editor card's padding come to 320px on their own, which is the whole viewport

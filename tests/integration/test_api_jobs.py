@@ -892,7 +892,7 @@ class TestJobStatusIsAClosedSet:
 
 
 class TestRoutineJobsCanBeExcluded:
-    """`watch.reconcile` is queued once per playback stop. Measured on the maintainer's 46-user
+    """`watch.reconcile` is queued once per playback stop. Measured on a real 46-user
     server: 165 of the 197 jobs queued in a day, 84% of the table — enough to own all five slots of
     the header's "Recent" list permanently, so a privacy sync or a nightly run was never visible
     there, and to pop a success toast every nine minutes for something nobody asked for.

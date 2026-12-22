@@ -196,7 +196,7 @@ class TestRequestsFoundNothing:
 
     def test_names_the_floors_when_nothing_cleared_them(self, session):
         """The most actionable shape there is, and the one keying on `pool_size` used to skip: 702
-        titles wanted, none past the base floors. That is what the maintainer's server was doing."""
+        titles wanted, none past the base floors. That is what a real server was doing."""
         session.add_all([self._event(wanted=702, pool_size=0, examined=0, exhausted_pool=False) for _ in range(2)])
         session.commit()
 
@@ -320,7 +320,7 @@ class TestRequestsFoundNothing:
 
     def test_ignores_dry_runs(self, session):
         """A dry run asked for nothing by definition, so it is no evidence that there was nothing to
-        ask for. Three of the maintainer's six false positives were dry runs."""
+        ask for. Three of six real false positives were dry runs."""
         session.add_all([self._event(wanted=650, pool_size=0, examined=0, dry_run=True) for _ in range(3)])
         session.commit()
 
@@ -860,7 +860,7 @@ class TestShelfContention:
     def test_a_pass_that_never_landed_is_not_contention(self, session):
         """`verified: False` means the shelf did NOT end up as we asked — so we never put the row back.
 
-        Measured on the maintainer's server (2026-09-08): 50 records in a day, every one of them
+        Measured on a real server (2026-09-08): 50 records in a day, every one of them
         `verified: False`, and the bell said "Shortlist has had to put the same row back 50 times ...
         so something else is moving it" and named Kometa and Agregarr. Nothing had moved it. Plex was
         answering 200 to every move and applying none, and 50 failures were being read as 50
@@ -905,7 +905,7 @@ class TestShelfContention:
         assert result["action_url"] == "/settings#placement"
 
     def test_two_people_sharing_one_seed_title_is_not_contention(self, session):
-        """Measured on the maintainer's server, where this fires for real.
+        """Measured on a real server, where this fires for real.
 
         A `{top_seed}` row renders the SAME title for everyone who watched that title, so two people
         who both watched "Colin from Accounts" each get a collection called "Because you watched Colin

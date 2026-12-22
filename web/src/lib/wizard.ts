@@ -43,7 +43,7 @@ interface WizardData {
 
 interface WizardStepMeta {
   title: string;
-  /** The one-line "what & why" shown under every step title (design doc §3). */
+  /** The one-line "what & why" shown under every step title. */
   why: string;
 }
 

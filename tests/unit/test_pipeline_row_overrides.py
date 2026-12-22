@@ -1510,7 +1510,7 @@ class TestAutoUserTag:
             RowSpec(slug="gems", name_template="Hidden Gems", size=5, candidate_sources=["tmdb_discover"])
         ]
         # A slug with an underscore, because that is what a two-word Plex name produces. It reaches
-        # the client verbatim; turning it into `moo-house` for the Arr's charset is the CLIENT's job
+        # the client verbatim; turning it into `guest-user` for the Arr's charset is the CLIENT's job
         # and is pinned separately (`test_arr.py::TestRadarrAddMovie::test_tags_are_sanitized_to_the_arr_charset`).
         steve = make_profile("Guest", account_id=100, slug="guest_user")
         mock_plextv.users = [plextv_user(100, "Guest")]

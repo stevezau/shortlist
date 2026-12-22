@@ -2295,7 +2295,7 @@ class TestNoDisplayNameReachesTheReport:
 
     A slug is the identifier the privacy system already keys on and it appears in Plex as
     `shortlist_<slug>`, so a maintainer can act on it. A nickname or friendly name is free text and
-    routinely someone's real name — "Aaron Shays Partner" on the maintainer's own server — which
+    routinely someone's real name — "Sarah's Partner", say — which
     identifies a person far beyond what the report needs. Checked there (2026-08-05: 47 such names
     existed, none appeared); this pins it so a future check that prints a display name fails here
     rather than in someone's public GitHub issue.
@@ -2485,7 +2485,7 @@ class TestKnownIdentifiersAreRedactedAsLiterals:
 
 
 class TestNeverReadIsNotStatedAsAFault:
-    """Run on the maintainer's own healthy 46-user server and it flagged two people as a PROBLEM.
+    """Run on a healthy 46-user server and it flagged two people as a PROBLEM.
 
     Their only "problem" was a Sports library that had never been shared with them — correct
     configuration. And an unshared library is indistinguishable from a failing one at this layer:

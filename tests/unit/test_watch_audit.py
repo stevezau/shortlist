@@ -685,7 +685,7 @@ class TestFinishedAtIsWhenTheyFinished:
 
 class TestDeliveryTimeIsWhenTheRowActuallyChanged:
     """A run persists each person as they finish, so a delivery lands minutes to tens of minutes after
-    the run starts — a TV collection write alone costs ~16.5s on the maintainer's server, times 47
+    the run starts — a TV collection write alone costs ~16.5s on a real server, times 47
     people. Timing membership from `Run.started_at` while the stamps are bounded by `created_at` put
     the two on different clocks, and BOTH directions lost.
     """
@@ -981,7 +981,7 @@ class TestSeriesPercentagesAreCleared:
     def test_the_migration_clears_a_series_percentage_and_leaves_films_alone(self, world):
         """`_stamp_percent` never walks a percentage backwards — a guard that is right for its own
         reason (retention shrinks what sessions can report) and which would have preserved these wrong
-        values for ever. Both picks carrying a percentage on the maintainer's server were series."""
+        values for ever. Both picks carrying a percentage on a real server were series."""
         with world() as s:
             s.add(
                 PickRow(
