@@ -99,6 +99,8 @@ class TestASignInIsRenewedWhileItIsUsed:
             "login_required": True,
             "account_id": OWNER_ID,
             "username": "owner",
+            "via": None,
+            "sso_name": None,
         }
 
 

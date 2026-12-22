@@ -38,6 +38,7 @@ from shortlist.server.api import (
     schedule,
     seasons,
     setup,
+    sso,
     support,
     system,
     themes,
@@ -137,6 +138,16 @@ class _AccessNoiseFilter(logging.Filter):
         return not any(path in message for path in self._NOISY)
 
 
+class _RedactSsoCallback(logging.Filter):
+    """Keep the sign-in code and state, which arrive in the callback's query, out of the access log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5 and "/api/auth/sso/callback?" in str(args[2]):
+            record.args = (*args[:2], str(args[2]).partition("?")[0], *args[3:])
+        return True
+
+
 def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict | None, str | None, Engine]:
     """Apply a queued restore, migrate, open the database and hang the shared services on ``app.state``.
 
@@ -213,7 +224,18 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
             return False
         return bool(stored) and hmac.compare_digest(str(stored), token)
 
+    def sso_identity() -> tuple[str, str] | None:
+        """The provider account the current owner connected, as `(iss, sub)`, or None."""
+        owner = owner_account_id()
+        with sessions() as session:
+            store = SettingsStore(session, secret_box)
+            if owner is None or store.get("sso.connected_owner") != owner:
+                return None
+            issuer, subject = store.get("sso.connected_issuer"), store.get("sso.connected_subject")
+        return (issuer, subject) if issuer and subject else None
+
     app.state.owner_account_id = owner_account_id
+    app.state.sso_identity = sso_identity
     app.state.holds_secrets = holds_secrets
     app.state.verify_api_token = verify_api_token
     return restore, closed_notes, engine
@@ -448,6 +470,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
     # Quiet uvicorn's per-request access log for the noise endpoints, so a run's DEBUG narration is
     # actually readable in `docker logs`.
     logging.getLogger("uvicorn.access").addFilter(_AccessNoiseFilter())
+    logging.getLogger("uvicorn.access").addFilter(_RedactSsoCallback())
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -517,6 +540,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         app.add_middleware(BasePathMiddleware, base_path=app_base_path)
 
     app.include_router(auth.router, prefix="/api")
+    app.include_router(sso.router, prefix="/api")
     for module in (
         setup,
         ai,

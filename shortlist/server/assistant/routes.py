@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from shortlist.server.assistant_auth import GrantPreset, capabilities_for_preset
-from shortlist.server.assistant_auth.routes import BrowserOwner, require_browser_owner
+from shortlist.server.auth import BrowserOwner, require_browser_owner
 from shortlist.server.catalogs.responses import RowTemplateDefinitionOut, SettingDefinitionOut
 from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.catalogs.templates import get_template_catalog

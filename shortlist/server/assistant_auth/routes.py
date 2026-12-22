@@ -10,11 +10,11 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from shortlist.server.auth import check_csrf, read_session
+from shortlist.server.auth import BrowserOwnerDep
 from shortlist.server.schema_base import PassthroughModel
 
 from .authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
@@ -28,13 +28,6 @@ from .oauth import OAuthService
 from .policy import AuthorizationDenied, basic_role_capabilities, owner_managed_capabilities
 from .repository import AssistantAuthRepository, GrantRemovalConflict, GrantUpdateConflict, GrantUpdateNotFound
 from .types import ASSISTANT_CAPABILITIES, Capability, GrantConstraints, GrantPreset, GrantSummary
-
-
-class BrowserOwner(BaseModel):
-    """Owner identity established exclusively from the signed browser session."""
-
-    account_id: int
-
 
 _SAFE_OAUTH_ERRORS = frozenset(
     {
@@ -62,28 +55,6 @@ def _safe_oauth_error(response: JSONResponse) -> JSONResponse:
     if isinstance(payload, dict) and payload.get("error") in _SAFE_OAUTH_ERRORS:
         error = payload["error"]
     return JSONResponse({"error": error}, status_code=status_code)
-
-
-def require_browser_owner(request: Request) -> BrowserOwner:
-    """Require owner cookie + CSRF and reject every bearer credential.
-
-    The legacy owner dependency intentionally accepts an all-powerful API token.
-    Grant administration and consent need stronger provenance: an interactive
-    browser owner session. Assistant and legacy bearer tokens both fail here.
-    """
-    if request.headers.get("authorization"):
-        raise HTTPException(status_code=403, detail="assistant access changes require the owner browser session")
-    check_csrf(request)
-    browser_session = read_session(request)
-    owner_account_id = request.app.state.owner_account_id()
-    if browser_session is None:
-        raise HTTPException(status_code=401, detail="Not signed in. Use Login with Plex.")
-    if owner_account_id is None or browser_session.get("account_id") != owner_account_id:
-        raise HTTPException(status_code=403, detail="only the server owner can manage assistant access")
-    return BrowserOwner(account_id=owner_account_id)
-
-
-BrowserOwnerDep = Annotated[BrowserOwner, Depends(require_browser_owner)]
 
 
 class ConstraintsIn(BaseModel):

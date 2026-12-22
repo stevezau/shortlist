@@ -9780,7 +9780,7 @@
       },
       "SessionOut": {
         "additionalProperties": true,
-        "description": "Who the caller is, and whether this instance requires a sign-in.\n\n`account_id` and `username` are present only once signed in.",
+        "description": "Who the caller is, and whether this instance requires a sign-in.\n\n`account_id` and `username` are set only once signed in, and `via` only for a single sign-on session.\n`sso_name` is the single sign-on button's name, or null when no account is connected.",
         "properties": {
           "account_id": {
             "anyOf": [
@@ -9801,6 +9801,17 @@
             "title": "Login Required",
             "type": "boolean"
           },
+          "sso_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sso Name"
+          },
           "username": {
             "anyOf": [
               {
@@ -9811,6 +9822,17 @@
               }
             ],
             "title": "Username"
+          },
+          "via": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Via"
           }
         },
         "required": [
@@ -10062,6 +10084,97 @@
           "complete"
         ],
         "title": "SnapshotOut",
+        "type": "object"
+      },
+      "SsoSettingsIn": {
+        "additionalProperties": false,
+        "properties": {
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "client_secret": {
+            "default": "",
+            "title": "Client Secret",
+            "type": "string"
+          },
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "name": {
+            "default": "",
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "issuer",
+          "client_id"
+        ],
+        "title": "SsoSettingsIn",
+        "type": "object"
+      },
+      "SsoSettingsOut": {
+        "additionalProperties": true,
+        "description": "The saved provider. The client secret is never returned, only whether one is stored.",
+        "properties": {
+          "callback_url": {
+            "title": "Callback Url",
+            "type": "string"
+          },
+          "client_id": {
+            "title": "Client Id",
+            "type": "string"
+          },
+          "connected_as": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connected As"
+          },
+          "has_secret": {
+            "title": "Has Secret",
+            "type": "boolean"
+          },
+          "issuer": {
+            "title": "Issuer",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "issuer",
+          "client_id",
+          "has_secret",
+          "callback_url",
+          "connected_as"
+        ],
+        "title": "SsoSettingsOut",
+        "type": "object"
+      },
+      "SsoStartOut": {
+        "additionalProperties": true,
+        "description": "Where to send the browser to sign in at the provider.",
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "SsoStartOut",
         "type": "object"
       },
       "StatusCounts": {
@@ -13250,6 +13363,143 @@
           }
         },
         "summary": "Get Session",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/sso/callback": {
+      "get": {
+        "description": "Where the provider sends the browser back to. Finishes a connect or a sign-in and always redirects.",
+        "operationId": "callback_api_auth_sso_callback_get",
+        "responses": {
+          "303": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Callback",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/sso/connect": {
+      "delete": {
+        "operationId": "disconnect_api_auth_sso_connect_delete",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Disconnect",
+        "tags": [
+          "auth"
+        ]
+      },
+      "post": {
+        "operationId": "start_connect_api_auth_sso_connect_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Start Connect",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/sso/login": {
+      "post": {
+        "operationId": "start_login_api_auth_sso_login_post",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoStartOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Start Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/auth/sso/settings": {
+      "get": {
+        "operationId": "get_settings_api_auth_sso_settings_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Get Settings",
+        "tags": [
+          "auth"
+        ]
+      },
+      "put": {
+        "description": "Save the provider once its discovery document passes. A blank secret keeps the one stored for that address.",
+        "operationId": "put_settings_api_auth_sso_settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoSettingsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SsoSettingsOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Put Settings",
         "tags": [
           "auth"
         ]

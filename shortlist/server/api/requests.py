@@ -28,8 +28,7 @@ from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.request_holds import is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
 from shortlist.server.api.seasons import off_loop
-from shortlist.server.assistant_auth.routes import BrowserOwnerDep
-from shortlist.server.auth import require_owner
+from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, Event, RequestCandidate, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services.context_builder import row_request_overrides

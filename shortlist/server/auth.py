@@ -10,9 +10,10 @@ from __future__ import annotations
 
 import time
 from collections import deque
+from typing import Annotated
 
 import httpx
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from itsdangerous import BadSignature, URLSafeTimedSerializer
 from loguru import logger
 from pydantic import BaseModel, ConfigDict
@@ -57,7 +58,7 @@ _PIN_WINDOW_S = 60.0
 _PIN_BUSY = "Too many sign-in attempts. Wait a minute and try again."
 
 
-def _rate_limit_pin(request: Request) -> None:
+def rate_limit_pin(request: Request) -> None:
     now = time.monotonic()
     while _PIN_ALL and now - _PIN_ALL[0] > _PIN_WINDOW_S:
         _PIN_ALL.popleft()
@@ -89,7 +90,7 @@ _POLL_ALL: deque[float] = deque()
 _POLL_MAX_GLOBAL = 600
 
 
-def _rate_limit_poll() -> None:
+def rate_limit_poll() -> None:
     now = time.monotonic()
     while _POLL_ALL and now - _POLL_ALL[0] > _PIN_WINDOW_S:
         _POLL_ALL.popleft()
@@ -218,9 +219,13 @@ def read_session(request: Request) -> dict | None:
     if not raw:
         return None
     try:
-        return session_serializer(request.app.state.session_secret).loads(raw, max_age=SESSION_MAX_AGE_S)
+        session = session_serializer(request.app.state.session_secret).loads(raw, max_age=SESSION_MAX_AGE_S)
     except BadSignature:
         return None
+    # A single sign-on session lasts only while the account it came from is still the connected one.
+    if session.get("via") == "oidc" and (session.get("iss"), session.get("sub")) != request.app.state.sso_identity():
+        return None
+    return session
 
 
 def _cookie_path(request: Request) -> str:
@@ -239,7 +244,7 @@ def _cookie_path(request: Request) -> str:
     return getattr(request.app.state, "base_path", "") or "/"
 
 
-def _set_session_cookie(request: Request, response: Response, payload: dict) -> None:
+def set_session_cookie(request: Request, response: Response, payload: dict) -> None:
     """Sign ``payload`` into the session cookie, good for ``SESSION_MAX_AGE_S`` from now."""
     response.set_cookie(
         SESSION_COOKIE,
@@ -250,7 +255,7 @@ def _set_session_cookie(request: Request, response: Response, payload: dict) -> 
         secure=request.url.scheme == "https",
         path=_cookie_path(request),
     )
-    # Both routes that set the cookie are GETs, which a shared cache may store, cookie included.
+    # Every route that sets the cookie is a GET, which a shared cache may store, cookie included.
     response.headers["Cache-Control"] = "no-store"
 
 
@@ -266,7 +271,7 @@ def _renew_session(request: Request, response: Response, session: dict) -> None:
     signed_in_at = session.get("signed_in_at", issued)
     now = time.time()
     if now - issued > SESSION_RENEW_AFTER_S and now - signed_in_at < SESSION_RENEW_FOR_S:
-        _set_session_cookie(request, response, {**session, "signed_in_at": signed_in_at})
+        set_session_cookie(request, response, {**session, "signed_in_at": signed_in_at})
 
 
 def _plextv_unreachable(what: str, error: httpx.HTTPError) -> HTTPException:
@@ -362,6 +367,42 @@ def require_owner(request: Request) -> dict:
     return session
 
 
+class BrowserOwner(BaseModel):
+    """Owner identity established exclusively from the signed browser session."""
+
+    account_id: int
+
+
+def require_browser_owner(request: Request) -> BrowserOwner:
+    """Require owner cookie + CSRF and reject every bearer credential.
+
+    The legacy owner dependency intentionally accepts an all-powerful API token.
+    Grant administration, consent and single sign-on need stronger provenance: an
+    interactive browser owner session. Assistant and legacy bearer tokens both fail here.
+    """
+    if request.headers.get("authorization"):
+        raise HTTPException(status_code=403, detail="this change requires the owner browser session")
+    check_csrf(request)
+    browser_session = read_session(request)
+    owner_account_id = request.app.state.owner_account_id()
+    if browser_session is None:
+        raise HTTPException(status_code=401, detail="Not signed in. Use Login with Plex.")
+    if owner_account_id is None or browser_session.get("account_id") != owner_account_id:
+        raise HTTPException(status_code=403, detail="only the server owner can do this")
+    return BrowserOwner(account_id=owner_account_id)
+
+
+BrowserOwnerDep = Annotated[BrowserOwner, Depends(require_browser_owner)]
+
+
+def require_plex_sign_in(request: Request) -> BrowserOwner:
+    """The owner, signed in with Plex: the only session that may change who else can sign in."""
+    owner = require_browser_owner(request)
+    if read_session(request).get("via") == "oidc":
+        raise HTTPException(status_code=403, detail="Sign in with Plex to change single sign-on.")
+    return owner
+
+
 def require_setup_access(request: Request) -> dict:
     """Who may drive the setup wizard. Three states, and conflating the first two is how an earlier
     version of this became a way to steal the owner's Plex token:
@@ -410,7 +451,7 @@ class PinOut(BaseModel):
 
 @router.post("/pin", response_model=PinOut)
 async def create_pin(request: Request) -> dict:
-    _rate_limit_pin(request)
+    rate_limit_pin(request)
     try:
         async with httpx.AsyncClient() as client:
             r = await client.post(
@@ -448,7 +489,7 @@ class PinStatusOut(BaseModel):
 @router.get("/pin/{pin_id}", response_model=PinStatusOut)
 async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
     """Poll the PIN; once linked, verify the account is the server owner and set the session."""
-    _rate_limit_poll()
+    rate_limit_poll()
     state = request.app.state
     try:
         async with httpx.AsyncClient() as client:
@@ -525,7 +566,7 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
                 )
 
     payload = {"account_id": account_id, "username": info.get("username") or info.get("title") or ""}
-    _set_session_cookie(request, response, payload)
+    set_session_cookie(request, response, payload)
     # The Plex token NEVER goes to the browser. During first-time setup we hold it server-side,
     # keyed to this session, so the wizard can enumerate/probe/link servers without the SPA ever
     # touching it (an XSS anywhere in the UI must not be able to steal the owner's Plex token).
@@ -537,11 +578,9 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
 class SessionOut(BaseModel):
     """Who the caller is, and whether this instance requires a sign-in.
 
-    `account_id` and `username` are present only once signed in.
+    `account_id` and `username` are set only once signed in, and `via` only for a single sign-on session.
+    `sso_name` is the single sign-on button's name, or null when no account is connected.
     """
-
-    # The signed cookie's contents are spread into the response. The two fields are declared optional, not left to
-    # extra, so the SPA gets real types for them.
 
     model_config = ConfigDict(extra="allow")
 
@@ -551,6 +590,17 @@ class SessionOut(BaseModel):
     login_required: bool
     account_id: int | None = None
     username: str | None = None
+    via: str | None = None
+    sso_name: str | None = None
+
+
+def _sso_button_name(request: Request) -> str | None:
+    if request.app.state.sso_identity() is None:
+        return None
+    from shortlist.server.settings_store import SettingsStore
+
+    with request.app.state.sessions() as session:
+        return SettingsStore(session, request.app.state.secrets).get("sso.name") or "SSO"
 
 
 @router.get("/session", response_model=SessionOut)
@@ -560,11 +610,12 @@ async def get_session(request: Request, response: Response) -> dict:
     # owner and still holds something worth stealing, so it demands a sign-in too.
     login_required = request.app.state.owner_account_id() is not None or request.app.state.holds_secrets()
     session = read_session(request)
+    body = {"authenticated": session is not None, "login_required": login_required}
+    body["sso_name"] = _sso_button_name(request)
     if session is None:
-        return {"authenticated": False, "login_required": login_required}
+        return body
     _renew_session(request, response, session)
-    identity = {key: value for key, value in session.items() if key != "signed_in_at"}
-    return {"authenticated": True, "login_required": login_required, **identity}
+    return body | {key: session.get(key) for key in ("account_id", "username", "via")}
 
 
 class LogoutOut(BaseModel):

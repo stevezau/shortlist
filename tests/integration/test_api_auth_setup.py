@@ -109,7 +109,7 @@ class TestAuthResponses:
     def test_a_signed_in_session_names_the_account(self, client: TestClient):
         body = client.get("/api/auth/session").json()
 
-        assert set(body) == {"authenticated", "login_required", "account_id", "username"}
+        assert set(body) == {"authenticated", "login_required", "account_id", "username", "via", "sso_name"}
         assert body["authenticated"] is True
         assert body["account_id"] == OWNER_ID
         assert body["login_required"] is True  # a linked server means this instance demands a login
@@ -121,7 +121,7 @@ class TestAuthResponses:
         with anonymous:
             body = anonymous.get("/api/auth/session").json()
 
-        assert set(body) == {"authenticated", "login_required", "account_id", "username"}
+        assert set(body) == {"authenticated", "login_required", "account_id", "username", "via", "sso_name"}
         assert body["authenticated"] is False and body["login_required"] is True
         assert body["account_id"] is None and body["username"] is None
 

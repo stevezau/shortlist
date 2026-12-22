@@ -315,6 +315,7 @@ SECRET_KEYS = {
     "notify.webhook.url",
     # A bearer token or API key for the webhook's receiver.
     "notify.webhook.auth_header_value",
+    "sso.client_secret",
 }
 
 # Keys stored server-side but NEVER returned by all_public() and never writable via the generic
@@ -346,6 +347,15 @@ PRIVATE_KEYS = {
     "notify.webhook.privacy_sent_at",
     "notify.webhook.requests_seen",
     "notify.webhook.update_sent",
+    # Single sign-on (`api/sso.py`). These decide who may sign in, so a generic write must never reach them.
+    "sso.name",
+    "sso.issuer",
+    "sso.client_id",
+    "sso.client_secret",
+    "sso.connected_owner",
+    "sso.connected_issuer",
+    "sso.connected_subject",
+    "sso.connected_name",
 }
 
 # Dropped keys purged from the settings table on boot, so stale rows don't linger.
