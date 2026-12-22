@@ -79,7 +79,7 @@ shortlist/
 │   └── fixtures/                 # recorded PMS/plex.tv responses
 ├── scripts/                      # devrun.sh, ci_already_green.sh, check_*.py, replay_eval.py...
 ├── docs/                         # user docs and the GitHub Pages site
-├── unraid-templates/ · Dockerfile · docker-compose.example.yml · pyproject.toml
+├── unraid-templates/ · ca_profile.xml · Dockerfile · docker-compose.example.yml · pyproject.toml
 ```
 
 A row is one shape: one `collections` table and one `RowPolicy`, not a class hierarchy of row types. What a

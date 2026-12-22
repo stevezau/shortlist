@@ -17,6 +17,7 @@ DEFAULT_GLOBS = [
     "README.md",
     "CONTRIBUTING.md",
     ".github/dockerhub-overview.md",
+    "ca_profile.xml",
     "unraid-templates/*.xml",
     "docs/**/*.md",
     "docs/_includes/*.html",
