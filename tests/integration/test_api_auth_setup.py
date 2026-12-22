@@ -2,17 +2,28 @@
 
 from __future__ import annotations
 
+import time
+
 import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
 
-from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
+from shortlist.server.auth import CSRF_HEADER, PIN_COOKIE, PIN_MAX_AGE_S, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Setting, User
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
 
 pytestmark = pytest.mark.integration
+
+
+def _start_sign_in(browser: TestClient, pin_id: int = 42) -> httpx.Response:
+    """Create a PIN from this browser, which is what lets it poll that PIN."""
+    with respx.mock:
+        respx.post("https://plex.tv/api/v2/pins").mock(
+            return_value=httpx.Response(201, json={"id": pin_id, "code": "ABCD"})
+        )
+        return browser.post("/api/auth/pin")
 
 
 class TestAuthBoundary:
@@ -165,6 +176,7 @@ class TestAuthResponses:
         with respx.mock:
             respx.post("https://plex.tv/api/v2/pins").mock(return_value=httpx.Response(503))
             assert client.post("/api/auth/pin").status_code == 502
+        _start_sign_in(client)
         with respx.mock:
             respx.get("https://plex.tv/api/v2/pins/42").mock(side_effect=httpx.ConnectError("refused"))
             assert client.get("/api/auth/pin/42").status_code == 502
@@ -178,6 +190,7 @@ class TestAuthResponses:
         assert "plex.tv" in r.json()["detail"]
 
     def test_a_non_json_poll_body_is_a_clean_error(self, client: TestClient):
+        _start_sign_in(client)
         with respx.mock:
             respx.get("https://plex.tv/api/v2/pins/42").mock(
                 return_value=httpx.Response(200, text="<html>portal</html>")
@@ -191,6 +204,7 @@ class TestAuthResponses:
         """`int(info["id"])` on a body that has no id, or a non-numeric one, is the second unguarded
         parse — and it runs AFTER a token has been obtained, so failing opaquely here strands a login
         that already succeeded at plex.tv."""
+        _start_sign_in(client)
         with respx.mock:
             respx.get("https://plex.tv/api/v2/pins/42").mock(
                 return_value=httpx.Response(200, json={"authToken": "tok"})
@@ -215,6 +229,7 @@ class TestAuthResponses:
         assert body["client_id"] == client.app.state.client_id
 
     def test_polling_an_unapproved_pin_reports_not_linked(self, client: TestClient):
+        _start_sign_in(client)
         with respx.mock:
             respx.get("https://plex.tv/api/v2/pins/42").mock(return_value=httpx.Response(200, json={"authToken": None}))
             body = client.get("/api/auth/pin/42").json()
@@ -224,6 +239,7 @@ class TestAuthResponses:
         assert body == {"linked": False, "account_id": None, "username": None}
 
     def test_polling_an_approved_pin_signs_the_owner_in(self, client: TestClient):
+        _start_sign_in(client)
         with respx.mock:
             respx.get("https://plex.tv/api/v2/pins/42").mock(
                 return_value=httpx.Response(200, json={"authToken": "plex-auth-token"})
@@ -236,6 +252,42 @@ class TestAuthResponses:
         assert body == {"linked": True, "account_id": OWNER_ID, "username": "steve"}
         # The Plex auth token must never reach the browser — not in the body, not in the cookie jar.
         assert "plex-auth-token" not in r.text
+
+    @pytest.mark.parametrize("started", [None, 41], ids=["no sign-in started", "a different PIN"])
+    def test_another_browser_cannot_finish_the_owners_sign_in(self, client: TestClient, started: int | None):
+        """The PIN id alone must not be enough: whoever polls an approved PIN gets the owner's session."""
+        _start_sign_in(client)
+        with TestClient(client.app, headers={CSRF_HEADER: "1"}) as stranger:
+            if started is not None:
+                assert _start_sign_in(stranger, started).status_code == 200
+            with respx.mock:
+                approved = respx.get("https://plex.tv/api/v2/pins/42").mock(
+                    return_value=httpx.Response(200, json={"authToken": "plex-auth-token"})
+                )
+                respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+                r = stranger.get("/api/auth/pin/42")
+
+            assert r.status_code == 403
+            assert SESSION_COOKIE not in stranger.cookies
+        # Refused before plex.tv is asked, so guessing also costs the owner none of the poll allowance.
+        assert not approved.called
+
+    def test_a_pin_cookie_is_scoped_to_the_poll_and_is_not_a_session(self, client: TestClient):
+        cookie = _start_sign_in(client).headers["set-cookie"]
+
+        assert cookie.startswith(f"{PIN_COOKIE}=")
+        assert "HttpOnly" in cookie and "SameSite=lax" in cookie
+        assert "Path=/api/auth/pin" in cookie and f"Max-Age={PIN_MAX_AGE_S}" in cookie
+        with TestClient(client.app) as stranger:
+            stranger.cookies.set(SESSION_COOKIE, cookie.split(";")[0].split("=", 1)[1])
+            assert stranger.get("/api/users").status_code == 401
+
+    def test_a_pin_cookie_stops_working_when_it_expires(self, client: TestClient, monkeypatch: pytest.MonkeyPatch):
+        _start_sign_in(client)
+        later = int(time.time()) + PIN_MAX_AGE_S + 5
+        monkeypatch.setattr("itsdangerous.TimestampSigner.get_timestamp", lambda self: later)
+
+        assert client.get("/api/auth/pin/42").status_code == 403
 
 
 class TestApiToken:
