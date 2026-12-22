@@ -252,6 +252,9 @@ class TestLoginRejectsNonOwners:
         with pytest.raises(HTTPException) as caught:
             asyncio.run(poll_pin(1, _request(owner=7), Response()))
         assert caught.value.status_code == 403
+        # The login page shows this, so it has to name the account Plex used and the way out.
+        assert "signed in to Plex as friend" in caught.value.detail
+        assert "app.plex.tv" in caught.value.detail
         assert not resources.called
 
 

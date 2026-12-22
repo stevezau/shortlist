@@ -133,6 +133,39 @@ describe("usePlexPin", () => {
     expect(result.current.error).toMatch(/timed out/i);
   });
 
+  it.each([
+    [403, "That Plex account doesn't own this server."],
+    [404, "The PIN expired. Start over."],
+  ])("stops and shows the reason when a poll is refused with %i", async (status, message) => {
+    createPin.mockResolvedValue(PIN);
+    getPin.mockRejectedValue(new ApiError(status, message));
+
+    const { result } = renderHook(() => usePlexPin());
+    act(() => result.current.start());
+    await tick(0);
+    await tick(POLL_MS * 3);
+
+    expect(result.current.phase).toBe("error");
+    expect(result.current.error).toBe(message);
+    expect(getPin).toHaveBeenCalledOnce();
+  });
+
+  it("keeps polling through a passing failure and still links", async () => {
+    createPin.mockResolvedValue(PIN);
+    getPin
+      .mockRejectedValueOnce(new ApiError(502, "plex.tv is unreachable"))
+      .mockResolvedValue({ linked: true, username: "steve", account_id: 7 });
+
+    const { result } = renderHook(() => usePlexPin());
+    act(() => result.current.start());
+    await tick(0);
+    await tick(POLL_MS);
+    expect(result.current.phase).toBe("waiting");
+
+    await tick(POLL_MS);
+    expect(result.current.phase).toBe("linked");
+  });
+
   it("surfaces a createPin failure as an error phase", async () => {
     createPin.mockRejectedValue(new ApiError(500, "Plex is down"));
 

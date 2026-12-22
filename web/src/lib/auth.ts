@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, apiErrorMessage } from "./api";
+import { api, ApiError, apiErrorMessage } from "./api";
 import type { PinStatus } from "./types";
 
 type AppArea = "login" | "setup" | "app";
@@ -161,8 +161,19 @@ export function usePlexPin(
               onLinkedRef.current?.(pinStatus);
             }
           })
-          .catch(() => {
-            // Transient poll failure — keep polling until the timeout.
+          .catch((caught: unknown) => {
+            if (disposedRef.current) return;
+            // 403 (not the owner's account) and 404 (PIN gone) are final for this PIN. Anything else
+            // is a passing failure, so keep polling until the timeout.
+            if (
+              caught instanceof ApiError &&
+              (caught.status === 403 || caught.status === 404)
+            ) {
+              stopPolling();
+              closePopup();
+              setPhase("error");
+              setError(caught.message);
+            }
           })
           .finally(() => {
             inFlight = false;

@@ -525,7 +525,12 @@ async def poll_pin(pin_id: int, request: Request, response: Response) -> dict:
     if owner_id is not None:
         if account_id != owner_id:
             logger.warning("login rejected: Plex account {} is not the owner of the linked server", account_id)
-            raise HTTPException(status_code=403, detail="only the server owner can sign in to Shortlist")
+            name = info.get("username") or info.get("title") or "another account"
+            raise HTTPException(
+                status_code=403,
+                detail=f"You're signed in to Plex as {name}, which doesn't own this server. "
+                "Switch to the owner's account at app.plex.tv, then try again.",
+            )
     else:
         # Unclaimed instance: there is no stored owner to compare against, so who may claim it is
         # decided here. Two bars, strongest first.
