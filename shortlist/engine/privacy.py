@@ -1202,8 +1202,8 @@ def sync_user_restrictions(
 
     `remote` is this user's plex.tv record from the roster the caller read once for the whole pass. It only
     decides whether there is anything to change: a pass writes for minutes, so an account that needs a write
-    is read again first and the merge starts from that copy, or a filter the owner edited meanwhile would be
-    overwritten. That is a full `GET /api/users`, made only for accounts that are written.
+    is read again first (`PlexTvClient.current_user`) and the merge starts from that copy, or a filter the
+    owner edited meanwhile would be overwritten.
 
     Steady state (already correct) makes ZERO writes. Returns the {field: (before, after)} diff of
     what was written — or would be, in dry-run — and None when nothing needed changing. The diff
@@ -1216,7 +1216,8 @@ def sync_user_restrictions(
 
     The owner is never restricted (Plex limitation — skipped, not an error).
 
-    Raises whatever the second read or the write raises; nothing is written when the read fails.
+    Raises whatever the second read or the write raises, and `LookupError` when the second read does not list
+    the account; nothing is written when the read fails.
     """
     plan = partial(
         _plan_restrictions,
@@ -1237,10 +1238,14 @@ def sync_user_restrictions(
     diff = plan(remote)
     if diff and not dry_run:
         remote = plextv.current_user(user.plex_account_id)
+        if remote is None:
+            # Not "it left, nothing to do": plex.tv can answer 200 with a partial list, and this account still
+            # lacks its excludes. Raising blocks promotion; the next pass's roster settles which it was.
+            raise LookupError("plex.tv listed this account when the pass began and not when its filter was due")
         if refused is not None:
             refused.clear()  # what the older copy could not read may be repaired by now
         diff = plan(remote)
-    if not diff or remote is None:
+    if not diff or remote is None:  # `remote` is never None with a diff; this is for the type checker
         return None
 
     if snapshots.get(user.plex_account_id) is None:

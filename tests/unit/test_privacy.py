@@ -688,10 +688,15 @@ class TestAFilterEditedAfterTheRosterWasRead:
         mock_plextv.update_user_filters.assert_not_called()
         assert snapshot_store.saved == {}
 
-    def test_an_account_that_left_by_its_turn_is_skipped(self, mock_plextv, snapshot_store):
+    def test_an_account_missing_from_the_second_read_raises_rather_than_reading_as_done(
+        self, mock_plextv, snapshot_store
+    ):
+        """plex.tv can answer 200 with a partial list. None would tell the caller there was nothing to change, and
+        it would promote rows this account can still see."""
         mock_plextv.current_user.side_effect = lambda _id: None
 
-        assert self._sync(mock_plextv, self._sarah(), snapshot_store) is None
+        with pytest.raises(LookupError):
+            self._sync(mock_plextv, self._sarah(), snapshot_store)
         mock_plextv.update_user_filters.assert_not_called()
 
     def test_a_failed_re_read_writes_nothing_and_reaches_the_caller(self, mock_plextv, snapshot_store):

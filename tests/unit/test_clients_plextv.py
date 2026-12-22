@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 
@@ -79,16 +80,84 @@ class TestPlexTvClient:
         assert client.current_user(1) is None
 
     @respx.mock
-    def test_current_user_gives_up_on_the_short_ladder(self, monkeypatch):
-        """It runs once per filter write, so the roster's six attempts would turn one plex.tv outage into
-        half a minute per account."""
+    @pytest.mark.parametrize(("failures", "survives"), [(3, True), (4, False)])
+    def test_current_user_rides_out_a_blip_but_not_an_outage(self, monkeypatch, failures, survives):
+        """A failed re-read blocks promotion for the whole server, so a few seconds of trouble must pass. It is
+        paid per account though, so it is shorter than the roster's six attempts."""
         monkeypatch.setattr(plextv_mod.http_retry.time, "sleep", lambda _: None)
-        route = respx.get("https://plex.tv/api/users").mock(side_effect=httpx.ConnectError("down"))
+        answers = [httpx.ConnectError("down")] * failures + [httpx.Response(200, text=USERS_XML)]
+        respx.get("https://plex.tv/api/users").mock(side_effect=answers)
 
-        with pytest.raises(httpx.ConnectError):
-            self._client().current_user(555000100)
+        if survives:
+            assert self._client().current_user(555000100) is not None
+        else:
+            with pytest.raises(httpx.ConnectError):
+                self._client().current_user(555000100)
 
+    @respx.mock
+    def test_accounts_written_within_seconds_share_one_read(self, monkeypatch):
+        now = [100.0]
+        monkeypatch.setattr(plextv_mod.time, "monotonic", lambda: now[0])
+        route = respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=USERS_XML))
+        client = self._client()
+
+        client.current_user(555000100)
+        now[0] += plextv_mod.CURRENT_USERS_REUSE_S - 0.1
+        client.current_user(555000200)
+        assert route.call_count == 1
+
+        now[0] += 0.2
+        client.current_user(555000300)
+        assert route.call_count == 2, "too old to hold the owner's latest edit"
+
+    @respx.mock
+    def test_a_newer_roster_replaces_the_shared_read(self):
+        """A pass plans from the roster it just read. Answering from a list older than that would plan the write
+        from a filter the pass already knows is out of date, or find nothing to change at all."""
+        edited = USERS_XML.replace("label!=Shortlist_mike", "contentRating=G")
+        assert edited != USERS_XML
+        route = respx.get("https://plex.tv/api/users").mock(
+            side_effect=[httpx.Response(200, text=USERS_XML), httpx.Response(200, text=edited)]
+        )
+        respx.get("https://plex.tv/api/home/users").mock(return_value=httpx.Response(500))
+        client = self._client()
+        client.current_user(555000100)
+
+        client.list_users()
+
+        assert client.current_user(555000100).filters["filterMovies"] == "contentRating=G"
+        assert route.call_count == 2, "the roster just read is fresh enough to write from"
+
+    @respx.mock
+    @pytest.mark.parametrize("status", [200, 422])
+    def test_an_account_written_since_the_read_is_read_again(self, status):
+        """Two merges into one account within seconds: the second must start from the first one's filter, or it
+        takes the first one's exclude back out."""
+        route = respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=USERS_XML))
+        respx.put("https://plex.tv/api/users/555000100").mock(return_value=httpx.Response(status))
+        client = self._client()
+        client.current_user(555000100)
+
+        with contextlib.suppress(plextv_mod.FilterWriteRefused):
+            client.update_user_filters(555000100, {"filterMovies": "label!=Shortlist_mike"})
+        client.current_user(555000200)
+        assert route.call_count == 1, "the other accounts were not written"
+        client.current_user(555000100)
         assert route.call_count == 2
+
+    @respx.mock
+    def test_an_account_missing_from_the_shared_read_is_looked_up_again(self):
+        """A partial list must not say "gone" about everybody it left out."""
+        partial_xml = re.sub(r'<User id="555000200".*?</User>|<User id="555000200"[^>]*/>', "", USERS_XML, flags=re.S)
+        assert "555000200" not in partial_xml
+        respx.get("https://plex.tv/api/users").mock(
+            side_effect=[httpx.Response(200, text=partial_xml), httpx.Response(200, text=USERS_XML)]
+        )
+        client = self._client()
+
+        client.current_user(555000100)
+
+        assert client.current_user(555000200) is not None
 
     @respx.mock
     def test_only_user_elements_become_users(self):

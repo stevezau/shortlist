@@ -506,12 +506,14 @@ def _replan_trim(
     may have edited the filter in Plex Web since."""
     try:
         fresh = ctx.plextv.current_user(user.plex_account_id)
+        roster = {} if fresh is None else {user.plex_account_id: fresh}
+        # Inside the try: it opens Plex as this account, and a raise from here would end the step with the
+        # accounts already trimmed neither flushed nor checked for a leak.
+        planned = _plan_trims(_candidates(ctx, [user], roster, report), row_groups, report)
     except Exception as exc:
-        logger.warning("{}: could not re-read the share filter before the trim ({})", user.username, _why(exc))
+        logger.warning("{}: could not re-read the account before the trim ({})", user.username, _why(exc))
         report.trim_skipped[user.username] = "read_failed"
         return None
-    roster = {} if fresh is None else {user.plex_account_id: fresh}
-    planned = _plan_trims(_candidates(ctx, [user], roster, report), row_groups, report)
     return planned[0] if planned else None
 
 

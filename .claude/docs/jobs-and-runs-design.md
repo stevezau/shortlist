@@ -39,8 +39,9 @@ account's filter is written the moment it is seen; runs and jobs stay separate.
   off every surface.
 - **Each account is read again just before its filter is written.** A pass reads the plex.tv roster once to find who
   needs a change, then can write for over a minute. Merging from that first read overwrote a share filter the owner
-  edited in Plex Web meanwhile. The re-read fetches the whole list, so only accounts about to be written pay for it. If
-  it fails, that account is not written and the pass reports it like any failed write.
+  edited in Plex Web meanwhile. The re-read fetches the whole list, so only accounts about to be written pay for it,
+  and one read serves a few seconds of writes. If it fails, or no longer lists the account, that account is not
+  written and the pass reports it like any failed write.
 
 ## Jobs
 

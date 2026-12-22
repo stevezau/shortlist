@@ -1329,6 +1329,21 @@ class TestAnOwnersEditDuringThePass:
         assert live[second].filters["filterMovies"] == "contentRating=G&label!=Shortlist_sarah"
         assert report.filter_writes[second]["fields"]["filterMovies"][0] == "contentRating=G"
 
+    def test_an_account_the_second_read_leaves_out_blocks_promotion(self, ctx: EngineContext, mock_plextv):
+        ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
+        ctx.known_slugs = {100: "sarah"}
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike"), plextv_user(300, "jess")]
+        current_user = mock_plextv.current_user.side_effect
+        mock_plextv.current_user.side_effect = lambda account_id: (
+            None if account_id == 200 else current_user(account_id)
+        )
+        report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
+
+        assert pipeline_mod._privacy_sync_phase(ctx, [], {}, report) is False
+
+        assert report.privacy_write_failed == ["mike"]
+        assert list(report.filter_writes) == [300], "the others are still written"
+
 
 class TestGroupLabelOrder:
     """Group labels in the run: claims first, backfill between delivery and the merge, the trim after the merge's
