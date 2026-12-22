@@ -25,7 +25,7 @@ import respx
 from fastapi import HTTPException, Response
 
 from shortlist.server.api.setup import LinkRequest, link_server
-from shortlist.server.auth import PLEXTV, owned_machine_ids, poll_pin
+from shortlist.server.auth import PIN_COOKIE, PLEXTV, owned_machine_ids, pin_serializer, poll_pin
 
 OWNED = {
     "name": "Home Server",
@@ -196,7 +196,11 @@ def _request(owner: int | None, *, seeded_token: str = ""):
         secrets=SimpleNamespace(decrypt=lambda v: v),
         sessions=contextlib.nullcontext,
     )
-    return SimpleNamespace(app=SimpleNamespace(state=state), url=SimpleNamespace(scheme="http"))
+    return SimpleNamespace(
+        app=SimpleNamespace(state=state),
+        url=SimpleNamespace(scheme="http"),
+        cookies={PIN_COOKIE: pin_serializer(state.session_secret).dumps(1)},  # this browser started PIN 1
+    )
 
 
 @pytest.fixture(autouse=True)

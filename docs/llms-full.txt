@@ -2616,6 +2616,9 @@ Only `/api/system/health` and the sign-in routes answer without a login, and the
 [single sign-on](https://shortlistapp.dev/guides/single-sign-on/), re-checked on every request. Login is rate-limited, and so are failed API-token
 attempts.
 
+Only approve a Plex sign-in you started yourself. If you approve one from a link somebody sent you, they are signed
+in to Shortlist as you.
+
 If your proxy adds a login of its own, Shortlist still asks for one. It never trusts a username header from a proxy,
 because anyone who can reach the container could send the same header.
 
@@ -3710,6 +3713,7 @@ GET/PUT /api/setup/state
 
 Sign-in is owner-only.
 
+- Only the browser that started a Plex sign-in can finish it. `POST /api/auth/pin` sets a cookie that lasts 10 minutes, and `GET /api/auth/pin/{id}` answers 403 without it.
 - Once the instance is claimed, the Plex account must match the linked server's owner (403 otherwise).
 - Before it is claimed, plex.tv is asked directly. An account that owns no Plex server gets 403, so someone with only a share can never sign in.
 - If plex.tv can't be reached or answers with something that isn't a resources list, sign-in fails with 503.
