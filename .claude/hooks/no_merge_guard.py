@@ -35,10 +35,13 @@ from _hooklib import OVERRIDE_LABEL, read_payload, repo_root
 
 PROTECTED = {"dev", "main", "master"}
 
+# In every repeated group below, each word can match only one alternative (the lookaheads see to that). With two, a
+# command that repeats a flag 30 times takes seconds to match, and a hook that hits its time limit blocks nothing.
+
 # gh takes global flags (-R owner/repo) between its words. The subcommand must be the first non-flag word after `pr`,
 # so a title, body or search that merely says "review" or "merge" passes. The one false positive left is a single
 # unquoted word right after a flag, as in `gh pr create --title review`.
-FLAGS = r"(?:\s+(?:-R|--repo)(?:\s+|=)\S+|\s+--?[\w-]+(?:=\S+)?)*"
+FLAGS = r"(?:\s+(?:-R|--repo)(?:\s+\S+|=\S*)|\s+(?!(?:-R|--repo)[\s=])-[\w-]+(?:=\S*)?)*"
 GH_MERGE_OR_REVIEW = re.compile(r"\bgh" + FLAGS + r"\s+pr" + FLAGS + r"\s+(?:merge|review)\b")
 # The label must be a whole value of --add-label (alone or in a comma list), not any text after the flag.
 GH_ADD_OVERRIDE_LABEL = re.compile(
@@ -56,33 +59,32 @@ GH_ADD_OVERRIDE_LABEL = re.compile(
 MCP_MERGE_OR_REVIEW = {"merge_pull_request", "pull_request_review_write"}
 GITHUB_MCP_FILE_WRITES = {"push_files", "create_or_update_file", "delete_file", "delete_repository"}
 GH_API = re.compile(r"\bgh\s+api\b")
-# `git`, then global options (-C dir, -c k=v, any one-letter flag, --git-dir dir, --flag), then `push` and its
-# arguments up to the next command.
-GIT_PUSH = re.compile(
-    r"\bgit\b((?:\s+(?:-[Cc]\s+\S+|-[A-Za-z]\b|--(?:git-dir|work-tree|namespace)\s+\S+|--[\w-]+(?:=\S+)?))*)"
-    r"\s+push\b([^;&|\n()`]*)"
+# git's global options: -C dir, -c k=v, any other one-letter flag, --git-dir dir, --flag.
+GIT_OPTIONS = (
+    r"(?:\s+(?:-[Cc]\s+\S+|-[ABD-Zabd-z]\b|--(?:git-dir|work-tree|namespace)\s+\S+"
+    r"|--(?!(?:git-dir|work-tree|namespace)\s)[\w-]+(?:=\S*)?))*"
 )
+# `git`, its global options, then `push` and its arguments up to the next command.
+GIT_PUSH = re.compile(r"\bgit\b(" + GIT_OPTIONS + r")\s+push\b([^;&|\n()`]*)")
 # `cd x && git push origin HEAD` pushes whatever branch x has, which the cwd can't tell; so does a checkout or switch
 # earlier in the command, or `env -C x`. Matched only where a command starts (the start, after
 # `; & | ( { newline` or `sh -c`, and after a keyword or wrapper such as `then`, `time` or `env`), so a commit message
 # that says "cd x" doesn't count. A switch to or creation of an agent/ branch, or a path
 # checkout (`--`), isn't a move; a reset never changes the branch.
-COMMAND_PREFIX = r"(?:(?:then|do|else|elif|time|!|exec|command|builtin|env(?:\s+-\S+(?:\s+\S+)?)*)\s+)*"
-GIT_GLOBALS = r"git(?:\s+(?:-[Cc]\s+\S+|-[A-Za-z]\b|--[\w-]+(?:=\S+)?))*"
+PREFIX_WORD = r"(?:then|do|else|elif|time|!|exec|command|builtin|env)"
+COMMAND_PREFIX = r"(?:" + PREFIX_WORD + r"(?:\s+-\S+(?:\s+(?!-|" + PREFIX_WORD + r"\s)\S+)?)*\s+)*"
 NEW_AGENT_BRANCH = r"(?!\s+(?:-\S+\s+)*(?:agent/|--(?:\s|$)))"
 BRANCH_MOVE = re.compile(
     r"(?:^|[;&|({\n]|\s-\w*c\s)\s*" + COMMAND_PREFIX + r"(?:(?:cd|pushd)(?![\w./-])"
-    r"|env\s+(?:-\S+\s+)*?-C(?:\s|=)"
-    r"|" + GIT_GLOBALS + r"\s+(?:checkout|switch)\b" + NEW_AGENT_BRANCH + r")"
+    r"|env\s+(?:-\S+\s+(?:(?!-|env\s)\S+\s+)?)*?-C(?:\s|=)"
+    r"|git" + GIT_OPTIONS + r"\s+(?:checkout|switch)\b" + NEW_AGENT_BRANCH + r")"
 )
 # Text that only quotes: heredoc bodies and quoted strings with a space in them. A `sh -c "..."` payload runs, so
 # it stays.
 HEREDOC = re.compile(r"(<<-?\s*['\"]?(\w+)['\"]?[^\n]*\n).*?(\n[ \t]*\2(?=\s|$))", re.DOTALL)
-QUOTED_TEXT = re.compile(
-    r"(\s-\w*c\s+)(?:\"(?:\\.|[^\"\\])*\"|'[^']*')|\"(?:\\.|[^\"\\])*\s(?:\\.|[^\"\\])*\"|'[^'\s]*\s[^']*'",
-    re.DOTALL,
-)
+QUOTED = re.compile(r"(\s-\w*c\s+)?(?:\"(?:\\.|[^\"\\])*\"|'[^']*')", re.DOTALL)
 # What the shell does to a word: a backslash before any character is dropped, and so are quotes.
+EMPTY_WORD = re.compile(r"(?<!\S)(?:(\\*[\"'])\1)+(?!\S)")  # also \"\", as inside `sh -c "..."`
 SHELL_ESCAPES = re.compile(r"\\(.)", re.DOTALL)
 QUOTES = re.compile(r"[\"']")
 FORCE_OR_BULK_FLAG = re.compile(r"^(--force\S*|--delete|--mirror|--all|--prune|-[A-Za-z]*[fd][A-Za-z]*)$")
@@ -167,16 +169,23 @@ def push_denial(global_options: str, arguments: str, cwd: Path, moved: bool = Fa
 
 
 def unquote(text: str) -> str:
-    """The words the shell builds: backslash escapes and quotes removed."""
-    return QUOTES.sub("", SHELL_ESCAPES.sub(r"\1", text))
+    """The words the shell builds: backslash escapes and quotes removed, and `.` for an empty word.
+
+    An empty word dropped outright would leave the flag before it to take the next word, as in `git -C "" push`.
+    """
+    return QUOTES.sub("", SHELL_ESCAPES.sub(r"\1", EMPTY_WORD.sub(".", text)))
+
+
+def drop_quoted_text(text: str) -> str:
+    """`text` with `.` for each quoted string that has a space in it, so a flag before it still has a value."""
+    return QUOTED.sub(lambda m: m.group(0) if m.group(1) or not re.search(r"\s", m.group(0)) else ".", text)
 
 
 def denial(command: str, cwd: Path) -> str | None:
     """One line saying why `command` is refused, or None when it may run."""
     command = command.replace("\\\n", " ")
     shell_text = HEREDOC.sub(r"\1\3", command)
-    shell_text = QUOTED_TEXT.sub(lambda m: m.group(0) if m.group(1) else " ", shell_text)
-    moved = bool(BRANCH_MOVE.search(unquote(shell_text)))
+    moved = bool(BRANCH_MOVE.search(unquote(drop_quoted_text(shell_text))))
     command = unquote(command)
     if GH_MERGE_OR_REVIEW.search(command):
         return "gh pr merge and gh pr review are blocked: the owner merges in the GitHub UI."
