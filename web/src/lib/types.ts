@@ -452,6 +452,14 @@ export type PinStatus = Schemas["PinStatusOut"];
  *  protecting yet" — if not, the wizard opens without a login and connecting Plex claims it. */
 export type Session = Schemas["SessionOut"];
 
+/** The saved single sign-on provider. The client secret is never sent back, only `has_secret`. */
+export type SsoSettings = Schemas["SsoSettingsOut"];
+
+export type SsoSettingsInput = Schemas["SsoSettingsIn"];
+
+/** Where to send the browser to sign in at the provider. */
+export type SsoStart = Schemas["SsoStartOut"];
+
 /** Owner API-token status. The token is revealable (stored encrypted at rest), so the owner-gated
  *  endpoint returns it in plaintext for the owner to unhide/copy — like Sonarr/Radarr's key. */
 export type ApiTokenStatus = Schemas["ApiTokenStatusOut"];

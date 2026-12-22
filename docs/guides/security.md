@@ -23,11 +23,14 @@ If you publish the container port directly, set it to your proxy's address.
 ### Login and API access
 
 Only `/api/system/health` answers without a login, and it returns just `{"status": "ok"}`. Everything
-else requires the owner's Plex account, re-checked on every request. Login is rate-limited, and so are
-failed API-token attempts.
+else requires the owner's Plex account, or the one account connected through [single sign-on](single-sign-on.md),
+re-checked on every request. Login is rate-limited, and so are failed API-token attempts.
+
+If your proxy adds a login of its own, Shortlist still asks for one. It never trusts a username header from a proxy,
+because anyone who can reach the container could send the same header.
 
 A sign-in lasts 14 days and restarts when you open Shortlist. After 90 days it stops restarting, so you sign in
-with Plex again within the next 14. **Sign out** clears the sign-in from that browser only. To end every sign-in,
+again within the next 14. **Sign out** clears the sign-in from that browser only. To end every sign-in,
 for example after losing a laptop, delete `/config/session.secret`, restart the container, then regenerate the
 API token if you have one. This also disconnects any connected assistant, so connect it again afterwards.
 

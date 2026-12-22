@@ -1,60 +1,24 @@
 import {
-  Check,
-  Copy,
   Eye,
   EyeOff,
   KeyRound,
   RefreshCw,
-  TriangleAlert,
   Trash2,
 } from "lucide-react";
 import { useRef, useState } from "react";
 
+import { CopyButton } from "@/components/settings/copy-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { apiErrorMessage, apiUrl } from "@/lib/api";
 import { formatDate, timeAgo } from "@/lib/format";
-import { useCopy } from "@/lib/use-copy";
 import {
   useApiToken,
   useCreateApiToken,
   useRevokeApiToken,
 } from "@/lib/queries";
-
-/** A copy-to-clipboard button that flips to a check for a moment — or an error, since the token is
- *  the whole point of this card and a silent clipboard failure here leaves someone with nothing. */
-function CopyButton({
-  value,
-  label = "Copy",
-}: {
-  value: string;
-  label?: string;
-}) {
-  const { state, copy } = useCopy();
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      onClick={() => copy(value)}
-    >
-      {state === "copied" ? (
-        <Check aria-hidden="true" />
-      ) : state === "error" ? (
-        <TriangleAlert aria-hidden="true" />
-      ) : (
-        <Copy aria-hidden="true" />
-      )}
-      {state === "copied"
-        ? "Copied"
-        : state === "error"
-          ? "Couldn’t copy"
-          : label}
-    </Button>
-  );
-}
 
 /** The active token, masked by default with a show/hide toggle and copy — like Sonarr/Radarr. */
 function TokenField({ token }: { token: string }) {

@@ -23,6 +23,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       putSettings: (values: Settings) => putSettings(values),
       getRuns: () => Promise.resolve([]),
       getApiToken: () => Promise.resolve({ active: false, created_at: null, last_used_at: null }),
+      getSsoSettings: () =>
+        Promise.resolve({ name: "", issuer: "", client_id: "", has_secret: false, callback_url: "", connected_as: null }),
       getAssistantStatus: () => Promise.resolve({ enabled: false, configuration_hint: "Configure the MCP URL." }),
       testConnection: () => Promise.resolve({ ok: true, message: "ok" }),
     },
@@ -84,6 +86,7 @@ describe("Settings addresses", () => {
     ["#requests", "requests", "/settings/requests#requests"],
     ["#min-history", "defaults", "/settings/defaults#min-history"],
     ["#advanced", "system", "/settings/system#advanced"],
+    ["#single-sign-on", "system", "/settings/system#single-sign-on"],
     ["#api-access", "system", "/settings/system#api-access"],
     ["#assistant-access", "system", "/settings/system#assistant-access"],
     ["#danger", "system", "/settings/system#danger"],

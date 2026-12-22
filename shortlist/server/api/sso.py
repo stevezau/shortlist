@@ -117,7 +117,7 @@ async def put_settings(body: SsoSettingsIn, request: Request) -> dict:
     try:
         issuer = oidc.normalise_issuer(body.issuer)
         if not client_id or not (secret or _has_secret_for(request, issuer)):
-            raise oidc.OidcError("Enter the client ID and client secret.")
+            raise oidc.OidcError("Enter the client ID and client secret for this provider address.")
         await oidc.discover(issuer)
     except oidc.OidcError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e

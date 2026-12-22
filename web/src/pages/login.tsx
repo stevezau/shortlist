@@ -1,9 +1,10 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Navigate } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 
 import { Logo } from "@/components/brand";
 import { PlexPinButton } from "@/components/plex-pin-button";
 import { ErrorState } from "@/components/query-boundary";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -12,13 +13,48 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
+import { apiErrorMessage } from "@/lib/api";
 import { resolveArea } from "@/lib/auth";
-import { queryKeys, useSession, useSetupState } from "@/lib/queries";
+import { queryKeys, useSession, useSetupState, useStartSsoLogin } from "@/lib/queries";
+
+/** What the provider's redirect back can say, as `?sso=`. */
+const SSO_OUTCOMES: Record<string, string> = {
+  refused: "That account isn't connected to Shortlist. Sign in with Plex instead.",
+  failed: "Single sign-on didn't work. Try again, or sign in with Plex.",
+};
+
+function SsoSignIn({ name }: { name: string | null }) {
+  const [searchParams] = useSearchParams();
+  const start = useStartSsoLogin();
+  const message = start.isError
+    ? apiErrorMessage(start.error, "Single sign-on didn't work. Try again, or sign in with Plex.")
+    : SSO_OUTCOMES[searchParams.get("sso") ?? ""];
+
+  return (
+    <>
+      {name && (
+        <Button
+          variant="outline"
+          size="lg"
+          className="h-auto min-h-10 w-full whitespace-normal py-2"
+          loading={start.isPending}
+          onClick={() => start.mutate()}
+        >
+          Sign in with {name}
+        </Button>
+      )}
+      {message && (
+        <p role="alert" className="text-sm text-destructive-text">
+          {message}
+        </p>
+      )}
+    </>
+  );
+}
 
 /**
- * "Sign in with Plex" is the only auth — and only the server
- * owner's account is authorized. After the PIN links, the backend session
- * cookie exists; refetching the session routes the owner onward.
+ * Only the server owner can sign in: with Plex, or with the single sign-on account they connected.
+ * Either one leaves a session cookie, and refetching the session routes the owner onward.
  */
 export function LoginPage() {
   const session = useSession();
@@ -74,7 +110,8 @@ export function LoginPage() {
           <CardHeader className="pb-4">
             <CardTitle className="text-base">Sign in</CardTitle>
             <CardDescription>
-              Use the Plex account that owns this server.
+              Use the Plex account that owns this server
+              {session.data?.sso_name ? ", or the single sign-on account you connected." : "."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
@@ -88,6 +125,7 @@ export function LoginPage() {
                 });
               }}
             />
+            <SsoSignIn name={session.data?.sso_name ?? null} />
           </CardContent>
         </Card>
       </div>

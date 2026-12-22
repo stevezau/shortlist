@@ -146,6 +146,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/sso/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Callback
+         * @description Where the provider sends the browser back to. Finishes a connect or a sign-in and always redirects.
+         */
+        get: operations["callback_api_auth_sso_callback_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/sso/connect": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Connect */
+        post: operations["start_connect_api_auth_sso_connect_post"];
+        /** Disconnect */
+        delete: operations["disconnect_api_auth_sso_connect_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/sso/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Start Login */
+        post: operations["start_login_api_auth_sso_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/sso/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Settings */
+        get: operations["get_settings_api_auth_sso_settings_get"];
+        /**
+         * Put Settings
+         * @description Save the provider once its discovery document passes. A blank secret keeps the one stored for that address.
+         */
+        put: operations["put_settings_api_auth_sso_settings_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/catalogs/settings": {
         parameters: {
             query?: never;
@@ -7248,7 +7324,8 @@ export interface components {
          * SessionOut
          * @description Who the caller is, and whether this instance requires a sign-in.
          *
-         *     `account_id` and `username` are present only once signed in.
+         *     `account_id` and `username` are set only once signed in, and `via` only for a single sign-on session.
+         *     `sso_name` is the single sign-on button's name, or null when no account is connected.
          */
         SessionOut: {
             /** Account Id */
@@ -7257,8 +7334,12 @@ export interface components {
             authenticated: boolean;
             /** Login Required */
             login_required: boolean;
+            /** Sso Name */
+            sso_name?: string | null;
             /** Username */
             username?: string | null;
+            /** Via */
+            via?: string | null;
         } & {
             [key: string]: unknown;
         };
@@ -7378,6 +7459,53 @@ export interface components {
             user_id: number;
             /** Username */
             username: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /** SsoSettingsIn */
+        SsoSettingsIn: {
+            /** Client Id */
+            client_id: string;
+            /**
+             * Client Secret
+             * @default
+             */
+            client_secret: string;
+            /** Issuer */
+            issuer: string;
+            /**
+             * Name
+             * @default
+             */
+            name: string;
+        };
+        /**
+         * SsoSettingsOut
+         * @description The saved provider. The client secret is never returned, only whether one is stored.
+         */
+        SsoSettingsOut: {
+            /** Callback Url */
+            callback_url: string;
+            /** Client Id */
+            client_id: string;
+            /** Connected As */
+            connected_as: string | null;
+            /** Has Secret */
+            has_secret: boolean;
+            /** Issuer */
+            issuer: string;
+            /** Name */
+            name: string;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * SsoStartOut
+         * @description Where to send the browser to sign in at the provider.
+         */
+        SsoStartOut: {
+            /** Url */
+            url: string;
         } & {
             [key: string]: unknown;
         };
@@ -8751,6 +8879,137 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SessionOut"];
+                };
+            };
+        };
+    };
+    callback_api_auth_sso_callback_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    start_connect_api_auth_sso_connect_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SsoStartOut"];
+                };
+            };
+        };
+    };
+    disconnect_api_auth_sso_connect_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SsoSettingsOut"];
+                };
+            };
+        };
+    };
+    start_login_api_auth_sso_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SsoStartOut"];
+                };
+            };
+        };
+    };
+    get_settings_api_auth_sso_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SsoSettingsOut"];
+                };
+            };
+        };
+    };
+    put_settings_api_auth_sso_settings_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SsoSettingsIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SsoSettingsOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

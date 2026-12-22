@@ -9,6 +9,8 @@ export const DOCS_URL = "https://shortlistapp.dev/";
 /** How to turn on assistant access (the MCP address) and connect a client. */
 export const DOCS_ASSISTANT_URL = "https://shortlistapp.dev/guides/assistant-access/";
 
+export const DOCS_SINGLE_SIGN_ON_URL = "https://shortlistapp.dev/guides/single-sign-on/";
+
 /** The guides section on tools that fight Shortlist for the Plex Recommended shelf. Linked from
  *  Settings → Row placement, which links here instead of carrying the whole explanation inline.
  *

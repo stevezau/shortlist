@@ -6,9 +6,13 @@ All notable changes to this project are documented here. This project follows
 
 ## [Unreleased]
 
+### Added
+
+- **Single sign-on**: connect your Authentik, Authelia or other OpenID Connect account under Settings → System, and sign in with it instead of Plex. Off until you set it up. ([#289](https://github.com/stevezau/shortlist/issues/289))
+
 ### Changed
 
-- You stay signed in while you keep using Shortlist. The 14 days restart when you open it, and you sign in with Plex again about every three months. ([#289](https://github.com/stevezau/shortlist/issues/289))
+- You stay signed in while you keep using Shortlist. The 14 days restart when you open it, and you sign in again about every three months. ([#289](https://github.com/stevezau/shortlist/issues/289))
 
 ## [1.18.1] - 2026-12-14
 
