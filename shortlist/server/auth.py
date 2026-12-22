@@ -441,8 +441,7 @@ class PinOut(BaseModel):
     without the same `client_id`, and is not a Shortlist credential.
     """
 
-    # extra="allow" is on every response model in this file: a strict Pydantic response model drops any key it
-    # does not declare.
+    # extra="allow", because a strict Pydantic response model drops any key it does not declare.
 
     model_config = ConfigDict(extra="allow")
 

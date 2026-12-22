@@ -256,8 +256,6 @@ def _seed_settings_and_configure_logging(
     if restore is not None:
         if restore["status"] == "restored":
             whats_new.keep_closed(store, closed_notes)
-            # The backup may hold an account the owner has since disconnected.
-            sso_store.disconnect(store)
         # Audited in the database the boot ended up on: the restored one, or the one it kept (rule 10).
         scope, level = _RESTORE_AUDIT[restore["status"]]
         session.add(

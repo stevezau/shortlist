@@ -2624,12 +2624,13 @@ again within the next 14. **Sign out** clears the sign-in from that browser only
 
 To end every sign-in, for example after losing a laptop:
 
-1. Delete `/config/session.secret` and restart the container. This also disconnects any connected assistant, so
+1. In Plex, remove the laptop under **Authorized Devices**. If you use single sign-on, sign it out at your provider
+   too.
+2. If you use single sign-on, select **Disconnect** under **Settings → System → Single sign-on**.
+3. Delete `/config/session.secret` and restart the container. This also disconnects any connected assistant, so
    connect it again afterwards.
-2. If you use single sign-on, select **Disconnect** under **Settings → System → Single sign-on**. Sign the laptop out
-   at your provider, then check the provider address is still yours and connect again.
-3. Regenerate the API token if you have one.
-4. In Plex, remove the laptop under **Authorized Devices**.
+4. Sign in and regenerate the API token if you have one.
+5. To use single sign-on again, check the provider address is still yours, then connect your account.
 
 The API token is owner-level access. Anything holding it can do anything you can, including deleting rows
 and rewriting share filters. If it leaks, rotate it from Settings → System → API access. The old one

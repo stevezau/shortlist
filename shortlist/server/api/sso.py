@@ -31,6 +31,8 @@ router = APIRouter(prefix="/auth/sso", tags=["auth"])
 
 FLOW_COOKIE = "shortlist_sso"
 FLOW_MAX_AGE_S = 600
+_CONNECT_FAILED = "/settings/system?sso=failed#single-sign-on"
+_LOGIN_FAILED = "/login?sso=failed"
 
 # Finishing a flow sends the provider a request that carries the client secret, and a flow cookie can be replayed until
 # it expires. This cap is far above what one owner needs.
@@ -135,8 +137,8 @@ async def put_settings(body: SsoSettingsIn, request: Request) -> dict:
     return _settings_out(request)
 
 
-async def _start_flow(request: Request, config: sso_store.SsoConfig, mode: str, response: Response) -> dict:
-    """Begin a flow: set its cookie on `response` and return the provider URL."""
+async def _start_flow(request: Request, response: Response, config: sso_store.SsoConfig, **flow: str) -> dict:
+    """Begin a flow: set its cookie, holding `flow`, on `response` and return the provider URL."""
     app = oidc.client(config, await oidc.discover(config.issuer))
     request.scope["session"] = state = {}
     redirect_uri = _callback_url(request)
@@ -144,7 +146,7 @@ async def _start_flow(request: Request, config: sso_store.SsoConfig, mode: str, 
     await app.save_authorize_data(request, redirect_uri=redirect_uri, **authorize)
     response.set_cookie(
         FLOW_COOKIE,
-        _flow_serializer(request).dumps({"mode": mode, "state": state}),
+        _flow_serializer(request).dumps({**flow, "state": state}),
         max_age=FLOW_MAX_AGE_S,
         httponly=True,
         samesite="lax",
@@ -160,7 +162,7 @@ async def start_connect(request: Request, response: Response) -> dict:
     if config is None:
         raise HTTPException(status_code=409, detail="Save your provider's details first.")
     try:
-        return await _start_flow(request, config, "connect", response)
+        return await _start_flow(request, response, config, mode="connect")
     except oidc.OidcError as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
 
@@ -177,11 +179,11 @@ async def disconnect(request: Request) -> dict:
 async def start_login(request: Request, response: Response) -> dict:
     check_csrf(request)
     rate_limit_pin(request)
-    config = _saved_config(request)
-    if config is None or request.app.state.sso_connection() is None:
+    config, connection = _saved_config(request), request.app.state.sso_connection()
+    if config is None or connection is None:
         raise HTTPException(status_code=404, detail="Single sign-on isn't set up.")
     try:
-        return await _start_flow(request, config, "login", response)
+        return await _start_flow(request, response, config, mode="login", connection=connection.id)
     except oidc.OidcError as e:
         # The caller is anonymous, so the reason goes to the log only.
         logger.warning("single sign-on could not start: {}", e)
@@ -194,14 +196,14 @@ async def callback(request: Request) -> RedirectResponse:
     flow = _read_flow(request)
     if flow is None:
         logger.warning("single sign-on refused: no flow cookie, or it expired")
-        response = _redirect(request, "/login?sso=failed")
+        response = _redirect(request, _LOGIN_FAILED)
     elif f"_state_oidc_{request.query_params.get('state')}" not in flow["state"]:
         # Checked before anything is fetched, so a stray request reaches no provider.
         logger.warning("single sign-on refused: the answer is not for the flow this browser started")
-        response = _redirect(request, "/login?sso=failed")
+        response = _redirect(request, _LOGIN_FAILED)
     elif not _may_redeem():
         logger.warning("single sign-on refused: too many attempts in the last minute")
-        response = _redirect(request, "/login?sso=failed")
+        response = _redirect(request, _CONNECT_FAILED if flow["mode"] == "connect" else _LOGIN_FAILED)
     elif flow["mode"] == "connect":
         response = await _finish_connect(request, flow)
     else:
@@ -247,7 +249,7 @@ async def _redeem(request: Request, flow: dict) -> tuple[sso_store.SsoConfig, oi
 
 
 async def _finish_connect(request: Request, flow: dict) -> RedirectResponse:
-    failed = _redirect(request, "/settings/system?sso=failed#single-sign-on")
+    failed = _redirect(request, _CONNECT_FAILED)
     try:
         owner = require_plex_sign_in(request)
     except HTTPException:
@@ -271,7 +273,7 @@ async def _finish_connect(request: Request, flow: dict) -> RedirectResponse:
 
 
 async def _finish_login(request: Request, flow: dict) -> RedirectResponse:
-    failed = _redirect(request, "/login?sso=failed")
+    failed = _redirect(request, _LOGIN_FAILED)
     try:
         _, _, token = await _redeem(request, flow)
     except Exception as e:
@@ -279,8 +281,8 @@ async def _finish_login(request: Request, flow: dict) -> RedirectResponse:
         return failed
     claims = token["userinfo"]
     connection = request.app.state.sso_connection()
-    if connection is None:
-        logger.warning("single sign-on sign-in failed: no account is connected")
+    if connection is None or connection.id != flow["connection"]:
+        logger.warning("single sign-on sign-in failed: the account was disconnected while signing in")
         return failed
     if (claims["iss"], claims["sub"]) != (connection.issuer, connection.subject):
         logger.warning("single sign-on refused: that provider account is not the connected one")

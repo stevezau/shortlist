@@ -401,6 +401,23 @@ class TestRestoreChecksIntegrity:
         assert backup_mod.restore_backup(tmp_path, junk.name) is False
         assert self._marker(tmp_path / "shortlist.db") == "live"
 
+    def test_the_restored_database_never_holds_a_single_sign_on_connection(self, tmp_path: Path):
+        """Dropped before the swap: a boot stopped right after it would otherwise start with the account connected."""
+        self._db(tmp_path / "shortlist.db", "live")
+        backups = tmp_path / backup_mod.BACKUP_SUBDIR
+        backups.mkdir()
+        chosen = backups / "shortlist_20260901_000000.db"
+        self._db(chosen, "old")
+        with closing(sqlite3.connect(chosen)) as con, con:
+            con.execute("CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)")
+            con.executemany("INSERT INTO settings VALUES (?, '{}')", [("sso.connection",), ("sso.issuer",)])
+
+        assert backup_mod.restore_backup(tmp_path, chosen.name) is True
+
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
+            assert con.execute("SELECT key FROM settings").fetchall() == [("sso.issuer",)]
+        assert not list(tmp_path.glob(f"{backup_mod.RESTORE_STAGING}*"))
+
     def test_a_valid_backup_restores(self, tmp_path: Path):
         self._db(tmp_path / "shortlist.db", "live")
         backups = tmp_path / backup_mod.BACKUP_SUBDIR

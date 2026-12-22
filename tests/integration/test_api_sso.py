@@ -477,7 +477,15 @@ class TestRefusals:
             client.cookies.set(FLOW_COOKIE, flow)
             assert _follow(client, f"/api/auth/sso/callback?code=made-up&state={state}").headers["location"] == FAILED
 
-        assert provider.requests.count("/token") <= sso._REDEEM_MAX_PER_MINUTE
+        # The connect used one.
+        assert provider.requests.count("/token") == sso._REDEEM_MAX_PER_MINUTE - 1
+
+    def test_a_connect_past_the_cap_says_so_on_the_settings_page(self, client: TestClient, provider: FakeOidc):
+        _configure(client, provider)
+        callback = _visit_provider(client.post(CONNECT))
+        sso._REDEEMED.extend([time.monotonic()] * sso._REDEEM_MAX_PER_MINUTE)
+
+        assert _follow(client, callback).headers["location"] == NOT_CONNECTED
 
     def test_starting_a_sign_in_is_rate_limited(self, client: TestClient, provider: FakeOidc):
         _connected(client, provider)
@@ -594,6 +602,23 @@ class TestEndingAConnection:
         assert client.get("/api/settings").status_code == 401
         assert client.get("/api/auth/session").json()["authenticated"] is False
         assert _login(client).headers["location"] == "/"
+
+    def test_a_sign_in_held_back_until_after_a_reconnect_is_refused(self, client: TestClient, provider: FakeOidc):
+        _connected(client, provider)
+        client.cookies.clear()
+        start = client.post(LOGIN)
+        flow = start.cookies[FLOW_COOKIE]
+        held = _visit_provider(start)
+        _plex_session(client)
+        client.delete(CONNECT)
+        assert _connect(client, provider).headers["location"] == CONNECTED
+        client.cookies.clear()
+        client.cookies.set(FLOW_COOKIE, flow)
+
+        response = _follow(client, held)
+
+        assert response.headers["location"] == FAILED
+        assert SESSION_COOKIE not in response.cookies
 
     def test_restoring_a_backup_does_not_bring_a_connection_back(self, client: TestClient, provider: FakeOidc):
         lost = _sso_session(client, provider)
