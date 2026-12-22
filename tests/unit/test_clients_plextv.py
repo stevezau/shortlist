@@ -71,6 +71,26 @@ class TestPlexTvClient:
         assert route.call_count == 6
 
     @respx.mock
+    def test_current_user_reads_one_account_and_says_when_it_has_left(self):
+        respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=USERS_XML))
+        client = self._client()
+
+        assert client.current_user(555000100).filters["filterMovies"] == "label!=Shortlist_mike"
+        assert client.current_user(1) is None
+
+    @respx.mock
+    def test_current_user_gives_up_on_the_short_ladder(self, monkeypatch):
+        """It runs once per filter write, so the roster's six attempts would turn one plex.tv outage into
+        half a minute per account."""
+        monkeypatch.setattr(plextv_mod.http_retry.time, "sleep", lambda _: None)
+        route = respx.get("https://plex.tv/api/users").mock(side_effect=httpx.ConnectError("down"))
+
+        with pytest.raises(httpx.ConnectError):
+            self._client().current_user(555000100)
+
+        assert route.call_count == 2
+
+    @respx.mock
     def test_only_user_elements_become_users(self):
         """Any other child of the container — a `<Server>` block, an error node — used to become an
         account with `id=0` and no filters. That matters beyond a junk row: the user sync compares its

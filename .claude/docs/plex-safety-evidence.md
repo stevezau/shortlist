@@ -103,6 +103,14 @@ every account. Hence the flush after every filter-write pass (`filter_flush.FLUS
 of a filter never earns credit for group excludes: only a sentinel collection absent from the account's own
 collections listing does (`group_labels.verify_and_trim`).
 
+**The merge starts from a read made just before the write.** `sync_user_restrictions`, `clear_our_excludes` and the trim
+plan from the pass's one roster read, and an account that needs a write is read again (`PlexTvClient.current_user`) and
+planned again from that copy. Without it, a filter the owner edited in Plex Web during the pass was overwritten with a
+merge of the old value. plex.tv is asked for the whole list each time: 0.7 to 1.8 s with 51 accounts (2026-12-22). Most
+passes on that server write 0 to 3 accounts; one that changes everybody writes about 50. Two writes keep one read for
+several accounts: undoing a leaking trim, where speed matters more, and the uninstall restore, which puts back a
+snapshot and merges nothing.
+
 ## 4. Touch only what we own
 
 **Shelf position exception (owner decision).** `PlexClient.place_rows` rewrites the position of every promoted

@@ -108,6 +108,8 @@ class PlexTvClient:
     # and the identical manual re-run seconds later succeeded. Six attempts spans ~30s of backoff,
     # which covers a DNS/link that is merely late rather than absent.
     _ROSTER_ATTEMPTS = 6
+    # `current_user()` runs once per filter write, so a longer ladder is multiplied by every account in the pass.
+    _CURRENT_USER_ATTEMPTS = 2
 
     def __init__(
         self,
@@ -162,9 +164,31 @@ class PlexTvClient:
         luckier (rule 6) — so it retries transient failures (429, 5xx, timeouts) on the extended
         `_ROSTER_ATTEMPTS` ladder rather than the default three.
         """
+        users = self._read_users(self._ROSTER_ATTEMPTS)
+        # Fold in the one field `/api/users` does not carry. Best-effort: a failure here leaves every
+        # profile blank, which reads as "no preset" — so the caller ATTEMPTS the write and plex.tv gets
+        # the final say (a 422 is already handled). Failing the whole roster read over an enrichment
+        # would be far worse than trying a write that might be refused.
+        return self._with_profiles(users, self.home_restriction_profiles())
+
+    def current_user(self, plex_account_id: int) -> PlexTvUser | None:
+        """One account as plex.tv holds it right now, or None when it no longer shares this server.
+
+        Read just before a filter write, so the write starts from the owner's latest edit and not from a
+        roster read minutes earlier. No single-account read is known, so this fetches the whole list. It
+        reuses the restriction profiles the run already read. Raises when plex.tv cannot be read.
+        """
+        users = self._with_profiles(self._read_users(self._CURRENT_USER_ATTEMPTS), self._home_profiles or {})
+        return next((user for user in users if user.id == plex_account_id), None)
+
+    @staticmethod
+    def _with_profiles(users: list[PlexTvUser], profiles: dict[int, str]) -> list[PlexTvUser]:
+        return [replace(u, restriction_profile=profiles.get(u.id, "")) for u in users] if profiles else users
+
+    def _read_users(self, attempts: int) -> list[PlexTvUser]:
         r = http_retry.get(
             f"{PLEXTV}/api/users",
-            attempts=self._ROSTER_ATTEMPTS,
+            attempts=attempts,
             headers=self._headers(),
             timeout=self._timeout,
         )
@@ -194,13 +218,6 @@ class PlexTvClient:
                     },
                 )
             )
-        # Fold in the one field `/api/users` does not carry. Best-effort: a failure here leaves every
-        # profile blank, which reads as "no preset" — so the caller ATTEMPTS the write and plex.tv gets
-        # the final say (a 422 is already handled). Failing the whole roster read over an enrichment
-        # would be far worse than trying a write that might be refused.
-        profiles = self.home_restriction_profiles()
-        if profiles:
-            users = [replace(u, restriction_profile=profiles.get(u.id, "")) for u in users]
         return users
 
     def home_restriction_profiles(self) -> dict[int, str]:

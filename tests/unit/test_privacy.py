@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 from hypothesis import given
@@ -488,6 +489,7 @@ class TestSyncUserRestrictions:
         skip on it also skipped managed users with no age restriction — who see everything and are
         exactly who the excludes exist for. Plex accepts label restrictions for these."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
+        mock_plextv.users = [self._managed("")]
 
         wrote = sync_user_restrictions(
             mock_plextv, kid, self._managed(""), {"sarah": "Shortlist_sarah"}, snapshot_store
@@ -501,6 +503,7 @@ class TestSyncUserRestrictions:
         """Rule 3 — merge, never rebuild. Writing excludes for a managed user must not disturb whatever
         the owner set by hand."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
+        mock_plextv.users = [self._managed("", "contentRating=PG")]
 
         wrote = sync_user_restrictions(
             mock_plextv, kid, self._managed("", "contentRating=PG"), {"sarah": "Shortlist_sarah"}, snapshot_store
@@ -627,9 +630,8 @@ class TestSyncUserRestrictions:
         assert snapshot_store.saved == {}
 
     def test_writes_without_a_per_user_readback(self, mock_plextv, snapshot_store):
-        """The per-user GET/verify was O(A^2) and moved to one batched roster read in the pipeline
-        (the read-back at the end of _privacy_sync_phase). sync_user_restrictions now only writes +
-        returns the diff; it must NOT read the roster back itself."""
+        """The per-user GET/verify AFTER each write moved to one batched roster read in the pipeline (the
+        read-back at the end of _privacy_sync_phase), so nothing is read once the write is made."""
         sarah = self._users()[0]
         mock_plextv.users = [plextv_user(100, "sarah")]
         mock_plextv.update_user_filters.side_effect = lambda _id, fields: mock_plextv.users[0].filters.update(fields)
@@ -644,6 +646,97 @@ class TestSyncUserRestrictions:
         }
         mock_plextv.update_user_filters.assert_called_once()
         mock_plextv.get_user.assert_not_called()
+        assert mock_plextv.method_calls[-1][0] == "update_user_filters"
+
+
+class TestAFilterEditedAfterTheRosterWasRead:
+    """One roster read serves a whole pass, and the pass takes minutes on a night that writes every account.
+
+    `stale` is what the pass read at its start; `mock_plextv.users` is what plex.tv holds by the time this
+    account's turn comes, after the owner edited it in Plex Web.
+    """
+
+    STORED: ClassVar[dict[str, str]] = {"mike": "Shortlist_mike"}
+
+    def _sarah(self, movies: str = "", tv: str = ""):
+        return plextv_user(100, "sarah", filters={"filterMovies": movies, "filterTelevision": tv})
+
+    def _sync(self, plextv, stale, snapshots, **kwargs):
+        return sync_user_restrictions(
+            plextv, make_profile("sarah", account_id=100), stale, self.STORED, snapshots, **kwargs
+        )
+
+    def test_the_owners_edit_survives_and_the_audit_and_snapshot_hold_it(self, mock_plextv, snapshot_store):
+        mock_plextv.users = [self._sarah("contentRating=G", "contentRating=TV-Y")]
+
+        written = self._sync(mock_plextv, self._sarah("contentRating=R", "contentRating=TV-Y"), snapshot_store)
+
+        assert mock_plextv.update_user_filters.call_args.args == (
+            100,
+            {
+                "filterMovies": "contentRating=G&label!=Shortlist_mike",
+                "filterTelevision": "contentRating=TV-Y&label!=Shortlist_mike",
+            },
+        )
+        assert written["filterMovies"][0] == "contentRating=G"
+        assert snapshot_store.saved[100].filters["filterMovies"] == "contentRating=G"
+
+    def test_an_account_already_right_by_its_turn_is_not_written(self, mock_plextv, snapshot_store):
+        mock_plextv.users = [self._sarah("label!=Shortlist_mike", "label!=Shortlist_mike")]
+
+        assert self._sync(mock_plextv, self._sarah(), snapshot_store) is None
+        mock_plextv.update_user_filters.assert_not_called()
+        assert snapshot_store.saved == {}
+
+    def test_an_account_that_left_by_its_turn_is_skipped(self, mock_plextv, snapshot_store):
+        mock_plextv.current_user.side_effect = lambda _id: None
+
+        assert self._sync(mock_plextv, self._sarah(), snapshot_store) is None
+        mock_plextv.update_user_filters.assert_not_called()
+
+    def test_a_failed_re_read_writes_nothing_and_reaches_the_caller(self, mock_plextv, snapshot_store):
+        mock_plextv.current_user.side_effect = TimeoutError("plex.tv stopped answering")
+
+        with pytest.raises(TimeoutError):
+            self._sync(mock_plextv, self._sarah(), snapshot_store)
+        mock_plextv.update_user_filters.assert_not_called()
+
+    @pytest.mark.parametrize("dry_run", [True, False])
+    def test_an_account_with_nothing_to_change_is_not_read_again(self, mock_plextv, snapshot_store, dry_run):
+        stale = self._sarah("label!=Shortlist_mike", "label!=Shortlist_mike")
+
+        assert self._sync(mock_plextv, stale, snapshot_store, dry_run=dry_run) is None
+        mock_plextv.current_user.assert_not_called()
+
+    def test_a_field_the_owner_repaired_meanwhile_is_written_and_not_reported(self, mock_plextv, snapshot_store):
+        mock_plextv.users = [self._sarah("label=Kids")]
+        refused: dict[str, str] = {}
+
+        written = self._sync(mock_plextv, self._sarah("label=Kids & Family"), snapshot_store, refused=refused)
+
+        assert refused == {}
+        assert written["filterMovies"][0] == "label=Kids"
+
+    def test_leaving_an_account_alone_keeps_the_owners_edit(self, mock_plextv):
+        mock_plextv.users = [self._sarah("contentRating=G&label!=Shortlist_mike")]
+
+        written = privacy.clear_our_excludes(
+            mock_plextv, make_profile("sarah", account_id=100), self._sarah("contentRating=R&label!=Shortlist_mike")
+        )
+
+        mock_plextv.update_user_filters.assert_called_once_with(100, {"filterMovies": "contentRating=G"})
+        assert written == {"filterMovies": ("contentRating=G&label!=Shortlist_mike", "contentRating=G")}
+
+    def test_leaving_an_account_alone_writes_nothing_once_it_has_left(self, mock_plextv):
+        mock_plextv.current_user.side_effect = lambda _id: None
+
+        assert (
+            privacy.clear_our_excludes(
+                mock_plextv, make_profile("sarah", account_id=100), self._sarah("label!=Shortlist_mike")
+            )
+            is None
+        )
+        mock_plextv.update_user_filters.assert_not_called()
 
 
 class TestRestore:
@@ -917,6 +1010,7 @@ class TestSelfExclusionIsHealed:
         from tests.conftest import MemorySnapshotStore, plextv_user
 
         remote = plextv_user(201, "sarah", filters={"filterMovies": "label!=Shortlist_sarah,Shortlist_mike"})
+        mock_plextv.users = [remote]
         written = sync_user_restrictions(
             mock_plextv,
             self._user(),
@@ -937,6 +1031,7 @@ class TestSelfExclusionIsHealed:
         from tests.conftest import MemorySnapshotStore, plextv_user
 
         remote = plextv_user(201, "sarah", filters={"filterMovies": "label!=Shortlist_mike,Shortlist_canary"})
+        mock_plextv.users = [remote]
         written = sync_user_restrictions(
             mock_plextv,
             self._user(),
@@ -1032,10 +1127,12 @@ class TestDeadSharedRowExcludesArePruned:
         from shortlist.engine.privacy import sync_user_restrictions
         from tests.conftest import MemorySnapshotStore, plextv_user
 
+        remote = plextv_user(201, "sarah", filters=filters)
+        mock_plextv.users = [remote]
         return sync_user_restrictions(
             mock_plextv,
             self._user(),
-            plextv_user(201, "sarah", filters=filters),
+            remote,
             stored,
             MemorySnapshotStore(),
             own_label="Shortlist_sarah",
@@ -1224,10 +1321,12 @@ class TestDeadSharedRowExcludesArePruned:
         from shortlist.engine.privacy import sync_user_restrictions
         from tests.conftest import MemorySnapshotStore, plextv_user
 
+        remote = plextv_user(201, "sarah", filters={"filterMovies": "label!=shortlist__shared_popular"})
+        mock_plextv.users = [remote]
         written = sync_user_restrictions(
             mock_plextv,
             self._user(),
-            plextv_user(201, "sarah", filters={"filterMovies": "label!=shortlist__shared_popular"}),
+            remote,
             {"sarah": "Shortlist_sarah", "shared_popular": "shortlist__shared_popular"},
             MemorySnapshotStore(),
             own_label="Shortlist_sarah",
@@ -1346,10 +1445,12 @@ class TestThePrivatePruneNeedsTwoSourcesNotOne:
         from shortlist.engine.privacy import sync_user_restrictions
         from tests.conftest import MemorySnapshotStore, plextv_user
 
+        remote = plextv_user(201, "sarah", filters={"filterMovies": "label!=Shortlist_mike"})
+        mock_plextv.users = [remote]
         return sync_user_restrictions(
             mock_plextv,
             self._user(),
-            plextv_user(201, "sarah", filters={"filterMovies": "label!=Shortlist_mike"}),
+            remote,
             # The label read came back WITHOUT mike — the failure mode rule 4 describes. Sarah's own
             # row read fine, so the aggregate "was the enumeration empty" check passes trivially.
             {"sarah": "Shortlist_sarah"},
@@ -1435,6 +1536,7 @@ class TestLeavingAnAccountsSharingAlone:
         merged in. The allow clause is theirs and must come back byte-identical."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
         remote = self._remote("label=Kids%20Safe|label!=Shortlist_sarah,Shortlist_mike")
+        mock_plextv.users = [remote]
 
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
@@ -1448,6 +1550,7 @@ class TestLeavingAnAccountsSharingAlone:
         """Rule 3 cuts both ways: the owner's own `label!=` values are not ours to remove."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
         remote = self._remote("label!=Halloween,Shortlist_mike,Grown%20Ups")
+        mock_plextv.users = [remote]
 
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
@@ -1456,6 +1559,7 @@ class TestLeavingAnAccountsSharingAlone:
     def test_both_restricted_fields_are_cleared(self, mock_plextv):
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
         remote = self._remote("label!=Shortlist_mike", "label!=Shortlist_mike|contentRating=TV-Y")
+        mock_plextv.users = [remote]
 
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
@@ -1476,6 +1580,7 @@ class TestLeavingAnAccountsSharingAlone:
         """Plex Web re-encodes what it rewrites, so our own label can come back percent-encoded — and
         reading it as foreign would leave the account exactly as polluted as before."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
+        mock_plextv.users = [self._remote("label!=Shortlist%5Fmike")]
 
         written = privacy.clear_our_excludes(mock_plextv, kid, self._remote("label!=Shortlist%5Fmike"))
 
@@ -1492,6 +1597,7 @@ class TestLeavingAnAccountsSharingAlone:
         """
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
         remote = self._remote("label!=shortlist__shared_date_night,Shortlist_mike")
+        mock_plextv.users = [remote]
 
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 

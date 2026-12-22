@@ -3,6 +3,7 @@
 # ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from datetime import UTC, datetime
@@ -1299,6 +1300,34 @@ class TestAccountsThePrivacyLoopCannotVouchFor:
         assert report.privacy_left_alone == ["jess"]
         assert report.privacy_unchecked == []
         assert report.privacy_write_failed == []
+
+
+class TestAnOwnersEditDuringThePass:
+    def test_a_filter_edited_while_another_account_is_written_keeps_the_edit(self, ctx: EngineContext, mock_plextv):
+        """The pass reads the roster once and then writes for minutes; an account's turn can come long after
+        the owner changed its filter in Plex Web."""
+        ctx.plex.owned_collections.return_value = {"sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[501])}
+        ctx.known_slugs = {100: "sarah"}
+        live = {a: plextv_user(a, n) for a, n in ((100, "sarah"), (200, "mike"), (300, "jess"))}
+        mock_plextv.list_users.side_effect = lambda: copy.deepcopy(list(live.values()))
+        mock_plextv.current_user.side_effect = lambda account_id: copy.deepcopy(live[account_id])
+        written: list[int] = []
+
+        def put(account_id, fields):
+            live[account_id].filters.update(fields)
+            written.append(account_id)
+            if len(written) == 1:
+                other = 300 if account_id == 200 else 200
+                live[other].filters["filterMovies"] = "contentRating=G"
+
+        mock_plextv.update_user_filters.side_effect = put
+
+        report = pipeline_mod.run(ctx, [])
+
+        first, second = written[:2]
+        assert {first, second} == {200, 300}
+        assert live[second].filters["filterMovies"] == "contentRating=G&label!=Shortlist_sarah"
+        assert report.filter_writes[second]["fields"]["filterMovies"][0] == "contentRating=G"
 
 
 class TestGroupLabelOrder:

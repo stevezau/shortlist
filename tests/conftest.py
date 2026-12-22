@@ -284,6 +284,15 @@ def mock_plextv():
     client.users = []
     client.list_users.side_effect = lambda: client.users
     client.get_user.side_effect = lambda account_id: next(u for u in client.users if u.id == account_id)
+
+    def current_user(account_id):
+        # Loud, not None: None means "has left the share", which writes nothing, so a test that forgot to put
+        # its account in `.users` would pass every "was not removed" assertion without reaching the code.
+        found = next((u for u in client.users if u.id == account_id), None)
+        assert found is not None, f"account {account_id} is not in mock_plextv.users"
+        return found
+
+    client.current_user.side_effect = current_user
     # Default: the Home roster was read AND covered this account. Tests that model an outage or a
     # partial roster override it — a bare MagicMock would answer truthy and hide both cases.
     client.home_profile_known.return_value = True

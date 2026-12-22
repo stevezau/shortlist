@@ -243,6 +243,7 @@ class TestRun:
     def test_a_left_alone_account_whose_restriction_comes_back_is_reported(self, ctx: EngineContext, mock_plextv):
         user = make_profile("kid", account_id=500)
         remote = plextv_user(500, "kid", filters={"filterMovies": "contentRating!=R|label!=Shortlist__shared_x"})
+        mock_plextv.users = [remote]
         report = pipeline_mod.RunReport(started_at=datetime.now(UTC))
 
         pipeline_mod._leave_sharing_alone(ctx, user, remote, report)
