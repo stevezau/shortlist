@@ -66,11 +66,8 @@ AcquisitionGuard = Callable[
 # what the setting says and not what anyone choosing 3 is asking for. The floor is what keeps the two
 # apart: a run figures out the field properly, sends `max_per_run` of it, and queues the rest.
 #
-# The floor WAS 20, chosen to keep the then-default (5 x 4) byte-identical. In production that turned
-# out to be far too shallow: at the observed ~10% pass rate, 20 lookups yield ~2 qualifying titles,
-# and against a pool of thousands the run simply never saw anything good (2026-08-13..18, five days
-# at `0 qualifying`). 100 costs ~10% of MDBList's free daily allowance for a nightly run and gives
-# the gate enough to actually find something.
+# 100, because about 10% of rated titles pass: 100 lookups find about ten, and cost about 10% of
+# MDBList's free daily allowance on a nightly run.
 #
 # The quota is protected by the rate-limit fallback below (a 429 stops the gate, falls back to TMDB
 # for the whole run and raises an owner notification), not by quietly honouring a smaller number than
@@ -88,28 +85,25 @@ def _walk_limit(budget: int) -> int:
 
     Derived, never flat, because the head is made of cached ratings and its length is a function of
     the spend rate. Two things pile up in front of the frontier, and the walk has to clear BOTH or the
-    row is starved again by its own cache — the very bug this module was fixed for:
+    row is starved by its own cache:
 
         deferred rejects   budget/day for _REJECT_RECHECK_TTL_S   (60 days)
         near misses        budget/day for RATING_CACHE_TTL_S      (7 days, the normal re-check)
 
     Plus one more budget, so a run always has room to reach that much NEW ground beyond the head.
-    Counting only the rejects left a 60-day head against a 61-budget walk, which the weekly-cached
-    near misses then overflowed — measured at 3,350 against 3,050 for a two-row split of 100.
     """
     days = (_REJECT_RECHECK_TTL_S + RATING_CACHE_TTL_S) // (24 * 3600)
     return budget * (days + 1)
 
 
 # How long a title that missed the rating floor by MORE than `_NEAR_MISS` keeps its cached score,
-# instead of the usual week. This is what stops the starvation fix from undoing itself.
+# instead of the usual week.
 #
 # Ratings cache for 7 days, so in a steady state the number of titles expiring each night equals the
-# number rated each night, which equals the budget — the whole allowance would go on re-rating the
-# same high-demand rejects and the walk would stop advancing again, about a week after the fix. A
-# title 0.5 below the bar does not climb over it in a week, so re-asking is pure cost. Near misses
-# are deliberately NOT deferred: those are the ones that genuinely can cross, so they keep the normal
-# weekly re-check.
+# number rated each night, which equals the budget: the whole allowance would go on re-rating the
+# same high-demand rejects and the walk would stop advancing. A title 0.5 below the bar does not climb
+# over it in a week, so re-asking is pure cost. Near misses are deliberately NOT deferred: those are
+# the ones that genuinely can cross, so they keep the normal weekly re-check.
 #
 # It defers RE-FETCHING, never the verdict: the score stays readable, so lowering `min_rating` still
 # admits a deferred title on the very next run, for free.
@@ -788,9 +782,8 @@ def _dedupe_queued(queued: list[MissingTitle], sent: set[tuple[int, MediaType]])
     """One inbox row per title, however many rows wanted it — and none for a title already sent.
 
     Per-row demand means a title several rows want exists as several MissingTitle objects, one per
-    row. Both used to reach `report.queued`, and `request_candidates` has a UNIQUE constraint on
-    (tmdb_id, media_type), so persisting that run died with an IntegrityError — the whole inbox write
-    lost, not just the duplicate.
+    row. `request_candidates` has a UNIQUE constraint on (tmdb_id, media_type), so two of them in
+    `report.queued` would fail the whole inbox write, not just the duplicate.
 
     The earliest row's copy wins, matching the collision rule in `allocate`, but the others' evidence
     is folded in: the inbox exists to say WHO wanted a title and from WHICH row, and dropping a copy
@@ -1056,13 +1049,10 @@ def _apply_arr_state(
     kept: list[MissingTitle] = []
     dropped = 0
     for m in pool:
-        # Sonarr's own tmdbId settles a show without a TVDB crossing — and MUST settle it, because
-        # `arr_present` is keyed that way for the server's stale-row prune. Matching presence on TVDB
-        # here and on TMDB there gave two answers to one question: a show whose TVDB id TMDB maps
-        # differently (or not at all) was simultaneously "the arr already has it" and "queue it", so
-        # the run re-sent it to Sonarr AND the persist both pruned and re-filed one inbox key — which
-        # dies on its UNIQUE constraint, losing the whole run's report (issue #104). For movies the
-        # two keyings are the same set, so this changes nothing there.
+        # Sonarr's own tmdbId settles a show without a TVDB crossing, and MUST, because `arr_present` is
+        # keyed that way for the server's stale-row prune. If TVDB said otherwise (TMDB maps it to a
+        # different id, or none), the title would be both "in the app" and "queue it", and the persist
+        # would prune and re-file one inbox key, which fails on its UNIQUE constraint (issue #104).
         if (m.tmdb_id, m.media_type) in arr_present:
             dropped += 1
             continue
@@ -1149,10 +1139,8 @@ def _fetch_or_empty[T](fetch: Callable[[], T], empty: T) -> T:
 def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[tuple[int, MediaType]]:
     """The shows TMDB answered for and has no TheTVDB id — which Sonarr can never be asked for.
 
-    Decided BEFORE allocation, not left to the send. A show skipped at the send landed in neither
-    `sent` nor `queued`, so the next night it was the same qualifying title and won a slot again: in
-    production one show took a slot 15 nights running, and over one week 25 of 40 slots went to shows
-    that could never be added.
+    Decided BEFORE allocation, not left to the send: a show skipped at the send lands in neither `sent`
+    nor `queued`, so it would qualify again and take a slot every run.
 
     A lookup that RAISES is deliberately not in the set. TMDB being down says nothing about the show,
     so that one still goes to the send, which retries the lookup and records the failure as a failure.
@@ -1202,19 +1190,17 @@ def _gate_by_source(
     The budget counts API CALLS, not titles inspected, and the difference is the whole point. Ratings
     cache for a week (``RATING_CACHE_TTL_S``) and the demand ranking barely moves between nights, so
     the head of this list is mostly titles already rated on an earlier run. Charging those cache hits
-    against the budget — which is what taking a fixed ``[:budget]`` slice did — spent the allowance
-    re-reading the same rejects every night and never reached the titles below them. In production
-    that stuck at ``0 qualifying`` for five days across 10,488 wanted titles, and the ranking makes it
-    permanent rather than unlucky: the list is ordered by how many people want a title while the gate
-    asks how well-rated it is, and on a big server the most-wanted MISSING titles are exactly the ones
-    nobody thought worth adding. Reading past a stale head costs nothing, so it is no longer paid for.
+    against the budget would spend the allowance re-reading the same rejects every run and never reach
+    the titles below them, and it would stay that way: the list is ordered by how many people want a
+    title while the gate asks how well-rated it is, and the most-wanted MISSING titles are often ones
+    nobody thought worth adding.
 
     ``budget`` is this row's share of the run's lookups; ``walk_limit`` is derived from the whole
     run's, and the two are deliberately not the same number. The cache the walk has to get past is
     global to the run, so a row scaled to a fraction of it stops INSIDE that head, spends nothing and
     hands its share to the next row — starving whichever rows the owner happens to have put first,
     while the run reports every slot filled. Splitting the quota is right; splitting the free walk is
-    not (release review 2026-08-18).
+    not.
     """
     source = cfg.rating_source
     enforce_votes = source in VOTE_SOURCES  # RT/Metacritic are critic scores — no audience-vote floor
@@ -1291,10 +1277,8 @@ def _tvdb_for_sonarr(title: MissingTitle, tmdb: TmdbClient) -> tuple[int | None,
         # Sonarr, and guessing is worse than skipping — the nearest title match for "The Haunting of
         # Bly Manor" is "The Haunting", a different and much larger series.
         #
-        # The old text was "no TheTVDB id for this show": true, and useless. It reads as a fault report
-        # to anyone who does not already know what a TVDB id is, so the reader cannot tell whether
-        # Shortlist is broken, their Sonarr is misconfigured, or this is simply how it is. None of
-        # those, and there is exactly one remedy.
+        # A bare "no TheTVDB id" reads like a fault report, so the reason says whose data is missing
+        # and the one thing that fixes it.
         return None, (
             "skipped_no_tvdb",
             "TMDB has no TheTVDB id for this show, and Sonarr needs one. Add it in Sonarr yourself",
