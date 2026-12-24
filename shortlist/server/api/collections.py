@@ -887,16 +887,12 @@ async def rename_collection_stream(collection_id: int, body: RenameRequest, requ
             raise HTTPException(status_code=404, detail="row not found")
         slug = collection.slug
         build = collection.build
-        # If a new template is provided, save it now (standalone use without the dialog PATCH).
-        # If called from the dialog flow, the PATCH already saved it — this is idempotent.
+        # A template in the body is saved here, for standalone use without the dialog's PATCH (which has
+        # already saved the same one). A dry run only previews it.
         new_template = body.name_template.strip()
         if new_template:
-            # The SIXTH door onto the title collision, and the only one that goes on to retitle the
-            # collections on Plex itself (`reconcile_row_rename_iter`, below). The SPA reaches it
-            # through the rename page, which PATCHes first and so is already guarded — but this
-            # endpoint documents standalone use one line up, and an API client taking that route
-            # could hand two rows one title, or overwrite the global template, with nothing to stop
-            # it. Checked BEFORE either write, so a refusal renames nothing here or on Plex.
+            # This endpoint retitles the collections on Plex and works without a PATCH first, so it runs the
+            # same title checks, BEFORE either write: a refusal renames nothing here or on Plex.
             reject_season_name_without_seasons(
                 new_template,
                 [] if slug == DEFAULT_SLUG else list(collection.seasons or []),
@@ -912,15 +908,13 @@ async def rename_collection_stream(collection_id: int, body: RenameRequest, requ
                 library_keys=collection.library_keys or [],
                 theme=reconcile.theme_of(session, collection),
             )
-            # Same rule as the PATCH handler: the DEFAULT row's title IS the global setting, and its
-            # own column must stay empty. Writing it here would undo that guard within the same
-            # flow — the rename screen PATCHes and then immediately POSTs to this endpoint, so a
-            # column cleared one request ago came straight back.
-            if slug == DEFAULT_SLUG:
-                SettingsStore(session).set("row.name_template", new_template)
-            else:
-                collection.name_template = new_template
-            session.commit()
+            # The DEFAULT row's title IS the global setting, and its own column must stay empty, as in PATCH.
+            if not body.dry_run:
+                if slug == DEFAULT_SLUG:
+                    SettingsStore(session).set("row.name_template", new_template)
+                else:
+                    collection.name_template = new_template
+                session.commit()
         else:
             # No template in the body — read the current one from the DB (already saved by PATCH).
             new_template = collection.name_template or collection.name
