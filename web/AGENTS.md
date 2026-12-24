@@ -23,7 +23,7 @@ All from the repo root with `pnpm -C web`. The scripts are in `web/package.json`
 ## API types
 
 - `web/src/lib/api-schema.d.ts` is generated. Never edit it by hand.
-- `pnpm -C web gen:api` reads the backend on :5959, then falls back to `web/openapi.snapshot.json`.
+- `pnpm -C web gen:api` reads `web/openapi.snapshot.json`, never a running backend.
 - When a backend route or response model changes, refresh the snapshot. The command is in
   `tests/unit/test_openapi_snapshot.py`. Then run `gen:api`.
 
