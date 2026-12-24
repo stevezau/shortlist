@@ -54,6 +54,11 @@ class TestGet:
         assert http_retry.get("http://svc/x", attempts=3).status_code == 200
         assert len(calls) == 2
 
+    def test_a_caller_can_keep_a_429_for_itself(self, monkeypatch):
+        calls = _responder(monkeypatch, [httpx.Response(429), httpx.Response(200)])
+        r = http_retry.get("http://svc/x", attempts=3, retry_status=http_retry.SERVER_ERROR_STATUS)
+        assert r.status_code == 429 and len(calls) == 1
+
     def test_does_not_retry_a_404(self, monkeypatch):
         calls = _responder(monkeypatch, [httpx.Response(404), httpx.Response(200)])
         r = http_retry.get("http://svc/x", attempts=3)

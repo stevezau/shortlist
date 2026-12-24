@@ -139,7 +139,13 @@ class MdbListClient:
         """
         kind = "movie" if media_type is MediaType.MOVIE else "show"
         try:
-            r = http_retry.get(f"{API}/tmdb/{kind}/{tmdb_id}", params={"apikey": self._api_key}, timeout=self._timeout)
+            # A 429 here is the daily quota: waiting and asking again only stalls the run.
+            r = http_retry.get(
+                f"{API}/tmdb/{kind}/{tmdb_id}",
+                params={"apikey": self._api_key},
+                timeout=self._timeout,
+                retry_status=http_retry.SERVER_ERROR_STATUS,
+            )
         except httpx.HTTPError as e:
             logger.warning("MDBList unreachable for {} {}: {}", kind, tmdb_id, type(e).__name__)
             self._note_failure("unreachable")

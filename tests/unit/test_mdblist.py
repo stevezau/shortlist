@@ -234,9 +234,12 @@ class TestMdbListRating:
 
     @respx.mock
     def test_429_raises_rate_limit_error(self):
-        respx.get("https://api.mdblist.com/tmdb/movie/5").mock(return_value=httpx.Response(429))
+        route = respx.get("https://api.mdblist.com/tmdb/movie/5").mock(
+            return_value=httpx.Response(429, headers={"Retry-After": "60"})
+        )
         with pytest.raises(MdbListRateLimitError):
             MdbListClient("k").rating(5, MediaType.MOVIE, "imdb")
+        assert route.call_count == 1, "a spent daily quota does not come back in a minute"
 
     @respx.mock
     def test_missing_source_or_soft_error_returns_none(self):

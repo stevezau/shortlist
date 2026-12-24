@@ -42,7 +42,6 @@ KEENABLE_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search"
 KEENABLE_PUBLIC_SEARCH_URL = f"{KEENABLE_DESTINATION}/v1/search/public"
 # 429 is left out: Keenable's keyless hourly cap answers with a Retry-After of up to an hour, so a retry
 # only waits and fails again. KeenableClient reads the 429 itself.
-_KEENABLE_RETRY_STATUS = frozenset({500, 502, 503, 504})
 _KEENABLE_HOURLY_CAP = (
     "Keenable's keyless limit of 1,000 searches an hour from this IP address is used up. "
     "A free Keenable API key removes it."
@@ -634,7 +633,7 @@ class KeenableClient:
             KEENABLE_SEARCH_URL if self._api_key else KEENABLE_PUBLIC_SEARCH_URL,
             attempts=1 if bounded else 2,
             status_attempts=1 if bounded else 3,
-            retry_status=_KEENABLE_RETRY_STATUS,
+            retry_status=http_retry.SERVER_ERROR_STATUS,
             **({"follow_redirects": False} if bounded else {}),
             headers=headers,
             json={

@@ -131,21 +131,30 @@ DEFAULT_TIMEOUT_S = 30.0
 
 # GET (idempotent): any transient network error is retriable, as is a rate-limit or server error.
 _GET_RETRY_EXC: tuple[type[Exception], ...] = (httpx.TimeoutException, httpx.TransportError)
-_GET_RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
+SERVER_ERROR_STATUS = frozenset({500, 502, 503, 504})  # for a caller that handles a 429 itself
+_GET_RETRY_STATUS = SERVER_ERROR_STATUS | {429}
 # Mutations: only errors that prove the request never landed, plus an explicit 429.
 _WRITE_RETRY_EXC: tuple[type[Exception], ...] = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
 _WRITE_RETRY_STATUS = frozenset({429})
 
 
-def get(url: str, *, attempts: int = DEFAULT_ATTEMPTS, status_attempts: int | None = None, **kwargs) -> httpx.Response:
-    """GET with full transient-failure retry (timeouts, connection errors, 429, 5xx)."""
+def get(
+    url: str,
+    *,
+    attempts: int = DEFAULT_ATTEMPTS,
+    status_attempts: int | None = None,
+    retry_status: frozenset[int] = _GET_RETRY_STATUS,
+    **kwargs,
+) -> httpx.Response:
+    """GET with full transient-failure retry (timeouts, connection errors, 429, 5xx). A caller that
+    handles a 429 itself narrows ``retry_status``."""
     return _send(
         "GET",
         url,
         attempts=attempts,
         status_attempts=status_attempts,
         retry_exc=_GET_RETRY_EXC,
-        retry_status=_GET_RETRY_STATUS,
+        retry_status=retry_status,
         **kwargs,
     )
 
