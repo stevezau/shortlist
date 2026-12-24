@@ -1,4 +1,7 @@
-"""Alembic environment — offline/online migration runner."""
+"""Alembic environment: runs the migrations over a live connection.
+
+There is no offline (`--sql`) mode: the migrations inspect the database to decide what is left to do.
+"""
 
 from alembic import context
 from sqlalchemy import engine_from_config, pool
@@ -9,19 +12,7 @@ config = context.config
 target_metadata = Base.metadata
 
 
-def run_migrations_offline() -> None:
-    context.configure(
-        url=config.get_main_option("sqlalchemy.url"),
-        target_metadata=target_metadata,
-        literal_binds=True,
-        dialect_opts={"paramstyle": "named"},
-        render_as_batch=True,
-    )
-    with context.begin_transaction():
-        context.run_migrations()
-
-
-def run_migrations_online() -> None:
+def run_migrations() -> None:
     connectable = engine_from_config(
         config.get_section(config.config_ini_section, {}),
         prefix="sqlalchemy.",
@@ -33,7 +24,4 @@ def run_migrations_online() -> None:
             context.run_migrations()
 
 
-if context.is_offline_mode():
-    run_migrations_offline()
-else:
-    run_migrations_online()
+run_migrations()
