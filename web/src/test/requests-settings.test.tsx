@@ -165,15 +165,9 @@ describe("RequestsSettings", () => {
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
 
     const payload = putSettings.mock.calls.at(-1)?.[0] ?? {};
-    expect(payload["requests.enabled"]).toBe(true);
-    expect(payload["requests.min_rating"]).toBe(7);
-    expect(payload["requests.max_per_run"]).toBe(5);
-    // The connection is owned by Connections now — saving Requests must NEVER emit the URL/key,
-    // or a stale/empty form value would silently wipe the API key saved there.
-    expect(payload).not.toHaveProperty("requests.radarr.apikey");
-    expect(payload).not.toHaveProperty("requests.radarr.url");
-    expect(payload).not.toHaveProperty("requests.sonarr.apikey");
-    expect(payload).not.toHaveProperty("requests.sonarr.url");
+    // Only what was touched. Re-sending the rest would undo a change made elsewhere since the page
+    // opened, and the connection's URL and key belong to Connections.
+    expect(payload).toEqual({ "requests.enabled": true });
   });
 
   it("saves held genres and tags, and loads the ones already saved", async () => {
@@ -211,13 +205,13 @@ describe("RequestsSettings", () => {
     await userEvent.click(shows.getByRole("button", { name: "Add tag anime" }));
     await waitFor(() =>
       expect(putSettings.mock.calls.at(-1)?.[0]).toMatchObject({
-        "requests.hold_genres": [99],
         "requests.hold_show_genres": [10764],
         "requests.hold_show_tags": { "210024": "anime" },
-        "requests.hold_show_except_companies": {},
-        "requests.hold_show_except_min_rating": 8.5,
       }),
     );
+    for (const [payload] of putSettings.mock.calls) {
+      expect(Object.keys(payload).filter((key) => !key.startsWith("requests.hold_show_"))).toEqual([]);
+    }
   });
 
   it("hides the hold picks while auto-send is off, when every title waits anyway", async () => {
@@ -329,10 +323,7 @@ describe("RequestsSettings", () => {
     expect(screen.getByText(/Season 1 only/)).toBeTruthy();
     await waitFor(() =>
       expect(putSettings).toHaveBeenCalledWith(
-        expect.objectContaining({
-          "requests.sonarr.monitor": "firstSeason",
-          "requests.season_count": 1,
-        }),
+        expect.objectContaining({ "requests.sonarr.monitor": "firstSeason" }),
       ),
     );
   });
@@ -354,10 +345,7 @@ describe("RequestsSettings", () => {
     await userEvent.click(screen.getByRole("button", { name: "More seasons" }));
     await waitFor(() =>
       expect(putSettings).toHaveBeenCalledWith(
-        expect.objectContaining({
-          "requests.sonarr.monitor": "lastSeason",
-          "requests.season_count": 3,
-        }),
+        expect.objectContaining({ "requests.season_count": 3 }),
       ),
     );
   });
@@ -460,8 +448,7 @@ describe("RequestsSettings", () => {
       );
       await waitFor(() => {
         const saved = putSettings.mock.calls.at(-1)![0];
-        expect(saved["requests.language_mode"]).toBe("prefer");
-        expect(saved["requests.min_rating_other"]).toBeNull();
+        expect(saved).toEqual({ "requests.language_mode": "prefer" });
       });
     });
 

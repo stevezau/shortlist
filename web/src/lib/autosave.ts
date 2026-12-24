@@ -60,22 +60,48 @@ export interface AutosavedSettings {
  * {@link useAutosave} wiring — so a section only supplies its state and how to map it to a payload.
  *
  * @param value - The edited state to watch. Compared by content, so building it inline is fine.
- * @param toValues - Maps the current state to the settings payload to PUT. Return `null` to skip
+ * @param toValues - Maps the current state to the settings the section owns. Return `null` to skip
  *   this save entirely (e.g. an invalid cron) — the `saved` flag is left untouched, not reset.
+ * @param changedOnly - Send only the keys the owner has changed. A section copies the settings when it
+ *   opens, so sending all of them undoes whatever another tab or an assistant has changed since.
  * @returns The pending/error/saved flags and a `retry`, ready to spread into {@link SaveStatus}.
  */
 export function useAutosavedSettings<T>(
   value: T,
   toValues: () => Settings | null,
+  { changedOnly = false }: { changedOnly?: boolean } = {},
 ): AutosavedSettings {
   const save = useSaveSettings();
   const [saved, setSaved] = useState(false);
+  // What the server holds, as far as this form knows: what it opened with, then what it has saved.
+  const [opened] = useState(toValues);
+  const baseline = useRef<Settings>({ ...opened });
+  // Sent and not yet confirmed. Resent until a save succeeds, even when edited back to the baseline:
+  // the server may have stored the earlier value.
+  const unconfirmed = useRef(new Set<string>());
 
   const retry = useAutosave(value, () => {
     const values = toValues();
     if (values === null) return;
+    const changed: Settings = changedOnly
+      ? Object.fromEntries(
+          Object.entries(values).filter(
+            ([key, next]) =>
+              unconfirmed.current.has(key) || JSON.stringify(next) !== JSON.stringify(baseline.current[key]),
+          ),
+        )
+      : values;
+    if (Object.keys(changed).length === 0) return;
+    Object.keys(changed).forEach((key) => unconfirmed.current.add(key));
     setSaved(false);
-    save.mutate(values, { onSuccess: () => setSaved(true) });
+    // React Query calls this for the latest save only, and that one carries every unconfirmed key.
+    save.mutate(changed, {
+      onSuccess: () => {
+        Object.assign(baseline.current, changed);
+        unconfirmed.current.clear();
+        setSaved(true);
+      },
+    });
   });
 
   return {

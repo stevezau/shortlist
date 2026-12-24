@@ -613,7 +613,7 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
       "requests.auto_user_tag": form.autoUserTag,
     };
     return values;
-  });
+  }, { changedOnly: true });
 
   // In Settings the page's save bar reports this section like every other one, so the card doesn't
   // open on an empty status line.
