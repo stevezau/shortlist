@@ -15,11 +15,12 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
+from functools import cached_property
 
-import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
+from shortlist.engine.clients.keyed_api import KeyedApiClient
 from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
 from shortlist.engine.show_seasons import aired_sonarr_seasons, describe_seasons, pick_season_numbers
 
@@ -98,46 +99,21 @@ def json_shape(value: object) -> str:
     return _JSON_TYPES.get(type(value), "an unknown type")
 
 
-class _ArrClient:
-    """Shared HTTP plumbing for the two apps; subclasses add the movie/series specifics."""
+class _ArrClient(KeyedApiClient[ArrTarget]):
+    """What the two apps share beyond the transport; subclasses add the movie/series specifics."""
 
     app_name = "Arr"
+    error = ArrError
 
-    def __init__(
-        self,
-        target: ArrTarget,
-        *,
-        # Radarr/Sonarr run on the same LAN as Plex, not across the internet — the shared default is
-        # already generous for a local call, so no override is needed.
-        timeout: float = http_retry.DEFAULT_TIMEOUT_S,
-        min_write_interval: float = 1.0,
-        write_clock: list[float] | None = None,
-    ):
-        self._target = target
-        self._base = target.url.rstrip("/")
-        self._timeout = timeout
-        self._min_write_interval = min_write_interval
-        # The write clock belongs to the SERVER, not to this client. Per-row request settings mean
-        # several clients can point at ONE Radarr with different root folders, and a clock each would
-        # multiply the write rate to that server by the number of rows — exactly what rule 6 exists to
-        # prevent. Callers building more than one client for the same URL pass a shared list; a lone
-        # client owns its own, so nothing else has to change.
-        self._write_clock = write_clock if write_clock is not None else [0.0]
-        self._existing_tags: dict[str, int] | None = None  # lowercased label -> id, fetched once per run
-        self._resolved: dict[str, int] = {}  # lowercased label -> id, memoised across titles
+    _existing_tags: dict[str, int] | None = None  # lowercased label -> id, fetched once per run
 
-    def _headers(self) -> dict[str, str]:
-        return {"X-Api-Key": self._target.api_key}
+    @cached_property
+    def _resolved(self) -> dict[str, int]:
+        """Lowercased label -> id, memoised across titles."""
+        return {}
 
     def _get(self, path: str, **params: object) -> object:
-        try:
-            r = http_retry.get(f"{self._base}{path}", headers=self._headers(), params=params, timeout=self._timeout)
-        except httpx.HTTPError as e:
-            # str(e) can embed the request URL but never the api key (that's a header) — still, keep
-            # the message generic so no target detail leaks into events.
-            raise ArrError(f"{self.app_name} unreachable ({type(e).__name__})") from e
-        if r.status_code == 401:
-            raise ArrError(f"{self.app_name} rejected the API key")
+        r = self._send_get(path, params)
         if r.status_code != 200:
             raise ArrError(f"{self.app_name} GET {path} returned HTTP {r.status_code}")
         try:
@@ -148,31 +124,17 @@ class _ArrClient:
             raise ArrError(f"{self.app_name} GET {path} answered with a body that is not JSON") from e
 
     def _post(self, path: str, body: dict) -> dict:
-        self._throttle()
-        try:
-            # A POST adds a movie/series — retry only when it provably never landed (connect error) or
-            # was rate-limited (429), never on a read timeout, so we can't double-add a title.
-            r = http_retry.request(
-                "POST", f"{self._base}{path}", headers=self._headers(), json=body, timeout=self._timeout
-            )
-        except httpx.HTTPError as e:
-            raise ArrError(f"{self.app_name} unreachable ({type(e).__name__})") from e
-        if r.status_code == 401:
-            raise ArrError(f"{self.app_name} rejected the API key")
+        r = self._send_post(path, body, self._headers())
         # Radarr/Sonarr answer a duplicate add with 400 and a validation body; treat every non-2xx
-        # as an error the caller records, but keep the app's own message (it never contains secrets).
+        # as an error the caller records, with the app's own message.
         if r.status_code >= 300:
-            raise ArrError(f"{self.app_name} refused the add (HTTP {r.status_code}): {_first_error(r)}")
+            raise ArrError(f"{self.app_name} refused the add (HTTP {r.status_code}): {http_retry.error_text(r)}")
         try:
             return r.json()
         except ValueError as e:
             # The write succeeded; a non-JSON 2xx body (a proxy's page) must not escape as a bare ValueError
             # and lose the pass's recorded outcomes.
             raise ArrError(f"{self.app_name} answered with a body that is not JSON") from e
-
-    def _throttle(self) -> None:
-        """At most one write per ``min_write_interval`` seconds — be a polite client (rule 6 spirit)."""
-        self._write_clock[0] = http_retry.throttle(self._write_clock[0], self._min_write_interval)
 
     def ping(self) -> str:
         """A tiny authenticated call for the settings 'Test' button; returns a friendly version line."""
@@ -565,24 +527,3 @@ def _match_tvdb(results: object, tvdb_id: int) -> dict | None:
         if isinstance(item, dict) and item.get("tvdbId") == tvdb_id:
             return item
     return None
-
-
-def _first_error(response: httpx.Response) -> str:
-    """Pull the app's own human message out of a validation-error body, if there is one.
-
-    Passed through ``redact()`` on every return path: this text lands straight in an ``ArrError``
-    message, and ``ArrError``'s own docstring promises the URL/api key never appear in it — a
-    non-JSON body (a proxy or error page) is the one case that isn't the app's own well-formed
-    validation JSON, so it gets no special trust.
-    """
-    try:
-        payload = response.json()
-    except ValueError:
-        return http_retry.redact(response.text[:200])
-    if isinstance(payload, list) and payload:
-        first = payload[0]
-        if isinstance(first, dict):
-            return http_retry.redact(str(first.get("errorMessage") or first.get("message") or first))
-    if isinstance(payload, dict):
-        return http_retry.redact(str(payload.get("message") or payload))
-    return http_retry.redact(str(payload)[:200])

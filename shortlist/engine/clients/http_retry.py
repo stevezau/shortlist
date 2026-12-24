@@ -96,6 +96,28 @@ def redact(text: str) -> str:
     return cleaned
 
 
+MAX_ERROR_TEXT = 200  # an error message lands in the UI and in `events`; a whole proxy page does not belong there
+
+
+def error_text(response: httpx.Response) -> str:
+    """A server's own message from an error body, redacted and then cut to ``MAX_ERROR_TEXT``.
+
+    Redacted BEFORE the cut, never after: a slice can leave half a key, which no pattern recognises.
+    """
+    try:
+        payload = response.json()
+    except ValueError:
+        message: object = response.text
+    else:
+        if isinstance(payload, list) and payload and isinstance(payload[0], dict):
+            payload = payload[0]  # Radarr/Sonarr answer a refused write with a list of validation failures
+        if isinstance(payload, dict):
+            message = payload.get("errorMessage") or payload.get("message") or payload
+        else:
+            message = payload
+    return redact(str(message))[:MAX_ERROR_TEXT]
+
+
 DEFAULT_ATTEMPTS = 3
 BASE_BACKOFF_S = 1.0
 MAX_BACKOFF_S = 20.0

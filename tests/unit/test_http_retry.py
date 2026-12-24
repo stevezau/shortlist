@@ -141,3 +141,39 @@ class TestRedact:
         out = redact(text)
         assert secret not in out
         assert "REDACTED" in out
+
+
+class TestErrorText:
+    """The one reader for a refusal body, shared by the Radarr/Sonarr and Overseerr clients."""
+
+    def test_a_key_crossing_the_limit_is_redacted_whole(self):
+        # Cut first, this leaves a stub too short for the pattern to recognise.
+        key = "sk-ant-" + "A" * 40
+        body = "x" * (http_retry.MAX_ERROR_TEXT - 12) + " " + key
+        text = http_retry.error_text(httpx.Response(502, text=body))
+        assert "sk-ant" not in text
+        assert text.endswith("REDACTED")
+
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(httpx.Response(400, text="y" * 1000), id="text"),
+            pytest.param(httpx.Response(400, json={"message": "y" * 1000}), id="object"),
+            pytest.param(httpx.Response(400, json=[{"errorMessage": "y" * 1000}]), id="validation-list"),
+        ],
+    )
+    def test_every_shape_is_cut_to_the_limit(self, response):
+        assert http_retry.error_text(response) == "y" * http_retry.MAX_ERROR_TEXT
+
+    @pytest.mark.parametrize(
+        ("payload", "expected"),
+        [
+            ([{"errorMessage": "already added"}], "already added"),
+            ([{"message": "no profile"}], "no profile"),
+            ({"message": "quota spent"}, "quota spent"),
+            ({"error": "x"}, "{'error': 'x'}"),
+            ([], "[]"),
+        ],
+    )
+    def test_reads_the_servers_own_message(self, payload, expected):
+        assert http_retry.error_text(httpx.Response(400, json=payload)) == expected

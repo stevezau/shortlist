@@ -71,6 +71,7 @@ class TestRadarrAddMovie:
         assert body["qualityProfileId"] == 4
         assert body["rootFolderPath"] == "/movies"
         assert body["monitored"] is True
+        assert body["minimumAvailability"] == "released"
         assert body["addOptions"] == {"searchForMovie": True}
         assert body["tmdbId"] == 273481  # carried through from the lookup resource
         assert body["tags"] == []  # no tag configured on this target -> no tag call, empty list
@@ -276,6 +277,44 @@ class TestRadarrAddMovie:
         with pytest.raises(ArrError) as excinfo:
             RadarrClient(RADARR).add_movie(273481, dry_run=False)
         assert "already been added" in str(excinfo.value)
+
+
+def _refuse_add(response: httpx.Response) -> str:
+    """Post one movie, have Radarr answer the add with ``response``, and return the error's text."""
+    respx.get("http://radarr.test/api/v3/movie/lookup/tmdb").mock(return_value=httpx.Response(200, json=MOVIE_LOOKUP))
+    respx.post("http://radarr.test/api/v3/movie").mock(return_value=response)
+    with pytest.raises(ArrError) as excinfo:
+        RadarrClient(RADARR).add_movie(273481, dry_run=False)
+    return str(excinfo.value)
+
+
+class TestAnErrorBodyNeverCarriesAKeyIntoTheError:
+    ECHO = "bad request to http://radarr.test/api/v3/movie?apikey=CANARY"
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(httpx.Response(400, text=f"<html>{ECHO}</html>"), id="html-page"),
+            pytest.param(httpx.Response(400, json={"message": ECHO}), id="object-with-a-message"),
+            pytest.param(httpx.Response(400, json={"path": ECHO}), id="object-without-a-message"),
+            pytest.param(httpx.Response(400, json=[{"errorMessage": ECHO}]), id="validation-list"),
+            pytest.param(httpx.Response(400, json=ECHO), id="bare-string"),
+        ],
+    )
+    def test_a_refused_add_redacts_whatever_shape_the_body_has(self, response):
+        text = _refuse_add(response)
+        assert "HTTP 400" in text
+        assert "apikey=REDACTED" in text
+        assert "CANARY" not in text
+
+    @respx.mock
+    def test_an_empty_list_body_is_still_a_refused_add(self):
+        assert "HTTP 400" in _refuse_add(httpx.Response(400, json=[]))
+
+    @respx.mock
+    def test_a_2xx_that_is_not_json_raises_the_client_error(self):
+        assert "not JSON" in _refuse_add(httpx.Response(200, text="<html>sso</html>"))
 
 
 class TestSonarrAddSeries:

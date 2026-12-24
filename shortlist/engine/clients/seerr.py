@@ -19,11 +19,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import json_shape
+from shortlist.engine.clients.keyed_api import KeyedApiClient
 from shortlist.engine.models import MediaType, SeerrTarget
 from shortlist.engine.show_seasons import describe_seasons
 
@@ -122,10 +122,11 @@ class PartialRead(SeerrError):
     """
 
 
-class SeerrClient:
-    """Talks to one Overseerr/Jellyseerr instance. Mirrors the shape of ``_ArrClient``."""
+class SeerrClient(KeyedApiClient[SeerrTarget]):
+    """Talks to one Overseerr/Jellyseerr instance."""
 
     app_name = "Overseerr"
+    error = SeerrError
 
     #: ``/media``, ``/user`` and ``/blocklist`` are paged. Sized from a measurement, not a guess: a
     #: real server holds 26,941 media rows, and walking it at Overseerr's own UI page size of 100 took
@@ -141,50 +142,20 @@ class SeerrClient:
     #: 25 pages is 500 titles, far past anyone's real watchlist.
     _WATCHLIST_MAX_PAGES = 25
 
-    def __init__(
-        self,
-        target: SeerrTarget,
-        *,
-        timeout: float = http_retry.DEFAULT_TIMEOUT_S,
-        min_write_interval: float = 1.0,
-        write_clock: list[float] | None = None,
-    ):
-        self._target = target
-        self._base = target.url.rstrip("/")
-        self._timeout = timeout
-        self._min_write_interval = min_write_interval
-        # Shared per SERVER by the caller, for the same reason the Arr clients share one: several
-        # clients pointing at one instance must not multiply the write rate (plex-safety rule 6).
-        self._write_clock = write_clock if write_clock is not None else [0.0]
-        # Both memoised per client, and the error deliberately as well: without it a run with an
-        # unreachable Overseerr re-walks /media (three HTTP retries deep) once per title it is about
-        # to send, and every one of those walks fails for the same reason.
-        self._media_state: dict[tuple[str, int], str] | None = None
-        self._media_error: SeerrError | None = None
-        self._blocklist: set[tuple[str, int]] | None = None
+    # Both reads are memoised per client, and the error deliberately as well: without it a run with an
+    # unreachable Overseerr re-walks /media (three HTTP retries deep) once per title it is about to
+    # send, and every one of those walks fails for the same reason.
+    _media_state: dict[tuple[str, int], str] | None = None
+    _media_error: SeerrError | None = None
+    _blocklist: set[tuple[str, int]] | None = None
 
     @property
     def target(self) -> SeerrTarget:
         """Which instance this client talks to — so a caller can key a client cache by it."""
         return self._target
 
-    def _headers(self, *, as_user: int = 0) -> dict[str, str]:
-        headers = {"X-Api-Key": self._target.api_key}
-        if as_user:
-            # The API key acts AS this account: its permissions, quota and approval, not the key's own
-            # (Overseerr, Seerr and Jellyseerr `server/middleware/auth.ts`).
-            headers["X-API-User"] = str(as_user)
-        return headers
-
     def _get(self, path: str, *, permission: str = _MANAGE_REQUESTS, **params: object) -> object:
-        try:
-            r = http_retry.get(
-                f"{self._base}/api/v1{path}", headers=self._headers(), params=params or None, timeout=self._timeout
-            )
-        except httpx.HTTPError as e:
-            raise SeerrError(f"{self.app_name} unreachable ({type(e).__name__})") from e
-        if r.status_code == 401:
-            raise SeerrError(f"{self.app_name} rejected the API key")
+        r = self._send_get(f"/api/v1{path}", params)
         if r.status_code == 403:
             raise SeerrError(_FORBIDDEN.format(app=self.app_name, permission=permission))
         if r.status_code != 200:
@@ -197,35 +168,22 @@ class SeerrClient:
             raise SeerrError(f"{self.app_name} returned a non-JSON body. Check the URL and any proxy") from e
 
     def _post(self, path: str, body: dict, *, as_user: int = 0) -> dict:
-        self._throttle()
-        try:
-            # Retried only where it provably never landed (connect error) or was rate-limited, never
-            # on a read timeout — a retried request would file the title twice.
-            r = http_retry.request(
-                "POST",
-                f"{self._base}/api/v1{path}",
-                headers=self._headers(as_user=as_user),
-                json=body,
-                timeout=self._timeout,
-            )
-        except httpx.HTTPError as e:
-            raise SeerrError(f"{self.app_name} unreachable ({type(e).__name__})") from e
-        if r.status_code == 401:
-            raise SeerrError(f"{self.app_name} rejected the API key")
+        headers = self._headers()
+        if as_user:
+            # The API key acts AS this account: its permissions, quota and approval, not the key's own
+            # (Overseerr, Seerr and Jellyseerr `server/middleware/auth.ts`).
+            headers["X-API-User"] = str(as_user)
+        r = self._send_post(f"/api/v1{path}", body, headers)
         if r.status_code == 403:
             # Filing a request is refused for the ACCOUNT it is filed as: no Request permission, a
             # spent quota, or a blocklisted title (`routes/request.ts`), and the instance says which.
-            raise SeerrError(f"{self.app_name} refused the request: {_first_error(r)}")
+            raise SeerrError(f"{self.app_name} refused the request: {http_retry.error_text(r)}")
         if r.status_code >= 300:
-            raise SeerrError(f"{self.app_name} refused the request (HTTP {r.status_code}): {_first_error(r)}")
+            raise SeerrError(f"{self.app_name} refused the request (HTTP {r.status_code}): {http_retry.error_text(r)}")
         try:
             return r.json()
         except ValueError:
             return {}
-
-    def _throttle(self) -> None:
-        """At most one write per ``min_write_interval`` seconds — be a polite client (rule 6 spirit)."""
-        self._write_clock[0] = http_retry.throttle(self._write_clock[0], self._min_write_interval)
 
     def whoami(self) -> int | None:
         """The id of the account this API key acts as, or None if it cannot be read.
@@ -698,20 +656,3 @@ def int_or_none(value: object) -> int | None:
         return int(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
         return None
-
-
-def _first_error(response: httpx.Response) -> str:
-    """Pull the app's own human message out of an error body, if there is one.
-
-    Redacted on every path: this text lands in a ``SeerrError`` message, whose docstring promises no
-    URL or api key appears in it.
-    """
-    try:
-        payload = response.json()
-    except ValueError:
-        return http_retry.redact(response.text)[:200]
-    # Redacted BEFORE truncating, never after: slicing can cut a secret pattern in half, and half a
-    # pattern matches nothing — so `redact(text[:200])` is exactly how a key survives redaction.
-    if isinstance(payload, dict):
-        return http_retry.redact(str(payload.get("message") or payload))[:200]
-    return http_retry.redact(str(payload))[:200]
