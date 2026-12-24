@@ -27,16 +27,17 @@ def utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def as_utc(value: datetime) -> datetime:
+    """Re-attach UTC to a DB datetime: SQLite hands timezone-aware columns back naive."""
+    return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
 def iso_utc(value: datetime | None) -> str | None:
     """Serialize a DB datetime with an explicit UTC offset.
 
-    SQLite hands timezone-aware columns back as naive datetimes; without re-attaching UTC,
-    `isoformat()` has no offset and browsers parse it as local time — shifting the audit
-    trail by the viewer's UTC offset.
+    Without one, browsers parse the text as local time and shift the audit trail by the viewer's UTC offset.
     """
-    if value is None:
-        return None
-    return (value if value.tzinfo else value.replace(tzinfo=UTC)).isoformat()
+    return None if value is None else as_utc(value).isoformat()
 
 
 # The seeded "Picked for You" row (migration 0003). It is the one row whose name, size and curation
