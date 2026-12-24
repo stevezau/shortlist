@@ -223,6 +223,8 @@ CATALOG: tuple[JobKind, ...] = (
         writes_plex=False,  # local filesystem only
         schedule_job_id="db-backup",
         schedule_setting="backup.cron",
+        # Each backup is a whole copy, so the next good one is the retry of a failed one.
+        later_success_clears_failure=True,
     ),
     JobKind(
         kind="watch.reconcile",
@@ -1471,10 +1473,10 @@ def _backup_take(state, payload: dict) -> dict:
     The one job whose failure nobody would notice until they needed the backup — which is the worst
     possible moment to discover a month of `logger.exception` nobody read.
     """
-    from shortlist.server.services.backup import take_backup
+    from shortlist.server.services.backup import write_backup
 
-    kwargs = {"max_keep": int(payload["max_keep"])} if payload.get("max_keep") else {}
-    path = take_backup(state.config_dir, label=payload.get("label") or "scheduled", **kwargs)
+    # A failed copy raises, so the job is retried and then reported as failed.
+    path = write_backup(state.config_dir, label=payload.get("label") or "scheduled")
     if path is None:
         return {"path": "", "detail": "No database to back up yet"}
     return {"path": str(path), "detail": f"Backed up to {path.name}"}
