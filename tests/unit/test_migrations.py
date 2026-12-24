@@ -23,12 +23,16 @@ from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
 from alembic.script import ScriptDirectory
 
+from shortlist.server.db import session as db_session
 from shortlist.server.db.models import Base
 from shortlist.server.db.session import (
     MigrationBackupError,
+    UnknownRevisionError,
     make_engine,
 )
 from shortlist.server.db.session import run_migrations as _migrate
+from shortlist.server.services import backup as backup_mod
+from tests.conftest import freeze_clock
 from tests.db_helpers import disposing_engine
 from tests.migration_helpers import alembic_config, run_migrations, upgrade_to
 
@@ -520,6 +524,91 @@ class TestThePreMigrationBackup:
 
         assert len(self._backups(tmp_path)) == 1
         assert self._backups(tmp_path)[0].endswith("_pre-migration.db")
+
+
+def _boot_at(monkeypatch: pytest.MonkeyPatch, config_dir: Path, minute: int) -> None:
+    """One boot at its own minute: backup names carry the time, and real restarts never share a second."""
+    freeze_clock(monkeypatch, backup_mod, datetime(2026, 12, 1, 3, minute))
+    run_migrations(config_dir)
+
+
+def _older_backups(config_dir: Path, count: int) -> list[str]:
+    """`count` backups the owner already had, dated before anything a test boot takes."""
+    backups = config_dir / "backups"
+    backups.mkdir(exist_ok=True)
+    names = [f"shortlist_202611{day:02d}_030000_scheduled.db" for day in range(1, count + 1)]
+    for day, name in enumerate(names, 1):
+        (backups / name).write_bytes(b"an earlier backup")
+        os.utime(backups / name, (day, day))
+    return names
+
+
+class TestABootThatCannotUpgradeKeepsTheBackups:
+    """With `restart: unless-stopped` a boot that fails repeats for ever, and each one used to copy the
+    database and rotate: ten restarts replaced every backup the owner had."""
+
+    @staticmethod
+    def _backups(config_dir: Path) -> set[str]:
+        return {p.name for p in (config_dir / "backups").glob("*.db")}
+
+    def test_a_database_from_a_newer_version_is_refused_without_touching_anything(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        run_migrations(tmp_path)
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
+            con.execute("UPDATE alembic_version SET version_num = '9999'")
+        originals = set(_older_backups(tmp_path, 9))
+
+        for minute in range(11):
+            with pytest.raises(UnknownRevisionError) as refused:
+                _boot_at(monkeypatch, tmp_path, minute)
+
+        assert self._backups(tmp_path) == originals
+        assert _stamp(tmp_path) == "9999"
+        assert "9999" in str(refused.value)
+        assert str(tmp_path / "backups") in str(refused.value)
+
+    def test_an_upgrade_that_keeps_failing_keeps_the_first_and_the_newest_copy(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        upgrade_to(alembic_config(tmp_path), "0093")
+        originals = set(_older_backups(tmp_path, 9))
+
+        def _fail(cfg, revision):
+            raise RuntimeError("the migration raised")
+
+        monkeypatch.setattr(db_session.command, "upgrade", _fail)
+
+        for minute in range(11):
+            with pytest.raises(RuntimeError, match="the migration raised"):
+                _boot_at(monkeypatch, tmp_path, minute)
+
+        assert self._backups(tmp_path) == originals | {
+            "shortlist_20261201_030000_pre-migration.db",
+            "shortlist_20261201_031000_pre-migration.db",
+        }
+
+    def test_a_copy_taken_from_another_revision_is_not_thinned(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        upgrade_to(alembic_config(tmp_path), "0092")
+        monkeypatch.setattr(db_session.command, "upgrade", lambda cfg, revision: None)
+        _boot_at(monkeypatch, tmp_path, 0)
+        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
+            con.execute("UPDATE alembic_version SET version_num = '0093'")
+
+        for minute in (1, 2, 3):
+            _boot_at(monkeypatch, tmp_path, minute)
+
+        assert self._backups(tmp_path) == {
+            f"shortlist_20261201_03{minute:02d}00_pre-migration.db" for minute in (0, 1, 3)
+        }
+
+    def test_the_old_backups_rotate_once_the_upgrade_succeeds(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        upgrade_to(alembic_config(tmp_path), "0093")
+        originals = _older_backups(tmp_path, 10)
+
+        _boot_at(monkeypatch, tmp_path, 0)
+
+        assert self._backups(tmp_path) == {*originals[1:], "shortlist_20261201_030000_pre-migration.db"}
 
 
 @contextmanager
