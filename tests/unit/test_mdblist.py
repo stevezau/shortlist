@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import httpx
 import pytest
 import respx
+from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.mdblist import (
@@ -43,6 +47,16 @@ class _DictCache:
     def set(self, key, value, ttl_s):
         self.store[key] = value
         self.ttls[key] = ttl_s
+
+
+@contextmanager
+def _warnings() -> Iterator[list[str]]:
+    lines: list[str] = []
+    sink = logger.add(lambda m: lines.append(m.record["message"]), level="WARNING")
+    try:
+        yield lines
+    finally:
+        logger.remove(sink)
 
 
 class TestMdbListRating:
@@ -242,3 +256,50 @@ class TestMdbListRating:
         # the daily cap every time someone opens Settings.
         assert "137 of 1000" in MdbListClient("k").ping()
         assert route.call_count == 1
+
+
+class TestAnUnreadableReply:
+    """A 200 that is not a ratings reply: warned about, never cached, and never read as "no ratings"."""
+
+    URL = r"https://api\.mdblist\.com/tmdb/movie/\d+"
+
+    @respx.mock
+    @pytest.mark.parametrize(
+        "response",
+        [
+            pytest.param(httpx.Response(200, text="<html>proxy</html>"), id="html"),
+            pytest.param(httpx.Response(200, json=[]), id="list"),
+        ],
+    )
+    def test_a_reply_that_is_not_an_object_counts_toward_the_breaker(self, response):
+        route = respx.get(url__regex=self.URL).mock(return_value=response)
+        cache = _DictCache()
+        client = MdbListClient("k", cache=cache)
+
+        with _warnings() as lines:
+            for tmdb_id in range(1, 21):
+                assert client.rating(tmdb_id, MediaType.MOVIE, "imdb") is None
+
+        assert route.call_count == _BREAKER_TRIP
+        assert cache.store == {}
+        assert "unreadable" in lines[0]
+
+    @respx.mock
+    @pytest.mark.parametrize("body", [{"error": "x"}, {"ratings": None}], ids=["no-ratings", "null-ratings"])
+    def test_an_object_without_a_ratings_list_is_not_cached_and_not_an_outage(self, body):
+        route = respx.get(url__regex=self.URL).mock(return_value=httpx.Response(200, json=body))
+        cache = _DictCache()
+        client = MdbListClient("k", cache=cache)
+
+        with _warnings() as lines:
+            for tmdb_id in range(1, 21):
+                assert client.rating(tmdb_id, MediaType.MOVIE, "imdb") is None
+
+        assert route.call_count == 20
+        assert cache.store == {}
+        assert len(lines) == 20
+
+    @respx.mock
+    def test_ping_of_a_user_body_that_is_not_an_object_just_says_connected(self):
+        respx.get("https://api.mdblist.com/user").mock(return_value=httpx.Response(200, json=[1]))
+        assert MdbListClient("k").ping() == "Connected to MDBList"

@@ -72,7 +72,7 @@ class MdbListClient:
         # cached title is answered from SQLite — so this, not the number of titles inspected, is what
         # a caller rationing the free tier has to budget against. See `requests._gate_by_source`.
         self.live_lookups = 0
-        # Circuit breaker. Consecutive transport/5xx failures; at `_BREAKER_TRIP` the client stops
+        # Circuit breaker. Consecutive transport, HTTP and unreadable-reply failures; at `_BREAKER_TRIP` the client stops
         # calling MDBList for the rest of its life and answers None instantly. See `_note_failure`.
         self._consecutive_failures = 0
         self._circuit_open = False
@@ -163,13 +163,22 @@ class MdbListClient:
             logger.warning("MDBList returned HTTP {} for {} {}", r.status_code, kind, tmdb_id)
             self._note_failure(f"HTTP {r.status_code}")
             return None
-        self._consecutive_failures = 0  # a real answer clears the run of failures behind it
         try:
             data = r.json()
-        except ValueError:  # a 200 with a non-JSON body (proxy/error page)
+        except ValueError:
+            data = None
+        if not isinstance(data, dict):  # a proxy or error page, not MDBList answering
+            logger.warning("MDBList sent an unreadable reply for {} {}", kind, tmdb_id)
+            self._note_failure("unreadable reply")
             return None
+        ratings = data.get("ratings")
+        if not isinstance(ratings, list):
+            # Possibly an answer about this one title, so it does not count toward the breaker.
+            logger.warning("MDBList reply for {} {} has no list of ratings", kind, tmdb_id)
+            return None
+        self._consecutive_failures = 0  # a real answer clears the run of failures behind it
         out: dict[str, list] = {}
-        for entry in data.get("ratings", []) if isinstance(data, dict) else []:
+        for entry in ratings:
             if not isinstance(entry, dict):
                 continue
             source = str(entry.get("source", ""))
@@ -206,6 +215,8 @@ class MdbListClient:
         try:
             data = response.json()
         except ValueError:
+            return None
+        if not isinstance(data, dict):
             return None
         used = _parse_int(data.get("api_requests_count"))
         limit = _parse_int(data.get("api_requests"))
