@@ -9,27 +9,29 @@ import { ErrorState } from "@/components/query-boundary";
 import { SaveStatus } from "@/components/save-status";
 import { Segmented } from "@/components/segmented";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { describeCron } from "@/lib/cron";
-import { formatDate, formatSize, timeAgo } from "@/lib/format";
-import { queryKeys, useBuiltInScheduleLabel, useSaveSettings, useSettings } from "@/lib/queries";
+import { formatDate, formatSize, settingNumber, settingString, timeAgo } from "@/lib/format";
+import { queryKeys, useBuiltInScheduleLabel, useSaveSettings, useSchedule, useSettings } from "@/lib/queries";
 
 const RETENTION_OPTIONS = ["5", "10", "20", "30"];
 
-/** Mirrors the scheduler's own default (`DEFAULT_CRONS["backup.cron"]`, scheduler.py) — a blank
- *  `backup.cron` setting falls back to this, so the empty-state copy below has to describe THIS
- *  schedule rather than a hardcoded one that drifts from it. */
-const DEFAULT_BACKUP_CRON = "0 3 * * *";
-
-/** "every day at 3:00 AM" / "every 12 hours, at 17 minutes past" — whatever `backupCron` actually
- *  is, not a hardcoded "tonight at 3 AM" that would keep saying the default after it was changed via
- *  the picker above. */
+/** "every day at 3:00 AM" / "every 12 hours, at 17 minutes past": `cron` in the middle of a sentence. */
 function describeBackupSchedule(cron: string): string {
-  const description = describeCron(cron || DEFAULT_BACKUP_CRON);
+  const description = describeCron(cron);
   const first = description.charAt(0);
   if (!first) return "on its schedule";
   return first.toLowerCase() + description.slice(1);
 }
+
+/** A backup's file name without the parts every one of them shares. */
+function backupLabel(name: string): string {
+  return name.replace("shortlist_", "").replace(".db", "");
+}
+
+/** Said wherever a restore is offered or waiting: the database decides who may see which rows. */
+const RESTORE_RESETS_VISIBILITY = "Restoring also resets who can see which rows to the state in the backup.";
 
 /** When a waiting restore stops being applied: a day after it was asked for (`RESTORE_EXPIRES_AFTER`,
  *  server/services/backup.py). */
@@ -60,25 +62,29 @@ export function BackupPanel() {
   });
   const cancelRestore = useMutation({
     mutationFn: api.cancelRestore,
-    onSuccess: () => {
-      // Or the "Ready to restore" receipt from before comes back once the waiting notice goes.
-      restore.reset();
-      return refreshPending();
-    },
+    onSuccess: refreshPending,
   });
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null);
   const waiting = pendingRestore.data?.pending ?? null;
 
-  const backupCron = ((settings.data ?? {})["backup.cron"] as string) ?? "";
+  const backupCron = settingString(settings.data ?? {}, "backup.cron");
   const blankLabel = useBuiltInScheduleLabel("backup.take");
-  const backupMaxKeep =
-    ((settings.data ?? {})["backup.max_keep"] as number) ?? 10;
+  // What a blank `backup.cron` runs on. The server's to say, so no copy of it is kept here.
+  const defaultCron = useSchedule().data?.jobs.find((job) => job.kind === "backup.take")?.default_cron ?? "";
+  const backupMaxKeep = settingNumber(settings.data ?? {}, "backup.max_keep", 10);
 
   if (settings.isError || backups.isError || pendingRestore.isError) {
     const failed = settings.isError ? settings : backups.isError ? backups : pendingRestore;
     return <ErrorState error={failed.error} onRetry={() => void failed.refetch()} />;
   }
-  if (settings.isPending || backups.isPending || pendingRestore.isPending) return <p role="status" className="py-4 text-sm text-muted-foreground">Loading backups…</p>;
+  if (settings.isPending || backups.isPending || pendingRestore.isPending) {
+    return (
+      <div role="status" aria-label="Loading backups" className="space-y-2">
+        <Skeleton className="h-4 w-1/2" />
+        <Skeleton className="h-24 w-full" />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -111,18 +117,7 @@ export function BackupPanel() {
           <span className="text-xs text-muted-foreground">Keep:</span>
           <Segmented
             value={String(backupMaxKeep)}
-            onChange={(v) =>
-              saveSettings.mutate(
-                { "backup.max_keep": Number(v) },
-                {
-                  onSuccess: () => {
-                    queryClient.invalidateQueries({
-                      queryKey: queryKeys.settings,
-                    });
-                  },
-                },
-              )
-            }
+            onChange={(v) => saveSettings.mutate({ "backup.max_keep": Number(v) })}
             options={RETENTION_OPTIONS.map((v) => ({ value: v, label: v }))}
           />
         </div>
@@ -140,17 +135,14 @@ export function BackupPanel() {
             <span className="font-medium">Restore waiting.</span> Restart the
             container to swap in{" "}
             <span className="font-mono text-xs">
-              {waiting.backup.replace("shortlist_", "").replace(".db", "")}
+              {backupLabel(waiting.backup)}
             </span>
             ; a copy of the current database is saved first. Shortlist keeps
             running unchanged until then. If it has not restarted by{" "}
             {formatDate(restoreDeadline(waiting.requested_at))} the restore is
             dropped.
           </p>
-          <p className="text-muted-foreground">
-            Restoring also resets who can see which rows to the state in the
-            backup. Check Rows before restarting.
-          </p>
+          <p className="text-muted-foreground">{RESTORE_RESETS_VISIBILITY} Check Rows before restarting.</p>
           <Button
             size="sm"
             variant="outline"
@@ -168,37 +160,12 @@ export function BackupPanel() {
         </div>
       )}
 
-      {restore.isSuccess && !waiting && (
-        <div className="space-y-1.5">
-          <p className="text-sm text-success">{restore.data.message}</p>
-          {/* A restore is not a neutral rollback: the database decides who may see which rows, so
-              restoring one from before an audience was narrowed puts the wider audience back. */}
-          {restore.data.privacy_note && (
-            <p
-              role="alert"
-              className="rounded-md border border-warning/40 bg-warning/5 p-2 text-sm"
-            >
-              {restore.data.privacy_note}
-            </p>
-          )}
-        </div>
-      )}
-      {/* "Restore failed." was the whole message. The two ways this actually fails are worth
-          naming, because they have different answers: the file is gone (the retention limit above
-          cleared it out from under an open page), or Shortlist could not write over the live
-          database. Neither is guessable from two words. */}
       {restore.isError && (
         <div className="space-y-1">
           <MutationAlert
             error={restore.error}
             fallback="Couldn’t restore that backup. Try again."
           />
-          {/* NO reassurance about your current database, in either direction. An earlier draft
-              promised a `pre-restore` copy "either way"; it is not taken either way. A missing file
-              returns before `take_backup` is ever called (`backup.py`), and when the disk is full
-              `take_backup` returns None and `restore_backup` carries on regardless — unlinking the
-              WAL and copying over the live database. So the one case that most needs a guarantee is
-              the one case that has none. Say what to check; claim nothing about the outcome. */}
           <p className="text-xs text-muted-foreground">
             The backup may have been cleared out by the &ldquo;Keep&rdquo;
             limit above. Reload this page and pick another.
@@ -223,9 +190,8 @@ export function BackupPanel() {
           role="alert"
           className="rounded-md border border-warning/40 bg-warning/5 p-2 text-sm"
         >
-          Restoring also resets who can see which rows to the state in the
-          backup. If you have narrowed a shared row&rsquo;s audience since then,
-          those people can see it again after the next run.
+          {RESTORE_RESETS_VISIBILITY} If you have narrowed a shared row&rsquo;s audience since then, those
+          people can see it again after the next run.
         </p>
       )}
 
@@ -244,7 +210,7 @@ export function BackupPanel() {
               {backups.data.map((b) => (
                 <tr key={b.name} className="border-t">
                   <td className="px-3 py-1.5 font-mono text-xs">
-                    {b.name.replace("shortlist_", "").replace(".db", "")}
+                    {backupLabel(b.name)}
                   </td>
                   <td className="px-3 py-1.5">{formatSize(b.size_bytes)}</td>
                   <td className="px-3 py-1.5">{timeAgo(b.created_at)}</td>
@@ -279,6 +245,7 @@ export function BackupPanel() {
                         variant="ghost"
                         className="h-6 px-2 text-xs"
                         onClick={() => setConfirmRestore(b.name)}
+                        aria-label={`Restore the backup from ${formatDate(b.created_at)}`}
                       >
                         Restore
                       </Button>
@@ -293,7 +260,7 @@ export function BackupPanel() {
       {backups.data && backups.data.length === 0 && (
         <p className="text-sm text-muted-foreground">
           No backups yet. One is created automatically{" "}
-          {describeBackupSchedule(backupCron)}.
+          {describeBackupSchedule(backupCron || defaultCron)}.
         </p>
       )}
     </div>
