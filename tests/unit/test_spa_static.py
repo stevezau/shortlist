@@ -113,6 +113,12 @@ class TestSpaTraversal:
         assert status == 200
         assert b"User-agent" in body
 
+    @pytest.mark.parametrize("raw_path", ["/\x00", "/" + "a" * 300], ids=["null-byte", "over-long-segment"])
+    def test_a_path_the_filesystem_cannot_look_up_serves_the_shell(self, spa_app, raw_path):
+        """Each raised inside the lookup, so an anonymous request got a 500 and a traceback in the log."""
+        status, body, _headers = asyncio.run(_asgi_get(spa_app, raw_path))
+        assert (status, b"app shell" in body) == (200, True)
+
     def test_unknown_route_serves_the_shell(self, spa_app):
         status, body, _headers = asyncio.run(_asgi_get(spa_app, "/settings/curation"))
         assert status == 200

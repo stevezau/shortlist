@@ -7,13 +7,26 @@ real. It is the layer that would have caught the seeded-Tautulli hole.
 
 from __future__ import annotations
 
+import logging
+import stat
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from loguru import logger
 from starlette.testclient import TestClient
 
+from shortlist.server import auth
 from shortlist.server.auth import CSRF_HEADER
-from shortlist.server.main import create_app
+from shortlist.server.db.models import Server
+from shortlist.server.main import (
+    _AccessNoiseFilter,
+    _instance_secret,
+    _recover_from_previous_process,
+    create_app,
+)
+from shortlist.server.services import jobs
+from shortlist.server.settings_store import SettingsStore
 from tests.shared_app import app_for
 
 pytestmark = pytest.mark.integration
@@ -85,17 +98,94 @@ class TestATrulyEmptyInstanceOpensTheWizard:
 
 
 class TestAccessNoiseFilter:
-    def test_drops_healthcheck_and_sse_but_keeps_real_requests(self):
-        import logging
+    @staticmethod
+    def _logged(path: str, status: int = 200) -> bool:
+        """Whether the filter lets a request through, given the record uvicorn builds for it."""
+        record = logging.LogRecord(
+            "uvicorn.access",
+            logging.INFO,
+            "",
+            0,
+            '%s - "%s %s HTTP/%s" %d',
+            ("127.0.0.1:5959", "GET", path, "1.1", status),
+            None,
+        )
+        return _AccessNoiseFilter().filter(record)
 
-        from shortlist.server.main import _AccessNoiseFilter
+    @pytest.mark.parametrize("prefix", ["", "/shortlist"])
+    @pytest.mark.parametrize("path", ["/api/system/health", "/api/events", "/api/events?since=4"])
+    def test_drops_the_healthcheck_and_the_event_stream(self, prefix: str, path: str):
+        assert self._logged(prefix + path) is False
 
-        flt = _AccessNoiseFilter()
+    @pytest.mark.parametrize(
+        "path",
+        ["/api/runs", "/api/events/log?limit=5", "/api/settings?x=/api/events", "/api/settings?x=/api/system/health"],
+    )
+    def test_keeps_every_other_request_even_one_that_names_a_noisy_path(self, path: str):
+        assert self._logged(path) is True
 
-        def record(msg: str) -> logging.LogRecord:
-            return logging.LogRecord("uvicorn.access", logging.INFO, "", 0, msg, None, None)
+    @pytest.mark.parametrize(("path", "status"), [("/api/events", 401), ("/api/system/health", 503)])
+    def test_keeps_a_noisy_route_that_failed(self, path: str, status: int):
+        assert self._logged(path, status) is True
 
-        assert flt.filter(record('127.0.0.1 - "GET /api/system/health HTTP/1.1" 200')) is False
-        assert flt.filter(record('127.0.0.1 - "GET /api/events HTTP/1.1" 200')) is False
-        assert flt.filter(record('127.0.0.1 - "POST /api/runs HTTP/1.1" 200')) is True
-        assert flt.filter(record('127.0.0.1 - "GET /api/settings HTTP/1.1" 200')) is True
+    def test_lets_through_a_record_that_is_not_uvicorns_access_line(self):
+        record = logging.LogRecord("uvicorn.access", logging.INFO, "", 0, "GET /api/events", None, None)
+
+        assert _AccessNoiseFilter().filter(record) is True
+
+
+class TestTheSigningSecretFile:
+    def test_a_regenerated_secret_is_readable_by_the_owner_only(self, tmp_path: Path):
+        """The mode given to `os.open` applies only to a new file, so a short world-readable one kept its mode."""
+        secret_file = tmp_path / "session.secret"
+        secret_file.touch()
+        secret_file.chmod(0o644)
+
+        secret = _instance_secret(tmp_path, "session.secret")
+
+        assert secret_file.read_text() == secret
+        assert len(secret) >= 32
+        assert stat.S_IMODE(secret_file.stat().st_mode) == 0o600
+
+
+class TestANonAsciiApiToken:
+    def test_it_is_refused_like_any_wrong_token(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        """`hmac.compare_digest` raises on non-ASCII text, which made this a 500 that skipped the limiter."""
+        client = _app(tmp_path)
+        try:
+            with client.app.state.sessions() as session:
+                session.add(Server(name="s", url="http://plex", machine_id="m", token_enc="x", owner_account_id=1))
+                SettingsStore(session, client.app.state.secrets).set(auth.API_TOKEN_KEY, "shl_the-real-token")
+                session.commit()
+            failures: list[float] = []
+            monkeypatch.setattr(auth, "_TOKEN_FAILS", failures)
+
+            response = client.get("/api/settings", headers={"Authorization": "Bearer é".encode("latin-1")})
+
+            assert response.status_code == 401, response.text
+            assert len(failures) == 1
+        finally:
+            client.__exit__(None, None, None)
+
+
+class TestTheConsistencyPassAfterACrash:
+    def test_a_failure_to_queue_it_is_logged_and_the_boot_carries_on(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        def refuse(*args: object, **kwargs: object) -> None:
+            raise RuntimeError("database is locked")
+
+        client = _app(tmp_path)
+        try:
+            monkeypatch.setattr(jobs, "enqueue", refuse)
+            lines: list[str] = []
+            sink = logger.add(lines.append, format="{level} {message}")
+            try:
+                _recover_from_previous_process(client.app.state.sessions, [SimpleNamespace(id=1)], restored=True)
+            finally:
+                logger.remove(sink)
+
+            assert any(line.startswith("ERROR") and "was not queued" in line for line in lines), lines
+            assert not any("queued a privacy sync" in line for line in lines), lines
+        finally:
+            client.__exit__(None, None, None)

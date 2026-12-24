@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import hashlib
 import hmac
 import logging
@@ -79,10 +78,11 @@ def _instance_secret(config_dir: Path, name: str) -> str:
     if len(existing) < _MIN_SECRET_LEN:
         if path.exists():
             logger.warning("{} was empty or truncated — generating a new one (existing sessions end)", name)
-        # Create with the mode already set, rather than write-then-chmod: between those two calls the
-        # file is world-readable at whatever the umask allows.
+        # The mode is set before the secret is written: `os.open` applies it only to a file it creates, and the
+        # short file being replaced may be readable by others.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as fh:
+            os.fchmod(fd, 0o600)
             fh.write(pysecrets.token_urlsafe(48))
         return path.read_text().strip()
     return existing
@@ -127,23 +127,33 @@ class _SecurityHeaders(BaseHTTPMiddleware):
         return response
 
 
+def _access_args(record: logging.LogRecord) -> tuple | None:
+    """uvicorn's access-log arguments ``(client, method, path with query, HTTP version, status)``, else None."""
+    args = record.args
+    return args if isinstance(args, tuple) and len(args) == 5 else None
+
+
 class _AccessNoiseFilter(logging.Filter):
-    """Drop the health-check + SSE access-log lines that otherwise flood `docker logs` every few
-    seconds and bury the app's own run logs. Every other request is still logged."""
+    """Drop the access-log lines of successful health checks and event streams, which otherwise flood
+    `docker logs` every few seconds and bury the app's own run logs. Every other request is still logged."""
 
     _NOISY = ("/api/system/health", "/api/events")
 
     def filter(self, record: logging.LogRecord) -> bool:
-        message = record.getMessage()
-        return not any(path in message for path in self._NOISY)
+        args = _access_args(record)
+        if args is None:
+            return True
+        # `endswith`, because uvicorn logs the path with APP_BASE_PATH still on it.
+        path = str(args[2]).partition("?")[0]
+        return not (path.endswith(self._NOISY) and int(args[4]) < 400)
 
 
 class _RedactSsoCallback(logging.Filter):
     """Keep the sign-in code and state, which arrive in the callback's query, out of the access log."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        args = record.args
-        if isinstance(args, tuple) and len(args) == 5 and "/api/auth/sso/callback?" in str(args[2]):
+        args = _access_args(record)
+        if args is not None and "/api/auth/sso/callback?" in str(args[2]):
             record.args = (*args[:2], str(args[2]).partition("?")[0], *args[3:])
         return True
 
@@ -222,7 +232,8 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
         except Exception:
             logger.exception("API-token verify failed to read/decrypt the stored token")
             return False
-        return bool(stored) and hmac.compare_digest(str(stored), token)
+        # Bytes, because `compare_digest` raises on non-ASCII text and a header can carry any byte.
+        return bool(stored) and hmac.compare_digest(str(stored).encode(), token.encode())
 
     def sso_connection() -> sso_store.SsoConnection | None:
         """The provider account the current owner connected, or None."""
@@ -351,16 +362,23 @@ def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[
     recover_assistant_run_calls(sessions)
     recover_stale(sessions, boot=True)
 
-    # A run the previous process died inside leaves rows DELIVERED BUT UNPROMOTED — safe, but
-    # nobody sees them and nothing would rebuild until the next schedule, potentially a day away.
-    # Queue a share-filter pass so the half-finished state is at least made consistent; a full
-    # rebuild waits for the schedule rather than firing an expensive LLM run on every restart
-    # (a crash-loop would otherwise re-curate the whole server repeatedly).
+    # A run the previous process died inside can leave rows delivered but not yet promoted, and a first row can
+    # show in the Collections tab until its exclude lands. This pass settles share filters straight after boot
+    # instead of at the next scheduled privacy sync, and it covers runs started by hand, which are not restarted.
+    # An interrupted scheduled run also gets one resume run (`_resume_interrupted_runs`). A full rebuild waits for
+    # the schedule, so a crash loop cannot re-curate the whole server over and over.
     if crashed_runs:
         from shortlist.server.services.jobs import enqueue
 
-        with contextlib.suppress(Exception):
+        try:
             enqueue(sessions, "privacy.sync", {})
+        except Exception:
+            logger.exception(
+                "{} run(s) were interrupted by a restart and the privacy sync was not queued. "
+                "The next scheduled privacy sync covers it",
+                crashed_runs,
+            )
+        else:
             logger.warning(
                 "{} run(s) were interrupted by a restart — queued a privacy sync to make the server consistent",
                 crashed_runs,
@@ -456,6 +474,27 @@ async def _shutdown_services(
                     await app.state.run_service.shutdown()
                 finally:
                     engine.dispose()
+
+
+def _bundle_file(web_root: Path, path: str) -> Path | None:
+    """The file of the web bundle that a request path names, or None when it names none.
+
+    Args:
+        web_root: The resolved bundle folder.
+        path: The caller-controlled request path, already percent-decoded.
+
+    Returns:
+        A file inside ``web_root``, or None.
+    """
+    # Containment guard: uvicorn does NOT collapse `..`/`%2e%2e`, so a crafted `../../config/secret.key` would
+    # otherwise escape the bundle and leak the Fernet key + DB. Resolve and require the target stays inside
+    # web_root before serving it as a file (plex-safety: secrets never leave the box).
+    try:
+        target = (web_root / path).resolve()
+        return target if target.is_relative_to(web_root) and target.is_file() else None
+    except (OSError, ValueError):
+        # A null byte, or a segment longer than the filesystem allows: no such file.
+        return None
 
 
 def create_app(config_dir: Path | None = None, *, background: bool = True) -> FastAPI:
@@ -619,18 +658,11 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
                 # endpoint with HTML and a 200, so a JSON client parsed a web page and "this endpoint is gone"
                 # could only be checked on a server whose SPA had not been built.
                 raise HTTPException(status_code=404)
-            if path:
-                # Containment guard: `path` is caller-controlled and uvicorn does NOT collapse
-                # `..`/`%2e%2e`, so a crafted `../../config/secret.key` would otherwise escape the
-                # bundle and leak the Fernet key + DB. Resolve and require the target stays inside
-                # web_root before serving it as a file (plex-safety: secrets never leave the box).
-                target = (web_root / path).resolve()
-                if target.is_relative_to(web_root) and target.is_file():
-                    # `/index.html` needs the same rewrite as the fallback shell.
-                    if target == index:
-                        return shell_response()
-                    return FileResponse(target)
-            return shell_response()
+            target = _bundle_file(web_root, path) if path else None
+            # `/index.html` needs the same rewrite as the fallback shell.
+            if target is None or target == index:
+                return shell_response()
+            return FileResponse(target)
 
     return app
 
