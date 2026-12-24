@@ -187,6 +187,10 @@ def accumulate(
             )
         else:
             existing.demand += 1
+            # A copy with no votes (Trakt carries none) has no rating to judge. The two are one measurement,
+            # so they travel together, or the rating floors depend on who was processed first.
+            if not existing.vote_count:
+                existing.rating, existing.vote_count = c.rating, c.vote_count
             # A title several people wanted may have arrived from a poster-less source for one of
             # them and a TMDB list for another — keep whichever copy actually has the artwork.
             existing.poster_path = existing.poster_path or c.poster_path
