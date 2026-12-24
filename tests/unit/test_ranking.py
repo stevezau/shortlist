@@ -12,7 +12,7 @@ from shortlist.engine.ranking import (
     OLDER_BOOST_MAX,
     OLDER_BOOST_YEARS,
     RECENCY_HALF_LIFE_YEARS,
-    cut_for_recency,
+    cut_per_media_type,
     diversify_by_seed,
     pre_rank,
     recency_factor,
@@ -250,7 +250,7 @@ class TestScoreWithRecency:
         assert score(classic, recency=0.5, year_now=NOW) > score(forgettable, recency=0.5, year_now=NOW)
 
 
-class TestCutForRecency:
+class TestCutPerMediaType:
     """The per-media truncation, taken at a row's own release-date weight.
 
     `pre_rank` does two jobs — a source-fair round-robin that decides MEMBERSHIP, then a score sort.
@@ -261,7 +261,7 @@ class TestCutForRecency:
 
     def test_the_cut_falls_back_to_the_base_score_when_off(self):
         pool = [make_candidate(i, f"m{i}", year=1990 + i) for i in range(1, 6)]
-        assert cut_for_recency(pool, self.MOVIES, 10, 0.0, NOW) == pre_rank(pool, 10)
+        assert cut_per_media_type(pool, self.MOVIES, 10, recency=0.0, year_now=NOW) == pre_rank(pool, 10)
 
     def test_newer_titles_rise_to_the_front(self):
         pool = [
@@ -269,7 +269,7 @@ class TestCutForRecency:
             make_candidate(2, "Noughties", rating=8.0, year=2006),
             make_candidate(3, "Modern", rating=8.0, year=2024),
         ]
-        assert [c.tmdb_id for c in cut_for_recency(pool, self.MOVIES, 10, 1.0, NOW)] == [3, 2, 1]
+        assert [c.tmdb_id for c in cut_per_media_type(pool, self.MOVIES, 10, recency=1.0, year_now=NOW)] == [3, 2, 1]
 
     def test_a_newer_title_below_the_cap_is_promoted_into_the_cut(self):
         """The whole reason this replaced a post-cut re-rank. With `keep=2` and the base score
@@ -279,8 +279,8 @@ class TestCutForRecency:
             make_candidate(2, "Old B", rating=8.9, year=1996),
             make_candidate(3, "Modern", rating=8.0, year=2024),
         ]
-        assert 3 not in {c.tmdb_id for c in cut_for_recency(pool, self.MOVIES, 2, 0.0, NOW)}
-        assert 3 in {c.tmdb_id for c in cut_for_recency(pool, self.MOVIES, 2, 1.0, NOW)}
+        assert 3 not in {c.tmdb_id for c in cut_per_media_type(pool, self.MOVIES, 2, recency=0.0, year_now=NOW)}
+        assert 3 in {c.tmdb_id for c in cut_per_media_type(pool, self.MOVIES, 2, recency=1.0, year_now=NOW)}
 
     def test_each_media_type_gets_its_own_cap(self):
         """A `both` row must not truncate one type away because the other flooded the pool — the
@@ -289,7 +289,7 @@ class TestCutForRecency:
             *[make_candidate(i, f"movie{i}", year=2000 + i) for i in range(1, 6)],
             *[make_candidate(100 + i, f"show{i}", media_type=MediaType.SHOW, year=2000 + i) for i in range(1, 6)],
         ]
-        cut = cut_for_recency(pool, [MediaType.MOVIE, MediaType.SHOW], 2, 1.0, NOW)
+        cut = cut_per_media_type(pool, [MediaType.MOVIE, MediaType.SHOW], 2, recency=1.0, year_now=NOW)
         assert len([c for c in cut if c.media_type is MediaType.MOVIE]) == 2
         assert len([c for c in cut if c.media_type is MediaType.SHOW]) == 2
 
@@ -300,7 +300,7 @@ class TestCutForRecency:
             make_candidate(1, "Undated", rating=9.0, year=None),
             make_candidate(2, "Old", rating=9.0, year=1994),
         ]
-        assert [c.tmdb_id for c in cut_for_recency(pool, self.MOVIES, 10, 1.0, NOW)] == [1, 2]
+        assert [c.tmdb_id for c in cut_per_media_type(pool, self.MOVIES, 10, recency=1.0, year_now=NOW)] == [1, 2]
 
 
 class TestDiversifyBySeed:

@@ -251,10 +251,10 @@ class TestReasonFor:
 
 
 class TestTheDialsReachTheLayerRowsActuallyCalls:
-    """`rows.py` calls `cut_for_recency`, never `score` directly.
+    """`rows.py` calls `cut_per_media_type`, never `score` directly.
 
     Every other test in this file drives `score` or the factor functions, so all of them passed while
-    `cut_for_recency` accepted `franchise` and `cast` and forwarded neither — the dials were inert at
+    `cut_per_media_type` accepted `franchise` and `cast` and forwarded neither — the dials were inert at
     every value, not just at their defaults, and the suite could not see it. That is a bug-blind
     LAYER rather than a bug-blind assertion: the tests were right about the thing they tested.
     """
@@ -268,12 +268,15 @@ class TestTheDialsReachTheLayerRowsActuallyCalls:
         return [plain, sequel, shared_cast]
 
     def _order(self, **dials) -> list[str]:
-        return [c.title for c in ranking.cut_for_recency(self._pool(), [MediaType.MOVIE], 3, 0.0, 0, **dials)]
+        return [
+            c.title
+            for c in ranking.cut_per_media_type(self._pool(), [MediaType.MOVIE], 3, recency=0.0, year_now=0, **dials)
+        ]
 
-    def test_the_franchise_dial_changes_the_order_through_cut_for_recency(self):
+    def test_the_franchise_dial_changes_the_order_through_cut_per_media_type(self):
         assert self._order(franchise=1.0)[0] == "sequel"
 
-    def test_the_cast_dial_changes_the_order_through_cut_for_recency(self):
+    def test_the_cast_dial_changes_the_order_through_cut_per_media_type(self):
         assert self._order(cast=1.0)[0] == "shares-cast"
 
     def test_both_dials_off_leaves_the_order_alone(self):

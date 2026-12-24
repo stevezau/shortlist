@@ -20,8 +20,9 @@ from __future__ import annotations
 
 import math
 from dataclasses import replace
+from functools import partial
 
-from shortlist.engine.models import Candidate
+from shortlist.engine.models import Candidate, MediaType
 
 _UNATTRIBUTED = "_unattributed"  # a hand-built candidate carrying no source tag
 
@@ -169,11 +170,12 @@ def cast_factor(overlap: float, strength: float) -> float:
 
 def _sort_key(
     candidate: Candidate,
-    recency: float = 0.0,
-    year_now: int = 0,
-    genre_avoidance: float = 0.0,
-    franchise: float = 0.0,
-    cast: float = 0.0,
+    *,
+    recency: float,
+    year_now: int,
+    genre_avoidance: float,
+    franchise: float,
+    cast: float,
 ) -> tuple:
     return (
         -score(
@@ -189,10 +191,11 @@ def _sort_key(
     )
 
 
-def cut_for_recency(
+def cut_per_media_type(
     in_library: list[Candidate],
-    kinds: list,
+    kinds: list[MediaType],
     keep: int,
+    *,
     recency: float,
     year_now: int,
     genre_avoidance: float = 0.0,
@@ -200,17 +203,20 @@ def cut_for_recency(
     cast: float = 0.0,
     named: frozenset[tuple[object, int]] = frozenset(),
 ) -> list[Candidate]:
-    """Re-take the per-media ``pre_rank`` cut at this row's own release-date weight.
+    """The ``pre_rank`` cut taken separately for each media type, by the full ``score`` with every dial applied.
+
+    Per media type because a `both` row whose pool skews one way must not truncate the other type away
+    before its library's collection is ever built.
 
     The candidate GATHER is shared between rows (``RowPolicy.pool_key``) because it is the expensive
-    part — TMDB, Trakt, Exa, the LLM. The truncation that follows it is neither expensive nor
-    shareable: it is a sort over a list already in memory, and two rows that disagree about release
-    date need two different cuts. So the pool keeps caching the gather, and this re-runs only the
-    cut, which is what lets one person hold a "New & Notable" row at full strength beside a "Hidden
-    Gems" row at zero without paying for a second gather.
+    part — TMDB, Trakt, Exa, the LLM. This cut is neither expensive nor shareable: it is a sort over a
+    list already in memory, and two rows that disagree about release date need two different cuts. So the
+    pool keeps caching the gather and only the cut runs again, which is what lets one person hold a
+    "New & Notable" row at full strength beside a "Hidden Gems" row at zero without paying for a second
+    gather.
 
-    Per media type, exactly like the pool's own cut: a `both` row whose pool skews one way must not
-    truncate the other type away before its library's collection is ever built.
+    The dials are keyword-only, here and in ``pre_rank``: they are all plain numbers, so two passed in the
+    wrong order would change everyone's ranking without raising anything.
 
     ``named`` is an AI row's named titles, as (media type, tmdb id): they are cut among themselves and
     lead the result, so the cap can never push a title the AI named out for one a tag merely found.
@@ -222,11 +228,11 @@ def cut_for_recency(
         for c in pre_rank(
             [x for x in in_library if x.media_type is kind and ((x.media_type, x.tmdb_id) in named) is group],
             keep,
-            recency,
-            year_now,
-            genre_avoidance,
-            franchise,
-            cast,
+            recency=recency,
+            year_now=year_now,
+            genre_avoidance=genre_avoidance,
+            franchise=franchise,
+            cast=cast,
         )
     ]
 
@@ -234,6 +240,7 @@ def cut_for_recency(
 def pre_rank(
     candidates: list[Candidate],
     keep: int,
+    *,
     recency: float = 0.0,
     year_now: int = 0,
     genre_avoidance: float = 0.0,
@@ -254,7 +261,15 @@ def pre_rank(
     """
     # `genre_avoidance` participates in the CUT for the same reason `recency` does: weighting only
     # after truncation would cap the dial's reach at whatever happened to survive the base sort.
-    ranked = sorted(candidates, key=lambda c: _sort_key(c, recency, year_now, genre_avoidance, franchise, cast))
+    by_score = partial(
+        _sort_key,
+        recency=recency,
+        year_now=year_now,
+        genre_avoidance=genre_avoidance,
+        franchise=franchise,
+        cast=cast,
+    )
+    ranked = sorted(candidates, key=by_score)
     if len(ranked) <= keep:
         return ranked
 
@@ -284,7 +299,7 @@ def pre_rank(
             break
     # Every dial again, as the cut used: `diversify_by_seed` builds the row from this order best-first, so
     # sorting on the base score here undid genre avoidance, franchise and cast for any pool over `keep`.
-    return sorted(picked, key=lambda c: _sort_key(c, recency, year_now, genre_avoidance, franchise, cast))
+    return sorted(picked, key=by_score)
 
 
 def diversify_by_seed(candidates: list[Candidate], keep: int) -> list[Candidate]:

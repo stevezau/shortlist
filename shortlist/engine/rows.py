@@ -1512,32 +1512,32 @@ def _rank_pool(
     # The cast dial is 0.0 for this first cut, as in `cut_at_recency`: cast overlap is stamped on a cut's
     # survivors, and candidates are shared with every row on this gather, so a sibling's stamps must not
     # lean this row's cut. (cast_factor is exactly 1.0 at 0.0, which is what a fresh candidate scores.)
-    ranked = ranking.cut_for_recency(
+    ranked = ranking.cut_per_media_type(
         in_library,
         kinds,
         cap,
-        recency,
-        _run_year(ctx.run_day),
-        ctx.config.genre_avoidance,
-        ctx.config.franchise,
-        0.0,
-        named,
+        recency=recency,
+        year_now=_run_year(ctx.run_day),
+        genre_avoidance=ctx.config.genre_avoidance,
+        franchise=ctx.config.franchise,
+        cast=0.0,
+        named=named,
     )
     # AFTER the cut, unlike the other two: cast overlap needs both sides' cast lists, so it is
     # the one signal whose cost scales with the pool. Bounded here to `candidates_pre_rank`
     # rather than the raw gather. It re-orders `ranked` and never changes its membership.
     if ctx.config.cast > 0:
         candidates_mod.enrich_cast_affinity(ranked, ctx.tmdb, seeds)
-        ranked = ranking.cut_for_recency(
+        ranked = ranking.cut_per_media_type(
             ranked,
             kinds,
             cap,
-            recency,
-            _run_year(ctx.run_day),
-            ctx.config.genre_avoidance,
-            ctx.config.franchise,
-            ctx.config.cast,
-            named,
+            recency=recency,
+            year_now=_run_year(ctx.run_day),
+            genre_avoidance=ctx.config.genre_avoidance,
+            franchise=ctx.config.franchise,
+            cast=ctx.config.cast,
+            named=named,
         )
     # Stamp each traced return with its fate (kept as a candidate, or dropped and why), derived
     # entirely from the lists selection already produced above — so the trace can follow every title
@@ -2586,19 +2586,19 @@ class RowPolicy:
             year_now = _run_year(self.ctx.run_day)
 
             def cut(candidates: list[Candidate], cast: float) -> list[Candidate]:
-                return ranking.cut_for_recency(
+                return ranking.cut_per_media_type(
                     candidates,
                     kinds,
                     self.cfg.candidates_pre_rank,
-                    recency,
-                    year_now,
+                    recency=recency,
+                    year_now=year_now,
                     # The same dials `_gather_pool` and `_rank_pool` pass. Threading them into only one of the two
                     # cut sites gave a row overriding `recency` a different ranking function from its
                     # siblings — same server, same person, same night.
-                    self.cfg.genre_avoidance,
-                    self.cfg.franchise,
-                    cast,
-                    _named_titles(spec),
+                    genre_avoidance=self.cfg.genre_avoidance,
+                    franchise=self.cfg.franchise,
+                    cast=cast,
+                    named=_named_titles(spec),
                 )
 
             # `cast` is deliberately 0.0 for the FIRST cut, and this is not a shortcut.
