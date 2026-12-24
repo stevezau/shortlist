@@ -81,10 +81,17 @@ def hidden_everywhere(raw: str, labels: set[str]) -> bool:
     return all(model(raw, item) is False for model in MODELS)
 
 
-def sync_account(raw: str, *, code, row_groups, stored, own_label=None, raw_tv=None, **kw):
+def sync_account(raw: str, *, code, row_groups, stored, own_label=None, raw_tv=None, reread=None, **kw):
+    """One group-labelled sync over `raw`, returning the filters plex.tv then holds and the diff.
+
+    `reread` is what the second read before the write finds in both fields; None means unchanged since the roster.
+    """
     plextv = MagicMock()
     user = plextv_user(1, "me", filters={"filterMovies": raw, "filterTelevision": raw if raw_tv is None else raw_tv})
-    plextv.current_user.return_value = user
+    held = user
+    if reread is not None:
+        held = plextv_user(1, "me", filters={"filterMovies": reread, "filterTelevision": reread})
+    plextv.current_user.return_value = held
     result = sync_user_restrictions(
         plextv,
         make_profile("me", account_id=1),
@@ -96,7 +103,7 @@ def sync_account(raw: str, *, code, row_groups, stored, own_label=None, raw_tv=N
         row_groups=row_groups,
         **kw,
     )
-    out = dict(user.filters)
+    out = dict(held.filters)
     if plextv.update_user_filters.called:
         out.update(plextv.update_user_filters.call_args.args[1])
     return out, result

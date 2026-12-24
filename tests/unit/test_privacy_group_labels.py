@@ -196,6 +196,20 @@ class TestTheMerge:
         out, _ = sync_account(enforced_filter + ",Shortlist_ann", code=5, row_groups=groups, stored=stored)
         assert "Shortlist_ann" in out["filterMovies"], "never removed"
 
+    def test_the_write_and_its_credit_start_from_the_second_read(self):
+        """The roster copy enforces the group excludes that would cover ann; by the time of the write the owner's
+        edit has replaced them, so her person label has to go on and nothing of the older copy survives."""
+        enforced_filter = "label!=" + ",".join(sorted(group_excludes(5)))
+        stored = {"ann": "Shortlist_ann", "bob": "Shortlist_bob"}
+        groups = {"shortlist_ann": [coded_row(9)], "shortlist_bob": [frozenset()]}
+
+        out, diff = sync_account(enforced_filter, code=5, row_groups=groups, stored=stored, reread="contentRating=G")
+
+        for field in FIELDS:
+            assert diff[field][0] == "contentRating=G"
+            assert out[field].startswith("contentRating=G&")
+            assert unenforced_excludes(out[field], {"Shortlist_ann", "Shortlist_bob", *group_excludes(5)}) == set()
+
     def test_group_excludes_added_in_this_write_never_justify_leaving_a_person_out(self):
         stored = {"ann": "Shortlist_ann", "bob": "Shortlist_bob"}
         groups = {"shortlist_ann": [coded_row(9)], "shortlist_bob": [coded_row(12)]}
