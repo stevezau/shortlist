@@ -35,6 +35,7 @@ from fastapi.responses import PlainTextResponse
 from loguru import logger
 from sqlalchemy import func
 from sqlalchemy import text as sa_text
+from sqlalchemy.orm import defer
 
 import shortlist
 from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
@@ -155,14 +156,14 @@ def _status_payload(session) -> dict:
 
 
 @_mode.get("/support/status", response_model=StatusOut)
-async def status(request: Request) -> dict:
+def status(request: Request) -> dict:
     """Whether the diagnostic tools are currently usable, and for how much longer."""
     with request.app.state.sessions() as session:
         return _status_payload(session)
 
 
 @_mode.post("/support/enable", response_model=StatusOut)
-async def enable(request: Request) -> dict:
+def enable(request: Request) -> dict:
     """Switch support mode on for 24 hours. Enabling again extends from now. It does not stack."""
     until = datetime.now(UTC) + timedelta(hours=_SUPPORT_HOURS)
     with request.app.state.sessions() as session:
@@ -173,7 +174,7 @@ async def enable(request: Request) -> dict:
 
 
 @_mode.post("/support/disable", response_model=StatusOut)
-async def disable(request: Request) -> dict:
+def disable(request: Request) -> dict:
     """Switch support mode off immediately, without waiting for the expiry."""
     with request.app.state.sessions() as session:
         SettingsStore(session).set(ENABLED_UNTIL_KEY, "")
@@ -2353,7 +2354,7 @@ async def recent_runs(request: Request) -> dict:
         users = {u.id: u.slug for u in session.query(User).all()}
         out: list[dict] = []
         for run in session.query(Run).order_by(Run.id.desc()).limit(5).all():
-            per_user = session.query(RunUser).filter(RunUser.run_id == run.id).all()
+            per_user = session.query(RunUser).options(defer(RunUser.trace)).filter(RunUser.run_id == run.id).all()
             failed = [
                 {"user": users.get(ru.user_id, str(ru.user_id)), "error": _scrub((ru.error or "")[:200])}
                 for ru in per_user

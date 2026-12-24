@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import String, cast, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, defer
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
@@ -405,29 +405,34 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
 
     state = request.app.state
-    with state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        users = session.query(User).all()
-        mutations = [prepare_person_in_session(session, user.id, UserPatch(enabled=body.enabled)) for user in users]
-        cleaned = sum(bool(user.enabled and not body.enabled) for user in users)
-        steps = []
-        privacy_step = None
-        for mutation in mutations:
-            apply_person_in_session(session, mutation)
-            for step in mutation.steps:
-                if step["kind"] == "privacy.sync":
-                    privacy_step = step
-                else:
-                    steps.append(step)
-        # Finish every person's cleanup before the global filter pass. A failed
-        # privacy request must not prevent a later person's collections being removed.
-        if privacy_step is not None:
-            steps.append(privacy_step)
-        if steps:
-            queue_convergence_in_session(session, steps, domain="people")
-        total = len(users)
-        session.commit()
-    if steps:
+
+    def save() -> tuple[int, int, bool]:
+        with state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            users = session.query(User).all()
+            mutations = [prepare_person_in_session(session, user.id, UserPatch(enabled=body.enabled)) for user in users]
+            cleaned = sum(bool(user.enabled and not body.enabled) for user in users)
+            steps = []
+            privacy_step = None
+            for mutation in mutations:
+                apply_person_in_session(session, mutation)
+                for step in mutation.steps:
+                    if step["kind"] == "privacy.sync":
+                        privacy_step = step
+                    else:
+                        steps.append(step)
+            # Finish every person's cleanup before the global filter pass. A failed
+            # privacy request must not prevent a later person's collections being removed.
+            if privacy_step is not None:
+                steps.append(privacy_step)
+            if steps:
+                queue_convergence_in_session(session, steps, domain="people")
+            total = len(users)
+            session.commit()
+            return total, cleaned, bool(steps)
+
+    total, cleaned, queued = await asyncio.to_thread(save)
+    if queued:
         await jobs.drain_now(state, "people enablement changed")
     return {"updated": total, "cleaned": cleaned, "enabled": body.enabled}
 
@@ -478,34 +483,40 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
         identity = await asyncio.get_running_loop().run_in_executor(
             None, fetch_seerr_identity, state, patch.seerr_user_id
         )
-    with state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
-        mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
-        user = apply_person_in_session(session, mutation)
-        if mutation.steps:
-            queue_convergence_in_session(session, mutation.steps, domain="people")
-        session.commit()
-        result = user_dict(
-            user,
-            _watch_depths(session).get(user.id, 0),
-            None,
-            None,
-            None,
-            unhidden_rows=_unhidden_row_counts(session).get(user.username, 0),
-        )
-    if mutation.steps:
+
+    def save() -> tuple[dict, bool]:
+        with state.sessions() as session:
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
+            user = apply_person_in_session(session, mutation)
+            if mutation.steps:
+                queue_convergence_in_session(session, mutation.steps, domain="people")
+            session.commit()
+            result = user_dict(
+                user,
+                _watch_depths(session).get(user.id, 0),
+                None,
+                None,
+                None,
+                unhidden_rows=_unhidden_row_counts(session).get(user.username, 0),
+            )
+            return result, bool(mutation.steps)
+
+    result, queued = await asyncio.to_thread(save)
+    if queued:
         await jobs.drain_now(state, "person preferences changed")
     return result
 
 
 @router.post("/{user_id}/blocked-seeds", response_model=BlockedSeedsOut)
-async def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
+def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     """Stop a title being used as a seed for this person's recommendations.
 
     The title is not banned. That watch stops shaping their picks, which suits a one-off that is not
     representative of them.
     """
     with request.app.state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # `prefs` is read, changed and written back
         user = session.get(User, user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="user not found")
@@ -527,9 +538,10 @@ async def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dic
 
 
 @router.delete("/{user_id}/blocked-seeds/{tmdb_id}", response_model=BlockedSeedsOut)
-async def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
+def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
     """Unblock a title so it can be used as a seed again."""
     with request.app.state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # `prefs` is read, changed and written back
         user = session.get(User, user_id)
         if user is None:
             raise HTTPException(status_code=404, detail="user not found")
@@ -644,17 +656,18 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
 
 
 @router.get("/{user_id}/runs", response_model=list[UserRunOut])
-async def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50)) -> list[dict]:
+def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1, le=50)) -> list[dict]:
     """This person's recent run results: status, what changed, and the picks with their reasons."""
     with request.app.state.sessions() as session:
         if session.get(User, user_id) is None:
             raise HTTPException(status_code=404, detail="user not found")
         run_users = (
             session.query(RunUser)
+            .options(defer(RunUser.trace))  # about 100 KB a run, and not part of this response
             .filter_by(user_id=user_id)
             .join(RunUser.run)
             .order_by(RunUser.run_id.desc())
-            .limit(min(limit, 50))
+            .limit(limit)
             .all()
         )
         out = []
@@ -682,7 +695,7 @@ async def user_runs(user_id: int, request: Request, limit: int = Query(15, ge=1,
 
 
 @router.get("/{user_id}/runs/summary", response_model=UserRunsSummaryOut)
-async def user_runs_summary(user_id: int, request: Request) -> dict:
+def user_runs_summary(user_id: int, request: Request) -> dict:
     """How many runs included this person, against how many there have been. A run is server-wide, so the pair
     is the honest figure.
     """
@@ -699,7 +712,7 @@ async def user_history(user_id: int, request: Request, limit: int = Query(25, ge
     """Recent watch history for this person, from Tautulli or Plex, the same source recommendations use."""
 
     def fetch():
-        return request.app.state.run_service.user_history(user_id, limit=min(limit, 100))
+        return request.app.state.run_service.user_history(user_id, limit=limit)
 
     try:
         rows = await asyncio.get_running_loop().run_in_executor(None, fetch)

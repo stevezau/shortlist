@@ -1,9 +1,7 @@
 """What fires tonight — rows and jobs in one chronological list.
 
-Every recurring thing in Shortlist already had an editable cron, but they lived in two different
-places: a job's cron inside that job's expanded settings on the Jobs page, a row's inside the row
-editor. So "what happens overnight, and in what order?" — the question anyone actually has — could
-only be answered by opening a dozen panels and doing the arithmetic yourself.
+A job's cron is set on the Jobs page and a row's in the row editor; this lists both, so "what happens
+overnight, and in what order?" has one answer.
 
 Read-only. Editing still goes through `PUT /api/settings` (jobs) and `PATCH /api/collections/{id}`
 (rows); this endpoint deliberately owns no writes, so there is exactly one place each cron is
@@ -68,7 +66,7 @@ class ScheduleOut(PassthroughModel):
 
 
 @router.get("", response_model=ScheduleOut)
-async def schedule(request: Request) -> dict:
+def schedule(request: Request) -> dict:
     """Everything on a timer, with its cron, next fire time, and how to change it.
 
     Rows are grouped by shared cron: three rows on `30 3 * * *` are one trigger that builds all three.

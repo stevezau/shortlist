@@ -293,32 +293,39 @@ async def link_server(body: LinkRequest, request: Request) -> dict:
         logger.warning("link rejected: account {} does not own server {}", session_data["account_id"], body.machine_id)
         raise HTTPException(status_code=403, detail="you can only link a Plex server your own account owns")
 
-    with state.sessions() as db:
-        store = SettingsStore(db, state.secrets)
-        store.set("plex.url", body.plex_url)
-        store.set("plex.token", token)
-        server = db.query(Server).filter_by(machine_id=body.machine_id).one_or_none()
-        if server is None:
-            server = Server(
-                machine_id=body.machine_id,
-                url=body.plex_url,
-                token_enc=state.secrets.encrypt(token),
-                name=body.server_name,
-                version=body.version,
-                owner_account_id=body.owner_account_id,
-                plex_pass=body.plex_pass,
-                capabilities={},
-            )
-            db.add(server)
-        else:
-            server.url = body.plex_url
-            server.token_enc = state.secrets.encrypt(token)
-            server.version = body.version
-            server.owner_account_id = body.owner_account_id
-            server.plex_pass = body.plex_pass
-        db.commit()
+    def save_link() -> None:
+        with state.sessions() as db:
+            _save_link(db, state.secrets, body, token)
+
+    await asyncio.to_thread(save_link)
     logger.info("setup: linked Plex at {}", describe_address(body.plex_url))
     return {"linked": True, "server_name": body.server_name}
+
+
+def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
+    store = SettingsStore(db, secrets)
+    store.set("plex.url", body.plex_url)
+    store.set("plex.token", token)
+    server = db.query(Server).filter_by(machine_id=body.machine_id).one_or_none()
+    if server is None:
+        server = Server(
+            machine_id=body.machine_id,
+            url=body.plex_url,
+            token_enc=secrets.encrypt(token),
+            name=body.server_name,
+            version=body.version,
+            owner_account_id=body.owner_account_id,
+            plex_pass=body.plex_pass,
+            capabilities={},
+        )
+        db.add(server)
+    else:
+        server.url = body.plex_url
+        server.token_enc = secrets.encrypt(token)
+        server.version = body.version
+        server.owner_account_id = body.owner_account_id
+        server.plex_pass = body.plex_pass
+    db.commit()
 
 
 class WizardState(BaseModel):
@@ -344,7 +351,7 @@ class WizardStateSavedOut(PassthroughModel):
 
 
 @router.get("/state", response_model=WizardStateOut)
-async def get_state(request: Request) -> dict:
+def get_state(request: Request) -> dict:
     require_setup_access(request)
     with request.app.state.sessions() as db:
         store = SettingsStore(db, request.app.state.secrets)
