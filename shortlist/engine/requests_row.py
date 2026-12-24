@@ -15,11 +15,10 @@ from __future__ import annotations
 
 import contextvars
 import re
-from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from loguru import logger
 
@@ -278,7 +277,7 @@ def collect_requests(
     if seerr_client is not None:
         try:
             live = seerr_client.user_identities()
-            read = {uid: identity["plex_id"] for uid, identity in live.items()}
+            plex_ids = {uid: identity["plex_id"] for uid, identity in live.items()}
             ledger.seerr_identity_seen = unverified_identities(people, live)
             people, mismatched = verify_chosen(people, live)
             by_plex = {p.plex_account_id: p for p in people}
@@ -288,10 +287,10 @@ def collect_requests(
                     "ignored. On their page, under Overseerr account, pick Automatic, then choose their account "
                     "again (click Change if the list is hidden)."
                 )
-            seerr_plex, chosen = seerr_identity(people, read)
+            seerr_plex, chosen = seerr_identity(people, plex_ids)
             # Only accounts Overseerr still has: a chosen one since deleted keeps crediting its tags, but
             # "linked" would contradict the picker, which says the account is gone.
-            ledger.seerr_plex_ids = {pid for uid, pid in seerr_plex.items() if pid is not None and uid in read}
+            ledger.seerr_plex_ids = {pid for uid, pid in seerr_plex.items() if pid is not None and uid in plex_ids}
             rows = seerr_client.requests()
             ledger.seerr_servers = [
                 {
@@ -303,7 +302,7 @@ def collect_requests(
                 for kind, servers in seerr_client.arr_settings().items()
                 for s in servers
             ]
-            if not rows and not read:
+            if not rows and not plex_ids:
                 # A Seerr with an admin has at least one user, so this shape is a broken read.
                 ledger.complete = False
                 ledger.unreadable.add("Overseerr")
@@ -322,18 +321,21 @@ def collect_requests(
             ledger.problems.append(f"Overseerr could not be read: {e}")
             logger.warning("requests row: Overseerr read failed ({})", e)
 
-    for kind, client, read in arr_reads:
+    for kind, client, pending in arr_reads:
         try:
-            tags, items = read.result()
+            tags, items = pending.result()
         except Exception as e:
             ledger.complete = False
             ledger.unreadable.add(client.app_name)
             ledger.problems.append(f"{client.app_name} could not be read: {e}")
             logger.warning("requests row: {} read failed ({})", client.app_name, e)
             continue
-        _add_tagged(
-            ledger, kind, items, tags, people, by_plex, seerr_plex, seerr_client is not None, sources, patterns, add
-        )
+        owners, problems = _tag_owners(tags, people, by_plex, seerr_plex, seerr_client is not None, sources, patterns)
+        tagged, matches, unmatched = _tagged_titles(kind, items, tags, owners, sources)
+        ledger.problems.extend(problems + unmatched)
+        ledger.tag_matches.extend(matches)
+        for title in tagged:
+            add(title)
 
     # A title found only by tag has no request to date it from. Seerr's media table knows when Plex
     # got it (and, for a show, when the latest season did), which is the arrival the person saw;
@@ -455,10 +457,17 @@ def seerr_request_title(
     )
 
 
-def _add_tagged(
-    ledger: RequestLedger,
-    kind: MediaType,
-    items: list[dict],
+class _TagOwner(NamedTuple):
+    """Who one Arr tag stands for."""
+
+    person: UserProfile | None
+    source: str  # "overseerr" | "pattern" | "override"
+    #: The row patterns it holds for; "" is every row.
+    patterns: tuple[str, ...]
+    ambiguous: bool = False
+
+
+def _tag_owners(
     tags: dict[int, str],
     people: list[UserProfile],
     by_plex: dict[int, UserProfile],
@@ -466,18 +475,14 @@ def _add_tagged(
     seerr_connected: bool,
     sources: RequestSources,
     patterns: frozenset[str],
-    add: Callable[[RequestedTitle], None],
-) -> None:
-    shortlist_tag_ids = {
-        i for i, label in tags.items() if sources.shortlist_tag and _norm(label) == _norm(sources.shortlist_tag)
-    }
+) -> tuple[dict[int, _TagOwner], list[str]]:
+    """Resolve each tag of one Arr to a person: ``(tag id -> owner, problems)``; other tags are absent."""
+    problems: list[str] = []
     override: dict[str, list[UserProfile]] = {}
     for p in people:
         if p.requested_by_tag:
             override.setdefault(_norm(p.requested_by_tag), []).append(p)
-    counts: dict[tuple[str, str], int] = {}
-    # tag id -> (person, source, the row patterns it holds for — "" is every row, ambiguous)
-    owner_of: dict[int, tuple[UserProfile | None, str, tuple[str, ...], bool]] = {}
+    owner_of: dict[int, _TagOwner] = {}
     warned_seerr = False
     for tag_id, label in tags.items():
         uid = parse_requester_tag(label)
@@ -490,7 +495,7 @@ def _add_tagged(
             # The account Shortlist files its own requests as: its tag rides on every title we added, and
             # its requests are left out of the Overseerr read for the same reason. Before the override
             # check, so a person's `requested_by_tag` naming it can't hand them the owner's titles.
-            owner_of[tag_id] = (None, "overseerr", ("",), False)
+            owner_of[tag_id] = _TagOwner(None, "overseerr", ("",))
             continue
         if _norm(label) in override:
             # Before the Overseerr-format branch: an owner who typed `12-sarah` on a person meant that
@@ -499,31 +504,32 @@ def _add_tagged(
             # Two people who typed the same tag: nobody's, the same as an ambiguous pattern match. So is a
             # tag whose number the owner chose on the Users page for someone else: that account's live
             # requests already go to that person, and the tag would split them across two rows.
-            claimants = override[_norm(label)]
+            holders = override[_norm(label)]
             chosen_for = {p.plex_account_id for p in people if uid and p.seerr_user_id == uid}
             # The same holds for an account Overseerr matched to someone else by plexId.
             matched_plex_id = seerr_plex.get(uid) if uid is not None else None
             auto_matched = by_plex.get(matched_plex_id) if matched_plex_id is not None else None
             ambiguous = (
-                len(claimants) > 1
-                or bool(chosen_for - {claimants[0].plex_account_id})
-                or (auto_matched is not None and auto_matched.plex_account_id != claimants[0].plex_account_id)
+                len(holders) > 1
+                or bool(chosen_for - {holders[0].plex_account_id})
+                or (auto_matched is not None and auto_matched.plex_account_id != holders[0].plex_account_id)
             )
-            owner_of[tag_id] = (None if ambiguous else claimants[0], "override", ("",), ambiguous)
+            owner_of[tag_id] = _TagOwner(None if ambiguous else holders[0], "override", ("",), ambiguous)
             continue
         if uid is not None:
             # The number is a Seerr user id, meaningful only through Seerr's user list — the name
             # after it is whatever the person was called when the tag was made, never a key.
             if not seerr_connected:
                 if not warned_seerr:
-                    ledger.problems.append(
+                    problems.append(
                         "Overseerr requester tags were found in Radarr/Sonarr, but Overseerr isn't connected, "
                         "so they can't be traced to a person"
                     )
                     warned_seerr = True
                 continue
             plex_id = seerr_plex.get(uid)
-            owner_of[tag_id] = (by_plex.get(plex_id), "overseerr", ("",), False)
+            person = by_plex.get(plex_id) if plex_id is not None else None
+            owner_of[tag_id] = _TagOwner(person, "overseerr", ("",))
             continue
         # Every pattern, not the first that fits: `req-{username}` and `req-{name}` can render one tag
         # for two different people, and whichever sorted first would take the other's request.
@@ -536,12 +542,29 @@ def _add_tagged(
                 claimants.update((p.plex_account_id, p) for p in hits)
         if matched:
             only = next(iter(claimants.values())) if len(claimants) == 1 else None
-            owner_of[tag_id] = (only, "pattern", tuple(matched), len(claimants) > 1)
+            owner_of[tag_id] = _TagOwner(only, "pattern", tuple(matched), len(claimants) > 1)
+    return owner_of, problems
+
+
+def _tagged_titles(
+    kind: MediaType,
+    items: list[dict],
+    tags: dict[int, str],
+    owner_of: dict[int, _TagOwner],
+    sources: RequestSources,
+) -> tuple[list[RequestedTitle], list[TagMatch], list[str]]:
+    """Walk one Arr's library: ``(titles its owned tags prove, items per tag, problems)``."""
+    shortlist_tag_ids = {
+        i for i, label in tags.items() if sources.shortlist_tag and _norm(label) == _norm(sources.shortlist_tag)
+    }
+    titles: list[RequestedTitle] = []
+    problems: list[str] = []
+    counts: dict[tuple[str, str], int] = {}
     for item in items:
         tmdb_id = item.get("tmdbId")
         if not isinstance(tmdb_id, int):
             if any(t in owner_of for t in item.get("tags", [])):
-                ledger.problems.append(
+                problems.append(
                     f"{item.get('title', '?')} carries a requester tag but has no TMDB id, "
                     "so it can't be matched to Plex"
                 )
@@ -551,7 +574,7 @@ def _add_tagged(
         # Overseerr tag proves the person asked, an own-pattern match on such an item is the owner's.
         ours = bool(shortlist_tag_ids & set(item.get("tags", [])))
         for tag_id in item_tags:
-            person, source, row_patterns, _ambiguous = owner_of[tag_id]
+            person, source, row_patterns, _ = owner_of[tag_id]
             counts[(tags[tag_id], source)] = counts.get((tags[tag_id], source), 0) + 1
             if person is None or (ours and source != "overseerr"):
                 continue
@@ -562,7 +585,7 @@ def _add_tagged(
                 on_disk = int((item.get("statistics") or {}).get("episodeFileCount") or 0) > 0
                 landed = parse_iso_utc(item.get("added"))
             for pattern in row_patterns:
-                add(
+                titles.append(
                     RequestedTitle(
                         tmdb_id=tmdb_id,
                         media_type=kind,
@@ -576,16 +599,17 @@ def _add_tagged(
                         pattern=pattern,
                     )
                 )
-    for tag_id, (person, source, _patterns, ambiguous) in owner_of.items():
-        ledger.tag_matches.append(
-            TagMatch(
-                label=tags[tag_id],
-                source=source,
-                plex_account_id=person.plex_account_id if person else None,
-                titles=counts.get((tags[tag_id], source), 0),
-                ambiguous=ambiguous,
-            )
+    matches = [
+        TagMatch(
+            label=tags[tag_id],
+            source=owner.source,
+            plex_account_id=owner.person.plex_account_id if owner.person else None,
+            titles=counts.get((tags[tag_id], owner.source), 0),
+            ambiguous=owner.ambiguous,
         )
+        for tag_id, owner in owner_of.items()
+    ]
+    return titles, matches, problems
 
 
 def build_requests_picks(

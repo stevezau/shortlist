@@ -531,62 +531,117 @@ def request_missing(
     One title's failure never stops the rest: each is caught and recorded as its own outcome.
     """
     report = RequestReport(warnings=list(base_cfg.incomplete_targets))
-    # Titles the owner has already actioned — asked for, or said no to — are out of the running
-    # entirely. Two bugs lived here: a title still DOWNLOADING was still "missing", so it re-won a
-    # slot every night and `max_per_run` starved forever on the same five titles; and a REJECTED
-    # title could still be auto-sent later, so a "no" wasn't a no.
+    # A title the owner already asked for or turned down is out of the running: one still downloading
+    # is still "missing" and would take a slot every run, and a "no" has to stay a no.
     handled = already_handled or set()
     budget = _lookup_budget(base_cfg.max_per_run)
-    # Counted BEFORE any floor, and deduplicated across rows: it is what separates "nothing was
-    # missing" (fine) from "plenty was missing and your floors rejected all of it" (actionable).
-    # Counted NET of titles the owner already actioned. A server whose whole inbox was rejected sits
-    # permanently at "wanted > 0, pool == 0" — the titles were rejected, so they are never requested,
-    # so they stay missing, so they stay in demand — and the alert then tells the owner to loosen
-    # floors that were never the reason. Only titles still in play count as wanted.
+    # Before any floor, deduplicated across rows and net of handled titles: it tells "nothing was
+    # missing" apart from "plenty was missing and your floors rejected all of it".
     report.wanted = len({key for row in rows for key in row.demand if key not in handled})
 
-    # Before any gate: make every row's copy of a title agree on what language it is. "only" mode
-    # drops at the base gate, so a row holding a blank copy would otherwise request a title another
-    # row already knew was excluded.
+    # Before any gate: "only" mode drops at the base gate, so a row holding a copy with no language
+    # would otherwise request a title another row knows is excluded.
     _agree_on_language(rows)
-
     gated = _gate_rows(rows, handled, report, mdblist=mdblist, budget=budget)
 
-    # 1. One reconcile for the whole run against whichever app is the route: what it already holds
-    #    is a fact about the server, not about a row, and the per-row targets differ only in profile
-    #    and root folder (and not at all on the *seerr route, which has neither). Built from
-    #    `base_cfg` for the same reason. Fails OPEN — see `_apply_arr_state` / `_apply_seerr_state`.
     seerr = SeerrClient(base_cfg.overseerr, min_write_interval=min_write_interval) if base_cfg.overseerr else None
-    radarr = RadarrClient(base_cfg.radarr, min_write_interval=min_write_interval) if base_cfg.radarr else None
-    sonarr = SonarrClient(base_cfg.sonarr, min_write_interval=min_write_interval) if base_cfg.sonarr else None
-    flat = [m for _, _, qualifying in gated for m in qualifying]
-    if seerr is not None:
-        kept, in_arr, report.arr_present = _apply_seerr_state(flat, seerr)
-    else:
-        kept, in_arr, report.arr_present = _apply_arr_state(tmdb, flat, radarr, sonarr)
-    kept_keys = {(m.tmdb_id, m.media_type) for m in kept}
-    # Fold every row's evidence about a title into every copy of it, BEFORE one of them is claimed
-    # and sent — the claimed copy has to carry all of it (see _merge_across_rows).
+    kept_keys = _reconcile(base_cfg, tmdb, gated, report, seerr, min_write_interval=min_write_interval)
+    # Before a copy is claimed and sent: it has to carry every row's evidence.
     _merge_across_rows(gated)
-    if in_arr:
-        # Names the app actually asked. It read "already in Sonarr/Radarr" on the Overseerr route,
-        # which is the sort of log line that sends someone to check the wrong server.
+
+    blocked: Counter[str] = Counter()
+    auto_by_row = _split_rows(tmdb, gated, kept_keys, report, blocked, recently_refused)
+    cfg_by_row = {slug: cfg for slug, cfg, _ in gated}
+    claims = allocate(
+        auto_by_row,
+        cap=base_cfg.max_per_run,
+        row_caps={slug: cfg.max_per_row for slug, cfg in cfg_by_row.items()},
+    )
+    for slug, _m in claims:
+        report.claimed_by_row[slug] = report.claimed_by_row.get(slug, 0) + 1
+    _stamp_claiming_row(claims, [m for _, eligible in auto_by_row for m in eligible] + report.queued)
+    _queue_overflow(base_cfg, auto_by_row, claims, cfg_by_row, report, blocked)
+    if blocked:
         logger.info(
-            "requests: {} qualifying already in {} — dropped", in_arr, "Overseerr" if seerr else "Sonarr/Radarr"
+            "requests: {} queued rather than auto-sent — {}",
+            sum(blocked.values()),
+            "; ".join(f"{n} {reason}" for reason, n in blocked.most_common()),
         )
 
-    # 2. Per row: keep what survived the Arr drop, enrich it, and split auto-eligible from queued on
-    #    THIS row's auto-send bar. The run cap is deliberately NOT applied here — allocation below
-    #    decides who gets the slots, so no row can fill the cap before another is considered.
-    blocked: Counter[str] = Counter()
+    if not claims:
+        report.queued = _dedupe_queued(report.queued, set())
+        _log_nothing_sent(report)
+        return report
+
+    report.outcomes = _send_claims(
+        claims,
+        cfg_by_row,
+        tmdb,
+        dry_run=dry_run,
+        min_write_interval=min_write_interval,
+        seerr=seerr,
+        acquisition_guard=acquisition_guard,
+    )
+    _record_sent(claims, report)
+    _queue_failed(claims, report)
+    report.queued = _dedupe_queued(report.queued, {(m.tmdb_id, m.media_type) for m in report.sent})
+    logger.info(
+        "requests: {} of {} auto-{}, {} queued for approval ({} considered across {} row(s))",
+        report.requested,
+        len(claims),
+        "would-send" if dry_run else "sent",
+        len(report.queued),
+        report.considered,
+        len(rows),
+    )
+    return report
+
+
+def _reconcile(
+    base_cfg: RequestConfig,
+    tmdb: TmdbClient,
+    gated: list[tuple[str, RequestConfig, list[MissingTitle]]],
+    report: RequestReport,
+    seerr: SeerrClient | None,
+    *,
+    min_write_interval: float,
+) -> set[tuple[int, MediaType]]:
+    """Ask the route's app, once for the whole run, what it already holds; return the keys still wanted.
+
+    What the app holds is a fact about the server, not about a row: per-row targets differ only in
+    profile and root folder, so ``base_cfg`` names the app. Fails open (see ``_apply_arr_state``).
+    """
+    flat = [m for _, _, qualifying in gated for m in qualifying]
+    if seerr is not None:
+        kept, held, report.arr_present = _apply_seerr_state(flat, seerr)
+    else:
+        radarr = RadarrClient(base_cfg.radarr, min_write_interval=min_write_interval) if base_cfg.radarr else None
+        sonarr = SonarrClient(base_cfg.sonarr, min_write_interval=min_write_interval) if base_cfg.sonarr else None
+        kept, held, report.arr_present = _apply_arr_state(tmdb, flat, radarr, sonarr)
+    if held:
+        logger.info("requests: {} qualifying already in {} — dropped", held, "Overseerr" if seerr else "Sonarr/Radarr")
+    return {(m.tmdb_id, m.media_type) for m in kept}
+
+
+def _split_rows(
+    tmdb: TmdbClient,
+    gated: list[tuple[str, RequestConfig, list[MissingTitle]]],
+    kept_keys: set[tuple[int, MediaType]],
+    report: RequestReport,
+    blocked: Counter[str],
+    recently_refused: dict[tuple[int, str], Refusal] | None,
+) -> list[tuple[str, list[MissingTitle]]]:
+    """Enrich each row's surviving titles and split them on that row's auto-send bar.
+
+    Returns each row's auto-eligible titles; the held-back ones go straight onto ``report.queued``.
+    The run cap is not applied here, so no row can fill it before another has been considered.
+    """
     auto_by_row: list[tuple[str, list[MissingTitle]]] = []
-    cfg_by_row: dict[str, RequestConfig] = {}
     hold_memo: dict[tuple[int, MediaType], str] = {}
     for slug, cfg, qualifying in gated:
         survivors = [m for m in qualifying if (m.tmdb_id, m.media_type) in kept_keys]
         report.considered += len(survivors)
         report.considered_by_row[slug] = len(survivors)
-        cfg_by_row[slug] = cfg
         _enrich(tmdb, survivors)
         # Both routes end at Sonarr for a show: the *seerr passes it on by TVDB id, and deletes it when
         # it has none (see `_request_one_seerr`).
@@ -595,45 +650,40 @@ def request_missing(
         eligible, held_back = _auto_eligible(cfg, survivors, blocked, no_tvdb, holds, recently_refused)
         report.queued.extend(held_back)
         auto_by_row.append((slug, eligible))
+    return auto_by_row
 
-    # 3. Divide the run's slots between the rows (even split, surplus redistributed, one slot per
-    #    title however many rows wanted it).
-    claims = allocate(
-        auto_by_row,
-        cap=base_cfg.max_per_run,
-        row_caps={slug: cfg.max_per_row for slug, cfg in cfg_by_row.items()},
-    )
-    # Which row's target this went out under. `why` lists every row that WANTED it, so it cannot
-    # answer that once provenance is merged across rows — and a later approval has to reuse the row
-    # the run actually used, or it files into a different folder.
-    #
-    # Stamped on EVERY copy of the key, not only the claimed object. A title an earlier row held back
-    # is already in `report.queued` as that row's copy, and `_dedupe_queued` keeps the earliest — so
-    # stamping only the claim left the surviving inbox row with no slug, falling back to the earliest
-    # `why` entry: exactly the mis-file this is meant to prevent.
+
+def _stamp_claiming_row(claims: list[tuple[str, MissingTitle]], copies: list[MissingTitle]) -> None:
+    """Record on every copy of a claimed title which row's target it went out under.
+
+    ``why`` lists every row that wanted it, so it cannot answer that, and a later approval has to reuse
+    this row or it files into a different folder. Every copy, because ``_dedupe_queued`` keeps the
+    earliest, which is not necessarily the claimed one.
+    """
     claimer_of = {(m.tmdb_id, m.media_type): slug for slug, m in claims}
-    for copy in [m for _, eligible in auto_by_row for m in eligible] + report.queued:
+    for copy in copies:
         owner = claimer_of.get((copy.tmdb_id, copy.media_type))
         if owner is not None:
             copy.row_slug = owner
-    for slug, _m in claims:
-        report.claimed_by_row[slug] = report.claimed_by_row.get(slug, 0) + 1
 
-    # 4. Anything auto-worthy that missed out is queued rather than lost — including a title a LATER
-    #    row offered that an earlier row already claimed, which is not the owner's problem to see
-    #    twice, so it is only queued when nobody claimed it at all.
+
+def _queue_overflow(
+    base_cfg: RequestConfig,
+    auto_by_row: list[tuple[str, list[MissingTitle]]],
+    claims: list[tuple[str, MissingTitle]],
+    cfg_by_row: dict[str, RequestConfig],
+    report: RequestReport,
+    blocked: Counter[str],
+) -> None:
+    """Queue every auto-eligible title that no row won a slot for, naming the limit that bound."""
     won = {(m.tmdb_id, m.media_type) for _, m in claims}
     for slug, eligible in auto_by_row:
         for m in eligible:
             if (m.tmdb_id, m.media_type) in won:
                 continue
-            # Name the limit that ACTUALLY bound. A row the owner capped (0 = "never asks on its
-            # own") was told "max_per_run already filled", pointing at a global setting they could
-            # raise forever without effect.
-            # The row's own limit only counts as the cause when the owner set one BELOW the run
-            # cap and this row reached it. A row that merely INHERITS the run cap is bound by the
-            # run, not by itself — and saying otherwise would point at a per-row setting they never
-            # touched, the mirror of the bug this fixes.
+            # The row's own limit is the cause only when the owner set it below the run cap and the row
+            # reached it. A row that inherits the run cap is bound by the run, and naming the other
+            # setting would send the owner to raise one that changes nothing.
             row_cap = cfg_by_row[slug].max_per_row
             row_bound = (
                 row_cap is not None and row_cap < base_cfg.max_per_run and report.claimed_by_row.get(slug, 0) >= row_cap
@@ -646,68 +696,51 @@ def request_missing(
             blocked[m.detail] += 1
             report.queued.append(m)
 
-    if blocked:
-        logger.info(
-            "requests: {} queued rather than auto-sent — {}",
-            sum(blocked.values()),
-            "; ".join(f"{n} {reason}" for reason, n in blocked.most_common()),
-        )
 
-    if not claims:
-        report.queued = _dedupe_queued(report.queued, set())
-        # Say how far it LOOKED, not just what it found. A bare "0 qualifying" reads identically
-        # whether the floors emptied the pool, the gate rejected everything it rated, or it ran out of
-        # budget before reaching anything good — and the third is the one the owner can act on.
-        logger.info(
-            "requests: {} qualifying, 0 auto-sent, {} queued for approval "
-            "({} past the floors, {} rated, {} live lookups)",
-            report.considered,
-            len(report.queued),
-            report.pool_size,
-            report.examined,
-            report.lookups_spent,
-        )
-        if report.pool_size and not report.considered and report.examined < report.pool_size:
-            logger.warning(
-                "requests: the rating gate stopped {} titles into a pool of {} — nothing it rated "
-                "cleared the rating floor. Raise requests.max_per_run to rate more per run, or lower it.",
-                report.examined,
-                report.pool_size,
-            )
-        return report
-
-    # 5. Send, each title under the target of the row that claimed it.
-    report.outcomes = _send_claims(
-        claims,
-        cfg_by_row,
-        tmdb,
-        dry_run=dry_run,
-        min_write_interval=min_write_interval,
-        seerr=seerr,
-        acquisition_guard=acquisition_guard,
+def _log_nothing_sent(report: RequestReport) -> None:
+    """Say how far the run looked, not only what it found: a bare "0 qualifying" reads the same whether
+    the floors emptied the pool, the gate rejected all it rated, or the lookup budget ran out first."""
+    logger.info(
+        "requests: {} qualifying, 0 auto-sent, {} queued for approval ({} past the floors, {} rated, {} live lookups)",
+        report.considered,
+        len(report.queued),
+        report.pool_size,
+        report.examined,
+        report.lookups_spent,
     )
-    # Only the ones the Arr actually accepted. A send that failed, or was skipped for want of a TVDB
-    # id, must stay requestable — suppressing it would lose the title silently.
-    landed = {(o.tmdb_id, o.media_type) for o in report.outcomes if o.status in ("requested", "would_request")}
-    report.sent = [m for _, m in claims if (m.tmdb_id, m.media_type) in landed]
+    if report.pool_size and not report.considered and report.examined < report.pool_size:
+        logger.warning(
+            "requests: the rating gate stopped {} titles into a pool of {} — nothing it rated "
+            "cleared the rating floor. Raise requests.max_per_run to rate more per run, or lower it.",
+            report.examined,
+            report.pool_size,
+        )
+
+
+def _record_sent(claims: list[tuple[str, MissingTitle]], report: RequestReport) -> None:
+    """Fill ``sent`` with the claims the app accepted; anything else must stay requestable."""
+    accepted = {
+        (o.tmdb_id, o.media_type): o.arr_slug for o in report.outcomes if o.status in ("requested", "would_request")
+    }
     for slug, m in claims:
-        if (m.tmdb_id, m.media_type) in landed:
+        key = (m.tmdb_id, m.media_type)
+        if key in accepted:
+            m.arr_slug = accepted[key]
+            report.sent.append(m)
             report.sent_by_row[slug] = report.sent_by_row.get(slug, 0) + 1
-    slug_by_key = {(o.tmdb_id, o.media_type): o.arr_slug for o in report.outcomes}
-    for m in report.sent:
-        m.arr_slug = slug_by_key.get((m.tmdb_id, m.media_type))
-    # A failed auto-send (status "error") is in neither `sent` nor `queued`, so unless queued here it
-    # never reaches the inbox and retries blindly every night. Queue it WITH the reason. Most skips
-    # are settled facts (already in the Arr, or no TVDB id) and surfacing them is noise; the season
-    # refusals are not — the owner can act on them — so they are queued too.
+
+
+def _queue_failed(claims: list[tuple[str, MissingTitle]], report: RequestReport) -> None:
+    """Put a send that failed, or was refused for something the owner can act on, in the inbox with why.
+
+    Otherwise it is in neither ``sent`` nor ``queued`` and retries unseen every run. The other skips
+    (already in the app, no TVDB id) are settled facts and would only be noise.
+    """
     fail_detail = {
         (o.tmdb_id, o.media_type): o.detail for o in report.outcomes if o.status in ("error", *_REQUEUED_SKIPS)
     }
-    # EVERY queued copy of a key, not one of them. A dict comprehension here kept the LAST copy while
-    # `_dedupe_queued` keeps the FIRST, so with three or more rows holding a title back the Arr's
-    # failure was written onto a copy dedupe then discarded — and `detail` is the one field dedupe
-    # does not merge. Two rows was not enough to show it; the first version's test used two.
-    # Stamping all of them is order-independent and survives dedupe changing its keeper rule.
+    # Every queued copy of a key takes the failure text: `_dedupe_queued` keeps one of them and does not
+    # merge `detail`, and a threshold note left on the keeper would read as "not a failed send".
     queued_by_key: dict[tuple[int, MediaType], list[MissingTitle]] = {}
     for queued in report.queued:
         queued_by_key.setdefault((queued.tmdb_id, queued.media_type), []).append(queued)
@@ -716,27 +749,11 @@ def request_missing(
         if key not in fail_detail:
             continue
         copies = queued_by_key.get(key)
-        if copies:
-            # An earlier row already queued this for a threshold reason. The REAL failure has to land
-            # on whichever copy survives, else the inbox says "auto-send is off" for a title Radarr
-            # rejected — and `_is_failure_detail` reads that as a mere threshold note, so it is not
-            # even protected from being overwritten next run.
-            for copy in copies:
-                copy.detail = fail_detail[key]
-            continue
-        m.detail = fail_detail[key]
-        report.queued.append(m)
-    report.queued = _dedupe_queued(report.queued, {(m.tmdb_id, m.media_type) for m in report.sent})
-    logger.info(
-        "requests: {} of {} auto-{}, {} queued for approval ({} considered across {} row(s))",
-        report.requested,
-        len(claims),
-        "would-send" if dry_run else "sent",
-        len(report.queued),
-        report.considered,
-        len(rows),
-    )
-    return report
+        if copies is None:
+            copies = [m]
+            report.queued.append(m)
+        for copy in copies:
+            copy.detail = fail_detail[key]
 
 
 def _merge_across_rows(gated: list[tuple[str, RequestConfig, list[MissingTitle]]]) -> None:
