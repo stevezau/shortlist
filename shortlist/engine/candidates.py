@@ -953,20 +953,22 @@ def mark_franchise_members(pool: list[Candidate], tmdb: TmdbClient) -> None:
     A no-op for shows. TMDB has no `belongs_to_collection` for TV, so there is nothing to look up,
     and pretending otherwise would mean querying a namespace that does not exist.
     """
+    seed_ids = dict.fromkeys(
+        seed.tmdb_id
+        for candidate in pool
+        if candidate.media_type is MediaType.MOVIE
+        for seed in candidate.seeds
+        if seed.media_type is MediaType.MOVIE
+    )
     seed_collections: dict[int, tuple[int, str]] = {}
-    for candidate in pool:
-        if candidate.media_type is not MediaType.MOVIE:
+    for seed_id in seed_ids:
+        try:
+            collection = tmdb.details(seed_id, MediaType.MOVIE).get("belongs_to_collection")
+        except Exception as exc:
+            logger.debug("franchise: could not read seed {} ({})", seed_id, type(exc).__name__)
             continue
-        for seed in candidate.seeds:
-            if seed.tmdb_id in seed_collections or seed.media_type is not MediaType.MOVIE:
-                continue
-            try:
-                collection = tmdb.details(seed.tmdb_id, MediaType.MOVIE).get("belongs_to_collection")
-            except Exception as exc:
-                logger.debug("franchise: could not read seed {} ({})", seed.tmdb_id, type(exc).__name__)
-                continue
-            if isinstance(collection, dict) and "id" in collection:
-                seed_collections[seed.tmdb_id] = (collection["id"], collection.get("name", ""))
+        if isinstance(collection, dict) and "id" in collection:
+            seed_collections[seed_id] = (collection["id"], collection.get("name", ""))
 
     members: dict[int, set[int]] = {}
     for collection_id, _name in seed_collections.values():

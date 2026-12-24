@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 from shortlist.engine import candidates as candidates_mod
 from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.models import Candidate, MediaType, Seed
 from tests.unit.test_candidates import _FakeExtractingSearch, _NonNativeCurator, make_result, seed, web_profile
 
 
@@ -100,3 +101,20 @@ def test_a_person_waiting_on_a_search_that_fails_shares_the_failure(monkeypatch)
 
     assert search.calls == 1
     assert [s.trace.get("raised") for s in stats] == [True, True]
+
+
+def test_each_franchise_seed_is_looked_up_once():
+    seeds = [Seed(tmdb_id=n, title=f"Seed {n}", media_type=MediaType.MOVIE, weight=1.0) for n in (1, 2)]
+    pool = [Candidate(tmdb_id=n, title=str(n), media_type=MediaType.MOVIE, seeds=list(seeds)) for n in range(10, 14)]
+    tmdb = MagicMock()
+
+    def details(tmdb_id, media_type):
+        if tmdb_id == 2:
+            raise RuntimeError("tmdb 503")
+        return {"belongs_to_collection": None}
+
+    tmdb.details.side_effect = details
+
+    candidates_mod.mark_franchise_members(pool, tmdb)
+
+    assert sorted(c.args[0] for c in tmdb.details.call_args_list) == [1, 2]
