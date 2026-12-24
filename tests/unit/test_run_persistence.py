@@ -884,3 +884,34 @@ class TestSlowSmartCollectionsAreStored:
 
     def test_an_empty_measurement_is_stored_as_an_empty_list(self):
         assert self._stats([])["slow_smart_collections"] == []
+
+
+class TestPrivacyFindingsKeepARunOk:
+    """A privacy finding is reported in the run's stats, never as a status: every reader that filters on
+    `status in ("ok", "error")` would drop a run with any other value."""
+
+    def test_a_run_with_every_kind_of_finding_is_stored_ok_with_the_findings(self, sessions):
+        from shortlist.engine.models import RunReport
+        from shortlist.server.db.models import Run
+        from shortlist.server.services.run_persistence import persist_report
+
+        with sessions() as session:
+            run = Run(trigger="manual", status="running", dry_run=False, stats={})
+            session.add(run)
+            session.commit()
+            run_id = run.id
+        report = RunReport(started_at=datetime.now(UTC), dry_run=False)
+        report.unhideable_measured = True
+        report.unhideable_rows = {"kid": [1]}
+        report.unreadable_filters = {"lisa": "label contains &"}
+        report.filters_enforcement_measured = True
+        report.filters_not_enforced = {"mike": [5]}
+
+        persist_report(sessions, run_id, report)
+
+        with sessions() as session:
+            stored = session.get(Run, run_id)
+            assert stored.status == "ok"
+            assert stored.stats["unhideable_rows"] == {"kid": [1]}
+            assert stored.stats["unreadable_filters"] == {"lisa": "label contains &"}
+            assert stored.stats["filters_not_enforced"] == {"mike": [5]}
