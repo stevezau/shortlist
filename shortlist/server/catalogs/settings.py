@@ -14,6 +14,7 @@ from shortlist.engine.models import (
     REQUEST_TARGETS,
     SONARR_MONITOR_MODES,
 )
+from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.scheduler import DEFAULT_CRONS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
 from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
@@ -1163,7 +1164,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Container log verbosity: TRACE includes full prompts, DEBUG includes run details, and INFO or above is "
         "quieter.",
         SettingGroup.SYSTEM,
-        options=_options(("TRACE", "DEBUG", "INFO", "WARNING", "ERROR")),
+        options=_options(LOG_LEVELS),
     ),
     _setting(
         "paused_all",
