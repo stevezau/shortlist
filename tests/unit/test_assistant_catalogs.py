@@ -21,6 +21,7 @@ from shortlist.server.catalogs.models import NumericRange, SettingDefinition
 from shortlist.server.catalogs.responses import NumericRangeOut, SettingDefinitionOut
 from shortlist.server.catalogs.settings import _setting
 from shortlist.server.catalogs.templates import BROWSER_ROW_INPUT_DEFAULTS, ROW_INPUT_DEFAULTS
+from shortlist.server.services.row_editing import CollectionIn
 from shortlist.server.services.settings_validation import KNOWN_KEYS
 from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
 
@@ -136,3 +137,10 @@ def test_every_schedule_requires_the_schedules_capability() -> None:
 
     assert schedules
     assert all(Capability.SCHEDULES_WRITE in d.required_capabilities for d in schedules)
+
+
+def test_every_stored_row_field_is_offered_to_assistants() -> None:
+    """A field added to `CollectionIn` has to be listed too, or assistants and templates silently lack it."""
+    request_controls = {"defer_rename", "dry_run"}
+
+    assert set(ROW_INPUT_DEFAULTS) == set(CollectionIn.model_fields) - request_controls
