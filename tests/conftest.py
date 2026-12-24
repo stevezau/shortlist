@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import shutil
 import socket
 import sqlite3
@@ -119,25 +120,50 @@ class MemorySnapshotStore:
 # cost was measurable: e2e resolved `llama.local` 8 times at a 5.0s mDNS timeout each (40s of an
 # 88s run), and the version checker called the real api.github.com 10 times. Both now fail fast.
 #
-# Loopback stays open — e2e genuinely serves uvicorn and fake_plex over 127.0.0.1. Everything else
-# raises the same gaierror a nonexistent host already raised, just without the wait, so tests that
-# assert on an unreachable host are unaffected.
+# Loopback stays open — e2e genuinely serves uvicorn and fake_plex over 127.0.0.1. A name lookup for
+# anything else raises the same gaierror a nonexistent host already raised, just without the wait.
+# A connection is refused too, because asyncio looks up no name for an IP address. Other socket
+# families (AF_UNIX) stay on this machine and are left alone.
 _ALLOWED_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "0.0.0.0", "", None})
 _real_getaddrinfo = socket.getaddrinfo
+_real_connect = socket.socket.connect
+_real_connect_ex = socket.socket.connect_ex
+
+
+def _is_local(host) -> bool:
+    return host in _ALLOWED_HOSTS or str(host).removeprefix("::ffff:").startswith("127.")
 
 
 def _no_external_dns(host, port, *args, **kwargs):
-    if host not in _ALLOWED_HOSTS and not str(host).startswith("127."):
+    if not _is_local(host):
         raise socket.gaierror(socket.EAI_NONAME, f"blocked by tests/conftest.py: {host!r}")
     return _real_getaddrinfo(host, port, *args, **kwargs)
 
 
+def _leaves_this_machine(sock: socket.socket, address) -> bool:
+    return sock.family in (socket.AF_INET, socket.AF_INET6) and not _is_local(address[0])
+
+
+def _no_external_connect(sock: socket.socket, address):
+    if _leaves_this_machine(sock, address):
+        raise ConnectionRefusedError(errno.ECONNREFUSED, f"blocked by tests/conftest.py: {address[0]!r}")
+    return _real_connect(sock, address)
+
+
+def _no_external_connect_ex(sock: socket.socket, address) -> int:
+    if _leaves_this_machine(sock, address):
+        return errno.ECONNREFUSED
+    return _real_connect_ex(sock, address)
+
+
 socket.getaddrinfo = _no_external_dns
+socket.socket.connect = _no_external_connect
+socket.socket.connect_ex = _no_external_connect_ex
 
 
 # Every httpx/requests client construction builds an SSLContext and re-parses the system CA bundle
 # off disk: measured 12.9s across 4232 calls, 3.04ms each, and it was the second-largest single
-# entry in a CPU profile of the suite. None of it can matter — the DNS guard above means no test
+# entry in a CPU profile of the suite. None of it can matter — the network block above means no test
 # reaches a TLS host, so these certificate stores are built and then never used to verify anything.
 _real_load_verify_locations = ssl.SSLContext.load_verify_locations
 
