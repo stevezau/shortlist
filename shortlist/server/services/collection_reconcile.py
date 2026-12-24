@@ -2,10 +2,10 @@
 
 These run OUTSIDE the nightly pipeline, in response to an owner editing a row, so they live in a
 service rather than in the API router (matching run_service). Every one is privacy-neutral or
-removal-only — it either deletes an owned collection or retitles one in place, never creates or
-promotes a row, never touches an exclude or share filter — so it is gate-exempt (plex-safety rule 1,
-third exception). Each is audited (rule 10) and best-effort: a Plex outage is recorded, never fatal
-to the request.
+removal-only: it either deletes an owned collection or retitles one in place, never creates or
+promotes a row, never touches an exclude or share filter. So it is gate-exempt, because the
+exclude-before-promote ordering of plex-safety rule 1 has nothing to order here. Each is audited
+(rule 10) and best-effort: a Plex outage is recorded, never fatal to the request.
 """
 
 from __future__ import annotations
@@ -493,7 +493,7 @@ def rows_titled_from(
 
     ``build`` is the build of the row being written; a row of the OTHER build is skipped. A shared row
     and a per-person row cannot become one collection however alike their titles: they carry different
-    invisible markers (`row_marker(0)` vs `row_marker(account_id)`, delivery.py:290) and file under
+    invisible markers (`row_marker(0)` vs `row_marker(account_id)`) and file under
     different labels (`shortlist__shared_<slug>` vs `shortlist_<userslug>`), and
     `_find_this_rows_collection` only ever searches within one label. Refusing that pair was a false
     positive whose message asserted a collision that cannot happen. Two rows of the SAME build are
@@ -701,8 +701,8 @@ def _walk_row_collections(
 
     The one place the "which collection is this row's?" question is answered for a per-person row,
     shared by the removal and poster-reset passes: the titles the row's own template renders to for
-    that user, unioned with whatever the latest run recorded (the only source that can name a
-    ``{top_seed}`` row). Each caller decides what an empty set means for it.
+    that user, unioned with whatever the latest run recorded (which covers a ``{top_seed}`` name, that
+    cannot be rendered). Each caller decides what an empty set means for it.
     """
     for user in users:
         if only_user_ids is not None and user["id"] not in only_user_ids:
@@ -711,7 +711,7 @@ def _walk_row_collections(
         # `row_name_tpl` override or the global one — the same precedence delivery resolves.
         override = user["prefs"].get("row_name_tpl") if slug == DEFAULT_SLUG else None
         displays = _rendered_titles(ctx, user, override or template, slug)
-        displays |= set(titles_by_user.get(user["id"], {}))  # the library is only of interest to rename
+        displays |= set(titles_by_user.get(user["id"], {}))  # titles only; no caller needs the library
         action(user, displays)
 
 
@@ -730,17 +730,18 @@ def reconcile_row_removal(
     out-param (so a mid-loop PMS failure still leaves the partial list for the audit).
 
     Shared rows go by their own label (one membership). Per-person rows share ONE label per user across
-    all of their rows, so the title is the only discriminator, and each user's collection is found by
-    the union of two sources:
+    all of their rows, so each user's collection is found by the union of three sources:
 
-    * what the row's own name template RENDERS to for them, per library — the primary source, because
-      it is computed from the row's config and so works whatever the run history happens to hold;
+    * the ratingKeys the delivery ledger recorded for this row (`_ledger_keys`) — the primary source,
+      because it survives a title changing;
+    * what the row's own name template RENDERS to for them, per library — computed from the row's
+      config, so it works whatever the ledger and the run history happen to hold;
     * what the latest run recorded for this row — the fallback that covers a ``{top_seed}`` title,
       which is different every run and therefore cannot be rendered.
 
-    The union is the fix: with only the recorded titles, deleting row B the morning after row A ran
-    removed nothing and audited it as "removed 0", and for a deleted row there is no second chance.
-    Both sources are scoped to the user's own label, so neither can reach another user's row or a
+    With only the latest run's titles, deleting row B the morning after row A ran removed nothing and
+    audited it as "removed 0", and for a deleted row there is no second chance.
+    All three are scoped to the user's own label, so neither can reach another user's row or a
     foreign (Kometa) collection.
 
     The template is read from the DB by default, so every door — build flip, audience shrink, row
@@ -768,7 +769,7 @@ def reconcile_row_removal(
             ledger_slug = f"{SHARED_SLUG_PREFIX}_{slug}"
             # The ledger records collections that EXIST, as the per-person branch below keeps it — and only after
             # a real removal. A kept key is handed dead to the row's next delivery, credits plays to a collection
-            # that is gone (`watch_events._shared_on_plex`), and, once Plex reuses it, makes another row's key
+            # that is gone (`watch_events.RowMembership`), and, once Plex reuses it, makes another row's key
             # ambiguous so that row loses its handle too. So one library at a time, each forgotten as soon as its
             # removal returns: a PMS failure in a later library must not keep the key of one already deleted.
             # `sections()` is cached on the client, so walking it here costs no extra reads.
@@ -846,8 +847,8 @@ def _reconcile_poster_reset(state, *, slug: str, build: str, reset: list[str]) -
     """Revert a row's Plex collections to their default artwork after it switches to 'Plex default'.
 
     Shared rows go by their own label (one membership, any title); per-person rows are found by the
-    same union `reconcile_row_removal` uses — the titles this row's template renders to, plus whatever
-    the latest run recorded — scoped to that user's own label, so it only ever touches OUR collections.
+    titles this row's template renders to, plus whatever the latest run recorded (no ledger keys, unlike
+    `reconcile_row_removal`) — scoped to that user's own label, so it only ever touches OUR collections.
     Cosmetic + privacy-neutral, so gate-exempt. Runs in an executor.
 
     Returns the effective dry-run value, so the caller audits what actually governed the writes."""
@@ -1018,8 +1019,9 @@ def reconcile_row_rename_iter(
 
     When ``old_template`` is provided (the template BEFORE the rename), it is used to identify which
     collection on Plex belongs to this row (per-person rows share one label for ALL rows, so title is
-    the only discriminator). Without it, all collections under the user's label are candidates — safe
-    on single-row servers but may misfire on multi-row ones.
+    the only discriminator). Without it a per-person row is skipped, unless the person has their own name
+    for it: renaming whatever their label holds would retitle another row. A shared row has its own label
+    and needs the old template only when its name carries ``{season}``, to tell which season it wears.
 
     ``old_display_names`` ({user slug -> their PREVIOUS display name}) covers the case where the
     template did not change but what it renders to did: a nickname edit, or a Tautulli rename picked up
@@ -1065,6 +1067,73 @@ def reconcile_row_rename_iter(
             dry_run=dry_run,
         )
     yield {"done": True, "total": total, "dry_run": dry_run}
+
+
+def _rename_one(
+    ctx,
+    collection,
+    new_display: str,
+    *,
+    user_slug: str,
+    display_name: str,
+    profile: UserProfile,
+    section,
+    label: str,
+    marker: str,
+    may_free_name,
+    dry_run: bool,
+):
+    """Give one collection its new name; yields what happened, returns 1 when it counts as renamed."""
+    lib_name = getattr(section, "title", "") or ""
+    old_title = strip_marker(collection.title)
+    try:
+        outcome = (
+            rename_or_keep(
+                ctx.plex,
+                collection,
+                new_display + marker,
+                profile,
+                section,
+                label=label,
+                # Names a helper only: ours by marker even if its label write fails.
+                marker=marker,
+                read_spare_item=lambda: next(iter(collection.items()), None),
+                may_free_name=may_free_name,
+            )
+            if not dry_run
+            else None
+        )
+        if outcome in (KEPT, HELD):
+            yield {
+                "user": user_slug,
+                "display_name": display_name,
+                "library": lib_name,
+                "error": _refusal(outcome, new_display, lib_name),
+            }
+            return 0
+        event = {
+            "user": user_slug,
+            "display_name": display_name,
+            "old": old_title,
+            "new": new_display,
+            "libraries": [lib_name],
+        }
+        if outcome in (REBUILD, DEFERRED):
+            # Plex lets only a new collection share a name their row in another library has, and a rename has
+            # no titles to build one from; or freeing the name waits for a run that is writing. Either way
+            # the next run gives the row this name.
+            event["next_run"] = True
+        yield event
+        return 0 if "next_run" in event else 1
+    except Exception as e:
+        # Yielded, not just logged: one PMS failure must not stop the other renames, but it must still reach
+        # the audit and the SSE stream. Swallowing it recorded "renamed 0 collections" for a run that actually
+        # failed. The type is always included because some errors have no message, and both readers treat an
+        # empty `error` as a success. Redacted: a PMS error can carry a tokened URL (rule 9).
+        message = redact(f"{type(e).__name__}: {e}")
+        logger.warning("{}: rename failed in {} ({})", user_slug, lib_name, message)
+        yield {"user": user_slug, "library": lib_name, "error": message}
+        return 0
 
 
 def _rename_shared_row(
@@ -1117,45 +1186,19 @@ def _rename_shared_row(
                     continue
             if collection.title == new_display + row_marker(0):
                 continue
-            try:
-                outcome = (
-                    rename_or_keep(
-                        ctx.plex,
-                        collection,
-                        new_display + row_marker(0),
-                        _shared_profile(),
-                        section,
-                        label=label,
-                        # Names a helper only: ours by marker even if its label write fails.
-                        marker=row_marker(0),
-                        read_spare_item=lambda c=collection: next(iter(c.items()), None),
-                        may_free_name=may_free_name,
-                    )
-                    if not dry_run
-                    else None
-                )
-                if outcome in (KEPT, HELD):
-                    yield {
-                        "user": slug,
-                        "display_name": "Everyone",
-                        "library": lib_name,
-                        "error": _refusal(outcome, new_display, lib_name),
-                    }
-                    continue
-                event = {
-                    "user": slug,
-                    "display_name": "Everyone",
-                    "old": old_title,
-                    "new": new_display,
-                    "libraries": [lib_name],
-                }
-                if outcome in (REBUILD, DEFERRED):
-                    event["next_run"] = True
-                else:
-                    total += 1
-                yield event
-            except Exception as e:  # pragma: no cover - PMS failure shape
-                yield {"user": slug, "library": lib_name, "error": redact(str(e))}
+            total += yield from _rename_one(
+                ctx,
+                collection,
+                new_display,
+                user_slug=slug,
+                display_name="Everyone",
+                profile=_shared_profile(),
+                section=section,
+                label=label,
+                marker=row_marker(0),
+                may_free_name=may_free_name,
+                dry_run=dry_run,
+            )
     return total
 
 
@@ -1250,55 +1293,19 @@ def _rename_per_person_rows(
                         "next_run": True,
                     }
                     continue
-                new_with_marker = new_display + marker
-                try:
-                    outcome = (
-                        rename_or_keep(
-                            ctx.plex,
-                            collection,
-                            new_with_marker,
-                            profile,
-                            section,
-                            label=label,
-                            marker=marker,
-                            read_spare_item=lambda c=collection: next(iter(c.items()), None),
-                            may_free_name=may_free_name,
-                        )
-                        if not dry_run
-                        else None
-                    )
-                    if outcome in (KEPT, HELD):
-                        yield {
-                            "user": udata["slug"],
-                            "display_name": profile.display_name,
-                            "library": lib_name,
-                            "error": _refusal(outcome, new_display, lib_name),
-                        }
-                        continue
-                    event = {
-                        "user": udata["slug"],
-                        "display_name": profile.display_name,
-                        "old": strip_marker(current_title),
-                        "new": new_display,
-                        "libraries": [lib_name],
-                    }
-                    if outcome in (REBUILD, DEFERRED):
-                        # Plex lets only a new collection share a name their row in another library has, and a
-                        # rename has no titles to build one from; or freeing the name waits for a run that is
-                        # writing. Either way the next run gives the row this name.
-                        event["next_run"] = True
-                    else:
-                        total += 1
-                    yield event
-                except Exception as e:
-                    # Yielded, not just logged: one user's PMS failure must not stop the other users'
-                    # renames, but it must still reach the audit and the SSE stream. Swallowing it
-                    # recorded "renamed 0 collections" for a run that actually failed — indistinguishable
-                    # from "nothing needed renaming", which is the one thing an operator must be able to
-                    # tell apart. Redacted: a PMS error can carry a tokened URL (rule 9).
-                    message = redact(f"{type(e).__name__}: {e}")
-                    logger.warning("{}: rename failed in {} ({})", udata["slug"], lib_name, message)
-                    yield {"user": udata["slug"], "library": lib_name, "error": message}
+                total += yield from _rename_one(
+                    ctx,
+                    collection,
+                    new_display,
+                    user_slug=udata["slug"],
+                    display_name=profile.display_name,
+                    profile=profile,
+                    section=section,
+                    label=label,
+                    marker=marker,
+                    may_free_name=may_free_name,
+                    dry_run=dry_run,
+                )
     return total
 
 
@@ -1370,11 +1377,11 @@ async def run_row_rename_from_plex(
 ) -> tuple[list[dict], str | None]:
     """Rename a row's collections by reading Plex, not run history. Audited (rule 10), best-effort.
 
-    The same work ``run_row_rename`` does, addressed the RIGHT way: ``reconcile_row_rename_iter``
-    enumerates each user's collections from the server by label and identifies this row's by the title
-    the OLD template renders to, so it does not care whether a run happened recently, was scoped to a
-    different row, or has since been cleared from history. Used wherever the caller knows the previous
-    template — which every rename door does, since it has to compare to know a rename happened at all.
+    ``reconcile_row_rename_iter`` enumerates each user's collections from the server by label and
+    identifies this row's by the title the OLD template renders to, so it does not care whether a run
+    happened recently, was scoped to a different row, or has since been cleared from history. Used
+    wherever the caller knows the previous template — which every rename door does, since it has to
+    compare to know a rename happened at all.
     """
     entries: list[dict] = []
     failures: list[str] = []
