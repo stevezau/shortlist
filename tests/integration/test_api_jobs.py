@@ -3,9 +3,9 @@ by mutations, the job kind catalogue, the schedule API, and backup/restore."""
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 
-import httpx
 import pytest
 import respx
 from fastapi.testclient import TestClient
@@ -13,7 +13,9 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Job, User
 from shortlist.server.settings_store import SettingsStore
-from tests.integration.conftest import OWNER_JSON, sync_users
+from tests.integration.api_collections_support import _plex_jobs
+from tests.integration.api_plex_support import mock_plextv_reads
+from tests.integration.conftest import sync_users
 
 pytestmark = pytest.mark.integration
 
@@ -34,8 +36,10 @@ class TestJobsApi:
         r = client.post("/api/system/jobs", json={"kind": "sync.check"})
         assert r.status_code == 200
         assert r.json()["kind"] == "sync.check"
-        # Drained inline, so the button feels instant rather than leaving a queued row behind.
-        assert r.json()["status"] in {"done", "failed", "queued"}
+        # Drained inline, so the button feels instant. With no Plex token the one attempt fails and waits for a
+        # retry; a job nobody drained would read `queued` too, with no attempt and no error.
+        assert r.json()["status"] == "queued"
+        assert "Plex connection is not configured" in r.json()["error"]
         # Spelled out because both endpoints now declare Pydantic response models, and a model that
         # missed a key would DROP it from the payload with nothing failing — `fixed`/`orphans` are
         # the sync-check preview an operator reads before authorising a real, deleting pass.
@@ -43,6 +47,7 @@ class TestJobsApi:
 
         listed = client.get("/api/system/jobs").json()
         assert [j["kind"] for j in listed] == ["sync.check"]
+        assert listed[0]["attempts"] == 1
         assert listed[0]["created_at"]
         assert set(listed[0]) == {
             "id",
@@ -124,7 +129,7 @@ class TestJobsApi:
         r = client.post("/api/system/jobs", json={"kind": "sync.check"})
         assert r.status_code == 200
         body = r.json()
-        assert body["status"] in {"queued", "failed"}  # queued = will be retried by the worker
+        assert body["status"] == "queued"  # the first of several attempts: the worker retries it
         assert "Plex is down" in (body["error"] or "")
 
 
@@ -209,8 +214,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             session.commit()
         users_xml = (Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
         with respx.mock:
-            respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=users_xml))
-            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            mock_plextv_reads(users_xml)
             yield
 
     def _jobs(self, client: TestClient) -> list[dict]:
@@ -219,12 +223,7 @@ class TestFilterWritesAreQueuedWhenOwed:
 
     def _steps(self, client: TestClient) -> list[dict]:
         """Plex obligations in dispatch order, including steps inside one atomic convergence job."""
-        return [
-            step
-            for job in self._jobs(client)
-            for step in (job["payload"]["steps"] if job["kind"] == "assistant.converge" else [job])
-            if step["kind"] != "schedule.rebuild"
-        ]
+        return [{"kind": job["kind"], "payload": job["payload"]} for job in _plex_jobs(client)]
 
     def _kinds(self, client: TestClient) -> list[str]:
         return [step["kind"] for step in self._steps(client)]
@@ -327,7 +326,11 @@ class TestFilterWritesAreQueuedWhenOwed:
         """The pass rewrites EVERY account's filter, so N of them is N times the plex.tv traffic for
         an identical result. One cleanup per user, one pass at the end."""
         client.post("/api/users/set-enabled", json={"enabled": True})
-        before = len(self._kinds(client))  # turning everyone ON queues a pass of its own
+        # Turning everyone ON queues a pass of its own, or the excludes that hid the shared rows stay.
+        assert self._steps(client) == [
+            {"kind": "privacy.sync", "payload": {"reason": "person visibility or sharing preferences changed"}}
+        ]
+        before = len(self._kinds(client))
         jobs_before = len(self._jobs(client))
         enabled_slugs = [user["slug"] for user in client.get("/api/users").json() if user["enabled"]]
 
@@ -352,11 +355,13 @@ class TestFilterWritesAreQueuedWhenOwed:
         — so "off then on" was not a round trip."""
         uid = self._sarah_id(client)
         client.patch(f"/api/users/{uid}", json={"enabled": False})
+        before = len(self._steps(client))
 
         client.patch(f"/api/users/{uid}", json={"enabled": True})
 
-        assert self._kinds(client)[-1] == "privacy.sync"
-        assert self._steps(client)[-1]["payload"] == {"reason": "person visibility or sharing preferences changed"}
+        assert self._steps(client)[before:] == [
+            {"kind": "privacy.sync", "payload": {"reason": "person visibility or sharing preferences changed"}}
+        ]
 
     def test_un_pausing_queues_one_job_that_owns_its_own_ordering(self, client: TestClient):
         """Restoring an un-paused user is the one maintenance path that makes a row MORE visible, so
@@ -409,10 +414,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             SettingsStore(session, client.app.state.secrets).set("plex.token", "owner-token")
             session.commit()
         with respx.mock:
-            respx.get("https://plex.tv/api/users").mock(
-                return_value=httpx.Response(200, text='<MediaContainer size="0" />')
-            )
-            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            mock_plextv_reads('<MediaContainer size="0" />')
 
             sync_users(client)
 
@@ -435,8 +437,7 @@ class TestFilterWritesAreQueuedWhenOwed:
         # The roster names only sarah — so mike and ana (2 of 3 enabled) would be departed.
         one_user = '<MediaContainer size="1"><User id="555000100" title="sarah" username="sarah"/></MediaContainer>'
         with respx.mock:
-            respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=one_user))
-            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            mock_plextv_reads(one_user)
 
             sync_users(client)
 
@@ -462,8 +463,7 @@ class TestFilterWritesAreQueuedWhenOwed:
             "</MediaContainer>"
         )
         with respx.mock:
-            respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=two_of_three))
-            respx.get("https://plex.tv/api/v2/user").mock(return_value=httpx.Response(200, json=dict(OWNER_JSON)))
+            mock_plextv_reads(two_of_three)
 
             sync_users(client)
 
@@ -617,11 +617,10 @@ class TestScheduleApi:
         assert jobs["sync.check"]["default_cron"] == "45 5 * * *"
 
     def test_the_privacy_sync_is_scheduled_by_default(self, client: TestClient):
-        """The automatic Privacy Check was removed on 2026-07-16, so nothing verifies hiding after
-        the fact. A nightly re-merge is the cheapest remaining safety net, and it can only ever make
-        the server more private."""
+        """Nothing verifies hiding after the fact, so the share-filter pass runs every 30 minutes: that interval
+        is how long a newly shared account can see other people's rows."""
         privacy = next(e for e in client.get("/api/schedule").json()["jobs"] if e["kind"] == "privacy.sync")
-        assert privacy["cron"], "privacy sync must ship with a schedule"
+        assert privacy["cron"] == "*/30 * * * *"
         assert privacy["writes_plex"] is True
 
     def test_a_blank_cron_that_means_a_built_in_default_is_not_reported_as_off(self, client: TestClient):
@@ -750,20 +749,28 @@ class TestScheduleApi:
 
         assert {e.schedule_setting for e in CATALOG if e.schedule_optional} == _OFF_ABLE
 
-    def test_backup_max_keep_reaches_the_live_job_without_a_restart(self, client: TestClient):
+    def test_backup_max_keep_reaches_the_live_job_without_a_restart(self, client: TestClient, monkeypatch):
         """`backup.max_keep` is the one member of the rebuild set that is NOT a cron.
 
         It rides along in a union, so a tidy-up to `set(DEFAULT_CRONS)` would still pass every other
         test here while the nightly backup kept pruning to the old count until the container
         restarted — `_register_backup` bakes the value into the job payload at registration.
         """
-        assert client.put("/api/settings", json={"values": {"backup.max_keep": 4}}).status_code == 200
+        from shortlist.server.services import jobs
 
-        # `_register_backup` closes over the value rather than passing it as an argument, so the
-        # closure cell is where a stale registration actually shows.
+        assert client.put("/api/settings", json={"values": {"backup.max_keep": 4}}).status_code == 200
+        queued: list[tuple[str, dict]] = []
+
+        async def no_drain(state, reason):
+            return None
+
+        monkeypatch.setattr(jobs, "enqueue", lambda sessions, kind, payload, **kw: queued.append((kind, payload)))
+        monkeypatch.setattr(jobs, "drain_now", no_drain)
         job = client.app.state.scheduler.get_job("db-backup")
-        captured = {cell.cell_contents for cell in (job.func.__closure__ or ()) if isinstance(cell.cell_contents, int)}
-        assert 4 in captured, f"scheduled backup still on the boot-time max_keep: {captured}"
+
+        asyncio.run(job.func(*job.args, **job.kwargs))
+
+        assert queued == [("backup.take", {"label": "scheduled", "max_keep": 4})]
 
     def test_rows_sharing_a_cron_are_one_entry_not_three(self, client: TestClient):
         """Three rows on `30 3 * * *` are ONE trigger that builds all three — listing them as three
@@ -772,14 +779,16 @@ class TestScheduleApi:
 
         with client.app.state.sessions() as session:
             session.query(Collection).update({Collection.schedule: "30 3 * * *"}, synchronize_session=False)
+            for slug in ("second", "third"):
+                session.add(Collection(slug=slug, name=slug.title(), schedule="30 3 * * *", enabled=True))
             session.add(Collection(slug="late", name="Late row", schedule="0 5 * * *", enabled=True))
             session.commit()
 
         rows = client.get("/api/schedule").json()["rows"]
+        assert len(rows) == 2, rows
         by_cron = {entry["cron"]: entry for entry in rows}
-        assert set(by_cron) == {"30 3 * * *", "0 5 * * *"}
-        assert len(by_cron["30 3 * * *"]["rows"]) >= 1
-        assert by_cron["0 5 * * *"]["rows"][0]["slug"] == "late"
+        assert {row["slug"] for row in by_cron["30 3 * * *"]["rows"]} == {"picked", "second", "third"}
+        assert {row["slug"] for row in by_cron["0 5 * * *"]["rows"]} == {"late"}
         assert set(by_cron["0 5 * * *"]) == {"type", "cron", "rows", "next_run"}
         assert set(by_cron["0 5 * * *"]["rows"][0]) == {"id", "slug", "name"}
 

@@ -15,6 +15,7 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Server, User
 from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_plex_support import mock_plextv_reads
 from tests.integration.conftest import OWNER_ID, OWNER_JSON, sync_users
 
 pytestmark = pytest.mark.integration
@@ -308,7 +309,6 @@ class TestUsersApi:
 
         The reconcile therefore renders the OLD name to find the collection and the NEW one to set —
         rendering the new name on both sides would match nothing and silently do nothing."""
-        from types import SimpleNamespace
         from unittest.mock import MagicMock
 
         from shortlist.engine.delivery import row_marker
@@ -487,7 +487,6 @@ class TestUsersApi:
         One user_type suffices: cleanup is by the user's whole label (displays=None), so it's agnostic
         to shared/managed/owner; enable and no-op transitions are guarded by `user.enabled and False`.
         """
-        from types import SimpleNamespace
         from unittest.mock import MagicMock
 
         from shortlist.engine.delivery import row_marker
@@ -596,7 +595,6 @@ class TestUsersApi:
         assert after["manage_sharing"] is False
 
     def test_set_all_users_enabled_toggles_everyone_and_cleans_up_on_disable(self, client: TestClient, monkeypatch):
-        from types import SimpleNamespace
         from unittest.mock import MagicMock
 
         from shortlist.engine.models import EngineConfig
@@ -642,11 +640,7 @@ class TestUserSync:
 
         users_xml = (Path(__file__).parent.parent / "fixtures" / "plextv_users.xml.txt").read_text()
         with respx.mock:
-            roster = respx.get("https://plex.tv/api/users").mock(return_value=httpx.Response(200, text=users_xml))
-            whoami = respx.get("https://plex.tv/api/v2/user").mock(
-                return_value=httpx.Response(200, json=dict(OWNER_JSON))
-            )
-            yield SimpleNamespace(roster=roster, whoami=whoami)
+            yield mock_plextv_reads(users_xml)
 
     def _users(self, client: TestClient) -> dict[str, dict]:
         return {u["username"]: u for u in client.get("/api/users").json()}
