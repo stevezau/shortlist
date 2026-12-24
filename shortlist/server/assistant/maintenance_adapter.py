@@ -9,13 +9,14 @@ from sqlalchemy import select
 
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.server.assistant_auth import Capability
-from shortlist.server.db.models import Collection, Server, Setting, User
+from shortlist.server.db.models import Collection, Server, User
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services.setup_workflow import complete_setup_in_session, setup_readiness_in_session
 
 from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
 from .contracts import StrictModel
 from .row_effects import cache_invalidate_step, convergence_effect, reconcile_step
+from .snapshots import settings_revision, snapshot, table_snapshot
 
 
 class MaintenanceIntent(StrictModel):
@@ -53,29 +54,11 @@ class MaintenanceAdapter:
             evidence = {"kind": "shortlist_cache", "scope": "Plex discovery reads"}
             description = "Invalidate Shortlist's bounded Plex discovery cache."
         elif body.task == "people.sync":
-            people = list(session.scalars(select(User).order_by(User.id)))
-            rows = list(session.scalars(select(Collection).order_by(Collection.id)))
             dependencies = {
-                "server": fingerprint(
-                    {
-                        column.name: repr(getattr(server, column.name))
-                        for server in session.scalars(select(Server).limit(1))
-                        for column in Server.__table__.columns
-                    }
-                ),
-                "people": fingerprint(
-                    [
-                        {column.name: repr(getattr(person, column.name)) for column in User.__table__.columns}
-                        for person in people
-                    ]
-                ),
-                "rows": fingerprint(
-                    [
-                        {column.name: repr(getattr(row, column.name)) for column in Collection.__table__.columns}
-                        for row in rows
-                    ]
-                ),
-                "settings": fingerprint({setting.key: setting.value for setting in session.scalars(select(Setting))}),
+                "server": table_snapshot(session, Server),
+                "people": table_snapshot(session, User),
+                "rows": table_snapshot(session, Collection),
+                "settings": settings_revision(session),
             }
             capabilities.update(
                 {
@@ -143,11 +126,9 @@ class MaintenanceAdapter:
             person_ids = tuple(person.id for person in people)
             capabilities.add(Capability.RUNS_EXECUTE.value)
             dependencies = {
-                "row": fingerprint(
-                    {column.name: repr(getattr(row, column.name)) for column in Collection.__table__.columns}
-                ),
-                "people": fingerprint([[person.id, person.slug] for person in people]),
-                "settings": fingerprint({setting.key: setting.value for setting in session.scalars(select(Setting))}),
+                "row": table_snapshot(session, Collection, where=Collection.id == row.id),
+                "people": snapshot([person.id, person.slug] for person in people),
+                "settings": settings_revision(session),
             }
             evidence = {
                 "kind": "shortlist_ownership_rules",

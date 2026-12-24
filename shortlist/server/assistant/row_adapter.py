@@ -12,7 +12,7 @@ from sqlalchemy import select
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS, get_template_definition
-from shortlist.server.db.models import Collection, CollectionAudience, Setting, Theme, User
+from shortlist.server.db.models import Collection, Theme, User
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services.row_mutations import (
     create_row_in_session,
@@ -31,6 +31,8 @@ from .row_effects import (
     reconcile_step,
     schedule_rebuild_step,
 )
+from .snapshots import audience_ids as saved_audience_ids
+from .snapshots import settings_revision, snapshot, table_snapshot
 
 
 class RowIntent(StrictModel):
@@ -70,39 +72,18 @@ class RowIntent(StrictModel):
         return self
 
 
-def _json_snapshot(session) -> dict:
+def _row_dependencies(session) -> dict[str, str]:
     """Hash all local facts that row validation and scope resolution read."""
-    rows = [
-        {column.name: repr(getattr(row, column.name)) for column in Collection.__table__.columns}
-        for row in session.scalars(select(Collection).order_by(Collection.id))
-    ]
-    people = [
-        {"id": user.id, "slug": user.slug, "name": user.display_name, "removed": repr(user.removed_at)}
+    people = (
+        [user.id, user.slug, user.display_name, user.removed_at.isoformat() if user.removed_at else None]
         for user in session.scalars(select(User).order_by(User.id))
-    ]
-    themes = [
-        {column.name: repr(getattr(theme, column.name)) for column in Theme.__table__.columns}
-        for theme in session.scalars(select(Theme).order_by(Theme.id))
-    ]
-    settings = {row.key: row.value for row in session.scalars(select(Setting).order_by(Setting.key))}
-    return {
-        "rows": fingerprint(rows),
-        "people": fingerprint(people),
-        "themes": fingerprint(themes),
-        "row_settings": fingerprint(settings),
-    }
-
-
-def _audience_ids(session, row: Collection) -> tuple[int, ...]:
-    if row.audience == "everyone":
-        return tuple(session.scalars(select(User.id).where(User.removed_at.is_(None)).order_by(User.id)))
-    return tuple(
-        session.scalars(
-            select(CollectionAudience.user_id)
-            .where(CollectionAudience.collection_id == row.id)
-            .order_by(CollectionAudience.user_id)
-        )
     )
+    return {
+        "rows": table_snapshot(session, Collection),
+        "people": snapshot(people),
+        "themes": table_snapshot(session, Theme),
+        "row_settings": settings_revision(session),
+    }
 
 
 class RowAdapter:
@@ -197,7 +178,7 @@ class RowAdapter:
         body = RowIntent.model_validate(intent)
         if trusted_theme is not None and body.action != "create":
             raise ValueError("A transient theme can be projected only for a new row.")
-        dependencies = _json_snapshot(session)
+        dependencies = _row_dependencies(session)
         library_sections = None
         if body.action == "create":
             template = get_template_definition(body.template_id or "")
@@ -293,7 +274,7 @@ class RowAdapter:
             elif {"audience", "audience_user_ids"} & set(body.values):
                 audience_ids = tuple(sorted(set(body.values.get("audience_user_ids", ()))))
             else:
-                audience_ids = _audience_ids(session, row)
+                audience_ids = saved_audience_ids(session, row)
             library_keys = tuple(str(key) for key in body.values.get("library_keys", row.library_keys or ()))
             capabilities = self._capabilities("update", body.values, build=build, steps=steps)
             normalized = body.model_dump(mode="json")
@@ -305,7 +286,7 @@ class RowAdapter:
             if row is None:
                 raise ValueError("row not found")
             row_id, build, audience_kind = row.id, row.build, row.audience
-            audience_ids = _audience_ids(session, row)
+            audience_ids = saved_audience_ids(session, row)
             library_keys = tuple(str(key) for key in (row.library_keys or []))
             template = reconcile.row_template(session, row.slug, self.secrets)
             steps = [reconcile_step(row.slug, build=row.build, scope="collection.delete", template=template)]

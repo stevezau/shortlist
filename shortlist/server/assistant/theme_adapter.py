@@ -9,7 +9,7 @@ from pydantic import ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from shortlist.server.assistant_auth import Capability
-from shortlist.server.db.models import CacheRow, Collection, CollectionAudience, Theme, ThemeHistory, User
+from shortlist.server.db.models import CacheRow, Collection, Theme, ThemeHistory
 from shortlist.server.services import theme_store
 from shortlist.server.services.theme_models import (
     CollectionIO,
@@ -21,9 +21,9 @@ from shortlist.server.services.theme_models import (
     refuse_unusable,
 )
 
-from .changes import AccessRequirements, DomainPlan, DomainResult, fingerprint
+from .changes import AccessRequirements, DomainPlan, DomainResult
 from .contracts import StrictModel
-from .discovery import row_snapshot
+from .snapshots import audience_ids, column_values, snapshot, table_snapshot
 
 
 class AssistantRules(RulesIO):
@@ -124,14 +124,7 @@ class ThemeAdapter:
                 known_rows[row.id] = row
         people = {entry.user_id for entry in history if entry.user_id is not None}
         for row in known_rows.values():
-            if row.audience == "everyone":
-                people.update(session.scalars(select(User.id).where(User.removed_at.is_(None))))
-            else:
-                people.update(
-                    session.scalars(
-                        select(CollectionAudience.user_id).where(CollectionAudience.collection_id == row.id)
-                    )
-                )
+            people.update(audience_ids(session, row))
         projection = Theme(id=body.theme_id, slug=existing.slug if existing else "draft")
         theme_store.write_theme(projection, resolved)
         if existing:
@@ -141,15 +134,11 @@ class ThemeAdapter:
             capabilities.add(Capability.HISTORY_EXPORT.value)
         # Updating a shared definition affects every current/next consumer, never just the named row.
         dependencies = {
-            "theme": fingerprint(
-                {column.name: str(getattr(existing, column.name)) for column in Theme.__table__.columns}
-            )
-            if existing
-            else fingerprint(None),
-            "rows": fingerprint([row_snapshot(row) for row in known_rows.values()]),
-            "history": fingerprint([[entry.id, entry.collection_id, entry.user_id, entry.state] for entry in history]),
-            "roster": fingerprint(sorted(people)),
-            "resolved_draft": fingerprint(resolved.draft.model_dump(mode="json")),
+            "theme": table_snapshot(session, Theme, where=Theme.id == body.theme_id),
+            "rows": snapshot(column_values(row) for row in known_rows.values()),
+            "history": snapshot([entry.id, entry.collection_id, entry.user_id, entry.state] for entry in history),
+            "roster": snapshot(sorted(people)),
+            "resolved_draft": snapshot([resolved.draft.model_dump(mode="json")]),
         }
         normalized = body.model_dump(mode="json")
         resolved_sources = resolved.draft.model_dump(mode="json", include={"tags", "collections"})

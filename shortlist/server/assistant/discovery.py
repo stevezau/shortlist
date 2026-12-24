@@ -10,7 +10,6 @@ import hashlib
 import json
 import os
 from dataclasses import asdict
-from datetime import datetime
 
 from pydantic import TypeAdapter
 from sqlalchemy import select
@@ -29,7 +28,7 @@ from shortlist.server.catalogs.templates import (
     ROW_FIELD_DEFINITIONS,
     get_template_catalog,
 )
-from shortlist.server.db.models import Collection, CollectionAudience, Setting, Theme, ThemeHistory, User
+from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory, User
 from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows
 from shortlist.server.services.setup_workflow import setup_readiness_in_session
@@ -39,19 +38,12 @@ from .budgets import AssistantBudget
 from .contracts import ToolResult
 from .guides import GUIDES
 from .operation_models import AssistantChange, AssistantOperation
+from .snapshots import audience_ids, column_values
 
 
-def fingerprint(value: object) -> str:
-    """Opaque revision token; never return the privileged source snapshot."""
+def revision_token(value: object) -> str:
+    """Opaque revision token for display; never return the privileged source snapshot."""
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":"), default=str).encode()).hexdigest()
-
-
-def row_snapshot(row: Collection) -> dict:
-    """All stored row dependencies, for stale-plan detection rather than disclosure."""
-    return {
-        column.name: value.isoformat() if isinstance(value := getattr(row, column.name), datetime) else value
-        for column in Collection.__table__.columns
-    }
 
 
 def paginate(items: list, limit: int, offset: int) -> dict:
@@ -337,7 +329,7 @@ class DiscoveryService:
                     }
         return ToolResult(
             summary=f"Effective {group} settings, with provenance and secret presence only.",
-            data={"group": group, "values": values, "revision": fingerprint(values)},
+            data={"group": group, "values": values, "revision": revision_token(values)},
         )
 
     def people(self, principal: GrantContext, *, limit: int = 25, offset: int = 0) -> ToolResult:
@@ -443,7 +435,7 @@ class DiscoveryService:
             "enabled": row.enabled,
             "media": row.media,
             "schedule": row.schedule,
-            "revision": fingerprint(row_snapshot(row)),
+            "revision": revision_token(column_values(row)),
         }
 
     def row(self, principal: GrantContext, row_id: int) -> ToolResult:
@@ -456,19 +448,11 @@ class DiscoveryService:
             # expose it, and browser-only transient controls have no round-trippable assistant representation.
             editable = {name for template in get_template_catalog() for name in template.editable_fields}
             fields = {name: getattr(row, name) for name in editable if hasattr(row, name)}
-            audience_ids = (
-                list(session.scalars(select(User.id).where(User.removed_at.is_(None))))
-                if row.audience == "everyone"
-                else list(
-                    session.scalars(
-                        select(CollectionAudience.user_id).where(CollectionAudience.collection_id == row_id)
-                    )
-                )
-            )
+            audience = list(audience_ids(session, row))
             require_authorized(
                 principal,
                 [],
-                ResourceSelection(person_ids=frozenset(audience_ids), library_keys=frozenset(row.library_keys or [])),
+                ResourceSelection(person_ids=frozenset(audience), library_keys=frozenset(row.library_keys or [])),
             )
             fields["ai_paused"] = bool(row.ai_paused)
             fields["ai_instructions"] = ai_instructions_view(row.prompt)
@@ -502,7 +486,7 @@ class DiscoveryService:
                     **self._row_summary(row),
                     "fields": fields,
                     "redacted_fields": redacted_fields,
-                    "audience_user_ids": audience_ids,
+                    "audience_user_ids": audience,
                     "future_people_included": row.audience == "everyone",
                     "future_libraries_included": not row.library_keys,
                 },

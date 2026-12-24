@@ -16,7 +16,7 @@ OWNER_ID = 555000001
 
 
 def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
-    """Let jobs queued after a run (watch sync, prune) finish: they write settings the plan fingerprint covers."""
+    """Let jobs queued after a run (watch sync, prune) finish: they write state a plan fingerprint covers."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         with app.state.sessions() as session:

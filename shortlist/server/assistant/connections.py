@@ -16,7 +16,7 @@ from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_
 from shortlist.server.settings_store import SettingsStore
 
 from .contracts import StrictModel, ToolResult
-from .discovery import fingerprint
+from .discovery import revision_token
 
 ConnectionKind = Literal[
     "plex",
@@ -95,7 +95,7 @@ class ConnectionService:
             # Keenable searches with no key, so choosing it is what makes it configured; the key only lifts limits.
             chosen = values.get("llm_web.search_provider")
             configured = configured or bool(chosen and chosen.get("v") == "keenable")
-        return fingerprint(values), configured
+        return revision_token(values), configured
 
     @staticmethod
     def _identity(principal) -> dict:

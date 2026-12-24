@@ -21,8 +21,8 @@ from shortlist.server.settings_store import SettingsStore
 
 from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
 from .contracts import StrictModel
-from .people_seasons import table_dependencies, table_snapshot
 from .policy import AuthGrantPolicy
+from .snapshots import column_values, configuration_dependencies, snapshot, table_snapshot
 
 
 class RunLimits(StrictModel):
@@ -107,22 +107,18 @@ def _serializable(value):
 
 
 def config_fingerprint(config) -> str:
-    return fingerprint(_serializable(config))
+    return snapshot([_serializable(config)])
 
 
 def _run_dependencies(session) -> dict:
     """Pin owner-controlled person state while allowing the run's own derived progress writes."""
-    dependencies = table_dependencies(session)
+    dependencies = configuration_dependencies(session)
     people = []
     for person in session.scalars(select(User).order_by(User.id)):
-        record = {
-            column.name: _serializable(getattr(person, column.name))
-            for column in User.__table__.columns
-            if column.name != "cold_start"
-        }
+        record = column_values(person, exclude={"cold_start"})
         record["prefs"] = {key: value for key, value in (person.prefs or {}).items() if key != "history_depth"}
         people.append(record)
-    dependencies[User.__tablename__] = fingerprint(people)
+    dependencies[User.__tablename__] = snapshot(people)
     dependencies.update(server=table_snapshot(session, Server), themes=table_snapshot(session, Theme))
     return dependencies
 

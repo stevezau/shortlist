@@ -11,11 +11,12 @@ from shortlist.engine.clients.search import KEENABLE_DESTINATION
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.models import ResetBehavior, ValueType
 from shortlist.server.catalogs.settings import get_setting_definition
-from shortlist.server.db.models import Collection, Setting, User
+from shortlist.server.db.models import Collection, User
 from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
 
-from .changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
+from .changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent
 from .contracts import StrictModel
+from .snapshots import column_values, settings_revision, snapshot
 
 
 class SettingsIntent(StrictModel):
@@ -98,11 +99,9 @@ class SettingsAdapter:
         people = tuple(session.scalars(select(User.id).where(User.removed_at.is_(None)))) if global_effects else ()
         # Source snapshots stay privileged; only their hashes leave this method.
         dependencies = {
-            "settings": fingerprint({row.key: row.value for row in session.scalars(select(Setting))}),
-            "rows": fingerprint(
-                [{c.name: str(getattr(row, c.name)) for c in Collection.__table__.columns} for row in rows]
-            ),
-            "people": fingerprint(list(people)),
+            "settings": settings_revision(session),
+            "rows": snapshot(column_values(row) for row in rows),
+            "people": snapshot(people),
         }
         from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 

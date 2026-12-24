@@ -14,7 +14,7 @@ from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import request_titles_by_row
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
-from shortlist.server.db.models import Collection, Event, Job, RequestCandidate, Server, Setting
+from shortlist.server.db.models import Collection, Event, Job, RequestCandidate, Server
 from shortlist.server.services import jobs
 from shortlist.server.services.context_builder import ContextBuilder, row_request_overrides
 from shortlist.server.services.request_actions import (
@@ -35,6 +35,7 @@ from .changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent,
 from .contracts import StrictModel
 from .operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
 from .policy import AuthGrantPolicy, ChangeError
+from .snapshots import settings_revision, table_snapshot
 
 
 class RequestIntent(StrictModel):
@@ -48,17 +49,7 @@ class RequestIntent(StrictModel):
 
 
 def _candidate_snapshot(session, ids: list[int]) -> str:
-    rows = session.scalars(select(RequestCandidate).where(RequestCandidate.id.in_(ids)).order_by(RequestCandidate.id))
-    return fingerprint(
-        [
-            {column.name: repr(getattr(row, column.name)) for column in RequestCandidate.__table__.columns}
-            for row in rows
-        ]
-    )
-
-
-def _settings_revision(session) -> str:
-    return fingerprint({row.key: row.value for row in session.scalars(select(Setting).order_by(Setting.key))})
+    return table_snapshot(session, RequestCandidate, where=RequestCandidate.id.in_(ids))
 
 
 def _request_config(state, session):
@@ -80,7 +71,7 @@ class RequestAdapter:
                 raise ValueError("requests are not configured")
             ensure_request_claims_available(session, request_candidates_in_session(session, body.candidate_ids))
             payload, resources = build_request_send_payload(session, body.candidate_ids, cfg)
-            payload["settings_revision"] = _settings_revision(session)
+            payload["settings_revision"] = settings_revision(session)
             for entry in payload["entries"]:
                 entry["candidate_revision"] = _candidate_snapshot(session, [entry["candidate_id"]])
             dependencies["dispatch"] = fingerprint(payload)
@@ -179,7 +170,7 @@ def _authorized_operation(session, job_id: int) -> tuple[Job, AssistantOperation
     return job, operation
 
 
-def _begin_dispatch(state, job_id: int, entry: dict, settings_revision: str):
+def _begin_dispatch(state, job_id: int, entry: dict, planned_settings: str):
     """Freeze authority, credentials and target in the same SQLite snapshot as the dispatch marker."""
     from shortlist.server.services.run_service import force_dry_run
 
@@ -208,7 +199,7 @@ def _begin_dispatch(state, job_id: int, entry: dict, settings_revision: str):
             _authorized_operation(session, job_id)
             if force_dry_run():
                 raise ValueError("Acquisition is disabled by deployment safe mode.")
-            if _settings_revision(session) != settings_revision:
+            if settings_revision(session) != planned_settings:
                 raise ValueError("Request configuration changed after approval.")
             if _candidate_snapshot(session, [entry["candidate_id"]]) != entry["candidate_revision"]:
                 raise ValueError("Request candidate changed after approval.")
