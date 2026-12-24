@@ -27,6 +27,7 @@ from shortlist.engine.clients.arr import RadarrClient, SonarrClient
 from shortlist.engine.clients.seerr import SeerrClient, int_or_none
 from shortlist.engine.ledger_rows import is_watched, ledger_picks, section_lookup
 from shortlist.engine.models import MediaType, Pick, RequestSources, RowSpec, UserProfile
+from shortlist.engine.timestamps import as_utc
 
 if TYPE_CHECKING:
     # rows.py imports this module; a runtime import here would close the cycle.
@@ -139,7 +140,7 @@ def parse_iso_utc(value: object) -> datetime | None:
     except ValueError:
         return None
     # Every source stamps UTC; a bare timestamp would make the ledger's sort raise on comparison.
-    return parsed if parsed.tzinfo else parsed.replace(tzinfo=UTC)
+    return as_utc(parsed)
 
 
 def seerr_identity(
