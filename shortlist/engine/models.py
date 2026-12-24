@@ -30,10 +30,8 @@ class UserType(StrEnum):
     MANAGED = "managed"
 
 
-# Every Plex label/collection Shortlist owns starts with this. Was also an `EngineConfig` field,
-# but nothing ever assigned it a non-default value, so `UserProfile.label` had already hardcoded
-# the literal separately — one knob nobody turned, and one hardcode that could drift from it. This
-# constant is now the single place either could change.
+# Every Plex label Shortlist owns starts with this. A constant and not a setting: rows already on a server
+# carry it, so a changed prefix would orphan every one of them.
 LABEL_PREFIX = "shortlist"
 # Group labels (`shortlistgroup_<bit>_<value>`) on a private row let a share filter hide it with 7 shared excludes
 # instead of one per person. The prefix deliberately does not start with `shortlist_`, so nothing that resolves an
@@ -731,10 +729,10 @@ class RowSpec:
     # would be a setting nobody sets.
     pick_order: str = "best"
     # Who sorts the delivered collection: "shortlist" (today's behaviour) or "plex", a smart collection over a
-    # fixed id list that Plex sorts by `PLEX_SORTS[pick_order]`. Migration 0056 ruled smart rows out because it
-    # assumed a label filter, which Plex re-evaluates over the whole library; an id list is built by Plex in
-    # milliseconds, and share filters hide it exactly like a hand-picked row
-    # (tests/fixtures/pms_smart_id_list_row.json). Only the orders in `PLEX_SORTS` can be Plex's.
+    # fixed id list that Plex sorts by `PLEX_SORTS[pick_order]`. An id list and not a label filter: Plex
+    # re-evaluates a label filter over the whole library, builds an id list in milliseconds, and share filters
+    # hide the result exactly like a hand-picked row (tests/fixtures/pms_smart_id_list_row.json). Only the
+    # orders in `PLEX_SORTS` can be Plex's.
     sorted_by: str = "shortlist"
     # Which surfaces the OWNER's own collection appears on: "both" (Home + Library Recommended, the
     # default), "home", "library", or "off" (neither — the Collections tab only, since promote()
@@ -1112,8 +1110,11 @@ class RequestConfig:
     # Which score gates a title. TMDB is always available (no setup); imdb/trakt/tomatoes/metacritic
     # come from MDBList (needs a key). The min_rating/min_votes floors read from whichever is chosen;
     # every non-TMDB score is normalised to 0..10 so one floor works across sources.
+    #
+    # A non-TMDB source needs the MDBList client passed to the request pass (`mdblist=`); without one the
+    # gate falls back to TMDB.
     rating_source: str = "tmdb"  # tmdb | imdb | trakt | tomatoes | metacritic
-    mdblist_api_key: str = ""  # required for any non-TMDB source; else rating gating falls back to TMDB
+    mdblist_api_key: str = ""  # nothing reads it: the client above carries its own key
     min_rating: float = 7.0  # rating floor, 0..10, on the chosen source
     min_votes: int = 100  # vote-count floor (audience-vote sources only: imdb/trakt/tmdb)
     min_demand: int = 1  # a title must be wanted by at least this many distinct people
@@ -1445,9 +1446,7 @@ MIN_ROW_SIZE = 5
 MAX_ROW_SIZE = 40
 
 # The slowest refresh cadence a row may be set to, in days. A VALIDATION bound (reject nonsense),
-# not a behaviour cap: the engine handles any period. The old 0..1 freshness fraction was stretched
-# onto 1..14 days, so a fortnight was the slowest expressible cadence and a monthly row could not be
-# asked for at all — the ceiling is a year now because nothing about the mechanism objects.
+# not a behaviour cap: the engine handles any period.
 MAX_REFRESH_DAYS = 365
 
 
@@ -1458,9 +1457,7 @@ class EngineConfig:
     row_size: int = 15
     row_name_template: str = DEFAULT_ROW_TEMPLATE
     # How many candidates per media type survive the pre-rank cut and are offered to the picker.
-    # DERIVED from the row ceiling, never restated: this was a flat 40 while `row.size` was validated
-    # up to 40, so at the top of the range the pool and the row were the same size — every surviving
-    # candidate had to go in, and a refresh night had nothing spare to swap the weakest third for.
+    # DERIVED from the row ceiling, never restated, so the pool always clears the largest legal row.
     # Twice the ceiling because that is what a refresh actually needs: it keeps ~2/3 of the row and
     # must find the rest among candidates NOT already in it, with slack left for watched-filtering.
     # Only a sort and a slice over a list already in memory — the gather happened before this, and
@@ -1515,25 +1512,18 @@ class EngineConfig:
     # a partly-watched show or one with a new season stays eligible). 1.0: no filtering. Between:
     # at most that fraction of the row may be things already finished. Overridable per row.
     watched_pct: float = 0.0
-    # A show watched to >= this fraction of its episodes counts as finished. 0.8, not 0.9: a returning
-    # show a person is caught up on sits a few episodes short of 100% (the newest ep just aired, or one
-    # was marked-not-played), so 0.9 kept re-recommending shows they've clearly finished — Guest's
-    # "Deadliest Catch: The Viking Returns" at 8/9 = 89% slipped under the 0.9 bar (2026-07-21). The
-    # season-worth floor in `watched_titles` catches long shows; this catches near-complete short ones.
+    # A show counts as finished once its watched episodes reach the LOWER of this fraction of its total and
+    # the engaged floor in rows.py (`_engaged_floor`, at least 3 episodes). The floor is the lower one for
+    # any show of four episodes or more, so at 0.8 this fraction decides only shorter ones.
     watched_show_pct: float = 0.8
     # Refresh cadence in DAYS: 0 (the dataclass default) = frozen, never rebuilt once built; 1 =
     # every night; N = every N days. Overridable per row. `settings_store` defaults the PRODUCT to 8.
     #
-    # Was a 0..1 "freshness" fraction stretched onto 1..14 days by a curve, so the stored number
-    # described nothing (0.55 meant 7 days), the far end of the scale was a constant duplicated in
-    # TypeScript, and no cadence slower than a fortnight was expressible. Migration 0065 converted
-    # every stored value through that same curve, so no row's cadence moved.
-    #
     # It sets HOW OFTEN a row rebuilds, never how much of it turns over: a refresh keeps the strongest
     # ~two-thirds and swaps the weakest third (`_KEEP_FRACTION`, above), at every cadence including
-    # nightly. The old name promised "rotate the whole row daily and reach deep down the ranked list",
-    # a magnitude nothing implements — and folding turnover in here would tie more variety to worse
-    # picks, since the only way to swap more of a row is to reach further down the ranked list.
+    # nightly, unless an AI row sets its own share (`OverTime.refresh_share`). Folding turnover in here
+    # would tie more variety to worse picks, since the only way to swap more of a row is to reach further
+    # down the ranked list.
     refresh_days: int = 0
     # The IDLE CEILING in days: how long a row may wait when the person it belongs to has watched
     # nothing since it was last built. 0 (the default, and every existing install) = off, so a row
