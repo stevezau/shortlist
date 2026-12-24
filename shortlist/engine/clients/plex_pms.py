@@ -40,6 +40,8 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from shortlist.engine.clients import http_retry
+from shortlist.engine.clients.title_marker import has_marker as has_shortlist_marker
+from shortlist.engine.clients.title_marker import log_title, marker_account
 from shortlist.engine.models import (
     GROUP_LABEL_PREFIX,
     LABEL_PREFIX,
@@ -157,17 +159,6 @@ class SectionNotShared(RuntimeError):
     is the *correct* answer, not a degraded one. Callers must treat it as a skip rather than an
     unreadable section — see `PlexPMS.watched_titles`.
     """
-
-
-# Shortlist's invisible per-account title marker is exactly 64 zero-width chars (see
-# delivery.row_marker). Checked locally here rather than imported to avoid a delivery↔client import
-# cycle; the two definitions must stay in lockstep.
-_MARKER_CHARS = ("\u200b", "\u200c")
-
-
-def has_shortlist_marker(title: str) -> bool:
-    suffix = title[-64:]
-    return len(suffix) == 64 and all(c in _MARKER_CHARS for c in suffix)
 
 
 SENTINEL_TITLE_PREFIX = "Shortlist privacy check "
@@ -443,36 +434,6 @@ def _collection_key(collection: Collection) -> int | None:
     """A collection's ratingKey as an int, or None when the listing carries none."""
     key = getattr(collection, "rating_key", None) or getattr(collection, "ratingKey", None)
     return int(key) if key is not None else None
-
-
-def _marker_account(title: str) -> int | None:
-    """The Plex account id this title's marker encodes, or None if it carries no marker.
-
-    The local twin of ``delivery.marker_account`` — same reason ``_MARKER_CHARS`` is duplicated above:
-    ``delivery`` imports from this module, so importing it back is a cycle. Kept as one function
-    rather than inlined twice; ``log_title`` reads it too.
-    """
-    if not has_shortlist_marker(title):
-        return None
-    suffix = title[-64:]
-    return sum((1 << bit) for bit, c in enumerate(suffix) if c == _MARKER_CHARS[1])
-
-
-def log_title(title: str) -> str:
-    """A collection title fit for a LOG LINE — never for matching or writing to Plex.
-
-    The per-account marker is 64 zero-width characters, so a raw title renders as
-    `✨ Movies Picked for You` followed by 64 invisible chars. Every delivery, promote and ordering
-    line carried them: the log looked corrupted, wrapped absurdly, and — worst — two users' rows were
-    IMPOSSIBLE to tell apart by eye, because the only thing distinguishing them is invisible.
-
-    Strip the marker and print the account id it encodes instead. Same information, legible, and
-    actually more useful: you can now see whose row a line is about.
-    """
-    account = _marker_account(title)
-    if account is None:
-        return title
-    return f"{title[:-64]} [acct {account}]"
 
 
 def _library_titles(items: list, section: LibrarySection) -> list[LibraryTitle]:
@@ -1306,7 +1267,7 @@ class PlexClient:
         """Every collection in the cached listing whose title carries a marker, with the marker's account id."""
         for section in self.sections():
             for collection in self._section_collections(section):
-                account = _marker_account(collection.title)
+                account = marker_account(collection.title)
                 if account is not None:
                     yield collection, account
 
