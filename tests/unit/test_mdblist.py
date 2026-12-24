@@ -108,6 +108,7 @@ class TestMdbListRating:
         # 20 titles asked for, but the client stopped CALLING after it was sure — the point is that
         # the caller still gets a clean None for every one, so nothing downstream has to change.
         assert route.call_count <= 5 * http_retry.DEFAULT_ATTEMPTS, route.call_count
+        assert client.live_lookups == _BREAKER_TRIP, "a title nothing was asked about cost no quota"
 
     @respx.mock
     def test_one_good_answer_clears_the_failures_behind_it(self):
