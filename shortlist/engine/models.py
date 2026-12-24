@@ -120,7 +120,7 @@ class WatchedItem:
     The share-token source reads this straight from the PMS as the user (``unwatched=0``), so one item
     is one distinct TITLE they've watched — carrying Plex's own per-user counts — not one play event.
     ``watch_count`` is therefore the frequency signal (see below) rather than something a caller derives
-    by counting duplicate rows.
+    by counting duplicate rows. The taste profile reads it; a seed's weight does not.
     """
 
     title: str
@@ -130,10 +130,9 @@ class WatchedItem:
     year: int | None = None
     rating_key: int | None = None
     completion: float = 1.0  # 0..1 fraction watched
-    # How much this title was watched, the frequency half of a seed's weight. For a MOVIE it's the
-    # play count (``viewCount``); for a SHOW it's episodes watched (``viewedLeafCount``) — so a show
-    # binged 50 episodes deep weighs like 50 movie plays, matching the old per-play behaviour without
-    # the source emitting 50 rows. Defaults to 1 so a single-play source reads as one watch.
+    # How much this title was watched. For a MOVIE it's the play count (``viewCount``); for a SHOW it's
+    # episodes watched (``viewedLeafCount``). For the taste profile's favourites and for display: seed
+    # weight is recency alone (`history.derive_seeds`). Defaults to 1 so a single-play source reads as one watch.
     watch_count: int = 1
     # A show's per-user watched fraction, straight from Plex (``viewedLeafCount``/``leafCount``) —
     # marks included. The finished-show check reads these directly instead of reconstructing the
@@ -207,10 +206,10 @@ class Seed:
     tmdb_id: int
     title: str
     media_type: MediaType
-    weight: float = 1.0  # recency/frequency weight
-    # The two ingredients behind `weight` (weight = watch_count x recency decay), kept so the trace
-    # can explain a seed's influence in plain terms ("watched 4x, last 3 days ago") instead of a bare
-    # number. Display only — ranking reads `weight`, never these.
+    weight: float = 1.0  # recency decay alone, at most 1 (`history.derive_seeds`)
+    # Kept so the trace can explain a seed in plain terms ("watched 4x, last 3 days ago") instead of a
+    # bare number. `weight` is the decay of `recency_days`; `watch_count` plays no part in it. Display
+    # only — ranking reads `weight`, never these.
     watch_count: int = 1
     recency_days: int = 0  # days between this title's most-recent watch and the newest watch overall
 
