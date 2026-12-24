@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import datetime
 
 from loguru import logger
@@ -95,7 +96,7 @@ from shortlist.server.services.request_actions import (
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_store import spec_from_row
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
 #: than holding the tab for a run's `plex.timeout_s` — `connection_choices.INTERACTIVE_TIMEOUT_S`'s reasoning.
@@ -423,6 +424,17 @@ def _app_address(store: SettingsStore, prefix: str) -> tuple[str, str]:
     return (store.get(f"{prefix}.url") or "").strip(), store.get(f"{prefix}.apikey") or ""
 
 
+@dataclass(frozen=True)
+class _PlexConnection:
+    """One connection to the linked server, with what a second client (as another user) is built from."""
+
+    url: str
+    token: str
+    timeout: int
+    plex: PlexClient
+    plextv: PlexTvClient
+
+
 class ContextBuilder:
     """Builds an EngineContext and user profiles from DB settings — the engine's server adapter."""
 
@@ -430,6 +442,31 @@ class ContextBuilder:
         self._sessions = session_factory
         self._secrets = secrets
         self._bus = bus
+
+    @staticmethod
+    def _connect(session: Session, store: SettingsStore, *, timeout: int | None = None) -> _PlexConnection:
+        """Connect to the linked Plex server: the one way every read and write here opens it.
+
+        Args:
+            timeout: Seconds to wait on one Plex call; the ``plex.timeout_s`` setting when None.
+
+        Raises:
+            RuntimeError: Plex isn't set up, or the address now answers as a different server.
+            PlexUnreachable: The address did not answer.
+        """
+        url, token = store.get("plex.url"), store.get("plex.token")
+        if not url or not token:
+            raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
+        if timeout is None:
+            # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
+            # per-call timeout gives those headroom instead of timing out + retrying.
+            timeout = int(store.get("plex.timeout_s") or DEFAULTS["plex.timeout_s"])
+        # The run page is where this lands, so say where the address is changed.
+        with explained(url, fix_hint=" Change the address under Settings → Connections."):
+            plex = PlexClient(url, token, timeout=timeout)
+        _refuse_a_different_server(session, plex.machine_id)
+        plextv = PlexTvClient(token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
+        return _PlexConnection(url, token, timeout, plex, plextv)
 
     def build(
         self,
@@ -445,18 +482,8 @@ class ContextBuilder:
     ) -> EngineContext:
         with self._sessions() if session is None else nullcontext(session) as session:
             store = SettingsStore(session, self._secrets)
-            plex_url = store.get("plex.url")
-            plex_token = store.get("plex.token")
-            if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
-            plex_timeout = int(store.get("plex.timeout_s") or 45)
-            # A large TV library's collection rebuild legitimately takes 15-20s+; the configured
-            # per-call timeout (default 45s) gives those headroom instead of timing out + retrying.
-            # The run page is where this lands, so say where the address is changed.
-            with explained(plex_url, fix_hint=" Change the address under Settings → Connections."):
-                plex = PlexClient(plex_url, plex_token, timeout=plex_timeout)
-            _refuse_a_different_server(session, plex.machine_id)
-            plextv = PlexTvClient(plex_token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
+            connection = self._connect(session, store)
+            plex, plextv = connection.plex, connection.plextv
             tmdb = TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions))
             trakt = (
                 TraktClient(store.get("trakt.client_id"), cache=DbCache(self._sessions, kind="trakt"))
@@ -467,9 +494,9 @@ class ContextBuilder:
             # native provider tools still work without it — only Ollama depends on it).
             provider_kwargs = {"provider_controls": provider_controls} if provider_controls is not None else {}
             search = make_search_client(store.get, **provider_kwargs)
-            history = ShareTokenWatchSource(plex, plextv, owner_token=plex_token)
+            history = ShareTokenWatchSource(plex, plextv, owner_token=connection.token)
 
-            def _pms_for_user(profile, _history=history, _url=plex_url):
+            def _pms_for_user(profile, _history=history, _url=connection.url):
                 """The server as ONE user sees it, for the privacy check on accounts Plex refuses a
                 hide-list for.
 
@@ -482,7 +509,7 @@ class ContextBuilder:
                 once per profiled account per run (rule 6).
                 """
                 token = _history.server_token_for(profile)
-                return PlexClient(_url, token, timeout=plex_timeout) if token else None
+                return PlexClient(_url, token, timeout=connection.timeout) if token else None
 
             provider = store.get("curator.provider")
             curator = make_curator(provider, **curator_kwargs(store.get, **provider_kwargs))
@@ -659,19 +686,14 @@ class ContextBuilder:
         """
         with self._sessions() as session:
             store = SettingsStore(session, self._secrets)
-            plex_url = store.get("plex.url")
-            plex_token = store.get("plex.token")
-            if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet. Finish setup first.")
-            plex = PlexClient(plex_url, plex_token, timeout=int(store.get("plex.timeout_s") or 45))
-            _refuse_a_different_server(session, plex.machine_id)
-            plextv = PlexTvClient(plex_token, plex.machine_id, min_write_interval=float(store.get("plextv.throttle_s")))
+            connection = self._connect(session, store)
+            plex, plextv = connection.plex, connection.plextv
             return EngineContext(
                 config=EngineConfig(dry_run=dry_run),
                 plex=plex,
                 plextv=plextv,
                 tmdb=TmdbClient(store.get("tmdb.apikey"), cache=DbCache(self._sessions)),
-                history_source=ShareTokenWatchSource(plex, plextv, owner_token=plex_token),
+                history_source=ShareTokenWatchSource(plex, plextv, owner_token=connection.token),
                 curator=make_curator(""),
                 snapshots=DbSnapshotStore(self._sessions),
                 pick_history=DbPickHistory(self._sessions),
@@ -706,10 +728,9 @@ class ContextBuilder:
         """
         with self._sessions() as session:
             store = SettingsStore(session, self._secrets)
-            url, token = store.get("plex.url"), store.get("plex.token")
-        if not url or not token:
-            return None
-        return PlexClient(url, token, timeout=EDITOR_PLEX_TIMEOUT_S)
+            if not store.get("plex.url") or not store.get("plex.token"):
+                return None
+            return self._connect(session, store, timeout=EDITOR_PLEX_TIMEOUT_S).plex
 
     def build_request_sources_only(self) -> tuple[RequestSources | None, list[UserProfile], dict[int, int]]:
         """What the requests-row setup check reads: the sources, the roster, and each person's DB id.
@@ -738,14 +759,9 @@ class ContextBuilder:
         user = session.get(User, user_id)
         if user is None:
             raise LookupError("user not found")
-        store = SettingsStore(session, self._secrets)
-        plex_url, plex_token = store.get("plex.url"), store.get("plex.token")
-        if not plex_url or not plex_token:
-            raise RuntimeError("Plex connection is not configured yet")
+        connection = self._connect(session, SettingsStore(session, self._secrets))
         profile = self._profile(user, {})
-        plex = PlexClient(plex_url, plex_token)
-        plextv = PlexTvClient(plex_token, plex.machine_id)
-        history = ShareTokenWatchSource(plex, plextv, owner_token=plex_token)
+        history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         profile.take_history(history.fetch(profile, min_completion=EngineConfig().min_completion))
         return profile
 
@@ -759,18 +775,14 @@ class ContextBuilder:
             user = session.get(User, user_id)
             if user is None:
                 return None
-            plex_url, plex_token = store.get("plex.url"), store.get("plex.token")
-            if not plex_url or not plex_token:
-                raise RuntimeError("Plex connection is not configured yet")
             profile = UserProfile(
                 username=user.username,
                 plex_account_id=user.plex_account_id,
                 user_type=UserType(user.user_type),
                 slug=user.slug,
             )
-            plex = PlexClient(plex_url, plex_token)
-            plextv = PlexTvClient(plex_token, plex.machine_id)
-            history = ShareTokenWatchSource(plex, plextv, owner_token=plex_token)
+            connection = self._connect(session, store)
+            history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
         # A lower completion bar than a run uses: this is "what they've been watching", not seeds.
         # Distinct titles, newest first: a show's episodes collapse to the one show (keeping its most
         # recent episode's detail), so a binge shows as one entry and the list reflects real variety —

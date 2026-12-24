@@ -1,0 +1,121 @@
+"""ContextBuilder: how every Plex read connects, and what `build()` reads from the database."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from datetime import UTC, datetime
+from pathlib import Path
+from unittest.mock import MagicMock
+
+import pytest
+import requests
+from sqlalchemy.orm import sessionmaker
+
+import shortlist.server.services.context_builder as cb
+from shortlist.server.db.models import Server, User
+from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.services.context_builder import ContextBuilder
+from shortlist.server.services.plex_reachability import PlexUnreachable
+from shortlist.server.services.secrets import SecretBox
+from shortlist.server.services.sse import EventBus
+from shortlist.server.settings_store import SettingsStore
+from tests.db_helpers import disposing_engine
+
+SYNCED_AT = datetime(2026, 8, 4, 10, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def sessions(tmp_path: Path) -> Iterator[sessionmaker]:
+    run_migrations(tmp_path)
+    with disposing_engine(make_engine(tmp_path)) as engine:
+        yield make_session_factory(engine)
+
+
+@pytest.fixture
+def box(sessions: sessionmaker, tmp_path: Path) -> SecretBox:
+    box = SecretBox(tmp_path)
+    with sessions() as session:
+        store = SettingsStore(session, box)
+        store.set("plex.url", "http://pms:32400")
+        store.set("plex.token", "tok")
+        store.set("tmdb.apikey", "k")
+        session.add(User(id=1, plex_account_id=100, username="sarah", slug="sarah", user_type="shared"))
+        session.commit()
+    return box
+
+
+@pytest.fixture
+def builder(sessions: sessionmaker, box: SecretBox) -> ContextBuilder:
+    return ContextBuilder(sessions, box, EventBus())
+
+
+@pytest.fixture
+def timeouts(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """Stub the vendor clients and record the timeout of every PMS connection opened."""
+    opened: list[float] = []
+
+    def make_plex(url: str, token: str, timeout: float = 20) -> MagicMock:
+        opened.append(timeout)
+        return MagicMock(machine_id="m1")
+
+    history = MagicMock()
+    history.fetch.return_value = []
+    monkeypatch.setattr(cb, "PlexClient", make_plex)
+    monkeypatch.setattr(cb, "PlexTvClient", lambda *a, **k: MagicMock())
+    monkeypatch.setattr(cb, "TmdbClient", lambda *a, **k: MagicMock())
+    monkeypatch.setattr(cb, "ShareTokenWatchSource", lambda *a, **k: history)
+    return opened
+
+
+def _read_profile(builder: ContextBuilder, sessions: sessionmaker) -> None:
+    with sessions() as session:
+        builder.profile_with_history(session, 1)
+
+
+READS = {
+    "profile_with_history": _read_profile,
+    "user_history": lambda builder, sessions: builder.user_history(1),
+    "build_plex_only": lambda builder, sessions: builder.build_plex_only(dry_run=True),
+}
+
+
+class TestEveryPlexReadConnectsTheSameWay:
+    @pytest.mark.parametrize("read", READS)
+    def test_it_waits_as_long_as_the_plex_timeout_setting_says(self, builder, sessions, box, timeouts, read):
+        with sessions() as session:
+            SettingsStore(session, box).set("plex.timeout_s", 90)
+
+        READS[read](builder, sessions)
+
+        assert timeouts == [90]
+
+    @pytest.mark.parametrize("read", [*READS, "build_plex_reader"])
+    def test_it_refuses_a_server_other_than_the_linked_one(self, builder, sessions, timeouts, read):
+        with sessions() as session:
+            session.add(Server(machine_id="linked", url="http://pms:32400", token_enc="x"))
+            session.commit()
+        call = READS.get(read, lambda builder, sessions: builder.build_plex_reader())
+
+        with pytest.raises(RuntimeError, match="different server"):
+            call(builder, sessions)
+
+    @pytest.mark.parametrize("read", READS)
+    def test_an_unreachable_plex_is_explained(self, builder, sessions, timeouts, monkeypatch, read):
+        def refuse(url: str, token: str, timeout: float = 20) -> None:
+            raise requests.exceptions.ConnectionError(
+                "[Errno 111] Connection refused", request=requests.Request("GET", url).prepare()
+            )
+
+        monkeypatch.setattr(cb, "PlexClient", refuse)
+
+        with pytest.raises(PlexUnreachable, match="could not reach Plex at http://pms:32400"):
+            READS[read](builder, sessions)
+
+    def test_the_season_editor_keeps_its_short_timeout(self, builder, timeouts):
+        builder.build_plex_reader()
+
+        assert timeouts == [cb.EDITOR_PLEX_TIMEOUT_S]
+
+    def test_the_season_editor_gets_no_reader_before_setup(self, sessions, tmp_path, timeouts):
+        assert ContextBuilder(sessions, SecretBox(tmp_path), EventBus()).build_plex_reader() is None
+        assert timeouts == []
