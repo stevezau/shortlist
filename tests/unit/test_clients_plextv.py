@@ -573,6 +573,26 @@ class TestDiscoverUserState:
         )
 
     @respx.mock
+    def test_a_malformed_guid_costs_only_its_own_id(self):
+        items = [
+            {"ratingKey": FILM_A, "type": "movie", "Guid": [{"id": "tmdb://"}, {"id": "imdb://tt1"}]},
+            {"ratingKey": FILM_B, "type": "movie", "Guid": [{"id": "tmdb://222222"}]},
+        ]
+        respx.get(DISCOVER_URL).mock(return_value=httpx.Response(200, json={"MediaContainer": {"Metadata": items}}))
+
+        states = self._client().discover_user_state([FILM_A, FILM_B])
+
+        assert states[FILM_A].tmdb_ids == frozenset()
+        assert states[FILM_B].tmdb_ids == frozenset({222222})
+
+    @respx.mock
+    def test_a_home_users_answer_with_no_users_list_is_an_error_not_an_empty_home(self):
+        respx.get("https://plex.tv/api/v2/home/users").mock(return_value=httpx.Response(200, json={"errors": []}))
+
+        with pytest.raises(KeyError):
+            self._client().home_users()
+
+    @respx.mock
     def test_the_request_names_every_key_asks_for_user_state_and_carries_the_owner_token(self):
         route = respx.get(DISCOVER_URL).mock(return_value=httpx.Response(200, json=DISCOVER_FIXTURE["body"]))
 

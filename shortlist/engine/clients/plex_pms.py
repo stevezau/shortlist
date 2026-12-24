@@ -40,6 +40,7 @@ from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
 
 from shortlist.engine.clients import http_retry
+from shortlist.engine.clients.guids import parse_tmdb_guid
 from shortlist.engine.clients.title_marker import has_marker as has_shortlist_marker
 from shortlist.engine.clients.title_marker import log_title, marker_account
 from shortlist.engine.models import (
@@ -470,17 +471,9 @@ def _section_media_type(section: LibrarySection) -> MediaType:
 
 
 def _tmdb_guid(item) -> int | None:
-    """The item's TMDB id, or None. The one place the ``tmdb://`` guid grammar lives."""
-    for guid in getattr(item, "guids", []):
-        if guid.id.startswith("tmdb://"):
-            try:
-                return int(guid.id.removeprefix("tmdb://"))
-            except ValueError:
-                # A malformed guid must not raise out of a whole section scan — every other
-                # tolerant spot in this file (label parsing, watched-item ids) skips a bad row
-                # rather than failing the caller; this one didn't, and one bad guid killed it.
-                continue
-    return None
+    """The item's TMDB id, or None."""
+    ids = (parse_tmdb_guid(guid.id) for guid in getattr(item, "guids", []))
+    return next((tmdb_id for tmdb_id in ids if tmdb_id is not None), None)
 
 
 # A PMS call slower than this is logged at WARNING (the rest are DEBUG-timed). Delivery reads on a
@@ -3282,17 +3275,8 @@ class PlexClient:
         el: ET.Element, media_type: MediaType, rejected: _FutureStamps | None = None
     ) -> WatchedItem | None:
         """Build a WatchedItem from one ``<Video>``/``<Directory>`` element, or None if it has no TMDB id."""
-        tmdb_id: int | None = None
-        for guid in el.iter("Guid"):
-            gid = guid.get("id") or ""
-            if gid.startswith("tmdb://"):
-                try:
-                    tmdb_id = int(gid.removeprefix("tmdb://"))
-                except ValueError:
-                    # A malformed guid must not raise out of the whole watched-titles read — treat
-                    # it the same as no guid at all (see `_tmdb_guid`'s tolerance for the same case).
-                    continue
-                break
+        ids = (parse_tmdb_guid(guid.get("id") or "") for guid in el.iter("Guid"))
+        tmdb_id = next((found for found in ids if found is not None), None)
         if tmdb_id is None:
             return None
         last_viewed = _watch_stamp(el.get("lastViewedAt"), rejected)

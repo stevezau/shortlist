@@ -20,6 +20,7 @@ import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
+from shortlist.engine.clients.guids import parse_tmdb_guid
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import UserType
 
@@ -358,11 +359,8 @@ class PlexTvClient:
         states: dict[str, DiscoverState] = {}
         for start in range(0, len(hex_keys), _DISCOVER_CHUNK):
             for item in self._discover_pages(hex_keys[start : start + _DISCOVER_CHUNK]):
-                tmdb_ids = frozenset(
-                    int(guid["id"].removeprefix("tmdb://"))
-                    for guid in item.get("Guid", [])
-                    if guid.get("id", "").startswith("tmdb://")
-                )
+                parsed = (parse_tmdb_guid(guid.get("id", "")) for guid in item.get("Guid", []))
+                tmdb_ids = frozenset(tmdb_id for tmdb_id in parsed if tmdb_id is not None)
                 states[item["ratingKey"]] = DiscoverState(
                     kind=item.get("type", ""),
                     tmdb_ids=tmdb_ids,
@@ -480,7 +478,7 @@ class PlexTvClient:
         r = http_retry.get(f"{PLEXTV}/api/v2/home/users", headers=self._headers(json=True), timeout=self._timeout)
         r.raise_for_status()
         data = r.json()
-        return data.get("users", data if isinstance(data, list) else [])
+        return data["users"]
 
     def home_user_server_token(self, plex_account_id: int) -> str:
         """Mint a server-scoped access token for a (non-PIN) Home user — lets us read the server
