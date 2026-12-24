@@ -8,6 +8,7 @@ from typing import ClassVar
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
+from loguru import logger
 
 from shortlist.engine import privacy
 from shortlist.engine.clients.plex_pms import PlexClient
@@ -732,16 +733,25 @@ class TestAFilterEditedAfterTheRosterWasRead:
         mock_plextv.update_user_filters.assert_called_once_with(100, {"filterMovies": "contentRating=G"})
         assert written == {"filterMovies": ("contentRating=G&label!=Shortlist_mike", "contentRating=G")}
 
-    def test_leaving_an_account_alone_writes_nothing_once_it_has_left(self, mock_plextv):
+    def test_an_account_missing_from_the_second_read_is_not_written_and_is_warned_about(self, mock_plextv):
+        """It has left, or plex.tv answered with a partial list. Writing nothing is safe either way, but the
+        excludes may still be on its filter, so it is said."""
         mock_plextv.current_user.side_effect = lambda _id: None
+        warnings: list[str] = []
+        sink = logger.add(lambda m: warnings.append(m.record["message"]), level="WARNING")
 
-        assert (
-            privacy.clear_our_excludes(
+        try:
+            written = privacy.clear_our_excludes(
                 mock_plextv, make_profile("sarah", account_id=100), self._sarah("label!=Shortlist_mike")
             )
-            is None
-        )
+        finally:
+            logger.remove(sink)
+
+        assert written is None
         mock_plextv.update_user_filters.assert_not_called()
+        (warning,) = warnings
+        assert warning.startswith("sarah:")
+        assert "next run" in warning
 
 
 class TestRestore:

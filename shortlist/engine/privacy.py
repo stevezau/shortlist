@@ -1365,8 +1365,8 @@ def clear_our_excludes(
         dry_run: Log the would-be diff instead of writing (rule 8).
 
     Returns:
-        The ``{field: (before, after)}`` diff written, or None when there was nothing of ours to
-        remove.
+        The ``{field: (before, after)}`` diff written, or None when nothing was written: there was nothing
+        of ours to remove, or the second read no longer listed the account (logged).
 
     Raises:
         FilterParseError: If a filter cannot be parsed — the caller decides, and refusing to touch it
@@ -1379,7 +1379,14 @@ def clear_our_excludes(
     changed = _plan_clear(remote, label_prefix)
     if changed and not dry_run:
         remote = plextv.current_user(user.plex_account_id)
-        changed = _plan_clear(remote, label_prefix) if remote is not None else {}
+        if remote is None:
+            logger.warning(
+                "{}: plex.tv no longer lists this account, so its filters were not written and may still hold "
+                "Shortlist's excludes. The next run tries again.",
+                user.username,
+            )
+            return None
+        changed = _plan_clear(remote, label_prefix)
     if not changed:
         return None
     if dry_run:
