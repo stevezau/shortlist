@@ -157,7 +157,7 @@ class SectionNotShared(RuntimeError):
 
     Not a failure: the owner simply hasn't shared that library with them, so "nothing watched there"
     is the *correct* answer, not a degraded one. Callers must treat it as a skip rather than an
-    unreadable section — see `PlexPMS.watched_titles`.
+    unreadable section — see `PlexClient.watched_titles`.
     """
 
 
@@ -169,6 +169,17 @@ _SENTINEL_SUFFIX = re.compile(r"[0-9a-f]{8}")
 def sentinel_title() -> str:
     """A fresh privacy-check title. Titles are server-wide tags, so each one is unique."""
     return f"{SENTINEL_TITLE_PREFIX}{uuid.uuid4().hex[:8]}"
+
+
+def is_sentinel_title(title: str) -> bool:
+    """Whether a title is one `sentinel_title` made. Never proof enough to delete (see `_is_sentinel`)."""
+    suffix = title.removeprefix(SENTINEL_TITLE_PREFIX)
+    return title.startswith(SENTINEL_TITLE_PREFIX) and _SENTINEL_SUFFIX.fullmatch(suffix) is not None
+
+
+def _is_ours_by_title(title: str) -> bool:
+    """Whether a title alone says Shortlist made the collection: a row's marker or a privacy check's name."""
+    return has_shortlist_marker(title) or is_sentinel_title(title)
 
 
 def _label_names(collection: Collection) -> list[str]:
@@ -546,18 +557,23 @@ _PMS_TIMEOUTS = (
 #: exactly 10.0s while that very collection served eight GETs and a children read as 200 either
 #: side of it — but it arrives as a `BadRequest`, not a timeout, so the retry ladder never saw it
 #: and one wobble failed a whole user for the run.
-_PMS_SERVER_ERROR_PREFIXES = ("(500)", "(502)", "(503)", "(504)")
+_PMS_SERVER_ERROR_STATUSES = frozenset({500, 502, 503, 504})
 
 
-def _is_transient_pms_error(error: BaseException) -> bool:
-    """Whether a plexapi exception is a server-side wobble worth repeating.
+def plex_status(error: BaseException) -> int | None:
+    """The HTTP status a plexapi exception carries, or None.
 
     Anchored on the LEADING token, never ``"500" in``: plexapi formats the message as
     ``f'({status}) {codename}; {url} {errtext}'`` and that url carries the collection's own
-    ratingKey, so a substring test matches keys like 1500 or 45002 — the mistake that once swallowed
-    500s and 401s in ``delivery.rename_or_keep``.
+    ratingKey, so a substring test matches keys like 1500 or 45002, and would swallow a 500 or 401.
     """
-    return str(error).startswith(_PMS_SERVER_ERROR_PREFIXES)
+    match = re.match(r"\((\d{3})\)", str(error))
+    return int(match.group(1)) if match else None
+
+
+def _is_transient_pms_error(error: BaseException) -> bool:
+    """Whether a plexapi exception is a server-side wobble worth repeating."""
+    return plex_status(error) in _PMS_SERVER_ERROR_STATUSES
 
 
 # How many times `place_rows` will re-read the managed shelf and re-place whatever did not end
@@ -898,7 +914,7 @@ class PlexClient:
         """
         by_type: dict[MediaType, LibrarySection] = {}
         for section in sorted(self.sections(), key=lambda s: int(s.key)):
-            kind = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
+            kind = _section_media_type(section)
             by_type.setdefault(kind, section)
         return by_type
 
@@ -1100,13 +1116,13 @@ class PlexClient:
         """Every collection in the movie and TV libraries that a season may read its films from.
 
         Read-only, like everything a season does with a collection Shortlist does not own (#137 D6,
-        plex-safety rule 4). Shortlist's own rows are never offered: a row reading another row's picks
-        would feed itself.
+        plex-safety rule 4). Shortlist's own collections are never offered: a row reading another row's picks
+        would feed itself, and a leftover privacy check is deleted by the next run that checks.
         """
         found = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                if has_shortlist_marker(collection.title):
+                if _is_ours_by_title(collection.title):
                     continue
                 found.append(
                     LibraryCollection(
@@ -1131,7 +1147,11 @@ class PlexClient:
             try:
                 episodes = int(section.totalViewSize(libtype="episode", includeCollections=False))
             except Exception as exc:
-                logger.warning("smart collection check skipped for library {}: {}", section.title, exc)
+                logger.warning(
+                    "smart collection check skipped for library {}: {}",
+                    section.title,
+                    http_retry.redact(f"{type(exc).__name__}: {exc}"),
+                )
                 continue
             if episodes <= MIN_EPISODES_FOR_SLOW_RULE:
                 continue
@@ -1164,7 +1184,7 @@ class PlexClient:
             (
                 c
                 for c in self._section_collections(section)
-                if not has_shortlist_marker(c.title) and _tag_name(c.title) == wanted
+                if not _is_ours_by_title(c.title) and _tag_name(c.title) == wanted
             ),
             None,
         )
@@ -1186,17 +1206,25 @@ class PlexClient:
     def search_titles(self, query: str, limit: int = 10) -> list[LibraryTitle]:
         """Titles in the movie and TV libraries whose name contains ``query`` — the season editor's film search.
 
-        Plex's ``title=`` is a substring match (tests/fixtures/pms_section_title_search.xml.txt). Each library
-        is asked for at most ``limit``, and a title two libraries hold (a 4K one and an HD one) is listed once.
+        Plex's ``title=`` is a substring match (tests/fixtures/pms_section_title_search.xml.txt). Every library
+        is asked for at most ``limit``, then an exact name is listed first and a name starting with ``query`` next,
+        so one library full of looser matches cannot push them out. A title two libraries hold (a 4K one and an
+        HD one) is listed once.
         """
         query = query.strip()
+        if not query:
+            return []
         found: dict[tuple[int, MediaType], LibraryTitle] = {}
         for section in self.sections():
-            if not query or len(found) >= limit:
-                break
             for title in _library_titles(section.search(title=query, maxresults=limit), section):
                 found.setdefault((title.tmdb_id, title.media_type), title)
-        return list(found.values())[:limit]
+        wanted = query.casefold()
+
+        def closeness(title: LibraryTitle) -> int:
+            name = title.title.casefold()
+            return 0 if name == wanted else 1 if name.startswith(wanted) else 2
+
+        return sorted(found.values(), key=closeness)[:limit]
 
     def owned_collections(self, label_prefix: str = "shortlist") -> dict[str, OwnedRow]:
         """Map slug -> OwnedRow for every shortlist-owned collection, across every library.
@@ -1362,7 +1390,7 @@ class PlexClient:
                     except Exception as e:
                         # One unreadable hub must not cost the whole walk — this is the tool someone
                         # reaches for when the server is already misbehaving.
-                        row["error"] = f"{type(e).__name__}: {e}"
+                        row["error"] = http_retry.redact(f"{type(e).__name__}: {e}")
                 out.append(row)
         return out
 
@@ -1599,8 +1627,7 @@ class PlexClient:
             return True
         if not labels <= {LABEL_PREFIX}:
             return False
-        suffix = collection.title.removeprefix(SENTINEL_TITLE_PREFIX)
-        return _SENTINEL_SUFFIX.fullmatch(suffix) is not None and self.confirm_unlabelled(collection, LABEL_PREFIX)
+        return is_sentinel_title(collection.title) and self.confirm_unlabelled(collection, LABEL_PREFIX)
 
     def privacy_sentinels(self) -> list[Collection]:
         """Every leftover privacy-check collection (see `_is_sentinel`)."""
@@ -2025,11 +2052,7 @@ class PlexClient:
                 # already landed is a no-op, and a partially-applied add converges on the retry.
                 _retry_idempotent(lambda: collection.addItems(add_items), label=log_title(collection.title))
             except Exception as exc:
-                # Anchored on the leading token, never `"400" in`: plexapi formats the message as
-                # `f'({status}) {codename}; {url} {errtext}'` and that url carries the collection's
-                # own ratingKey, so a substring test matches keys like 1400 or 40053 — the mistake
-                # that once swallowed 500s and 401s in `delivery.rename_or_keep`.
-                if not str(exc).startswith("(400)"):
+                if plex_status(exc) != 400:
                     raise
                 # Raised from HERE, not inferred by the caller, so "the collection refuses items" can
                 # never be confused with a 400 from the removeItems or sortUpdate below. Those are
@@ -2696,7 +2719,7 @@ class PlexClient:
         token: str,
         *,
         since: datetime | None = None,
-    ) -> list[WatchedItem]:
+    ) -> WatchedRead:
         """Every title in one library this user has watched, read from the PMS AS that user.
 
         The filter DIFFERS by media type, and the difference is issue #108:
@@ -2918,7 +2941,7 @@ class PlexClient:
             # LIBRARY — its metadata agent — and it is invariant across users and across nights,
             # while this method runs per (person, library). Unguarded it produced one identical line
             # per user per sync: ~100 a day on a 47-user server, which is how a warning becomes
-            # wallpaper. The per-read count stays on the DEBUG line above for anyone counting.
+            # wallpaper. The per-read count is on the DEBUG line below for anyone counting.
             #
             # WARNING, not debug: every one of these is a title the person has watched that Shortlist
             # will keep recommending back to them, and the only cure is fixing the match in Plex.

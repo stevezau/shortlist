@@ -22,6 +22,8 @@ from shortlist.engine.clients.plex_pms import (
     LibraryTitle,
     PlexClient,
     parse_pms_version,
+    plex_status,
+    sentinel_title,
 )
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import MediaType, OwnedRow
@@ -1226,3 +1228,66 @@ class TestGroupLabels:
         mock_plex.delete_privacy_sentinel(sentinel)
 
         sentinel.delete.assert_called_once()
+
+
+def _video(tmdb_id: int, title: str) -> SimpleNamespace:
+    return SimpleNamespace(type="movie", title=title, year=2020, guids=[SimpleNamespace(id=f"tmdb://{tmdb_id}")])
+
+
+def _library(key: str, kind: str, found: list) -> MagicMock:
+    section = MagicMock(type=kind, key=key, title=f"Library {key}")
+    section.search.return_value = found
+    return section
+
+
+class TestSearchTitles:
+    def test_a_later_library_is_searched_and_its_exact_match_listed_first(self, mock_plex: PlexClient):
+        films = _library("1", "movie", [_video(n, f"The Lost World {n}") for n in range(1, 4)])
+        more = _library("2", "movie", [_video(10, "Lost Highway"), _video(11, "LOST")])
+        mock_plex._server.library.sections.return_value = [films, more]
+
+        found = mock_plex.search_titles("lost", limit=3)
+
+        assert [title.title for title in found] == ["LOST", "Lost Highway", "The Lost World 1"]
+
+    def test_a_blank_query_asks_no_library(self, mock_plex: PlexClient):
+        films = _library("1", "movie", [])
+        mock_plex._server.library.sections.return_value = [films]
+
+        assert mock_plex.search_titles("  ") == []
+        films.search.assert_not_called()
+
+
+class TestPickersHidePrivacyChecks:
+    def test_a_leftover_privacy_check_is_not_offered_or_read(self, mock_plex: PlexClient):
+        leftover = MagicMock(title=sentinel_title(), childCount=2, smart=False)
+        owners = MagicMock(title="Shortlist privacy check list", childCount=3, smart=False)
+        section = MagicMock(type="movie", key="1", title="Movies")
+        section.collections.return_value = [leftover, owners]
+        mock_plex._server.library.sections.return_value = [section]
+
+        assert [c.title for c in mock_plex.list_collections()] == ["Shortlist privacy check list"]
+        assert mock_plex.collection_members("1", leftover.title) is None
+        leftover.items.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("message", "status"),
+    [("(409) conflict; http://pms/x", 409), ("(500) internal", 500), ("bad key 1500 (500)", None), ("", None)],
+)
+def test_a_plexapi_status_is_read_from_the_front_of_the_message_only(message: str, status: int | None):
+    assert plex_status(BadRequest(message)) == status
+
+
+def test_a_shelf_that_cannot_be_read_is_reported_without_a_token_in_the_text(mock_plex: PlexClient):
+    collection = MagicMock(title="Picked for You" + row_marker(1), ratingKey=5)
+    collection.labels = [SimpleNamespace(tag="Shortlist_sarah")]
+    collection.visibility.side_effect = BadRequest("(500) http://pms/x?X-Plex-Token=abcdefgh12345678")
+    section = MagicMock(type="movie", key="1", title="Movies")
+    section.collections.return_value = [collection]
+    mock_plex._server.library.sections.return_value = [section]
+
+    rows = mock_plex.owned_row_surfaces(flags=True)
+
+    assert "abcdefgh12345678" not in rows[0]["error"]
+    assert "BadRequest" in rows[0]["error"]
