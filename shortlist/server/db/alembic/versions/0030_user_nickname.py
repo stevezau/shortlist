@@ -1,6 +1,6 @@
 """users.nickname + users.friendly_name — what to call someone in a row title
 
-Plex usernames are often an email or a handle nobody uses ("mrjohnpoz"), and `{user}` put that
+Plex usernames are often an email or a handle nobody uses ("moviebuff77"), and `{user}` put that
 straight onto a Home screen. `nickname` is the owner's override; `friendly_name` mirrors Tautulli's,
 refreshed on each sync. Display order is nickname → friendly_name → plex username.
 
