@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import re
+import ast
 from pathlib import Path
 
 import pytest
@@ -13,6 +13,29 @@ from shortlist.server.services.audit import LEVELS, add_audit
 from tests.db_helpers import disposing_engine
 
 SERVER = Path(__file__).resolve().parents[2] / "shortlist"
+
+
+def _words(node: ast.expr) -> list[str]:
+    """The strings a `level=` argument can evaluate to; words only compared in a condition are not among them."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return [node.value]
+    if isinstance(node, ast.IfExp):
+        return _words(node.body) + _words(node.orelse)
+    if isinstance(node, ast.BoolOp):
+        return [word for value in node.values for word in _words(value)]
+    return []
+
+
+def _unknown_levels(source: str) -> list[tuple[int, str]]:
+    """(line, word) for each `level=` argument of any call that can be a word outside the vocabulary."""
+    return [
+        (node.value.lineno, word)
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.keyword) and node.arg == "level"
+        for word in _words(node.value)
+        # All-capitals words are logging levels ("DEBUG"), which are not audit levels.
+        if not word.isupper() and word not in LEVELS
+    ]
 
 
 @pytest.fixture
@@ -46,11 +69,17 @@ class TestTheAuditLevelVocabulary:
         # Migrations are exempt: a migration that rewrites an old value has to be able to name it,
         # and 0054 is exactly that migration.
         offenders = [
-            f"{path.relative_to(SERVER.parent)}:{i}: {line.strip()}"
+            f"{path.relative_to(SERVER.parent)}:{line}: {word!r}"
             for path in SERVER.rglob("*.py")
             if "alembic/versions" not in path.as_posix()
-            for i, line in enumerate(path.read_text().splitlines(), 1)
-            for m in re.finditer(r'level=(["\'])([a-z]+)\1', line)
-            if m.group(2) not in LEVELS
+            for line, word in _unknown_levels(path.read_text())
         ]
         assert offenders == [], "audit levels must be one of " + ", ".join(sorted(LEVELS))
+
+    def test_the_scan_reads_every_word_a_level_argument_can_be(self):
+        source = """
+Event(level="warning" if status == "outcome_unknown" else "warn")
+Event(level=chosen or "information")
+Event(level="warning" if failed else "info")
+"""
+        assert _unknown_levels(source) == [(2, "warn"), (3, "information")]
