@@ -14,6 +14,12 @@ interface Activity {
 
 const LINGER_MS = 8_000;
 
+const RUN_PILL_TEXT = {
+  ok: "run finished, ok",
+  stopped: "run stopped",
+  failed: "run failed",
+} as const;
+
 /**
  * Live "what is Shortlist doing right now" pill, pinned in the sidebar on every
  * page — a run at 03:30 or one started from another tab is visible wherever
@@ -24,12 +30,6 @@ const LINGER_MS = 8_000;
  * activity is never invisible. Terminal states linger briefly, then the pill
  * disappears — no activity means Shortlist is idle.
  */
-const RUN_PILL_TEXT = {
-  ok: "run finished, ok",
-  stopped: "run stopped",
-  failed: "run failed",
-} as const;
-
 export function ActivityPill({ compact = false }: { compact?: boolean }) {
   const [activity, setActivity] = useState<Activity | null>(null);
   const clearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

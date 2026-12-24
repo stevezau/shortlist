@@ -3,6 +3,12 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 
+/** The name the SERVER asked for, from Content-Disposition — null when it did not ask. */
+function filenameFrom(response: Response): string | null {
+  const header = response.headers.get("content-disposition") ?? "";
+  return /filename="?([^";]+)"?/.exec(header)?.[1] ?? null;
+}
+
 /**
  * A download that says it is working.
  *
@@ -14,12 +20,6 @@ import { Button } from "@/components/ui/button";
  * ours to render. The cost is holding the file in memory before saving it, which is fine for a log
  * bundle and would not be for something huge.
  */
-/** The name the SERVER asked for, from Content-Disposition — null when it did not ask. */
-function filenameFrom(response: Response): string | null {
-  const header = response.headers.get("content-disposition") ?? "";
-  return /filename="?([^";]+)"?/.exec(header)?.[1] ?? null;
-}
-
 export function DownloadButton({
   url,
   filename,
