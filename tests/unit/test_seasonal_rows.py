@@ -1216,6 +1216,36 @@ class TestWhyASeasonalRowBuiltNothing:
         assert _picks(report, "sarah", "seasonal") == []
         assert sarah.reason == "No 🎄 Christmas films are left for them. They've seen all 3."
 
+    def test_the_only_season_title_they_have_seen_says_it(self, ctx):
+        ctx.tmdb.discover_all.side_effect = lambda media_type, params: (
+            [{"id": 30, "title": "Elf", "genre_ids": [35], "vote_average": 8.0}]
+            if media_type is MediaType.MOVIE and params.get("with_keywords") == CHRISTMAS_KEYWORDS
+            else []
+        )
+        ctx.history_source.fetch.return_value = [
+            make_watched("Die Hard", days_ago=1, rating_key=999),
+            make_watched("Die Hard 2", days_ago=2, rating_key=1020, tmdb_id=20),
+            make_watched("Elf", days_ago=3, rating_key=1030, tmdb_id=30),
+        ]
+        self._row_alone(ctx)
+
+        report = pipeline_mod.run(ctx, _people())
+
+        sarah = next(u for u in report.users if u.username == "sarah")
+        assert sarah.reason == "No 🎄 Christmas films are left for them. They've seen it."
+
+    def test_unseen_season_titles_that_cannot_be_picked_are_counted(self, ctx):
+        # A rating floor no title can meet: the library holds the season, and nothing of it can be picked.
+        self._row_alone(ctx, min_rating=10.0)
+
+        report = pipeline_mod.run(ctx, _people())
+
+        sarah = next(u for u in report.users if u.username == "sarah")
+        assert _picks(report, "sarah", "seasonal") == []
+        assert sarah.reason == (
+            "None of the 3 🎄 Christmas films in this row's libraries could be picked for them tonight."
+        )
+
     def test_a_shared_row_no_season_film_was_watched_by_enough_of_says_so(self, ctx):
         elf = make_watched("Elf", days_ago=2, rating_key=1030, tmdb_id=30)
         violent = make_watched("Violent Night", days_ago=2, rating_key=1031, tmdb_id=31)
