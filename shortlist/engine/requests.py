@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, date, datetime
 from typing import NamedTuple
 
+import httpx
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
@@ -1021,10 +1022,17 @@ def _apply_arr_state(
     # Sonarr's two calls, and vice versa.
     want_movies = any(m.media_type is MediaType.MOVIE for m in pool)
     want_shows = any(m.media_type is not MediaType.MOVIE for m in pool)
-    movie_present = _safe_ids(radarr.library_tmdb_ids) if radarr and want_movies else set()
-    movie_excluded = _safe_ids(radarr.excluded_tmdb_ids) if radarr and want_movies else set()
-    show_present, show_present_tmdb = _safe_id_pair(sonarr.library_ids) if sonarr and want_shows else (set(), set())
-    show_excluded = _safe_ids(sonarr.excluded_tvdb_ids) if sonarr and want_shows else set()
+    movie_present: set[int] = set()
+    movie_excluded: set[int] = set()
+    show_present: set[int] = set()
+    show_present_tmdb: set[int] = set()
+    show_excluded: set[int] = set()
+    if radarr and want_movies:
+        movie_present = _fetch_or_empty(radarr.library_tmdb_ids, set())
+        movie_excluded = _fetch_or_empty(radarr.excluded_tmdb_ids, set())
+    if sonarr and want_shows:
+        show_present, show_present_tmdb = _fetch_or_empty(sonarr.library_ids, (set(), set()))
+        show_excluded = _fetch_or_empty(sonarr.excluded_tvdb_ids, set())
     arr_present = {(tid, MediaType.MOVIE.value) for tid in movie_present} | {
         (tid, MediaType.SHOW.value) for tid in show_present_tmdb
     }
@@ -1077,11 +1085,8 @@ def _apply_seerr_state(
     Fails OPEN, exactly like its Arr twin: a fetch error skips the check entirely, because a
     redundant request is a far smaller sin than silently dropping a title the owner wanted.
 
-    ``SeerrError`` only, where ``_safe_ids`` casts a deliberately wide net. The client funnels every
-    transport and body problem into that one type — including the non-JSON reply that made the Arr
-    version broad — so anything else reaching here is a bug in our own code, and this file already
-    records what swallowing one of those costs: the ``MediaType.TV`` AttributeError in
-    ``api/requests.py`` that made a fallback silently no-op for every show, for ever.
+    ``SeerrError`` only: the client reports every transport and body problem as that one type, so
+    anything else reaching here is a bug in our own code, and swallowing it would hide it for good.
     """
     if not pool:
         return pool, 0, set()
@@ -1109,28 +1114,20 @@ def _apply_seerr_state(
     return kept, len(pool) - len(kept), known
 
 
-def _safe_ids(fetch) -> set[int]:
-    """Call an Arr id-set fetch, returning an empty set on ANY error so the check truly fails open.
+def _fetch_or_empty[T](fetch: Callable[[], T], empty: T) -> T:
+    """One Radarr/Sonarr read for the reconcile, failing open: ``empty`` when the read fails.
 
-    Deliberately broad: besides ``ArrError`` (connect/auth/non-200), a 200 with a non-JSON body — an
-    SSO interstitial or SPA HTML from a misconfigured reverse proxy — makes ``r.json()`` raise
-    ``ValueError``. Either way, skip the check and request as if the Arr held nothing, never abort the
-    whole pass (which would drop every wanted title on a proxy hiccup).
+    Failing open costs a redundant request; failing closed would drop every wanted title. The client
+    reports connect, auth, HTTP and body problems as ``ArrError``. Two come through as themselves: an
+    address httpx cannot parse (``InvalidURL``) and an API key that cannot go in a header
+    (``UnicodeEncodeError``, a ``ValueError``). Anything else is a bug here and must not read as "the
+    app holds nothing".
     """
     try:
         return fetch()
-    except Exception as e:
-        logger.warning("Arr state fetch failed, skipping that check this run: {}", e)
-        return set()
-
-
-def _safe_id_pair(fetch) -> tuple[set[int], set[int]]:
-    """``_safe_ids`` for a fetch returning a pair of id sets (``SonarrClient.library_ids``)."""
-    try:
-        return fetch()
-    except Exception as e:
-        logger.warning("Arr state fetch failed, skipping that check this run: {}", e)
-        return set(), set()
+    except (ArrError, httpx.InvalidURL, ValueError) as e:
+        logger.warning("Arr state fetch failed, skipping that check this run: {}", http_retry.redact(str(e)))
+        return empty
 
 
 def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[tuple[int, MediaType]]:
