@@ -394,7 +394,7 @@ function HoldExceptions({
             <p
               id={ratingHintId}
               role={ratingTooLow ? "alert" : undefined}
-              className={cn("text-xs", ratingTooLow ? "text-destructive" : "text-muted-foreground")}
+              className={cn("text-xs", ratingTooLow ? "text-destructive-text" : "text-muted-foreground")}
             >
               {minRating === null
                 ? `Leave it blank to hold every matching ${panel.one}.`

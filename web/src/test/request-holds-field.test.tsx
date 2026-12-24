@@ -428,6 +428,8 @@ describe("RequestHoldsField", () => {
       await userEvent.type(box, "0");
       expect(box).toHaveAttribute("aria-invalid", "true");
       expect(shows.getByRole("alert")).toHaveTextContent("Enter a rating above 0, or clear the box.");
+      // The readable red: the plain one is for fills and fails contrast as text.
+      expect(shows.getByRole("alert")).toHaveClass("text-destructive-text");
       await userEvent.type(box, ".5");
       expect(latest.shows.minRating).toBe(0.5);
       expect(box).toHaveAttribute("aria-invalid", "false");
