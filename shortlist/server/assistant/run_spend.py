@@ -353,3 +353,13 @@ def run_usage(session, run_id, operation_id) -> dict:
         or any(call.status == "outcome_unknown" for call in [*calls, *requests]),
         "stopped": operation is not None and operation.status in {"failed", "cancelled", "outcome_unknown"},
     }
+
+
+def run_outcome_status(run: Run, usage: dict) -> str:
+    """A run's status as an assistant may see it: its own, unless its external work says otherwise."""
+    stats = run.stats or {}
+    if stats.get("assistant_outcome_unknown") or usage["outcome_unknown"]:
+        return "outcome_unknown"
+    if stats.get("assistant_stop_reason") or usage["stopped"]:
+        return "partially_applied"
+    return run.status

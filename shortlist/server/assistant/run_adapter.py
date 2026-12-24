@@ -21,7 +21,7 @@ from shortlist.server.settings_store import SettingsStore
 
 from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
 from .contracts import StrictModel
-from .policy import AuthGrantPolicy
+from .policy import AuthGrantPolicy, owns
 from .snapshots import column_values, configuration_dependencies, snapshot, table_snapshot
 
 
@@ -358,11 +358,7 @@ def cancel_assistant_run(state, principal, run_id: int) -> dict:
         grant = policy.current_grant(session, principal, datetime.now(UTC))
         run = session.get(Run, run_id)
         actor = (run.stats or {}).get("assistant_actor") if run else None
-        if not actor or (actor["grant_id"], actor["client_id"], actor["owner_account_id"]) != (
-            grant.grant_id,
-            grant.client_id,
-            grant.owner_account_id,
-        ):
+        if not actor or not owns(grant, actor):
             raise ChangeError("invalid_selection", "The run is not available to this connection.")
         original = AccessRequirements(**actor["requirements"])
         policy.authorize(grant, dataclasses.replace(original, capabilities=("jobs.cancel",), requires_approval=False))
@@ -394,11 +390,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         grant = policy.current_grant(session, principal, datetime.now(UTC))
         run = session.get(Run, run_id)
         actor = (run.stats or {}).get("assistant_actor") if run else None
-        if not actor or (actor["grant_id"], actor["client_id"], actor["owner_account_id"]) != (
-            grant.grant_id,
-            grant.client_id,
-            grant.owner_account_id,
-        ):
+        if not actor or not owns(grant, actor):
             raise ChangeError("invalid_selection", "The run is not available to this connection.")
         requirements = AccessRequirements(**actor["requirements"])
         policy.authorize(
@@ -407,7 +399,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         if not set(actor["effective_capabilities"]).issubset(grant.capabilities):
             raise ChangeError("missing_permission", "This token has fewer permissions than the run's original token.")
         results = list(session.scalars(select(RunUser).where(RunUser.run_id == run_id)))
-        from .run_spend import run_usage
+        from .run_spend import run_outcome_status, run_usage
 
         usage = run_usage(session, run_id, actor["operation_id"])
         contract = (run.stats or {}).get("assistant_contract") or {}
@@ -438,11 +430,7 @@ def get_assistant_run_report(state, principal, run_id: int) -> dict:
         )
         return {
             "run_id": run_id,
-            "status": "outcome_unknown"
-            if run.stats.get("assistant_outcome_unknown") or usage["outcome_unknown"]
-            else "partially_applied"
-            if usage["stopped"]
-            else run.status,
+            "status": run_outcome_status(run, usage),
             "dry_run": run.dry_run,
             "started_at": iso_utc(run.began_at),
             "finished_at": iso_utc(run.finished_at),

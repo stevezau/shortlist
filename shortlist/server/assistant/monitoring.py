@@ -124,13 +124,10 @@ class MonitoringService:
             return None
         status = run.status
         if run.trigger == "assistant":
-            from .run_spend import run_usage
+            from .run_spend import run_outcome_status, run_usage
 
             usage = run_usage(session, run.id, (run.stats or {}).get("assistant_actor", {}).get("operation_id"))
-            if usage["outcome_unknown"] or (run.stats or {}).get("assistant_outcome_unknown"):
-                status = "outcome_unknown"
-            elif usage["stopped"]:
-                status = "partially_applied"
+            status = run_outcome_status(run, usage)
         return {
             "run_id": run.id,
             "status": status,

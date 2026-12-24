@@ -28,6 +28,14 @@ class Principal(Protocol):
     revision: int
 
 
+def owns(principal: Principal, record: object) -> bool:
+    """Whether a stored change, operation or run actor belongs to this connection."""
+    keys = ("grant_id", "client_id", "owner_account_id")
+    if isinstance(record, dict):
+        return all(record[key] == getattr(principal, key) for key in keys)
+    return all(getattr(record, key) == getattr(principal, key) for key in keys)
+
+
 @dataclass(frozen=True)
 class AccessRequirements:
     """The union of capabilities and resolved resources a domain operation needs."""

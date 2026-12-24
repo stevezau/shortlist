@@ -619,8 +619,10 @@ def register_tools(server: MCPServer, state) -> None:
         (
             "Poll this connection's durable operation receipt and aggregate follow-up job status. "
             "Distinguishes a configuration commit from completed delivery, partial failure and an "
-            "unknown outcome. Do not repeat a possibly paid or acquiring action just because "
-            "a response was lost."
+            "unknown outcome. For a run, completed, partially_applied and cancelled stand for the run "
+            "report's ok, error and aborted. run_record 'removed' means the run ended and its history was "
+            "since cleared, so completed then does not say it succeeded. Do not repeat a possibly paid or "
+            "acquiring action just because a response was lost."
         ),
     )
     async def get_operation(request: OperationInput) -> ToolResult:
@@ -664,7 +666,8 @@ def register_tools(server: MCPServer, state) -> None:
             "Read a bounded run report filtered to this connection's rows and people. Returns "
             "outcome categories, whether an error occurred and execution timestamps, without "
             "titles people watched, generated prompts or raw logs. A queued or running report is "
-            "incomplete."
+            "incomplete. Status is the run's own word (ok, error, aborted), or outcome_unknown or "
+            "partially_applied when its external work was cut short."
         ),
     )
     async def get_run_report(request: ObjectInput) -> ToolResult:

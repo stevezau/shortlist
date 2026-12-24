@@ -21,6 +21,7 @@ from shortlist.server.assistant.policy import (
     AuthorizationPolicy,
     ChangeError,
     Principal,
+    owns,
 )
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity
 from shortlist.server.db.models import Collection, Job, Run, iso_utc
@@ -349,11 +350,7 @@ class ChangeService:
 
     def _owned(self, session: Session, principal: Principal, change_id: str) -> AssistantChange:
         change = session.get(AssistantChange, change_id)
-        if change is None or (change.grant_id, change.client_id, change.owner_account_id) != (
-            principal.grant_id,
-            principal.client_id,
-            principal.owner_account_id,
-        ):
+        if change is None or not owns(principal, change):
             raise ChangeError("invalid_selection", "The change is not available to this connection.")
         return change
 
@@ -607,11 +604,7 @@ class ChangeService:
         with self.sessions() as session:
             grant = self.policy.current_grant(session, principal, _utc(self.clock()))
             operation = session.get(AssistantOperation, operation_id)
-            if operation is None or (operation.grant_id, operation.client_id, operation.owner_account_id) != (
-                principal.grant_id,
-                principal.client_id,
-                principal.owner_account_id,
-            ):
+            if operation is None or not owns(principal, operation):
                 raise ChangeError("invalid_selection", "The operation is not available to this connection.")
             disclose = self._can_disclose_receipt(session, operation, grant)
             receipt = self._receipt(operation, disclose=disclose)
@@ -625,29 +618,34 @@ class ChangeService:
                     receipt["status"] = "partially_applied"
             run_id = operation.result.get("run_id")
             if isinstance(run_id, int):
-                from .run_spend import run_usage
+                from .run_spend import run_outcome_status, run_usage
 
                 run = session.get(Run, run_id)
                 usage = run_usage(session, run_id, operation.id)
                 if disclose:
                     receipt["run_usage"] = usage
-                if (
-                    run is None
-                    or (run.stats or {}).get("assistant_actor", {}).get("operation_id") != operation.id
-                    or run.stats.get("assistant_outcome_unknown")
-                    or usage["outcome_unknown"]
-                ):
+                if run is None:
+                    # History is cleared or pruned only after a run ends, and the ledgers outlive it.
+                    receipt["run_record"] = "removed"
+                    receipt["status"] = (
+                        "outcome_unknown"
+                        if usage["outcome_unknown"]
+                        else "partially_applied"
+                        if usage["stopped"]
+                        else "completed"
+                    )
+                elif (run.stats or {}).get("assistant_actor", {}).get("operation_id") != operation.id:
                     receipt["status"] = "outcome_unknown"
-                elif run.stats.get("assistant_stop_reason") or usage["stopped"]:
-                    receipt["status"] = "partially_applied"
                 else:
+                    status = run_outcome_status(run, usage)
                     receipt["status"] = {
                         "queued": "queued",
                         "running": "running",
                         "ok": "completed",
                         "error": "partially_applied",
                         "aborted": "cancelled",
-                    }.get(run.status, "outcome_unknown")
+                        "partially_applied": "partially_applied",
+                    }.get(status, "outcome_unknown")
             return receipt
 
     def _can_disclose_receipt(self, session: Session, operation: AssistantOperation, grant) -> bool:
