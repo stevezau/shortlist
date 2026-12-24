@@ -6,7 +6,7 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from fastapi import HTTPException
 from loguru import logger
@@ -14,6 +14,9 @@ from loguru import logger
 from shortlist.engine.clients.plex_pms import can_anchor, has_shortlist_marker
 from shortlist.engine.models import ArrTarget
 from shortlist.server.settings_store import SettingsStore
+
+if TYPE_CHECKING:
+    from shortlist.engine.clients.plex_pms import PlexClient
 
 PLEX_READ_TTL_S = 120.0
 INTERACTIVE_TIMEOUT_S = 8
@@ -77,18 +80,27 @@ def cached_plex_read[T](state: Any, key: str, read: Callable[[], T]) -> T:
         return value
 
 
+def saved_plex_client(store: SettingsStore, timeout: int = INTERACTIVE_TIMEOUT_S) -> PlexClient | None:
+    """A client for the saved Plex server, or None when Plex isn't connected.
+
+    The short default timeout is for a request someone is waiting on.
+    """
+    from shortlist.engine.clients.plex_pms import PlexClient
+
+    url, token = store.get("plex.url"), store.get("plex.token")
+    if not url or not token:
+        return None
+    return PlexClient(url, token, timeout=timeout)
+
+
 def read_libraries(state: Any) -> list[dict[str, str]]:
     """Read configured movie and show libraries through the interactive cache."""
 
     def read() -> list[dict[str, str]]:
-        from shortlist.engine.clients.plex_pms import PlexClient
-
         with state.sessions() as session:
-            store = SettingsStore(session, state.secrets)
-            url, token = store.get("plex.url"), store.get("plex.token")
-        if not url or not token:
+            client = saved_plex_client(SettingsStore(session, state.secrets))
+        if client is None:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
-        client = PlexClient(url, token, timeout=INTERACTIVE_TIMEOUT_S)
         return [
             {"key": str(section.key), "title": section.title, "type": section.type} for section in client.sections()
         ]
@@ -104,14 +116,10 @@ def read_library_anchor_choices(state: Any, key: str) -> list[dict[str, str | bo
     """
 
     def read() -> list[dict[str, str | bool]]:
-        from shortlist.engine.clients.plex_pms import PlexClient
-
         with state.sessions() as session:
-            store = SettingsStore(session, state.secrets)
-            url, token = store.get("plex.url"), store.get("plex.token")
-        if not url or not token:
+            client = saved_plex_client(SettingsStore(session, state.secrets))
+        if client is None:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
-        client = PlexClient(url, token, timeout=INTERACTIVE_TIMEOUT_S)
         section = next((candidate for candidate in client.sections() if str(candidate.key) == key), None)
         if section is None:
             raise HTTPException(status_code=404, detail="library not found")
