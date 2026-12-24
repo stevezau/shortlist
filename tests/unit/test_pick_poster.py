@@ -233,6 +233,21 @@ class TestPickPoster:
 
         assert app_client.get("/api/picks/575662/poster").headers["etag"] != first
 
+    def test_the_first_poster_after_a_server_change_looks_the_path_up_on_the_new_server(self, app_client, monkeypatch):
+        from shortlist.server.api import picks
+
+        new_server = MagicMock()
+        new_server.item_thumb_path.return_value = REAL_THUMB
+        new_server.read_artwork.return_value = (b"\x89PNG\r\n\x1a\n", "image/png")
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", lambda url, token, timeout: new_server)
+        picks._CLIENT["credentials of the previous server"] = MagicMock()
+        picks._memo_thumb(575662, "/library/metadata/1/thumb/1")
+
+        assert app_client.get("/api/picks/575662/poster").status_code == 200
+
+        new_server.item_thumb_path.assert_called_once_with(575662)
+        new_server.read_artwork.assert_called_once_with(REAL_THUMB)
+
     def test_a_matching_if_none_match_returns_304_and_reads_no_bytes_from_plex(self, app_client, monkeypatch):
         plex = _fake_plex(monkeypatch)
         etag = app_client.get("/api/picks/575662/poster").headers["etag"]
