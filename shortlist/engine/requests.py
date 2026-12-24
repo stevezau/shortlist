@@ -1206,7 +1206,7 @@ def _gate_by_source(
         except MdbListRateLimitError:
             logger.warning("MDBList daily limit reached — falling back to TMDB ratings for this run")
             report.ratings_rate_limited = True
-            report.examined += examined
+            report.examined += len(pool)  # TMDB reads the whole pool, the part walked here included
             report.lookups_spent += spent()
             return _gate_by_tmdb(cfg, pool)
         except Exception as e:  # a single lookup hiccup drops that title, never the whole gate
@@ -1216,10 +1216,6 @@ def _gate_by_source(
             continue
         rating, votes = score
         if rating >= cfg.min_rating and (not enforce_votes or votes >= cfg.min_votes):
-            # Carry the chosen-source score forward so the auto-send bar and the queued rows the owner
-            # reviews both reflect it, not the TMDB value the title arrived with.
-            title.rating = rating
-            title.vote_count = votes
             scored.append((title, rating, votes))
         elif rating < cfg.min_rating - _NEAR_MISS:
             # Nowhere near the bar. Hold the score so next week's run reads it for free instead of
@@ -1228,6 +1224,10 @@ def _gate_by_source(
     report.examined += examined
     report.lookups_spent += spent()
     scored.sort(key=lambda row: (row[0].demand, row[1], row[2]), reverse=True)
+    # The auto-send bar and the inbox show the chosen source's score. Written only once the walk has
+    # finished: a rate-limit fallback gates these same titles on the TMDB scores they arrived with.
+    for title, rating, votes in scored:
+        title.rating, title.vote_count = rating, votes
     return [title for title, _, _ in scored]
 
 
