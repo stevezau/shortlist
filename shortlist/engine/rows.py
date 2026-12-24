@@ -18,6 +18,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime
 from functools import cached_property
 from statistics import median
+from typing import Any
 
 from loguru import logger
 
@@ -83,12 +84,10 @@ def effective_row_sources(spec: RowSpec, default_sources: list[str]) -> tuple[st
     """The candidate sources a row actually gathers from, sorted (so identical sets share one pool).
 
     A row uses its own ``candidate_sources`` or the global default — the setting is the single source
-    of truth for every row, shared or per-person. ``llm_web`` (a live web search + an LLM call) used
-    to be hard-dropped from per-person rows on a cost assumption; a head-to-head (2026-07-19) showed it
-    surfaces ~22 strong taste matches per person that TMDB-similar misses (Ozark, Succession, True
-    Detective, Chernobyl…), so it's now allowed wherever it's configured. It's still gated by
-    ``_web_search_capable`` (needs a curator + a search backend), and remains OFF unless it's in the
-    sources list — remove it there to control the per-person Exa/LLM cost.
+    of truth for every row, shared or per-person. ``llm_web`` (a live web search + an LLM call) finds
+    taste matches TMDB-similar misses. It is gated by ``_web_search_capable`` (needs a curator + a search
+    backend), and is OFF unless it's in the sources list — remove it there to control the per-person
+    Exa/LLM cost.
     """
     sources = spec.candidate_sources or default_sources
     if spec.seasons or spec.theme is not None:
@@ -291,13 +290,9 @@ def _sections_of(ctx: EngineContext, library_keys: list) -> dict[int, str]:
 def _history_for_row(ctx: EngineContext, history: list[WatchedItem], spec: RowSpec) -> list[WatchedItem]:
     """The watches that should SEED this row: the ones from the libraries it delivers into.
 
-    A row's libraries used to narrow only what could be delivered, never what was searched — so a
-    Movies row on a server whose owner mostly watches sport and TV spent all `max_seeds` slots on
-    titles it could never deliver, TMDB returned more of the same, the library intersection threw
-    nearly all of it away, and the row came back thin and reported "ok" (issue #1 follow-up).
-
-    Filtering BEFORE `derive_seeds` is what makes the fix work: the seed budget is then filled from
-    the relevant watches, looking as far back through the history as it needs to.
+    Filtering BEFORE `derive_seeds` fills the seed budget from watches the row can deliver, looking as
+    far back through the history as it needs to. Narrowing only the delivery spends the budget on titles
+    from other libraries, and the row comes back thin yet reports "ok".
 
     Falls back to the unfiltered history when nothing survives — a weak row beats no row, and that
     is exactly what this person would have got before.
@@ -326,9 +321,11 @@ def _media_filter(items: list, media: str) -> list:
 
 # How many episodes watched = the person is clearly watching this show, not discovering it. The
 # ``show_pct`` fraction alone is unreachable for a long RETURNING series: it keeps adding episodes, so
-# watched/total never hits 80% even for someone 160 episodes deep (a guest account: Gold Rush 160/226 =
-# 71%; 2026-07-20). A per-show floor catches those — someone that far in has plainly seen it, not
-# sampled it, however many unaired-then-aired seasons pushed the total up.
+# watched/total can stay under 80% however many episodes someone is deep. A per-show floor catches those:
+# someone far in has plainly seen it, not sampled it.
+#
+# So a show is finished at max(3, 15% of its episodes). From 4 episodes up that floor is below the usual
+# ``show_pct`` of 80%, so the floor decides; a show of 1 to 3 episodes needs all of them.
 #
 # The floor SCALES with series length rather than being flat. 3 episodes = "given it a real try" for a
 # limited series; but 3 of a 200-episode run is 1.5%, still plainly a discovery. ``_ENGAGED_FRACTION``
@@ -351,11 +348,11 @@ def watched_titles(
 ) -> set[tuple[int, MediaType]]:
     """The (tmdb_id, media_type) titles this person has already watched — the ones a watched-cap counts.
 
-    Every watched movie, plus every show they've clearly watched: seen to >= ``show_pct`` of its
-    episodes, OR watched a length-scaled "engaged" floor of them (``_engaged_floor``). A returning
-    series that keeps airing never reaches the fraction, so the floor is what catches a person 160
-    episodes deep; scaling it with length stops 3 episodes of a 200-episode run counting as finished.
-    For a short series the ``show_pct`` fraction is the tighter bar, so ``min`` keeps it strict there.
+    Every watched movie, plus every show they've clearly watched: the lower of ``show_pct`` of its
+    episodes and a length-scaled "engaged" floor of them (``_engaged_floor``). A returning series that
+    keeps airing never reaches the fraction, so the floor is what catches a person far in; scaling it
+    with length stops 3 episodes of a 200-episode run counting as finished. The fraction is the lower
+    of the two only for a series of 1 to 3 episodes, where it means every episode.
 
     Args:
         watched_movies: tmdb_ids of watched movies (each is finished on its own).
@@ -658,11 +655,7 @@ def _is_refresh_night(row_slug: str, owner_slug: str, run_day: int, refresh_days
     """Whether this row rebuilds today, vs redelivering last run's picks unchanged.
 
     ``refresh_days`` IS the cadence, in days: 0 = never refresh once built (a frozen, pinned row),
-    1 = every night, N = every N days. It used to be a 0..1 "freshness" fraction stretched onto
-    1..14 days by a ``_refresh_period_days`` curve, which meant the stored number said nothing about
-    the behaviour (0.55 → 7 days), the scale's far end was a constant duplicated in TypeScript, and
-    no cadence slower than a fortnight could be expressed at all. Migration 0065 converted every
-    stored fraction through that same curve, so no row's cadence moved.
+    1 = every night, N = every N days.
 
     A per-(row, owner) phase — a STABLE crc32, never Python's per-process-salted ``hash`` — spreads
     refreshes across the cycle so the whole server never re-curates (and re-writes to Plex) on one
@@ -1024,9 +1017,8 @@ def row_recipe(policy: RowPolicy, spec: RowSpec) -> str:
 
     Freshness exists to suppress churn when nothing has changed — not to delay a change the owner
     deliberately made. Without this, editing a setting that decides which titles a row holds waits
-    behind that cadence: on a real server, raising "Recent releases" left 36 of 42 rows redelivering
-    byte-identical picks for up to a fortnight, which is indistinguishable from the feature not
-    working. `_seed_moved` already sets the precedent — the row's premise changed, so rebuild it.
+    behind that cadence, which is indistinguishable from the setting not working. `_seed_moved` sets the
+    precedent — the row's premise changed, so rebuild it.
 
     Contents only. `pick_order` decides presentation and `refresh_days` is the cadence itself, so
     neither belongs here: reordering a row must not force a rebuild, and changing the cadence must
@@ -1036,20 +1028,13 @@ def row_recipe(policy: RowPolicy, spec: RowSpec) -> str:
     EFFECTIVE values, not stored ones, so raising a global invalidates every row that inherits it.
 
     Includes this person's BLOCKED SEEDS, which are a fact about them rather than about the row — but
-    they decide contents just as squarely as the row's own dials, and the idle hold made that matter:
-    a blocked seed used to land on the very next run (a `{top_seed}` row is forced nightly), and a
-    held row would otherwise go on being built from, and named after, the watch they explicitly
-    rejected until they watched something or the ceiling expired.
+    they decide contents just as squarely as the row's own dials: without it a held row (the idle hold)
+    goes on being built from, and named after, the watch they explicitly rejected until they watch
+    something or the ceiling expires.
 
     Appended only when the set is NON-EMPTY, so the fingerprint of the 99% of people who have blocked
-    nothing is byte-identical to what it was before this clause existed. Adding an unconditional
-    component would mismatch every stored recipe on every server and rebuild every row at once on the
-    night it shipped — the exact churn the cadence exists to prevent.
-
-    The people who HAVE blocked a seed do pay that cost once: every one of their rows mismatches on
-    the first run after this ships and is fully rebuilt, including rows set to `refresh_days=0`, since
-    `recipe_changed` deliberately bypasses a frozen row's cadence. Bounded, one-off, and arguably the
-    right outcome — but recorded here so it isn't diagnosed as a regression on the night it lands.
+    nothing carries no component for it. An unconditional component would mismatch every stored recipe
+    and rebuild every row at once, the churn the cadence exists to prevent.
 
     HASHED, not listed: `picks.recipe` is `String(128)` and a bare list passes that at about nine
     blocked seeds (60 of them measured 472 chars). SQLite doesn't truncate, so a list is harmless
@@ -1670,16 +1655,20 @@ def _library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str]
     return library_of_watch, library_of_seed
 
 
-def _record_cold_start_trace(report: UserRunReport, picks: list[Pick]) -> None:
+def _record_cold_start_trace(report: UserRunReport, built: dict[tuple[MediaType, str], set[int]]) -> None:
     """File a minimal search stage for a COLD-START user: no TMDB/Trakt search ran, so the trace has
-    no gathers — but without at least one it would be empty, the run page would show no "How we
-    picked" button, and a cold user would look like they were skipped (they weren't). One synthetic
-    ``cold_start`` source per media kind records what was pulled, so each library tab shows its own
-    "Popular on this server" step. The delivered-picks stage shows the titles themselves.
+    no gathers, and without at least one the run page shows no "How we picked" button and a cold user
+    reads as skipped. One synthetic ``cold_start`` source per media kind, so each library tab shows its
+    own step; the delivered-picks stage shows the titles themselves.
+
+    Args:
+        report: The person's report.
+        built: (media type, library key) -> the titles their rows were built with in that library. The
+            source counts the fullest library of its kind.
     """
     counts: dict[MediaType, int] = {}
-    for pick in picks:
-        counts[pick.media_type] = counts.get(pick.media_type, 0) + 1
+    for (kind, _section_key), titles in built.items():
+        counts[kind] = max(counts.get(kind, 0), len(titles))
     for kind, count in counts.items():
         report.trace.setdefault("gathers", []).append(
             {
@@ -1743,8 +1732,7 @@ def _record_history_trace(
 
     Only ever per-person rows reach here. Shared rows are built by `_run_shared` from several people's
     pooled history, deliberately without `disliked` (one person's rating must not reshape a row
-    everyone sees), and record no `history` stage at all (only `gathers`) — so this summary can never
-    appear on one.
+    everyone sees), and file their own `history` stage, a watch tally with no ratings summary.
     """
     recent = sorted(history, key=lambda i: i.watched_at, reverse=True)[:_TRACE_HISTORY_SAMPLE]
     disliked = ratings.blocked if ratings else set()
@@ -1874,8 +1862,8 @@ def wants_row(user: UserProfile, spec: RowSpec) -> bool:
 def builds_anything_for(user: UserProfile, cfg: EngineConfig) -> bool:
     """Whether this run will build any per-person row for this person.
 
-    The same three conditions `_run_user` applies before it does any work — in the audience, not
-    muted, and in this run's scope. Public because the server needs the answer BEFORE the run, to
+    The conditions `_run_user` applies before it does any work — in the audience, not muted, in this
+    run's scope and in season. Public because the server needs the answer BEFORE the run, to
     skip pre-filling watch history for someone the engine would only skip: a whole per-user PMS read
     saved. The gate belongs to the engine, so the server asks rather than keeping its own copy —
     a second copy is a rule that drifts silently the next time this one changes.
@@ -2295,11 +2283,11 @@ class RowPolicy:
     # Started, so a 0% or unstarted-only row leaves them out; never finished, so nothing else reads them.
     played_earlier: set[int] = field(default_factory=set)
     # (tmdb_id, media_type) -> release year, as Plex reported it for a cold-start filler. Only read by a
-    # row's year limit; see `_cold_start_picks`.
+    # row's year limit; see `_popular_picks`.
     cold_years: dict[tuple[int, MediaType], int] = field(default_factory=dict)
     # The FINISHED (tmdb_id, media_type) titles derived from that breakdown: read by `pools_for` (a
-    # 0% row hard-excludes them) and by the per-row watched cap (>0). Left empty on the cold path,
-    # which builds no pool and applies no cap.
+    # 0% row hard-excludes them) and by the per-row watched cap (>0). Filled by `mark_finished_titles`,
+    # on the cold path too.
     watched_titles: set[tuple[int, MediaType]] = field(default_factory=set)
     # Shows the OWNER started on Plex Discover while the server holds only their trailer, filled by
     # `mark_finished_titles`. Joins `started()` so a 0% or unstarted-only row leaves them out, and nothing else.
@@ -2460,24 +2448,19 @@ class RowPolicy:
 
         True for a REWATCH row too, whatever its percentage. Its finished titles come from history
         (`_rewatch_candidates`), not from this pool, so all the pool still has to supply is the unseen
-        top-up — exactly what a 0% row's pool holds. It used to keep watched titles here instead, which
-        bought almost nothing (the search rarely names a finished title) and cost a gather of its own,
-        while the None sentinel that followed quietly excluded the row's seeds: its most-watched titles.
+        top-up — exactly what a 0% row's pool holds. Keeping watched titles here would cost a gather of its
+        own for almost nothing (the search rarely names a finished title), and the None sentinel would
+        exclude the row's seeds, its most-watched titles.
         """
         return self.effective_watched_pct(spec) == 0 or spec.rewatch
 
     def zero_pct_exclusions(self) -> set[tuple[int, MediaType]]:
         """What a 0% row must not contain: anything this person has TOUCHED, not merely finished.
 
-        The slider says "already-watched titles: 0%", and until 1.2 that quietly meant "0% FINISHED",
-        where a show only counted once they had seen 80% of it (or a length-scaled floor of ~3
-        episodes). Plex itself has no such notion: its watched filter returns a show from the first
-        episode, and a live probe of a real server found it returning shows as little as 1.1% watched
-        (2 of 176). So a show someone was two episodes into was, to a 0% row, a fresh discovery — and
-        five of ten started shows on that server were eligible to be recommended straight back.
-
-        Now the two agree: at 0%, started IS watched. `watched_titles` survives for the >0 cap, where
-        "finished" still has to mean something definite for `floor(k * pct)` to be meaningful.
+        The slider says "already-watched titles: 0%", and Plex's own watched filter returns a show from
+        its first episode, so at 0% started IS watched: otherwise a show they are two episodes into is
+        recommended straight back. `watched_titles` serves the >0 cap, where "finished" has to mean
+        something definite for `floor(k * pct)` to be meaningful.
 
         A UNION rather than a swap: `started_shows` needs ``viewed > 0``, while `watched_titles`
         also counts a show whose episode total Plex could not report at all. Dropping the latter would
@@ -2562,9 +2545,7 @@ class RowPolicy:
     def effective_recency(self, spec: RowSpec) -> float:
         """How much this row weights a title's release date. Row's own value, else the global.
 
-        Delegates to the module-level helper rather than re-inlining the expression, so the
-        per-person and shared paths cannot resolve it differently — they already did once, and the
-        shared row was the one that lost.
+        Delegates to the module-level helper rather than re-inlining the expression.
 
         No forcing clause (unlike ``effective_refresh_days``): every row is free to hold any value,
         including an explicit 0.0 on a server whose global is high — that is how one person gets a
@@ -2646,7 +2627,7 @@ class RowPolicy:
                 blocked=self.user.blocked_seeds,
                 window=window,
                 cycle_offset=offset,
-                # Per-person rows only. The shared-row call below deliberately passes nothing.
+                # Per-person rows only: a shared row derives no seeds.
                 # Decided once over the whole history, NOT from this row's slice — see `disliked`.
                 disliked=self.disliked,
                 now=_utc(self.ctx.run_at) or datetime.now(UTC),
@@ -2741,7 +2722,7 @@ class RowPolicy:
             # TMDB/LLM gather per person per night:
             #   * a movies-only row — `started_shows` yields only SHOW keys, which can never match
             #     anything in that pool;
-            #   * a 0% row — since 1.2 `zero_pct_exclusions` already unions the started shows in, so
+            #   * a 0% row — `zero_pct_exclusions` already unions the started shows in, so
             #     the two rows' exclusion sets are byte-identical. Without this term a default 0% row
             #     and a 0% + unstarted_only row (the commonest pairing, now that the toggle is
             #     reachable on "films and shows" rows) each paid for their own gather for no
@@ -2766,7 +2747,7 @@ class RowPolicy:
             # other kind of row — nor with a row following a different season.
             spec.season.slug if spec.season is not None else "",
             # Rows with different AI instructions must not share an AI web search (#138); "" otherwise,
-            # which every row without instructions shares, so no pool splits on the night this ships.
+            # which every row without instructions shares, so no pool splits on it.
             self.effective_guidance(spec).fingerprint(),
             # An AI row's pool is its theme's titles, so two themes — or one theme's contents before and after
             # an edit — never share a gather (#138). Nothing is added for any other row, so no key changes.
@@ -3019,9 +3000,9 @@ def _cold_start(
     policy: RowPolicy,
     library_of_watch: Callable[[WatchedItem], str],
     library_of_seed: Callable[[object], str],
-) -> list[Pick]:
-    """Popular-on-this-server picks for someone whose history is too thin to seed from, plus the
-    trace that keeps them from reading as skipped. Returns the base picks each row then slices."""
+) -> None:
+    """Set up a person whose history is too thin to seed from: finished titles for rewatch rows, the
+    status, and the history stage of their trace. Each row then builds its own cold picks per library."""
     ctx, user, report = policy.ctx, policy.user, policy.report
     specs = policy.gathered_specs()
     # The rule `_warm_start` applies: a season list that could not be read is a row whose every source is
@@ -3035,13 +3016,10 @@ def _cold_start(
         raise NothingToBuildFrom("; ".join(sorted(_unreadable_season(ctx, spec) for spec in unreadable)))
     # A rewatch row is still built from what they finished, however little that is.
     policy.mark_finished_titles()
-    # Enough picks for the LARGEST row this user is in; each row then takes its own k.
-    base_cold = _cold_start_picks(ctx, user, policy.cfg, k=max(spec.size for spec in specs), years=policy.cold_years)
     report.status = "cold_start"
     # File the trace even though no TMDB/Trakt search ran: their (thin) watches as the first stage —
-    # NO seeds, because nothing was searched from them (the point of cold start) — and a synthetic
-    # cold_start search stage. Without this the trace is empty, the run page shows no "How we picked"
-    # button, and a cold user reads as skipped when they weren't (the reported Cassie bug).
+    # NO seeds, because nothing was searched from them (the point of cold start). The cold_start search
+    # stage follows once the rows are built.
     _record_history_trace(
         report,
         user.history,
@@ -3053,9 +3031,7 @@ def _cold_start(
         library_of_seed=library_of_seed,
         ratings=policy.ratings,
     )
-    _record_cold_start_trace(report, base_cold)
     _emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": 0})
-    return base_cold
 
 
 def _warm_start(
@@ -3156,8 +3132,8 @@ def _record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
     """
     ctx, user, cfg = policy.ctx, policy.user, policy.cfg
     # An EXPLICIT per-user tag always wins: the owner typed it, so it replaces the automatic slug
-    # rather than stacking with it — carrying both is the clutter that got auto-tagging dropped once
-    # already (2026-07-20). Only when there is no explicit tag does `auto_user_tag` supply the slug,
+    # rather than stacking with it — carrying both clutters the request app's tags.
+    # Only when there is no explicit tag does `auto_user_tag` supply the slug,
     # and that decision is per row, so it is resolved inside the loop.
     explicit_tag = {user.request_tag} if user.request_tag else set()
     auto_tag = {user.slug} if user.slug else set()
@@ -3361,7 +3337,6 @@ def _build_section_picks(
     k: int,
     *,
     cold: bool,
-    base_cold: list[Pick],
     pool_for_row: list[Candidate],
     taste: set[tuple[int, MediaType]] | None = None,
 ) -> dict[str, list[Pick]]:
@@ -3370,11 +3345,11 @@ def _build_section_picks(
     A row runs PER LIBRARY, not per media type: each library gets its own full collection of k,
     curated from that library's own contents. So a server with two movie libraries (Movies + 4K)
     gets a full row in EACH, and a mostly-TV watcher still gets a full movie row and a full show row
-    (the "one movie in Picked for You" bug, a large production server 2026-07-15).
+    (sharing one k between them leaves such a watcher a single film).
 
-    ``pool_for_row`` is this row's pre-ranked candidates; on the cold path it is empty and unread,
-    and ``base_cold`` is sliced instead. ``taste`` is every title tonight's gather turned up, before
-    the pool dropped anything — what a rewatch row reads as "close to what they watch now".
+    ``pool_for_row`` is this row's pre-ranked candidates; on the cold path it is empty and unread.
+    ``taste`` is every title tonight's gather turned up, before the pool dropped anything, which a
+    rewatch row reads as "close to what they watch now".
     """
     ctx = policy.ctx
     section_picks: dict[str, list[Pick]] = {}
@@ -3385,9 +3360,7 @@ def _build_section_picks(
     cooling = frozenset(_recently_finished(finished, spec.rewatch_cooldown_days, now))
     for section in targets:
         if cold:
-            picks = _cold_section_picks(
-                policy, spec, section, k, base_cold=base_cold, finished=finished, cooling=cooling
-            )
+            picks = _cold_section_picks(policy, spec, section, k, finished=finished, cooling=cooling)
         else:
             picks = _warm_section_picks(
                 policy,
@@ -3406,30 +3379,43 @@ def _build_section_picks(
     return section_picks
 
 
+def _popular_picks(policy: RowPolicy, section, kind: MediaType, limit: int) -> list[Pick]:
+    """One library's highest-rated titles as cold-start picks."""
+    # `Any`: plexapi items, which `top_rated` can only declare as `object`.
+    top: list[tuple[int, Any]] = policy.ctx.plex.top_rated(section, limit)
+    for tmdb_id, item in top:
+        # Kept beside the picks for a row's year limit: a cold ``Pick`` carries no year, and giving it one
+        # would change how a row ordered by year sorts these.
+        if (year := _plex_year(item)) is not None:
+            policy.cold_years[(tmdb_id, kind)] = year
+    return [
+        Pick(
+            tmdb_id=tmdb_id,
+            rating_key=item.ratingKey,
+            title=item.title,
+            rank=i + 1,
+            reason="Popular on this server",
+            media_type=kind,
+            sources=["cold_start"],  # no history to work from — say so rather than imply a match
+        )
+        for i, (tmdb_id, item) in enumerate(top)
+    ]
+
+
 def _cold_section_picks(
     policy: RowPolicy,
     spec: RowSpec,
     section,
     k: int,
     *,
-    base_cold: list[Pick],
     finished: dict,
     cooling: frozenset,
 ) -> list[Pick] | None:
     """One library's picks for a cold-start row, or None when the row has no candidate source here."""
     ctx, user = policy.ctx, policy.user
     kind = section_kind(section)
-    # Pulled from THIS library, at this row's full size. Two bugs lived in the old version,
-    # both invisible because they only hit users with too little history to notice:
-    #
-    #   * `_cold_start_picks` split `k` across `sections_by_type()` and each section then
-    #     took only its own share, so on any server with both a movie and a TV library —
-    #     nearly all — every cold row came back HALF SIZE.
-    #   * the picks came from the representative library for the media type, not the row's
-    #     own, so a library-pinned row kept only the intersection and could deliver nothing
-    #     at all, reported as a green run.
-    #
-    # `targets` already honours `library_keys`, so taking `k` from `section` fixes both.
+    # Pulled from THIS library, at this row's full size. A size split across media types leaves every row
+    # half size, and titles from another library leave a pinned row unable to deliver them.
     if spec.season is not None or spec.theme is not None:
         season = policy.season_titles(spec)
         if season is None:
@@ -3448,28 +3434,17 @@ def _cold_section_picks(
         # Three times the row when this person's restrictions can be checked, so the titles
         # they cannot see (#115) are replaced rather than leaving the row short. The same when the
         # row has limits: they thin the list the same way.
-        top = ctx.plex.top_rated(section, k * 3 if policy.can_check_visibility or spec.limits().active else k)
-        for tmdb_id, item in top:
-            if (year := _plex_year(item)) is not None:
-                policy.cold_years[(tmdb_id, kind)] = year
-        cands = [
-            Pick(
-                tmdb_id=tmdb_id,
-                rating_key=item.ratingKey,
-                title=item.title,
-                rank=i + 1,
-                reason="Popular on this server",
-                media_type=kind,
-                sources=["cold_start"],  # no history to work from — say so rather than imply a match
-            )
-            for i, (tmdb_id, item) in enumerate(top)
-        ]
-    # A library with nothing rated falls back to the per-user pull — never for a seasonal row,
-    # whose fallback would be the server's top-rated films, not its season.
+        wanted = k * 3 if policy.can_check_visibility or spec.limits().active else k
+        cands = _popular_picks(policy, section, kind, wanted)
+    # A library with nothing rated borrows the popular titles of its type, those it holds itself. Never
+    # for a seasonal row, whose fallback would be the server's top-rated films, not its season.
     if not cands and spec.season is None and spec.theme is None:
-        cands = [p for p in base_cold if p.media_type is kind]
+        representative = ctx.plex.sections_by_type().get(kind)
+        if representative is not None and representative.key != section.key:
+            held = ctx.section_index.get(section.key, {})
+            cands = [p for p in _popular_picks(policy, representative, kind, wanted) if p.tmdb_id in held]
     cands = _within_limits(policy, spec, cands)
-    # Checked on THIS library's copy: the fallback's keys come from another library, and a
+    # Checked on THIS library's copy: borrowed titles carry another library's keys, and a
     # person not shared that one would read every title as hidden.
     cold_copy = ctx.section_index.get(section.key, {})
     cold_seen = policy.visible([cold_copy.get(p.tmdb_id, p.rating_key) for p in cands])
@@ -3710,8 +3685,7 @@ def _warm_section_picks(
         # The owner changed a setting that decides this row's CONTENTS, so rebuild it now
         # whatever the cadence says. Freshness suppresses churn when nothing changed; a
         # deliberate edit is not churn, and making it wait up to a fortnight reads as the setting
-        # being broken — on a real server, raising "Recent releases" left 36 of 42 rows
-        # redelivering byte-identical picks. Unknown (a row built before recipes were recorded)
+        # being broken. Unknown (a row built before recipes were recorded)
         # is deliberately NOT a mismatch — see `EngineContext.previous_recipes`.
         #
         # Dropping the prior entirely rather than setting `refresh`: the refresh branch keeps
@@ -3725,11 +3699,10 @@ def _warm_section_picks(
         # unchanged-skip avoids the Plex write. Pad only if a title has since left the library,
         # so the row stays full.
         #
-        # What a slower cadence does NOT save is LLM tokens, though this said it did for a long time and
-        # the claim survived into a cost warning to the owner. The candidate gather — the only
-        # thing that calls a curator — runs in `pools_for` ABOVE this function, before the
-        # refresh check, so it happens on every run at every cadence. `build_picks` is pure
-        # ranking. A slower cadence buys Plex writes, nothing else.
+        # What a slower cadence does NOT save is LLM tokens: the candidate gather, the only thing that
+        # calls a curator, runs in `pools_for` ABOVE this function, before the refresh check, so it
+        # happens on every run at every cadence. `build_picks` is pure ranking. A slower cadence buys
+        # Plex writes, nothing else.
         sec_picks = prior_valid[:k]
         # Not on a genre-hold night, here or in `_prefer_watched`'s top-up: `sub` holds no finished
         # title then, so a gap would take an unseen one and keep it until the next refresh. Short for
@@ -3950,21 +3923,21 @@ def _deliver_row(
     must be serial across users — the leak-safe half of Stage 3 parallelism. Timed on both sides so a
     slow run can be split into lock-CONTENTION (waiting behind another user's write) vs real WORK
     (this user's own PMS calls) — the two look identical in wall-clock otherwise, and only the second
-    is fixable by making the writes cheaper (perf diag 2026-07-19).
+    is fixable by making the writes cheaper.
 
     Delivery is upsert-idempotent (re-reads current membership, re-applies only the delta), so a PMS
     timeout retries JUST this write, NOT the expensive gather+curate that produced ``picks``. Each
     attempt re-acquires the write-lock and the backoff sleep happens OUTSIDE it, so a stalled user
-    never holds the lock while waiting. This replaced a whole-user retry that re-ran the LLM and a
-    full re-gather on a single Plex hiccup (a large production server run 3: ~2795s for one user before it failed,
-    2026-07-19).
+    never holds the lock while waiting. Retrying the whole person instead would re-run the LLM and the
+    full gather on a single Plex hiccup.
     """
     ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
     # A delivery RETRY re-runs deliver_rows for the whole row, which appends one breakdown entry
     # per library — so a mid-row timeout (library 1 delivered, library 2 stalls) would record
     # library 1 twice on the retry. Reset the per-row breakdown to its pre-attempt length on each
-    # attempt so the audit stays idempotent too, not just the Plex writes (rule 10). user_report.diff
-    # needs no reset: it is None during delivery (only populated from swept rows after _run_user).
+    # attempt so the audit stays idempotent too, not just the Plex writes (rule 10). user_report.diff is
+    # not reset, so a retried delivery can count a kept title in it twice; the run page reads the
+    # per-library breakdown.
     breakdown_mark = len(user_report.breakdown)
     retry_state = RowDeliveryRetry()
     cancelled = False
@@ -4118,7 +4091,7 @@ def _run_user(
     # season it delivers nothing, so that library keeps LAST season's collection, possibly promoted. Promotion
     # hides it (`pipeline.built_seasons`), but only for a person it reaches (#137 C-1).
     owes_hiding = bool(dormant) or any(s.season is not None for s in specs)
-    # The same three conditions, recorded per row rather than collapsed into one sentence. `reason`
+    # The same conditions, recorded per row rather than collapsed into one sentence. `reason`
     # explains the person; this attributes the decision to the ROW, which is what a rows-first run
     # view needs to place someone under the rows they were skipped for. Written on every path — a
     # user who builds successfully is in the tree too.
@@ -4152,7 +4125,7 @@ def _run_user(
     user_report.counts.history = len(user.history)
 
     # Decided BEFORE the policy is built, because a row set to skip a cold start is not this person's
-    # row tonight at all: it must not seed a pool, size `base_cold`, or appear in the trace.
+    # row tonight at all: it must not seed a pool or appear in the trace.
     cold = len(user.history) < cfg.min_history
     if cold:
         due = specs
@@ -4185,14 +4158,15 @@ def _run_user(
     policy.load_watched_breakdown()
     library_of_watch, library_of_seed = _library_resolvers(ctx)
 
-    base_cold: list[Pick] = []
+    # (media type, library key) -> the titles a cold-start person's rows were built with there.
+    cold_built: dict[tuple[MediaType, str], set[int]] = {}
     try:
         if all(spec.ledger_row for spec in specs):
             # A requests or watchlist row is built from a ledger, not a pool: no seeds, no TMDB, no cold-start
             # fallback. A person whose only rows are ledger rows gathers nothing at all.
             user_report.status = "cold_start" if cold else "ok"
         elif cold:
-            base_cold = _cold_start(policy, library_of_watch, library_of_seed)
+            _cold_start(policy, library_of_watch, library_of_seed)
         else:
             _warm_start(policy, demand, library_of_watch, library_of_seed)
     except NothingToBuildFrom as e:
@@ -4243,7 +4217,12 @@ def _run_user(
             targets = target_sections(ctx.delivery_sections, spec)
             if spec.theme is not None:
                 targets = _leave_uncovered_libraries(ctx, user, cfg, spec, targets, user_report)
-            section_picks = _row_section_picks(policy, spec, targets, k, cold=cold, base_cold=base_cold)
+            section_picks = _row_section_picks(policy, spec, targets, k, cold=cold)
+            if cold and not spec.ledger_row:
+                # Counted per library, and filed even when nothing was built: see `_record_cold_start_trace`.
+                for section in targets:
+                    built = cold_built.setdefault((section_kind(section), str(section.key)), set())
+                    built.update(p.tmdb_id for p in (section_picks or {}).get(section.key, []))
             if section_picks is None:
                 continue
             section_picks, picks = _stamp_row_picks(policy, spec, targets, section_picks)
@@ -4278,6 +4257,8 @@ def _run_user(
             all_picks.extend(picks)
             delivered_any = delivered_any or bool(picks)
 
+    _record_cold_start_trace(user_report, cold_built)
+
     # Resolve the ratingKey of every pick before it is RECORDED, not just before it is delivered.
     #
     # A carried-forward pick is rebuilt from the database with `rating_key=0`
@@ -4304,7 +4285,6 @@ def _row_section_picks(
     k: int,
     *,
     cold: bool,
-    base_cold: list[Pick],
 ) -> dict[str, list[Pick]] | None:
     """The picks for each library one row targets, or None when there is nothing to build or deliver.
 
@@ -4327,10 +4307,7 @@ def _row_section_picks(
             policy, spec, targets, section_picks, complete=watchlist.complete_for(user.plex_account_id)
         )
     groups = [(spec, targets)] if cold else policy.library_groups(spec, targets)
-    built = [
-        _pooled_section_picks(policy, group_spec, sections, k, cold=cold, base_cold=base_cold)
-        for group_spec, sections in groups
-    ]
+    built = [_pooled_section_picks(policy, group_spec, sections, k, cold=cold) for group_spec, sections in groups]
     if all(picks is None for picks in built):
         return None
     return {key: picks for section_picks in built if section_picks for key, picks in section_picks.items()}
@@ -4378,7 +4355,6 @@ def _pooled_section_picks(
     k: int,
     *,
     cold: bool,
-    base_cold: list[Pick],
 ) -> dict[str, list[Pick]] | None:
     """The picks for each of ``targets`` from this row's own pool, or None when every source it uses is down."""
     ctx, user = policy.ctx, policy.user
@@ -4395,9 +4371,7 @@ def _pooled_section_picks(
         taste = {(c.tmdb_id, c.media_type) for c in gathered} if spec.rewatch else set()
         row_label = _row_log_name(spec)
         _emit(ctx, user.slug, "curating", {"candidates": len(pool_for_row), "row": row_label})
-    return _build_section_picks(
-        policy, spec, targets, k, cold=cold, base_cold=base_cold, pool_for_row=pool_for_row, taste=taste
-    )
+    return _build_section_picks(policy, spec, targets, k, cold=cold, pool_for_row=pool_for_row, taste=taste)
 
 
 def _stamp_row_picks(
@@ -4680,8 +4654,6 @@ def _shared_row(
         logger.info("shared row '{}': no title watched by >= {} people yet", spec.slug, threshold)
         return None
 
-    # A shared row cycles off the row alone — its "owner" is the audience, not a person, so there is no
-    # user slug to stagger by. Everyone sees the same shared row, so there is nothing to stagger.
     # "Popular on this server" is a COUNT, not a recommendation — so nothing is searched for and no
     # LLM is asked.
     #
@@ -4904,49 +4876,3 @@ def _pad_picks(
     for f in fillers:
         out.append(replace(f, rank=len(out) + 1))
     return out
-
-
-def _cold_start_picks(
-    ctx: EngineContext,
-    user: UserProfile,
-    cfg: EngineConfig,
-    k: int = 0,
-    years: dict[tuple[int, MediaType], int] | None = None,
-) -> list[Pick]:
-    """ "Popular on <server>" fallback for a user with thin history: top-rated titles.
-
-    Splits the picks across ``sections_by_type()`` — one representative library per media type, not
-    every library on the server — so a movies-only cold start doesn't hand delivery a pick list with
-    no shows in it, leaving a TV watcher with a row of films they never asked for on a thin-history
-    night (a Tautulli outage is enough).
-
-    ``years`` collects each pick's release year as Plex reports it, for a row's year limit: a ``Pick`` carries
-    none here, and giving it one would change how a row ordered by year sorts these.
-    """
-    sections = ctx.plex.sections_by_type()
-    if not sections:
-        return []
-    k = k if k else cfg.row_size
-    share = max(1, k // len(sections))
-
-    picks: list[Pick] = []
-    for index, (kind, section) in enumerate(sections.items()):
-        # The last library takes the remainder, so `row_size` titles are delivered, not k - k % n.
-        wanted = k - len(picks) if index == len(sections) - 1 else min(share, k - len(picks))
-        if wanted <= 0:
-            break
-        for tmdb_id, item in ctx.plex.top_rated(section, wanted):
-            if years is not None and (year := _plex_year(item)) is not None:
-                years[(tmdb_id, kind)] = year
-            picks.append(
-                Pick(
-                    tmdb_id=tmdb_id,
-                    rating_key=item.ratingKey,
-                    title=item.title,
-                    rank=len(picks) + 1,
-                    reason="Popular on this server",
-                    media_type=kind,
-                    sources=["cold_start"],  # no history to work from — say so rather than imply a match
-                )
-            )
-    return picks

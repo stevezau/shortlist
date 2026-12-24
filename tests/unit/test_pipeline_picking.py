@@ -800,11 +800,9 @@ class TestSharedRowHonoursPickOrder:
 class TestColdStartRowsAreFullSizeAndFromTheRightLibrary:
     """A cold-start row is what a NEW user sees first, and it was arriving half empty.
 
-    `_cold_start_picks` split `k` across `sections_by_type()` — one representative library per media
-    type — while `_build_section_picks` then took only that library's own share. On any server with
-    both a movie and a TV library, every cold row came back at half its configured size. The picks
-    also came from the representative library rather than the row's own, so a library-pinned row
-    lost everything the pinned library didn't hold, and reported a green run.
+    Each library's row is built at the row's full size from that library's own top-rated titles. A size
+    split across media types leaves every row half size on a server with both, and titles taken from
+    another library leave a pinned row unable to deliver them, with the run still green.
     """
 
     RUN_DAY = date(2026, 6, 15).toordinal()
@@ -865,6 +863,27 @@ class TestColdStartRowsAreFullSizeAndFromTheRightLibrary:
         assert set(by_library) == {"Kids Movies"}, f"delivered to the wrong libraries: {list(by_library)}"
         ids = by_library["Kids Movies"]
         assert all(200 <= i < 300 for i in ids), f"cold picks came from another library: {ids}"
+
+    def test_the_trace_counts_what_each_library_was_given(self, ctx: EngineContext, mock_plextv):
+        self._ctx(ctx)
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        user = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)]).users[0]
+
+        counted = {g["pool"]: g["sources"][0]["contributed"] for g in user.trace["gathers"]}
+        assert counted == {"movie · cold_start": 10, "show · cold_start": 10}
+
+    def test_a_library_with_nothing_rated_borrows_popular_titles_it_holds(self, ctx: EngineContext, mock_plextv):
+        """At the row's full size, and only titles that library can deliver."""
+        self._ctx(ctx, library_keys=["2"])
+        rated = ctx.plex.top_rated.side_effect
+        ctx.plex.top_rated.side_effect = lambda section, n: [] if section.key == "2" else rated(section, n)
+        held = {100 + i: 500 + i for i in range(1, 10)}
+        ctx.plex.build_library_index.side_effect = lambda section, **_kw: held if section.key == "2" else {}
+
+        by_library = self._by_library(ctx, mock_plextv)
+
+        assert by_library == {"Kids Movies": [100 + i for i in range(1, 10)]}
 
 
 class TestUnstartedOnlyIsRecheckedOnCarryForward:
