@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -11,6 +9,7 @@ from shortlist.server.db.models import DEFAULT_SLUG, User
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_support import _plex_jobs
+from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex
 
 pytestmark = pytest.mark.integration
 
@@ -26,34 +25,6 @@ class TestDryRunPreview:
     shelf placement that pointed at this one.
     """
 
-    def _plex(self, monkeypatch, client, *, collections, sections_raise: bool = False):
-        """A fake PMS over two libraries that RECORDS deletions instead of pretending they happened.
-
-        `deleted` is the assertion that matters throughout this class: a preview that writes is the
-        one failure mode worth the whole feature, and only a recording fake can catch it.
-        """
-        from unittest.mock import MagicMock
-
-        from shortlist.engine.models import EngineConfig
-
-        deleted: list[tuple[str, str]] = []
-        movies = SimpleNamespace(title="Movies", key="1", type="movie")
-        shows = SimpleNamespace(title="TV", key="2", type="show")
-        plex = MagicMock()
-        if sections_raise:
-            plex.sections.side_effect = OSError("PMS unreachable")
-        else:
-            plex.sections.return_value = [movies, shows]
-        plex.find_owned_collections.side_effect = lambda s, label: [
-            SimpleNamespace(title=title, _section=str(s.key))
-            for (title, lbl, key) in collections
-            if lbl == label and key == str(s.key)
-        ]
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append((c.title, c._section))
-        ctx = SimpleNamespace(plex=plex, config=EngineConfig())
-        monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **kw: ctx)
-        return deleted
-
     def _row(self, client: TestClient, **body):
         from shortlist.engine.delivery import row_marker
 
@@ -61,9 +32,6 @@ class TestDryRunPreview:
         with client.app.state.sessions() as session:
             user = session.query(User).order_by(User.id).first()
             return created.json()["id"], user.slug, row_marker(user.plex_account_id)
-
-    def _jobs(self, client: TestClient) -> list[dict]:
-        return _plex_jobs(client)
 
     def _row_state(self, client: TestClient, cid: int) -> dict | None:
         """One row, read off the LIST endpoint, or None if it is gone.
@@ -77,9 +45,10 @@ class TestDryRunPreview:
     def test_a_dry_run_patch_writes_nothing(self, client: TestClient, monkeypatch):
         """The whole contract in one test: a preview changes neither the row nor the queue."""
         cid, uslug, marker = self._row(client)
-        deleted = self._plex(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
         )
         before = self._row_state(client, cid)
@@ -103,7 +72,7 @@ class TestDryRunPreview:
         `session.rollback()`" would leave this permanently applied — a preview of one row's rename
         that silently retitles every row on the server for every user.
         """
-        self._plex(monkeypatch, client, collections=[])
+        fake_collection_plex(monkeypatch, client, libraries=(MOVIES, TV), collections=[])
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
         before = client.get("/api/settings").json()["row.name_template"]
 
@@ -118,9 +87,10 @@ class TestDryRunPreview:
         The most destructive edit on the row editor, and the one with no preview at all before this.
         """
         cid, uslug, marker = self._row(client)
-        deleted = self._plex(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
         )
 
@@ -147,9 +117,10 @@ class TestDryRunPreview:
             "/api/collections",
             json={"name": "Gems", "audience": "subset", "audience_user_ids": [keep_id, drop_id]},
         ).json()
-        deleted = self._plex(
+        deleted = fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[
                 ("Gems" + keep_marker, f"shortlist_{keep_slug}", "1"),
                 ("Gems" + drop_marker, f"shortlist_{drop_slug}", "1"),
@@ -223,7 +194,9 @@ class TestDryRunPreview:
         share one answer.
         """
         cid, _, _ = self._row(client)
-        self._plex(monkeypatch, client, collections=[], sections_raise=True)
+        fake_collection_plex(
+            monkeypatch, client, libraries=(MOVIES, TV), collections=[], sections_error=OSError("PMS unreachable")
+        )
 
         r = client.patch(f"/api/collections/{cid}", json={"name": "Gems", "media": "movie", "dry_run": True})
 
@@ -316,9 +289,10 @@ class TestDryRunPreview:
         Compare that durable contract to the preview, including people and library targets.
         """
         cid, uslug, marker = self._row(client, poster={"mode": "text", "title": "Gems"})
-        self._plex(
+        fake_collection_plex(
             monkeypatch,
             client,
+            libraries=(MOVIES, TV),
             collections=[("Gems" + marker, f"shortlist_{uslug}", "1"), ("Gems" + marker, f"shortlist_{uslug}", "2")],
         )
         before = client.get("/api/system/jobs").json()
@@ -360,7 +334,9 @@ class TestDryRunPreview:
 
     def test_a_dry_run_delete_keeps_the_row_and_names_what_it_would_take(self, client: TestClient, monkeypatch):
         cid, uslug, marker = self._row(client)
-        deleted = self._plex(monkeypatch, client, collections=[("Gems" + marker, f"shortlist_{uslug}", "1")])
+        deleted = fake_collection_plex(
+            monkeypatch, client, libraries=(MOVIES, TV), collections=[("Gems" + marker, f"shortlist_{uslug}", "1")]
+        )
 
         queue_before = client.get("/api/system/jobs").json()
 
@@ -391,7 +367,7 @@ class TestDryRunPreview:
         inverted boolean here tells someone their friends' Plex filters will be rewritten when they
         will not, or the reverse.
         """
-        self._plex(monkeypatch, client, collections=[])
+        fake_collection_plex(monkeypatch, client, libraries=(MOVIES, TV), collections=[])
         row = client.post("/api/collections", json={"name": "Gems", "build": build, "schedule": schedule}).json()
 
         r = client.delete(f"/api/collections/{row['id']}?dry_run=true")
@@ -404,7 +380,9 @@ class TestDryRunPreview:
 
     def test_a_dry_run_delete_says_when_it_could_not_read_plex(self, client: TestClient, monkeypatch):
         """The walk-failed branch of the DELETE preview — the same third state the PATCH has."""
-        self._plex(monkeypatch, client, collections=[], sections_raise=True)
+        fake_collection_plex(
+            monkeypatch, client, libraries=(MOVIES, TV), collections=[], sections_error=OSError("PMS unreachable")
+        )
         row = client.post("/api/collections", json={"name": "Gems"}).json()
 
         r = client.delete(f"/api/collections/{row['id']}?dry_run=true")
@@ -415,7 +393,7 @@ class TestDryRunPreview:
 
     def test_a_dry_run_delete_of_the_default_row_names_its_real_title(self, client: TestClient, monkeypatch):
         """The default row's `name` column is stale seed data — its title IS the global template."""
-        self._plex(monkeypatch, client, collections=[])
+        fake_collection_plex(monkeypatch, client, libraries=(MOVIES, TV), collections=[])
         default = next(c for c in client.get("/api/collections").json() if c["slug"] == DEFAULT_SLUG)
         template = client.get("/api/settings").json()["row.name_template"]
 
@@ -429,7 +407,7 @@ class TestDryRunPreview:
         cannot show, and the reason DELETE needs a preview of its own rather than a pointer at
         cleanup.
         """
-        self._plex(monkeypatch, client, collections=[])
+        fake_collection_plex(monkeypatch, client, libraries=(MOVIES, TV), collections=[])
         target = client.post("/api/collections", json={"name": "Anchor row"}).json()
         follower = client.post(
             "/api/collections",
