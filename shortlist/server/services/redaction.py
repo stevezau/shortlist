@@ -1,8 +1,9 @@
 """Address and identifier redaction, shared by every artifact a user can hand to someone else.
 
 `http_retry.redact` (aliased as `log_reader.scrub`) strips CREDENTIALS. This module strips the other
-half — network addresses and this server's own identity — and lives here rather than in one API
-module because there are three shareable artifacts and they must all carry the same guarantee:
+half — network addresses and this server's own identity, plus `scrub_secrets` for quoted error text —
+and lives here rather than in one API module because there are three shareable artifacts and they must all
+carry the same guarantee:
 
 * `/api/support/report.zip`   — the report plus every log file
 * `/api/system/logs/download` — every log file
@@ -14,10 +15,13 @@ own partial copy of this logic. One module, three callers, no drift.
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
+
+from shortlist.engine.clients.http_retry import redact
 
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
@@ -66,13 +70,13 @@ def shape_hosts(s: str) -> str:
     def _url(m: re.Match[str]) -> str:
         netloc = m.group(2)
         port = netloc.rsplit(":", 1)[-1] if ":" in netloc and netloc.rsplit(":", 1)[-1].isdigit() else ""
-        return f"{m.group(1)}://<host>" + (f":{port}" if port else "")
+        return f"{m.group(1)}://{HOST}" + (f":{port}" if port else "")
 
     s = _HOST_IN_URL.sub(_url, s)
-    s = _HOST_KWARG.sub(r"host=\1<host>\1", s)
+    s = _HOST_KWARG.sub(rf"host=\g<1>{HOST}\g<1>", s)
     # After the URL pass, so `http://1.2.3.4:32400` has already kept its port.
-    s = _BARE_IPV4.sub("<host>", s)
-    return _MACHINE_ID.sub("<machine-id>", s)
+    s = _BARE_IPV4.sub(HOST, s)
+    return _MACHINE_ID.sub(MACHINE_ID, s)
 
 
 def redact_literals(s: str, literals: Mapping[str, str]) -> str:
@@ -122,8 +126,55 @@ def redact_all(s: str, literals: Mapping[str, str]) -> str:
     return shape_hosts(redact_literals(s, literals))
 
 
+def _hostname(url: str) -> str:
+    try:
+        return urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+
+
+def _is_loopback(host: str) -> bool:
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+#: The verbs `http_retry` puts in front of a host when it logs a request ("GET radarr -> 200").
+_LOGGED_METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD")
+
+
+def _configured_hosts(session: Session) -> dict[str, str]:
+    """`{value: placeholder}` for the hosts of every service URL saved in Settings.
+
+    A one-word name is a Docker service name such as `radarr`, which is also how ordinary messages refer
+    to the service, so it is only replaced where a request log names it as the host. Loopback names say
+    nothing about the owner's network. A secret URL (the webhook) cannot be read without the secret box.
+    """
+    from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
+    from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
+
+    store = SettingsStore(session)
+    values: dict[str, str] = {}
+    for key in FETCHED_URL_KEYS:
+        if key in SECRET_KEYS:
+            continue
+        host = _hostname(str(store.get(key) or ""))
+        if not host or _is_loopback(host):
+            continue
+        if "." in host or ":" in host:
+            values[host] = HOST
+        else:
+            values.update({f"{method} {host}": f"{method} {HOST}" for method in _LOGGED_METHODS})
+    return values
+
+
 def known_identifiers(session: Session) -> dict[str, str]:
     """`{value: placeholder}` for this install's own machine ids and addresses, longest value first.
+
+    Covers the `server` rows and every service URL saved in Settings (see `_configured_hosts`).
 
     Every `server` row, not just the first: linking a new server ADDS a row rather than replacing one,
     so `.first()` would protect the server the owner used to have and not the one they have now.
@@ -139,14 +190,13 @@ def known_identifiers(session: Session) -> dict[str, str]:
         if row.machine_id and len(row.machine_id) >= 4:
             values[row.machine_id] = MACHINE_ID
         if row.url:
-            try:
-                host = urlsplit(row.url).hostname or ""
-            except ValueError:
-                host = ""
+            host = _hostname(row.url)
             # Hosts are boundary-matched, so a short one is safe to carry — a length
             # floor would drop `pms` while admitting the far more destructive `plex`.
             if host:
                 values.setdefault(host, HOST)
+    for literal, placeholder in _configured_hosts(session).items():
+        values.setdefault(literal, placeholder)
     return dict(sorted(values.items(), key=lambda kv: -len(kv[0])))
 
 
@@ -171,10 +221,13 @@ def scrub_secrets(s: str) -> str:
     and the privacy status screen both render error strings, and a second copy of this regex is a
     second thing to forget to update.
 
+    `http_retry.redact` goes first, so the shapes it knows (bearer and basic headers, bare provider keys,
+    URL passwords) are listed once; the pattern here adds the labelled `secret=` and bare `token=` forms.
+
     Args:
         s: Any text on its way to a client.
 
     Returns:
-        The text with credential-shaped values replaced by ``<redacted>``.
+        The text with credential-shaped values replaced by ``<redacted>`` or ``REDACTED``.
     """
-    return _SECRET_PATTERN.sub(r"\1<redacted>", s)
+    return _SECRET_PATTERN.sub(r"\1<redacted>", redact(s))
