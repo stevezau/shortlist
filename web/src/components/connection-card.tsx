@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/secret-input";
 import { api, apiErrorMessage } from "@/lib/api";
 import { SAVE_FAILED_MESSAGE, settingString } from "@/lib/format";
-import { useCuratorModels, useSaveSettings } from "@/lib/queries";
+import { useCuratorModels, useSaveSettings, useSettingDefaults } from "@/lib/queries";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { Settings, TestableService } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -92,7 +92,8 @@ export type ConnectionField =
           detail goes instead. */
       hint?: (values: Record<string, string>) => string | undefined;
       /** Other field keys to clear when this one changes — e.g. switching AI provider clears the
-          now-wrong saved model and key so the new provider's are entered fresh. */
+          now-wrong saved model and key so the new provider's are entered fresh. A secret named here
+          belongs to the saved choice: saving another choice without a new one removes it. */
       resets?: string[];
     };
 
@@ -174,6 +175,15 @@ export function ConnectionCard({
   const fieldId = useId();
   // "No AI" is a choice, not something on file: it gets "Set up", never Edit / Test / Remove.
   const configured = Boolean(summary) && !builtInOnly;
+  // A saved secret belongs to the choice it was saved under (an API key to its provider). Once the
+  // form picks another, it must not be shown, sent or kept as that choice's own.
+  const orphaned = new Set(
+    fields.flatMap((field) =>
+      field.kind === "select" && (values[field.key] ?? "") !== settingString(settings, field.key)
+        ? (field.resets ?? []).filter((key) => settingString(settings, key) === REDACTED)
+        : [],
+    ),
+  );
 
   // A "model" field shows the AI provider's available models in a real dropdown (plus a "Custom…"
   // escape hatch). The list is fetched for the provider + key CURRENTLY in the form (a redacted key
@@ -200,6 +210,9 @@ export function ConnectionCard({
       Boolean(provider) &&
       provider !== "none" &&
       Boolean(credential) &&
+      // With no key in the form the server uses the saved one, which would hand the old
+      // provider's key to the new one.
+      !(orphaned.has("curator.api_key") && !enteredKey) &&
       settled,
   );
   const modelOptions = models.data?.models ?? [];
@@ -208,17 +221,21 @@ export function ConnectionCard({
   // without the owner clicking Test on every card. Only configured services probe (nothing to test
   // otherwise); it fires a single time per mount (or the first time setup completes).
   //
-  // Tracks WHICH service it tested, not merely that it did. The Web search card's `service` follows
-  // the chosen backend, and a save fires the probe before the settings query has re-rendered the
-  // card — so a one-shot boolean left the result of testing the PREVIOUS backend on screen, showing
-  // a green "Connection OK" for an instance that was never contacted.
+  // Tracks WHICH service it tested, not merely that it did: the Web search card's `service` follows
+  // the chosen backend.
   const autoTested = useRef<string | null>(null);
+  // What the last save wrote, until the `settings` prop shows it. The editor closes before the
+  // settings query refreshes, and `service` is read from that prop, so probing earlier would test
+  // the backend just replaced.
+  const awaiting = useRef<Settings | null>(null);
   useEffect(() => {
+    if (awaiting.current && !reflects(settings, awaiting.current, fields)) return;
+    awaiting.current = null;
     if (autoTest && configured && autoTested.current !== service && !editing) {
       autoTested.current = service;
       test.mutate();
     }
-  }, [autoTest, configured, editing, service, test]);
+  }, [autoTest, configured, editing, service, test, settings, fields]);
 
   // One pill says the state in words: whether it works when it is set up, and whether Shortlist
   // needs it when it isn't. "Connected" only ever comes from a test that passed.
@@ -247,34 +264,36 @@ export function ConnectionCard({
       // A password left as the redacted placeholder OR left blank means "no change" — never wipe a
       // saved secret on Save. (Focusing a field clears its dots; saving without retyping must be a
       // no-op, not a delete.) Clearing a secret is done deliberately via the Clear button.
-      if (field.kind === "password" && isSecretUnchanged(value)) {
+      // The exception is a secret whose choice just changed: kept, it would go to the new one.
+      if (field.kind === "password" && isSecretUnchanged(value) && !orphaned.has(field.key)) {
         continue;
       }
       payload[field.key] = value;
     }
     save.mutate(payload, {
-      onSuccess: () => {
+      onSuccess: (saved) => {
         setEditing(false);
         // Test what was just saved. The auto-test above fires once per mount, so it covers a
         // FIRST-time setup but not a REPLACED key: the card was already configured when the page
         // opened, so the dot kept showing the old key's green while the new one went untried. That
         // is the case that matters most — someone re-entering a key precisely because the old one
         // stopped working (a lapsed Trakt VIP, a rotated token) got no signal that it still doesn't.
-        //
-        // Clearing the marker rather than probing HERE, because a save can change which service this
-        // card even talks to (the Web search card's backend). Calling `test.mutate()` inline would
-        // use the `service` from this render — the one being replaced — and leave its verdict on
-        // screen for a backend that was never contacted. The effect re-runs once the settings query
-        // has refreshed and probes whatever is actually configured now.
         autoTested.current = null;
+        awaiting.current = saved;
+        test.reset();
       },
     });
   };
 
+  // Removing a connection blanks what was typed and puts each choice back to its default: the
+  // server refuses a blank choice, and the refusal would keep every secret on file.
+  const defaults = useSettingDefaults();
+  const canClear = defaults.data !== undefined || fields.every((field) => field.kind !== "select");
   const clear = () => {
-    // Blank every field, save, and close — the server stores empty, which clears a secret too.
     const payload: Settings = {};
-    for (const field of fields) payload[field.key] = "";
+    for (const field of fields) {
+      payload[field.key] = field.kind === "select" ? defaults.data?.[field.key] : "";
+    }
     save.mutate(payload, {
       onSuccess: () => {
         setEditing(false);
@@ -330,6 +349,7 @@ export function ConnectionCard({
                     size="sm"
                     onClick={clear}
                     loading={save.isPending}
+                    disabled={!canClear}
                   >
                     Remove
                   </Button>
@@ -430,9 +450,12 @@ export function ConnectionCard({
                         }
                         onChange={(v) =>
                           setValues((prev) => {
+                            if (v === prev[field.key]) return prev;
                             const next = { ...prev, [field.key]: v };
-                            // Clear now-stale sibling fields (e.g. the previous provider's model + key).
-                            for (const k of field.resets ?? []) next[k] = "";
+                            // Clear now-stale sibling fields (e.g. the previous provider's model +
+                            // key). Back on the saved choice, its own values are the right ones.
+                            const back = v === settingString(settings, field.key);
+                            for (const k of field.resets ?? []) next[k] = back ? settingString(settings, k) : "";
                             return next;
                           })
                         }
@@ -448,7 +471,7 @@ export function ConnectionCard({
                       id={id}
                       placeholder={field.placeholder}
                       value={values[field.key] ?? ""}
-                      saved={settingString(settings, field.key) === REDACTED}
+                      saved={settingString(settings, field.key) === REDACTED && !orphaned.has(field.key)}
                       onChange={(v) =>
                         setValues((prev) => ({ ...prev, [field.key]: v }))
                       }
@@ -512,7 +535,7 @@ export function ConnectionCard({
                   variant="ghost"
                   className="ml-auto text-destructive-text hover:text-destructive-text"
                   onClick={clear}
-                  disabled={save.isPending}
+                  disabled={save.isPending || !canClear}
                 >
                   Clear
                 </Button>
@@ -546,4 +569,15 @@ function initialValues(
   for (const field of fields)
     out[field.key] = settingString(settings, field.key);
   return out;
+}
+
+/** Whether `settings` shows what a save wrote to these fields. A secret reads back masked, so only
+ *  whether one is there can be compared. */
+function reflects(settings: Settings, saved: Settings, fields: ConnectionField[]): boolean {
+  return fields.every(({ key, kind }) => {
+    if (!(key in saved)) return true;
+    const shown = settingString(settings, key);
+    const wrote = settingString(saved, key);
+    return kind === "password" ? Boolean(shown) === Boolean(wrote) : shown === wrote;
+  });
 }
