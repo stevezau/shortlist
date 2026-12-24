@@ -23,6 +23,8 @@ from shortlist.server.db.models import CacheRow
 from shortlist.server.services import library_index as library_index_mod
 from shortlist.server.services import season_rules
 
+pytestmark = pytest.mark.integration
+
 
 def _body(**overrides) -> dict:
     body = {
@@ -135,6 +137,7 @@ class _Plex:
         self.scans = 0
         self.genres = {"Drama": 1}
         self.searched: list[tuple[str, int]] = []
+        self.listed = 0
 
     def sections(self) -> list:
         return [self.SECTION]
@@ -149,6 +152,7 @@ class _Plex:
         return dict(self.held)
 
     def list_collections(self) -> list[LibraryCollection]:
+        self.listed += 1
         return list(self.collections)
 
     def collection_members(self, section_key: str, title: str) -> list[LibraryTitle] | None:
@@ -365,6 +369,8 @@ class TestUpdate:
 
     def test_a_rule_is_stored_without_the_fields_its_kind_ignores(self, client: TestClient, monkeypatch):
         """So editing one of them is no edit: nothing stored changes and no row is re-applied."""
+        # Six days before Thanksgiving 2026, so the row is on screen and a change to its season would be applied.
+        _on(monkeypatch, datetime(2026, 11, 20, 12, 0))
         _create(client, rule={"kind": "nth", "month": 11, "nth": 4, "weekday": 3, "day": 20, "offset": 5})
         _row(client, "Turkey", ["thanksgiving"])
         queued, _drains = _jobs(monkeypatch)
@@ -860,13 +866,15 @@ class TestNextDate:
 
 class TestSearches:
     def test_a_query_under_two_characters_returns_nothing_and_asks_nobody(self, client: TestClient, monkeypatch):
-        tmdb, plex = _Tmdb(tags=[{"id": 1, "name": "t", "movies": 1}]), _Plex()
+        # A collection that would match, so only the length guard keeps it out of the answer.
+        holiday = LibraryCollection("1", "Movies", "Xmas", 3, False, MediaType.MOVIE)
+        tmdb, plex = _Tmdb(tags=[{"id": 1, "name": "t", "movies": 1}]), _Plex(collections=[holiday])
         _connect(monkeypatch, client, tmdb, plex)
 
         assert client.get("/api/seasons/tmdb-tags?q=t").json() == []
         assert client.get("/api/seasons/library-search?q=a").json() == []
         assert client.get("/api/seasons/plex-collections?q=%20x%20").json() == []
-        assert (tmdb.searched, plex.searched) == ([], [])
+        assert (tmdb.searched, plex.searched, plex.listed) == ([], [], 0)
 
     def test_tmdb_tags_are_tmdbs_answer(self, client: TestClient, monkeypatch):
         tmdb = _Tmdb(tags=[{"id": 4543, "name": "thanksgiving", "movies": 120}])

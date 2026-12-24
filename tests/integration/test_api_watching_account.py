@@ -10,8 +10,12 @@ from __future__ import annotations
 
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from shortlist.server.db.models import User, WatchedTitle, utcnow
 from shortlist.server.services.watching_account import TransferReport
+
+pytestmark = pytest.mark.integration
 
 # Patched where the JOB HANDLER looks them up, not where the endpoint used to. The endpoint now
 # queues the work and returns the job's stored report, so the service is reached through jobs.py.
