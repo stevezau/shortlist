@@ -129,7 +129,6 @@ class WatchedItem:
     tmdb_id: int | None = None
     year: int | None = None
     rating_key: int | None = None
-    completion: float = 1.0  # 0..1 fraction watched
     # How much this title was watched. For a MOVIE it's the play count (``viewCount``); for a SHOW it's
     # episodes watched (``viewedLeafCount``). For the taste profile's favourites and for display: seed
     # weight is recency alone (`history.derive_seeds`). Defaults to 1 so a single-play source reads as one watch.
