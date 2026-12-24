@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from types import SimpleNamespace
 from typing import ClassVar
 
@@ -12,10 +14,11 @@ from loguru import logger
 
 from shortlist.engine import privacy
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.models import UserType
 from shortlist.engine.privacy import (
     FilterParseError,
+    RestoreVerificationError,
+    desired_excludes,
     merge_label_excludes,
     parse_filter,
     remove_label_excludes,
@@ -28,6 +31,7 @@ from shortlist.engine.privacy import (
 )
 from tests.conftest import MemorySnapshotStore, make_profile, plextv_user
 from tests.strategies import filter_string
+from tests.unit.privacy_support import filter_snapshot, managed_account
 
 
 class TestParseSerializeRoundTrip:
@@ -228,6 +232,29 @@ class TestMergeLabelExcludes:
         # ...while the account that really owns it is not excluded from itself.
         assert privacy.desired_excludes("Shortlist_bob_smith", stored) == {"Shortlist_mike"}
 
+    @given(
+        filter_string,
+        st.sets(
+            st.sampled_from(["Shortlist_a", "Shortlist_b", "Shortlist_c", "Shortlist__shared_x"]),
+            min_size=1,
+            max_size=4,
+        ),
+    )
+    def test_merge_never_drops_existing_conditions(self, raw: str, labels: set[str]):
+        merged_conditions = parse_filter(merge_label_excludes(raw, labels))
+        for original in parse_filter(raw):
+            match = [c for c in merged_conditions if c.field == original.field and c.op == original.op]
+            assert match, f"condition {original} vanished"
+            surviving_values = set().union(*(set(c.values) for c in match))
+            assert set(original.values) <= surviving_values
+
+    @given(
+        filter_string,
+        st.sets(st.sampled_from(["Shortlist_a", "Shortlist_b", "Shortlist__shared_x"]), min_size=1, max_size=3),
+    )
+    def test_remove_inverts_merge_when_labels_were_absent(self, raw: str, labels: set[str]):
+        assert remove_label_excludes(merge_label_excludes(raw, labels), labels) == raw
+
 
 class TestSharedRowExcludes:
     """A shared 'popular on this server' row follows its audience: public rows are hidden from
@@ -299,32 +326,6 @@ class TestSharedRowExcludes:
             assert "Shortlist__shared_x" not in excludes
         else:
             assert excludes == {"Shortlist__shared_x"}
-
-    @given(
-        filter_string,
-        st.sets(
-            st.sampled_from(["Shortlist_a", "Shortlist_b", "Shortlist_c", "Shortlist__shared_x"]),
-            min_size=1,
-            max_size=4,
-        ),
-    )
-    def test_merge_never_drops_existing_conditions(self, raw: str, labels: set[str]):
-        merged_conditions = parse_filter(merge_label_excludes(raw, labels))
-        for original in parse_filter(raw):
-            match = [c for c in merged_conditions if c.field == original.field and c.op == original.op]
-            assert match, f"condition {original} vanished"
-            surviving_values = set().union(*(set(c.values) for c in match))
-            assert set(original.values) <= surviving_values
-
-    @given(
-        filter_string,
-        st.sets(st.sampled_from(["Shortlist_a", "Shortlist_b", "Shortlist__shared_x"]), min_size=1, max_size=3),
-    )
-    def test_remove_inverts_merge_when_labels_were_absent(self, raw: str, labels: set[str]):
-        for cond in parse_filter(raw):
-            if cond.field == "label" and cond.op == "!=" and set(cond.values) & labels:
-                return  # labels pre-existed; removal would legitimately alter the original
-        assert remove_label_excludes(merge_label_excludes(raw, labels), labels) == raw
 
 
 class TestShortlistLabelsIn:
@@ -427,26 +428,6 @@ class TestSyncUserRestrictions:
         assert wrote is None
         mock_plextv.update_user_filters.assert_not_called()
 
-    def _managed(self, profile: str, filters: str = "") -> PlexTvUser:
-        """A Plex Home account. `restricted` is True either way — that is the whole point of #20:
-        `/api/users` cannot tell a parental-controlled account from a plain managed one."""
-        return PlexTvUser(
-            id=500,
-            username="kid",
-            user_type=UserType.MANAGED,
-            home=True,
-            restricted=True,
-            protected=False,
-            restriction_profile=profile,
-            filters={
-                "filterAll": "",
-                "filterMovies": filters,
-                "filterTelevision": "",
-                "filterMusic": "",
-                "filterPhotos": "",
-            },
-        )
-
     def test_a_parental_profile_is_skipped_without_calling_plextv(self, mock_plextv, snapshot_store):
         """Plex refuses label restrictions outright while a preset is applied — its own docs say the
         profile "must be set to None if you wish to edit Rating and Label restrictions". Live-confirmed
@@ -458,7 +439,7 @@ class TestSyncUserRestrictions:
         wrote = sync_user_restrictions(
             mock_plextv,
             kid,
-            self._managed("little_kid", "contentRating=G"),
+            managed_account("contentRating=G", profile="little_kid"),
             {"sarah": "Shortlist_sarah"},
             snapshot_store,
         )
@@ -471,10 +452,10 @@ class TestSyncUserRestrictions:
         skip on it also skipped managed users with no age restriction — who see everything and are
         exactly who the excludes exist for. Plex accepts label restrictions for these."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
-        mock_plextv.users = [self._managed("")]
+        mock_plextv.users = [managed_account()]
 
         wrote = sync_user_restrictions(
-            mock_plextv, kid, self._managed(""), {"sarah": "Shortlist_sarah"}, snapshot_store
+            mock_plextv, kid, managed_account(), {"sarah": "Shortlist_sarah"}, snapshot_store
         )
 
         assert wrote is not None, "a managed user with no parental profile must be given their excludes"
@@ -485,10 +466,10 @@ class TestSyncUserRestrictions:
         """Rule 3 — merge, never rebuild. Writing excludes for a managed user must not disturb whatever
         the owner set by hand."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
-        mock_plextv.users = [self._managed("", "contentRating=PG")]
+        mock_plextv.users = [managed_account("contentRating=PG")]
 
         wrote = sync_user_restrictions(
-            mock_plextv, kid, self._managed("", "contentRating=PG"), {"sarah": "Shortlist_sarah"}, snapshot_store
+            mock_plextv, kid, managed_account("contentRating=PG"), {"sarah": "Shortlist_sarah"}, snapshot_store
         )
 
         assert wrote["filterMovies"][1].startswith("contentRating=PG")
@@ -721,21 +702,14 @@ class TestAFilterEditedAfterTheRosterWasRead:
 
 class TestRestore:
     def test_restore_puts_only_diverged_fields_byte_identical(self, mock_plextv):
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import FilterSnapshot
-
-        snapshot = FilterSnapshot(
-            plex_account_id=100,
-            username="sarah",
-            taken_at=datetime.now(UTC),
+        snapshot = filter_snapshot(
             filters={
                 "filterAll": "",
                 "filterMovies": "contentRating!=R",
                 "filterTelevision": "",
                 "filterMusic": "",
                 "filterPhotos": "",
-            },
+            }
         )
         mock_plextv.users = [
             plextv_user(
@@ -766,22 +740,10 @@ class TestResolveRestoreTargets:
     loop never ran at all — after the operator had already typed UNINSTALL.
     """
 
-    def _snapshot(self, account_id: int, username: str):
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import FilterSnapshot
-
-        return FilterSnapshot(
-            plex_account_id=account_id,
-            username=username,
-            taken_at=datetime.now(UTC),
-            filters={"filterMovies": "contentRating!=R"},
-        )
-
     def test_a_departed_account_is_separated_rather_than_raised(self, mock_plextv):
         """The #96 regression. plex.tv no longer lists sarah; that must not stop mike's restore."""
         mock_plextv.users = [plextv_user(200, "mike")]
-        snapshots = [self._snapshot(100, "sarah"), self._snapshot(200, "mike")]
+        snapshots = [filter_snapshot(100, "sarah"), filter_snapshot(200, "mike")]
 
         targets, departed, unreachable = resolve_restore_targets(
             mock_plextv, snapshots, believed_departed=frozenset({100})
@@ -796,7 +758,7 @@ class TestResolveRestoreTargets:
         roster that omits her is two observations disagreeing — not a departure. Collapsing the two
         is how a partial read becomes permanent filter pollution reported as a clean uninstall."""
         mock_plextv.users = [plextv_user(200, "mike")]
-        snapshots = [self._snapshot(100, "sarah"), self._snapshot(200, "mike")]
+        snapshots = [filter_snapshot(100, "sarah"), filter_snapshot(200, "mike")]
 
         targets, departed, unreachable = resolve_restore_targets(mock_plextv, snapshots)
 
@@ -810,7 +772,7 @@ class TestResolveRestoreTargets:
         — so a hard refusal here could never be cleared by any amount of waiting or re-syncing, and
         the operator could never uninstall at all."""
         mock_plextv.users = []
-        snapshots = [self._snapshot(100, "sarah"), self._snapshot(200, "mike")]
+        snapshots = [filter_snapshot(100, "sarah"), filter_snapshot(200, "mike")]
 
         targets, departed, unreachable = resolve_restore_targets(
             mock_plextv, snapshots, believed_departed=frozenset({100, 200})
@@ -826,7 +788,7 @@ class TestResolveRestoreTargets:
         crash it replaced because nothing about it looks wrong."""
         mock_plextv.users = []
 
-        targets, departed, unreachable = resolve_restore_targets(mock_plextv, [self._snapshot(100, "sarah")])
+        targets, departed, unreachable = resolve_restore_targets(mock_plextv, [filter_snapshot(100, "sarah")])
 
         assert targets == []
         assert departed == []
@@ -837,7 +799,7 @@ class TestResolveRestoreTargets:
         before the read-backs. If removing the batching wouldn't break this, it isn't covering it."""
         mock_plextv.users = [plextv_user(i, f"u{i}") for i in range(100, 105)]
 
-        resolve_restore_targets(mock_plextv, [self._snapshot(i, f"u{i}") for i in range(100, 105)])
+        resolve_restore_targets(mock_plextv, [filter_snapshot(i, f"u{i}") for i in range(100, 105)])
 
         assert mock_plextv.list_users.call_count == 1
 
@@ -855,40 +817,24 @@ class TestRestoreVerification:
     nowhere in the audit log (rule 10) — on the most privacy-sensitive path in the product.
     """
 
-    def _snapshot(self):
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import FilterSnapshot
-
-        return FilterSnapshot(
-            plex_account_id=100,
-            username="sarah",
-            taken_at=datetime.now(UTC),
-            filters={"filterMovies": "contentRating!=R"},
-        )
-
     def test_a_readback_mismatch_carries_what_was_written(self, mock_plextv):
-        from shortlist.engine.privacy import RestoreVerificationError
-
         mock_plextv.users = [plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R|label!=x"})]
         mock_plextv.update_user_filters.side_effect = lambda _id, fields: None  # accepted, not applied
 
         with pytest.raises(RestoreVerificationError, match="restore mismatch") as caught:
-            privacy.restore_user_restrictions(mock_plextv, self._snapshot(), mock_plextv.users[0])
+            privacy.restore_user_restrictions(mock_plextv, filter_snapshot(), mock_plextv.users[0])
 
         assert caught.value.attempted == {"filterMovies": "contentRating!=R"}
 
     def test_a_readback_that_cannot_be_made_also_carries_it(self, mock_plextv):
         """The write landed; only the confirmation failed. Reporting that as a plain transport error
         would drop the diff for an account whose filters have already changed."""
-        from shortlist.engine.privacy import RestoreVerificationError
-
         mock_plextv.users = [plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R|label!=x"})]
         mock_plextv.update_user_filters.side_effect = lambda _id, fields: None
         mock_plextv.get_user.side_effect = TimeoutError("plex.tv stopped answering")
 
         with pytest.raises(RestoreVerificationError) as caught:
-            privacy.restore_user_restrictions(mock_plextv, self._snapshot(), mock_plextv.users[0])
+            privacy.restore_user_restrictions(mock_plextv, filter_snapshot(), mock_plextv.users[0])
 
         assert caught.value.attempted == {"filterMovies": "contentRating!=R"}
 
@@ -959,20 +905,12 @@ class TestSelfExclusionIsHealed:
     the user later never undid it.
     """
 
-    def _user(self):
-        from shortlist.engine.models import UserProfile, UserType
-
-        return UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED, slug="sarah")
-
     def test_an_account_that_excluded_itself_gets_it_removed(self, mock_plextv):
-        from shortlist.engine.privacy import sync_user_restrictions
-        from tests.conftest import MemorySnapshotStore, plextv_user
-
         remote = plextv_user(201, "sarah", filters={"filterMovies": "label!=Shortlist_sarah,Shortlist_mike"})
         mock_plextv.users = [remote]
         written = sync_user_restrictions(
             mock_plextv,
-            self._user(),
+            make_profile("sarah", account_id=201),
             remote,
             {"sarah": "Shortlist_sarah", "mike": "Shortlist_mike"},
             MemorySnapshotStore(),
@@ -995,15 +933,10 @@ class TestRestrictedAccountFilters:
     """
 
     def _fixture(self) -> dict:
-        import json
-        from pathlib import Path
-
         path = Path(__file__).resolve().parents[1] / "fixtures" / "plextv_restricted_user.json"
         return json.loads(path.read_text())
 
     def test_a_restricted_account_carries_content_rating_filters_not_label_ones(self):
-        from shortlist.engine.privacy import parse_filter, shortlist_labels_in
-
         raw = self._fixture()["filters"]["filterMovies"]
         fields = {c.field for c in parse_filter(raw)}
 
@@ -1013,8 +946,6 @@ class TestRestrictedAccountFilters:
     def test_merging_excludes_preserves_the_parental_filter_byte_for_byte(self):
         """The reason issue #20 is fixable: writing label excludes for a managed user does not mean
         touching their parental controls. Rule 3 — merge, never rebuild."""
-        from shortlist.engine.privacy import merge_label_excludes, parse_filter
-
         raw = self._fixture()["filters"]["filterMovies"]
         merged = merge_label_excludes(raw, {"Shortlist_sarah", "Shortlist_mike"})
 
@@ -1027,8 +958,6 @@ class TestRestrictedAccountFilters:
     def test_the_merge_round_trips(self):
         """`serialize_filter(parse_filter(s)) == s` must hold for anything plex.tv hands us — these
         values are URL-encoded and must never be decoded on the way through."""
-        from shortlist.engine.privacy import parse_filter, serialize_filter
-
         for raw in self._fixture()["filters"].values():
             assert serialize_filter(parse_filter(raw)) == raw
 
@@ -1046,20 +975,12 @@ class TestDeadSharedRowExcludesArePruned:
     on a successful enumeration rather than on an empty lookup.
     """
 
-    def _user(self):
-        from shortlist.engine.models import UserProfile, UserType
-
-        return UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED, slug="sarah")
-
     def _sync(self, mock_plextv, *, stored, collections_known, filters):
-        from shortlist.engine.privacy import sync_user_restrictions
-        from tests.conftest import MemorySnapshotStore, plextv_user
-
         remote = plextv_user(201, "sarah", filters=filters)
         mock_plextv.users = [remote]
         return sync_user_restrictions(
             mock_plextv,
-            self._user(),
+            make_profile("sarah", account_id=201),
             remote,
             stored,
             MemorySnapshotStore(),
@@ -1127,14 +1048,11 @@ class TestDeadSharedRowExcludesArePruned:
         """The row EXISTS and the config restricts it to accounts this one is not in — so the exclude
         is the only thing hiding it, and no branch may take it away. `dead_shared` additionally
         requires the config to have stopped declaring it, so a live row can never reach that path."""
-        from shortlist.engine.privacy import sync_user_restrictions
-        from tests.conftest import MemorySnapshotStore, plextv_user
-
         remote = plextv_user(201, "sarah", filters={"filterMovies": "label!=shortlist__shared_popular"})
         mock_plextv.users = [remote]
         written = sync_user_restrictions(
             mock_plextv,
-            self._user(),
+            make_profile("sarah", account_id=201),
             remote,
             {"sarah": "Shortlist_sarah", "shared_popular": "shortlist__shared_popular"},
             MemorySnapshotStore(),
@@ -1314,8 +1232,6 @@ class TestAnEmptyLabelNeverBecomesAnExclude:
         hide is visible. Dropped at the source too (`deliver_rows` only records a label it stored);
         this is the belt, because getting it wrong here is a leak rather than a cosmetic bug.
         """
-        from shortlist.engine.privacy import desired_excludes
-
         got = desired_excludes("Shortlist_bob", {"bob": "Shortlist_bob", "mike": "Shortlist_mike", "ghost": ""})
 
         assert "" not in got
@@ -1331,29 +1247,11 @@ class TestLeavingAnAccountsSharingAlone:
     labels, we leave every other condition byte-identical, and a steady state writes nothing at all.
     """
 
-    def _remote(self, filter_movies: str = "", filter_tv: str = "") -> PlexTvUser:
-        return PlexTvUser(
-            id=500,
-            username="kid",
-            user_type=UserType.MANAGED,
-            home=True,
-            restricted=True,
-            protected=False,
-            restriction_profile="",
-            filters={
-                "filterAll": "",
-                "filterMovies": filter_movies,
-                "filterTelevision": filter_tv,
-                "filterMusic": "",
-                "filterPhotos": "",
-            },
-        )
-
     def test_the_allow_only_list_survives_and_only_our_labels_go(self, mock_plextv):
         """Discussion #92's exact filter: an "allow only" clause the owner wrote, plus the excludes we
         merged in. The allow clause is theirs and must come back byte-identical."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
-        remote = self._remote("label=Kids%20Safe|label!=Shortlist_sarah,Shortlist_mike")
+        remote = managed_account("label=Kids%20Safe|label!=Shortlist_sarah,Shortlist_mike")
         mock_plextv.users = [remote]
 
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
@@ -1367,7 +1265,7 @@ class TestLeavingAnAccountsSharingAlone:
     def test_a_foreign_exclude_alongside_ours_is_kept(self, mock_plextv):
         """Rule 3 cuts both ways: the owner's own `label!=` values are not ours to remove."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
-        remote = self._remote("label!=Halloween,Shortlist_mike,Grown%20Ups")
+        remote = managed_account("label!=Halloween,Shortlist_mike,Grown%20Ups")
         mock_plextv.users = [remote]
 
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
@@ -1376,7 +1274,7 @@ class TestLeavingAnAccountsSharingAlone:
 
     def test_both_restricted_fields_are_cleared(self, mock_plextv):
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
-        remote = self._remote("label!=Shortlist_mike", "label!=Shortlist_mike|contentRating=TV-Y")
+        remote = managed_account("label!=Shortlist_mike", "label!=Shortlist_mike|contentRating=TV-Y")
         mock_plextv.users = [remote]
 
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
@@ -1389,7 +1287,7 @@ class TestLeavingAnAccountsSharingAlone:
         over a cleared account must not touch plex.tv at all."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
 
-        written = privacy.clear_our_excludes(mock_plextv, kid, self._remote("label=Kids%20Safe"))
+        written = privacy.clear_our_excludes(mock_plextv, kid, managed_account("label=Kids%20Safe"))
 
         assert written is None
         mock_plextv.update_user_filters.assert_not_called()
@@ -1398,9 +1296,9 @@ class TestLeavingAnAccountsSharingAlone:
         """Plex Web re-encodes what it rewrites, so our own label can come back percent-encoded — and
         reading it as foreign would leave the account exactly as polluted as before."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
-        mock_plextv.users = [self._remote("label!=Shortlist%5Fmike")]
+        mock_plextv.users = [managed_account("label!=Shortlist%5Fmike")]
 
-        written = privacy.clear_our_excludes(mock_plextv, kid, self._remote("label!=Shortlist%5Fmike"))
+        written = privacy.clear_our_excludes(mock_plextv, kid, managed_account("label!=Shortlist%5Fmike"))
 
         assert written["filterMovies"][1] == ""
 
@@ -1414,7 +1312,7 @@ class TestLeavingAnAccountsSharingAlone:
         would silently gain a row the owner restricted on the row itself.
         """
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
-        remote = self._remote("label!=shortlist__shared_date_night,Shortlist_mike")
+        remote = managed_account("label!=shortlist__shared_date_night,Shortlist_mike")
         mock_plextv.users = [remote]
 
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
@@ -1426,7 +1324,7 @@ class TestLeavingAnAccountsSharingAlone:
         do, so no write. Without this the run would rewrite that filter to itself every night."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
 
-        written = privacy.clear_our_excludes(mock_plextv, kid, self._remote("label!=shortlist__shared_date_night"))
+        written = privacy.clear_our_excludes(mock_plextv, kid, managed_account("label!=shortlist__shared_date_night"))
 
         assert written is None
         mock_plextv.update_user_filters.assert_not_called()
@@ -1436,7 +1334,7 @@ class TestLeavingAnAccountsSharingAlone:
         and there is nothing to clear."""
         owner = make_profile("steve", user_type=UserType.OWNER, account_id=1)
 
-        assert privacy.clear_our_excludes(mock_plextv, owner, self._remote("label!=Shortlist_mike")) is None
+        assert privacy.clear_our_excludes(mock_plextv, owner, managed_account("label!=Shortlist_mike")) is None
         mock_plextv.update_user_filters.assert_not_called()
 
     def test_an_account_that_no_longer_shares_the_server_is_skipped(self, mock_plextv):
@@ -1447,7 +1345,7 @@ class TestLeavingAnAccountsSharingAlone:
 
     def test_dry_run_reports_the_diff_and_writes_nothing(self, mock_plextv):
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
-        remote = self._remote("label!=Shortlist_mike")
+        remote = managed_account("label!=Shortlist_mike")
 
         written = privacy.clear_our_excludes(mock_plextv, kid, remote, dry_run=True)
 
@@ -1460,5 +1358,5 @@ class TestLeavingAnAccountsSharingAlone:
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
 
         with pytest.raises(FilterParseError):
-            privacy.clear_our_excludes(mock_plextv, kid, self._remote("this is not a filter"))
+            privacy.clear_our_excludes(mock_plextv, kid, managed_account("this is not a filter"))
         mock_plextv.update_user_filters.assert_not_called()

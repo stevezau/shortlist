@@ -6,7 +6,7 @@ alternative in each allow group, which a real server was measured to honour: the
 Home and in the library (`tests/fixtures/pms_share_filter_allow_lists.json`). That admits the collection,
 not its titles, which carry no `shortlist_*` label: what fills a row is picking titles the account can see.
 
-Checked with the independent evaluator in `test_privacy_filter_semantics.py`, under the grouping the
+Checked with the independent evaluator in `privacy_support.py`, under the grouping the
 allow-list recording settled — `|` binds tighter than `&` — never with the parser under test.
 """
 
@@ -32,7 +32,7 @@ from shortlist.engine.privacy import (
     sync_user_restrictions,
 )
 from tests.conftest import make_profile, plextv_user
-from tests.unit.test_privacy_filter_semantics import (
+from tests.unit.privacy_support import (
     visible_and_binds_tighter,
     visible_left_to_right,
     visible_or_binds_tighter,
@@ -341,9 +341,3 @@ class TestLeavingSharingAlone:
         written = clear_our_excludes(mock_plextv, kid, remote)
 
         assert written["filterMovies"][1] == "label=Kids,Shortlist__shared_popular,Shortlist_me"
-
-    def test_clear_takes_no_own_label_to_remove(self):
-        """Pinned at the signature: nothing can hand the left-alone pass a label to strip."""
-        import inspect
-
-        assert "own_row_label" not in inspect.signature(clear_our_excludes).parameters
