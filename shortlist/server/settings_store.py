@@ -109,10 +109,9 @@ DEFAULTS: dict[str, Any] = {
     # "what changed on whose share at 03:31" (plex-safety rule 10) is the one record an operator may
     # want long after the run detail around it is gone.
     "events.retention": 0,
-    # How often the RECONCILE pass runs, in days. Not "how often a complete read happens" — every
-    # sync reads each library in full (issue #108). This gates the three things that act on a title
-    # being ABSENT, and so believe a single response: dropping cached titles the read no longer
-    # returns, the dead-library sweep, and withdrawing pick credit.
+    # How often, in days, a watch sync also runs the dead-library sweep: dropping cached watches of libraries
+    # removed from Plex. It acts on one answer from the server, so it stays rare. Every sync reads each library
+    # in full (issue #108).
     "sync.watch_full_days": 7,
     # (the schedulable crons are added below, derived from scheduler.DEFAULT_CRONS)
     "backup.max_keep": 10,  # how many backups to retain

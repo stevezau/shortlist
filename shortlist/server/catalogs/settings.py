@@ -139,7 +139,7 @@ _CREDENTIAL_EFFECTS = (
 )
 _PROVIDER_EFFECTS = (
     LOCAL,
-    _effect(Effect.PROVIDER_SPEND, EffectTiming.FUTURE_RUN, "Future AI authoring can consume provider credits."),
+    _effect(Effect.PROVIDER_SPEND, EffectTiming.FUTURE_RUN, "Future runs and AI authoring can consume provider credits."),
     _effect(
         Effect.PERSONAL_DATA_DISCLOSURE,
         EffectTiming.FUTURE_RUN,
@@ -243,7 +243,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "curator.provider",
         "AI provider",
-        "The provider used to author AI themes; none disables provider-backed authoring.",
+        "The provider behind AI web search, AI-written rows and AI poster images. None turns them off, except "
+        "AI web search through Exa.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(
             ("none", "anthropic", "openai", "google", "openai_compatible", "ollama", ""),
@@ -262,7 +263,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "curator.model",
         "AI model",
-        "The model identifier used when Shortlist asks the configured provider to author a theme.",
+        "The model Shortlist asks the configured provider for in AI web search and AI-written rows.",
         SettingGroup.RECOMMENDATIONS,
         prerequisites=(
             _prerequisite(
@@ -285,7 +286,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "curator.ollama_url",
         "Local AI server address",
-        "The Ollama or compatible local server address used for provider-backed theme authoring.",
+        "The Ollama or compatible local server address used for AI web search and AI-written rows.",
         SettingGroup.RECOMMENDATIONS,
         prerequisites=(
             _prerequisite(
@@ -491,8 +492,9 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "recommendations.genre_avoidance",
-        "Genre variety",
-        "How strongly ranking avoids repeating genres already selected for the same row.",
+        "Genre avoidance",
+        "How strongly ranking marks down genres a person watches far less than the library offers; zero is off "
+        "and one is full strength.",
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=0, maximum=1, unit="weight"),
         effects=(LOCAL, FUTURE_ROW),
@@ -924,20 +926,20 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "requests.overseerr.url",
         "Overseerr address",
-        "The Overseerr or Jellyseerr address used when that request destination is selected.",
+        "The Overseerr or Jellyseerr address. Used to file requests when it is the request destination, and read "
+        "for 'Your requests' and 'From your watchlist' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("overseerr",), "Used by the Overseerr request destination."),),
         effects=(*_CONNECTION_EFFECTS, FUTURE_REQUEST),
         capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.overseerr.apikey",
         "Overseerr API key",
-        "The encrypted credential used to submit and inspect Overseerr or Jellyseerr requests.",
+        "The encrypted credential used to submit and inspect Overseerr or Jellyseerr requests, including for "
+        "'Your requests' and 'From your watchlist' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("overseerr",), "Used by the Overseerr request destination."),),
         effects=(*_CREDENTIAL_EFFECTS, FUTURE_REQUEST),
         capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
@@ -954,20 +956,19 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "requests.radarr.url",
         "Radarr address",
-        "The Radarr server address used for missing films.",
+        "The Radarr server address. Used to file missing films when Radarr and Sonarr are the request destination, "
+        "and read for 'Your requests' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr/Sonarr requests."),),
         effects=(*_CONNECTION_EFFECTS, FUTURE_REQUEST),
         capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.radarr.apikey",
         "Radarr API key",
-        "The encrypted credential used to submit and inspect Radarr requests.",
+        "The encrypted credential used to submit and inspect Radarr requests, including for 'Your requests' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr/Sonarr requests."),),
         effects=(*_CREDENTIAL_EFFECTS, FUTURE_REQUEST),
         capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
@@ -993,20 +994,19 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "requests.sonarr.url",
         "Sonarr address",
-        "The Sonarr server address used for missing series.",
+        "The Sonarr server address. Used to file missing series when Radarr and Sonarr are the request destination, "
+        "and read for 'Your requests' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr/Sonarr requests."),),
         effects=(*_CONNECTION_EFFECTS, FUTURE_REQUEST),
         capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.sonarr.apikey",
         "Sonarr API key",
-        "The encrypted credential used to submit and inspect Sonarr requests.",
+        "The encrypted credential used to submit and inspect Sonarr requests, including for 'Your requests' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr/Sonarr requests."),),
         effects=(*_CREDENTIAL_EFFECTS, FUTURE_REQUEST),
         capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
@@ -1124,8 +1124,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "sync.watch_full_days",
-        "Missing-title reconciliation interval",
-        "Days between passes that act on titles absent from a complete Plex library read.",
+        "Removed-library cleanup interval",
+        "Days between passes that drop Shortlist's cached watches of libraries removed from Plex.",
         SettingGroup.SYSTEM,
         range=NumericRange(minimum=1, maximum=90, unit="days"),
         effects=(
@@ -1248,9 +1248,9 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
         (Capability.SCHEDULES_WRITE, Capability.AUDIENCES_WRITE),
     ),
     "rows.visibility_cron": (
-        "Seasonal visibility schedule",
-        "Cron schedule for showing and hiding owned seasonal Plex rows as their windows open and close.",
-        (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Can change visibility of owned seasonal rows.")),
+        "Row visibility schedule",
+        "Cron schedule for showing and hiding owned Plex rows for their chosen days and seasons.",
+        (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Can change visibility of owned rows.")),
         (Capability.SCHEDULES_WRITE,),
     ),
     "sync.check_cron": (

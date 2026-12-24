@@ -47,6 +47,20 @@ def test_a_search_key_that_bills_per_search_declares_spend(key: str) -> None:
     assert Effect.PROVIDER_SPEND in {effect.kind for effect in get_setting_definition(key).effects}
 
 
+@pytest.mark.parametrize("key", ["curator.provider", "curator.model", "llm_web.search_provider"])
+def test_an_ai_provider_setting_says_ordinary_runs_can_spend(key: str) -> None:
+    spend = [e for e in get_setting_definition(key).effects if e.kind is Effect.PROVIDER_SPEND]
+
+    assert [e.description for e in spend] == ["Future runs and AI authoring can consume provider credits."]
+
+
+@pytest.mark.parametrize("app", ["overseerr", "radarr", "sonarr"])
+@pytest.mark.parametrize("field", ["url", "apikey"])
+def test_a_request_app_connection_is_not_tied_to_the_request_destination(app: str, field: str) -> None:
+    """A "Your requests" row reads every app with an address and a key, whatever `requests.target` says."""
+    assert get_setting_definition(f"requests.{app}.{field}").prerequisites == ()
+
+
 def test_catalog_distinguishes_null_value_from_reset() -> None:
     assert get_setting_definition("requests.min_rating_other").reset_behavior is ResetBehavior.LITERAL_NULL
     assert get_setting_definition("sync.watch_cron").reset_behavior is ResetBehavior.RESTORE_DEFAULT
