@@ -38,9 +38,6 @@ function LastRunCell({
   runs: UseQueryResult<Run[]>;
 }) {
   const testId = "status-last-run";
-  if (runs.isPending && report.isPending) {
-    return <StatusCell testId={testId} label="Last run" tone="neutral" value={<Pending />} />;
-  }
   const chain = latestRunChain(runs.data);
   if (chain) {
     const run = chain.linkRun;
@@ -75,8 +72,8 @@ function LastRunCell({
       />
     );
   }
-  // The runs list may not reach back to it (cleared history keeps the report's own record); the
-  // report still knows the status, just not this run's privacy, so it says the status alone.
+  // The runs list holds only the newest few, so the last finished run can be older than all of them.
+  // The report still knows its status, just not its privacy, so it says the status alone.
   const status = report.data?.runs.last_status;
   if (status) {
     const finished = report.data?.runs.last_finished ?? null;
@@ -90,14 +87,10 @@ function LastRunCell({
       />
     );
   }
-  return (
-    <StatusCell
-      testId={testId}
-      label="Last run"
-      tone="neutral"
-      value="None yet"
-    />
-  );
+  // A list holding only unfinished runs proves nothing either way, so then the report decides.
+  const neverRan = runs.data?.length === 0 || report.data !== undefined;
+  const unanswered = runs.isPending || report.isPending ? <Pending /> : "Unknown";
+  return <StatusCell testId={testId} label="Last run" tone="neutral" value={neverRan ? "None yet" : unanswered} />;
 }
 
 function NextRunCell({ schedule }: { schedule: UseQueryResult<ScheduleResponse> }) {
