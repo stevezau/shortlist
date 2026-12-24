@@ -9,10 +9,11 @@ from unittest.mock import MagicMock
 
 import pytest
 import requests
+from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.context_builder as cb
-from shortlist.server.db.models import Server, User
+from shortlist.server.db.models import RequestCandidate, Server, User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import PlexUnreachable
@@ -119,3 +120,89 @@ class TestEveryPlexReadConnectsTheSameWay:
     def test_the_season_editor_gets_no_reader_before_setup(self, sessions, tmp_path, timeouts):
         assert ContextBuilder(sessions, SecretBox(tmp_path), EventBus()).build_plex_reader() is None
         assert timeouts == []
+
+
+class TestBuildReadsTheUsersTableOnce:
+    def test_every_set_of_accounts_comes_from_one_read(self, builder, sessions, timeouts):
+        with sessions() as session:
+            session.add_all(
+                [
+                    User(plex_account_id=1, username="owner", slug="owner", user_type="owner", enabled=True),
+                    User(plex_account_id=2, username="off", slug="off", user_type="shared", enabled=False),
+                    User(
+                        plex_account_id=3,
+                        username="hands",
+                        slug="hands",
+                        user_type="shared",
+                        enabled=True,
+                        manage_sharing=False,
+                    ),
+                    User(
+                        plex_account_id=4,
+                        username="gone",
+                        slug="gone",
+                        user_type="shared",
+                        enabled=True,
+                        departed_at=SYNCED_AT,
+                    ),
+                    User(
+                        plex_account_id=5,
+                        username="filed",
+                        slug="filed",
+                        user_type="shared",
+                        enabled=True,
+                        removed_at=SYNCED_AT,
+                    ),
+                    User(
+                        plex_account_id=6,
+                        username="rest",
+                        slug="rest",
+                        user_type="shared",
+                        enabled=True,
+                        prefs={"paused": True},
+                    ),
+                    User(
+                        plex_account_id=7,
+                        username="coded",
+                        slug="coded",
+                        user_type="shared",
+                        enabled=True,
+                        group_code=9,
+                        group_verified_code=9,
+                    ),
+                ]
+            )
+            session.commit()
+        statements: list[str] = []
+        event.listen(sessions.kw["bind"], "before_cursor_execute", lambda *a: statements.append(a[2]))
+
+        ctx = builder.build(dry_run=True)
+
+        assert ctx.disabled_account_ids == {2, 100}
+        assert ctx.unmanaged_account_ids == {3}
+        assert ctx.departed_slugs == {"gone", "filed"}
+        assert ctx.paused_slugs == {"rest"}
+        assert ctx.owner_slug == "owner"
+        assert ctx.known_slugs[7] == "coded" and len(ctx.known_slugs) == 8
+        assert ctx.group_codes[7] == 9
+        assert ctx.group_verified == {7: 9}
+        # One for the account sets, one naming the owners of last run's picks, one for the tag roster.
+        # One read for the account sets; the other five belong to the row specs, last run's picks and the tag
+        # roster. A set read by its own query would raise this.
+        assert len([s for s in statements if "FROM users" in s]) == 6
+
+
+class TestHandledRequests:
+    def test_only_the_two_columns_that_are_used_are_loaded(self, builder, sessions):
+        with sessions() as session:
+            session.add(RequestCandidate(tmdb_id=5, media_type="movie", title="Sent", status="sent"))
+            session.add(RequestCandidate(tmdb_id=6, media_type="show", title="Waiting", status="pending"))
+            session.commit()
+        statements: list[str] = []
+        event.listen(sessions.kw["bind"], "before_cursor_execute", lambda *a: statements.append(a[2]))
+
+        with sessions() as session:
+            handled = builder._handled_requests(session)
+
+        assert handled == {(5, "movie")}
+        assert not any("request_candidates.title" in s for s in statements)

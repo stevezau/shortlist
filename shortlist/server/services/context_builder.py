@@ -83,7 +83,7 @@ from shortlist.server.db.models import (
     utcnow,
 )
 from shortlist.server.prefs import blocked_ids
-from shortlist.server.services.delivery_snapshots import utc
+from shortlist.server.services.delivery_snapshots import current_pick_ids, utc
 from shortlist.server.services.group_codes import claim_group_code
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
@@ -525,43 +525,37 @@ class ContextBuilder:
             delivered_keys = self._delivered_keys(session)
             delivered_details = self._delivered_details(session)
             delivered_seasons = self._delivered_seasons(session)
+            # Read once, so every set below describes the same moment.
+            users = session.query(User).all()
             # Opted-out accounts: with hide_shared_from_disabled, even public shared rows are hidden
             # from them, so disabling a user removes them from Shortlist entirely.
-            disabled_account_ids = {u.plex_account_id for u in session.query(User).filter_by(enabled=False).all()}
+            disabled_account_ids = {u.plex_account_id for u in users if not u.enabled}
             # Accounts the owner has told Shortlist to leave alone: no excludes merged into their share
             # filters, and any we already added taken back out. Independent of `enabled` above — the
             # two answer different questions (does this person get a row / may we edit their sharing).
-            unmanaged_account_ids = {
-                u.plex_account_id for u in session.query(User).filter_by(manage_sharing=False).all()
-            }
+            unmanaged_account_ids = {u.plex_account_id for u in users if not u.manage_sharing}
             concurrency = int(store.get("run.concurrency") or 1)
             # Every user Shortlist knows, enabled or not: the engine answers "whose row is this?"
             # by account id, because a name can change and two names can slugify alike.
-            known_slugs = {u.plex_account_id: u.slug for u in session.query(User).all()}
+            known_slugs = {u.plex_account_id: u.slug for u in users}
             # EVERY row, disabled, paused and removed included: their private rows persist on the server, and a
             # missing code would read as a codeless owner whose rows no group exclude hides.
-            group_codes = {u.plex_account_id: u.group_code for u in session.query(User) if u.group_code is not None}
+            group_codes = {u.plex_account_id: u.group_code for u in users if u.group_code is not None}
             group_verified = {
-                u.plex_account_id: u.group_verified_code
-                for u in session.query(User)
-                if u.group_verified_code is not None
+                u.plex_account_id: u.group_verified_code for u in users if u.group_verified_code is not None
             }
             # People our records say are GONE — plex.tv stopped listing them (`departed_at`, set and
             # cleared by the roster sweep) or the owner filed them away (`removed_at`). This is the
             # ONLY thing that lets a private-row exclude be pruned, so it has to be an assertion we
             # made, not an inference from who happens to be in tonight's run.
-            departed_slugs = {
-                u.slug
-                for u in session.query(User).filter((User.departed_at.isnot(None)) | (User.removed_at.isnot(None)))
-            }
+            departed_slugs = {u.slug for u in users if u.departed_at is not None or u.removed_at is not None}
             # Whose rows are allowed on the owner's Home. Read from the DB rather than this run's
             # profiles, because the owner may be paused, disabled, or simply not in a scoped run —
             # and converge still has to know which single label is legitimately there.
-            owner = session.query(User).filter_by(user_type=UserType.OWNER.value).first()
-            owner_slug = owner.slug if owner else ""
+            owner_slug = next((u.slug for u in users if u.user_type == UserType.OWNER.value), "")
             # Paused users never appear in a run, so converge is the only pass that can take their
             # rows down. Read from the DB rather than this run's profiles for exactly that reason.
-            paused_slugs = {u.slug for u in session.query(User).all() if (u.prefs or {}).get("paused")}
+            paused_slugs = {u.slug for u in users if (u.prefs or {}).get("paused")}
 
             # INSIDE the `with`, deliberately. Two of the arguments below still touch `session`
             # (`_handled_requests`, and `_build_mdblist` via `SettingsStore.get`). Built after the
@@ -666,8 +660,10 @@ class ContextBuilder:
         same five titles forever. And a rejected title could be auto-sent by a later run, so a "no"
         wasn't a no.
         """
-        rows = session.query(RequestCandidate).filter(RequestCandidate.status.in_(("sent", "rejected"))).all()
-        return {(row.tmdb_id, row.media_type) for row in rows} | durable_handled_requests(session)
+        rows = session.query(RequestCandidate.tmdb_id, RequestCandidate.media_type).filter(
+            RequestCandidate.status.in_(("sent", "rejected"))
+        )
+        return {(tmdb_id, media_type) for tmdb_id, media_type in rows} | durable_handled_requests(session)
 
     def build_plex_only(self, *, dry_run: bool) -> EngineContext:
         """A context with the PMS, plex.tv and the watch-history source — and nothing else.
@@ -995,8 +991,6 @@ class ContextBuilder:
         churn. Independent current delivery records preserve that state when run logs are cleared.
         Rows without confirmed delivery evidence bootstrap by curating fresh.
         """
-        from shortlist.server.services.delivery_snapshots import current_pick_ids
-
         ids = {pick_id for picks in current_pick_ids(session).values() for pick_id in picks}
         rows = session.query(PickRow).filter(PickRow.id.in_(ids)).order_by(PickRow.rank).all() if ids else []
         slug_by_id = {u.id: u.slug for u in session.query(User).all()}
