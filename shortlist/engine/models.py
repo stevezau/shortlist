@@ -150,7 +150,7 @@ class WatchedItem:
     # What THIS person rated the title in Plex, 0..10 (5 stars x 2), or None if they haven't rated it
     # — which is 99.7% of watches on a real server, so None is the case to optimise for. Per-account:
     # the share-token read returns the rating belonging to the token it was read with, never the
-    # owner's. Only ever a whole number; `is_human_rating` explains why a fractional one is discarded.
+    # owner's. Kept as Plex sends it, fractions included: `is_human_rating` is what sets a tool's score aside.
     user_rating: float | None = None
 
     @property
@@ -956,7 +956,7 @@ def normalise_languages(codes) -> tuple[str, ...]:
     if isinstance(codes, str):
         codes = [codes]
     elif not isinstance(codes, (list, tuple, set, frozenset)):
-        return ()  # silently, like `row_monitor_or_inherit` — this module deliberately has no logger
+        return ()  # silently, like `row_monitor_or_inherit`: a warning would repeat on every run
     # A SET for the membership test, not the list — `code not in seen` on a list is O(n) per item,
     # so a pathological setting (a list of many thousands of distinct codes) made this quadratic on a
     # path the context builder runs on every single run. Order is still the owner's, from the list.
@@ -1143,7 +1143,7 @@ class RequestConfig:
     preferred_languages: tuple[str, ...] = ("en",)
     # None — not 0.0 — means "follow `min_rating` + OTHER_LANGUAGE_BAR_GAP". 0.0 is a real choice
     # (a bar nothing can fail), so it cannot double as the unset sentinel; the same trap `max_per_row`
-    # above records. Resolved at gate time from the ROW's resolved `min_rating` — so a row that raises
+    # below records. Resolved at gate time from the ROW's resolved `min_rating` — so a row that raises
     # its own floor carries the bar up with it ONLY while this is None. Pin a number here and every
     # inheriting row takes that number instead, exactly as the other overrides behave.
     min_rating_other: float | None = None
@@ -1437,8 +1437,9 @@ class HubAnchor:
 # The seeded default row title. ``{library_name}`` renders each library's own name at delivery, so a
 # multi-library server gets "✨ Movies Picked for You" / "✨ TV Shows Picked for You" — distinct titles,
 # which per-person rows REQUIRE (they share one label and are told apart only by title). With no library
-# (a preview or a row-level summary) it collapses to DEFAULT_ROW_NAME. Kept in lockstep with
-# settings_store's ``row.name_template`` default and web's DEFAULT_ROW_TEMPLATE.
+# (a preview or a row-level summary) it collapses to `delivery.DEFAULT_ROW_NAME`. Kept in lockstep
+# with settings_store's ``row.name_template`` default and with the web row editor, whose own constant for this
+# template is also called DEFAULT_ROW_NAME (row-editor.tsx).
 DEFAULT_ROW_TEMPLATE = "✨ {library_name} Picked for You"
 
 # How large a row may be. THE definition — the server's three size validators (`row.size`, a row's
@@ -1884,16 +1885,17 @@ class RunReport:
     # plex account id -> (`ctx.clock()` of its last write, `ctx.clock()` when the flush covering it finished).
     # Plex applies a write ~25s after it, flushed or not, so the spot-check still needs the write time.
     flushed_filter_writes: dict[int, tuple[float, float]] = field(default_factory=dict)
-    # Group-label writes of this run, in call order: {"action": "add" | "remove" | "delete_sentinel" | "conflict",
-    # "section_key", "label", "rating_keys", "applied", "error"?}; a conflict entry is {"action": "conflict",
-    # "code", "slugs"}. In a dry run filled with what WOULD happen, `applied` False.
+    # Group-label writes of this run, in call order: {"action": "add" | "remove" | "create_sentinel" |
+    # "delete_sentinel", "section_key", "label", "rating_keys", "applied", "error"?}; a conflict entry is
+    # {"action": "conflict", "code", "slugs", "applied"}. In a dry run filled with what WOULD happen, `applied` False.
     group_label_writes: list[dict] = field(default_factory=list)
     # plex account id -> the group code the server verified this run (the server persists it). Accounts whose
     # sharing is left alone are listed in `group_verifications_cleared`: their record must be deleted.
     group_verifications: dict[int, int] = field(default_factory=dict)
     group_verifications_cleared: list[int] = field(default_factory=list)
-    # The trim: plex account id -> {username, fields: {field: (before, after)}, removed, verified, undone};
-    # username -> why an account was not trimmed; whether a trim pass ran at all.
+    # The trim: plex account id -> {username, fields: {field: (before, after)}, removed, removed_by_field:
+    # {field: labels}, verified, undone, undo_error?}, where `undo_error` says why a leaking trim could not be put
+    # back; username -> why an account was not trimmed; whether a trim pass ran at all.
     filter_trims: dict[int, dict] = field(default_factory=dict)
     trim_skipped: dict[str, str] = field(default_factory=dict)
     trim_ran: bool = False
@@ -1902,8 +1904,9 @@ class RunReport:
     # Managed-recommendation shelf outcomes for this run — a run-level audit of a server-wide Plex
     # write (plex-safety rule 10). TWO kinds of entry, and a consumer has to branch on them:
     #   * a MOVE — `moved` (the row titles) and `verified` (did the shelf actually end up that way);
-    #   * a placement that could NOT be applied — `placed: False`, `moved: []`, `reason` in
-    #     a refused anchor, and deliberately NO `verified`, because nothing was asked of Plex.
+    #   * a placement that could NOT be applied — `placed: False`, `moved: []`, `reason` in words (an
+    #     anchor that was not found, rows placed in a loop, a write that failed part-way), and
+    #     deliberately NO `verified`, because no finished arrangement was read back from Plex.
     # The second must not be reported as the first: a buried row would be announced as "repositioned".
     # Empty when every library was already in place, when none holds a row of ours, or when `manage_shelf_order` is
     # off — NOT when no anchor is configured, which falls back to moving every row to the top and so fills this
