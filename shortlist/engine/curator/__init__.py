@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from shortlist.engine.curator.base import Curator, CuratorError
+from shortlist.engine.curator.base import Curator
 from shortlist.engine.curator.null import NullCurator
 
-__all__ = ["Curator", "CuratorError", "NullCurator", "make_curator"]
+__all__ = ["Curator", "NullCurator", "make_curator"]
 
 
 def make_curator(provider: str, **kwargs) -> Curator:

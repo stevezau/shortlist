@@ -25,14 +25,15 @@ from shortlist.engine.clients.search import (
     KeenableClient,
     SearxngClient,
 )
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls
+from shortlist.engine.curator import make_curator
+from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.poster_service import PosterStudio, _GoogleArtist, _OpenAIArtist
 from tests.conftest import make_profile
 from tests.db_helpers import disposing_engine
 
 
-class Denied(RuntimeError):
+class Denied(ProviderCallRefused):
     """Raised by the test guard before a paid call is allowed to leave the process."""
 
 
@@ -182,7 +183,8 @@ def test_google_native_is_denied_before_network_when_provider_search_is_not_allo
     curator = GoogleCurator(api_key="AIzaTest", provider_controls=_controls(guard=_recording_guard(calls)))
     curator._client = MagicMock()
 
-    assert curator.recommend_web(make_profile(), [], k=1) == []
+    with pytest.raises(ProviderCallRefused, match="provider-managed search"):
+        curator.recommend_web(make_profile(), [], k=1)
     curator._client.models.generate_content.assert_not_called()
     assert calls == []
 
@@ -325,22 +327,6 @@ def test_google_artist_is_one_image_call_and_guarded(monkeypatch):
     assert calls[0].destination == "https://generativelanguage.googleapis.com"
 
 
-def test_denied_guard_prevents_openai_sdk_call():
-    from shortlist.engine.curator.openai import OpenAICurator
-
-    @contextmanager
-    def deny(_call: ProviderCall):
-        raise Denied
-        yield
-
-    curator = OpenAICurator(api_key="sk-test", provider_controls=_controls(guard=deny))
-    curator._client = MagicMock()
-
-    with pytest.raises(Denied):
-        curator.recommend_web(make_profile(), [], k=1)
-    curator._client.responses.create.assert_not_called()
-
-
 def test_openai_completion_uses_caller_cap_then_control_cap_then_control_default():
     from shortlist.engine.curator.openai import OpenAICurator
 
@@ -471,36 +457,56 @@ def test_controlled_google_native_failure_does_not_make_a_second_paid_call():
     assert len(calls) == 1
 
 
-def test_denied_guard_prevents_anthropic_sdk_call():
-    from shortlist.engine.curator.anthropic import AnthropicCurator
+@pytest.mark.parametrize("method", ["complete", "recommend_web"])
+@pytest.mark.parametrize("provider", ["openai", "anthropic", "google"])
+def test_a_refused_call_reaches_the_caller_of_every_curator(provider: str, method: str):
+    """A refusal must never read as an empty answer: the run would record the source as fine. The server's
+    guard raises its own error types (a ``ValueError`` here), which arrive as the engine's refusal."""
 
     @contextmanager
     def deny(_call: ProviderCall):
-        raise Denied
+        raise ValueError("over budget")
         yield
 
-    curator = AnthropicCurator(api_key="sk-ant-test", provider_controls=_controls(guard=deny))
-    curator._client = MagicMock()
-    with pytest.raises(Denied):
-        curator.recommend_web(make_profile(), [], k=1)
-    curator._client.messages.create.assert_not_called()
-
-
-def test_denied_guard_prevents_allowed_google_sdk_call():
-    from shortlist.engine.curator.google import GoogleCurator
-
-    @contextmanager
-    def deny(_call: ProviderCall):
-        raise Denied
-        yield
-
-    curator = GoogleCurator(
-        api_key="AIzaTest",
-        provider_controls=_controls(allow_provider_managed_search=True, guard=deny),
+    curator = make_curator(
+        provider, api_key="fake-key", provider_controls=_controls(allow_provider_managed_search=True, guard=deny)
     )
     curator._client = MagicMock()
-    assert curator.recommend_web(make_profile(), [], k=1) == []
-    curator._client.models.generate_content.assert_not_called()
+
+    with pytest.raises(ProviderCallRefused, match="over budget") as refusal:
+        if method == "complete":
+            curator.complete("system", "user")
+        else:
+            curator.recommend_web(make_profile(), [], k=1)
+
+    assert isinstance(refusal.value.__cause__, ValueError)
+    for request in (
+        curator._client.responses.create,
+        curator._client.chat.completions.create,
+        curator._client.messages.create,
+        curator._client.models.generate_content,
+    ):
+        request.assert_not_called()
+
+
+def test_an_error_from_the_request_itself_passes_through_the_guard_unchanged():
+    seen: list[BaseException] = []
+
+    @contextmanager
+    def guard(_call: ProviderCall):
+        try:
+            yield
+        except BaseException as exc:
+            seen.append(exc)
+            raise
+
+    with (
+        pytest.raises(TimeoutError) as raised,
+        provider_call(_controls(guard=guard), ProviderCall("completion", "openai", "https://api.openai.com/v1")),
+    ):
+        raise TimeoutError("no reply")
+
+    assert seen == [raised.value]
 
 
 @respx.mock

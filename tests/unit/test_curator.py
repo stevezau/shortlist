@@ -1,18 +1,8 @@
-"""Tests for shortlist.engine.curator — the provider dispatch table and each adapter's parsing.
+"""Tests for shortlist.engine.curator: the provider dispatch table and each adapter's parsing.
 
-Backlog 6.1: no test ever constructed a provider curator (`AnthropicCurator`, `OpenAICurator`,
-`GoogleCurator`, `OpenAICompatibleCurator`) and no test called `make_curator` — every call site
-elsewhere in the suite mocks it instead, leaving ~400 lines of adapter code unexecuted, including the
-`openai_compatible` / `openai-compatible` / `local` / `ollama` back-compat alias that migration
-0034 and the settings API both depend on. `make_curator` is never mocked below: the dispatch-table
-tests call the real function, and the per-adapter tests build curators through it too.
-
-Fixture note (testing.md rule 11): the provider SDKs are metered, keyed services with no test
-credentials, so these fixtures can't be a literal network capture the way the PMS/plex.tv ones are.
-Each one is instead validated through the SDK's OWN pydantic response model
-(``anthropic.types.Message``, ``openai.types.chat.ChatCompletion``, ``openai.types.responses.Response``,
-``google.genai.types.GenerateContentResponse``) before being handed to the curator, so a fixture that
-doesn't match the real API's schema fails at load time rather than silently passing a hand-shaped mock.
+The provider SDKs are metered, keyed services with no test credentials, so their fixtures are hand-written
+(``tests/fixtures/README.md``). Each one is validated through the SDK's own pydantic response model before
+it reaches the curator, so a fixture that does not match the API's schema fails at load time.
 """
 
 from __future__ import annotations
@@ -26,9 +16,9 @@ from unittest.mock import MagicMock
 
 import httpx
 import pytest
-from loguru import logger
 
 from shortlist.engine.curator import NullCurator, make_curator
+from shortlist.engine.curator import openai_compatible as openai_compatible_module
 from shortlist.engine.curator.anthropic import AnthropicCurator
 from shortlist.engine.curator.base import parse_web_titles
 from shortlist.engine.curator.google import GoogleCurator
@@ -38,7 +28,10 @@ from shortlist.engine.curator.openai_compatible import OpenAICompatibleCurator, 
 from shortlist.engine.models import MediaType, Seed
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.web_guidance import Guidance
+from shortlist.server.services.connection_choices import read_curator_models
+from shortlist.server.services.theme_author import ThemeAuthorError, author_theme
 from tests.conftest import make_profile
+from tests.unit.log_support import captured_logs
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 
@@ -63,18 +56,6 @@ gtypes = _LazyModule("google.genai.types")
 
 def _load(name: str) -> dict | list:
     return json.loads((FIXTURES / name).read_text())
-
-
-def _captured(fn, level: str = "DEBUG") -> str:
-    """loguru does not route through stdlib logging, so `caplog` sees nothing — capture with a real
-    sink, same pattern as test_ranking.py's `_captured`."""
-    lines: list[str] = []
-    sink_id = logger.add(lines.append, level=level, format="{message}")
-    try:
-        fn()
-    finally:
-        logger.remove(sink_id)
-    return "".join(lines)
 
 
 class TestMakeCuratorDispatch:
@@ -109,6 +90,63 @@ class TestMakeCuratorDispatch:
     def test_unknown_provider_raises_value_error(self):
         with pytest.raises(ValueError, match="unknown curator provider"):
             make_curator("bogus")
+
+
+class TestListModels:
+    """The model picker's list, per hosted provider. A failed read must reach the caller, which reports the
+    provider as unavailable."""
+
+    def test_anthropic_lists_the_ids_the_key_returns(self):
+        curator = make_curator("anthropic", api_key="sk-ant-test")
+        curator._client = MagicMock()
+        curator._client.models.list.return_value = SimpleNamespace(data=[SimpleNamespace(id="claude-haiku-4-5")])
+
+        assert curator.list_models() == ["claude-haiku-4-5"]
+
+    def test_a_failed_anthropic_listing_raises(self):
+        curator = make_curator("anthropic", api_key="sk-ant-test")
+        curator._client = MagicMock()
+        curator._client.models.list.side_effect = anthropic.APIConnectionError(
+            request=httpx.Request("GET", "https://api.anthropic.com/v1/models")
+        )
+
+        with pytest.raises(anthropic.APIConnectionError):
+            curator.list_models()
+
+    def test_a_failed_anthropic_listing_reads_as_unavailable(self, monkeypatch):
+        client = MagicMock()
+        client.models.list.side_effect = RuntimeError("no route")
+        monkeypatch.setattr(importlib.import_module("anthropic"), "Anthropic", MagicMock(return_value=client))
+
+        choices = read_curator_models("anthropic", {"api_key": "sk-ant-test"})
+
+        assert (choices.availability, choices.models) == ("unavailable", [])
+
+    @pytest.mark.parametrize(
+        ("ids", "expected"),
+        [
+            (["whisper-1", "gpt-6-luna", "o3", "text-embedding-3-small"], ["gpt-6-luna", "o3"]),
+            (["house-model", "another-model"], ["another-model", "house-model"]),
+        ],
+        ids=["keeps the chat families", "falls back to everything when none match"],
+    )
+    def test_openai_filters_to_chat_models(self, ids, expected):
+        curator = make_curator("openai", api_key="sk-test")
+        curator._client = MagicMock()
+        curator._client.models.list.return_value = SimpleNamespace(data=[SimpleNamespace(id=i) for i in ids])
+
+        assert curator.list_models() == expected
+
+    def test_google_keeps_models_that_generate_content_and_strips_the_prefix(self):
+        curator = make_curator("google", api_key="AIzaTest")
+        curator._client = MagicMock()
+        curator._client.models.list.return_value = [
+            gtypes.Model(name="models/gemini-flash-latest", supported_actions=["generateContent"]),
+            gtypes.Model(name="models/text-embedding-004", supported_actions=["embedContent"]),
+            gtypes.Model(name="models/gemini-pro-latest"),
+        ]
+
+        assert curator.list_models() == ["gemini-flash-latest", "gemini-pro-latest"]
 
 
 class TestNullCurator:
@@ -153,14 +191,14 @@ class TestAnthropicCurator:
     def test_recommend_web_degrades_to_empty_list_on_api_error(self):
         curator = make_curator("anthropic", api_key="sk-ant-test")
         curator._client = MagicMock()
-        curator.last_tokens = 4242  # sentinel: proves the error path never touches it
+        curator.last_tokens = 4242  # an earlier call's count, which a failed call must not report as its own
         request = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
         curator._client.messages.create.side_effect = anthropic.APIConnectionError(request=request)
 
         titles = curator.recommend_web(make_profile(), [], k=5)
 
         assert titles == []
-        assert curator.last_tokens == 4242
+        assert curator.last_tokens == 0
 
     def test_complete_returns_joined_text_and_records_tokens(self):
         curator = make_curator("anthropic", api_key="sk-ant-test")
@@ -195,7 +233,7 @@ class TestAnthropicCurator:
         curator._client.messages.create.side_effect = anthropic.APIConnectionError(request=request)
 
         assert curator.complete("system", "user") == ""
-        assert curator.last_tokens == 4242
+        assert curator.last_tokens == 0
 
     def test_missing_extra_raises_import_error_naming_it(self, monkeypatch):
         import builtins
@@ -227,9 +265,6 @@ class TestOpenAIReasoningEffort:
             _load("curator_openai_chat_completion.json")
         )
         return curator
-
-    def test_the_default_model_is_gpt_6_luna(self):
-        assert OPENAI_DEFAULT_MODEL == "gpt-6-luna"
 
     def test_gpt_6_searches_the_web_at_effort_low_because_at_none_it_never_stops_searching(self):
         # Measured live for #198: effort "none" with the web_search tool loops until the request times out.
@@ -281,17 +316,13 @@ class TestOpenAIReasoningEffort:
             self._bad_request("Unsupported parameter: 'reasoning_effort' is not supported with this model"),
             ok,
         ]
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
+        with captured_logs("WARNING") as records:
             assert curator.complete("system", "user")
-        finally:
-            logger.remove(sink)
 
         sent = [c.kwargs for c in curator._client.chat.completions.create.call_args_list]
         assert ["reasoning_effort" in kw for kw in sent] == [True, False]
         assert curator._reasoning_supported is False
-        assert any("gpt-6-luna" in m and "default effort" in m for m in messages)
+        assert any("gpt-6-luna" in r["message"] and "default effort" in r["message"] for r in records)
 
     def test_ping_retries_once_without_reasoning_effort(self):
         curator = self._curator("gpt-6-luna")
@@ -443,7 +474,7 @@ class TestOpenAICurator:
         curator._client.responses.create.side_effect = openai.APIConnectionError(request=request)
 
         assert curator.recommend_web(make_profile(), [], k=5) == []
-        assert curator.last_tokens == 4242
+        assert curator.last_tokens == 0
 
     @staticmethod
     def _no_answer(kind: str) -> Exception:
@@ -467,6 +498,34 @@ class TestOpenAICurator:
         assert curator.recommend_web(make_profile(), [], k=5) == []
 
         assert curator._client.responses.create.call_count == 1
+        assert curator._schema_supported is True
+
+    @pytest.mark.parametrize(
+        ("error_name", "status"),
+        [("AuthenticationError", 401), ("PermissionDeniedError", 403), ("NotFoundError", 404)],
+    )
+    def test_a_refused_key_or_unknown_model_is_not_read_as_a_rejected_schema(self, error_name: str, status: int):
+        curator = make_curator("openai", api_key="sk-test", model="gpt-4o-mini")
+        curator._client = MagicMock()
+        request = httpx.Request("POST", "https://api.openai.com/v1/responses")
+        curator._client.responses.create.side_effect = getattr(openai, error_name)(
+            "refused", response=httpx.Response(status, request=request), body=None
+        )
+
+        assert curator.recommend_web(make_profile(), [], k=5) == []
+
+        assert curator._client.responses.create.call_count == 1
+        assert curator._schema_supported is True
+
+    def test_a_request_rejected_both_ways_leaves_the_schema_on(self):
+        """A 400 about one person's request must not turn the schema off for everyone after them."""
+        curator = make_curator("openai", api_key="sk-test", model="gpt-4o-mini")
+        curator._client = MagicMock()
+        curator._client.responses.create.side_effect = TestOpenAIReasoningEffort._bad_request("prompt is too long")
+
+        assert curator.recommend_web(make_profile(), [], k=5) == []
+
+        assert curator._client.responses.create.call_count == 2
         assert curator._schema_supported is True
 
     def test_a_rejected_request_is_still_retried_without_the_schema(self):
@@ -526,7 +585,7 @@ class TestOpenAICurator:
         curator._client.chat.completions.create.side_effect = openai.APIConnectionError(request=request)
 
         assert curator.complete("system", "user") == ""
-        assert curator.last_tokens == 4242
+        assert curator.last_tokens == 0
 
 
 class TestOpenAICompatibleCurator:
@@ -588,6 +647,18 @@ class TestOpenAICompatibleCurator:
         call_kwargs = curator._client.chat.completions.create.call_args.kwargs
         assert call_kwargs["model"] == "llama3.3"  # resolved off the server's model list, not OpenAI's default
 
+    def test_ping_checks_the_context_window_of_the_model_it_would_send_when_none_is_chosen(self, monkeypatch):
+        seen: list[str] = []
+        monkeypatch.setattr(
+            openai_compatible_module, "ollama_context_warning", lambda _url, model: seen.append(model) or None
+        )
+        curator = make_curator("ollama", base_url="http://localhost:11434/v1")
+        curator._client = self._models_client()
+
+        curator.ping()
+
+        assert seen == ["llama3.3"]
+
     def test_send_model_falls_back_to_the_only_model_when_nothing_chat_capable_is_available(self):
         curator = make_curator("ollama", base_url="http://localhost:11434/v1")
         curator._client = MagicMock()
@@ -633,6 +704,19 @@ class TestGoogleCurator:
         system = curator._client.models.generate_content.call_args.kwargs["config"].system_instruction
         assert "The server owner adds, for this row: Nothing aimed at kids." in system
 
+    @pytest.mark.parametrize(("queries", "says_from_memory"), [(["what to watch next"], False), ([], True)])
+    def test_says_so_when_gemini_answered_without_searching(self, queries, says_from_memory):
+        payload = _load("curator_google_generate_content_web.json")
+        payload["candidates"][0]["grounding_metadata"] = {"web_search_queries": queries}
+        curator = make_curator("google", api_key="AIzaTest")
+        curator._client = MagicMock()
+        curator._client.models.generate_content.return_value = gtypes.GenerateContentResponse.model_validate(payload)
+
+        with captured_logs("INFO") as records:
+            curator.recommend_web(make_profile(), [], k=5)
+
+        assert any("from its own knowledge" in r["message"] for r in records) is says_from_memory
+
     @pytest.mark.parametrize(
         "make_error",
         [
@@ -654,12 +738,35 @@ class TestGoogleCurator:
         assert curator._client.models.generate_content.call_count == 1
         assert curator._schema_supported is True
 
-    @pytest.mark.parametrize("code", [400, 403])  # 429 is the only 4xx that is not about the request
-    def test_a_rejected_request_is_still_retried_without_the_schema(self, code: int):
+    @pytest.mark.parametrize("code", [401, 403, 404])
+    def test_a_refused_key_or_unknown_model_is_not_read_as_a_rejected_schema(self, code: int):
+        curator = make_curator("google", api_key="AIzaTest")
+        curator._client = MagicMock()
+        curator._client.models.generate_content.side_effect = gerrors.ClientError(code, {"error": {"status": "DENIED"}})
+
+        assert curator.recommend_web(make_profile(), [], k=5) == []
+
+        assert curator._client.models.generate_content.call_count == 1
+        assert curator._schema_supported is True
+
+    def test_a_request_rejected_both_ways_leaves_the_schema_on(self):
+        """A 400 about one person's request must not turn the schema off for everyone after them."""
+        curator = make_curator("google", api_key="AIzaTest")
+        curator._client = MagicMock()
+        curator._client.models.generate_content.side_effect = gerrors.ClientError(
+            400, {"error": {"status": "INVALID_ARGUMENT"}}
+        )
+
+        assert curator.recommend_web(make_profile(), [], k=5) == []
+
+        assert curator._client.models.generate_content.call_count == 2
+        assert curator._schema_supported is True
+
+    def test_a_rejected_request_is_still_retried_without_the_schema(self):
         curator = make_curator("google", api_key="AIzaTest")
         curator._client = MagicMock()
         curator._client.models.generate_content.side_effect = [
-            gerrors.ClientError(code, {"error": {"status": "INVALID_ARGUMENT"}}),
+            gerrors.ClientError(400, {"error": {"status": "INVALID_ARGUMENT"}}),
             MagicMock(text='[{"title": "Silo", "year": 2023, "media": "show"}]', usage_metadata=None),
         ]
 
@@ -676,15 +783,10 @@ class TestGoogleCurator:
         curator._client = MagicMock()
         curator.last_tokens = 4242
         curator._client.models.generate_content.side_effect = RuntimeError("boom ?key=AIzaSyDSECRETVALUE")
-        result = {}
-
-        captured = _captured(
-            lambda: result.__setitem__("titles", curator.recommend_web(make_profile(), [], k=5)),
-            level="WARNING",
-        )
-
-        assert result["titles"] == []
-        assert curator.last_tokens == 4242
+        with captured_logs("WARNING") as records:
+            assert curator.recommend_web(make_profile(), [], k=5) == []
+        captured = "".join(r["message"] for r in records)
+        assert curator.last_tokens == 0
         assert "AIzaSyDSECRETVALUE" not in captured
         assert "RuntimeError" in captured
 
@@ -719,7 +821,7 @@ class TestGoogleCurator:
     def test_thinking_tokens_count_as_output(self):
         # The default `gemini-flash-latest` is a thinking model: Google bills its thinking at the output rate
         # but reports it in `thoughts_token_count`, apart from the reply's `candidates_token_count`. The
-        # recorded fixture above predates thinking, so the shape is built from the SDK's own model here.
+        # hand-written fixture above has no thinking count, so one is added here.
         payload = _load("curator_google_generate_content_complete.json")
         payload["usage_metadata"] = {
             "prompt_token_count": 150,
@@ -741,17 +843,68 @@ class TestGoogleCurator:
         curator._client = MagicMock()
         curator.last_tokens = 4242
         curator._client.models.generate_content.side_effect = RuntimeError("boom ?key=AIzaSyDSECRETVALUE")
-        result = {}
-
-        captured = _captured(
-            lambda: result.__setitem__("text", curator.complete("system", "user")),
-            level="WARNING",
-        )
-
-        assert result["text"] == ""
-        assert curator.last_tokens == 4242
+        with captured_logs("WARNING") as records:
+            assert curator.complete("system", "user") == ""
+        captured = "".join(r["message"] for r in records)
+        assert curator.last_tokens == 0
         assert "AIzaSyDSECRETVALUE" not in captured
         assert "RuntimeError" in captured
+
+
+def _failing_call(provider: str, method: str):
+    """A curator of ``provider`` whose SDK raises on ``method``'s request, and the call that makes it."""
+    curator = make_curator(provider, api_key="sk-test")
+    curator._client = MagicMock()
+    for request in (
+        curator._client.messages.create,
+        curator._client.responses.create,
+        curator._client.chat.completions.create,
+        curator._client.models.generate_content,
+    ):
+        if provider == "google":
+            request.side_effect = httpx.ConnectError("refused")
+        else:
+            sdk = importlib.import_module(provider)
+            request.side_effect = sdk.APIConnectionError(request=httpx.Request("POST", "https://provider.test"))
+    if method == "complete":
+        return curator, lambda: curator.complete("system", "user")
+    return curator, lambda: curator.recommend_web(make_profile(), [], k=5)
+
+
+@pytest.mark.parametrize("method", ["complete", "recommend_web"])
+@pytest.mark.parametrize("provider", ["anthropic", "openai", "google"])
+def test_a_failed_call_leaves_neither_count_of_an_earlier_call(provider: str, method: str):
+    curator, call = _failing_call(provider, method)
+    curator.last_tokens = 4242
+    curator.last_output_tokens = 42
+
+    call()
+
+    assert (curator.last_tokens, curator.last_output_tokens) == (0, 0)
+
+
+def test_a_theme_call_that_fails_after_one_that_answered_is_not_counted_as_answered():
+    """The count is kept per thread, so a second curator in the same job reads what the first one left."""
+    earlier = make_curator("anthropic", api_key="sk-ant-test")
+    earlier._client = MagicMock()
+    earlier._client.messages.create.return_value = anthropic.types.Message.model_validate(
+        _load("curator_anthropic_complete.json")
+    )
+    earlier.complete("system", "user")
+    assert earlier.last_tokens > 0
+    failing, _ = _failing_call("anthropic", "complete")
+
+    with pytest.raises(ThemeAuthorError) as failure:
+        author_theme(
+            brief="cosy mysteries",
+            media=MediaType.MOVIE,
+            curator=failing,
+            tmdb=MagicMock(),
+            plex=MagicMock(),
+            library_index={},
+        )
+
+    assert (failure.value.answered, failure.value.tokens) == (False, 0)
 
 
 def test_a_string_because_is_kept_and_anything_else_is_dropped():

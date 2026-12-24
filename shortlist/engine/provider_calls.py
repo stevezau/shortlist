@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from contextlib import AbstractContextManager, nullcontext
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
 from typing import Literal
 
@@ -44,5 +44,24 @@ class ProviderCallControls:
 
 
 def provider_call(controls: ProviderCallControls | None, call: ProviderCall) -> AbstractContextManager[None]:
-    """Enter the caller's request guard, leaving ordinary engine callers unchanged."""
-    return nullcontext() if controls is None else controls.guard(call)
+    """Enter the caller's request guard, leaving ordinary engine callers unchanged.
+
+    Raises:
+        ProviderCallRefused: The guard did not admit the call, whatever it raised. A provider adapter that
+            catches every error of its SDK must let this one through.
+    """
+    return nullcontext() if controls is None else _guarded(controls.guard, call)
+
+
+@contextmanager
+def _guarded(guard: ProviderCallGuard, call: ProviderCall) -> Iterator[None]:
+    admitted = False
+    try:
+        # The request runs inside the guard, so a failure of the request reaches the guard's own accounting.
+        with guard(call):
+            admitted = True
+            yield
+    except Exception as exc:
+        if admitted or isinstance(exc, ProviderCallRefused):
+            raise
+        raise ProviderCallRefused(str(exc)) from exc

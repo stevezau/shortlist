@@ -88,7 +88,7 @@ def ollama_context_warning(base_url: str, model: str) -> str | None:
 class OpenAICompatibleCurator(OpenAICurator):
     name = "openai_compatible"
     # Web search is an OpenAI-hosted tool, not part of the API these servers implement. They can
-    # still power the llm_web source through an external search provider (Exa), exactly like Ollama.
+    # still power the llm_web source through an external search provider (Exa, SearXNG or Keenable).
     supports_native_web_search = False
 
     def __init__(
@@ -184,5 +184,5 @@ class OpenAICompatibleCurator(OpenAICurator):
         if not models:
             return "connected. The server reports no models loaded"
         result = f"connected, {len(models)} model(s) available"
-        warning = ollama_context_warning(str(self._client.base_url), self._model)
+        warning = ollama_context_warning(str(self._client.base_url), self._send_model())
         return f"{result}. {warning}" if warning else result

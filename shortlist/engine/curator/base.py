@@ -22,42 +22,64 @@ from shortlist.engine.taste import TastePrompt, recent_list_text
 from shortlist.engine.web_guidance import BUILTIN, Guidance, render_owner_text
 
 
-class ThreadLocalTokens:
-    """A per-thread token counter, used as a class attribute on each provider curator.
+class ThreadLocalTokenCounts:
+    """What this thread's latest call cost, for the provider curators to inherit.
 
-    A curator is one shared instance per run, but its `last_tokens` is written inside a web-search
-    call and read immediately after at the call site. When users are handled on parallel threads, a
-    plain instance attribute would let one thread's call clobber another's count between its write and
-    read. Storing per-thread makes each thread see the value its own last call set — no lock, no
-    change at the read sites (which still just read `curator.last_tokens`)."""
+    A curator is one shared instance per run, and the counts are written inside a call and read right after
+    it. With people handled on parallel threads, a plain attribute would let one thread's call overwrite
+    another's in between, so each thread reads only what its own last call set.
+    """
 
-    def __init__(self):
-        self._local = threading.local()
+    # One store for every instance: a count is reset before each request, so nothing stale is read from it.
+    _counts = threading.local()
 
-    def __get__(self, obj, objtype=None):
-        if obj is None:
-            return self
-        return getattr(self._local, "value", 0)
+    @property
+    def last_tokens(self) -> int:
+        return getattr(self._counts, "total", 0)
 
-    def __set__(self, obj, value):
-        self._local.value = value
+    @last_tokens.setter
+    def last_tokens(self, value: int) -> None:
+        self._counts.total = value
 
+    @property
+    def last_output_tokens(self) -> int:
+        return getattr(self._counts, "output", 0)
 
-class CuratorError(RuntimeError):
-    """Provider call failed; the pipeline degrades to heuristic mode instead of failing the user."""
+    @last_output_tokens.setter
+    def last_output_tokens(self, value: int) -> None:
+        self._counts.output = value
+
+    def _record_tokens(self, total: int = 0, output: int = 0) -> None:
+        """Called with no counts before a request and with the provider's own after a reply, so a call that
+        fails, or a reply that reports no usage, reads as 0 and not as an earlier call's count."""
+        self.last_tokens = total
+        self.last_output_tokens = output
 
 
 class Curator(Protocol):
     name: str
     # True when this provider can search the web itself (a native web-search tool) and so implements
-    # ``recommend_web``. False for local/offline providers (Ollama) and NullCurator — they can still
-    # power the ``llm_web`` source via an external search provider (Exa) feeding ``complete``.
+    # ``recommend_web``. False for the OpenAI-compatible provider (which covers Ollama) and NullCurator:
+    # they can still power the ``llm_web`` source via an external search provider (Exa, SearXNG or
+    # Keenable) feeding ``complete``.
     supports_native_web_search: bool
-    # Total (input + output) tokens from THIS thread's most recent LLM call, for per-run accounting. A
-    # ThreadLocalTokens descriptor on the network providers; a plain 0 on NullCurator (no LLM call).
-    last_tokens: int
+    # False only on NullCurator: there is no model to ask, so a caller must not pay for a search first.
+    can_complete: bool
+
+    # Total (input + output) tokens from THIS thread's most recent LLM call, for per-run accounting.
+    # ThreadLocalTokenCounts on the network providers; always 0 on NullCurator (no LLM call).
+    @property
+    def last_tokens(self) -> int: ...
+
+    @last_tokens.setter
+    def last_tokens(self, value: int) -> None: ...
+
     # The output share of `last_tokens` — billed at a higher rate than input, so reported apart.
-    last_output_tokens: int
+    @property
+    def last_output_tokens(self) -> int: ...
+
+    @last_output_tokens.setter
+    def last_output_tokens(self, value: int) -> None: ...
 
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
         """Plain text completion — no tools, no schema. Powers the external-search ``llm_web`` path,
@@ -67,6 +89,24 @@ class Curator(Protocol):
         ``max_tokens`` caps the reply; None keeps the provider's own default. A caller that wants a long
         answer (a themed row names ~60 titles) must ask, or a reply is cut off mid-object.
         """
+        ...
+
+    def recommend_web(
+        self,
+        profile: UserProfile,
+        seeds: list,
+        k: int,
+        *,
+        guidance: Guidance | None = None,
+        taste: TastePrompt | None = None,
+    ) -> list[dict]:
+        """Up to ``k`` ``{title, year, media}`` found with the provider's own web search. Only called when
+        ``supports_native_web_search``; degrades to an empty list on a provider error."""
+        ...
+
+    def list_models(self) -> list[str]:
+        """The model ids the settings picker offers. Raises when the provider cannot be read, so the
+        picker reports it as unavailable."""
         ...
 
 
@@ -145,7 +185,6 @@ _WEB = _WebPrompt(
     ),
     count="Give up to {k} titles. ",
 )
-_WEB_SYSTEM = _WEB.head + _WEB.guide + _WEB.tail
 
 
 _OWNER_ADDS = "The server owner adds, for this row: "
@@ -471,14 +510,13 @@ def try_parse_web_titles(text: str, limit: int) -> list[dict] | None:
     data: object = None
     # Report the error from the first array-looking `[` when there is one, else the whole reply's.
     decode_error: json.JSONDecodeError | None = None
-    decoded = raw
     try:
         data = json.loads(raw)
     except json.JSONDecodeError as exc:
         decode_error = exc
         data, array_error = _first_title_array(raw)
         if array_error is not None:
-            decode_error, decoded = array_error, raw
+            decode_error = array_error
     # A provider answering under a JSON schema returns the array wrapped in an object, because a
     # bare top-level array is not expressible in OpenAI's strict Structured Outputs (the root must
     # be an object). Unwrap it, so the same parser serves the schema'd and the chatty replies.
@@ -486,7 +524,7 @@ def try_parse_web_titles(text: str, limit: int) -> list[dict] | None:
         data = data.get("titles")
     salvaged: tuple[list[dict], int] = ([], 0)
     if not isinstance(data, list) and decode_error is not None:
-        salvaged = _salvage_entries(decoded)
+        salvaged = _salvage_entries(raw)
     if not isinstance(data, list):
         # SHOW THE REPLY. Without it this line says only that something went wrong, and the seed's
         # candidates are gone with no way to tell a refusal ("I can't help with that") from a
@@ -495,18 +533,17 @@ def try_parse_web_titles(text: str, limit: int) -> list[dict] | None:
         # sentence. Truncated because a reply can be thousands of tokens, and repr'd so that a
         # response which is empty or pure whitespace is visibly so rather than looking like a
         # missing log line.
-        preview = raw if isinstance(raw, str) else str(raw)
         # The first 400 characters are rarely where a ~2,000-character reply went wrong (4 of 1,038
         # production replies failed with the cause past the preview), so also say where the decoder
-        # gave up and what the reply ends with. `pos` is relative to the text last decoded.
+        # gave up and what the reply ends with.
         if decode_error is not None:
-            around = decoded[max(0, decode_error.pos - 60) : decode_error.pos + 60]
+            around = raw[max(0, decode_error.pos - 60) : decode_error.pos + 60]
             diagnosis = (
-                f"; decode error: {decode_error.msg} at char {decode_error.pos} of {len(decoded)}"
-                f" (context {around!r}); last 200 chars {preview[-200:]!r}"
+                f"; decode error: {decode_error.msg} at char {decode_error.pos} of {len(raw)}"
+                f" (context {around!r}); last 200 chars {raw[-200:]!r}"
             )
         else:
-            diagnosis = f"; no decode error; last 200 chars {preview[-200:]!r}"
+            diagnosis = f"; no decode error; last 200 chars {raw[-200:]!r}"
         if salvaged[0]:
             entries, found = salvaged
             logger.warning(
@@ -514,19 +551,19 @@ def try_parse_web_titles(text: str, limit: int) -> list[dict] | None:
                 len(entries),
                 found,
                 found - len(entries),
-                len(preview),
-                preview[:400],
-                "…" if len(preview) > 400 else "",
+                len(raw),
+                raw[:400],
+                "…" if len(raw) > 400 else "",
                 diagnosis,
             )
             data = entries
         else:
             logger.warning(
                 "llm_web: could not parse a title list from the model reply ({} chars, parsed as {}): {!r}{}{}",
-                len(preview),
+                len(raw),
                 type(data).__name__,
-                preview[:400],
-                "…" if len(preview) > 400 else "",
+                raw[:400],
+                "…" if len(raw) > 400 else "",
                 diagnosis,
             )
             return None

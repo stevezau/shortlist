@@ -4,7 +4,7 @@ The built-in web prompts (`curator/base.py`) mix two kinds of text. MECHANICS ma
 year, "search before answering", the exact title and release year, released titles only, the reply format.
 GUIDANCE says what to favour. An owner may replace the guidance server-wide, and a row may add to it or
 replace it; the mechanics are never theirs to change, because each one is load-bearing (see the comments
-above `_WEB_SYSTEM`).
+above `_WEB`).
 """
 
 from __future__ import annotations

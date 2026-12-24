@@ -5,7 +5,7 @@ from __future__ import annotations
 from loguru import logger
 
 from shortlist.engine.curator.base import (
-    ThreadLocalTokens,
+    ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
 )
@@ -50,11 +50,10 @@ _TITLES_SCHEMA: dict = {
 }
 
 
-class GoogleCurator:
+class GoogleCurator(ThreadLocalTokenCounts):
     name = "google"
     supports_native_web_search = True  # Gemini's Google Search grounding tool (see recommend_web)
-    last_tokens = ThreadLocalTokens()  # per-thread, so parallel per-user web search doesn't race
-    last_output_tokens = ThreadLocalTokens()
+    can_complete = True
 
     def __init__(
         self,
@@ -151,7 +150,7 @@ class GoogleCurator:
 
         The conclusion originally drawn from that was wrong, and is corrected here. Under the old
         prompt Gemini returned 0 of 12 titles from 2025 or later, which read as staleness. Under the
-        year-anchored prompt (see ``_WEB_SYSTEM``) it returns **12 of 12 from 2024 or later**,
+        year-anchored prompt (see ``base._WEB``) it returns **12 of 12 from 2024 or later**,
         overlapping the titles the searching control found. Its training data is simply recent
         enough. So this logs at INFO, not WARNING: the one real cost is that it cannot refresh
         itself as its cutoff recedes, where Claude and GPT can. Degrades to an empty list on any
@@ -160,30 +159,32 @@ class GoogleCurator:
         ``guidance`` is the row's AI instructions (#138); None sends the built-in prompt. ``taste`` is the
         history text (#152); only a wide one changes the prompt.
         """
+        self._record_tokens()
         system, user = build_web_prompt(profile, seeds, k, guidance=guidance, taste=taste)
         try:
             r = self._grounded_call(system, user, with_schema=self._schema_supported)
+        except ProviderCallRefused:
+            raise
         except Exception as e:  # google-genai raises provider-specific exceptions
             if self._provider_controls is not None:
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
                 return []
             # Type only, never the message — the google-genai error text carries the API key.
-            # Already schema-less, or the request got no answer about itself: the fault is not the format.
-            if not self._schema_supported or _got_no_answer(e):
+            # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
+            if not self._schema_supported or _says_nothing_about_schema(e):
                 logger.warning("llm_web (google) failed ({})", type(e).__name__)
                 return []
-            # Gemini 3 takes a schema alongside grounding; 2.5 does not. The owner picks the model,
-            # so it is learned once and remembered rather than re-attempted every run.
             logger.debug("llm_web (google) structured attempt failed ({}); retrying plain", type(e).__name__)
-            self._schema_supported = False
             try:
                 r = self._grounded_call(system, user, with_schema=False)
             except Exception as retry_error:
                 logger.warning("llm_web (google) failed ({})", type(retry_error).__name__)
                 return []
+            # Gemini 3 takes a schema alongside grounding; 2.5 does not. Only a reply without it shows the
+            # schema was the fault, and the owner picks the model, so that is then remembered.
+            self._schema_supported = False
         usage = getattr(r, "usage_metadata", None)
-        self.last_tokens = getattr(usage, "total_token_count", 0) or 0
-        self.last_output_tokens = _output_tokens(usage)
+        self._record_tokens(getattr(usage, "total_token_count", 0) or 0, _output_tokens(usage))
         if not _searched(r):
             # INFO, not WARNING, and not "these titles are stale". Re-measured 2026-09-03 under
             # the year-anchored prompt: Gemini still issues no search queries for this task, but the
@@ -234,6 +235,7 @@ class GoogleCurator:
 
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
         """Plain completion (no tools) — the external-search ``llm_web`` path (see base.complete)."""
+        self._record_tokens()
         config: dict = {"system_instruction": system}
         controls = self._provider_controls
         if controls is not None:
@@ -252,29 +254,30 @@ class GoogleCurator:
                 ),
             ):
                 r = self._client.models.generate_content(model=self._model, contents=user, config=config)
+        except ProviderCallRefused:
+            raise
         except Exception as e:
             # Type only — the google-genai error text carries the API key (`?key=AIza…`).
             logger.warning("complete (google) failed ({})", type(e).__name__)
             return ""
         usage = getattr(r, "usage_metadata", None)
-        self.last_tokens = getattr(usage, "total_token_count", 0) or 0
-        self.last_output_tokens = _output_tokens(usage)
+        self._record_tokens(getattr(usage, "total_token_count", 0) or 0, _output_tokens(usage))
         return r.text or ""
 
 
-def _got_no_answer(error: Exception) -> bool:
-    """True for a failure that says nothing about the request: a timeout, a dropped connection, a 429 or a 5xx.
+def _says_nothing_about_schema(error: Exception) -> bool:
+    """True for a timeout, a dropped connection, a 429, a 5xx, a refused key or an unknown model.
 
-    google-genai raises httpx's own errors for the first two and has retried the last two already.
-    Reading one as a rejected schema repeated the whole grounded call without it and left the schema
-    off for the rest of the run (#198, the same fault as the OpenAI curator's).
+    google-genai raises httpx's own errors for the first two and has retried a 429 or 5xx already.
+    Reading one as a rejected schema repeated the whole grounded call without it (#198, the same fault as
+    the OpenAI curator's).
     """
     import httpx
     from google.genai import errors
 
     if isinstance(error, (httpx.TransportError, errors.ServerError)):
         return True
-    return isinstance(error, errors.ClientError) and error.code == 429
+    return isinstance(error, errors.ClientError) and error.code in (401, 403, 404, 429)
 
 
 def _output_tokens(usage: object) -> int:
