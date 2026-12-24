@@ -33,7 +33,8 @@ the previous stage's output.
    rounds is fine, never fewer reviewers: CI's `ai-review (dev)` runs every required reviewer on the final diff. If a
    HIGH finding remains after round 2, stop and hand it to the owner.
 8. **Draft PR.** Push the branch, run `gh workflow run ci.yml --ref <branch>`, and open a draft PR against `dev`
-   that links the issue, the plan, and each finding with what was done about it.
+   that links the issue, the plan, and each finding with what was done about it. Once the PR is open, batch the
+   fixes (`AGENTS.md`, Testing): let CI and `ai-review` finish, then fix all they report in a single push.
 9. **Gate 2: the owner reads the code and merges.** Never merge, never push `dev` or `master`.
 10. **Compound.** For each confirmed finding, propose how to stop it recurring, using "Where a new rule goes" in
     `AGENTS.md`. The owner decides; it ships as its own PR.
