@@ -1079,9 +1079,6 @@ class TestTheTraceShowsWhyATitleWonOrLost:
             ({"id": 20, "title": "New", "genre_ids": [], "vote_average": 7.1, "release_date": "2024-01-01"}, 0.9),
         ]
         ctx.history_source.fetch.return_value = [make_watched("Fargo", days_ago=1, rating_key=999)]
-        # The GLOBAL, not a row override: the disposition is stamped once per shared pool, at
-        # `ctx.config.recency`. A row that overrides it re-cuts afterwards, and the trace still shows
-        # the pool's figures — the KNOWN GAP recorded on `_stamp_disposition`.
         ctx.config = replace(ctx.config, recency=recency)
         ctx.config.rows = [RowSpec(slug="picked", name_template="", size=2, media="movie")]
         ctx.config.min_history = 1
@@ -1126,6 +1123,14 @@ class TestTheTraceShowsWhyATitleWonOrLost:
 
         assert rets[10]["age_weight"] == 1.0
         assert rets[20]["age_weight"] == 1.0
+
+    def test_a_row_overriding_the_weight_is_stamped_at_its_own(self, ctx: EngineContext, mock_plextv):
+        self._ctx(ctx, recency=0.0)
+        ctx.config.rows = [RowSpec(slug="picked", name_template="", size=2, media="movie", recency=1.0)]
+
+        rets = self._returns(ctx, mock_plextv)
+
+        assert rets[10]["age_weight"] < 0.2, f"stamped at the server's weight, not the row's: {rets[10]}"
 
 
 class TestRowLimitsRecipe:

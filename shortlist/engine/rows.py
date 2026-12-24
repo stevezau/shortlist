@@ -1214,13 +1214,10 @@ def _stamp_disposition(
     final row — the per-library row build, downstream of here, decides that and is traced separately
     by the delivered-picks stage).
 
-    KNOWN GAP: this is stamped once per POOL, at the server's ``recommendations.recency``. A row that
-    OVERRIDES that weight re-takes its own cut (``RowPolicy.cut_at_recency``) after this has run, so
-    for that row the two disagree — a title it delivers can read ``lost_ranking_cutoff`` here. Every
-    row that inherits the global (the default, and every row on a server that never overrides it) is
-    stamped exactly right. Fixing it properly means stamping per row, which needs ``dropped`` carried
-    past the gather; until then the delivered-picks stage remains the authority on what actually
-    landed in a row.
+    A gather is filed in the trace once, with the stamps of the first ranking of it. Rows that share a
+    gather but differ in limits or release-date weight rank it again, and those stamps are not recorded,
+    so a title one of them delivers can read ``lost_ranking_cutoff`` here. The delivered-picks stage is
+    the authority on what landed in a row.
     """
     ranked_ids = {(c.tmdb_id, c.media_type) for c in ranked}
     in_library_ids = {(c.tmdb_id, c.media_type) for c in in_library}
@@ -1508,11 +1505,10 @@ def _rank_pool(
     # per-media curate ever sees it, and that library's collection comes up empty.
     kinds = [MediaType.MOVIE, MediaType.SHOW] if media == "both" else [MediaType(media)]
     cap = ctx.config.candidates_pre_rank
-    # `recency` is the weight the CALLER resolved, not `ctx.config.recency`: the server's value, so every
-    # row that inherits it shares one cached cut, and a row that overrides it re-cuts (`cut_at_recency`).
-    # The cast dial is 0.0 for this first cut, as in `cut_at_recency`: cast overlap is stamped on a cut's
-    # survivors, and candidates are shared with every row on this gather, so a sibling's stamps must not
-    # lean this row's cut. (cast_factor is exactly 1.0 at 0.0, which is what a fresh candidate scores.)
+    # The cast dial is 0.0 for this first cut: cast overlap is stamped only on a cut's survivors, so passing
+    # it here would score those against a majority still at the 0.0 default, and candidates are shared with
+    # every row on this gather, so a sibling's stamps must not lean this row's cut. (cast_factor is exactly
+    # 1.0 at 0.0, which is what a fresh candidate scores.)
     ranked = ranking.cut_per_media_type(
         in_library,
         kinds,
@@ -2313,9 +2309,6 @@ class RowPolicy:
     # (never re-gathered) can still append its slug to `entry["rows"]` — the only way a cache hit
     # attributes its row to the cost it shared rather than paid for.
     pool_rows: dict[tuple, dict] = field(default_factory=dict)
-    # (pool_key, recency) -> that pool re-cut at a row's overridden release-date weight. Empty on a
-    # server where every row inherits the global, which is the default shape.
-    recency_cuts: dict[tuple, list[Candidate]] = field(default_factory=dict)
     pool_failures: dict[tuple, str] = field(default_factory=dict)  # pool key -> why every source for it failed
     # (row slug, library key) -> library title, for each library `library_groups` split off its row.
     split_libraries: dict[tuple[str, str], str] = field(default_factory=dict)
@@ -2569,59 +2562,6 @@ class RowPolicy:
         """
         return effective_recency(spec, self.cfg)
 
-    def cut_at_recency(self, spec: RowSpec, in_library: list[Candidate], recency: float) -> list[Candidate]:
-        """This row's own ``candidates_pre_rank`` cut, taken at its overridden release-date weight.
-
-        Memoised per (pool, recency) because rows commonly agree: two "New & Notable" rows sharing a
-        gather and a setting should sort the list once, not once each.
-
-        `recency` is in the key because `RowSpec` can override it per row. The three scoring dials
-        below cannot — they come from `EngineConfig` and are constant for the whole run — so they do
-        not belong in the key today. **If a per-row override is ever added for any of them, it must
-        be added here too**, or two rows that disagree about it will collide on one memoised cut and
-        the second row will silently get the first row's ranking.
-        """
-        key = (self.pool_slot(spec), recency)
-        if key not in self.recency_cuts:
-            kinds = [MediaType.MOVIE, MediaType.SHOW] if spec.media == "both" else [MediaType(spec.media)]
-            year_now = _run_year(self.ctx.run_day)
-
-            def cut(candidates: list[Candidate], cast: float) -> list[Candidate]:
-                return ranking.cut_per_media_type(
-                    candidates,
-                    kinds,
-                    self.cfg.candidates_pre_rank,
-                    recency=recency,
-                    year_now=year_now,
-                    # The same dials `_gather_pool` and `_rank_pool` pass. Threading them into only one of the two
-                    # cut sites gave a row overriding `recency` a different ranking function from its
-                    # siblings — same server, same person, same night.
-                    genre_avoidance=self.cfg.genre_avoidance,
-                    franchise=self.cfg.franchise,
-                    cast=cast,
-                    named=_named_titles(spec),
-                )
-
-            # `cast` is deliberately 0.0 for the FIRST cut, and this is not a shortcut.
-            # `genre_avoidance` and `franchise` are stamped across the whole of `in_library` before
-            # any cut, so they are meaningful for every candidate here. `cast_overlap` is not: it is
-            # stamped by `enrich_cast_affinity` on an already-CUT list, because it needs both sides'
-            # cast lists and so is the one signal whose cost scales with the pool. Passing the dial
-            # against `in_library` would therefore score a handful of measured survivors against a
-            # majority still sitting at the 0.0 default — biasing the re-cut toward whichever
-            # candidates happened to win the SERVER-DEFAULT cut, which is precisely the "cap the
-            # dial's reach at whatever survived" failure this method exists to escape.
-            #
-            # So: cut without it, measure the bounded result, then re-cut with it. Same two-step as
-            # `_gather_pool`, and memoised, so the extra TMDB reads are bounded by
-            # `candidates_pre_rank` and paid once per distinct (pool, recency).
-            cut_without_cast = cut(in_library, 0.0)
-            if self.cfg.cast > 0:
-                candidates_mod.enrich_cast_affinity(cut_without_cast, self.ctx.tmdb, self.seeds_for(spec))
-                cut_without_cast = cut(cut_without_cast, self.cfg.cast)
-            self.recency_cuts[key] = cut_without_cast
-        return self.recency_cuts[key]
-
     def effective_recent_count(self, spec: RowSpec) -> int:
         # This person's per-row override wins, then the row's own setting, then the global default —
         # the same user -> row -> global direction the row size resolves in. pool_key already folds
@@ -2834,12 +2774,14 @@ class RowPolicy:
         )
 
     def pool_slot(self, spec: RowSpec) -> tuple:
-        """Which ranked pool this row reads: its gather (``pool_key``) plus its limits (#138).
+        """Which ranked pool this row reads: its gather (``pool_key``) plus its limits (#138) and its
+        release-date weight.
 
-        Limits are not in ``pool_key``: they only remove titles from what the gather found, so rows that
-        differ only in them share one gather and each ranks its own cut of it.
+        Neither is in ``pool_key``: they change only what is kept of the gather's finds, so rows that differ
+        only in them share one gather and each ranks its own cut of it. The weight has to apply to the
+        cut itself: re-ordering another weight's cut would cap the setting at whatever survived it.
         """
-        return (self.pool_key(spec), spec.limits().fingerprint())
+        return (self.pool_key(spec), spec.limits().fingerprint(), self.effective_recency(spec))
 
     def library_groups(self, spec: RowSpec, targets: list) -> list[tuple[RowSpec, list]]:
         """How this row is picked: each spec it is picked from, with the libraries that spec fills.
@@ -2970,10 +2912,7 @@ class RowPolicy:
                     gathered,
                     self.seeds_for(spec),
                     media=spec.media,
-                    # The SERVER's value, deliberately: this pool is shared between rows (`pool_key`
-                    # does not split on recency, so the gather is paid for once), and a row that
-                    # overrides it re-cuts the cached `in_library` in `cut_at_recency`.
-                    recency=self.cfg.recency,
+                    recency=self.effective_recency(spec),
                     limits=limits,
                     gather_stats=ranking_stats,
                     who=f"{self.user.username}/{spec.slug}",
@@ -4440,16 +4379,8 @@ def _pooled_section_picks(
         pools = policy.pools_for(spec)
         if pools is None:
             return None  # every source this row uses is down; its siblings still deliver
-        gathered, in_library, pool_for_row = pools
+        gathered, _, pool_for_row = pools
         taste = {(c.tmdb_id, c.media_type) for c in gathered} if spec.rewatch else set()
-        # A row that overrides the server's release-date weight needs its OWN truncation, not
-        # just its own ordering: the cut decides which candidates a row may select from at all,
-        # so re-ordering what the global's cut left would cap the setting at whatever survived
-        # it. Re-taken from `in_library` — the cached pre-cut list — so this costs a sort, never
-        # another gather. A row that inherits reuses the pool's cut untouched.
-        recency = policy.effective_recency(spec)
-        if recency != ctx.config.recency:
-            pool_for_row = policy.cut_at_recency(spec, in_library, recency)
         row_label = _row_log_name(spec)
         _emit(ctx, user.slug, "curating", {"candidates": len(pool_for_row), "row": row_label})
     return _build_section_picks(

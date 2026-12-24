@@ -351,8 +351,8 @@ class TestACarriedForwardPickKeepsItsRatingKey:
 
 
 class TestCastEnrichmentIsIdempotentAndLossless:
-    """Both cut sites enrich the SAME shared Candidate objects — `_candidate_pool` on the pool's cut,
-    and `RowPolicy.cut_at_recency` on an overlapping subset for a row overriding recency."""
+    """Every ranking of a gather enriches the SAME shared Candidate objects, each on an overlapping subset
+    (`rows._rank_pool`)."""
 
     def _tmdb(self, casts: dict[int, list[str]], *, fail: bool = False):
         tmdb = MagicMock()
