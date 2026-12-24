@@ -9,7 +9,6 @@ behind a spinner.
 
 from __future__ import annotations
 
-import contextlib
 import time
 
 import pytest
@@ -84,33 +83,6 @@ def test_the_login_screen_does_not_hammer_the_api_with_retries(anonymous_page: P
     page.wait_for_timeout(1500)
 
     assert not calls, f"owner-only setup state was fetched while signed out: {calls}"
-
-
-def test_the_plex_token_never_reaches_the_browser(anonymous_page: Page, app: ShortlistApp):
-    """The owner's Plex token is the keys to their server. It stays on the server.
-
-    It used to be handed to the SPA so the wizard could probe and link — which meant an XSS
-    anywhere in the UI could steal it, and (because it lived in component memory only) the
-    owner had to sign in a second time on the wizard's first step. Now the backend mints it
-    and keeps it, so neither is true.
-    """
-    page = anonymous_page
-    bodies: list[str] = []
-
-    def capture(response) -> None:
-        if "/api/auth/" in response.url:
-            with contextlib.suppress(Exception):  # streamed/redirect responses have no body
-                bodies.append(response.text())
-
-    page.on("response", capture)
-    with page.expect_response(lambda r: "/api/auth/" in r.url):
-        page.goto("/")
-    expect(page.get_by_role("button", name="Sign in with Plex")).to_be_visible(timeout=LOAD)
-    page.wait_for_load_state("networkidle")
-
-    assert bodies, "no auth response was captured, so the token check below would pass vacuously"
-    for body in bodies:
-        assert '"token"' not in body, f"an auth response carried a Plex token to the browser: {body[:200]}"
 
 
 def test_opening_the_app_renews_the_sign_in(browser: Browser, app: ShortlistApp, monkeypatch: pytest.MonkeyPatch):

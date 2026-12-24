@@ -14,29 +14,26 @@ from __future__ import annotations
 
 import contextlib
 import io
-import os
 import re
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from playwright.sync_api import Browser, Page, Route, expect
 
 from shortlist.server.auth import SESSION_COOKIE, session_serializer
-from tests.e2e.conftest import OWNER_ACCOUNT_ID, ShortlistApp, build_real_rows, stub_plex_pin
+from tests.e2e.capture import shot_path, skip_unless_capturing
+from tests.e2e.conftest import OWNER_ACCOUNT_ID, ShortlistApp, block_plex_popup, build_real_rows
 from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
 
-SHOTS_DIR = os.environ.get("SHOTS_DIR")
 LOAD = 20_000
 #: The server picker probes every address Plex advertises, including one that is deliberately
 #: unreachable — proving that means waiting out a connection timeout, not a page load.
 PROBE = 90_000
 VIEWPORT = {"width": 1440, "height": 950}
-skip_unless_capturing = pytest.mark.skipif(not SHOTS_DIR, reason="set SHOTS_DIR to capture screenshots")
 
 
 def _retina_page(browser: Browser, app: ShortlistApp, *, authenticated: bool = True) -> Iterator[Page]:
@@ -79,8 +76,7 @@ def _shot(page: Page, name: str) -> None:
 
     Playwright only writes PNG or JPEG, so the encode goes through Pillow.
     """
-    out = Path(SHOTS_DIR) / name
-    out.parent.mkdir(parents=True, exist_ok=True)
+    out = shot_path(name)
     target = page.locator("main") if _is_main_only(name) else page
     image = Image.open(io.BytesIO(target.screenshot())).convert("RGB")
     if _is_main_only(name) and image.height > MAIN_ONLY_MAX_HEIGHT:
@@ -105,17 +101,13 @@ def _crop(page: Page, path: str, name: str, size: tuple[int, int], *, width: int
     target_w, target_h = size
     keep_h = min(image.height, round(image.width * target_h / target_w))
     image = image.crop((0, 0, image.width, keep_h)).resize(size, Image.LANCZOS)
-    out = Path(SHOTS_DIR) / name
-    out.parent.mkdir(parents=True, exist_ok=True)
-    image.save(out, "WEBP", quality=88, method=6)
+    image.save(shot_path(name), "WEBP", quality=88, method=6)
 
 
 README_SIZE = (1920, 1200)  # 16:10, so every README image has the same shape
 README_PAD = 72
 README_RADIUS = 24  # 12px at 1x
 README_FADE = 120  # px at 2x: the bottom of a cut-off crop fades into the page colour
-#: Text the crop starts at, per image, so it shows the page's most telling part. None starts at the top.
-README_TOPS: dict[str, str | None] = {"picks": None, "dashboard": "Impact", "add-row": None, "rows": None}
 
 
 def _framed(content: Image.Image) -> Image.Image:
@@ -187,9 +179,7 @@ def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str |
     cut = image.crop((0, start, image.width, min(image.height, start + window)))
     if start + window < image.height:
         cut = _fade_bottom(cut)
-    out = Path(SHOTS_DIR) / name
-    out.parent.mkdir(parents=True, exist_ok=True)
-    _framed(cut).save(out, "WEBP", quality=86, method=6)
+    _framed(cut).save(shot_path(name), "WEBP", quality=86, method=6)
 
 
 def _users_by_name(app: ShortlistApp) -> dict:
@@ -460,7 +450,7 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     _capture(shot_page, "/rows/new", "templates.webp", wait="What this row will look like")
 
     _readme_shot(shot_page, f"/users/{sarah}", "readme-picks.webp", wait="Because you watched")
-    _readme_shot(shot_page, "/", "readme-dashboard.webp", wait="Impact", start_at=README_TOPS["dashboard"])
+    _readme_shot(shot_page, "/", "readme-dashboard.webp", wait="Impact", start_at="Impact")
     _readme_shot(shot_page, "/rows/new", "readme-add-row.webp", wait="What this row will look like")
     _readme_shot(shot_page, "/rows", "readme-rows.webp", wait="Picked for You")
 
@@ -476,7 +466,7 @@ def test_capture_wizard_screenshot(fresh_shot_page: Page, fresh_app: ShortlistAp
     """
     pms_url, _, _ = fake_plex
     page = fresh_shot_page
-    stub_plex_pin(page, fresh_app)
+    block_plex_popup(page)
 
     page.goto("/setup")
     expect(page.get_by_role("heading", name="Welcome")).to_be_visible(timeout=LOAD)

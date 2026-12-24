@@ -7,19 +7,18 @@ the fake, and Playwright drives a browser against it. Run with `pytest -m e2e`
 Two boundaries are faked so the suite never touches the network:
 - PMS + plex.tv          -> tests/fakes/fake_plex.py (real HTTP on loopback)
 - TMDB                   -> `_make_fake_tmdb` below (real HTTP on loopback)
-The Plex PIN endpoints are stubbed in the BROWSER instead (`stub_plex_pin`), because that is
-the one flow whose contract is "the SPA polls until plex.tv says linked".
+The Plex sign-in runs for real against the fake plex.tv. Only the popup the human would use is
+blocked in the browser (`block_plex_popup`).
 """
 
 from __future__ import annotations
 
-import os
-import socket
+import contextlib
 import sqlite3
 import time
 from collections.abc import Iterator
 from contextlib import closing
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
 from pathlib import Path
 
 import httpx
@@ -35,18 +34,37 @@ from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serialize
 from shortlist.server.db.models import Server, User
 from shortlist.server.main import create_app
 from shortlist.server.settings_store import SettingsStore
+from tests.e2e.capture import SHOTS_DIR
 from tests.fakes.fake_plex import FakeHistoryEntry, FakePlexState, make_fake_plex, make_fake_plextv, seed_state
 from tests.uvicorn_thread import UvicornThread
 
 #: The built SPA these tests drive, and the sources it is built from.
 _REPO = Path(__file__).resolve().parents[2]
-_DIST = _REPO / "web" / "dist"
-_SRC = _REPO / "web" / "src"
+_WEB = _REPO / "web"
+_DIST = _WEB / "dist"
+#: What `pnpm -C web build` reads besides `web/src`. `vite.config.ts` reaches nothing outside `web/`.
+SPA_BUILD_CONFIG = (
+    "index.html",
+    "vite.config.ts",
+    "tailwind.config.ts",
+    "postcss.config.js",
+    "package.json",
+    "pnpm-lock.yaml",
+)
+
+
+def newest_build_input(web: Path) -> Path:
+    """The most recently changed file the SPA build reads. Vitest files are left out: the build never sees them."""
+    src = web / "src"
+    sources = (
+        f for f in src.rglob("*") if f.is_file() and ".test." not in f.name and not f.is_relative_to(src / "test")
+    )
+    return max([*sources, *(web / name for name in SPA_BUILD_CONFIG)], key=lambda f: f.stat().st_mtime)
 
 
 @pytest.fixture(scope="session", autouse=True)
 def _refuse_a_stale_spa() -> None:
-    """Fail loudly if `web/dist` is older than `web/src`.
+    """Fail loudly if `web/dist` is older than anything it is built from.
 
     This suite drives the BUILT bundle and does not build it, so an unbuilt change is invisible: the
     tests pass, against the previous UI. That is not hypothetical — a dashboard redesign that broke
@@ -63,12 +81,12 @@ def _refuse_a_stale_spa() -> None:
     """
     if not _DIST.exists():
         pytest.fail("web/dist is missing — build the SPA first: pnpm -C web build", pytrace=False)
-    newest_src = max((f.stat().st_mtime for f in _SRC.rglob("*") if f.is_file()), default=0)
+    newest_input = newest_build_input(_WEB)
     newest_dist = max((f.stat().st_mtime for f in _DIST.rglob("*") if f.is_file()), default=0)
-    if newest_src > newest_dist:
+    if newest_input.stat().st_mtime > newest_dist:
         pytest.fail(
-            "web/dist is older than web/src — these tests would run against the PREVIOUS UI and "
-            "pass. Rebuild first: pnpm -C web build",
+            f"web/dist is older than {newest_input.relative_to(_REPO)} — these tests would run against the "
+            "PREVIOUS UI and pass. Rebuild first: pnpm -C web build",
             pytrace=False,
         )
 
@@ -89,27 +107,6 @@ MIKE_WATCHED = [*range(305, 317)]
 # The owner watches too — filed by PMS under its LOCAL account id, never their plex.tv one. Seeding
 # this under `owner_account_id` would make the owner look like a cold-start user forever.
 OWNER_WATCHED = [*range(109, 117), *range(313, 317)]
-
-
-def _free_port(preferred: int | None = None) -> int:
-    """A bindable localhost port, taking `preferred` when it happens to be free.
-
-    Only the capture run asks for one. The wizard screenshot shows the address it actually probed,
-    and an ephemeral port made the docs site advertise `http://127.0.0.1:58041` — which is not a
-    number any Plex install has ever used, on the screen whose job is "this is what connecting
-    looks like". 32400 is, and a Plex on the same box really is reachable there.
-    """
-    if preferred is not None:
-        with socket.socket() as sock:
-            try:
-                sock.bind(("127.0.0.1", preferred))
-            except OSError:
-                pass  # already taken — fall through to an ephemeral one rather than fail the run
-            else:
-                return preferred
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
 
 
 @dataclass
@@ -206,18 +203,24 @@ class ShortlistApp:
 def fake_plex() -> Iterator[tuple[str, str, FakePlexState]]:
     """Fake PMS + fake plex.tv, booted once for the session."""
     state = seed_state()
-    # Plex's own port while capturing, so the wizard screenshot shows an address a reader
-    # recognises. Ordinary runs stay ephemeral: parallel workers would otherwise all want 32400.
-    pms = UvicornThread(make_fake_plex(state), _free_port(32400 if os.environ.get("SHOTS_DIR") else None))
-    plextv = UvicornThread(make_fake_plextv(state), _free_port())
+    pms_app = make_fake_plex(state)
+    pms = None
+    # Plex's own port while capturing, so the wizard screenshot shows an address a reader recognises, not an
+    # ephemeral one no Plex install ever used. Ordinary runs stay ephemeral: parallel workers would otherwise
+    # all want 32400. A port that is already taken (a Plex on this box) falls back to a free one.
+    if SHOTS_DIR:
+        with contextlib.suppress(OSError):
+            pms = UvicornThread(pms_app, 32400)
+    pms = pms or UvicornThread(pms_app)
+    plextv = UvicornThread(make_fake_plextv(state))
     pms.start()
     plextv.start()
     pms.wait_until_up("/identity")
     plextv.wait_until_up("/api/users")
     # The server picker asks plex.tv what addresses a server advertises, so the fake plex.tv
     # has to know where the fake PMS ended up listening.
-    state.pms_url = f"http://127.0.0.1:{pms.port}"
-    yield f"http://127.0.0.1:{pms.port}", f"http://127.0.0.1:{plextv.port}", state
+    state.pms_url = pms.url
+    yield pms.url, plextv.url, state
     pms.stop()
     plextv.stop()
 
@@ -423,10 +426,10 @@ def _make_fake_tmdb(state: FakePlexState) -> FastAPI:
 @pytest.fixture(scope="session")
 def fake_tmdb(fake_plex) -> Iterator[str]:
     _, _, state = fake_plex
-    server = UvicornThread(_make_fake_tmdb(state), _free_port())
+    server = UvicornThread(_make_fake_tmdb(state))
     server.start()
     server.wait_until_up("/configuration")
-    yield f"http://127.0.0.1:{server.port}"
+    yield server.url
     server.stop()
 
 
@@ -435,39 +438,21 @@ def _no_share_filter_waits(no_share_filter_waits) -> None:
     """Every e2e run skips the share-filter waits (see tests/conftest.py)."""
 
 
-@pytest.fixture(autouse=True)
-def reset_fake_plex(fake_plex) -> Iterator[FakePlexState]:
-    """Re-seed the (session-scoped, mutable) fake Plex state before every test.
+#: What the harness itself sets on the shared state (the fake PMS's address), so a reset keeps it.
+_HARNESS_OWNED = frozenset({"pms_url"})
 
-    Runs create collections and rewrite share filters on the fake; without this, one test's
-    writes would decide the next test's starting point.
+
+def restore_fake_plex(state: FakePlexState) -> None:
+    """Put the shared fake Plex back to a freshly seeded server, with this suite's longer watch history.
+
+    Every field is replaced, so one added to `FakePlexState` cannot carry over from one test to the next.
+    The object itself stays: the fake servers hold it and read it at request time.
     """
-    _, _, state = fake_plex
     fresh = seed_state()
-    state.collections.clear()
-    # A library a test ADDED, dropped before the next one runs. Only the extras: sections 1 and 2 are
-    # the objects `state.movies`/`state.shows` resolve through, so replacing them wholesale here
-    # would make the two lines below clear and then re-fill the same dict from itself.
-    for key in [key for key in state.sections if key not in fresh.sections]:
-        del state.sections[key]
-    state.movies.clear()
-    state.movies.update(fresh.movies)
-    state.shows.clear()
-    state.shows.update(fresh.shows)
-    state.users.clear()
-    state.users.update(fresh.users)
+    for field in fields(state):
+        if field.name not in _HARNESS_OWNED:
+            setattr(state, field.name, getattr(fresh, field.name))
     state.history.clear()
-    # Every mutable collection on the state needs a line here, and this list is maintained BY HAND —
-    # deliberately, because a blanket copy from `fresh` would clobber the fields the harness owns
-    # (`pms_url`, set only once the fake server has a port). That makes it the kind of fixture a new
-    # field silently escapes: `user_ratings` was added without one of these lines, so a test that
-    # rated something left the rating in place for whatever ran next, and the test asserting "nobody
-    # has rated anything" failed depending purely on execution order. It passed locally and failed in
-    # CI. If you add a field to FakePlexState that a test can write, add its reset here.
-    state.user_ratings.clear()
-    # The same omission `user_ratings` was fixed for: a test calling `watch_episodes` left a show
-    # part-watched for whatever ran next, which is an order-dependent failure that passes locally.
-    state.partial_shows.clear()
     for account_id, keys in (
         (201, SARAH_WATCHED),
         (202, MIKE_WATCHED),
@@ -477,25 +462,24 @@ def reset_fake_plex(fake_plex) -> Iterator[FakePlexState]:
             state.history.append(
                 FakeHistoryEntry(account_id=account_id, rating_key=rating_key, viewed_at=1_752_000_000 + offset)
             )
-    state.next_rating_key = 5000
-    yield state
 
 
-def _boot_app(config_dir: Path) -> tuple[FastAPI, UvicornThread]:
-    fastapi_app = create_app(config_dir=config_dir)
-    server = UvicornThread(fastapi_app, _free_port())
-    server.start()
-    server.wait_until_up("/api/system/health")
-    # The PIN flow stashes the owner's Plex token server-side (it never goes to the browser);
-    # the browser-level PIN stub can't do that, so stand in for it here.
-    fastapi_app.state.pending_plex_tokens[OWNER_ACCOUNT_ID] = "owner-token"
-    return fastapi_app, server
+@pytest.fixture(autouse=True)
+def reset_fake_plex(fake_plex) -> FakePlexState:
+    """Re-seed the (session-scoped, mutable) fake Plex state before every test.
+
+    Runs create collections and rewrite share filters on the fake; without this, one test's
+    writes would decide the next test's starting point.
+    """
+    _, _, state = fake_plex
+    restore_fake_plex(state)
+    return state
 
 
 @pytest.fixture
-def app(fake_plex, fake_tmdb, reset_fake_plex, tmp_path: Path, monkeypatch) -> Iterator[ShortlistApp]:
-    """The real Shortlist app pointed at the fakes, with setup already completed."""
-    pms_url, plextv_url, state = fake_plex
+def _outside_services(fake_plex, fake_tmdb, monkeypatch) -> None:
+    """Point every address Shortlist calls out to at the fakes."""
+    _, plextv_url, _ = fake_plex
     monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plextv_url)  # engine uses absolute plex.tv URLs
     monkeypatch.setattr("shortlist.server.auth.PLEXTV", plextv_url)  # the PIN flow has its own constant
     # The server picker and the capability probe each did `from ...plextv import PLEXTV`, binding the
@@ -505,8 +489,50 @@ def app(fake_plex, fake_tmdb, reset_fake_plex, tmp_path: Path, monkeypatch) -> I
     monkeypatch.setattr("shortlist.server.services.setup_probe.PLEXTV", plextv_url)
     monkeypatch.setattr("shortlist.engine.clients.tmdb.API", fake_tmdb)
 
-    fastapi_app, server = _boot_app(tmp_path)
 
+@contextlib.contextmanager
+def _serving(config_dir: Path, state: FakePlexState) -> Iterator[tuple[FastAPI, ShortlistApp]]:
+    """The real app over `config_dir`, served on a free loopback port for as long as the block runs."""
+    fastapi_app = create_app(config_dir=config_dir)
+    server = UvicornThread(fastapi_app)
+    server.start()
+    server.wait_until_up("/api/system/health")
+    try:
+        yield (
+            fastapi_app,
+            ShortlistApp(
+                url=server.url,
+                session_secret=fastapi_app.state.session_secret,
+                config_dir=config_dir,
+                pms_url=state.pms_url,
+            ),
+        )
+    finally:
+        server.stop()
+
+
+@pytest.fixture
+def app(reset_fake_plex: FakePlexState, _outside_services, tmp_path: Path) -> Iterator[ShortlistApp]:
+    """The real Shortlist app pointed at the fakes, with setup already completed."""
+    with _serving(tmp_path, reset_fake_plex) as (fastapi_app, shortlist_app):
+        _complete_setup(fastapi_app, reset_fake_plex)
+        yield shortlist_app
+
+
+@pytest.fixture
+def fresh_app(reset_fake_plex: FakePlexState, _outside_services, tmp_path: Path) -> Iterator[ShortlistApp]:
+    """A never-configured Shortlist: no server linked, no users, setup NOT completed.
+
+    This is what a first boot looks like, so `/` bounces to `/setup` and the wizard is the
+    only thing the owner can reach.
+    """
+    with _serving(tmp_path, reset_fake_plex) as (_, shortlist_app):
+        yield shortlist_app
+
+
+def _complete_setup(fastapi_app: FastAPI, state: FakePlexState) -> None:
+    """What the wizard would have stored: the linked server and the people on it."""
+    pms_url = state.pms_url
     with fastapi_app.state.sessions() as session:
         store = SettingsStore(session, fastapi_app.state.secrets)
         store.set("plex.url", pms_url)
@@ -543,43 +569,6 @@ def app(fake_plex, fake_tmdb, reset_fake_plex, tmp_path: Path, monkeypatch) -> I
                 )
             )
         session.commit()
-
-    yield ShortlistApp(
-        url=f"http://127.0.0.1:{server.port}",
-        session_secret=fastapi_app.state.session_secret,
-        config_dir=tmp_path,
-        pms_url=state.pms_url,
-    )
-    server.stop()
-
-
-@pytest.fixture
-def fresh_app(fake_plex, fake_tmdb, reset_fake_plex, tmp_path: Path, monkeypatch) -> Iterator[ShortlistApp]:
-    """A never-configured Shortlist: no server linked, no users, setup NOT completed.
-
-    This is what a first boot looks like, so `/` bounces to `/setup` and the wizard is the
-    only thing the owner can reach.
-    """
-    _, plextv_url, _ = fake_plex
-    monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plextv_url)
-    # The auth module has its OWN plex.tv constant (the PIN flow) — without this the real sign-in
-    # would reach for the internet, and the e2e would have to forge the session cookie instead of
-    # letting the product mint it.
-    monkeypatch.setattr("shortlist.server.auth.PLEXTV", plextv_url)
-    # The server picker and capability probe each bind their own PLEXTV name
-    # (`from ...plextv import PLEXTV`), so they must be redirected here too or the wizard's first
-    # step reaches the real plex.tv (a 401 listing servers, an HTTPStatusError probing plex_pass).
-    monkeypatch.setattr("shortlist.server.api.setup.PLEXTV", plextv_url)
-    monkeypatch.setattr("shortlist.server.services.setup_probe.PLEXTV", plextv_url)
-    monkeypatch.setattr("shortlist.engine.clients.tmdb.API", fake_tmdb)
-
-    fastapi_app, server = _boot_app(tmp_path)
-    yield ShortlistApp(
-        url=f"http://127.0.0.1:{server.port}",
-        session_secret=fastapi_app.state.session_secret,
-        config_dir=tmp_path,
-    )
-    server.stop()
 
 
 # --------------------------------------------------------------------------------------
@@ -662,18 +651,15 @@ def build_real_rows(app: ShortlistApp) -> dict:
     return run
 
 
-def stub_plex_pin(page: Page, app: ShortlistApp | None = None, *, username: str = "owner") -> None:
+def block_plex_popup(page: Page) -> None:
     """Block only the plex.tv POPUP — the human's trip to plex.tv/link.
 
     Shortlist's own PIN endpoints are NOT stubbed: they run for real against the fake plex.tv, which
     serves `/api/v2/pins` and `/api/v2/user`. That matters because those endpoints are what mint
-    the session cookie. An earlier version of this fixture forged the cookie itself, which meant
-    every e2e would still pass if `poll_pin` stopped setting one — the sign-in being tested was
-    the fixture's, not the product's.
-
-    `app` is accepted (and ignored) so callers need not care which mechanism is in play.
+    the session cookie and keep the owner's Plex token server-side. An earlier version of this
+    fixture forged the cookie itself, which meant every e2e would still pass if `poll_pin` stopped
+    setting one — the sign-in being tested was the fixture's, not the product's.
     """
-    del app, username  # nothing left to fake on our side
     # Routed on the CONTEXT, not the page: the wizard opens a plex.tv popup, which is a separate
     # page — a page-scoped route would let it hit the real network.
     page.context.route("https://app.plex.tv/**", lambda route: route.fulfill(body="ok", content_type="text/html"))

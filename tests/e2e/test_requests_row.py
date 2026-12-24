@@ -15,7 +15,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from shortlist.engine.delivery import strip_marker
-from tests.e2e.conftest import ShortlistApp, _free_port
+from tests.e2e.conftest import ShortlistApp
 from tests.fakes.fake_arr import (
     ARR_API_KEY,
     REQUESTED_MOVIE_KEY,
@@ -47,16 +47,16 @@ def fake_request_sources(fake_plex) -> Iterator[RequestSourceUrls]:
     """Fake Overseerr, Radarr and Sonarr, booted once for the module beside the fake Plex."""
     _, _, state = fake_plex
     servers = {
-        "overseerr": UvicornThread(make_fake_seerr(state), _free_port()),
-        "radarr": UvicornThread(make_fake_arr("radarr", state), _free_port()),
-        "sonarr": UvicornThread(make_fake_arr("sonarr", state), _free_port()),
+        "overseerr": UvicornThread(make_fake_seerr(state)),
+        "radarr": UvicornThread(make_fake_arr("radarr", state)),
+        "sonarr": UvicornThread(make_fake_arr("sonarr", state)),
     }
     for server in servers.values():
         server.start()
     servers["overseerr"].wait_until_up("/api/v1/status")
     servers["radarr"].wait_until_up("/api/v3/system/status")
     servers["sonarr"].wait_until_up("/api/v3/system/status")
-    yield RequestSourceUrls(**{name: f"http://127.0.0.1:{server.port}" for name, server in servers.items()})
+    yield RequestSourceUrls(**{name: server.url for name, server in servers.items()})
     for server in servers.values():
         server.stop()
 

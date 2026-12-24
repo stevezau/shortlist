@@ -5,20 +5,22 @@ it crosses every boundary (plex.tv PIN, PMS probe, plex.tv user sync, SSE, the e
 every one of those crossings is a contract two unit suites can each pass while disagreeing
 with the other.
 
-Everything except the plex.tv PIN handshake is real: the SPA calls the real API, which drives
-the real engine against the fake PMS/plex.tv/TMDB.
+The SPA calls the real API, which signs in against the fake plex.tv and drives the real engine
+against the fake PMS/plex.tv/TMDB. Only the plex.tv popup the human would use is blocked.
 """
 
 from __future__ import annotations
 
+import contextlib
 import re
 
 import pytest
-from playwright.sync_api import Page, expect
+from playwright.sync_api import Error as PlaywrightError
+from playwright.sync_api import Page, Request, expect
 
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.privacy import group_excludes
-from tests.e2e.conftest import ShortlistApp, group_code_of, split_exclude_filter, stub_plex_pin
+from tests.e2e.conftest import ShortlistApp, block_plex_popup, group_code_of, split_exclude_filter
 from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS, FakePlexState
 
 pytestmark = pytest.mark.e2e
@@ -137,11 +139,28 @@ def _pick_users(page: Page, *usernames: str) -> None:
             expect(toggle).not_to_be_checked(timeout=LOAD)
 
 
+def _record_api_bodies(page: Page) -> list[tuple[str, str]]:
+    """The URL and body of every API response the page reads to the end, as they arrive."""
+    bodies: list[tuple[str, str]] = []
+
+    def record(request: Request) -> None:
+        response = request.response()
+        if "/api/" not in request.url or response is None:
+            return
+        # A redirect or an event stream has no body the browser will hand back.
+        with contextlib.suppress(PlaywrightError):
+            bodies.append((request.url, response.text()))
+
+    page.on("requestfinished", record)
+    return bodies
+
+
 def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp, fake_plex):
     """The whole wizard, start to finish, exactly as an owner would walk it."""
     page, app = fresh_page, fresh_app
     pms_url, _, state = fake_plex
-    stub_plex_pin(page, app)
+    block_plex_popup(page)
+    bodies = _record_api_bodies(page)
 
     page.goto("/")
     expect(page).to_have_url(re.compile(r"/setup$"), timeout=LOAD)
@@ -192,6 +211,14 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
 
     page.get_by_role("button", name="Go to dashboard").click()
     expect(page.get_by_role("heading", name="Dashboard")).to_be_visible(timeout=LOAD)
+
+    # The owner's Plex token is the keys to their server: the sign-in keeps it server-side, so nothing the
+    # browser was sent on the way through may hold it.
+    seen = [url for url, _ in bodies]
+    assert any("/api/auth/pin/" in url for url in seen), f"the sign-in poll was not captured: {seen}"
+    assert any("/api/setup/" in url for url in seen), f"no setup response was captured: {seen}"
+    leaked = [url for url, body in bodies if state.owner_token in body]
+    assert leaked == [], f"the Plex token reached the browser in: {leaked}"
 
     # --- What actually happened on the server ---------------------------------------------
     setup_state = app.api("GET", "/api/setup/state").json()
@@ -308,7 +335,7 @@ def test_choosing_a_local_curator_saves_its_url(fresh_page: Page, fresh_app: Sho
     OpenAI-compatible API, so a card per runtime was one capability wearing several hats."""
     page, app = fresh_page, fresh_app
     pms_url, _, _ = fake_plex
-    stub_plex_pin(page, app)
+    block_plex_popup(page)
 
     page.goto("/")
     _connect_plex(page, pms_url)
@@ -320,15 +347,14 @@ def test_choosing_a_local_curator_saves_its_url(fresh_page: Page, fresh_app: Sho
 
     app.wait_for_setting("curator.provider", "openai_compatible", timeout_s=5)
     settings = app.api("GET", "/api/settings").json()
-    assert settings["curator.provider"] == "openai_compatible"
     assert settings["curator.openai_base_url"] == "http://127.0.0.1:11434"
 
 
 def test_wizard_resumes_on_the_same_step_after_a_reload(fresh_page: Page, fresh_app: ShortlistApp, fake_plex):
     """A refresh mid-wizard must not restart it: progress is persisted server-side per step."""
-    page, app = fresh_page, fresh_app
+    page = fresh_page
     pms_url, _, _ = fake_plex
-    stub_plex_pin(page, app)
+    block_plex_popup(page)
 
     page.goto("/")
     _connect_plex(page, pms_url)

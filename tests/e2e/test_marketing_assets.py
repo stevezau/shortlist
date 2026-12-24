@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import html
 import io
-import os
 import re
 from pathlib import Path
 from xml.etree import ElementTree
@@ -30,12 +29,10 @@ import pytest
 from PIL import Image
 from playwright.sync_api import Browser
 
+from tests.e2e.capture import shot_path, skip_unless_capturing
 from tests.e2e.conftest import ShortlistApp, build_real_rows
 
 pytestmark = pytest.mark.e2e
-
-SHOTS_DIR = os.environ.get("SHOTS_DIR")
-skip_unless_capturing = pytest.mark.skipif(not SHOTS_DIR, reason="set SHOTS_DIR to capture screenshots")
 
 #: The docs site's own tokens (docs/assets/css/main.css). Duplicated rather than imported because
 #: these images are rendered by a browser that never loads the site's stylesheet — keeping the hex
@@ -57,12 +54,6 @@ PALETTE = """
 TILES = 5
 
 
-def _shot_path(name: str) -> Path:
-    out = Path(SHOTS_DIR) / name
-    out.parent.mkdir(parents=True, exist_ok=True)
-    return out
-
-
 def _rows_visible_to(app: ShortlistApp, account_id: int) -> list[tuple[int, str, list[dict[str, str]]]]:
     """Every Shortlist row on that account's own Plex Home, with the items inside it.
 
@@ -73,8 +64,7 @@ def _rows_visible_to(app: ShortlistApp, account_id: int) -> list[tuple[int, str,
 
     Returns:
         One `(rating_key, row title, tiles)` per visible row, in hub order. A tile carries the
-        item's key, title, year and artwork path: both pictures draw posters, and the key is what
-        lets the hero assert it is not advertising something the viewer already watched.
+        item's title and artwork path.
     """
     rows: list[tuple[int, str, list[dict[str, str]]]] = []
     for hub in app.plex_hubs_as(account_id):
@@ -91,12 +81,7 @@ def _rows_visible_to(app: ShortlistApp, account_id: int) -> list[tuple[int, str,
         container = ElementTree.fromstring(response.text)
         # Plex serves movies as <Video> and shows as <Directory>; a row can hold either.
         tiles = [
-            {
-                "key": element.get("ratingKey") or "",
-                "title": title,
-                "year": element.get("year") or "",
-                "thumb": element.get("thumb") or "",
-            }
+            {"title": title, "thumb": element.get("thumb") or ""}
             for element in container
             if element.tag in ("Video", "Directory") and (title := element.get("title"))
         ]
@@ -272,15 +257,11 @@ def test_capture_two_account_image(browser: Browser, app: ShortlistApp, reset_fa
     page.set_content(_two_account_html(columns))
     # Posters come off the fake PMS over HTTP, so the columns are empty until they land.
     page.wait_for_load_state("networkidle")
-    # JPEG, not the PNG the app screenshots use: this one is almost entirely photographic cover art,
-    # which costs 1.8MB as a PNG against 0.5MB here, and it sits on the home page. The app shots stay
-    # PNG — they are dense small text, where JPEG ringing is visible and the saving is much smaller.
     # WebP for the same reason as the app captures: this one is almost entirely photographic cover
     # art, which costs 1.8MB as a PNG and 0.5MB as a JPEG against 0.2MB here, and it sits on the
-    # home page. `social-preview` stays a PNG — it is an og:image, and the platforms that unfurl it
-    # are the one place WebP support is still not safe to assume.
+    # home page.
     shot = page.locator("body").screenshot()
-    Image.open(io.BytesIO(shot)).convert("RGB").save(_shot_path("two-account.webp"), "WEBP", quality=88, method=6)
+    Image.open(io.BytesIO(shot)).convert("RGB").save(shot_path("two-account.webp"), "WEBP", quality=88, method=6)
     context.close()
 
 
@@ -317,6 +298,6 @@ def test_capture_social_preview(browser: Browser) -> None:
     # first bytes of the response to size the image.
     shot = page.screenshot()
     Image.open(io.BytesIO(shot)).convert("RGB").save(
-        _shot_path("social-preview.jpg"), "JPEG", quality=90, optimize=True, progressive=False
+        shot_path("social-preview.jpg"), "JPEG", quality=90, optimize=True, progressive=False
     )
     context.close()
