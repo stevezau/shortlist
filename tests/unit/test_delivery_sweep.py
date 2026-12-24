@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, call
 
 import pytest
+from loguru import logger
 
 from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import PlexClient
@@ -387,10 +388,9 @@ class TestSweepBrokenRows:
 class TestAnUnlabelledRowIsNeverLeftBehind:
     """A collection without a `shortlist_*` label is invisible to Shortlist forever.
 
-    `find_owned_collection`, `owned_collections`, `sweep_unhidable_rows` and uninstall ALL match
-    on that label prefix. So a row created but not labelled can never be found, never be hidden
-    by a share filter, and never be cleaned up — it just sits there, visible to everyone. Create
-    and label must therefore succeed together or not at all.
+    Every label lookup matches on that prefix, so a row created but not labelled is hidden by no share
+    filter and everyone sees it until `sweep_broken_rows` finds it by its title marker and deletes it.
+    Create and label must therefore succeed together, or delivery deletes the row itself.
     """
 
     def test_a_failure_to_label_deletes_the_row_it_just_created(self, engine_config: EngineConfig):
@@ -411,11 +411,12 @@ class TestAnUnlabelledRowIsNeverLeftBehind:
         created.delete.assert_called_once()
 
     def test_the_original_failure_is_raised_even_if_the_cleanup_also_fails(self, engine_config: EngineConfig):
-        """The owner needs to know the LABEL write failed — that is the actionable fault. The
-        orphan is logged with its ratingKey for a human to remove by hand."""
+        """The owner needs to know the LABEL write failed — that is the actionable fault. The log says what
+        is left on Plex, why the delete failed (never its message, which can carry a token) and that the
+        sweep removes it."""
         movies = _section("Movies", "movie", 1)
-        created = MagicMock()
-        created.delete.side_effect = RuntimeError("PMS still down")
+        created = MagicMock(ratingKey=4321)
+        created.delete.side_effect = RuntimeError("(500) internal_server_error; http://pms?X-Plex-Token=secret")
         plex = MagicMock(spec=PlexClient)
         plex.fetch_items.return_value = ([], [])
         plex.sections.return_value = [movies]
@@ -425,8 +426,21 @@ class TestAnUnlabelledRowIsNeverLeftBehind:
         plex.create_collection.return_value = created
         plex.stored_label.side_effect = RuntimeError("label write failed")
 
-        with pytest.raises(RuntimeError, match="label write failed"):
-            deliver_rows(plex, make_profile(), picks(), engine_config)
+        records: list = []
+        sink = logger.add(lambda message: records.append(message.record), level="ERROR")
+        try:
+            with pytest.raises(RuntimeError, match="label write failed"):
+                deliver_rows(plex, make_profile(), picks(), engine_config)
+        finally:
+            logger.remove(sink)
+
+        left = [r for r in records if "could not delete it" in r["message"]]
+        assert len(left) == 1, [r["message"] for r in records]
+        assert left[0]["level"].name == "ERROR"
+        assert "ratingKey 4321" in left[0]["message"]
+        assert "RuntimeError, HTTP 500" in left[0]["message"]
+        assert "next sweep deletes it" in left[0]["message"]
+        assert "secret" not in left[0]["message"]
 
 
 class TestARowSharingItsTagWithOthers:

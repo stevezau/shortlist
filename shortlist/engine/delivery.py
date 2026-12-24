@@ -1505,9 +1505,9 @@ def _create_labelled_collection(
     With `plex_sort` the collection is a smart row over the ids of the picks Plex still holds, sorted by
     Plex, so it is never queued for the ordering pass.
 
-    A collection with no shortlist_* label is invisible to every lookup we have — all of them key off
-    that prefix — so nothing would ever find it again, no filter could hide it, and it would be
-    visible to everyone forever. Create and label must therefore succeed together or not at all.
+    A collection with no shortlist_* label is invisible to every label lookup, so no share filter can
+    hide it and only the sweep can find it, by its title marker. Create and label therefore succeed
+    together, or the row is deleted here.
     Returns the stored (Plex title-cased) label, the new collection — whose ratingKey is the ledger's
     handle on it, and the only one that survives a title the next run renders differently — and the
     ratingKeys of picks that had vanished from Plex, which the new collection does not hold.
@@ -1521,7 +1521,7 @@ def _create_labelled_collection(
             "{}: {} pick(s) vanished from Plex before '{}' was created: {}",
             profile.username,
             len(vanished),
-            title,
+            display,
             ", ".join(sorted(gone)),
         )
     if picks and not items and vanished:
@@ -1560,18 +1560,17 @@ def _create_labelled_collection(
         logger.error("{}: could not label the new row in '{}' — removing it", profile.username, section.title)
         try:
             collection.delete()
-        except Exception:
-            # Two PMS failures back to back. Name the orphan loudly: it is unlabelled, so no
-            # future run can find it, and only a human with this ratingKey can remove it.
-            logger.critical(
-                "{}: ORPHANED COLLECTION — '{}' (ratingKey {}) in '{}' exists with NO shortlist "
-                "label. Shortlist cannot find or remove it and no share filter can hide it. "
-                "Delete it in Plex (find it by ratingKey — the title carries invisible "
-                "characters and will not match a search).",
+        except Exception as exc:
+            # Two PMS failures back to back. The label may still have landed (`stored_label` can raise after
+            # its write), so this does not claim the row has none. The sweep finds it by its title marker.
+            logger.error(
+                "{}: the new row '{}' (ratingKey {}) in '{}' could not be labelled, and Shortlist could not delete it "
+                "({}). If it has no label, other people may see it until the next sweep deletes it.",
                 profile.username,
                 display,
                 getattr(collection, "ratingKey", "?"),
                 section.title,
+                _failure_reason(exc),
             )
         raise
     # Normally a FREE no-op now: the label went on in the create write above, so this sees it in the
@@ -1601,7 +1600,7 @@ def _create_labelled_collection(
         profile.username,
         display,
         section.title,
-        len(picks),
+        len(items),
         stored,
     )
     return stored, collection, vanished
@@ -1819,7 +1818,7 @@ def _find_this_rows_collection(
             logger.debug(
                 "{}: matched '{}' in '{}' by ledger ratingKey {} — retitling in place",
                 who,
-                title,
+                log_title(title),
                 section.title,
                 delivered_key,
             )
@@ -2394,7 +2393,7 @@ def _deliver_one(
         profile.username,
         display,
         section.title,
-        len(picks),
+        len(wanted_keys),
         stored,
         sort_note,
     )
