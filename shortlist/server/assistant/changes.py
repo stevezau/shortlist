@@ -50,7 +50,7 @@ PLAN_TTL = timedelta(minutes=15)
 # ungranted names, values, targets or destinations in doing so.
 _REVIEW_CATEGORIES = {
     "configuration": ("configuration",),
-    "generation": ("theme_generation",),
+    "configured_run": ("run",),
     "maintenance": ("maintenance",),
     "people": ("people",),
     "requests": ("requests",),
@@ -62,13 +62,13 @@ _REVIEW_CATEGORIES = {
 }
 _REVIEW_EFFECT_CATEGORIES = {
     "assistant.converge": "configuration_convergence",
-    "assistant.generate_theme": "provider_generation",
     "assistant.request_send": "acquisition_dispatch",
     "assistant.run": "bounded_run",
+    "sync.users": "people_sync",
 }
 _REVIEW_ACTIONS = {
     "configuration": frozenset(),
-    "generation": frozenset(),
+    "configured_run": frozenset(),
     "maintenance": frozenset(),
     "people": frozenset(),
     "requests": frozenset({"archive", "reject", "restore", "send"}),

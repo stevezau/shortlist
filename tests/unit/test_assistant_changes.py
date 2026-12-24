@@ -1,14 +1,17 @@
 """Assistant changes commit configuration, audit and owed jobs as one durable operation."""
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
+from shortlist.server.assistant import changes as changes_module
 from shortlist.server.assistant.changes import (
     AccessRequirements,
     ChangeError,
@@ -19,6 +22,7 @@ from shortlist.server.assistant.changes import (
     fingerprint,
 )
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
+from shortlist.server.assistant.runtime import build_change_service
 from shortlist.server.assistant_auth import GrantConstraints
 from shortlist.server.db.models import Event, Job, Setting
 from tests.db_helpers import create_schema, disposing_engine
@@ -358,3 +362,21 @@ def test_operation_reservation_failure_rolls_back_configuration_receipt_and_outb
         assert list(session.scalars(select(AssistantOperation))) == []
         assert list(session.scalars(select(Job))) == []
         assert session.get(AssistantChange, plan["change_id"]).operation_id is None
+
+
+def test_every_registered_change_kind_has_a_review_preview_category():
+    registered = build_change_service(SimpleNamespace(sessions=None, secrets=None)).adapters
+
+    assert set(registered) == set(changes_module._REVIEW_CATEGORIES)
+    assert set(registered) == set(changes_module._REVIEW_ACTIONS)
+
+
+def test_every_job_an_adapter_can_queue_has_a_review_effect_category():
+    package = Path(changes_module.__file__).parent
+    queued = {
+        kind
+        for source in package.glob("*.py")
+        for kind in re.findall(r'EffectIntent\(\s*"([^"]+)"', source.read_text())
+    }
+
+    assert queued == set(changes_module._REVIEW_EFFECT_CATEGORIES)
