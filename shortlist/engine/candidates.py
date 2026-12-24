@@ -509,7 +509,8 @@ def _web_via_search(
     if parsed is None and web_trace is not None:
         # The parse warning logs only a preview; the full reply is what shows where it went wrong.
         web_trace["unparsed_reply"] = _capped_reply(reply)
-    if parsed is None and getattr(curator, "name", "") == "openai_compatible":
+    # A blank reply is a provider that never answered, not a model that answered in prose.
+    if parsed is None and reply.strip() and getattr(curator, "name", "") == "openai_compatible":
         hint = _local_model_prose_hint(system, user)
         logger.warning("llm_web: {}", hint)
         if web_trace is not None:

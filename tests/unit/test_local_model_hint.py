@@ -127,3 +127,10 @@ def test_ping_appends_the_warning():
     result = OpenAICompatibleCurator(f"{ROOT}/v1", model="llama3.1:8b").ping()
     assert result.startswith("connected, 1 model(s) available")
     assert "2,048" in result
+
+
+def test_a_local_model_that_never_answered_gets_no_hint():
+    """A server that is down returns an empty reply; a context-window hint would point at the wrong setting."""
+    trace, log = _run(_LocalCurator(""))
+    assert "hint" not in trace
+    assert "OLLAMA_CONTEXT_LENGTH" not in log
