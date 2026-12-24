@@ -69,6 +69,9 @@ Python 3.12 is the only interpreter the image ships and CI tests.
   swapped a host to a halt. `.claude/hooks/pytest-serialize.sh` denies a pytest while another is in flight;
   wait and retry.
 - Locally, before pushing: the scoped test files plus `ruff check . && ruff format --check .`.
+- One push per review round. Once a pull request is open, wait for its CI run to finish (and `ai-review`, which
+  runs once the pull request is out of draft), fix everything they report, then push once. A push while a run is
+  going cancels it, and every push starts both again.
 - Prove a test has teeth by breaking the code only when the logic is risky or subtle. Undo the break from a
   backup copy or by hand: `git checkout <file>` also wipes uncommitted work.
 
