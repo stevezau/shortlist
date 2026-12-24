@@ -72,6 +72,9 @@ from shortlist.engine.themes import theme_content_hash
 from shortlist.engine.watchlist_row import build_watchlist_picks
 from shortlist.engine.web_guidance import BUILTIN, Guidance, resolve_guidance
 
+#: Ends a pool's label when the only rows ranking it have limits.
+_LIMITED_LABEL = " · limits"
+
 #: Why a shared row with a theme is skipped. Stored on the run; the assistant matches it by text.
 SHARED_AI_ROW_REASON = "An AI row has to be built per person. Make it a per-person row."
 
@@ -97,13 +100,13 @@ def effective_row_sources(spec: RowSpec, default_sources: list[str]) -> tuple[st
     return tuple(sorted(sources))
 
 
-def effective_max_seeds(spec: RowSpec, cfg: EngineConfig) -> int:
+def effective_max_seeds(spec: RowSpec, default_max_seeds: int) -> int:
     """How many watched titles seed this row: its own budget, else the run's.
 
     Module-level so every caller resolves it the same way: the same expression inlined twice is how two
     "identical" fallbacks drift apart. (A shared row has no seed budget: it is built from watch counts.)
     """
-    return spec.max_seeds if spec.max_seeds is not None else cfg.max_seeds
+    return spec.max_seeds if spec.max_seeds is not None else default_max_seeds
 
 
 def wide_taste_applies(
@@ -113,11 +116,10 @@ def wide_taste_applies(
 
     Pure, so a run (`RowPolicy.uses_wide_taste`) and the history-mix endpoint decide it identically.
     """
-    max_seeds = spec.max_seeds if spec.max_seeds is not None else default_max_seeds
     return (
         (favourite_count > 0 or older_count > 0)
         and "llm_web" in effective_row_sources(spec, default_sources)
-        and max_seeds != 1
+        and effective_max_seeds(spec, default_max_seeds) != 1
     )
 
 
@@ -1065,7 +1067,7 @@ def row_recipe(policy: RowPolicy, spec: RowSpec) -> str:
             policy.effective_watched_pct(spec),
             bool(spec.rewatch),
             bool(spec.unstarted_only),
-            effective_max_seeds(spec, policy.cfg),
+            effective_max_seeds(spec, policy.cfg.max_seeds),
             effective_seed_window(spec),
             effective_cold_start(spec, policy.cfg),
             *((hashlib.blake2b(repr(sorted(blocked)).encode(), digest_size=8).hexdigest(),) if blocked else ()),
@@ -1286,7 +1288,7 @@ def row_library_index(
         return library_index
     narrowed: dict[MediaType, dict[int, int]] = {MediaType.MOVIE: {}, MediaType.SHOW: {}}
     for section in sections_for_keys(ctx.delivery_sections, spec.library_keys):
-        kind = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
+        kind = section_kind(section)
         narrowed[kind].update(ctx.section_index.get(section.key, {}))
     return narrowed
 
@@ -1316,10 +1318,7 @@ def _visible_candidates(
     library's items read exactly like filtered ones). The delivery loop re-checks each library's own copy.
     Nothing is dropped when the check could not be made.
     """
-    kinds = {
-        section.key: (MediaType.MOVIE if section.type == "movie" else MediaType.SHOW)
-        for section in ctx.delivery_sections
-    }
+    kinds = {section.key: section_kind(section) for section in ctx.delivery_sections}
 
     def copies(c: Candidate) -> set[int]:
         keys = {c.rating_key} if c.rating_key is not None else set()
@@ -1603,7 +1602,7 @@ def _record_gather(
     *,
     pool_label: str | None = None,
     duration_s: float = 0.0,
-) -> None:
+) -> dict | None:
     """Fold a candidate-gather's AI cost into the user report: per-source tokens (also into the grand
     total), Exa searches, and Exa cache hits. Called once per pool COMPUTATION — a cache hit re-adds
     nothing to tokens, but IS counted in exa_cache_hits so the run shows what the cache saved.
@@ -1615,6 +1614,8 @@ def _record_gather(
     ``pool_label`` names the pool this gather computed (e.g. "movie · Movies"); its trace is filed
     under ``report.trace["gathers"]`` so the UI can show what each distinct pool queried. Most users
     have a single pool shared by every row, so this is usually one entry.
+
+    Returns the filed trace entry, or None for a gather with no trace.
     """
     for source, tokens in stats.tokens_by_source.items():
         report.llm_tokens += tokens
@@ -1622,8 +1623,9 @@ def _record_gather(
     report.llm_output_tokens += stats.output_tokens
     report.exa_searches += stats.exa_searches
     report.exa_cache_hits += stats.exa_cache_hits
-    if stats.trace:
-        report.trace.setdefault("gathers", []).append({"pool": pool_label or "", **stats.trace})
+    traced = {"pool": pool_label or "", **stats.trace} if stats.trace else None
+    if traced is not None:
+        report.trace.setdefault("gathers", []).append(traced)
     # One entry per pool COMPUTATION. `rows` is filled by `pools_for` on every call, hit or miss —
     # a cache hit is exactly the case that proves a second row shared this gather, and it is what
     # stops the UI dividing one token figure between two rows.
@@ -1636,6 +1638,7 @@ def _record_gather(
             "rows": [],
         }
     )
+    return traced
 
 
 def _library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str], Callable[[object], str]]:
@@ -1648,15 +1651,21 @@ def _library_resolvers(ctx: EngineContext) -> tuple[Callable[[WatchedItem], str]
     """
     section_titles = {str(s.key): getattr(s, "title", "") or "" for s in ctx.delivery_sections}
     rating_key_to_section = _sections_of(ctx, [])  # ratingKey -> section key, across all libraries
-    tmdb_to_section = {  # tmdb_id -> section key (first library holding it; good enough for display)
-        tmdb_id: str(section_key) for section_key, index in ctx.section_index.items() for tmdb_id in index
-    }
+    kinds = {str(s.key): section_kind(s) for s in ctx.delivery_sections}
+    # (tmdb_id, media type) -> section key of the first library holding it. Films and shows number their
+    # TMDB ids separately, so the id alone can name the wrong one.
+    seed_sections: dict[tuple[int, MediaType], str] = {}
+    for section_key, index in ctx.section_index.items():
+        if (kind := kinds.get(str(section_key))) is None:
+            continue
+        for tmdb_id in index:
+            seed_sections.setdefault((tmdb_id, kind), str(section_key))
 
     def library_of_watch(item: WatchedItem) -> str:
         return section_titles.get(rating_key_to_section.get(item.rating_key or -1, ""), "")
 
     def library_of_seed(s: Seed) -> str:
-        return section_titles.get(tmdb_to_section.get(s.tmdb_id, ""), "")
+        return section_titles.get(seed_sections.get((s.tmdb_id, s.media_type), ""), "")
 
     return library_of_watch, library_of_seed
 
@@ -2117,7 +2126,7 @@ def _leave_uncovered_libraries(
             continue
         diff = report.diff if report.diff is not None else CollectionDiff()
         report.diff = diff
-        with ctx.write_lock:
+        with _timed_lock(ctx, report):
             removed_in = remove_row(
                 ctx.plex,
                 user,
@@ -2303,8 +2312,9 @@ class RowPolicy:
     # pool_key -> that pool's gather, before any row's limits. A limited row ranks its own cut of it
     # (`pool_cache` is keyed by `pool_slot`), so the expensive part is paid once per `pool_key`.
     gathers: dict[tuple, _Gathered] = field(default_factory=dict)
-    # pool_key -> the `report.pool_costs` entry recorded for that gather, which later rankings of it join.
-    gather_costs: dict[tuple, dict] = field(default_factory=dict)
+    # pool_key -> the `report.pool_costs` entry and trace entry recorded for that gather, which later rankings
+    # of it join.
+    gather_costs: dict[tuple, tuple[dict, dict | None]] = field(default_factory=dict)
     # pool_key -> that pool's `report.pool_costs` entry, so a later row hitting the SAME cached pool
     # (never re-gathered) can still append its slug to `entry["rows"]` — the only way a cache hit
     # attributes its row to the cost it shared rather than paid for.
@@ -2589,10 +2599,7 @@ class RowPolicy:
         """This row's season as read tonight; None for a row that is not seasonal, or whose list
         could not be read (``ctx.season_failures`` says why). An AI row's theme is read the same way, so it
         answers here too (``ctx.theme_failures``)."""
-        if spec.theme is not None:
-            found = self.ctx.theme_titles.get(spec.theme.slug)
-            return found.titles if found is not None else None
-        return self.ctx.season_titles.get(spec.season.slug) if spec.season is not None else None
+        return _list_titles(self.ctx, spec)
 
     def effective_sources(self, spec: RowSpec) -> tuple[str, ...]:
         # Sorted so two rows with the same sources in a different order share ONE pool (gather is
@@ -2843,7 +2850,7 @@ class RowPolicy:
             budget = self.split_budgets.get((spec.slug, spec.library_keys[0]))
             if budget is not None:
                 return budget
-        return effective_max_seeds(spec, self.cfg)
+        return effective_max_seeds(spec, self.cfg.max_seeds)
 
     def pools_for(self, spec: RowSpec) -> Pool | None:
         """This row's pool, or None when every source it uses is down.
@@ -2923,7 +2930,8 @@ class RowPolicy:
                     # Nothing recorded the gather's cost, so the next row ranking it must.
                     shared.paid = False
                 self.pool_failures[key] = f"{type(e).__name__}: {e}"
-                logger.warning("{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, e)
+                # The sources answered: this is a fault in ranking, so it keeps its traceback.
+                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, e)
                 return None
             # Once per pool computation (this cache miss) — the gather's AI cost belongs to this user.
             # Label the pool by its media + sources, and by its seed count when this person's rows
@@ -2937,28 +2945,33 @@ class RowPolicy:
             pool_label = f"{spec.media} · {', '.join(gather_key[0])}"
             if any(len(self.seeds_for(other)) != seed_n for other in self.gathered_specs()):
                 pool_label += f" · {seed_n} seed{'' if seed_n == 1 else 's'}"
-            if len(spec.library_keys) == 1 and (spec.slug, spec.library_keys[0]) in self.split_libraries:
+            # Named from the gather's spec: a search two libraries share is named after neither.
+            if len(gather_spec.library_keys) == 1 and (spec.slug, gather_spec.library_keys[0]) in self.split_libraries:
                 # Two libraries of one type split off a row gather separately, under otherwise identical labels.
-                pool_label += f" · {self.split_libraries[(spec.slug, spec.library_keys[0])]}"
+                pool_label += f" · {self.split_libraries[(spec.slug, gather_spec.library_keys[0])]}"
             if not guidance.is_builtin:
                 pool_label += " · own AI instructions"
             if limits.active:
-                pool_label += " · limits"
+                pool_label += _LIMITED_LABEL
             if gather_key in self.gather_costs:
                 # A ranking of a gather another row already paid for and traced: it adds nothing to either,
                 # and a second copy of the queries would show every one twice. It joins that entry, which
                 # then no longer describes a limited pool alone.
-                entry = self.gather_costs[gather_key]
-                entry["label"] = entry["label"].removesuffix(" · limits") if not limits.active else entry["label"]
+                entry, traced = self.gather_costs[gather_key]
+                if not limits.active:
+                    entry["label"] = entry["label"].removesuffix(_LIMITED_LABEL)
+                    if traced is not None:
+                        traced["pool"] = entry["label"]
                 self.pool_rows[key] = entry
             else:
-                _record_gather(
+                traced = _record_gather(
                     self.report,
                     gather_stats,
                     pool_label=pool_label,
                     duration_s=time.monotonic() - gather_started,
                 )
-                self.pool_rows[key] = self.gather_costs[gather_key] = self.report.pool_costs[-1]
+                self.pool_rows[key] = self.report.pool_costs[-1]
+                self.gather_costs[gather_key] = (self.pool_rows[key], traced)
         # Hit or miss: a cache hit is the case that proves this row SHARED an existing gather.
         entry = self.pool_rows.get(key)
         if entry is not None and spec.slug not in entry["rows"]:
@@ -3959,11 +3972,10 @@ def _deliver_row(
     def _deliver_locked() -> None:
         nonlocal cancelled
         lock_wait_start = time.monotonic()
-        # Timed, not bare: this is the ONLY write lock taken inside the per-row loop, so it is the
-        # only one whose wait can make one row look slower than its sibling. The three setup-time
-        # locks stay bare — `_remove_muted_and_retired`'s sweep, `_drop_cold_skipped_rows`'s removal
-        # and `_record_demand`'s merge — because `setup_started` in `_run_user` now starts before the
-        # first of them, so all three land inside `setup_s` instead.
+        # Timed, not bare, like every write lock taken inside the per-row loop: an untimed wait there makes
+        # one row look slower than its sibling. The setup-time locks stay bare (`_remove_muted_and_retired`,
+        # `_drop_cold_skipped_rows`, `_record_demand`): `setup_started` in `_run_user` starts before the first
+        # of them, so their waits land inside `setup_s`.
         with _timed_lock(ctx, policy.report):
             # THE boundary a cancel actually needs. Every user's writes serialize on this one lock, so
             # at concurrency 8 seven people are parked right here when Cancel is pressed — already past
@@ -4341,7 +4353,7 @@ def _picks_or_remove_empty(
         for section in targets:
             if section_picks.get(section.key):
                 continue
-            with ctx.write_lock:
+            with _timed_lock(ctx, user_report):
                 removed_in = remove_row(
                     ctx.plex,
                     user,
@@ -4683,7 +4695,7 @@ def _shared_row(
     # The owner's server-wide block list still applies, in this one place: blocking simply keeps the
     # title out, which is what the setting claims to do.
     blocked = set(cfg.blocked_shared_seeds)
-    season = ctx.season_titles.get(spec.season.slug) if spec.season is not None else None
+    season = _list_titles(ctx, spec)
     if spec.season is not None and season is None:
         user_report.status = "skipped"
         user_report.reason = (

@@ -1436,8 +1436,116 @@ class TestRowsDifferingOnlyByLimitsShareOneGather:
             user = self._two_row_run(ctx, mock_plextv, rows)
 
             assert len(user.trace["gathers"]) == 1
+            assert [g["pool"] for g in user.trace["gathers"]] == ["movie · tmdb_similar"]
             assert [c["label"] for c in user.pool_costs] == ["movie · tmdb_similar"]
             assert sorted(user.pool_costs[0]["rows"]) == ["all", "old"]
+
+    def test_a_search_two_libraries_share_is_named_after_neither(self, ctx, mock_plextv):
+        """Two film libraries of a movies-and-TV row with only a TV watch both search with the row's seeds."""
+        films = MagicMock(type="movie", key="1", title="Movies")
+        uhd = MagicMock(type="movie", key="2", title="4K Movies")
+        tv = MagicMock(type="show", key="3", title="TV Shows")
+        ctx.plex.sections.return_value = [films, uhd, tv]
+        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: films, MediaType.SHOW: tv}
+        index = {"1": {10: 2010}, "2": {10: 3010}, "3": {900: 999}}
+        ctx.plex.build_library_index.side_effect = lambda section, **_kw: index[section.key]
+        ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(
+            [{"id": 10, "title": "T", "genre_ids": [], "vote_average": 8.0}]
+        )
+        ctx.history_source.fetch.return_value = [
+            make_watched("The Wire", days_ago=1, rating_key=999, media_type=MediaType.SHOW, tmdb_id=900)
+        ]
+        ctx.config.rows = [RowSpec(slug="all", name_template="all", size=3, library_keys=["1", "2"])]
+        ctx.config.min_history = 1
+        mock_plextv.users = [plextv_user(100, "sarah")]
+
+        user = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)]).users[0]
+
+        assert [c["label"] for c in user.pool_costs] == ["both · tmdb_similar"]
+        assert [g["pool"] for g in user.trace["gathers"]] == ["both · tmdb_similar"]
+
+
+class TestARankingFault:
+    """A bug in ranking is one row's failure, logged with its traceback, not a dead candidate source."""
+
+    def test_it_is_logged_as_the_row_failing_with_a_traceback(self, ctx: EngineContext, mock_plextv, monkeypatch):
+        from loguru import logger
+
+        import shortlist.engine.rows as rows_mod
+
+        def broken(*_args, **_kwargs):
+            raise KeyError("boom")
+
+        monkeypatch.setattr(rows_mod, "_rank_pool", broken)
+        ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=3)]
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        lines: list[str] = []
+        sink = logger.add(lines.append, level="WARNING", format="{level} {message}")
+        try:
+            pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+        finally:
+            logger.remove(sink)
+
+        line = next(line for line in lines if "sarah: row 'picked'" in line)
+        assert "could not be built" in line and "candidate source" not in line
+        assert "Traceback" in line
+
+
+class TestTheTraceNamesASeedsLibrary:
+    def test_a_film_and_a_show_with_one_tmdb_id_are_filed_under_their_own_libraries(self):
+        from shortlist.engine.rows import _library_resolvers
+
+        ctx = MagicMock()
+        ctx.delivery_sections = [
+            MagicMock(type="movie", key="1", title="Movies"),
+            MagicMock(type="movie", key="2", title="4K Movies"),
+            MagicMock(type="show", key="3", title="TV Shows"),
+        ]
+        ctx.section_index = {"1": {7: 100}, "2": {7: 200}, "3": {7: 300}}
+
+        _, library_of_seed = _library_resolvers(ctx)
+
+        assert library_of_seed(MagicMock(tmdb_id=7, media_type=MediaType.MOVIE)) == "Movies"
+        assert library_of_seed(MagicMock(tmdb_id=7, media_type=MediaType.SHOW)) == "TV Shows"
+
+
+class TestRemovalsWaitingOnTheWriteLock:
+    """The wait for other people's Plex writes is not the row's own work."""
+
+    @pytest.mark.parametrize("removal", ["uncovered_library", "empty_ledger_row"])
+    def test_the_wait_is_charged_to_the_row_as_blocked(self, monkeypatch, removal):
+        import shortlist.engine.rows as rows_mod
+        from shortlist.engine.models import CollectionDiff, UserRunReport
+
+        clock = [0.0]
+
+        class BusyLock:
+            def __enter__(self):
+                clock[0] += 5.0
+
+            def __exit__(self, *_exc):
+                return False
+
+        monkeypatch.setattr(rows_mod.time, "monotonic", lambda: clock[0])
+        monkeypatch.setattr(rows_mod, "remove_row", lambda *a, **k: [])
+        monkeypatch.setattr(rows_mod, "_ledger_keys", lambda *a, **k: {"1": 5})
+        monkeypatch.setattr(rows_mod, "_rows_as_seen_by", lambda *a, **k: [])
+        monkeypatch.setattr(rows_mod, "_own_titles_tonight", lambda *a, **k: set())
+        ctx = MagicMock(write_lock=BusyLock())
+        user = make_profile("sarah", account_id=100)
+        report = UserRunReport(username="sarah", slug="sarah", diff=CollectionDiff())
+        spec = MagicMock(slug="r")
+        spec.theme.media = [MediaType.SHOW]  # covers no film library
+        films = MagicMock(type="movie", key="1", title="Movies")
+
+        with rows_mod._row_timer(report, "r"):
+            if removal == "uncovered_library":
+                rows_mod._leave_uncovered_libraries(ctx, user, MagicMock(), spec, [films], report)
+            else:
+                policy = MagicMock(ctx=ctx, user=user, report=report)
+                rows_mod._picks_or_remove_empty(policy, spec, [films], {}, complete=True)
+
+        assert report.row_timing["r"]["blocked_s"] == 5.0
 
 
 class TestSharedGatherIsRankedSafelyTwice:
