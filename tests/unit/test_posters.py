@@ -354,6 +354,11 @@ class TestProviderArtists:
 
         assert out == b"GIMG"
         assert fake_genai.Client.call_args.kwargs["api_key"] == "g-key"
+        # Without its own timeout the SDK waits for ever, and takes the run with it.
+        assert fake_genai.Client.call_args.kwargs["http_options"] == {
+            "timeout": 120000,
+            "retry_options": {"attempts": 3},
+        }
         call = client.models.generate_images.call_args
         assert call.kwargs["model"] == GOOGLE_IMAGE_MODEL
         assert "T" in call.kwargs["prompt"]  # the composed prompt actually reaches the SDK
@@ -474,6 +479,43 @@ class TestNormalizeUpload:
         assert content_type == "image/jpeg"
         with Image.open(io.BytesIO(image)) as out:
             assert max(out.size) <= 1500
+
+    def test_applies_the_cameras_rotation_tag_before_dropping_it(self):
+        pytest.importorskip("PIL")
+        import io
+
+        from PIL import Image
+
+        from shortlist.server.services.poster_service import normalize_upload
+
+        photo = Image.new("RGB", (400, 300), "navy")
+        exif = photo.getexif()
+        exif[0x0112] = 6  # Orientation: rotate 90 degrees, how a phone stores a portrait shot
+        buf = io.BytesIO()
+        photo.save(buf, format="JPEG", exif=exif)
+
+        image, _ = normalize_upload(buf.getvalue())
+
+        with Image.open(io.BytesIO(image)) as out:
+            assert out.size == (300, 400)
+
+    @pytest.mark.parametrize("mode", ["RGBA", "LA", "P"])
+    def test_transparent_areas_become_black_whatever_colour_hides_under_them(self, mode: str):
+        pytest.importorskip("PIL")
+        import io
+
+        from PIL import Image
+
+        from shortlist.server.services.poster_service import normalize_upload
+
+        clear = Image.new("RGBA", (20, 30), (255, 255, 255, 0))
+        buf = io.BytesIO()
+        clear.convert(mode).save(buf, format="PNG")
+
+        image, _ = normalize_upload(buf.getvalue())
+
+        with Image.open(io.BytesIO(image)) as out:
+            assert max(out.getpixel((10, 15))) < 10
 
     def test_rejects_non_image_with_pillow(self):
         pytest.importorskip("PIL")

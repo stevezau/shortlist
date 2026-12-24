@@ -180,22 +180,19 @@ class _GoogleArtist:
         except ImportError as exc:  # pragma: no cover - image extra missing from the runtime
             raise ImportError("Google image generation needs `pip install shortlist[google]`") from exc
         controls = self._provider_controls
+        # Both always set: the SDK's default is no timeout at all, and a stalled image call would hold the run
+        # for ever. The values are the OpenAI artist's (120s, two retries); a controlled run gets one attempt.
+        http_options: dict = {"timeout": 120000, "retry_options": {"attempts": 3 if controls is None else 1}}
+        if controls is not None:
+            http_options.update(
+                base_url="https://generativelanguage.googleapis.com",
+                client_args={"follow_redirects": False},
+                async_client_args={"follow_redirects": False},
+            )
         client = genai.Client(
             api_key=self._api_key,
-            **(
-                {
-                    "vertexai": False,
-                    "http_options": {
-                        "base_url": "https://generativelanguage.googleapis.com",
-                        "timeout": 120000,
-                        "retry_options": {"attempts": 1},
-                        "client_args": {"follow_redirects": False},
-                        "async_client_args": {"follow_redirects": False},
-                    },
-                }
-                if controls is not None
-                else {}
-            ),
+            http_options=http_options,
+            **({"vertexai": False} if controls is not None else {}),
         )
         with provider_call(
             controls,
@@ -360,7 +357,8 @@ _MAX_UPLOAD_PIXELS = 64_000_000
 def normalize_upload(raw: bytes) -> tuple[bytes, str]:
     """Validate + downscale an uploaded image to a sane portrait poster (JPEG).
 
-    Uses Pillow when available: rejects non-images, flattens to RGB, and caps the longest side so a
+    Uses Pillow when available: rejects non-images, applies the camera's rotation tag, flattens to RGB
+    (transparent areas become black), and caps the longest side so a
     40-megapixel phone photo doesn't bloat the DB. If Pillow is missing it stores the bytes as-is —
     a poster is cosmetic, so a best-effort store beats a hard failure.
 
@@ -368,7 +366,7 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
         ValueError: the bytes aren't a decodable image (only when Pillow is available to tell).
     """
     try:
-        from PIL import Image, UnidentifiedImageError
+        from PIL import Image, ImageOps, UnidentifiedImageError
     except ImportError:  # pragma: no cover - posters extra missing from the runtime
         return raw, "image/png"
     # A decompression bomb — a 100,000 x 100,000 PNG is a few hundred KB on the wire and gigabytes
@@ -380,6 +378,12 @@ def normalize_upload(raw: bytes) -> tuple[bytes, str]:
         image = Image.open(io.BytesIO(raw))
         if image.width * image.height > _MAX_UPLOAD_PIXELS:
             raise ValueError("that image is too large to process")
+        # Turn the pixels as the camera said to: saving as JPEG drops the tag that says so.
+        image = ImageOps.exif_transpose(image)
+        if "A" in image.getbands() or "transparency" in image.info:
+            # JPEG has no alpha, and a plain convert shows whatever colour happens to be stored under it.
+            image = image.convert("RGBA")
+            image = Image.alpha_composite(Image.new("RGBA", image.size, "black"), image)
         image = image.convert("RGB")
     except (UnidentifiedImageError, OSError) as exc:
         raise ValueError("that file isn't an image we can read") from exc
