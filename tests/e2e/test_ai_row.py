@@ -128,8 +128,7 @@ def test_an_ai_row_is_added_from_the_gallery_and_tried_for_one_person_with_nothi
     expect(result).to_contain_text("Fits Tense Thrillers")
 
     # 5. It was a dry run: recorded as one, the picks live on the run, and neither Plex nor the AI was touched.
-    runs = app.api("GET", "/api/runs").json()
-    latest = runs[0] if isinstance(runs, list) else runs["runs"][0]
+    latest = app.api("GET", "/api/runs").json()[0]
     assert latest["dry_run"] is True
     with_picks = app.api("GET", f"/api/runs/{latest['id']}").json()
     sarah = next(u for u in with_picks["users"] if u["slug"] == "sarah")

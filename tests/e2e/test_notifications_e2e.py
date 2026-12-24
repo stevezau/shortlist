@@ -96,8 +96,9 @@ class TestTheWebhookEndToEnd:
         run = app.wait_for_run(created["run_id"])
         assert run["status"] == "ok", run
 
-        _wait_for(received, {"job.started", "job.finished", "run.started"})
-        _wait_for(received, {"run.finished"} if not run["stats"].get("users_error") else {"run.partial"})
+        assert not run["stats"].get("users_error"), run["stats"]
+        _wait_for(received, {"job.started", "job.finished", "run.started", "run.finished"})
+        assert "run.partial" not in _events(received)
 
         usernames = {u["username"].lower() for u in app.api("GET", "/api/users").json()}
         assert usernames, "the fake server has people, so the no-names check has teeth"

@@ -71,8 +71,7 @@ def test_a_row_can_stop_asking_for_one_library_and_it_sticks(page: Page, app: Sh
     expect(films).to_be_visible()
 
     page.get_by_role("button", name="Save changes").click()
-    row = app.wait_for_row_field("picked", "req_skip_library_keys", ["2"])
-    assert row["req_skip_library_keys"] == ["2"]
+    app.wait_for_row_field("picked", "req_skip_library_keys", ["2"])
 
     _open_row_requests(page)
     expect(page.locator("section#requests").get_by_role("switch", name=re.compile("TV Shows"))).not_to_be_checked(

@@ -117,7 +117,6 @@ class TestDefaults:
 
         app.wait_for_setting("curator.provider", "openai_compatible", timeout_s=5)
         settings = app.api("GET", "/api/settings").json()
-        assert settings["curator.provider"] == "openai_compatible"
         assert settings["curator.openai_base_url"] == "http://llama.local:8080"
 
     def test_row_name_and_size_survive_a_reload(self, page: Page, app: ShortlistApp):
