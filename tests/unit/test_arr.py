@@ -881,12 +881,18 @@ STATE_READERS = [
     pytest.param(RadarrClient, RADARR, "/api/v3/movie", "status_by_tmdb", id="radarr-status_by_tmdb"),
     pytest.param(SonarrClient, SONARR, "/api/v3/series", "library_ids", id="sonarr-library_ids"),
     pytest.param(SonarrClient, SONARR, "/api/v3/series", "status_by_ids", id="sonarr-status_by_ids"),
+    pytest.param(RadarrClient, RADARR, "/api/v3/exclusions", "excluded_tmdb_ids", id="radarr-excluded_tmdb_ids"),
+    pytest.param(
+        SonarrClient, SONARR, "/api/v3/importlistexclusion", "excluded_tvdb_ids", id="sonarr-excluded_tvdb_ids"
+    ),
 ]
 EMPTY_RESULT = {
     "library_tmdb_ids": set(),
     "status_by_tmdb": {},
     "library_ids": (set(), set()),
     "status_by_ids": ({}, {}),
+    "excluded_tmdb_ids": set(),
+    "excluded_tvdb_ids": set(),
 }
 
 

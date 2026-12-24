@@ -190,19 +190,14 @@ class _ArrClient:
         data = self._get("/api/v3/rootfolder")
         return [{"id": f["id"], "path": f["path"]} for f in data] if isinstance(data, list) else []
 
-    def _id_set(self, path: str, key: str) -> set[int]:
-        """The set of integer ``key`` values across a list endpoint (e.g. every tmdbId in /movie).
-
-        Used to answer "does the Arr already have / has it excluded this title?" without a per-title
-        call. Tolerant of missing/oddly-typed ids so one bad row can't poison the whole set.
-        """
-        return self._ids_from(self._get(path), key)
-
     @staticmethod
-    def _ids_from(data: object, key: str) -> set[int]:
-        """Extract the integer ``key`` values from an already-fetched list payload (see ``_id_set``)."""
+    def _ids_from(records: list, key: str) -> set[int]:
+        """The integer ``key`` values across a list of records (e.g. every tmdbId in /movie).
+
+        Tolerant of missing/oddly-typed ids so one bad row can't poison the whole set.
+        """
         out: set[int] = set()
-        for item in data if isinstance(data, list) else []:
+        for item in records:
             if isinstance(item, dict) and item.get(key) not in (None, 0):
                 try:
                     out.add(int(item[key]))
@@ -290,11 +285,11 @@ class _ArrClient:
         return tag_id
 
     def _records(self, path: str) -> list[dict]:
-        """A list endpoint a requests row is built from. A 200 that is not a list of objects raises.
+        """A list endpoint read as state (library, tags, exclusions). A 200 that is not a list of objects raises.
 
-        Coerced to an empty list, a ``{}``, ``null`` or a proxy's bare string read as "nobody asked
-        for anything" on a COMPLETE ledger, and that removes the person's requests row. A real ``[]``
-        is a complete read and passes.
+        Coerced to an empty list, a ``{}``, ``null`` or a proxy's bare string reads as an answer: on a
+        requests row, "nobody asked for anything" on a COMPLETE ledger, which removes the row; on an
+        exclusion list, "nothing excluded" with nothing in the log. A real ``[]`` is a complete read.
 
         Raises:
             ArrError: The body is not a list of objects; names the endpoint and the JSON type only.
@@ -329,7 +324,7 @@ class RadarrClient(_ArrClient):
 
     def excluded_tmdb_ids(self) -> set[int]:
         """tmdbIds on Radarr's import-exclusion list (usually left by a past delete)."""
-        return self._id_set("/api/v3/exclusions", "tmdbId")
+        return self._ids_from(self._records("/api/v3/exclusions"), "tmdbId")
 
     def status_by_tmdb(self) -> dict[int, str]:
         """Every movie Radarr tracks, as ``{tmdbId: status}``.
@@ -410,7 +405,7 @@ class SonarrClient(_ArrClient):
 
     def excluded_tvdb_ids(self) -> set[int]:
         """tvdbIds on Sonarr's import-exclusion list (usually left by a past delete)."""
-        return self._id_set("/api/v3/importlistexclusion", "tvdbId")
+        return self._ids_from(self._records("/api/v3/importlistexclusion"), "tvdbId")
 
     def status_by_ids(self) -> tuple[dict[int, str], dict[int, str]]:
         """Every series Sonarr tracks, as ``({tvdbId: status}, {tmdbId: status})``.
