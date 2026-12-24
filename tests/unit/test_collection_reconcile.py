@@ -594,6 +594,7 @@ class TestReconcileRowRemoval:
             template="My Row",
         )
 
+        plex.delete_owned_collection.assert_called_once_with(collection, LABEL_PREFIX)
         with app_sessions() as session:
             assert session.query(Delivery).filter_by(user_slug="sarah").count() == 0
 
