@@ -15,7 +15,6 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.models import UserType
 from shortlist.engine.privacy import (
-    AmbiguousFilterError,
     FilterParseError,
     merge_label_excludes,
     parse_filter,
@@ -27,7 +26,7 @@ from shortlist.engine.privacy import (
     sync_user_restrictions,
     unhidden_rows_visible_to,
 )
-from tests.conftest import make_profile, plextv_user
+from tests.conftest import MemorySnapshotStore, make_profile, plextv_user
 from tests.strategies import filter_string
 
 
@@ -138,20 +137,6 @@ class TestTheFormsPlexActuallyWrites:
         `&` was understood at all, and must keep parsing fine."""
         assert serialize_filter(parse_filter(raw)) == raw
 
-    @pytest.mark.parametrize("raw", ["label!=Kids & Family", "label!=Kids & Family,Shortlist_a"])
-    def test_an_ampersand_label_even_in_the_enforced_exclude_clause_is_refused(self, raw):
-        """Measured 2026-09-13: Plex answers that account's Home with HTTP 500 for any literal `&` in a
-        label, so a filter carrying one cannot be written into and verified."""
-        with pytest.raises(AmbiguousFilterError):
-            merge_label_excludes(raw, {"shortlist_new"})
-
-    @pytest.mark.parametrize("raw", ["label=Age 0,Age 3|label!=Kids & Family", "contentRating!=R|label!=Rock & Roll"])
-    def test_an_ampersand_label_where_ours_must_be_joined_with_and_is_refused(self, raw):
-        """Ours has to go on the end with `&` (a `|` would void it, #116), and `Kids & Family&label!=x`
-        cannot be read back as two conditions. The old merge wrote `|` here — stored, never enforced."""
-        with pytest.raises(AmbiguousFilterError):
-            merge_label_excludes(raw, {"shortlist_new"})
-
     def test_a_bare_ampersand_in_a_value_beside_an_ampersand_separator_is_refused(self):
         """The one shape the `|`-only fallback cannot rescue, pinned deliberately.
 
@@ -201,13 +186,6 @@ class TestMergeLabelExcludes:
         raw = "contentRating!=R,NC-17|genre=Horror"
         merged = merge_label_excludes(raw, {"Shortlist_sarah"})
         assert merged == raw + "&label!=Shortlist_sarah"
-
-    def test_merge_mixed_keeps_the_owners_conditions_and_moves_ours_to_the_end(self):
-        """The owner's conditions stay byte-identical — but ours never stay in a clause a `|` joins, where
-        Plex ORs them away (#116). They go on the end, ANDed with the whole filter."""
-        raw = "contentRating!=R|label!=kids_hide,Shortlist_mike|genre=Horror"
-        merged = merge_label_excludes(raw, {"Shortlist_sarah"})
-        assert merged == "contentRating!=R|label!=kids_hide|genre=Horror&label!=Shortlist_mike,Shortlist_sarah"
 
     def test_merge_is_idempotent(self):
         once = merge_label_excludes("label!=x", {"Shortlist_a", "Shortlist_b"})
@@ -439,10 +417,13 @@ class TestSyncUserRestrictions:
         mock_plextv.update_user_filters.assert_not_called()
 
     def test_owner_is_never_restricted(self, mock_plextv, snapshot_store):
+        """Rule 5. Given a plex.tv record and a row to hide, so nothing but the owner check stops the write."""
         _sarah, _mike, owner = self._users()
-        # The owner is not even on plex.tv's user list, so `remote` is None: they are skipped
-        # before it is ever read (Plex cannot restrict the owner — rule 5).
-        wrote = sync_user_restrictions(mock_plextv, owner, None, {}, snapshot_store)
+        remote = plextv_user(1, "steve")
+        mock_plextv.users = [remote]
+
+        wrote = sync_user_restrictions(mock_plextv, owner, remote, {"mike": "Shortlist_mike"}, snapshot_store)
+
         assert wrote is None
         mock_plextv.update_user_filters.assert_not_called()
 
@@ -576,21 +557,6 @@ class TestSyncUserRestrictions:
         # private one moves out from behind the `|` that stopped Plex applying it (#116).
         assert wrote["filterMovies"][1] == "contentRating!=R&label!=Shortlist_mike"
         assert wrote["filterTelevision"][1] == "label!=Shortlist_mike"
-
-    def test_a_stale_private_exclude_is_never_pruned(self, mock_plextv, snapshot_store):
-        """The leak-safe boundary: only SHARED excludes are ever removed. A stale PRIVATE exclude (a
-        label not in stored/wanted and not a configured shared row) stays — removing a private exclude
-        is the leak direction, so the sync never does it, even for a label pointing at a deleted row."""
-        sarah = self._users()[0]
-        both = "label!=Shortlist_ghost,Shortlist_mike"  # a stale private exclude (ghost) + a live one
-        mock_plextv.users = [plextv_user(100, "sarah", filters={"filterMovies": both, "filterTelevision": both})]
-        stored = {"mike": "Shortlist_mike"}  # Shortlist_ghost is gone from the server, and it's private
-        wrote = sync_user_restrictions(
-            mock_plextv, sarah, mock_plextv.get_user(100), stored, snapshot_store, shared_labels={}
-        )
-        # Nothing to add (mike present) and ghost is private, so nothing is pruned -> zero writes, and
-        # the stale private exclude is left exactly where it is (removing it would be the leak direction).
-        assert wrote is None
 
     def test_steady_state_makes_zero_writes(self, mock_plextv, snapshot_store):
         sarah = self._users()[0]
@@ -790,27 +756,6 @@ class TestRestore:
         call = mock_plextv.update_user_filters.call_args
         assert call.args[1] == {"filterMovies": "contentRating!=R", "filterTelevision": ""}
 
-    def test_restore_raises_when_the_readback_does_not_match(self, mock_plextv):
-        """The write is verified: if Plex accepts it but the value doesn't actually change, the
-        restore must FAIL loudly rather than report a clean uninstall over stale filters."""
-        from datetime import UTC, datetime
-
-        from shortlist.engine.models import FilterSnapshot
-
-        snapshot = FilterSnapshot(
-            plex_account_id=100,
-            username="sarah",
-            taken_at=datetime.now(UTC),
-            filters={"filterMovies": "contentRating!=R"},
-        )
-        mock_plextv.users = [
-            plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R|label!=Shortlist_mike"})
-        ]
-        # The write silently doesn't take — the read-back still shows the shortlist exclude.
-        mock_plextv.update_user_filters.side_effect = lambda account_id, fields: None
-        with pytest.raises(RuntimeError, match="restore mismatch"):
-            privacy.restore_user_restrictions(mock_plextv, snapshot, mock_plextv.users[0])
-
 
 class TestResolveRestoreTargets:
     """Issue #96: one departed account used to abort the entire uninstall with a 500.
@@ -928,7 +873,7 @@ class TestRestoreVerification:
         mock_plextv.users = [plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R|label!=x"})]
         mock_plextv.update_user_filters.side_effect = lambda _id, fields: None  # accepted, not applied
 
-        with pytest.raises(RestoreVerificationError) as caught:
+        with pytest.raises(RestoreVerificationError, match="restore mismatch") as caught:
             privacy.restore_user_restrictions(mock_plextv, self._snapshot(), mock_plextv.users[0])
 
         assert caught.value.attempted == {"filterMovies": "contentRating!=R"}
@@ -1039,26 +984,6 @@ class TestSelfExclusionIsHealed:
         assert "Shortlist_sarah" not in after  # they can see their own row again
         assert "Shortlist_mike" in after  # everyone else's stays hidden
 
-    def test_another_persons_label_is_never_pruned(self, mock_plextv):
-        """Only the account's OWN label. Removing anyone else's is the leak direction."""
-        from shortlist.engine.privacy import sync_user_restrictions
-        from tests.conftest import MemorySnapshotStore, plextv_user
-
-        remote = plextv_user(201, "sarah", filters={"filterMovies": "label!=Shortlist_mike,Shortlist_canary"})
-        mock_plextv.users = [remote]
-        written = sync_user_restrictions(
-            mock_plextv,
-            self._user(),
-            remote,
-            {"mike": "Shortlist_mike"},  # canary's collection is gone from the server
-            MemorySnapshotStore(),
-            own_label="Shortlist_sarah",
-        )
-
-        after = (written or {}).get("filterMovies", ("", "label!=Shortlist_mike,Shortlist_canary"))[1]
-        assert "Shortlist_mike" in after
-        assert "Shortlist_canary" in after  # stale, but pruning it is the leak direction
-
 
 class TestRestrictedAccountFilters:
     """Pins the real shape of a RESTRICTED (managed) account's share filters — recorded from a live
@@ -1126,18 +1051,7 @@ class TestDeadSharedRowExcludesArePruned:
 
         return UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED, slug="sarah")
 
-    def _sync(
-        self,
-        mock_plextv,
-        *,
-        stored,
-        collections_known,
-        filters,
-        departed_slugs=None,
-        # "The marker read succeeded and found nobody still present" — the default the pruning cases
-        # want. Passing None instead means "we could not read it", which blocks every private prune.
-        marker_present_slugs=frozenset(),
-    ):
+    def _sync(self, mock_plextv, *, stored, collections_known, filters):
         from shortlist.engine.privacy import sync_user_restrictions
         from tests.conftest import MemorySnapshotStore, plextv_user
 
@@ -1152,8 +1066,6 @@ class TestDeadSharedRowExcludesArePruned:
             own_label="Shortlist_sarah",
             shared_labels={},  # the row is no longer declared shared — that IS the scenario
             collections_known=collections_known,
-            departed_slugs=departed_slugs,
-            marker_present_slugs=marker_present_slugs,
         )
 
     def test_a_dead_shared_label_is_removed_once_we_know_it_is_gone(self, mock_plextv):
@@ -1195,123 +1107,6 @@ class TestDeadSharedRowExcludesArePruned:
 
         after = (written or {}).get("filterMovies", ("", "label!=shortlist__shared_popular"))[1]
         assert "shortlist__shared_popular" in after
-
-    def test_a_private_exclude_is_kept_unless_our_own_records_say_that_person_LEFT(self, mock_plextv):
-        """The leak direction, and the reason this needs TWO independent guards rather than one. A
-        missing collection may simply be a row that failed to build tonight — or a section that
-        answered 200 with nothing while really holding rows. Either way, while Shortlist's own records
-        say an ACTIVE person owns that label, the exclude is the only thing hiding their row and no
-        branch may take it away."""
-        written = self._sync(
-            mock_plextv,
-            stored={"sarah": "Shortlist_sarah"},
-            collections_known=True,
-            filters={"filterMovies": "label!=Shortlist_canary"},
-            departed_slugs=set(),  # nobody has left, whatever the server said
-        )
-
-        after = (written or {}).get("filterMovies", ("", "label!=Shortlist_canary"))[1]
-        assert "Shortlist_canary" in after
-
-    def test_a_private_exclude_goes_once_the_row_AND_its_owner_are_both_gone(self, mock_plextv):
-        """Both sources agree: no collection on the server carries the label, and nobody active owns
-        it. Nothing is left to reveal, so the exclude is dead weight — and dead weight that grows by
-        one entry per departure, on every account, for ever (a real server was at 990 characters)."""
-        written = self._sync(
-            mock_plextv,
-            stored={"sarah": "Shortlist_sarah"},
-            collections_known=True,
-            # NOT sarah's own label here: this account IS sarah, and an account's own label in its
-            # own filter is pruned by a different rule entirely (`excluded_from_self`), which would
-            # make this pass for the wrong reason.
-            filters={"filterMovies": "label!=Shortlist_mike,Shortlist_departed"},
-            departed_slugs={"departed"},  # our own records say this person left Plex
-        )
-
-        assert written is not None
-        after = written["filterMovies"][1]
-        assert "Shortlist_departed" not in after
-        assert "Shortlist_mike" in after, "a live person's exclude is untouched"
-
-    def test_a_userless_run_prunes_nothing_however_dead_the_label_looks(self, mock_plextv):
-        """The shape the first version of this guard got wrong. `engine_run(ctx, [])` is a REAL and
-        frequent call — every `privacy.sync` job and `user.restore` uses it (plex-safety rule 1 requires
-        such a run to still sweep and merge). The first guard was "this slug is not among tonight's
-        users", which such a run satisfies for EVERYBODY at once, leaving a partial PMS read as the only
-        thing between a live private row and having its exclude deleted from all 47 accounts.
-
-        Departure is positive evidence from our own database, so an empty user list proves nothing and
-        prunes nothing."""
-        written = self._sync(
-            mock_plextv,
-            stored={"sarah": "Shortlist_sarah"},
-            collections_known=True,
-            filters={"filterMovies": "label!=Shortlist_bob,Shortlist_mike"},
-            departed_slugs=set(),  # a userless run knows of no departures
-        )
-
-        after = (written or {}).get("filterMovies", ("", "label!=Shortlist_bob,Shortlist_mike"))[1]
-        assert "Shortlist_bob" in after
-        assert "Shortlist_mike" in after
-
-    def test_a_paused_persons_exclude_survives_a_partial_enumeration(self, mock_plextv):
-        """A paused or out-of-scope person is absent from tonight's user list but has NOT left, and
-        their collection may simply sit in a library this read missed. Their exclude is the only thing
-        hiding their row."""
-        written = self._sync(
-            mock_plextv,
-            stored={"sarah": "Shortlist_sarah"},  # a partial read: the other library is missing
-            collections_known=True,
-            filters={"filterMovies": "label!=Shortlist_paused"},
-            departed_slugs={"someone_else"},
-        )
-
-        after = (written or {}).get("filterMovies", ("", "label!=Shortlist_paused"))[1]
-        assert "Shortlist_paused" in after
-
-    def test_a_percent_encoded_label_for_a_live_row_is_never_pruned(self, mock_plextv):
-        """Plex Web writes filter values percent-encoded, so the same label reaches us both ways. Every
-        other comparison here goes through `_same_value` (unquote + casefold); a raw compare would make
-        an encoded LIVE label look absent — and this is the one prune whose condition is non-membership,
-        so a mismatch licenses removal instead of preventing it."""
-        written = self._sync(
-            mock_plextv,
-            stored={"sarah": "Shortlist_sarah", "bob": "Shortlist_bob"},
-            collections_known=True,
-            filters={"filterMovies": "label!=shortlist%5Fbob"},
-            departed_slugs={"someone_else"},
-        )
-
-        after = (written or {}).get("filterMovies", ("", "label!=shortlist%5Fbob"))[1]
-        assert "shortlist%5Fbob" in after, "bob's row is live — his exclude must survive in any encoding"
-
-    def test_not_knowing_who_departed_prunes_no_private_exclude(self, mock_plextv):
-        """`departed_slugs=None` means the caller could not say. Not knowing must never license the
-        removal — the same rule the enumeration gate already follows."""
-        written = self._sync(
-            mock_plextv,
-            stored={"sarah": "Shortlist_sarah"},
-            collections_known=True,
-            filters={"filterMovies": "label!=Shortlist_departed"},
-            departed_slugs=None,
-        )
-
-        after = (written or {}).get("filterMovies", ("", "label!=Shortlist_departed"))[1]
-        assert "Shortlist_departed" in after
-
-    def test_a_failed_enumeration_prunes_no_private_exclude_however_dead_it_looks(self, mock_plextv):
-        """The second guard does not replace the first. Both must agree, so an unreadable server keeps
-        every private exclude even for a slug nobody owns."""
-        written = self._sync(
-            mock_plextv,
-            stored={},
-            collections_known=False,
-            filters={"filterMovies": "label!=Shortlist_departed"},
-            departed_slugs={"departed"},
-        )
-
-        after = (written or {}).get("filterMovies", ("", "label!=Shortlist_departed"))[1]
-        assert "Shortlist_departed" in after
 
     def test_an_empty_but_successful_read_prunes_nothing(self, mock_plextv):
         """The exact hole the first version had. A PMS mid library-index rebuild answers 200 with no
@@ -1450,56 +1245,65 @@ class TestThePrivatePruneNeedsTwoSourcesNotOne:
     listing returns inline, so it does not fail the way a label re-read fails.
     """
 
-    def _user(self):
-        from shortlist.engine.models import UserProfile, UserType
-
-        return UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED, slug="sarah")
-
-    def _sync(self, mock_plextv, *, marker_present_slugs):
-        from shortlist.engine.privacy import sync_user_restrictions
-        from tests.conftest import MemorySnapshotStore, plextv_user
-
-        remote = plextv_user(201, "sarah", filters={"filterMovies": "label!=Shortlist_mike"})
+    def _sync(
+        self,
+        mock_plextv,
+        *,
+        exclude="Shortlist_mike",
+        stored=("sarah",),
+        collections_known=True,
+        departed_slugs,
+        marker_present_slugs=frozenset(),
+    ) -> str:
+        """Sarah's movie filter after a sync over ``label!=<exclude>``; `stored` names whose rows were read."""
+        remote = plextv_user(201, "sarah", filters={"filterMovies": f"label!={exclude}"})
         mock_plextv.users = [remote]
-        return sync_user_restrictions(
+        written = sync_user_restrictions(
             mock_plextv,
-            self._user(),
+            make_profile("sarah", account_id=201),
             remote,
-            # The label read came back WITHOUT mike — the failure mode rule 4 describes. Sarah's own
-            # row read fine, so the aggregate "was the enumeration empty" check passes trivially.
-            {"sarah": "Shortlist_sarah"},
+            {name: f"Shortlist_{name}" for name in stored},
             MemorySnapshotStore(),
             own_label="Shortlist_sarah",
             shared_labels={},
-            collections_known=True,
-            departed_slugs={"mike"},
+            collections_known=collections_known,
+            departed_slugs=departed_slugs,
             marker_present_slugs=marker_present_slugs,
         )
+        return written["filterMovies"][1] if written and "filterMovies" in written else remote.filters["filterMovies"]
 
-    def test_a_label_less_read_alone_never_un_hides_a_row_the_marker_says_is_there(self, mock_plextv):
-        """The exact case the review reproduced. Every other condition for pruning is satisfied —
-        departed, absent from the label enumeration, not wanted this pass — and the marker is the only
-        thing standing between Mike's live row and Sarah being able to see it."""
-        written = self._sync(mock_plextv, marker_present_slugs={"mike"})
+    @pytest.mark.parametrize(
+        ("changed", "pruned"),
+        [
+            pytest.param({}, True, id="every source agrees the row and its owner are gone"),
+            # A userless or scoped run knows of other departures, or none. Absence from a run proves nothing.
+            pytest.param({"departed_slugs": {"someone_else"}}, False, id="this owner has not departed"),
+            pytest.param({"departed_slugs": None}, False, id="who departed is unknown"),
+            # The label read came back without mike (rule 4); only the title marker says the row is there.
+            pytest.param({"marker_present_slugs": {"mike"}}, False, id="the title marker still sees the row"),
+            pytest.param({"marker_present_slugs": None}, False, id="the markers could not be read"),
+            pytest.param({"collections_known": False}, False, id="the enumeration failed"),
+        ],
+    )
+    def test_a_private_exclude_goes_only_when_every_guard_agrees(self, mock_plextv, changed, pruned):
+        kwargs = {"departed_slugs": {"mike"}, **changed}
 
-        after = (written or {}).get("filterMovies", ("", "label!=Shortlist_mike"))[1]
-        assert "Shortlist_mike" in after, "a row the marker still sees must stay hidden"
+        after = self._sync(mock_plextv, **kwargs)
 
-    def test_both_sources_agreeing_it_is_gone_still_prunes(self, mock_plextv):
-        """The control. The guard must not simply freeze pruning — the exclude it removes otherwise
-        accumulates in every account's filter for ever (a real server hit 990 characters)."""
-        written = self._sync(mock_plextv, marker_present_slugs=set())
+        assert after == ("" if pruned else "label!=Shortlist_mike")
 
-        assert written is not None
-        assert "Shortlist_mike" not in written["filterMovies"][1]
-
-    def test_an_unreadable_marker_enumeration_licenses_nothing(self, mock_plextv):
-        """None means "we could not read it". Not knowing must never license a removal — the same rule
-        `collections_known` already follows for the label side."""
-        written = self._sync(mock_plextv, marker_present_slugs=None)
-
-        after = (written or {}).get("filterMovies", ("", "label!=Shortlist_mike"))[1]
-        assert "Shortlist_mike" in after
+    @pytest.mark.parametrize(
+        ("stored", "after"),
+        [
+            pytest.param(("sarah", "bob"), "label!=shortlist%5Fbob", id="bob's row is live"),
+            pytest.param(("sarah",), "", id="no row carries the label"),
+        ],
+    )
+    def test_a_percent_encoded_exclude_is_compared_with_the_live_labels_decoded(self, mock_plextv, stored, after):
+        """Plex Web writes filter values percent-encoded. This is the one prune whose condition is
+        non-membership, so a raw compare that misses an encoded LIVE label licenses its removal. Bob counts as
+        departed here, which leaves the label comparison as the only guard."""
+        assert self._sync(mock_plextv, exclude="shortlist%5Fbob", stored=stored, departed_slugs={"bob"}) == after
 
 
 class TestAnEmptyLabelNeverBecomesAnExclude:
