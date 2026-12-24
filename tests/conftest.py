@@ -175,9 +175,10 @@ def _skip_ca_bundle(self, cafile=None, capath=None, cadata=None):
 ssl.SSLContext.load_verify_locations = _skip_ca_bundle
 
 
-# Modules that test the migration machinery itself. They must build a schema the real way — a
-# pre-seeded database would short-circuit the very thing under test.
-_REAL_MIGRATION_MODULES = ("test_migrations", "test_migration_initial")
+# A module named like this tests the migrations themselves. It must build a schema the real way: in a
+# database already at head, "upgrade to the revision before mine" runs nothing and the test cannot fail.
+# `test_migration_0098/99/100` did exactly that while only some of these files were listed by name.
+_MIGRATION_TEST_PREFIX = "test_migration"
 
 
 @pytest.fixture(scope="session")
@@ -194,7 +195,7 @@ def _schema_template(tmp_path_factory) -> Path:
 def _preseed_schema(request: pytest.FixtureRequest) -> None:
     """Hand each test a database already at head, so `run_migrations` has nothing to do.
 
-    About 1040 fixtures per run call `run_migrations(tmp_path)`, and each rebuilt all 47 revisions
+    Over a thousand fixtures per run call `run_migrations(tmp_path)`, and each rebuilt every revision
     from scratch: 80.8ms measured, ~60% of the suite's wall-clock once xdist contention on the
     resulting disk I/O is counted. Copying a template instead takes run_migrations to 7.3ms — the
     real function still runs, still opens the database, still checks; it just finds head already
@@ -202,11 +203,12 @@ def _preseed_schema(request: pytest.FixtureRequest) -> None:
 
     Nothing is patched, so a test that builds its schema some other way is unaffected, and the
     migration chain is still executed for real once per worker (a broken revision fails here).
-    Opt out with `@pytest.mark.real_migrations` when a test needs an empty config dir.
+    Files named `test_migration*.py` are opted out. Elsewhere, opt out with
+    `@pytest.mark.real_migrations` when a test needs an empty config dir.
     """
     if request.node.get_closest_marker("real_migrations"):
         return
-    if any(m in request.node.nodeid for m in _REAL_MIGRATION_MODULES):
+    if request.node.path.name.startswith(_MIGRATION_TEST_PREFIX):
         return
     # Autouse dependencies forced a 600 KiB database copy even for pure engine tests.
     # Resolve lazily so only tests already requesting a directory pay for an isolated copy.

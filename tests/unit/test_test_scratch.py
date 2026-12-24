@@ -216,7 +216,7 @@ def test_pure_tests_do_not_create_a_database_or_scratch(tmp_path: Path) -> None:
     assert not list((tmp_path / "scratch").rglob("shortlist.db"))
 
 
-@pytest.mark.parametrize("filename", ["test_sample.py", "test_migrations_sample.py"])
+@pytest.mark.parametrize("filename", ["test_sample.py", "test_migrations.py", "test_migration_0098.py"])
 def test_migration_optouts_do_not_build_a_schema_template(tmp_path: Path, filename: str) -> None:
     result = _run_pytest(
         tmp_path / "project",
