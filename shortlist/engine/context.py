@@ -89,7 +89,7 @@ class EngineContext:
     # Build a PMS client that sees the server AS one user, or None when no token can be had. Used to
     # CHECK what an account Plex refuses a hide-list for can actually see, rather than assume. None on
     # direct engine runs, where the check is simply skipped.
-    pms_for_user: Callable[[UserProfile], object] | None = None
+    pms_for_user: Callable[[UserProfile], PlexClient | None] | None = None
     # That same account's server TOKEN, for reads that go through the owner's client rather than a
     # per-user one — `PlexClient.user_hubs` takes a token, because Home is read from the owner's URL
     # as somebody else. None on direct engine runs, where the enforcement canary is skipped.
