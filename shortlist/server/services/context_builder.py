@@ -407,7 +407,7 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
         "rating_key": newest.rating_key,
         "tmdb_id": newest.tmdb_id,
         "media_type": newest.media_type,
-        "watched_at": (newest.source_viewed_at or newest.viewed_at).isoformat(),
+        "watched_at": iso_utc(newest.source_viewed_at or newest.viewed_at),
         "year": newest.year,
         "watch_count": sum(row.watch_count or 0 for row in rows),
         "viewed_leaf_count": deepest.viewed_leaf_count,
@@ -890,7 +890,7 @@ class ContextBuilder:
                 ],
                 # None when ANY library has never had a full read — "synced 4h ago" would be a false
                 # claim of completeness while a whole library is still missing from the set.
-                "last_full_sync_at": oldest_full.isoformat() if oldest_full else None,
+                "last_full_sync_at": iso_utc(oldest_full),
                 "synced_titles": sum(s.item_count for s in states),
                 # The two facts the page needs to say WHY a rating is or isn't acting, without
                 # reimplementing the rule client-side. Both are properties of the whole set rather

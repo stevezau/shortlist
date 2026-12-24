@@ -13,7 +13,7 @@ from sqlalchemy import event
 from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.context_builder as cb
-from shortlist.server.db.models import RequestCandidate, Server, User
+from shortlist.server.db.models import RequestCandidate, Server, User, WatchedTitle, WatchSyncState
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import PlexUnreachable
@@ -206,3 +206,26 @@ class TestHandledRequests:
 
         assert handled == {(5, "movie")}
         assert not any("request_candidates.title" in s for s in statements)
+
+
+class TestWatchedPageTimestamps:
+    def test_both_dates_say_they_are_utc(self, builder, sessions):
+        with sessions() as session:
+            session.add(
+                WatchedTitle(
+                    user_id=1,
+                    section_key="1",
+                    rating_key=10,
+                    tmdb_id=603,
+                    media_type="movie",
+                    title="Heat",
+                    viewed_at=SYNCED_AT,
+                )
+            )
+            session.add(WatchSyncState(user_id=1, section_key="1", last_full_at=SYNCED_AT, item_count=1))
+            session.commit()
+
+        page = builder.user_watched(1)
+
+        assert page["items"][0]["watched_at"] == "2026-08-04T10:00:00+00:00"
+        assert page["last_full_sync_at"] == "2026-08-04T10:00:00+00:00"
