@@ -360,6 +360,10 @@ class ChangeService:
     def _valid(self, change: AssistantChange, grant, now: datetime) -> None:
         if _utc(change.expires_at) <= now or grant.revision != change.grant_revision:
             raise ChangeError("stale_plan", "The plan expired or the connection's permissions changed.")
+        self._unaltered(change)
+
+    @staticmethod
+    def _unaltered(change: AssistantChange) -> None:
         if change.schema_version != 1 or _hash(change.kind, _stored_data(change)) != change.content_hash:
             raise ChangeError("stale_plan", "The stored plan changed; prepare a new plan.")
 
@@ -573,7 +577,12 @@ class ChangeService:
         with self.sessions() as session:
             grant = self.policy.current_grant(session, principal, _utc(self.clock()))
             change = self._owned(session, principal, change_id)
-            self._valid(change, grant, _utc(self.clock()))
+            applied = change.operation_id is not None
+            # The expiry and grant revision bound what may still be applied. An applied plan is a record.
+            if applied:
+                self._unaltered(change)
+            else:
+                self._valid(change, grant, _utc(self.clock()))
             try:
                 self._require_role_for_change(grant, change.kind)
             except ChangeError:
@@ -582,11 +591,14 @@ class ChangeService:
             return self._change_view(
                 change,
                 disclose=self._can_apply(grant, requirements),
-                can_apply=self._can_apply(grant, requirements)
-                or (
-                    change.approved_by == grant.owner_account_id
-                    and change.approved_hash == change.content_hash
-                    and change.approval_consumed_at is None
+                can_apply=not applied
+                and (
+                    self._can_apply(grant, requirements)
+                    or (
+                        change.approved_by == grant.owner_account_id
+                        and change.approved_hash == change.content_hash
+                        and change.approval_consumed_at is None
+                    )
                 ),
             )
 

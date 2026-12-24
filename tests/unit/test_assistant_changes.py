@@ -380,3 +380,28 @@ def test_every_job_an_adapter_can_queue_has_a_review_effect_category():
     }
 
     assert queued == set(changes_module._REVIEW_EFFECT_CATEGORIES)
+
+
+@pytest.mark.parametrize("later", ["expired", "permissions_changed"])
+def test_an_applied_change_can_still_be_read(env, later):
+    change = env.service.prepare(env.principal, "test.setting", {"value": 9})
+    receipt = env.service.apply(env.principal, change["change_id"], "request-a")
+    if later == "expired":
+        env.service.clock = lambda: NOW + timedelta(hours=1)
+    else:
+        with env.sessions() as session:
+            session.add(Setting(key="test.revision", value={"v": 2}))
+            session.commit()
+
+    view = env.service.get_change(env.principal, change["change_id"])
+
+    assert view["operation_id"] == receipt["operation_id"]
+    assert view["authorization"]["can_apply"] is False
+
+
+def test_an_expired_change_that_was_never_applied_is_refused(env):
+    change = env.service.prepare(env.principal, "test.setting", {"value": 9})
+    env.service.clock = lambda: NOW + timedelta(hours=1)
+
+    with pytest.raises(ChangeError, match="expired"):
+        env.service.get_change(env.principal, change["change_id"])

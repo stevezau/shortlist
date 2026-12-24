@@ -579,13 +579,16 @@ def register_tools(server: MCPServer, state) -> None:
         (
             "Read this connection's saved plan, current authorization, approval state and expiry. "
             "A change ID conveys no authority. A stale or expired plan must be prepared again; do "
-            "not blindly retry an old configuration after someone edits it."
+            "not blindly retry an old configuration after someone edits it. A change with an operation_id "
+            "was already applied: it stays readable, and shortlist_get_operation says how it went."
         ),
     )
     async def get_change(request: ChangeInput) -> ToolResult:
+        data = state.assistant_changes.get_change(principal(), request.change_id)
         return ToolResult(
             summary="Current saved change and its authorization.",
-            data=state.assistant_changes.get_change(principal(), request.change_id),
+            data=data,
+            next_action="shortlist_get_operation" if data["operation_id"] else None,
         )
 
     @tool(
