@@ -130,14 +130,8 @@ class _ArrClient:
         return {"X-Api-Key": self._target.api_key}
 
     def _get(self, path: str, **params: object) -> object:
-        # `params or None`, never a bare `{}`: httpx ≥0.28 REPLACES a URL's existing query string with
-        # the params arg, so passing an empty dict alongside a path that carries its own query (e.g.
-        # `/movie/lookup/tmdb?tmdbId=…`) silently DROPS the query — Radarr then 500s (no tmdbId) and
-        # Sonarr 503s (no term), failing every request. None leaves the in-path query intact.
         try:
-            r = http_retry.get(
-                f"{self._base}{path}", headers=self._headers(), params=params or None, timeout=self._timeout
-            )
+            r = http_retry.get(f"{self._base}{path}", headers=self._headers(), params=params, timeout=self._timeout)
         except httpx.HTTPError as e:
             # str(e) can embed the request URL but never the api key (that's a header) — still, keep
             # the message generic so no target detail leaks into events.
@@ -370,7 +364,7 @@ class RadarrClient(_ArrClient):
         skipped_not_sent, error.
         """
         with _nothing_sent_yet():
-            resource = self._get(f"/api/v3/movie/lookup/tmdb?tmdbId={tmdb_id}")
+            resource = self._get("/api/v3/movie/lookup/tmdb", tmdbId=tmdb_id)
         if not isinstance(resource, dict) or not resource.get("tmdbId"):
             return "skipped_not_found", "Radarr could not find this title", None
         slug = resource.get("titleSlug") or None
@@ -472,7 +466,7 @@ class SonarrClient(_ArrClient):
         over an announced one, as the Overseerr route does (see `aired_sonarr_seasons`).
         """
         with _nothing_sent_yet():
-            results = self._get(f"/api/v3/series/lookup?term=tvdb:{tvdb_id}")
+            results = self._get("/api/v3/series/lookup", term=f"tvdb:{tvdb_id}")
         resource = _match_tvdb(results, tvdb_id)
         if resource is None:
             return "skipped_not_found", "Sonarr could not find this title", None
