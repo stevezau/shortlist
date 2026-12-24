@@ -160,15 +160,16 @@ def test_the_guard_against_the_real_manage_endpoint_capture():
 
 
 def test_is_collection_hub_accepts_every_identifier_shape_a_real_pms_has_produced():
-    """The guard's one piece of evidence, pinned to RECORDED captures rather than to plexapi's guess.
+    """The guard's evidence, pinned to RECORDED captures rather than to plexapi's guess.
 
-    The two shapes in the fixtures agree on nothing after the family name — one carries a section id
+    The two shapes in the `/hubs` fixtures agree on nothing after the family name — one carries a section id
     and a DOUBLED ratingKey, the other no section id at all. Matching plexapi's synthesized
     `custom.collection.<sectionID>.<ratingKey>` rejects both, and each rejection silently disables the
-    #106 guard for that hub. Read from `hubIdentifier` because that is the key `/hubs` uses; the
-    manage endpoint calls it `identifier`, and no fixture records it (see `is_collection_hub`).
+    #106 guard for that hub. `/hubs` names it `hubIdentifier`; the manage listing, which `place_rows`
+    reads, names it `identifier` (`pms_managed_hubs.xml.txt`).
     """
     import json
+    import xml.etree.ElementTree as ET
     from pathlib import Path
 
     from shortlist.engine.clients.plex_pms import is_collection_hub
@@ -180,8 +181,14 @@ def test_is_collection_hub_accepts_every_identifier_shape_a_real_pms_has_produce
         for ident in _hub_identifiers(json.loads((fixtures / name).read_text()))
         if ident.startswith("custom.collection")
     }
+    managed = ET.fromstring((fixtures / "pms_managed_hubs.xml.txt").read_text())
+    recorded_managed = {
+        ident for hub in managed.iter("Hub") if (ident := hub.get("identifier", "")).startswith("custom.collection")
+    }
     # Guard the guard: if a re-record ever drops these, this test must fail rather than pass vacuously.
     assert len(recorded) >= 2, recorded
+    assert len(recorded_managed) >= 3, recorded_managed
+    recorded |= recorded_managed
     for ident in recorded:
         assert is_collection_hub(FakeHub("x", "", collection=False, identifier=ident)), ident
 

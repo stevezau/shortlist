@@ -178,8 +178,7 @@ class _ArrClient(KeyedApiClient[ArrTarget]):
 
         The queue is paginated and defaults to 20 records, so a busy server would otherwise report
         older downloads as merely "queued". This pages through the whole queue rather than trusting
-        one 1000-record page — a server with more active downloads than that used to have its tail
-        silently missed, with no signal that the read was short. Fails OPEN — a queue the app won't
+        one 1000-record page, which would silently miss the tail of a busier server. Fails OPEN — a queue the app won't
         serve costs us the downloading/queued distinction, never the whole status fetch.
         """
         ids: set[int] = set()
@@ -509,8 +508,8 @@ def _monitor_mode(monitor: str) -> str:
 def make_arr_client(service: str, target: ArrTarget) -> _ArrClient:
     """Radarr for ``"radarr"``, Sonarr for ``"sonarr"`` — the one place that maps the name to a client.
 
-    Raises ``ValueError`` on anything else — a typo here used to fall through to Sonarr silently,
-    talking to the wrong app with the wrong app's api key.
+    Raises ``ValueError`` on anything else: falling through to Sonarr on a typo would send one app's
+    api key to the other.
     """
     if service == "radarr":
         return RadarrClient(target)

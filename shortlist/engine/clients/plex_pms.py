@@ -257,7 +257,7 @@ def _show_was_watched(el: ET.Element) -> bool:
 
 
 #: The identifier family Plex gives a COLLECTION's hub. Prefix only, and deliberately NOT a format.
-#: The two shapes recorded off a real PMS disagree about everything after it:
+#: The two shapes recorded from `/hubs` disagree about everything after it:
 #: `custom.collection.1.527794.527794` (section id, and the ratingKey DOUBLED —
 #: `pms_hubs_shared_account.json`, PMS 1.43.3) and `custom.collection.571285` (no section id at all —
 #: `pms_hubs_home.json`). plexapi's own `custom.collection.<sectionID>.<ratingKey>` (`collection.py`,
@@ -265,9 +265,9 @@ def _show_was_watched(el: ET.Element) -> bool:
 #: anything stricter than the family name rejects a real collection and silently disables the guard.
 #: Built-ins are a different family (`home.television.recentlyadded`, `movie.recentlyadded`).
 #:
-#: Both captures are `hubIdentifier` on `/hubs`, not `identifier` on `/hubs/sections/<key>/manage`,
-#: which is what this actually reads — hence the fail-open note below. (The `custom.collection~68`
-#: and bare `custom.collection` strings in those fixtures are `context` values, a different field.)
+#: Those are `hubIdentifier` on `/hubs`. The `identifier` on `/hubs/sections/<key>/manage`, which is what
+#: this reads, is `custom.collection.<sectionID>.<ratingKey>` (`pms_managed_hubs.xml.txt`). The
+#: `custom.collection~68` and bare `custom.collection` strings in the `/hubs` captures are `context` values.
 _COLLECTION_HUB_PREFIX = "custom.collection"
 
 
@@ -280,11 +280,9 @@ def is_collection_hub(hub) -> bool:
     SHORT; a truncated one would reclassify a real collection as a built-in and wave through the very
     burial issue #106 is about. The identifier travels on the hub itself, so neither applies.
 
-    FAILS OPEN, and that is the intended direction. No fixture records
-    ``/hubs/sections/<key>/manage`` itself (plex-safety rule 11) — the identifier captures we have are
-    from ``/hubs`` — so if that endpoint ever names a collection differently this returns False, the
-    hub reads as a built-in, and the row is placed exactly as it was before issue #106 was fixed. That
-    is the old bug back, never a placement that works being refused.
+    The manage listing is recorded (`pms_managed_hubs.xml.txt`, `pms_managed_hub_renamed_collection.json`)
+    and names a collection with this family. `place_rows` finds our own rows through this function, so an
+    identifier it does not recognise means that row is not found and not placed.
     """
     return str(getattr(hub, "identifier", "") or "").startswith(_COLLECTION_HUB_PREFIX)
 
@@ -399,14 +397,11 @@ def can_anchor(hub) -> bool:
     offers one that will be refused. This rule has been rewritten three times over issue #106 with the
     two copies kept in step by hand, which is a function's job, not a reviewer's.
 
-    It used to read `not is_collection_hub(hub) or is_promoted(hub)` — every built-in usable whatever
-    its flags, on the reasoning that refusing "Recently Released" as an anchor would be the worse
-    bug. It was the worse bug: a built-in the owner switched off in Manage Recommendations reads
-    unpromoted (recorded, `pms_managed_hubs.xml.txt`), `place_rows` builds its backbone from promoted
-    hubs only, so the block spliced onto that anchor left the arrangement entirely — and the pass then
-    compared the backbone with itself, agreed, and answered "already in place" every night with no
-    warning. Refusing it says so out loud instead — `place_rows` names it in `refused`, and the
-    pipeline audits one record per refused anchor into the events feed.
+    A built-in is not exempt: one the owner switched off in Manage Recommendations reads unpromoted
+    (recorded, `pms_managed_hubs.xml.txt`), and `place_rows` builds its backbone from promoted hubs only, so a
+    block spliced onto it would leave the arrangement and the pass would still answer "already in place". An
+    unusable anchor is refused out loud: `place_rows` names it in `refused`, and the pipeline audits one record
+    per refused anchor into the events feed (issue #106).
     """
     return is_promoted(hub)
 
@@ -524,7 +519,7 @@ def _retrying_session() -> requests.Session:
         connect=3,
         read=3,
         status=3,
-        backoff_factor=1.5,  # waits ~0s, 1.5s, 3s between tries
+        backoff_factor=1.5,  # waits 0s, ~3s, ~6s between tries
         # urllib3 defaults this to 0.0 — no jitter at all. Every parallel user shares one PMS, so a
         # 429 or a slow read hits them together and they would otherwise retry in step.
         backoff_jitter=0.5,
@@ -633,9 +628,9 @@ def _retry_idempotent(
     """Retry an IDEMPOTENT PMS mutation (promotion, or a delivery collection upsert) on a read/connect
     timeout OR a 5xx, backing off between tries.
 
-    A busy PMS expresses the same overload two ways — it drops the connection, or it answers 500 —
-    and only the first used to be retried. Both mean "try again", and neither says the request was
-    wrong; a 4xx still raises on the first attempt so a genuine rejection is never repeated.
+    A busy PMS expresses the same overload two ways: it drops the connection, or it answers 500. Both
+    mean "try again", and neither says the request was wrong; a 4xx still raises on the first attempt so a
+    genuine rejection is never repeated.
 
     The requests-level ``Retry`` only covers GETs, so every caller here has to carry its own reason
     to be safe to repeat, and they are not all the same reason:
@@ -648,8 +643,8 @@ def _retry_idempotent(
       writes the identical set;
     * poster upload/reset — last write wins.
 
-    At scale a busy PMS pushes these into read timeouts, and one un-retried timeout used to fail the
-    whole user (a large production server 48-user rollout, 2026-07-18). The backoff also gives the server air.
+    At scale a busy PMS pushes these into read timeouts, and without a retry one timeout fails the whole
+    user (seen on a large production server, 48 users, 2026-07-18). The backoff also gives the server air.
 
     ``already_done`` is the exception type meaning "the thing you asked for is already true" on a
     RETRY — never on the first attempt, where it is a genuine surprise worth raising. ``retrying``
@@ -1538,7 +1533,7 @@ class PlexClient:
         stored_names = {name.lower(): name for name in _label_names(collection)}
         for name in (label, *required):
             if name.lower() not in stored_names:
-                raise RuntimeError(f"label {name!r} did not persist on collection {collection.title!r}")
+                raise RuntimeError(f"label {name!r} did not persist on collection {log_title(collection.title)!r}")
         stored = stored_names[label.lower()]
         if stored != label:
             logger.debug("Plex stored label {!r} as {!r}", label, stored)
@@ -1658,9 +1653,10 @@ class PlexClient:
         # single mutation that a retry (with the server given room to breathe) then completes.
         _retry_idempotent(_apply, label=log_title(collection.title))
         logger.info(
-            "{}: promoted (home={} library={}) in {:.1f}s",
+            "{}: promoted (home={} shared={} library={}) in {:.1f}s",
             log_title(collection.title),
             home,
+            shared,
             recommended,
             time.monotonic() - start,
         )
@@ -1744,7 +1740,7 @@ class PlexClient:
         ``sequence`` is the wanted arrangement of OUR rows and the landmarks they are placed against,
         top first. Every ``("rows", …)`` block is preceded by exactly one POSITION marker that applies
         to it alone — ``("anchor", title)`` to sit below that hub, ``("anchor_before", title)`` to sit
-        above it, or ``("top", "")`` for the top of the shelf (see ``POSITION_KINDS``). A marker may
+        above it, or ``("top", "")`` for the top of the shelf (``ANCHOR_KINDS`` and ``TOP``). A marker may
         repeat; blocks against one anchor accumulate in sequence order. An entry is therefore either a
         marker — naming a hub we did not create, chosen by the owner as the thing to sit next to — or
         ``("rows", {ratingKeys})``, one
@@ -1831,7 +1827,7 @@ class PlexClient:
 
             # Every named anchor has to actually be on the shelf. A collection promoted nowhere names
             # no position a viewer can see, so following it buries the row (issue #106); refused here
-            # rather than silently reinterpreted. Plex's own built-ins are always usable.
+            # rather than silently reinterpreted. The same holds for a built-in (see `can_anchor`).
             anchor_ident: dict[str, str] = {}
             # Anchors we cannot use, BY NAME. Returning for the whole
             # library on one unusable anchor would let a single row pointed at a hub the owner had
@@ -2012,10 +2008,10 @@ class PlexClient:
         NOT order it (that's the deferred ``order_collection`` pass).
 
         The caller passes the ALREADY-FETCHED current membership (``existing_items``) and ONLY the media
-        items to add (``add_items``), so this makes ZERO extra PMS reads. It used to re-fetch
-        ``collection.items()`` here — a second read of what the caller had just read — and the caller
-        fetched ALL wanted items even when only a few changed. On a slow, single-writer PMS those reads
-        were the dominant per-user delivery cost, serialized across users (a large production server, 2026-07-18).
+        items to add (``add_items``), so this makes ZERO extra PMS reads. Re-reading
+        ``collection.items()`` here, or fetching every wanted item when only a few changed, is the dominant
+        per-user delivery cost on a slow, single-writer PMS, serialized across users (a large production
+        server, 2026-07-18).
 
         Ordering (Plex's ``moveItem``, one PMS round-trip per item, no bulk API) is deliberately NOT done
         here: it runs once at the very end via ``order_collection`` — best-effort, so a slow PMS degrades
@@ -2113,7 +2109,7 @@ class PlexClient:
         try:
             with os.fdopen(fd, "wb") as handle:
                 handle.write(image)
-            label = f"uploadPoster {collection.title!r}"
+            label = f"uploadPoster {log_title(collection.title)!r}"
             _retry_idempotent(lambda: collection.uploadPoster(filepath=path), label=label)
         finally:
             with contextlib.suppress(OSError):
@@ -2139,7 +2135,7 @@ class PlexClient:
                     collection.setPoster(default)
             collection.unlockPoster()  # hand thumb management back to Plex
 
-        _retry_idempotent(_op, label=f"resetPoster {collection.title!r}")
+        _retry_idempotent(_op, label=f"resetPoster {log_title(collection.title)!r}")
 
     def edit_collection_fields(self, collection: Collection, fields: dict[str, str | None]) -> None:
         """Set or hand back text fields on one of our collections, all in ONE PUT (issue #120).
@@ -2175,7 +2171,7 @@ class PlexClient:
         Ownership is proven by EITHER a ``{label_prefix}_*`` label OR Shortlist's invisible 64-char
         title marker. The marker case matters for an ORPHAN — a per-user row whose label write never
         landed after an interrupted run: with no label, no ``label!=`` share filter can hide it, so it
-        leaks to every user, and the label-only check used to refuse to clean it up. The marker (a
+        leaks to every user, and a label-only check would refuse to clean it up. The marker (a
         64-char zero-width suffix no other tool produces) still identifies it as ours."""
         labelled = any(label.tag.lower().startswith(f"{label_prefix}_") for label in collection.labels)
         if not labelled and not has_shortlist_marker(collection.title):
@@ -2355,8 +2351,8 @@ class PlexClient:
 
         It ALSO clears any view offset the item carries, and it is the ONLY call that does —
         `/:/progress?time=0` leaves one exactly where it was (live-probed: 1,139,347 stayed
-        1,139,347). An earlier version of this docstring claimed the opposite, and acting on that
-        left 293 items part-watched after an undo that reported success.
+        1,139,347). An undo that relies on `time=0` leaves items part-watched while reporting success
+        (measured: 293 of them).
         """
         if dry_run:
             logger.info("DRY RUN: would mark ratingKey={} UNWATCHED for the target account", rating_key)

@@ -113,7 +113,7 @@ DEFAULT_EXA_SEARCH_TYPE = "deep-lite"
 #
 # The extra field comes back EMPTY every time, and asking for it makes Exa drop the year and media
 # from every title. The year is what TMDB resolution matches on, so that trade is strictly losing.
-# (An earlier note blamed HTTP 524 timeouts; those were transient and are not the real reason.)
+# HTTP 524 timeouts are transient and are not why an extra field is left out.
 #
 # If more context is ever needed, the article snippets are already in the response and already
 # fetched — see `_web_via_search`, which keeps them for the fallback prompt. Do not ask the schema.
@@ -222,9 +222,9 @@ class ExaClient:
 
     A search is a read, but Exa exposes it as POST, so it goes through
     ``http_retry.idempotent_post``: repeating a search changes nothing, so it retries the full set —
-    read timeouts, transport errors, 429 and 5xx — with backoff. It used to go through ``request``,
-    the MUTATION path, which retries only 429; a timeout or a 502 therefore lost the search outright,
-    and the first real 46-user run lost 13 of 21 that way. Whatever survives that is left to the
+    read timeouts, transport errors, 429 and 5xx — with backoff. ``request`` is the MUTATION path and
+    retries only 429, so a timeout or a 502 there loses the search outright (13 of 21 on a real 46-user
+    run). Whatever survives the retries is left to the
     source's own try/except in ``candidates.py``. The API key travels in the
     ``x-api-key`` header (never the URL/query), so it can't leak into a logged request line (rule 9).
 
@@ -342,9 +342,9 @@ class ExaClient:
     def ping(self) -> str:
         """A cheap probe for the Settings 'test connection' button. Raises on an unusable key.
 
-        Reports the KEY's state, not a result count. It used to answer "ok — N result", and the cheap
-        mode this probe runs on legitimately returns nothing sometimes — so a perfectly good key
-        rendered as "ok — 0 result" in green, which reads as a failure. Whether Exa answered at all is
+        Reports the KEY's state, not a result count: the cheap mode this probe runs on legitimately
+        returns nothing sometimes, so "0 results" would read as a failure for a good key. Whether Exa
+        answered at all is
         the entire question this button asks; how many rows came back on a one-result probe is noise.
         Phrased like the TMDB card beside it.
         """

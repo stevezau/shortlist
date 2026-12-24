@@ -293,11 +293,10 @@ class PlexTvClient:
         for the whole server every night. Which is exactly the shape of #14.
 
         Answered PER ACCOUNT, not once for the whole read, because a 200 is not the same as a
-        complete answer. `/api/home/users` returning an empty `<MediaContainer>`, or a roster that
-        simply omits somebody, used to satisfy a global "the read succeeded" flag — so a genuinely
-        profiled child read as having NO profile, their 422 looked unexpected, and promotion was
-        blocked for every user on the server, every night, behind a green test suite. An account the
-        roster never mentioned is unknown, whatever the HTTP status was.
+        complete answer. `/api/home/users` can return an empty `<MediaContainer>` or a roster that omits
+        somebody, and a global "the read succeeded" flag would then read a profiled child as having NO
+        profile: their 422 would look unexpected and block promotion for every user on the server. An
+        account the roster never mentioned is unknown, whatever the HTTP status was.
 
         False until a read succeeds, and failures are deliberately not cached, so a blip recovers
         within the same run.

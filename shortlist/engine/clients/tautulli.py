@@ -55,8 +55,8 @@ class TautulliClient:
         """
         # get_users returns the user list AS the response `data` — unlike get_history, whose `data`
         # is a {data: [...], recordsFiltered: ...} envelope. `_cmd` already unwraps `data`, so this
-        # is the list; calling `.get("data")` on it raised AttributeError, which sync_users swallowed
-        # (0 friendly names for everyone — a large production server shipped that way).
+        # is the list. `.get("data")` on it raises AttributeError, which sync_users swallows: nobody
+        # would get a friendly name.
         rows = self._cmd("get_users")
         names: dict[int, str] = {}
         for row in rows:

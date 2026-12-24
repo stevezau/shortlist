@@ -23,6 +23,7 @@ from shortlist.engine.clients.plex_pms import (
     PlexClient,
     parse_pms_version,
 )
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import MediaType, OwnedRow
 from tests.conftest import fake_media_item
 from tests.unit.clients_support import FIXTURES
@@ -705,6 +706,18 @@ class TestPlexClient:
 
         assert stored == "Shortlist_Alice"
         assert collection.addLabel.call_count == 0, "both already present — no write at all"
+
+    def test_a_label_failure_names_the_account_rather_than_printing_the_invisible_marker(self, mock_plex: PlexClient):
+        collection = MagicMock()
+        collection.title = "Picked for You" + row_marker(4242)
+        collection.labels = []
+        collection.addLabel.side_effect = lambda tags: None
+
+        with pytest.raises(RuntimeError) as failure:
+            mock_plex.stored_label(collection, "shortlist_alice")
+
+        assert "Picked for You [acct 4242]" in str(failure.value)
+        assert "\\u200b" not in str(failure.value)
 
     def test_a_missing_critical_label_still_raises_so_the_caller_deletes_the_row(self, mock_plex: PlexClient):
         """An unlabelled row is one no share filter can hide, so it must never survive."""
