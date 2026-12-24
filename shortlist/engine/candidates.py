@@ -19,7 +19,10 @@ from __future__ import annotations
 import json
 import math
 import re
+import threading
 from collections import Counter
+from collections.abc import Callable, Hashable
+from concurrent.futures import Future
 from dataclasses import dataclass, field
 
 from loguru import logger
@@ -106,6 +109,41 @@ LLM_WEB_K = MAX_ROW_SIZE  # public: the server's prompt preview shows the same c
 _TRACE_SEEDS_SAMPLE = 12  # per source, how many seeds' queries to record in the trace (display only)
 _TRACE_RETURNS_SAMPLE = 25  # per seed, how many returned titles to record in the trace (display only —
 # the UI shows the first few and lets you expand the rest, so this is the ceiling on what "expand" reveals)
+
+
+class _SingleFlight:
+    """Runs one call per key at a time: whoever arrives while it runs waits and gets its result, or its failure.
+
+    An entry lives only while its call runs, so the table never grows.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._flights: dict[Hashable, Future] = {}
+
+    def run[T](self, key: Hashable, call: Callable[[], T]) -> tuple[T, bool]:
+        """``(call(), True)`` for the caller that ran it, ``(its result, False)`` for one that waited."""
+        with self._lock:
+            flight = self._flights.get(key)
+            leads = flight is None
+            if leads:
+                flight = self._flights[key] = Future()
+        if not leads:
+            return flight.result(), False
+        try:
+            value = call()
+        except BaseException as e:
+            flight.set_exception(e)
+            raise
+        else:
+            flight.set_result(value)
+            return value, True
+        finally:
+            with self._lock:
+                del self._flights[key]
+
+
+_SEARCHES = _SingleFlight()
 
 
 @dataclass
@@ -387,10 +425,23 @@ def _web_via_search(
     for seed, kind in searched:
         key = f"{_WEB_SEARCH_CACHE_PREFIX}:{provider}:{seed.media_type.value}:{seed.tmdb_id}"
         query = build_web_query_for_title(seed.title)
-        cached = cache.get(key)
-        if cached is not None:
+        stored = cache.get(key)
+        bought = False  # whether this gather paid for the search, rather than reusing one
+        if stored is None:
+            try:
+                payload, bought = _buy_search(search, cache, key, query, per_query, structured, stats)
+            except Exception as e:
+                # One seed's failure must not cost the other nine. Exa's deeper modes take ~10s against a 100s
+                # ceiling at its CDN, and a request that exceeds it comes back as an HTML 524.
+                logger.warning("llm_web: search failed for {!r} ({}); continuing", seed.title, type(e).__name__)
+                failed_seeds.append(seed.title)
+                per_seed.append([])
+                per_seed_titles.append([])
+                continue
+        else:
+            payload = json.loads(stored)
+        if not bought:
             stats.exa_cache_hits += 1  # served from the shared cache — not billed (see GatherStats)
-            payload = json.loads(cached)
             if isinstance(payload, dict) and payload.get("failed"):
                 # A remembered failure is still a failure: never serve it as "the web had nothing".
                 failed_seeds.append(seed.title)
@@ -403,30 +454,6 @@ def _web_via_search(
             if not isinstance(payload, dict):
                 logger.warning("llm_web: ignoring a malformed cache entry for {!r}", seed.title)
                 payload = {}
-        else:
-            try:
-                payload = _search_one_seed(search, query, per_query, structured)
-                stats.exa_searches += 1  # a real (uncached) search that answered
-            except Exception as e:
-                if _is_unusable_answer(e):
-                    stats.exa_searches += 1  # an unparseable 200 is still billed
-                # One seed's failure must not cost the other nine. Exa's deeper modes take ~10s
-                # against a 100s ceiling at its CDN, and a request that exceeds it comes back as an
-                # HTML 524 — observed repeatedly while measuring. Without this, that single response
-                # raises out of the loop and the caller disables `llm_web` for this user entirely,
-                # discarding every seed that had already searched successfully.
-                logger.warning("llm_web: search failed for {!r} ({}); continuing", seed.title, type(e).__name__)
-                failed_seeds.append(seed.title)
-                if _is_unusable_answer(e):
-                    # Exa answered 200 with a body we cannot read. Remember it briefly so a stuck title is not
-                    # re-billed by every user in the same run, flagged so a served hit still counts as failed.
-                    # A transport error or an outage says nothing about the title and is never cached.
-                    failed = {"results": [], "titles": [], "failed": True}
-                    cache.set(key, json.dumps(failed), _FAILED_CACHE_TTL_S)
-                per_seed.append([])
-                per_seed_titles.append([])
-                continue
-            cache.set(key, json.dumps(payload), _cache_ttl(payload, structured))
         items = payload.get("results") or []
         found = _titles_from_cache_payload(payload)
         # Whichever shape this seed produced, sampled — the trace is stored per user per run.
@@ -435,7 +462,7 @@ def _web_via_search(
             {
                 "seed": seed.title,
                 "query": query,
-                "cached": cached is not None,
+                "cached": not bought,
                 "kind": kind,
                 "returned": returned[:_TRACE_RETURNS_SAMPLE],
             }
@@ -703,6 +730,38 @@ def _is_unusable_answer(error: Exception) -> bool:
     login page, a config fault the owner will fix, so it must never be remembered.
     """
     return isinstance(error, ValueError)
+
+
+def _buy_search(
+    search, cache: Cache, key: str, query: str, per_query: int, structured: bool, stats: GatherStats
+) -> tuple[dict, bool]:
+    """A search the cache lacked, bought once however many people need it at the same moment.
+
+    Returns ``(payload, bought)``; ``bought`` is False when another gather's search was reused.
+    """
+
+    def buy() -> tuple[dict, bool]:
+        # Read again: the search this caller missed may have been stored since.
+        stored = cache.get(key)
+        if stored is not None:
+            return json.loads(stored), False
+        try:
+            payload = _search_one_seed(search, query, per_query, structured)
+        except Exception as e:
+            if _is_unusable_answer(e):
+                stats.exa_searches += 1  # an unparseable 200 is still billed
+                # Remembered briefly so a stuck title is not re-billed by every user in the same run, flagged
+                # so a served hit still counts as failed. A transport error or an outage says nothing about the
+                # title and is never cached.
+                cache.set(key, json.dumps({"results": [], "titles": [], "failed": True}), _FAILED_CACHE_TTL_S)
+            raise
+        stats.exa_searches += 1
+        cache.set(key, json.dumps(payload), _cache_ttl(payload, structured))
+        return payload, True
+
+    # Per client: a budget refusal or a failure of one configuration must not be handed to another.
+    (payload, bought), led = _SEARCHES.run((id(search), key), buy)
+    return payload, bought and led
 
 
 def _search_one_seed(search, query: str, per_query: int, structured: bool) -> dict:
