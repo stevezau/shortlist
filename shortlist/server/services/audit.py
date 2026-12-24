@@ -108,6 +108,13 @@ PLEX_WRITE_SCOPES: frozenset[str] = frozenset(
         "user.disable.cleanup",
         "user.pause.hide",
         "user.unpause.restore",
+        # Muting a row for one person deletes their collections of it.
+        "user.row_override.mute",
+        # A day or season schedule putting a row on Home or taking it off.
+        "rows.visibility",
+        # Watch history copied to another Plex account, and that copy undone.
+        "watching_account.transfer",
+        "watching_account.undo",
         # Shelf placement a job does outside a run (jobs.py, `_audit_hub_orderings`).
         "shelf.order",
         "shelf.unplaced",
