@@ -193,7 +193,7 @@ def backfill_group_labels(ctx: EngineContext, report: RunReport) -> None:
             entry = {"action": action, "section_key": section, "label": label, "rating_keys": keys, "applied": False}
             report.group_label_writes.append(entry)
             if ctx.config.dry_run:
-                logger.info("Dry run: would {} {} on {} collections in library {}", action, label, len(keys), section)
+                logger.info("[dry-run] would {} {} on {} collections in library {}", action, label, len(keys), section)
                 continue
             try:
                 with ctx.write_lock:
@@ -218,7 +218,7 @@ def remove_leftover_sentinels(ctx: EngineContext, report: RunReport) -> None:
         report.group_label_writes.append(
             _sentinel_entry("delete_sentinel", str(sentinel.librarySectionID), sentinel.title, [sentinel.ratingKey])
         )
-        logger.info("Dry run: would delete leftover privacy check {!r}", sentinel.title)
+        logger.info("[dry-run] would delete leftover privacy check {!r}", sentinel.title)
 
 
 @dataclass
