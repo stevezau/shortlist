@@ -629,7 +629,8 @@ def _fair_share(
     A title belongs to the first kind in recent, favourite, older order that any search of it came
     from, so a title a recent watch found is "recent" however many older searches found it too. Each
     kind's picks are in proportion to its share of the searches run, and recent takes what the others
-    leave. A kind with no searches or no titles gets no share and no list, and its share goes to recent.
+    leave. A kind with no searches or no titles gets no share and no list, and its share goes to recent; when
+    recent is the one with no titles, its picks and its part of the pool cap go to the first kind that has some.
     The pool the model reads is capped per kind in the same proportion, so a large recent haul cannot
     push the favourites and older titles out of the prompt.
 
@@ -644,15 +645,19 @@ def _fair_share(
                     owner.setdefault(_title_key(title.title, title.media), kind)
     searches = {kind: kinds.count(kind) for kind in _KIND_ORDER}
     by_kind = {kind: [c for c in candidates if owner.get(_title_key(c.title, c.media)) == kind] for kind in _KIND_ORDER}
+    heir = next(kind for kind in _KIND_ORDER if by_kind[kind])  # takes what the other kinds leave
     shares = {
-        kind: max(1, round(k * searches[kind] / len(kinds))) if searches[kind] and by_kind[kind] else 0
-        for kind in _KIND_ORDER[1:]
-    }
-    shares["recent"] = max(0, k - sum(shares.values()))
-    groups = [
-        (kind, by_kind[kind][: math.ceil(_WEB_PICK_CAP * searches[kind] / len(kinds))], shares[kind])
+        kind: max(1, round(k * searches[kind] / len(kinds))) if kind != heir and searches[kind] and by_kind[kind] else 0
         for kind in _KIND_ORDER
-        if by_kind[kind] and (kind == "recent" or shares[kind])
+    }
+    shares[heir] = max(0, k - sum(shares.values()))
+    caps = dict(searches)
+    if heir != "recent":
+        caps[heir] += searches["recent"]
+    groups = [
+        (kind, by_kind[kind][: math.ceil(_WEB_PICK_CAP * caps[kind] / len(kinds))], shares[kind])
+        for kind in _KIND_ORDER
+        if by_kind[kind] and (kind == heir or shares[kind])
     ]
     return groups, {kind: shares[kind] for kind in _KIND_ORDER}
 

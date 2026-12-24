@@ -2,6 +2,7 @@
 
 from types import SimpleNamespace
 
+from shortlist.engine import candidates as candidates_mod
 from shortlist.engine.candidates import GatherStats
 from shortlist.engine.clients.search import SearchResult, TitleCandidate
 from tests.unit.test_candidates_favourites import TASTE, _Curator, _gather, seed
@@ -150,3 +151,17 @@ def test_the_native_path_ignores_older_seeds(mock_tmdb):
         older_count=1,
     )
     assert "older_seeds" not in curator.kwargs
+
+
+def test_recents_share_goes_to_the_next_kind_when_recent_searches_found_nothing(mock_tmdb):
+    many = [f"Fav {n}" for n in range(400)]
+    curator = _Curator()
+    stats = GatherStats()
+    _run(mock_tmdb, _PerQuerySearch({"F1": many, "O1": ["Old A"]}), curator, stats, older=1)
+
+    shares = stats.trace["web"]["shares"]
+    assert shares["recent"] == 0
+    assert shares["favourite"] + shares["older"] == candidates_mod.LLM_WEB_K
+    assert "from the recent list" not in curator.user
+    # Recent's part of the pick cap goes with its picks: 2 of the 3 searches' worth of 300.
+    assert curator.user.count("- Fav ") == 200
