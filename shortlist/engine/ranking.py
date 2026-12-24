@@ -22,7 +22,7 @@ import math
 from dataclasses import replace
 from functools import partial
 
-from shortlist.engine.models import Candidate, MediaType
+from shortlist.engine.models import Candidate, MediaType, TitleKey
 
 _UNATTRIBUTED = "_unattributed"  # a hand-built candidate carrying no source tag
 
@@ -201,7 +201,7 @@ def cut_per_media_type(
     genre_avoidance: float = 0.0,
     franchise: float = 0.0,
     cast: float = 0.0,
-    named: frozenset[tuple[object, int]] = frozenset(),
+    named: frozenset[TitleKey] = frozenset(),
 ) -> list[Candidate]:
     """The ``pre_rank`` cut taken separately for each media type, by the full ``score`` with every dial applied.
 

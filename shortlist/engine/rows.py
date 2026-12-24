@@ -56,6 +56,7 @@ from shortlist.engine.models import (
     RowLimits,
     RowSpec,
     Seed,
+    TitleKey,
     UserProfile,
     UserRunReport,
     UserType,
@@ -1490,7 +1491,7 @@ def _rank_pool(
     limits: RowLimits | None,
     gather_stats: candidates_mod.GatherStats,
     who: str,
-    named: frozenset[tuple[MediaType, int]] = frozenset(),
+    named: frozenset[TitleKey] = frozenset(),
 ) -> tuple[Pool, candidates_mod.GatherStats]:
     """The second half of the candidate pool: the row's limits, then the pre-rank cut. ``who`` names the
     person and row in the log."""
@@ -2075,7 +2076,7 @@ def _other_rows_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> di
     return {section_key: frozenset(found) for section_key, found in keys.items()}
 
 
-def _own_titles_tonight(ctx: EngineContext, spec: RowSpec) -> frozenset[tuple[MediaType, int]]:
+def _own_titles_tonight(ctx: EngineContext, spec: RowSpec) -> frozenset[TitleKey]:
     """The theme's own titles as loaded tonight; empty when it names none, could not be read, or lost a collection.
 
     Empty means "judge by kind only": a collection missing tonight (Kometa churn) drops its members from the
@@ -2085,7 +2086,7 @@ def _own_titles_tonight(ctx: EngineContext, spec: RowSpec) -> frozenset[tuple[Me
     return found.own if found is not None and found.own_complete else frozenset()
 
 
-def _holds_any(ctx: EngineContext, section, titles: frozenset[tuple[MediaType, int]]) -> bool:
+def _holds_any(ctx: EngineContext, section, titles: frozenset[TitleKey]) -> bool:
     index = ctx.section_index.get(section.key, {})
     # An empty index (an unmounted share, a library whose agent lost its ids) is a read we cannot vouch for.
     # Known gap, accepted: a library whose only own title is deleted or re-matched flips to "holds none".
@@ -3036,7 +3037,7 @@ def _row_log_name(spec: RowSpec) -> str:
     return fill_theme(fill_season(spec.name_template, spec.season), spec.theme) or spec.slug
 
 
-def _named_titles(spec: RowSpec) -> frozenset[tuple[MediaType, int]]:
+def _named_titles(spec: RowSpec) -> frozenset[TitleKey]:
     """The titles an AI row's theme names (the AI's or the owner's picks): they lead the row. Empty otherwise."""
     return frozenset((pick.media, pick.tmdb_id) for pick in spec.theme.picks) if spec.theme is not None else frozenset()
 
@@ -3333,8 +3334,8 @@ def _season_cold_picks(
     sec_idx: dict[int, int],
     *,
     theme_name: str | None = None,
-    theme_reasons: dict[tuple[MediaType, int], str] | None = None,
-    theme_named: frozenset[tuple[MediaType, int]] = frozenset(),
+    theme_reasons: dict[TitleKey, str] | None = None,
+    theme_named: frozenset[TitleKey] = frozenset(),
 ) -> list[Pick]:
     """A seasonal row's fill for someone with too little history: the season's titles in this library, best
     rated first (an AI row's named titles ahead of the rest). The server's top-rated films are almost never
@@ -3376,7 +3377,7 @@ def _season_cold_picks(
 
 
 def _without_excluded(
-    policy: RowPolicy, spec: RowSpec, candidates: list[Candidate], *, spare: set[tuple[MediaType, int]]
+    policy: RowPolicy, spec: RowSpec, candidates: list[Candidate], *, spare: set[TitleKey]
 ) -> list[Candidate]:
     """``candidates`` minus what this AI row's no-repeat and keep-out controls rule out (#138).
 
@@ -4933,8 +4934,8 @@ def _pad_picks(
     k: int,
     *,
     theme_name: str | None = None,
-    theme_reasons: dict[tuple[MediaType, int], str] | None = None,
-    theme_named: frozenset[tuple[MediaType, int]] = frozenset(),
+    theme_reasons: dict[TitleKey, str] | None = None,
+    theme_named: frozenset[TitleKey] = frozenset(),
 ) -> list[Pick]:
     """Top up a short row from the ranked pool (never invents titles).
 
