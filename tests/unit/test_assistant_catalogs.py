@@ -8,8 +8,10 @@ import pytest
 from pydantic import ValidationError
 
 from shortlist.server.catalogs import (
+    Capability,
     Effect,
     ResetBehavior,
+    SettingGroup,
     get_setting_definition,
     get_settings_catalog,
     get_template_catalog,
@@ -17,6 +19,7 @@ from shortlist.server.catalogs import (
 from shortlist.server.catalogs.generate_typescript import render_row_templates_typescript
 from shortlist.server.catalogs.models import NumericRange, SettingDefinition
 from shortlist.server.catalogs.responses import NumericRangeOut, SettingDefinitionOut
+from shortlist.server.catalogs.settings import _setting
 from shortlist.server.catalogs.templates import BROWSER_ROW_INPUT_DEFAULTS, ROW_INPUT_DEFAULTS
 from shortlist.server.services.settings_validation import KNOWN_KEYS
 from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
@@ -120,3 +123,16 @@ def test_browser_transient_defaults_are_not_advertised_to_assistants() -> None:
     """The browser needs its REST request default without making it a persistent MCP field."""
     assert BROWSER_ROW_INPUT_DEFAULTS["defer_rename"] is False
     assert "defer_rename" not in ROW_INPUT_DEFAULTS
+
+
+def test_a_capability_the_effects_already_imply_is_refused() -> None:
+    """A `capabilities=` argument must always add something, or a reader cannot tell the ones that do."""
+    with pytest.raises(ValueError, match=r"new\.key: capabilities already implied.*config\.write"):
+        _setting("new.key", "Label", "Description.", SettingGroup.SYSTEM, capabilities=(Capability.CONFIG_WRITE,))
+
+
+def test_every_schedule_requires_the_schedules_capability() -> None:
+    schedules = [d for d in get_settings_catalog() if d.group is SettingGroup.SCHEDULES]
+
+    assert schedules
+    assert all(Capability.SCHEDULES_WRITE in d.required_capabilities for d in schedules)
