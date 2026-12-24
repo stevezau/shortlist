@@ -72,8 +72,8 @@ class MdbListClient:
         # cached title is answered from SQLite — so this, not the number of titles inspected, is what
         # a caller rationing the free tier has to budget against. See `requests._gate_by_source`.
         self.live_lookups = 0
-        # Circuit breaker. Consecutive transport, HTTP and unreadable-reply failures; at `_BREAKER_TRIP` the client stops
-        # calling MDBList for the rest of its life and answers None instantly. See `_note_failure`.
+        # Circuit breaker. Consecutive transport, HTTP and unreadable-reply failures; at `_BREAKER_TRIP`
+        # the client stops calling MDBList for the rest of its life and answers None instantly.
         self._consecutive_failures = 0
         self._circuit_open = False
 
