@@ -762,9 +762,9 @@ class TestMutingNeverDeletesADifferentRow:
         return diff
 
     def test_a_top_seed_row_leaves_the_live_default_row_alone(self):
-        from shortlist.engine.delivery import DEFAULT_ROW_NAME, row_marker
+        from shortlist.engine.delivery import row_marker
 
-        plex, sections, deleted = self._plex([DEFAULT_ROW_NAME + row_marker(100)])
+        plex, sections, deleted = self._plex(["✨ Picked for You" + row_marker(100)])
 
         diff = self._remove(plex, sections, "Because you watched {top_seed}")
 
@@ -772,11 +772,11 @@ class TestMutingNeverDeletesADifferentRow:
         assert diff.deleted == []
 
     def test_a_blank_template_is_equally_refused(self):
-        """A whitespace-only template renders to the default too — test the RESULT, not a substring,
-        or '   ' slips through and re-opens the collision."""
-        from shortlist.engine.delivery import DEFAULT_ROW_NAME, row_marker
+        """A whitespace-only template renders to no title at all — test the RESULT, not a substring,
+        or '   ' slips through and matches a title nobody gave this row."""
+        from shortlist.engine.delivery import row_marker
 
-        plex, sections, deleted = self._plex([DEFAULT_ROW_NAME + row_marker(100)])
+        plex, sections, deleted = self._plex(["✨ Picked for You" + row_marker(100)])
 
         self._remove(plex, sections, "   ")
 
@@ -858,8 +858,8 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         diff = self._remove(plex, sections, "Because you watched {top_seed}", {"1": 4242})
 
         assert deleted == ["Because you watched The Bear" + row_marker(100)]
-        # The COLLECTION's own title, not the computed one — the computed name is the bare default
-        # here, and reporting that would name a row the owner never had.
+        # The COLLECTION's own title, not the computed one — nothing can be computed here, so only the
+        # collection says what was deleted.
         assert diff.deleted == ["Because you watched The Bear"]
 
     def test_a_top_seed_rows_fallback_title_never_selects_a_collection(self):
@@ -890,9 +890,9 @@ class TestTheLedgerRemovesAnUnrenderableRow:
     def test_a_ledger_key_never_reaches_a_different_row(self):
         """Identity must select ONE object. The user's live default row shares this label and is the
         exact collection the title guard exists to protect."""
-        from shortlist.engine.delivery import DEFAULT_ROW_NAME, row_marker
+        from shortlist.engine.delivery import row_marker
 
-        other = self._collection(DEFAULT_ROW_NAME + row_marker(100), 999)
+        other = self._collection("✨ Picked for You" + row_marker(100), 999)
         target = self._collection("Because you watched The Bear" + row_marker(100), 4242)
         plex, sections, deleted = self._plex([other, target])
 
@@ -904,9 +904,9 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         """0 means "the PMS never gave us one" — a dry run records it, and `_rating_key` also returns 0
         for a collection carrying no key. Treating it as a match would delete every keyless collection
         under this label."""
-        from shortlist.engine.delivery import DEFAULT_ROW_NAME, row_marker
+        from shortlist.engine.delivery import row_marker
 
-        keyless = self._collection(DEFAULT_ROW_NAME + row_marker(100), 0)
+        keyless = self._collection("✨ Picked for You" + row_marker(100), 0)
         plex, sections, deleted = self._plex([keyless])
 
         self._remove(plex, sections, "Because you watched {top_seed}", {"1": 0})
@@ -921,9 +921,9 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         Matching a static-titled row by key as well as by title deleted the user's live default row
         and logged it as an ordinary removal.
         """
-        from shortlist.engine.delivery import DEFAULT_ROW_NAME, row_marker
+        from shortlist.engine.delivery import row_marker
 
-        live_default = self._collection(DEFAULT_ROW_NAME + row_marker(100), 4242)
+        live_default = self._collection("✨ Picked for You" + row_marker(100), 4242)
         plex, sections, deleted = self._plex([live_default])
 
         # A static-titled row being removed, carrying a stale key that now names the default row.

@@ -19,6 +19,7 @@ from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClien
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.models import (
     LABEL_PREFIX,
+    PLEX_SORTS,
     SHARED_LABEL_PREFIX,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
@@ -160,16 +161,17 @@ def rename_or_keep(
 
 
 def _required_group_labels(profile: UserProfile) -> tuple[str, ...]:
-    """The group labels an existing row's label write must carry, so a stale empty label read cannot strip them."""
+    """The group labels a row's label write must carry, so a stale empty label read cannot strip them.
+
+    Empty for an uncoded person and for a shared row, whose stand-in profile never has a code.
+    """
     return () if profile.group_code is None else row_group_labels(profile.group_code)
 
 
 def _group_label_kwargs(profile: UserProfile) -> dict[str, tuple[str, ...]]:
-    """`required` group labels for a coded person's new row. Empty for an uncoded person and a shared row, whose
-    stand-in profile never has a code, so their writes keep today's shape."""
-    if profile.group_code is None:
-        return {}
-    return {"required": row_group_labels(profile.group_code)}
+    """`_required_group_labels` as a new row's label-write kwargs: no `required` at all when there are none."""
+    required = _required_group_labels(profile)
+    return {"required": required} if required else {}
 
 
 def _reclaim_orphaned_name(
@@ -254,7 +256,11 @@ def _failure_reason(exc: BaseException) -> str:
     return f"{type(exc).__name__}, HTTP {status}" if status else type(exc).__name__
 
 
-_SORT_WORDS = {"audienceRating:desc": "Plex rating", "originallyAvailableAt:desc": "release date", "random": "shuffle"}
+_SORT_WORDS = {
+    PLEX_SORTS["rating"]: "Plex rating",
+    PLEX_SORTS["newest"]: "release date",
+    PLEX_SORTS["shuffle"]: "shuffle",
+}
 
 
 def _sort_change_words(current: str | None, wanted: str | None) -> str:
@@ -500,7 +506,7 @@ def render_row_name(
     **Returning "" is the point of this function** (issue #84). A `{top_seed}` template needs a pick
     that traces back to something the person watched, and someone below the history threshold has
     none — their picks come from the cold-start fill and carry no seed at all. This used to answer
-    with the hardcoded DEFAULT_ROW_NAME, which on a 22-user server with a French row-name template
+    with a hardcoded "✨ Picked for You", which on a 22-user server with a French row-name template
     put "✨ Picked for You" on 19 people's Plex: not the operator's words, and a claim about a watch
     that never happened. `fallback_name` is the operator's own answer to that — and when they have
     not given one, the honest result is no name, which the caller must read as "do not build this row
@@ -1022,7 +1028,7 @@ def deliver_rows(
             # Must be the SAME value every other renderer of this row's title uses — remove, the
             # placement stamp, promote, rename. A site that forgets it renders a different title, and
             # then looks for a collection delivery never wrote (issue #84).
-            fallback_name=spec.fallback_name if spec else "",
+            fallback_name=spec.fallback_name,
             # This library's entry only: a row has one collection per library, and a key from a
             # DIFFERENT library must never be allowed to match here.
             delivered_key=(delivered_keys or {}).get(str(section.key)),
@@ -1032,7 +1038,7 @@ def deliver_rows(
             # wrapper, so if this library's own write then raises, `one` never comes back and a delete that
             # happened would reach no events row (rule 10).
             duplicates_audit=combined.duplicates_removed,
-            poster=season_poster(spec) if spec else None,
+            poster=season_poster(spec),
             artist=poster_artist,
             order_work=order_work,
             on_write=on_write,
@@ -1177,8 +1183,8 @@ def remove_row(
     Static-titled rows — the default row and most custom rows — match on their rendered title. A row
     whose title depends on its picks (a `{top_seed}` template) renders to NOTHING with no picks, and
     per-person rows share one label and are told apart by title ONLY — so there is no title to match
-    on at all. It used to render the bare `DEFAULT_ROW_NAME`, and matching on THAT would find and
-    delete whatever else was titled that: the user's live default row, in every library, every run.
+    on at all. A made-up substitute such as "✨ Picked for You" must never be matched: it would find and
+    delete whatever else is titled that: the user's live default row, in every library, every run.
     `_retired_rows` guards the identical collision for
     DISABLED rows (`context_builder._retired_rows`).
 
@@ -1275,8 +1281,8 @@ def remove_row(
                 # Another of this person's rows builds here under this very title (issue #121), so the
                 # title alone names THAT row's collection. Only this row's ledger entry can say otherwise.
                 continue
-            # The collection's OWN title, not the computed one — for a `{top_seed}` row matched by
-            # identity the computed name is the bare default, which would misreport what was deleted.
+            # The collection's OWN title, not the computed one — for a `{top_seed}` row matched by identity
+            # the computed name is empty or the fallback, which would misreport what was deleted.
             removed_title = strip_marker(collection.title)
             if dry_run:
                 logger.info(
