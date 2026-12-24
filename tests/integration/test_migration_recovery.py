@@ -22,6 +22,7 @@ from alembic.script import ScriptDirectory
 
 from shortlist.server.db import session as db_session
 from tests.db_helpers import disposing_engine
+from tests.migration_helpers import database_at
 
 pytestmark = pytest.mark.integration
 
@@ -46,31 +47,115 @@ def _version(engine) -> str:
         return conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar()
 
 
-@pytest.mark.parametrize(("revision", "parent"), REVISIONS, ids=[rev for rev, _ in REVISIONS])
-def test_every_revision_is_re_runnable_after_a_crash(tmp_path: Path, revision: str, parent: str | None):
-    """Rewind the version stamp to before `revision` on an already-migrated DB, and boot again.
+def _config(config_dir: Path) -> AlembicConfig:
+    cfg = AlembicConfig()
+    cfg.set_main_option("script_location", str(db_session.ALEMBIC_DIR))
+    cfg.set_main_option("sqlalchemy.url", db_session.db_url(config_dir))
+    return cfg
 
-    That is exactly the state a crash mid-`revision` leaves behind: its DDL committed, its version
-    stamp never written. The next boot re-applies it — and must reach head.
+
+def _schema(engine) -> set[tuple[str, str, str]]:
+    """Every table, index and column: (kind, name, column)."""
+    with engine.connect() as conn:
+        objects = conn.execute(sa.text("SELECT type, name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'")).all()
+        schema = {(kind, name, "") for kind, name in objects}
+        for kind, name in objects:
+            if kind == "table":
+                rows = conn.exec_driver_sql(f'PRAGMA table_info("{name}")').all()
+                schema |= {("column", name, row[1]) for row in rows}
+    return schema
+
+
+def _rewind(engine, parent: str | None) -> None:
+    with engine.begin() as conn:
+        if parent is None:
+            # A crash inside the FIRST migration: the version table exists but was never stamped.
+            conn.execute(sa.text("DELETE FROM alembic_version"))
+        else:
+            conn.execute(sa.text("UPDATE alembic_version SET version_num = :v"), {"v": parent})
+
+
+def _seeded_rows(engine) -> list[str]:
+    with engine.connect() as conn:
+        return [r[0] for r in conn.execute(sa.text("SELECT slug FROM collections")).fetchall()]
+
+
+@pytest.mark.real_migrations
+def test_every_revision_is_re_runnable_after_a_crash(tmp_path: Path):
+    """Walk the revisions in order; at each, rewind the stamp to the parent and apply it again.
+
+    That is the state a crash after a revision's last statement leaves behind, on that revision's own
+    schema: its DDL committed, its version stamp never written.
     """
-    db_session.run_migrations(tmp_path)
+    cfg = _config(tmp_path)
     with disposing_engine(db_session.make_engine(tmp_path)) as engine:
-        head = _version(engine)
+        for revision, parent in REVISIONS:
+            command.upgrade(cfg, revision)
+            schema = _schema(engine)
+            _rewind(engine, parent)
 
-        with engine.begin() as conn:
-            if parent is None:
-                # A crash inside the FIRST migration: the version table exists but was never stamped.
-                conn.execute(sa.text("DELETE FROM alembic_version"))
-            else:
-                conn.execute(sa.text("UPDATE alembic_version SET version_num = :v"), {"v": parent})
+            command.upgrade(cfg, revision)  # must not raise
 
-        db_session.run_migrations(tmp_path)  # must not raise
+            assert _version(engine) == revision
+            assert _schema(engine) == schema, f"re-running {revision} changed the schema"
+            # A re-run finishes the job, it does not redo it: re-seeding would give the owner two
+            # "Picked for You" rows.
+            assert _seeded_rows(engine) == ["picked"], f"re-running {revision} changed the default row"
 
-        assert _version(engine) == head
-        with engine.connect() as conn:
-            # Recovery must not duplicate the default row the initial migration seeds: a re-run finishes
-            # the job, it does not redo it. (Re-seeding would give the owner two "Picked for You" rows.)
-            assert [r[0] for r in conn.execute(sa.text("SELECT slug FROM collections")).fetchall()] == ["picked"]
+
+class _Crash(Exception):
+    pass
+
+
+@pytest.mark.real_migrations
+def test_a_crash_before_any_statement_of_the_newest_revision_recovers(tmp_path: Path):
+    """SQLite commits DDL statement by statement, so a crash can land between any two of them.
+
+    Stops the newest revision before each of its writes in turn, boots again, and compares the schema
+    with a clean upgrade: an index created only inside an `if the table is missing` branch is lost for
+    good otherwise. Only the newest revision, because every revision is the newest when it is added and
+    is frozen afterwards.
+    """
+    head, parent = REVISIONS[-1]
+    clean = tmp_path / "clean"
+    clean.mkdir()
+    (clean / "shortlist.db").write_bytes(database_at("head"))
+    with disposing_engine(db_session.make_engine(clean)) as engine:
+        expected = _schema(engine)
+
+    crash_at = 0
+    while True:
+        config_dir = tmp_path / f"crash-{crash_at}"
+        config_dir.mkdir()
+        (config_dir / "shortlist.db").write_bytes(database_at(parent))
+        writes = 0
+
+        def _stop(conn, cursor, statement, parameters, context, executemany, stop_at=crash_at):
+            nonlocal writes
+            if statement.lstrip().upper().startswith(("SELECT", "PRAGMA")):
+                return
+            if writes == stop_at:
+                raise _Crash(statement)
+            writes += 1
+
+        sa.event.listen(sa.engine.Engine, "before_cursor_execute", _stop)
+        try:
+            db_session.run_migrations(config_dir)
+        except _Crash:
+            pass
+        else:
+            break  # every write ran: there is no later point to crash at
+        finally:
+            sa.event.remove(sa.engine.Engine, "before_cursor_execute", _stop)
+
+        db_session.run_migrations(config_dir)  # the next boot, must not raise
+
+        with disposing_engine(db_session.make_engine(config_dir)) as engine:
+            assert _version(engine) == head
+            assert _schema(engine) == expected, f"crash before write {crash_at} of {head} left the schema short"
+        crash_at += 1
+
+    assert crash_at, "no write statement was intercepted"
 
 
 def test_a_crash_before_the_default_seed_still_seeds_it(tmp_path: Path):
@@ -108,12 +193,8 @@ def test_a_boot_at_head_does_not_run_the_upgrade(tmp_path: Path, monkeypatch: py
 @pytest.mark.real_migrations
 def test_a_boot_behind_head_still_upgrades(tmp_path: Path):
     """The skip must not swallow a real upgrade: a DB one revision behind reaches head."""
-    revisions = _revisions()
-    head, parent = revisions[-1]
-    cfg = AlembicConfig()
-    cfg.set_main_option("script_location", str(db_session.ALEMBIC_DIR))
-    cfg.set_main_option("sqlalchemy.url", db_session.db_url(tmp_path))
-    command.upgrade(cfg, parent)
+    head, parent = REVISIONS[-1]
+    command.upgrade(_config(tmp_path), parent)
 
     db_session.run_migrations(tmp_path)
 
