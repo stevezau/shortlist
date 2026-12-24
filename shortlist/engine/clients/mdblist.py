@@ -133,8 +133,9 @@ class MdbListClient:
     def _fetch_all(self, tmdb_id: int, media_type: MediaType) -> dict[str, list] | None:
         """Fetch every source's (rating, votes) for one title, normalised to a 0..10 scale.
 
-        Returns ``{source: [rating, votes]}`` for each source with a numeric score, or None on a soft
-        failure. Raises ``MdbListRateLimitError`` on 429.
+        Returns ``{source: [rating, votes]}`` for each source with a numeric score, empty when MDBList
+        does not carry the title (a complete answer, cached like any other), or None on a failure, which
+        is not cached. Raises ``MdbListRateLimitError`` on 429.
         """
         kind = "movie" if media_type is MediaType.MOVIE else "show"
         try:
@@ -157,7 +158,7 @@ class MdbListClient:
             # ordering back to TMDB.
             logger.debug("MDBList has no entry for {} {}", kind, tmdb_id)
             self._consecutive_failures = 0
-            return None
+            return {}
         if r.status_code != 200:
             logger.warning("MDBList returned HTTP {} for {} {}", r.status_code, kind, tmdb_id)
             self._note_failure(f"HTTP {r.status_code}")

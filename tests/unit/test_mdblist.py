@@ -176,6 +176,19 @@ class TestMdbListRating:
         assert client._circuit_open is False
 
     @respx.mock
+    def test_a_title_mdblist_does_not_carry_is_asked_about_once(self):
+        route = respx.get("https://api.mdblist.com/tmdb/movie/9").mock(return_value=httpx.Response(404))
+        cache = _DictCache()
+        client = MdbListClient("k", cache=cache)
+
+        assert client.rating(9, MediaType.MOVIE, "imdb") is None
+        assert client.rating(9, MediaType.MOVIE, "imdb") is None
+
+        assert route.call_count == 1
+        assert client.live_lookups == 1
+        assert cache.ttls["movie:9"] == RATING_CACHE_TTL_S
+
+    @respx.mock
     def test_defer_recheck_restamps_the_ttl_without_refetching(self):
         route = respx.get("https://api.mdblist.com/tmdb/movie/273481").mock(
             return_value=httpx.Response(200, json=RATINGS)
