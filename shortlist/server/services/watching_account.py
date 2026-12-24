@@ -48,6 +48,7 @@ from shortlist.engine.watch_replica import (
     summarise,
 )
 from shortlist.server.db.models import User, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
+from shortlist.server.services.delivery_snapshots import utc
 
 #: How many titles the dry run names before it stops listing. A removal list is for a human to sanity
 #: check, and nobody reads eleven thousand lines — but a bare count is not something anyone can check
@@ -573,7 +574,7 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
         if rating_key not in wanted and show_rating_key not in wanted:
             continue
         key = show_rating_key or rating_key
-        when = viewed_at if viewed_at.tzinfo else viewed_at.replace(tzinfo=UTC)
+        when = utc(viewed_at)
         if when > newest.get(key, datetime(1970, 1, 1, tzinfo=UTC)):
             newest[key] = when
     if not newest:

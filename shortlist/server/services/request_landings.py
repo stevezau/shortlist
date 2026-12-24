@@ -23,6 +23,7 @@ from shortlist.server.db.models import Collection, Run, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.theme_rotation import rotating_users, row_media
 from shortlist.server.settings_store import SettingsStore
 
@@ -56,11 +57,6 @@ class Owed:
 
 def _now() -> datetime:
     return datetime.now(UTC)
-
-
-def _utc(moment: datetime) -> datetime:
-    """The database hands back naive UTC; make it comparable with aware times."""
-    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
 
 
 def _early_rows(session: Session) -> list[Collection]:
@@ -179,7 +175,7 @@ def still_owed(session: Session, owed: list[Owed]) -> list[Owed]:
         covering = [
             run
             for run, rows, users in runs
-            if _utc(run.started_at) > o.completed_at and row_slug in rows and user_slug in users
+            if utc(run.started_at) > o.completed_at and row_slug in rows and user_slug in users
         ]
         early = [run for run in covering if run.trigger == _TRIGGER]
         settled = (
@@ -217,7 +213,7 @@ def should_start(session: Session, owed: list[Owed], now: datetime, min_gap: tim
     if session.scalar(select(Run.id).where(Run.status.in_(_BUSY)).limit(1)) is not None:
         return False
     last_early = session.scalar(select(Run.started_at).where(Run.trigger == _TRIGGER).order_by(Run.started_at.desc()))
-    if last_early is not None and now - _utc(last_early) < min_gap:
+    if last_early is not None and now - utc(last_early) < min_gap:
         return False
     newest = max(o.completed_at for o in owed)
     oldest = min(o.completed_at for o in owed)
