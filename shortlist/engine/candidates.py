@@ -1108,13 +1108,10 @@ def stamp_genre_penalties(
         if seed.media_type not in genre_maps:
             genre_maps[seed.media_type] = tmdb.genre_names(seed.media_type)
         names = genre_maps[seed.media_type]
-        # Weighted by how much they actually watched it. A show binged 40 episodes deep says more
-        # about their taste than something they sampled once, and `Seed.weight` already carries
-        # exactly that judgement (watch count x recency decay) for the rest of the engine.
-        weight = max(1, round(seed.weight))
+        # Each watched title counts once. `Seed.weight` is a recency decay in (0, 1], not a watch count.
         for gid in _seed_genre_ids(tmdb, seed):
             if gid in names:
-                user_counts[names[gid]] += weight
+                user_counts[names[gid]] += 1
     profile = genre_avoidance_profile(dict(user_counts), dict(library_genre_counts))
     if not profile:
         return

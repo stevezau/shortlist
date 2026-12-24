@@ -5,6 +5,8 @@ from collections import Counter
 from concurrent.futures import Future
 from unittest.mock import MagicMock
 
+import pytest
+
 from shortlist.engine import candidates as candidates_mod
 from shortlist.engine.candidates import GatherStats, gather_candidates
 from shortlist.engine.models import Candidate, MediaType, Seed
@@ -118,3 +120,17 @@ def test_each_franchise_seed_is_looked_up_once():
     candidates_mod.mark_franchise_members(pool, tmdb)
 
     assert sorted(c.args[0] for c in tmdb.details.call_args_list) == [1, 2]
+
+
+def test_genre_penalties_count_each_watched_title_once(mock_tmdb):
+    """A seed's weight is a recency decay in (0, 1], so it was never a watch count."""
+    mock_tmdb.genre_names.return_value = {27: "Horror", 18: "Drama"}
+    mock_tmdb.genre_ids_for.side_effect = lambda tmdb_id, media_type: [18]
+    library = {"Horror": 50, "Drama": 50}
+    horror = Candidate(tmdb_id=5, title="x", media_type=MediaType.MOVIE, genres=["Horror"])
+    seeds = [Seed(tmdb_id=n, title=str(n), media_type=MediaType.MOVIE, weight=0.01) for n in range(1, 4)]
+
+    candidates_mod.stamp_genre_penalties(mock_tmdb, [horror], seeds, library)
+
+    expected = candidates_mod.genre_avoidance_profile({"Drama": 3}, library)["Horror"]
+    assert horror.genre_penalty == pytest.approx(expected)
