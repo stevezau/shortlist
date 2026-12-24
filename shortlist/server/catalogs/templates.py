@@ -5,9 +5,8 @@ from __future__ import annotations
 from copy import deepcopy
 
 from shortlist.engine.models import SORTED_BY_SHORTLIST
-from shortlist.engine.seasons import PRESETS
 
-from .models import Capability, RowTemplateDefinition, SeasonPresetReference
+from .models import Capability, RowTemplateDefinition
 
 # Mirrors the persistent CollectionInput shape used for a new assistant row. Browser-only transient
 # controls such as defer_rename are deliberately absent: template values must be round-trippable.
@@ -517,17 +516,3 @@ def get_template_definition(template_id: str) -> RowTemplateDefinition:
         if template.id == template_id:
             return template
     raise KeyError(f"unknown row template {template_id!r}")
-
-
-def get_season_preset_catalog() -> tuple[SeasonPresetReference, ...]:
-    """Return descriptive references to the existing engine-owned season presets."""
-    return tuple(
-        SeasonPresetReference(
-            key=preset.key,
-            label=preset.label,
-            description=preset.description,
-            category=preset.category,
-            note=preset.note,
-        )
-        for preset in PRESETS
-    )

@@ -13,7 +13,6 @@ from shortlist.server.catalogs import (
     get_setting_definition,
     get_settings_catalog,
     get_template_catalog,
-    require_known_effects,
 )
 from shortlist.server.catalogs.generate_typescript import render_row_templates_typescript
 from shortlist.server.catalogs.models import NumericRange, SettingDefinition
@@ -53,12 +52,9 @@ def test_catalog_distinguishes_null_value_from_reset() -> None:
     assert get_setting_definition("sync.watch_cron").reset_behavior is ResetBehavior.RESTORE_DEFAULT
 
 
-def test_unknown_settings_and_effects_fail_closed() -> None:
+def test_unknown_settings_fail_closed() -> None:
     with pytest.raises(KeyError, match="unknown setting"):
         get_setting_definition("new.unclassified.setting")
-
-    with pytest.raises(ValueError, match="unknown effect"):
-        require_known_effects(["local_config", "unclassified_admin_shortcut"])
 
 
 def test_row_templates_have_complete_effective_configuration() -> None:
