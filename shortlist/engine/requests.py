@@ -23,6 +23,7 @@ from typing import NamedTuple
 
 from loguru import logger
 
+from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import ArrError, ArrNotSentError, RadarrClient, SonarrClient
 from shortlist.engine.clients.mdblist import (
     RATING_CACHE_TTL_S,
@@ -229,6 +230,10 @@ QUEUE_REASON_PREFIXES = (
 # languages (8.5)") — it is a threshold note, not a failure, and must classify as one. Spelled out
 # here because the shared prefix is a coincidence of wording: reword either string independently and
 # the classifier silently starts calling a held title a failed request.
+
+
+# Sonarr's "how much of a show" modes that an Overseerr request, which takes only a season list, cannot express.
+_OVERSEERR_UNSUPPORTED_MODES = ("pilot", "none")
 
 
 def _within_year_window(year: int | None, min_year: int, max_year: int) -> bool:
@@ -455,7 +460,7 @@ def _auto_eligible(
             reason = "Sonarr isn't fully set up. Connect it and pick a quality profile and root folder"
         elif (m.tmdb_id, m.media_type) in (no_tvdb or set()):
             reason = "no TheTVDB id on TMDB, and Sonarr needs one. Add this show in Sonarr yourself"
-        elif not via_arr and m.media_type is not MediaType.MOVIE and cfg.sonarr_monitor in ("pilot", "none"):
+        elif not via_arr and m.media_type is not MediaType.MOVIE and cfg.sonarr_monitor in _OVERSEERR_UNSUPPORTED_MODES:
             reason = "not possible through Overseerr: Pilot episode or Add unmonitored. Pick first or last seasons"
         elif (refusal := (refused or {}).get((m.tmdb_id, m.media_type.value))) and _same_setup(
             cfg, m.media_type, refusal.target
@@ -860,6 +865,18 @@ class RequestBatch:
     clocks: dict[str, list[float]] = field(default_factory=dict)
 
 
+def _outcome(title: MissingTitle, status: str, detail: str, slug: str | None = None) -> RequestOutcome:
+    """What happened to one title's send."""
+    return RequestOutcome(
+        tmdb_id=title.tmdb_id,
+        title=title.title,
+        media_type=title.media_type,
+        status=status,
+        detail=detail,
+        arr_slug=slug,
+    )
+
+
 def _send_claims(
     claims: list[tuple[str, MissingTitle]],
     cfg_by_row: dict[str, RequestConfig],
@@ -889,39 +906,49 @@ def _send_claims(
     for slug, title in claims:
         cfg = cfg_by_row[slug]
         guarded = acquisition_guard is not None and not dry_run
-        with acquisition_guard(slug, title, cfg) if guarded else nullcontext(None) as record:
-            if guarded and record is None:
-                outcomes.append(
-                    RequestOutcome(
-                        title.tmdb_id,
-                        title.title,
-                        title.media_type,
-                        "skipped_claimed",
-                        "Another request already covers this title.",
+        entered = False
+        try:
+            with acquisition_guard(slug, title, cfg) if guarded else nullcontext(None) as record:
+                entered = True
+                if guarded and record is None:
+                    outcome = _outcome(title, "skipped_claimed", "Another request already covers this title.")
+                elif cfg.target == "overseerr":
+                    # A chosen-but-unconnected Overseerr must not fall through to the Arr route.
+                    target = _cached_client(clients, clocks, cfg.overseerr, SeerrClient, min_write_interval)
+                    outcome = _request_one_seerr(
+                        title, target, tmdb, dry_run=dry_run, monitor=cfg.sonarr_monitor, season_count=cfg.season_count
                     )
-                )
-                continue
-            if cfg.target == "overseerr":
-                # A chosen-but-unconnected Overseerr must not fall through to the Arr route.
-                target = _cached_client(clients, clocks, cfg.overseerr, SeerrClient, min_write_interval)
-                outcome = _request_one_seerr(
-                    title, target, tmdb, dry_run=dry_run, monitor=cfg.sonarr_monitor, season_count=cfg.season_count
+                else:
+                    radarr = _cached_client(clients, clocks, cfg.radarr, RadarrClient, min_write_interval)
+                    sonarr = _cached_client(clients, clocks, cfg.sonarr, SonarrClient, min_write_interval)
+                    outcome = _request_one(
+                        title,
+                        radarr,
+                        sonarr,
+                        tmdb,
+                        dry_run=dry_run,
+                        sonarr_monitor=cfg.sonarr_monitor,
+                        season_count=cfg.season_count,
+                    )
+                if record is not None:
+                    record(outcome)
+        except Exception as e:
+            # One title's failure never costs the others, or the record of what was already sent. A guard
+            # that could not be entered claimed and sent nothing. Once inside, the send may have landed.
+            logger.warning("request for {!r} failed ({}): {}", title.title, type(e).__name__, http_retry.redact(str(e)))
+            if entered:
+                outcome = _outcome(
+                    title,
+                    "error",
+                    "The acquisition outcome is uncertain; check the destination before retrying.",
                 )
             else:
-                radarr = _cached_client(clients, clocks, cfg.radarr, RadarrClient, min_write_interval)
-                sonarr = _cached_client(clients, clocks, cfg.sonarr, SonarrClient, min_write_interval)
-                outcome = _request_one(
+                outcome = _outcome(
                     title,
-                    radarr,
-                    sonarr,
-                    tmdb,
-                    dry_run=dry_run,
-                    sonarr_monitor=cfg.sonarr_monitor,
-                    season_count=cfg.season_count,
+                    "skipped_not_sent",
+                    "Nothing was sent: the title could not be claimed first. It will be tried again next run",
                 )
-            if record is not None:
-                record(outcome)
-            outcomes.append(outcome)
+        outcomes.append(outcome)
     return outcomes
 
 
@@ -1333,27 +1360,20 @@ def _request_one_seerr(
     refused rather than quietly widened to every season.
     """
 
-    def outcome(status: str, detail: str, slug: str | None = None) -> RequestOutcome:
-        return RequestOutcome(
-            tmdb_id=title.tmdb_id,
-            title=title.title,
-            media_type=title.media_type,
-            status=status,
-            detail=detail,
-            arr_slug=slug,
-        )
-
     if seerr is None:
-        return outcome("skipped_no_target", "Overseerr is the chosen request target but has no address or API key")
+        return _outcome(
+            title, "skipped_no_target", "Overseerr is the chosen request target but has no address or API key"
+        )
     if title.media_type is not MediaType.MOVIE:
         tvdb_id, blocked = _tvdb_for_sonarr(title, tmdb)
         if tvdb_id is None:
-            return outcome(*blocked)
+            return _outcome(title, *blocked)
     seasons: list[int] | None = None
     if title.media_type is not MediaType.MOVIE:
-        if monitor in ("pilot", "none"):
+        if monitor in _OVERSEERR_UNSUPPORTED_MODES:
             label = "Pilot episode" if monitor == "pilot" else "Add unmonitored"
-            return outcome(
+            return _outcome(
+                title,
                 "skipped_unsupported",
                 f'Overseerr can\'t take "{label}". It only works when requests go straight to Sonarr. '
                 "Choose first or last seasons under How much of a show to grab.",
@@ -1368,20 +1388,21 @@ def _request_one_seerr(
                     title.title,
                     type(e).__name__,
                 )
-                return outcome(
+                return _outcome(
+                    title,
                     "skipped_not_sent",
                     "Couldn't read this show's season list from TMDB; it will be tried again next run",
                 )
             seasons = tmdb_request_seasons(details, monitor, season_count, _today())
             if not seasons:
-                return outcome("skipped_no_seasons", "TMDB lists no seasons for this show yet")
+                return _outcome(title, "skipped_no_seasons", "TMDB lists no seasons for this show yet")
     try:
         status, detail, slug = seerr.request_title(title.tmdb_id, title.media_type, dry_run=dry_run, seasons=seasons)
     except SeerrError as e:
         # A request failing is a footnote, never a run failure — the *seerr is optional plumbing.
         logger.warning("request for {!r} failed: {}", title.title, e)
         status, detail, slug = "error", str(e), None
-    return outcome(status, detail, slug)
+    return _outcome(title, status, detail, slug)
 
 
 def _tmdb_seasons(title: MissingTitle, tmdb: TmdbClient) -> dict[int, bool] | None:
@@ -1413,33 +1434,25 @@ def _request_one(
 ) -> RequestOutcome:
     """Route one missing title to the right app; translate any failure into an outcome, never a raise."""
 
-    def outcome(status: str, detail: str, slug: str | None = None) -> RequestOutcome:
-        return RequestOutcome(
-            tmdb_id=title.tmdb_id,
-            title=title.title,
-            media_type=title.media_type,
-            status=status,
-            detail=detail,
-            arr_slug=slug,
-        )
-
     try:
         if title.media_type is MediaType.MOVIE:
             if radarr is None:
-                return outcome(
-                    "skipped_no_target", "Radarr not fully configured (check quality profile and root folder)"
+                return _outcome(
+                    title, "skipped_no_target", "Radarr not fully configured (check quality profile and root folder)"
                 )
             status, detail, slug = radarr.add_movie(title.tmdb_id, dry_run=dry_run, extra_tags=title.tags)
-            return outcome(status, detail, slug)
+            return _outcome(title, status, detail, slug)
         # Shows: Sonarr keys on TVDB, so cross the namespace first. The TVDB lookup is a TMDB call,
         # not an Arr one, so it raises RuntimeError/httpx errors rather than ArrError — catch it here
         # so one show's lookup hiccup becomes that title's outcome, never an escape that discards the
         # whole pass's recorded outcomes (the run-level handler would otherwise lose the audit trail).
         if sonarr is None:
-            return outcome("skipped_no_target", "Sonarr not fully configured (check quality profile and root folder)")
+            return _outcome(
+                title, "skipped_no_target", "Sonarr not fully configured (check quality profile and root folder)"
+            )
         tvdb_id, blocked = _tvdb_for_sonarr(title, tmdb)
         if tvdb_id is None:
-            return outcome(*blocked)
+            return _outcome(title, *blocked)
         status, detail, slug = sonarr.add_series(
             tvdb_id,
             dry_run=dry_run,
@@ -1448,11 +1461,11 @@ def _request_one(
             season_count=season_count,
             tmdb_seasons=_tmdb_seasons(title, tmdb) if sonarr_monitor == "lastSeason" else None,
         )
-        return outcome(status, detail, slug)
+        return _outcome(title, status, detail, slug)
     except ArrNotSentError as e:
         logger.warning("request for {!r} failed before anything was sent: {}", title.title, e)
-        return outcome("skipped_not_sent", str(e))
+        return _outcome(title, "skipped_not_sent", str(e))
     except ArrError as e:
         # A request failing is a footnote, never a run failure — Sonarr/Radarr are optional plumbing.
         logger.warning("request for {!r} failed: {}", title.title, e)
-        return outcome("error", str(e))
+        return _outcome(title, "error", str(e))
