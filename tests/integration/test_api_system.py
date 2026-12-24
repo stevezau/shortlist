@@ -103,9 +103,8 @@ class TestLogsApi:
         assert "quiet" not in self._messages(body), "the DEBUG line must not"
         assert all(x["level"] == "ERROR" for x in body["lines"]), "nothing but ERROR"
         assert body["file"] == "shortlist.log"
-        # Spelled out because the endpoint now declares a Pydantic response model, and a model that
-        # forgot a key would DROP it from the payload rather than fail — the Logs page would simply
-        # stop paginating (`truncated`) or stop naming its file, with nothing red anywhere.
+        # The whole key set: without `truncated` the Logs page stops paginating, and without `file` it stops
+        # naming its file.
         assert set(body) == {"lines", "total_matched", "truncated", "file"}
         assert set(body["lines"][0]) == {"ts", "level", "source", "message"}
 
@@ -117,7 +116,6 @@ class TestLogsApi:
 
         body = client.get("/api/system/logs").json()
 
-        assert set(body) == {"lines", "total_matched", "truncated", "file"}
         assert body == {"lines": [], "total_matched": 0, "truncated": False, "file": None}
 
     def test_never_serves_a_credential(self, client: TestClient):
@@ -171,9 +169,8 @@ class TestNotifications:
         order = {"error": 0, "warning": 1, "info": 2}
         severities = [order[n["severity"]] for n in items]
         assert severities == sorted(severities)  # error before warning before info
-        # Every field the bell renders, spelled out: the endpoint declares a response model now, and
-        # one that missed `action_url` or `dismissable` would quietly serve un-clickable, un-hideable
-        # alerts instead of erroring.
+        # Every field the bell renders: without `action_url` or `dismissable` an alert is un-clickable or
+        # un-hideable, and nothing errors.
         assert set(body) == {"notifications", "dismissed"}
         # `dismissed` is not decoration: the owner-shelf warning also renders inline on the Users
         # page, so both surfaces read this one list and dismiss as one. A payload that dropped it
@@ -425,9 +422,8 @@ class TestWhatsNew:
 
 
 class TestSystemResponseShapes:
-    """The endpoints now declare Pydantic response models, and a model that misses a key DROPS it
-    from the payload — silently, in production, blanking whatever read it. So each key set is
-    asserted in full rather than sampled.
+    """What the handlers return, asserted in full rather than sampled. Every response model allows extra keys, so
+    it is the handler, or a model default standing in for it, that can change a shape unnoticed.
     """
 
     def test_version_reports_current_latest_and_install_type(self, client: TestClient, monkeypatch):
@@ -515,7 +511,6 @@ class TestSystemResponseShapes:
 
         body = client.get("/api/system/libraries").json()
 
-        assert [set(x) for x in body] == [{"key", "title", "type"}]
         assert body == [{"key": "1", "title": "Movies", "type": "movie"}]
 
     def test_library_collections_offers_only_foreign_anchors(self, client: TestClient, monkeypatch):
@@ -555,7 +550,6 @@ class TestSystemResponseShapes:
         body = client.get("/api/system/libraries/1/collections").json()
 
         assert body == [{"title": "New Series (Unwatched)", "on_shelf": True}]
-        assert set(body[0]) == {"title", "on_shelf"}
 
     def test_library_collections_excludes_our_rows_even_when_plex_reports_no_labels(
         self, client: TestClient, monkeypatch

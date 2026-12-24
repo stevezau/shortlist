@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
-import time
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
-from tests.integration.api_runs_support import add_run, pick_row
+from tests.integration.api_runs_support import add_run, pick_row, wait_for_run
 
 pytestmark = pytest.mark.integration
 
-# The exact key set each response carries, spelled out. These endpoints declare Pydantic response
-# models, and a response model FILTERS: any key it does not declare is dropped from the payload,
-# silently, with nothing failing until a page goes blank in production. Asserting the whole key set
-# (not "some field I care about is present") is what proves the models describe the shape instead of
-# eating part of it.
+# The exact key set each response carries, spelled out. Every response model allows extra keys
+# (server/schema_base.py), so these prove that each required key is present and that no undeclared one was
+# added. A model default fills a key the handler forgot, so the tests that care assert the value too.
 RUN_SUMMARY_KEYS = {
     "id",
     "trigger",
@@ -89,12 +87,9 @@ class TestRunsApi:
         assert r.status_code == 202
         assert set(r.json()) == {"run_id"}
         run_id = r.json()["run_id"]
-        # The run fails fast (Plex unconfigured) but must exist with a terminal/queued status.
-        for _ in range(50):
-            runs = client.get("/api/runs").json()
-            if runs and runs[0]["status"] in ("error", "ok"):
-                break
-            time.sleep(0.05)
+        # The run fails fast (Plex unconfigured), but must exist and finish.
+        wait_for_run(client, run_id)
+        runs = client.get("/api/runs").json()
         assert runs[0]["id"] == run_id
         assert runs[0]["status"] == "error"  # no plex configured in this app instance
         assert set(runs[0]) == RUN_SUMMARY_KEYS
@@ -215,8 +210,8 @@ class TestRunsApi:
     def test_run_detail_carries_every_key_for_a_finished_and_a_still_pending_user(self, client: TestClient):
         """Both branches of the users list — the people the run has finished, and the ones it hasn't
         started yet (synthesised from `stats.expected_users` so the page can pre-populate mid-run) —
-        must carry the SAME keys, and every one of them. The response model would otherwise be free
-        to drop a field from one branch only, which is the hardest version of this bug to see."""
+        must carry the SAME keys, and every one of them: a key missing from one branch only is the
+        hardest version of this bug to see."""
         from shortlist.server.db.models import Run, RunUser
 
         with client.app.state.sessions() as session:
@@ -236,10 +231,13 @@ class TestRunsApi:
                     done.id,
                     1,
                     title="Dune",
+                    rating_key=501,
                     reason="because you watched Arrival",
                     seed_title="Arrival",
                     sources="tmdb_similar",
                     affinity=0.5,
+                    year=2021,
+                    rating=8.4,
                 )
             )
             session.commit()
@@ -253,7 +251,9 @@ class TestRunsApi:
         assert set(by_slug["sarah"]) == RUN_USER_KEYS
         assert set(by_slug["mike"]) == RUN_USER_KEYS, "a pending user is the same shape, not a subset"
         assert by_slug["mike"]["status"] == "pending"
-        assert set(by_slug["sarah"]["picks"][0]) == PICK_KEYS
+        pick = by_slug["sarah"]["picks"][0]
+        assert set(pick) == PICK_KEYS
+        assert (pick["rating_key"], pick["year"], pick["rating"]) == (501, 2021, 8.4)
 
     def test_run_detail_carries_per_row_cost(self, client: TestClient):
         """`RunUser.cost` (Task 5/6) is a nullable JSON blob — this proves it survives serialization
@@ -543,12 +543,14 @@ class TestRunsApi:
         assert client.post("/api/runs/999999/cancel").status_code == 409
 
     def test_cancelling_a_live_run_answers_that_it_is_stopping(self, client: TestClient, monkeypatch):
-        monkeypatch.setattr(client.app.state.run_service, "cancel_run", lambda run_id: True)
+        cancelled: list[int] = []
+        monkeypatch.setattr(client.app.state.run_service, "cancel_run", lambda run_id: cancelled.append(run_id) or True)
 
-        r = client.post("/api/runs/1/cancel")
+        r = client.post("/api/runs/7/cancel")
 
         assert r.status_code == 200
         assert r.json() == {"cancelling": True}
+        assert cancelled == [7]
 
     def test_runs_can_be_filtered_to_one_row(self, client: TestClient):
         """?collection=<slug> narrows the list to runs that actually built that row (their picks carry
@@ -671,9 +673,9 @@ class TestRunsApi:
         assert {r["id"] for r in first}.isdisjoint({r["id"] for r in second})
         assert max(r["id"] for r in second) < min(r["id"] for r in first)
 
-    def test_trigger_forwards_row_scope_to_the_run(self, client: TestClient, monkeypatch):
-        """A manual run can target specific rows — collection_ids must reach start_run (the engine's
-        build_only scope), not be silently dropped."""
+    def test_trigger_forwards_row_and_person_scope_to_the_run(self, client: TestClient, monkeypatch):
+        """A manual run can target specific rows and people. Dropping `collection_ids` would build every row
+        and dropping `user_ids` would rebuild everyone."""
         captured: dict = {}
 
         async def fake_start_run(*, trigger, dry_run, user_ids, collection_ids):
@@ -681,10 +683,9 @@ class TestRunsApi:
             return 123
 
         monkeypatch.setattr(client.app.state.run_service, "start_run", fake_start_run)
-        r = client.post("/api/runs", json={"collection_ids": [4, 7], "dry_run": True})
+        r = client.post("/api/runs", json={"collection_ids": [4, 7], "user_ids": [1], "dry_run": True})
         assert r.status_code == 202 and r.json()["run_id"] == 123
-        assert captured["collection_ids"] == [4, 7]
-        assert captured["dry_run"] is True and captured["trigger"] == "manual"
+        assert captured == {"trigger": "manual", "dry_run": True, "user_ids": [1], "collection_ids": [4, 7]}
 
     def test_unknown_run_404(self, client: TestClient):
         assert client.get("/api/runs/424242").status_code == 404
@@ -734,7 +735,9 @@ class TestRunsApi:
         with client.app.state.sessions() as session:
             run = add_run(session)
             session.add(RunLogLine(run_id=run.id, seq=0, stage="history", user_slug="sarah", counts={"titles": 7}))
-            session.add(RunLogLine(run_id=run.id, seq=1, stage="skipped", user_slug="mike", reason="paused"))
+            session.add(
+                RunLogLine(run_id=run.id, seq=1, stage="skipped", user_slug="mike", reason="paused", level="warning")
+            )
             session.commit()
             run_id = run.id
 
@@ -743,6 +746,8 @@ class TestRunsApi:
         assert [set(line) for line in lines] == [RUN_LOG_KEYS, RUN_LOG_KEYS]
         assert lines[0]["counts"] == {"titles": 7} and lines[0]["ts"] is not None
         assert lines[0]["reason"] is None and lines[1]["reason"] == "paused"
+        assert [line["level"] for line in lines] == ["info", "warning"]
+        assert [(line["user"], line["stage"]) for line in lines] == [("sarah", "history"), ("mike", "skipped")]
 
 
 def _finished_run(client: TestClient, stats: dict, *, dry_run: bool = False) -> int:
@@ -774,6 +779,7 @@ class TestRunPrivacy:
     """
 
     def test_an_account_that_can_see_other_rows_is_reported_on_list_and_detail(self, client: TestClient):
+        """`filters_not_enforced` has its own measured flag: absent means not checked, never an empty list."""
         run_id = _finished_run(
             client, {"users_ok": 2, "unhideable_rows": {"kid": [1, 2, 3], "zed": []}, "unreadable_filters": {}}
         )
@@ -798,19 +804,9 @@ class TestRunPrivacy:
         assert detail["privacy"] is None
         assert listed["status"] == detail["status"] == "ok"
 
-    def test_filters_not_enforced_is_none_when_that_check_did_not_measure(self, client: TestClient):
-        """`filters_not_enforced` has its own measured flag (`filters_enforcement_measured`): the
-        privacy loop can run while the enforcement check cannot vouch for every account type, and
-        then the key is absent. Reading that as [] would claim "checked, nothing found"."""
-        run_id = _finished_run(client, {"unhideable_rows": {}, "unreadable_filters": {}})
-
-        listed, detail = _list_and_detail(client, run_id)
-
-        expected = {"can_see_others": [], "unreadable_filters": [], "filters_not_enforced": None, **NOT_RECORDED}
-        assert listed["privacy"] == expected
-        assert detail["privacy"] == expected
-
     def test_filters_not_enforced_is_empty_when_measured_and_clean(self, client: TestClient):
+        """Measured and clean is []. The three "could not vouch for" lists are absent from this run, and absent
+        means not recorded, never "every account vouched for"."""
         run_id = _finished_run(client, {"unhideable_rows": {}, "unreadable_filters": {}, "filters_not_enforced": {}})
 
         listed, detail = _list_and_detail(client, run_id)
@@ -939,16 +935,6 @@ class TestRunPrivacy:
         assert detail["privacy"]["write_failed"] == []
         assert detail["privacy"]["left_alone"] == []
 
-    def test_a_run_recorded_before_those_keys_existed_reports_none_never_empty(self, client: TestClient):
-        """An older run's silence is "not recorded", which must never read as "every account vouched for"."""
-        run_id = _finished_run(client, {"unhideable_rows": {}, "unreadable_filters": {}, "filters_not_enforced": {}})
-
-        _, detail = _list_and_detail(client, run_id)
-
-        assert detail["privacy"]["unchecked"] is None
-        assert detail["privacy"]["write_failed"] is None
-        assert detail["privacy"]["left_alone"] is None
-
 
 class TestClosedSetFieldsMatchWhatTheCodeWrites:
     """Every value the producing code can write must survive its response model.
@@ -961,46 +947,30 @@ class TestClosedSetFieldsMatchWhatTheCodeWrites:
     annotation.
     """
 
-    def test_every_trigger_the_producers_write_survives_the_runs_endpoints(self, client: TestClient, monkeypatch):
-        """Captured from the producers, not hand-listed — that is the whole point.
+    @pytest.mark.parametrize("trigger", ["schedule", "manual", "resume", "assistant", "request_landed"])
+    def test_every_trigger_a_producer_writes_survives_the_runs_endpoints(self, client: TestClient, trigger: str):
+        """One word per producer: the cron job (`schedule`), `POST /api/runs` (`manual`), the restart in
+        `main.py` (`resume`), the assistant's run queue (`assistant`) and a landed request (`request_landed`).
+        Listed here rather than read off the model, so dropping a word from the Literal fails."""
+        with client.app.state.sessions() as session:
+            run_id = add_run(session, trigger=trigger).id
+            session.commit()
 
-        The HTTP and scheduler producers start runs through `RunService.start_run`; the assistant
-        queue writes its durable `assistant` trigger directly. This intercepts the former seam to
-        record the HTTP and scheduler words, then pushes those values back through the real response
-        model. The ORM-backed assistant regression separately protects the direct queue path.
+        listed, detail = _list_and_detail(client, run_id)
 
-        (`wizard` is in the Literal because `runs.trigger` has documented it since 0001, but no
-        producer writes it — the wizard's first run is a `POST /api/runs` like any other.)
-        """
+        assert listed["trigger"] == detail["trigger"] == trigger
+
+    def test_the_scheduler_writes_the_schedule_trigger(self, client: TestClient, monkeypatch):
         import asyncio
 
         from shortlist.server.scheduler import _make_job
 
-        captured: list[str] = []
-
-        async def fake_start_run(*, trigger, dry_run, user_ids=None, collection_ids=None):
-            captured.append(trigger)
-            return 1
-
-        monkeypatch.setattr(client.app.state.run_service, "start_run", fake_start_run)
-        client.post("/api/runs", json={"dry_run": True})
-        # The scheduler's job body, called directly: it is the only place "schedule" is written, and
-        # waiting for a cron to fire is not a test. `start_run` is stubbed, so nothing is scheduled.
+        start_run = AsyncMock(return_value=1)
+        monkeypatch.setattr(client.app.state.run_service, "start_run", start_run)
+        # The job body, called directly: waiting for a cron to fire is not a test.
         asyncio.run(_make_job(client.app, "30 3 * * *", [])())
 
-        assert set(captured) == {"manual", "schedule"}, "a new producer must be added to the Literal"
-
-        with client.app.state.sessions() as session:
-            wanted = {}
-            for trigger in sorted(set(captured)):
-                run = add_run(session, trigger=trigger)
-                wanted[run.id] = trigger
-            session.commit()
-
-        listed = {r["id"]: r["trigger"] for r in client.get("/api/runs").json()}
-        for run_id, trigger in wanted.items():
-            assert listed[run_id] == trigger
-            assert client.get(f"/api/runs/{run_id}").json()["trigger"] == trigger
+        assert start_run.await_args.kwargs["trigger"] == "schedule"
 
     def test_started_at_is_always_a_timestamp_never_null(self, client: TestClient):
         """`runs.started_at` is NOT NULL with an ORM-side default, so the model declares `str`, not

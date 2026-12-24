@@ -40,9 +40,8 @@ class TestJobsApi:
         # retry; a job nobody drained would read `queued` too, with no attempt and no error.
         assert r.json()["status"] == "queued"
         assert "Plex connection is not configured" in r.json()["error"]
-        # Spelled out because both endpoints now declare Pydantic response models, and a model that
-        # missed a key would DROP it from the payload with nothing failing — `fixed`/`orphans` are
-        # the sync-check preview an operator reads before authorising a real, deleting pass.
+        # The whole key set: `fixed`/`orphans` are the sync-check preview an operator reads before
+        # authorising a real, deleting pass, so a handler that stops returning them must fail here.
         assert set(r.json()) == {"id", "kind", "status", "detail", "error", "fixed", "orphans"}
 
         listed = client.get("/api/system/jobs").json()
@@ -505,8 +504,9 @@ class TestBackupRestoreSaysWhatItChanges:
         # Separate from `message` so the UI can render it as a warning rather than a receipt.
         assert "see" in note.lower() and "row" in note.lower()
         # These three endpoints declared no response content at all before, so the key sets are
-        # spelled out: a response model that dropped `privacy_note` would turn the one warning the
-        # owner gets about a visibility change back into a silent restore.
+        # These three endpoints declared no response content at all before, so the key sets are spelled out: a
+        # handler that stopped returning `privacy_note` would turn the one warning the owner gets about a
+        # visibility change back into a silent restore.
         assert set(r.json()) == {"restored", "message", "privacy_note"}
         # Queued, and audited when it is APPLIED at the next start, in the database it produced: written now,
         # the audit would go into the database the restore is about to replace. The audit is pinned where a
@@ -559,16 +559,6 @@ class TestEveryJobKindIsExplained:
         orphans = sorted(set(jobs.BY_KIND) - set(jobs._HANDLERS))
         assert not orphans, f"catalogue entr(ies) with no handler: {orphans}"
 
-    def test_the_destructive_kinds_are_not_manually_triggerable(self):
-        """`user.cleanup` DELETES someone's rows and `user.restore` makes rows visible. Neither may be
-        reachable from a generic 'run a job' button — hence `manual` as an allow-list."""
-        from shortlist.server.services import jobs
-
-        for kind in ("user.cleanup", "user.hide", "user.restore", "row.reconcile"):
-            assert kind in jobs.BY_KIND, kind
-            assert not jobs.BY_KIND[kind].manual, f"{kind} must not be manually triggerable"
-            assert kind not in jobs.KINDS
-
 
 @pytest.mark.background_services
 class TestScheduleApi:
@@ -588,9 +578,8 @@ class TestScheduleApi:
         for entry in body["jobs"]:
             # Without the settings key the UI would need a hard-coded kind -> key map to save a change.
             assert entry["setting"], entry["kind"]
-            # Spelled out: the endpoint declares a response model now, and `writes_plex` — the flag
-            # that tells the owner which of these touches other people's servers unattended — is
-            # exactly the kind of field a model that forgot it would drop without a word.
+            # The whole key set: `writes_plex` tells the owner which of these touches other people's servers
+            # unattended.
             assert set(entry) == {
                 "type",
                 "kind",

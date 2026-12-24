@@ -92,7 +92,7 @@ class TestReportApi:
 
     def test_report_payload_carries_every_key_the_dashboard_reads(self, client: TestClient):
         """The report is the largest shape this API returns and the dashboard reads nearly all of it,
-        so its response model is the one most able to blank out a page by quietly dropping a key.
+        so a key the service stops returning is the likeliest way to blank out part of a page.
         Every level of it is pinned here — the top-level keys, each nested object, and one element of
         each list (which are empty, and therefore unassertable, until something has been watched)."""
         seed_picks(client, [(1, 2, 1), (2, 2, None)])
@@ -539,6 +539,8 @@ class TestReportApi:
         assert requests["watched_after_sent"] == 1
 
     def test_report_falls_back_to_the_default_window_on_a_bogus_value(self, client: TestClient):
+        """`window` comes straight off the query string and the response model is a closed set of values, so
+        `report_service.effectiveness` must normalise anything it does not know."""
         body = client.get("/api/report?window=nonsense").json()
         assert body["window"] == "30"
 
