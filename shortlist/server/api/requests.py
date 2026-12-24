@@ -27,10 +27,11 @@ from shortlist.engine.models import HoldFilter, MediaType
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.request_holds import is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
-from shortlist.server.api.seasons import off_loop
+from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import BrowserOwnerDep, require_owner
-from shortlist.server.db.models import Collection, Event, RequestCandidate, User, iso_utc
+from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
 from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import row_request_overrides
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
@@ -366,7 +367,7 @@ def reject_requests(body: RequestAction, request: Request) -> dict:
         )
         for row in rows:
             row.status = "rejected"
-        session.add(Event(scope="requests.reject", level="info", message={"ids": body.ids, "count": len(rows)}))
+        add_audit(session, "requests.reject", "info", ids=body.ids, count=len(rows))
         session.commit()
     return {"rejected": len(rows)}
 
@@ -389,7 +390,7 @@ def restore_requests(body: RequestAction, request: Request) -> dict:
         )
         for row in rows:
             row.status = "pending"
-        session.add(Event(scope="requests.restore", level="info", message={"ids": body.ids, "count": len(rows)}))
+        add_audit(session, "requests.restore", "info", ids=body.ids, count=len(rows))
         session.commit()
     return {"restored": len(rows)}
 
@@ -417,7 +418,7 @@ def delete_requests(body: RequestAction, request: Request) -> dict:
         count = len(rows)
         for row in rows:
             session.delete(row)
-        session.add(Event(scope="requests.delete", level="info", message={"ids": body.ids, "count": count}))
+        add_audit(session, "requests.delete", "info", ids=body.ids, count=count)
         session.commit()
     return {"deleted": count}
 
@@ -444,7 +445,7 @@ def clear_requests(body: RequestAction, request: Request) -> dict:
             if not row.hidden:
                 row.hidden = True
                 count += 1
-        session.add(Event(scope="requests.clear", level="info", message={"ids": body.ids, "count": count}))
+        add_audit(session, "requests.clear", "info", ids=body.ids, count=count)
         session.commit()
     return {"cleared": count}
 
@@ -1057,9 +1058,7 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
                 }
             )
         with state.sessions() as session:
-            session.add(
-                Event(scope="requests.send", level="info", message={"dry_run": body.dry_run, "outcomes": outcomes})
-            )
+            add_audit(session, "requests.send", "info", dry_run=body.dry_run, outcomes=outcomes)
             session.commit()
         sent = sum(1 for outcome in outcomes if outcome["status"] in ("requested", "would_request"))
         return {"sent": sent, "dry_run": body.dry_run, "outcomes": outcomes}
@@ -1147,19 +1146,16 @@ def release_acquisition_claim(
             "released_by_owner": owner.account_id,
             "released_at": datetime.now(UTC).isoformat(),
         }
-        session.add(
-            Event(
-                scope="requests.claim_release",
-                level="warning",
-                message={
-                    "claim_id": claim.id,
-                    "owner_account_id": owner.account_id,
-                    "previous_status": previous,
-                    "tmdb_id": claim.request_body["title"]["tmdb_id"],
-                    "media_type": claim.request_body["title"]["media_type"],
-                    "destination": claim.destination,
-                },
-            )
+        add_audit(
+            session,
+            "requests.claim_release",
+            "warning",
+            claim_id=claim.id,
+            owner_account_id=owner.account_id,
+            previous_status=previous,
+            tmdb_id=claim.request_body["title"]["tmdb_id"],
+            media_type=claim.request_body["title"]["media_type"],
+            destination=claim.destination,
         )
         session.commit()
         return {"id": claim.id, "status": "released"}
@@ -1209,18 +1205,15 @@ def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -
             claim.result = {**claim.result, "released_by_owner": owner.account_id, "released_at": released_at}
         candidate.status = "pending"
         candidate.hidden = False
-        session.add(
-            Event(
-                scope="requests.request_again",
-                level="warning",
-                message={
-                    "candidate_id": candidate.id,
-                    "claim_ids": sorted(claim.id for claim in released),
-                    "tmdb_id": candidate.tmdb_id,
-                    "media_type": candidate.media_type,
-                    "owner_account_id": owner.account_id,
-                },
-            )
+        add_audit(
+            session,
+            "requests.request_again",
+            "warning",
+            candidate_id=candidate.id,
+            claim_ids=sorted(claim.id for claim in released),
+            tmdb_id=candidate.tmdb_id,
+            media_type=candidate.media_type,
+            owner_account_id=owner.account_id,
         )
         session.commit()
         return {"id": candidate.id, "status": "pending"}

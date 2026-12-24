@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.curator import make_curator
 from shortlist.engine.models import MediaType
-from shortlist.server.api.seasons import off_loop, plex_reader
+from shortlist.server.api.offload import off_loop, plex_reader
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Collection, Theme
 from shortlist.server.schema_base import PassthroughModel

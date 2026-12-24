@@ -36,11 +36,12 @@ import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
-from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, User, iso_utc
+from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, log_reader
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.connection_choices import (
     INTERACTIVE_TIMEOUT_S as _CONNECTION_INTERACTIVE_TIMEOUT_S,
 )
@@ -146,9 +147,9 @@ async def create_api_token(request: Request) -> dict:
         store = SettingsStore(session, request.app.state.secrets)
         store.set(API_TOKEN_KEY, token)  # encrypted at rest via SECRET_KEYS
         store.set(_TOKEN_CREATED_KEY, created)
-        # Audit the mint of an owner-level, CSRF-exempt credential — timestamp only, never the token
+        # Audit the mint of an owner-level, CSRF-exempt credential — never the token
         # (plex-safety rule 10).
-        session.add(Event(scope="api_token.create", level="info", message={"at": created}))
+        add_audit(session, "api_token.create", "info")
         session.commit()
     logger.info("owner API token (re)generated")  # NEVER log the token itself
     return {"token": token, "created_at": created}
@@ -165,7 +166,7 @@ async def revoke_api_token(request: Request) -> dict:
         store = SettingsStore(session, request.app.state.secrets)
         store.set(API_TOKEN_KEY, "")
         store.set(_TOKEN_CREATED_KEY, "")
-        session.add(Event(scope="api_token.revoke", level="warning", message={"at": datetime.now(UTC).isoformat()}))
+        add_audit(session, "api_token.revoke", "warning")
         session.commit()
     logger.info("owner API token revoked")
     return {"enabled": False}
@@ -491,9 +492,7 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
     """The one line the Uninstall page shows, and the only one an API consumer gets.
 
     "Your server is as we found it" is the whole claim the operator is trusting, so it is said only
-    when it is TRUE. Every caveat composes rather than short-circuits: an uninstall with both
-    failures and departures used to report only the failures, so the departed accounts vanished from
-    every consumer reading this line rather than the page — the API and the audit event included.
+    when it is TRUE. Every caveat composes rather than short-circuits, so failures never hide departed accounts.
     """
     skipped = len(result["filters_skipped"])
     unreachable = len(result["filters_unreachable"])
@@ -818,12 +817,12 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
         result, per_user, fatal = await asyncio.get_running_loop().run_in_executor(None, do_uninstall)
     with state.sessions() as session:
         for entry in per_user:
-            session.add(Event(scope="uninstall.user", level="warning", message=entry))
-        summary = {**result, "at": datetime.now(UTC).isoformat()}
+            add_audit(session, "uninstall.user", "warning", **entry)
+        summary = dict(result)
         if fatal is not None:
             # Without this the audit row asserts a clean uninstall that actually died partway.
             summary["stopped_by"] = redact(f"{type(fatal).__name__}: {fatal}")
-        session.add(Event(scope="system.uninstall", level="warning", message=summary))
+        add_audit(session, "system.uninstall", "warning", **summary)
         session.commit()
     if fatal is not None:
         detail = redact(f"{type(fatal).__name__}: {fatal}")
@@ -917,13 +916,7 @@ async def restore_backup_endpoint(body: RestoreRequest, request: Request) -> dic
     if not ok:
         raise HTTPException(status_code=404, detail="backup not found")
     with state.sessions() as session:
-        session.add(
-            Event(
-                scope="backup.restore_requested",
-                level="warning",
-                message={"backup": body.name, "at": datetime.now(UTC).isoformat()},
-            )
-        )
+        add_audit(session, "backup.restore_requested", "warning", backup=body.name)
         session.commit()
     return {
         "restored": body.name,
@@ -968,13 +961,7 @@ async def cancel_restore_endpoint(request: Request) -> dict:
     cancelled = cancel_restore(state.config_dir)
     if cancelled is not None:
         with state.sessions() as session:
-            session.add(
-                Event(
-                    scope="backup.restore_cancelled",
-                    level="info",
-                    message={"backup": cancelled["backup"], "at": datetime.now(UTC).isoformat()},
-                )
-            )
+            add_audit(session, "backup.restore_cancelled", "info", backup=cancelled["backup"])
             session.commit()
     return {"pending": None}
 
@@ -1077,7 +1064,7 @@ async def list_jobs(
             query = query.filter(~and_(Job.status == "done", quiet))
         if before_id is not None:
             query = query.filter(Job.id < before_id)
-        rows = query.order_by(Job.created_at.desc(), Job.id.desc()).limit(min(limit, 200)).all()
+        rows = query.order_by(Job.created_at.desc(), Job.id.desc()).limit(limit).all()
         return [_job_dict(job) for job in rows]
 
 

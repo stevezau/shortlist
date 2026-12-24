@@ -112,5 +112,5 @@ async def audit_log(
             query = query.filter(Event.id < before_id)
         return [
             {"id": e.id, "ts": iso_utc(e.ts), "level": e.level, "scope": e.scope, "message": e.message}
-            for e in query.limit(min(limit, 1000)).all()
+            for e in query.limit(limit).all()
         ]

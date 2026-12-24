@@ -7,21 +7,15 @@ only ever listed and read (plex-safety rule 4).
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
-from collections.abc import Callable
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from loguru import logger
 from pydantic import ConfigDict, Field
 from sqlalchemy import select
-from starlette.datastructures import State
 
 import shortlist.server.services.context_builder as context_builder
 from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import (
@@ -34,6 +28,7 @@ from shortlist.engine.seasons import (
     Preset,
     Season,
 )
+from shortlist.server.api.offload import off_loop, plex_reader
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
@@ -58,7 +53,6 @@ _LIBRARY_SEARCH_LIMIT = 10
 _PREVIEW_PAGE_WORKERS = 6
 
 _NO_TMDB = "Add a TMDB API key in Settings first."
-_NO_PLEX = "Plex isn't connected yet. Finish setup first."
 
 
 # Request and response share these, so they pass undeclared keys through (`schema_base.PassthroughModel`); the
@@ -461,22 +455,3 @@ def _preset_view(preset: Preset) -> dict:
             for pick in preset.picks
         ],
     }
-
-
-def plex_reader(state: State) -> PlexClient:
-    """The owner's PMS (this connects: call it off the event loop), or 503 before setup."""
-    plex = state.run_service.build_plex_reader()
-    if plex is None:
-        raise HTTPException(status_code=503, detail=_NO_PLEX)
-    return plex
-
-
-async def off_loop[T](read: Callable[[], T], what: str) -> T:
-    """``read()`` in a worker thread. A TMDB or Plex failure is a 502 whose message carries no credential."""
-    try:
-        return await asyncio.get_running_loop().run_in_executor(None, read)
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.warning("{} failed ({})", what, type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e
