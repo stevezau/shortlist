@@ -205,17 +205,13 @@ def serialize_filter(conditions: list[FilterCondition]) -> str:
     return "".join((c.sep if i else "") + f"{c.field}{c.op}{c.joined_values()}" for i, c in enumerate(conditions))
 
 
-def _house_style(conditions: list[FilterCondition]) -> tuple[str, str]:
-    """The separators this particular filter already uses, so anything we add matches it.
+def _house_value_sep(conditions: list[FilterCondition]) -> str:
+    """The value separator this filter already uses, for a value added to a clause that has none of its own.
 
-    Appending a `|` clause to a filter Plex Web wrote with `&` is precisely what produced the
-    unreadable three-fragment value in issue #77 — plex.tv stores whatever it is handed, so a string
-    mixing both separators is what the next reader (Plex Web) has to cope with, and it cannot.
+    Plex Web writes `%2C`; a plain comma added inside such a filter leaves it in two encodings.
     """
-    condition_sep = "&" if any(c.sep == "&" for c in conditions[1:]) else "|"
     value_seps = [s for c in conditions for s in c.value_seps]
-    value_sep = next((s for s in value_seps if s.casefold() == "%2c"), ",")
-    return condition_sep, value_sep
+    return next((s for s in value_seps if s.casefold() == "%2c"), ",")
 
 
 def _enforced_positions(conditions: list[FilterCondition]) -> list[bool]:
@@ -537,7 +533,7 @@ def merge_label_excludes(raw: str, labels: set[str], *, label_prefix: str = LABE
         raise AmbiguousFilterError(
             f"{', '.join(repr(unquote(v)) for v in literal)} has an '&' in it, which Plex can't read in a restriction"
         )
-    _, house_value_sep = _house_style(original)
+    house_value_sep = _house_value_sep(original)
     conditions, carried, changed = _lift_unenforced_labels(original, label_prefix)
     wanted: list[str] = []
     for label in [*carried, *sorted(labels)]:
@@ -669,7 +665,7 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
         raise AmbiguousFilterError(
             f"{', '.join(repr(unquote(v)) for v in literal)} has an '&' in it, which Plex can't read in a restriction"
         )
-    _, house_value_sep = _house_style(conditions)
+    house_value_sep = _house_value_sep(conditions)
 
     def mine(value: str) -> bool:
         return _same_value(value, own_label)
