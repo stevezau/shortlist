@@ -11,8 +11,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from shortlist.server.catalogs import get_setting_definition
 from shortlist.server.db.models import Collection, Event
-from shortlist.server.scheduler import schedule_groups
+from shortlist.server.scheduler import _resolve_backup_settings, schedule_groups
+from shortlist.server.settings_store import SettingsStore
 
 
 @pytest.fixture
@@ -1134,3 +1136,18 @@ class TestRequestLandingsJob:
 
         assert tick.await_count == 1
         assert any("request-landings poll failed" in m for m in messages)
+
+
+class TestBackupLimit:
+    def test_the_catalog_advertises_the_range_the_scheduled_backup_honours(self, app):
+        """Outside it the scheduler falls back to the default, so an assistant must not be told it can go there."""
+        advertised = get_setting_definition("backup.max_keep").range
+
+        def honoured(value: int) -> bool:
+            with app.state.sessions() as session:
+                SettingsStore(session).set("backup.max_keep", value)
+            return _resolve_backup_settings(app)[1] == value
+
+        assert advertised is not None
+        low, high = int(advertised.minimum), int(advertised.maximum)
+        assert [honoured(v) for v in (low - 1, low, high, high + 1)] == [False, True, True, False]

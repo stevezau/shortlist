@@ -138,6 +138,10 @@ def _setting(
     )
 
 
+_RATING_SOURCE_OPTIONS = _options(
+    ("tmdb", "imdb", "trakt", "tomatoes", "metacritic"),
+    {"tmdb": "TMDB", "imdb": "IMDb", "trakt": "Trakt", "tomatoes": "Rotten Tomatoes", "metacritic": "Metacritic"},
+)
 _CONNECTION_EFFECTS = (
     LOCAL,
     _effect(Effect.EXTERNAL_READ, EffectTiming.FUTURE_RUN, "Future checks and runs can contact this service."),
@@ -562,16 +566,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Recommendation rating source",
         "The service whose score is used when a row sorts by highest rated.",
         SettingGroup.RECOMMENDATIONS,
-        options=_options(
-            ("tmdb", "imdb", "trakt", "tomatoes", "metacritic"),
-            {
-                "tmdb": "TMDB",
-                "imdb": "IMDb",
-                "trakt": "Trakt",
-                "tomatoes": "Rotten Tomatoes",
-                "metacritic": "Metacritic",
-            },
-        ),
+        options=_RATING_SOURCE_OPTIONS,
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
@@ -668,16 +663,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Request rating source",
         "The score source used by request thresholds; non-TMDB sources require MDBList.",
         SettingGroup.REQUESTS,
-        options=_options(
-            ("tmdb", "imdb", "trakt", "tomatoes", "metacritic"),
-            {
-                "tmdb": "TMDB",
-                "imdb": "IMDb",
-                "trakt": "Trakt",
-                "tomatoes": "Rotten Tomatoes",
-                "metacritic": "Metacritic",
-            },
-        ),
+        options=_RATING_SOURCE_OPTIONS,
         prerequisites=(_prerequisite("requests.enabled", (True,), "Used when missing-title requests are enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
@@ -1098,6 +1084,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Backups to keep",
         "Maximum number of automatic Shortlist database backups retained on disk.",
         SettingGroup.SYSTEM,
+        range=NumericRange(minimum=1, maximum=100, unit="backups"),
     ),
     _setting(
         "jobs.max_parallel_readonly",
