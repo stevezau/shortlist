@@ -5,7 +5,7 @@ trail (plex-safety rule 10) and the retention prunes that trim them. Written as 
 taking a session (or a session factory) so the retention pass can be driven by the
 `maintenance.prune` job without going through a live `RunService`.
 
-Nothing here talks to Plex. It reads a finished ``EngineReport`` and writes what it says.
+Nothing here talks to Plex. It reads a finished ``RunReport`` and writes what it says.
 """
 
 from __future__ import annotations
@@ -43,7 +43,7 @@ from shortlist.server.db.models import (
     WatchSession,
 )
 from shortlist.server.services import jobs
-from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, add_audit
+from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, Level, add_audit
 from shortlist.server.services.delivery_snapshots import (
     close_snapshots,
     current_pick_ids,
@@ -1121,7 +1121,9 @@ def prune_events(session: Session, retention_months: int) -> int:
     return session.query(Event).filter(Event.ts < cutoff).delete(synchronize_session=False)
 
 
-def _add_event(session: Session, scope: str, level: str, run_id: int | None, *, dry_run: bool | None = None, **fields):
+def _add_event(
+    session: Session, scope: str, level: Level, run_id: int | None, *, dry_run: bool | None = None, **fields
+):
     """Append one audit Event, injecting the run_id (and dry_run, where relevant) that every
     emitter shares (plex-safety rule 10). Callers pass only their distinctive message fields."""
     extra = {"dry_run": dry_run} if dry_run is not None else {}

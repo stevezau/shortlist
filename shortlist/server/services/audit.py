@@ -134,7 +134,7 @@ def add_audit(session: Session, scope: str, level: Level, **message) -> None:
     session.add(Event(scope=scope, level=level, message=dict(message)))
 
 
-def write_audit(state, scope: str, level: str, **message) -> None:
+def write_audit(state, scope: str, level: Level, **message) -> None:
     """Write one audit Event in its own session and commit it.
 
     Use this from code with no transaction of its own (job handlers, the on-demand reconciles): the

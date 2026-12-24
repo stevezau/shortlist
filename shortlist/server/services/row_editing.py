@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 
 from fastapi import HTTPException
@@ -49,7 +49,6 @@ from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
     Delivery,
-    Event,
     Job,
     PickRow,
     RequestCandidate,
@@ -63,6 +62,7 @@ from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import poster_service
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.poster_service import load_upload
 from shortlist.server.services.row_changes import (
     RowChange,
@@ -1480,30 +1480,16 @@ def apply_row_patch(
         collection.schedule = body.schedule.strip()  # a whitespace-only cron means "no schedule"
     if "poster" in sent:
         collection.poster = body.poster.model_dump()
-        session.add(
-            Event(
-                scope="collection.poster",
-                level="info",
-                message={
-                    "slug": collection.slug,
-                    "mode": body.poster.mode or "default",
-                    "at": datetime.now(UTC).isoformat(),
-                },
-            )
-        )
+        add_audit(session, "collection.poster", "info", slug=collection.slug, mode=body.poster.mode or "default")
     if "ai_instructions" in sent:
         collection.prompt = stored_instructions(body.ai_instructions)
-        session.add(
-            Event(
-                scope="collection.ai_instructions",
-                level="info",
-                message={
-                    "slug": collection.slug,
-                    "mode": body.ai_instructions.mode,
-                    "chars": len(body.ai_instructions.text.strip()),
-                    "at": datetime.now(UTC).isoformat(),
-                },
-            )
+        add_audit(
+            session,
+            "collection.ai_instructions",
+            "info",
+            slug=collection.slug,
+            mode=body.ai_instructions.mode,
+            chars=len(body.ai_instructions.text.strip()),
         )
     if "hub_anchor" in sent:
         collection.hub_anchor = {k: v.model_dump() for k, v in body.hub_anchor.items()}
