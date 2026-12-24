@@ -265,6 +265,18 @@ describe("ActivityIndicator — not announcing the same decision twice", () => {
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
+  it("puts up no spinner toast for a per-user job, since nothing would ever take it down", async () => {
+    const { poll } = await renderIndicator();
+
+    await poll([job({ id: 7, kind: "user.cleanup", status: "queued" })]);
+    await poll([job({ id: 7, kind: "user.cleanup", status: "running" })]);
+    await poll([job({ id: 7, kind: "user.cleanup", status: "done" })]);
+    await act(async () => {});
+
+    expect(screen.queryByRole("button", { name: /Background work/ })).toBeNull();
+    expect(toastLoading).not.toHaveBeenCalled();
+  });
+
   it("still announces a per-user job that FAILS", async () => {
     // Nothing else would ever tell you the cleanup didn't work.
     const { poll } = await renderIndicator();
