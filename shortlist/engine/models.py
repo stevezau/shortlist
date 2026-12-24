@@ -697,7 +697,7 @@ class RowSpec:
     # the engine never substitutes a name of its own (issue #84).
     #
     # Added LAST, deliberately: several call sites build a RowSpec positionally, so a new field in
-    # the middle silently shifts every argument after it. The same hazard bit HubAnchor.anchor_row.
+    # the middle silently shifts every argument after it.
     fallback_name: str = ""
     # This row's own Sonarr/Radarr target and request floors; None -> inherit the global RequestConfig
     # entirely. Grouped into one dataclass rather than a dozen flat fields for the reason directly
@@ -1200,7 +1200,7 @@ class RequestOverrides:
 
     Kept as its own dataclass rather than ten more flat ``RowSpec`` fields because several call sites
     build a ``RowSpec`` positionally, so a run of new fields in the middle silently shifts every
-    argument after it — the hazard ``RowSpec.fallback_name`` and ``HubAnchor.anchor_row`` both record.
+    argument after it — the hazard ``RowSpec.fallback_name`` records.
     One optional field appended at the end is safe; ten in the middle are not.
 
     Deliberately absent: ``enabled``, ``rating_source``, ``mdblist_api_key``, ``max_per_run``, the
@@ -1402,7 +1402,7 @@ class RequestReport:
         return sum(1 for o in self.outcomes if o.status in ("requested", "would_request"))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class HubAnchor:
     """Where a library's Shortlist rows should sit in Plex's managed-recommendation shelf: the very
     TOP (``to_top=True``), or right after (``before=False``) / before (``before=True``) either a
@@ -1424,9 +1424,6 @@ class HubAnchor:
     anchor_title: str = ""
     before: bool = False
     to_top: bool = False
-    # LAST, and they must stay last: `HubAnchor(title, before, to_top)` is constructed positionally in
-    # places, so a new field anywhere earlier silently re-binds their arguments — inserting one
-    # second turned `HubAnchor("Gems Anchor", False)` into a row anchor of `False`.
     anchor_row: str = ""
     #: The owner's per-row switch. OFF means Shortlist never positions this row, so it sits wherever
     #: Plex put it: a newly created hub goes to the BOTTOM of the shelf and stays there.
