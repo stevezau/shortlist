@@ -13,7 +13,9 @@ phase, which reports the rows they can see but nothing can hide (#76).
 
 from __future__ import annotations
 
+import copy
 import re
+import xml.etree.ElementTree as ET
 from dataclasses import replace
 
 import httpx
@@ -242,7 +244,6 @@ def test_engine_run_end_to_end(fakes, tmp_path):
         # than a row of films they never asked for.
         "jess": [state.section_id, state.show_section_id],
     }
-    user_by_slug = {u.username.lower(): u for u in users}
     for slug, row in owned.items():
         for rating_key in row.rating_keys:
             collection = state.collections[rating_key]
@@ -251,15 +252,10 @@ def test_engine_run_end_to_end(fakes, tmp_path):
             # Plex splits Home by OWNER vs everyone-else, not by Home-membership: `promotedToOwnHome`
             # "applies to the server owner", `promotedToSharedHome` "applies to all shared users,
             # including managed users" — https://support.plex.tv/articles/manage-recommendations/.
-            # So only the owner gets own-home; shared AND managed both get shared-home.
-            if user_by_slug[slug].user_type == UserType.OWNER:
-                assert collection.promoted_own_home and not collection.promoted_shared_home, (
-                    f"{slug}: the owner gets own home only"
-                )
-            else:
-                assert collection.promoted_shared_home and not collection.promoted_own_home, (
-                    f"{slug}: shared and managed users get shared home only"
-                )
+            # Nobody here is the owner, so shared AND managed both get shared-home.
+            assert collection.promoted_shared_home and not collection.promoted_own_home, (
+                f"{slug}: shared and managed users get shared home only"
+            )
             # Every item matches the library the collection lives in, so a `label!=` exclude can
             # actually match it. A mixed-type collection is unfilterable and leaks to everyone.
             assert state.filterable(collection), f"{slug}: row in section {collection.section_id} is unfilterable"
@@ -287,23 +283,14 @@ def test_engine_run_end_to_end(fakes, tmp_path):
         assert snapshot is not None
         assert snapshot.filters["filterMovies"] == ""
 
-    # Owner /hubs shows the OWNER's own rows and nobody else's. `promotedToOwnHome` "applies to the
-    # server owner"; shared AND managed users are both covered by `promotedToSharedHome`
-    # (https://support.plex.tv/articles/manage-recommendations/), so a managed user's row belongs on
-    # THEIR Home, not the owner's. Anything else here is a leak of someone's row onto the owner's Home.
-    owner_ids = {
-        key for slug, row in owned.items() if user_by_slug[slug].user_type is UserType.OWNER for key in row.rating_keys
-    }
-    other_ids = {
-        key
-        for slug, row in owned.items()
-        if user_by_slug[slug].user_type is not UserType.OWNER
-        for key in row.rating_keys
-    }
+    # The owner's Home carries only the owner's own rows, and nobody in this roster is the owner.
+    # `promotedToOwnHome` "applies to the server owner"; shared AND managed users are both covered by
+    # `promotedToSharedHome` (https://support.plex.tv/articles/manage-recommendations/), so a managed user's
+    # row belongs on THEIR Home. Anything else here is a leak of someone's row onto the owner's Home.
+    other_ids = {key for row in owned.values() for key in row.rating_keys}
     r = httpx.get(f"{pms_url}/hubs", headers={"X-Plex-Token": state.owner_token, "Accept": "application/json"})
     owner_hub_ids = {collection_id_from_hub(h) for h in r.json()["MediaContainer"]["Hub"]}
     assert not (other_ids & owner_hub_ids), "nobody else's row may appear on the owner's Home"
-    assert owner_ids <= owner_hub_ids, "the owner's own rows should appear on their Home"
 
     # Jess /hubs (switch -> resources -> server token) shows its own row and NONE of the others'
     # — including sarah's TV row, which lives in a different library than her movie row.
@@ -319,7 +306,7 @@ def test_engine_run_end_to_end(fakes, tmp_path):
     report2 = engine_run(ctx, users)
     assert report2.ok
     assert all(not u.privacy_synced for u in report2.users)
-    assert len(state.collections) == len(owner_ids) + len(other_ids)  # no duplicate rows created on a re-run
+    assert len(state.collections) == len(other_ids)  # no duplicate rows created on a re-run
     for account_id, filters in first_run_filters.items():
         assert dict(state.users[account_id].filters) == filters, "a re-run rewrote a filter that was already right"
 
@@ -474,11 +461,6 @@ def test_a_row_builds_in_every_movie_library_with_that_librarys_own_rating_keys(
         assert not (set(owned["sarah"].rating_keys) & visible), f"account {account_id} sees sarah's row"
 
 
-def _strip_marker(title: str) -> str:
-    """Drop the invisible zero-width marker to recover the human-readable row title."""
-    return "".join(ch for ch in title if ch not in "​‌")
-
-
 def test_two_per_person_rows_share_one_label_and_are_both_hidden(fakes, tmp_path):
     """Multiple per-person rows: each is its own collection (told apart by title) but they all
     carry the user's single label, so one `label!=` exclude on everyone else hides the whole set —
@@ -515,7 +497,7 @@ def test_two_per_person_rows_share_one_label_and_are_both_hidden(fakes, tmp_path
 
     owned = plex.owned_collections()
     assert owned["sarah"].label == "Shortlist_sarah"  # one label for all of a user's rows
-    sarah_titles = {_strip_marker(state.collections[k].title) for k in owned["sarah"].rating_keys}
+    sarah_titles = {strip_marker(state.collections[k].title) for k in owned["sarah"].rating_keys}
     # Sarah watched movies AND shows, so each of her two rows lands in both libraries. The default
     # 'picked' row renders {library_name} per library, so its title differs (Movies vs TV Shows).
     assert sarah_titles == {"✨ Movies Picked for You", "✨ TV Shows Picked for You", "Hidden Gems"}
@@ -576,7 +558,13 @@ def test_the_owners_own_row_is_built_from_their_history_and_hidden_from_everyone
         collection = state.collections[rating_key]
         assert collection.item_keys
         assert collection.promoted_own_home  # it does reach the owner's own Home
+        assert not collection.promoted_shared_home, "the owner's row must not reach friends' Home"
         assert state.filterable(collection)
+
+    response = httpx.get(f"{pms_url}/hubs", headers={"X-Plex-Token": state.owner_token, "Accept": "application/json"})
+    owner_hub_ids = {collection_id_from_hub(h) for h in response.json()["MediaContainer"]["Hub"]}
+    assert set(owned["steve"].rating_keys) <= owner_hub_ids, "the owner's own rows should appear on their Home"
+    assert not set(owned["sarah"].rating_keys) & owner_hub_ids, "sarah's row may not appear on the owner's Home"
 
     # The load-bearing half: everyone else's share filter hides it, in BOTH media types.
     remote = {u.id: u for u in plextv.list_users()}
@@ -614,8 +602,13 @@ def test_the_owners_history_is_never_confused_with_a_shared_users(fakes, tmp_pat
         min_completion=0.7,
     )
 
-    assert owner_items, "the owner's history came back empty — the admin token read the wrong account"
-    assert {i.title for i in owner_items}.isdisjoint({i.title for i in sarah_items})
+    # The seeded watched sets (`seed_state`): exact, so an empty read or another person's fails.
+    assert {i.title for i in owner_items} == {movie_title(n) for n in range(9, 17)} | {
+        show_title(n) for n in range(13, 17)
+    }
+    assert {i.title for i in sarah_items} == {movie_title(n) for n in range(1, 9)} | {
+        show_title(n) for n in range(1, 5)
+    }
 
 
 def _watch(state: FakePlexState, account_id: int, rating_key: int) -> None:
@@ -699,7 +692,6 @@ def test_shared_row_is_public_built_from_aggregate_and_never_excluded(fakes, tmp
     assert all(pick.seed_title is None for pick in shared_report.picks), (
         "a shared row must never surface one person's title as its seed"
     )
-    assert all(pick.seed_title is None for pick in shared_report.picks)
 
 
 def test_a_shared_rows_description_is_set_and_then_handed_back(fakes, tmp_path):
@@ -756,7 +748,7 @@ def test_a_shared_rows_description_is_set_and_then_handed_back(fakes, tmp_path):
 
 
 def test_a_solo_watched_title_never_reaches_a_shared_row(fakes, tmp_path):
-    """The aggregate-privacy floor: with no title watched by >= 2 distinct people, a shared row is
+    """The aggregate-privacy floor: with no title watched by >= 2 distinct people, no shared row is
     written at all — so one person's viewing can never shape (or appear in) a public row. The
     seeded fixture has zero sarah/mike overlap, so min_watchers=2 (the enforced minimum) skips it."""
     state, pms_url, _tmdb_app = fakes
@@ -900,8 +892,8 @@ def test_a_per_person_row_only_builds_for_its_audience(fakes, tmp_path):
     assert report.ok, [(u.username, u.error) for u in report.users]
 
     owned = plex.owned_collections()
-    sarah_titles = {_strip_marker(state.collections[k].title) for k in owned["sarah"].rating_keys}
-    mike_titles = {_strip_marker(state.collections[k].title) for k in owned["mike"].rating_keys}
+    sarah_titles = {strip_marker(state.collections[k].title) for k in owned["sarah"].rating_keys}
+    mike_titles = {strip_marker(state.collections[k].title) for k in owned["mike"].rating_keys}
     assert "Hidden Gems" in sarah_titles  # sarah is in the audience
     assert "Hidden Gems" not in mike_titles  # mike is not -> no such row was built for him
     # mike watched only shows, so his default row lands in TV Shows -> the library-named title.
@@ -914,8 +906,8 @@ def test_a_run_heals_the_leaking_rows_a_previous_version_left_behind(fakes, tmp_
     The shipped version delivered every pick into the movie library regardless of type, so a TV
     watcher's row was a movie-library collection full of shows. Plex fixes a collection's subtype
     at creation and never revises it, so such a row is matched by neither `filterMovies` nor
-    `filterTelevision` — its `label!=` exclude does nothing and EVERY user can see it. T1 passes
-    the whole time, because the excludes really are on the filters.
+    `filterTelevision` — its `label!=` exclude does nothing and EVERY user can see it. A check of the
+    filters passes the whole time, because the excludes really are on the filters.
 
     Upgrading must therefore not merely stop creating these rows: it must destroy the ones
     already on the server. Patching the contents in place is not enough — the subtype is sticky.
@@ -1178,7 +1170,7 @@ def test_a_cold_user_set_to_skip_still_gets_the_popular_row_from_a_row_that_want
     report = engine_run(ctx, [sarah])
 
     assert {p.collection_slug for p in report.users[0].picks} == {"popular"}
-    titles = {_strip_marker(state.collections[k].title) for k in plex.owned_collections()["sarah"].rating_keys}
+    titles = {strip_marker(state.collections[k].title) for k in plex.owned_collections()["sarah"].rating_keys}
     assert titles == {"🔥 Popular Right Now"}
 
 
@@ -1317,15 +1309,29 @@ def test_a_dry_run_reports_the_sweep_without_touching_the_server(fakes, tmp_path
     state, pms_url, _tmdb_app = fakes
     plex = PlexClient(pms_url, state.owner_token)
     plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, dry_run=True),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
-    )
+    sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
+
+    def ctx_for(*, name: str, size: int, dry_run: bool) -> EngineContext:
+        return EngineContext(
+            config=EngineConfig(
+                row_size=size,
+                min_history=5,
+                candidates_pre_rank=40,
+                max_seeds=12,
+                rows=[RowSpec(slug="picked", name_template=name, size=size)],
+                rows_defined=True,
+                dry_run=dry_run,
+            ),
+            plex=plex,
+            plextv=plextv,
+            tmdb=TmdbClient("test-key"),
+            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
+            curator=NullCurator(),
+            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+        )
+
+    # A healthy row for the dry run to have something to retitle and refill.
+    assert engine_run(ctx_for(name="✨ {library_name} Picked for You", size=12, dry_run=False), [sarah]).ok
     stranded = FakeCollection(
         rating_key=99007,
         title="✨ Picked for You",
@@ -1336,11 +1342,11 @@ def test_a_dry_run_reports_the_sweep_without_touching_the_server(fakes, tmp_path
         promoted_shared_home=True,
     )
     state.collections[stranded.rating_key] = stranded
-    before = dict(state.collections)
+    before = copy.deepcopy(state.collections)
+    assert len(before) > 1, "there is no healthy row to leave alone"
     filters_before = {user.id: dict(user.filters) for user in state.users.values()}
 
-    sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
-    report = engine_run(ctx, [sarah])
+    report = engine_run(ctx_for(name="Renamed for {library_name}", size=6, dry_run=True), [sarah])
 
     assert report.ok
     # Reported exactly once — a preview that double-counts tells the owner twice as many of their
@@ -2107,7 +2113,7 @@ def test_a_muted_unrenderable_row_is_not_taken_over_by_another_row(fakes, tmp_pa
     seeded = RowSpec(slug="because", name_template="Because you watched {top_seed}", size=8)
     gems = RowSpec(slug="gems", name_template="Hidden Gems", size=8)
 
-    def ctx_for(rows, overrides=None):
+    def ctx_for(rows):
         return EngineContext(
             config=EngineConfig(
                 row_size=8,
@@ -2282,8 +2288,8 @@ def test_a_managed_user_with_a_parental_profile_is_left_out_of_the_filters(fakes
     """The full-stack cell for issue #20: the profile has to survive `/api/home/users` → `list_users()`
     → `sync_user_restrictions` and actually change the outcome.
 
-    Every other test here has a home user with NO profile, so the join runs but the skip branch never
-    does — the feature could have been a no-op through the whole integration layer.
+    The seeded state holds a profiled account too; this one also gives the home user a profile and asserts
+    that account's filters are not written.
     """
     state, pms_url, _tmdb_app = fakes
     plex = PlexClient(pms_url, state.owner_token)
@@ -2332,9 +2338,8 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
     """Issue #76 end to end: Plex refuses a hide-list for a profiled account, so the run has to look
     AS them and report what they can actually see.
 
-    This is the cell nothing covered. `_record_unhideable` early-returns when `ctx.pms_for_user` is
-    None, and every other context here leaves it None — so the whole measurement was exercised by no
-    test at all, at either end of a feature whose entire purpose is to end a silence.
+    The measurement needs `ctx.pms_for_user`: `_record_unhideable` returns early without it, so this context
+    supplies it as the server does.
     """
     state, pms_url, _tmdb_app = fakes
     plex = PlexClient(pms_url, state.owner_token)
@@ -2501,16 +2506,18 @@ class TestPlexRatingsEndToEnd:
         mike rating a show badly must not remove it from sarah's seeds — and the only thing making
         that true is that each read uses that person's OWN share token."""
         state, pms_url, _ = fakes
-        shared_show = 305  # in mike's watched set (305..312) AND sarah's (301..304 + ...) neighbours
-        state.rate(202, shared_show, 2.0)  # mike hates it
+        both_watched = 301  # in sarah's watched set, and mike's once `_watch` adds it
+        _watch(state, 202, both_watched)
+        state.rate(202, both_watched, 2.0)  # mike hates it; sarah has not rated it
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
 
         report = engine_run(ctx, _users(plextv))
 
-        assert show_title(5) not in _seed_titles(report, "mike"), "mike's own rating must act on mike"
-        # sarah never rated it, so nothing about it changed for her.
+        mike_seeds = _seed_titles(report, "mike")
+        assert mike_seeds and show_title(1) not in mike_seeds, "mike's own rating must act on mike"
+        # sarah never rated it, so a rating that crossed over would drop it from her seeds.
         sarah_watched = {show_title(n) for n in (1, 2, 3, 4)}
-        assert sarah_watched & _seed_titles(report, "sarah") == sarah_watched
+        assert sarah_watched <= _seed_titles(report, "sarah")
 
     def test_a_tool_written_rating_is_ignored_over_the_real_wire(self, fakes, tmp_path):
         """The Kometa case, end to end: a fractional value arrives on the XML exactly as it does on a
@@ -2596,86 +2603,32 @@ class TestPlexRatingsEndToEnd:
 class TestPlexRatingsCannotReachSharedRows:
     """One person's rating must never reshape a row everyone sees.
 
-    Added after review: the exclusion was real (the shared-row `derive_seeds` call simply omits the
-    kwarg) but NOTHING pinned it — adding the kwarg back left the entire suite green while one
-    person's 1-star quietly deleted a title from a public row. This is the cell of the matrix that
-    was missing, and it is the one with the widest blast radius in the whole feature.
+    A shared row is built from a tally of distinct watchers, which takes no ratings; this has the widest
+    blast radius of anything a rating could reach.
     """
 
     SHARED_SHOW = 301  # sarah already watched it; `_watch` below gives it a second watcher
 
-    def test_a_shared_row_ignores_one_persons_rating(self, fakes, tmp_path):
+    def test_a_low_rating_acts_on_her_own_row_and_not_on_the_shared_one(self, fakes, tmp_path):
         state, pms_url, _ = fakes
         _watch(state, 202, self.SHARED_SHOW)  # mike too, clearing the 2-watcher floor
         state.rate(201, self.SHARED_SHOW, 2.0)  # ...and sarah rates it one star
-        plex = PlexClient(pms_url, state.owner_token)
-        plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-
-        _ctx, _users, report = _run(
-            plex,
-            plextv,
-            tmp_path,
-            [
-                RowSpec(slug="picked", name_template="", size=12),
-                RowSpec(slug="popular", name_template="Popular on this server", size=6, shared=True),
-            ],
-            state.owner_token,
-        )
-
-        assert report.ok, [(u.username, u.error) for u in report.users]
-        shared = next(u for u in report.users if u.slug == "shared_popular")
-        # Show 1 is the ONLY title two people share in this fixture (see
-        # `test_a_solo_watched_title_never_reaches_a_shared_row`: sarah/mike overlap is otherwise
-        # zero), so it is the single seed the shared row can be built from. If sarah's 1-star reached
-        # the aggregate, the row derives nothing and comes back empty — which makes "does it still
-        # have picks?" an exact test of the exclusion rather than a proxy for it.
-        assert shared.status == "ok", f"the shared row did not build: {shared.status} / {shared.reason}"
-        assert shared.picks, (
-            "sarah's 1-star emptied a row EVERYONE sees — an individual preference became a "
-            "server-wide edit nobody else can see or undo"
-        )
-
-    def test_her_own_row_still_honours_it(self, fakes, tmp_path):
-        """The other half of the same claim: scoping ratings out of shared rows must not quietly
-        scope them out of the per-person rows they exist for."""
-        state, pms_url, _ = fakes
-        _watch(state, 202, self.SHARED_SHOW)
-        state.rate(201, self.SHARED_SHOW, 2.0)
-        plex = PlexClient(pms_url, state.owner_token)
-        plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-        ctx = EngineContext(
-            config=EngineConfig(
-                row_size=12,
-                min_history=5,
-                candidates_pre_rank=40,
-                max_seeds=30,
-                dislike_threshold=2.0,
-                rows=[
-                    RowSpec(slug="picked", name_template="", size=12),
-                    RowSpec(slug="popular", name_template="Popular on this server", size=6, shared=True),
-                ],
-            ),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
-        )
-        users = [
-            UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-            for u in sorted(plextv.list_users(), key=lambda u: u.id)
-            if not u.restriction_profile  # the server never passes the engine a profiled account
+        ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
+        ctx.config.rows = [
+            RowSpec(slug="picked", name_template="", size=12),
+            RowSpec(slug="popular", name_template="Popular on this server", size=6, shared=True),
         ]
 
-        report = engine_run(ctx, users)
+        report = engine_run(ctx, _users(plextv))
 
+        assert report.ok, [(u.username, u.error) for u in report.users]
         assert show_title(1) not in _seed_titles(report, "sarah"), "her own row must respect her rating"
-        # …while the shared row, whose only possible seed is that same title, still builds. A shared
-        # row records no seed trace of its own, so its contents are the observable (see the sibling
-        # test for why "has picks" is exact here rather than a proxy).
         shared = next(u for u in report.users if u.slug == "shared_popular")
-        assert shared.status == "ok" and shared.picks
+        # Show 1 is the ONLY title two people share in this fixture (see
+        # `test_a_solo_watched_title_never_reaches_a_shared_row`: sarah/mike overlap is otherwise zero). If
+        # sarah's 1-star reached the tally, show 1 would fall below two watchers and the row would be skipped.
+        assert shared.status == "ok", f"the shared row did not build: {shared.status} / {shared.reason}"
+        assert shared.picks, "sarah's 1-star emptied a row EVERYONE sees"
 
 
 class TestTrustIsJudgedPerPersonNotPerRow:
@@ -2768,10 +2721,6 @@ class TestLabelReadsAgainstTheRealServerShape:
         state.collections[9101] = FakeCollection(
             rating_key=9101, title="✨ Movies Picked for You", section_id=section.key, labels=["Shortlist_mike"]
         )
-        import xml.etree.ElementTree as ET
-
-        import httpx
-
         raw = httpx.get(
             f"{pms_url}/library/sections/{section.key}/all",
             params={"type": "18"},
@@ -3131,7 +3080,6 @@ def test_an_account_with_its_own_plex_restriction_still_sees_no_one_elses_row(fa
     assert owned["mike"].rating_keys, "mike needs a row for this to prove anything"
     assert unhidden_rows_on_home(plex.user_hubs("server-201"), owned, "sarah") == []
     assert state.users[201].filters["filterMovies"].startswith("contentRating!=R&label!=")
-    assert report.filters_not_enforced == {}
     assert report.restrictions_restored == {}, "a first merge restores nothing — nothing was voided yet"
 
 
@@ -3180,6 +3128,7 @@ def test_a_server_that_enforces_its_filters_reports_nothing(fakes, tmp_path):
     engine_run(ctx, [sarah, mike])
     report = engine_run(ctx, [sarah, mike])
 
+    assert report.filters_enforcement_measured is True, "nothing was checked, so an empty finding proves nothing"
     assert report.filters_not_enforced == {}
 
 
