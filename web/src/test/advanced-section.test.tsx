@@ -133,9 +133,27 @@ describe("AdvancedSection", () => {
     );
     await userEvent.clear(input);
     await userEvent.type(input, "150");
+    expect(putSettings).not.toHaveBeenCalled();
+    await userEvent.tab();
     await waitFor(() =>
       expect(putSettings).toHaveBeenCalledWith({ "plex.timeout_s": 150 }),
     );
+    // Only the finished number: 1 and 15 were never sent.
+    expect(putSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it("saves a retyped saved number even while the screen still holds the old one", async () => {
+    // Commit 30, then put 24 back before the settings are read again. Skipping "24" because it
+    // equals the stale value would leave 30 saved, and a retention box deletes by what is saved.
+    renderSection({ "runs.retention": 24 });
+    const input = screen.getByLabelText("History retention (custom value)");
+
+    await userEvent.clear(input);
+    await userEvent.type(input, "20{Enter}");
+    await userEvent.clear(input);
+    await userEvent.type(input, "24{Enter}");
+
+    await waitFor(() => expect(putSettings.mock.calls.at(-1)?.[0]).toEqual({ "runs.retention": 24 }));
   });
 
   it("points the change log at the screen that shows it", () => {
