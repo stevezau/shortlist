@@ -29,6 +29,8 @@ class TestUrlsSelfHostersNeed:
             "http://127.0.0.1:8181",  # Tautulli on the same host
             "https://plex.example.com",
             "http://[::1]:32400",
+            "http://[fd00::10]:32400",  # unique-local is ordinary home and Docker addressing
+            "http://[64:ff9b::c0a8:132]:32400",  # NAT64 form of a LAN address
         ],
     )
     def test_private_and_loopback_addresses_are_allowed(self, url):
@@ -43,6 +45,12 @@ class TestWhatIsRefused:
             "http://169.254.169.254",
             "http://100.100.100.200/",  # Alibaba
             "http://[::ffff:169.254.169.254]/",  # the same address written as IPv4-mapped IPv6
+            "http://[::169.254.169.254]/",  # IPv4-compatible
+            "http://[64:ff9b::a9fe:a9fe]/",  # NAT64
+            "http://[2002:a9fe:a9fe::]/",  # 6to4
+            "http://[fd00:ec2::254]/",  # AWS over IPv6
+            "http://[fd20:ce::254]/",  # Google Cloud over IPv6
+            "http://[fd00:c1::a9fe:a9fe]/",  # Oracle Cloud over IPv6
         ],
     )
     def test_cloud_metadata_addresses(self, url):
@@ -54,6 +62,26 @@ class TestWhatIsRefused:
     @pytest.mark.parametrize("url", ["file:///etc/passwd", "gopher://x/", "ftp://x/", "//evil.com", "not a url"])
     def test_non_http_schemes(self, url):
         with pytest.raises(BlockedUrl):
+            check_url(url)
+
+    @pytest.mark.parametrize("url", ["http://[::1", "http://plex.lan:port", "http://plex.lan:99999"])
+    def test_a_malformed_address_is_refused_like_any_other(self, url, monkeypatch):
+        """Callers catch `BlockedUrl` alone, so anything else reaches the owner as a 500."""
+        import shortlist.server.net_guard as guard
+
+        monkeypatch.setattr(guard.socket, "getaddrinfo", lambda *a, **k: [])
+        with pytest.raises(BlockedUrl, match="not a valid address"):
+            check_url(url)
+
+    @pytest.mark.parametrize("url", ["http://plex..example.com", f"http://{'a' * 64}.example.com"])
+    def test_a_host_the_resolver_cannot_encode_is_refused(self, url, monkeypatch):
+        import shortlist.server.net_guard as guard
+
+        def cannot_encode(*args, **kwargs):
+            raise UnicodeError("label empty or too long")
+
+        monkeypatch.setattr(guard.socket, "getaddrinfo", cannot_encode)
+        with pytest.raises(BlockedUrl, match="not a valid address"):
             check_url(url)
 
     def test_a_hostname_resolving_to_metadata_is_caught(self, monkeypatch):
@@ -140,6 +168,11 @@ class TestTheGuardsAreWired:
 
         assert r.status_code == 422
         assert refusing_client.get("/api/settings").json().get(key) != "http://169.254.169.254"
+
+    def test_saving_a_malformed_url_through_the_api_is_refused(self, refusing_client):
+        r = refusing_client.put("/api/settings", json={"values": {"requests.radarr.url": "http://[::1"}})
+
+        assert r.status_code == 422
 
     def test_saving_normal_self_hosted_urls_through_the_api_works(self, tmp_path):
         """The half that matters more: this app is useless if a LAN address is refused."""
