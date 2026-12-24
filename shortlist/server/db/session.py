@@ -56,57 +56,6 @@ def make_session_factory(engine) -> sessionmaker[Session]:
     return sessionmaker(bind=engine, expire_on_commit=False)
 
 
-# The exact pre-release revisions collapsed into 0001_initial. Healing is gated on THIS frozen set —
-# never "any unknown revision" — so it can only ever fire for this one squash transition. Gating on
-# "unknown" would also (wrongly) fire on a post-release image rollback, where the DB is stamped NEWER
-# than the running code; that must take the normal upgrade path, not be re-stamped backward.
-# NOTE: this reserves 0002-0028 forever. A post-baseline migration numbered inside the range would
-# be treated as a squashed revision and re-stamped BACKWARD to 0001 on every boot, replaying it each
-# time — so new migrations start at 0029.
-_SQUASHED_REVISIONS = frozenset(f"{i:04d}" for i in range(2, 29))  # 0002..0028
-
-
-def _heal_squashed_revision(cfg: AlembicConfig, config_dir: Path) -> None:
-    """Re-stamp a DB stamped at one of the now-squashed revisions to the ``0001`` baseline.
-
-    The 28 pre-release migrations were collapsed into ``0001_initial``. A DB stamped at one of those
-    removed revisions can't ``upgrade`` (alembic can't find the revision). Its schema already matches the
-    baseline, so stamp it forward to ``0001`` — but ONLY when every expected table is present, so an
-    unexpectedly-incomplete DB fails loudly instead of being silently marked up-to-date. Fresh DBs and
-    DBs already on a live revision are left alone.
-    """
-    from sqlalchemy import inspect
-
-    from shortlist.server.db.models import Base
-
-    engine = create_engine(db_url(config_dir))
-    try:
-        with engine.connect() as conn:
-            # Read the stamp with raw SQL — alembic's own get_current_revision() resolves it against the
-            # scripts and would itself raise on a squashed-away revision. No table = fresh DB.
-            if not inspect(conn).has_table("alembic_version"):
-                return
-            current = conn.exec_driver_sql("select version_num from alembic_version").scalar()
-            if current not in _SQUASHED_REVISIONS:
-                return  # fresh DB, already on 0001, or a real post-release revision — nothing to heal
-            existing = set(inspect(conn).get_table_names())
-            missing = set(Base.metadata.tables) - existing
-            if missing:
-                logger.error(
-                    "DB at unknown revision {} and MISSING tables {} — not auto-stamping; upgrade will report it",
-                    current,
-                    sorted(missing),
-                )
-                return
-            # Rewrite the stamp with raw SQL — alembic's stamp() would try to compute a path FROM the
-            # squashed-away revision and raise. The schema already matches the baseline, so this is safe.
-            logger.warning("DB at squashed revision {}; schema already complete → stamping to baseline 0001", current)
-            conn.exec_driver_sql("update alembic_version set version_num = '0001'")
-            conn.commit()
-    finally:
-        engine.dispose()
-
-
 def _migration_pending(cfg: AlembicConfig, config_dir: Path) -> bool:
     """Is the DB stamped at anything other than the migration head?
 
@@ -119,9 +68,8 @@ def _migration_pending(cfg: AlembicConfig, config_dir: Path) -> bool:
     engine = create_engine(db_url(config_dir))
     try:
         with engine.connect() as conn:
-            # Raw SQL, as in _heal_squashed_revision: alembic's own current-revision read resolves the
-            # stamp against the scripts and raises on a squashed-away revision — which is precisely a
-            # case where a migration IS about to run.
+            # Raw SQL: alembic's own current-revision read resolves the stamp against the scripts and
+            # raises on one it does not have.
             if not inspect(conn).has_table("alembic_version"):
                 return True
             current = conn.exec_driver_sql("select version_num from alembic_version").scalar()
@@ -220,7 +168,6 @@ def run_migrations(config_dir: Path) -> None:
         if backup is None:
             raise _refuse_without_backup(config_dir)
 
-    _heal_squashed_revision(cfg, config_dir)
     _sweep_batch_leftovers(config_dir)
     # At head, `upgrade` would apply nothing but still re-read every revision file (~50 ms).
     if pending:

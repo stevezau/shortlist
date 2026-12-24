@@ -90,41 +90,19 @@ def test_a_crash_before_the_default_seed_still_seeds_it(tmp_path: Path):
             assert [r[0] for r in conn.execute(sa.text("SELECT slug FROM collections")).fetchall()] == ["picked"]
 
 
-def test_no_migration_is_numbered_inside_the_reserved_squashed_range(tmp_path: Path):
-    """Revisions 0002-0028 belong to the squashed pre-release migrations, and `_heal_squashed_revision`
-    re-stamps any DB carrying one of them BACK to 0001. A post-baseline migration numbered in that
-    range is therefore un-stamped and replayed on every boot — silently survivable only while the
-    migration happens to be idempotent, and corrupting the moment one does a backfill or a drop.
-    """
-    live = {rev for rev, _ in REVISIONS} - {"0001"}
-    assert not (live & db_session._SQUASHED_REVISIONS), (
-        f"migration(s) {sorted(live & db_session._SQUASHED_REVISIONS)} sit in the reserved "
-        "0002-0028 range and will be re-stamped backward on every boot — number new ones from 0029"
-    )
-
-
-def test_booting_twice_leaves_the_stamp_alone(tmp_path: Path):
-    """The consequence the range guards against, asserted directly: a second boot on an up-to-date DB
-    must be a no-op, not a heal-and-replay."""
-    db_session.run_migrations(tmp_path)
-    with disposing_engine(db_session.make_engine(tmp_path)) as engine:
-        head = _version(engine)
-
-        db_session.run_migrations(tmp_path)
-
-        assert _version(engine) == head
-
-
 def test_a_boot_at_head_does_not_run_the_upgrade(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """`alembic upgrade` re-reads every revision file even when there is nothing to apply — 58 ms a
     boot, paid by every test that boots the app. A DB already at head skips it."""
     db_session.run_migrations(tmp_path)
-    upgrades: list[str] = []
-    monkeypatch.setattr(db_session.command, "upgrade", lambda cfg, rev: upgrades.append(rev))
+    with disposing_engine(db_session.make_engine(tmp_path)) as engine:
+        head = _version(engine)
+        upgrades: list[str] = []
+        monkeypatch.setattr(db_session.command, "upgrade", lambda cfg, rev: upgrades.append(rev))
 
-    db_session.run_migrations(tmp_path)
+        db_session.run_migrations(tmp_path)
 
-    assert upgrades == []
+        assert upgrades == []
+        assert _version(engine) == head
 
 
 @pytest.mark.real_migrations

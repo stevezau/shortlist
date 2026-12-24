@@ -6,9 +6,6 @@ refreshed on each sync. Display order is nickname → friendly_name → plex use
 
 Deliberately NOT the slug: labels are built from the slug, and moving those would strand the
 `label!=shortlist_<slug>` exclusions that keep each row private.
-
-Numbered from 0029 upward — 0002-0028 are reserved for the squashed pre-release revisions, and
-anything inside that range is re-stamped backward and replayed on every boot.
 """
 
 import sqlalchemy as sa

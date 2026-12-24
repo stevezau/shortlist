@@ -5,11 +5,6 @@ in the server log, and `error` could not be borrowed for it because the UI count
 `error` as a FAILED user. A beta user hit this with a shared row on a one-user server — the row can
 never reach its 2-watcher floor — and reasonably read the bare "Skipped" as a bug (issue #3).
 
-Numbered 0029, not 0002: revisions 0002-0028 are RESERVED — they are the pre-release migrations that
-were squashed into 0001, and `_heal_squashed_revision` re-stamps any DB carrying one of them back to
-the 0001 baseline. A migration numbered inside that range is therefore un-stamped and replayed on
-every single boot. Post-baseline migrations start at 0029.
-
 Idempotent like 0001: SQLite auto-commits DDL, so a crash mid-migration must leave a state a re-run
 can finish rather than fail on "duplicate column".
 """
