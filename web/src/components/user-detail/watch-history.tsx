@@ -1,6 +1,7 @@
 import { Ban, Search } from "lucide-react";
 import { useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary, EmptyState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
 import { TitlePoster } from "@/components/title-poster";
@@ -154,6 +155,10 @@ export function WatchHistory({
           )}
         </div>
       </div>
+
+      {block.isError && (
+        <MutationAlert error={block.error} fallback="Couldn’t block that title. Try again." />
+      )}
 
       <QueryBoundary
         query={query}

@@ -4,6 +4,7 @@ import { Link } from "react-router";
 
 import { NeedsALook, WHY_GAVE_UP } from "@/components/dashboard/engagement";
 import { panelRowClass, ReportPanel } from "@/components/dashboard/report-panel";
+import { MutationAlert } from "@/components/mutation-alert";
 import { QueryBoundary } from "@/components/query-boundary";
 import { TitlePoster } from "@/components/title-poster";
 import { UserAvatar } from "@/components/user-avatar";
@@ -202,41 +203,20 @@ function Verdict({
   );
 }
 
-/**
- * Change vs the previous equal period, as a hint line.
- *
- * `lowerIsBetter` for "days to watch": a drop there is an improvement, and colouring it red because
- * the number went down would read exactly backwards.
- */
-function Delta({
-  value,
-  reportWindow,
-  suffix = "",
-  lowerIsBetter = false,
-}: {
-  value: number | null;
-  reportWindow: ReportWindow;
-  suffix?: string;
-  lowerIsBetter?: boolean;
-}) {
-  if (reportWindow === "all") return <>all time</>;
+/** Change vs the previous equal period, as a hint line. There is no previous period for "all time". */
+function Delta({ value, reportWindow }: { value: number | null; reportWindow: Exclude<ReportWindow, "all"> }) {
   // Null means the server found no previous period worth comparing against — it reached back past
   // the first pick Shortlist ever delivered, so the comparison would be against an uninstalled app.
   // Saying "vs previous 30 days" there is a dangling comparison; saying nothing hides why the arrow
   // is missing on a server that is simply too new.
   if (value === null) return <>no earlier period yet</>;
-  if (value === 0) {
-    return (
-      <>vs previous {WINDOW_PHRASE[reportWindow].replace("the last ", "")}</>
-    );
-  }
+  const previous = `vs previous ${WINDOW_PHRASE[reportWindow].replace("the last ", "")}`;
+  if (value === 0) return <>{previous}</>;
   const up = value > 0;
-  const good = lowerIsBetter ? !up : up;
   return (
-    <span className={good ? "text-success" : "text-muted-foreground"}>
+    <span className={up ? "text-success" : "text-muted-foreground"}>
       {up ? "▲" : "▼"} {up ? "+" : "−"}
-      {Math.abs(value)}
-      {suffix} vs previous {WINDOW_PHRASE[reportWindow].replace("the last ", "")}
+      {Math.abs(value)} {previous}
     </span>
   );
 }
@@ -452,9 +432,6 @@ function CountLine({
   );
 }
 
-/** A summary panel on the dashboard — the shared {@link ReportPanel}, under its old name here. */
-const Section = ReportPanel;
-
 /**
  * A collapsed-by-default section: a one-line toggle, expanding to `children`.
  *
@@ -465,35 +442,30 @@ const Section = ReportPanel;
 function Disclosure({
   label,
   openLabel,
-  flush = false,
   children,
 }: {
   /** Button text while collapsed. */
   label: string;
   /** Button text while open, if different (defaults to `label`). */
   openLabel?: string;
-  /** Inside a flush panel's list: the toggle is a full-width line, and what it opens is more lines. */
-  flush?: boolean;
   children: React.ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const Chevron = open ? ChevronDown : ChevronRight;
+  // Sits inside a flush panel's list: the toggle is a full-width line, and what it opens is more lines.
   return (
-    <div className={flush ? "border-t" : "space-y-1.5 border-t pt-2"}>
+    <div className="border-t">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className={cn(
-          "inline-flex items-center gap-1 rounded-sm text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          // Inset: the panel clips its corners, and a ring drawn outside a full-width line is cut off.
-          flush && "w-full px-4 py-2.5 focus-visible:ring-inset sm:px-5",
-        )}
+        // The ring is inset: the panel clips its corners, and a ring drawn outside a full-width line is cut off.
+        className="inline-flex w-full items-center gap-1 rounded-sm px-4 py-2.5 text-[13px] text-muted-foreground underline-offset-2 hover:text-foreground hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring sm:px-5"
       >
         <Chevron className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
         {open ? (openLabel ?? label) : label}
       </button>
-      {open && <div className={flush ? "divide-y border-t" : "space-y-1.5"}>{children}</div>}
+      {open && <div className="divide-y border-t">{children}</div>}
     </div>
   );
 }
@@ -516,7 +488,6 @@ function ZeroDisclosure({
   if (count === 0) return null;
   return (
     <Disclosure
-      flush
       label={`${count} ${count === 1 ? noun : plural} with none in this window`}
     >
       {children}
@@ -594,13 +565,11 @@ function ByPerson({ people }: { people: EffectivenessReport["per_user"] }) {
               No watched picks in this window.
             </p>
           )}
-          {/* Positional, not a fresh claim. This is the TAIL of the list above — people 11 and
-              beyond in the same watched-count ranking — and labelling it "N more people watched
-              something" reused the section's own verb, so it read as a second, different finding
-              sitting under the first. It is one list, shown ten at a time. */}
+          {/* Positional, not a fresh claim. This is the TAIL of the list above, in the same
+              watched-count ranking, and labelling it "N more people watched something" reused the
+              section's own verb, so it read as a second, different finding under the first. */}
           {overflow.length > 0 && (
             <Disclosure
-              flush
               label={`Show ${overflow.length} more ${overflow.length === 1 ? "person" : "people"}`}
               openLabel={`Hide ${overflow.length} more ${overflow.length === 1 ? "person" : "people"}`}
             >
@@ -704,7 +673,7 @@ function WhoIsWatching({ report, reportWindow }: { report: EffectivenessReport; 
     }
   };
   return (
-    <Section
+    <ReportPanel
       title="Who’s watching"
       hint="Most watched first"
       flush
@@ -725,7 +694,7 @@ function WhoIsWatching({ report, reportWindow }: { report: EffectivenessReport; 
       ) : (
         <ByRow rows={report.per_row} reportWindow={reportWindow} />
       )}
-    </Section>
+    </ReportPanel>
   );
 }
 
@@ -752,7 +721,6 @@ function DeletedRows({
 
   return (
     <Disclosure
-      flush
       label={`Show ${count} deleted ${noun}`}
       openLabel={`Hide ${count} deleted ${noun}`}
     >
@@ -795,6 +763,9 @@ function DeletedRows({
             each person&rsquo;s page. This can&rsquo;t be undone. Rows that still
             exist are not affected.
           </p>
+          {clear.isError && (
+            <MutationAlert error={clear.error} fallback="Couldn’t delete the history. Try again." />
+          )}
           <div className="flex gap-2">
             <Button
               variant="destructive"
@@ -811,7 +782,10 @@ function DeletedRows({
             <Button
               variant="ghost"
               size="sm"
-              onClick={() => setConfirming(false)}
+              onClick={() => {
+                clear.reset();
+                setConfirming(false);
+              }}
             >
               Keep it
             </Button>
@@ -953,9 +927,9 @@ function ReportBody({
 
       <div className={cn("space-y-4", dim)}>
         <div className="grid items-start gap-4 lg:grid-cols-2">
-          <Section title="Watches per week" hint="Last 16 weeks (ignores the window above)">
+          <ReportPanel title="Watches per week" hint="Last 16 weeks (ignores the window above)">
             <Trend trend={report.trend} />
-          </Section>
+          </ReportPanel>
           <WhoIsWatching report={report} reportWindow={reportWindow} />
         </div>
 
@@ -983,7 +957,7 @@ function WhatHappensNext({ people, pendingRequests }: { people: number; pendingR
   const next = nextRowRun(schedule.data);
   const line = "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 py-3 sm:px-5";
   return (
-    <Section title="What happens next" flush>
+    <ReportPanel title="What happens next" flush>
       <div className="divide-y divide-border">
         {next && (
           <div className={line}>
@@ -1008,11 +982,11 @@ function WhatHappensNext({ people, pendingRequests }: { people: number; pendingR
           </div>
         )}
       </div>
-    </Section>
+    </ReportPanel>
   );
 }
 
-/** Sent, watched since, and waiting on you — each figure in its own tile, so none can sit in another's slot. */
+/** Sent, watched since, and waiting on you, as one line. */
 function RequestsSummary({ requests, reportWindow }: { requests: EffectivenessReport["requests"]; reportWindow: ReportWindow }) {
   return (
     <section
@@ -1055,14 +1029,14 @@ function RequestsSummary({ requests, reportWindow }: { requests: EffectivenessRe
 /**
  * The titles landing best, as a shelf of posters — the same thing Plex shows, so it reads at a glance.
  *
- * Each title carries its rank, poster, year, the newest few faces beside its watcher count, and
- * the TMDB/IMDb/Trakt links, so it can be recognised and looked up. Eight across on a wide screen; on a phone the shelf
- * scrolls sideways rather than stacking eight posters into one very tall column.
+ * Each title carries its rank, poster, name and the newest few faces of the people who watched it,
+ * so it can be recognised. Eight across on a wide screen; on a phone the shelf scrolls sideways
+ * rather than stacking eight posters into one very tall column.
  */
 function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) {
   const [stripRef, stripStyle] = useScrollStrip<HTMLUListElement>();
   return (
-    <Section title="Most watched">
+    <ReportPanel title="Most watched">
       <ul
         ref={stripRef}
         style={stripStyle}
@@ -1103,7 +1077,7 @@ function MostWatched({ titles }: { titles: EffectivenessReport["top_titles"] }) 
           </li>
         ))}
       </ul>
-    </Section>
+    </ReportPanel>
   );
 }
 
@@ -1137,8 +1111,8 @@ const VERB_BADGE: Record<string, string> = {
  * The newest watches, newest first, filed under their day.
  *
  * Each line leads with the poster and title (the title is the news), says finished / started /
- * watched as a badge, puts who and which row on the line under it, and keeps the time and the
- * look-up links at the end. The time is "3d ago", newest first.
+ * watched as a badge, puts who and which row on the line under it, and keeps the time at the end,
+ * as "3d ago".
  *
  * The server sends up to 20 and the extras sit behind a disclosure with a count: a silently capped
  * list reads as "this is everything that happened" when it is not.
@@ -1213,7 +1187,7 @@ function RecentlyWatched({
   const shown = all ? recent : recent.slice(0, RECENT_SHOWN);
 
   return (
-    <Section
+    <ReportPanel
       title="Recently watched"
       actions={
         // No page lists every watch, so "See all" opens the rest here rather than linking away.
@@ -1233,7 +1207,7 @@ function RecentlyWatched({
       <ul aria-label="Recently watched from Shortlist" className="divide-y divide-border px-4 sm:px-5">
         {shown.map(line)}
       </ul>
-    </Section>
+    </ReportPanel>
   );
 }
 

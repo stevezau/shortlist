@@ -609,6 +609,45 @@ describe("ImpactReport", () => {
     expect(clearDeletedRows).toHaveBeenCalledWith(undefined);
   });
 
+  it("says the history could not be deleted, keeps the confirm open, and forgets it on Keep it", async () => {
+    getDeletedRows.mockResolvedValue([
+      { slug: "zz-claude-test", picks: 5, first_seen: null, last_seen: null },
+    ]);
+    getReport.mockResolvedValue({
+      ...REPORT,
+      per_row: [
+        ...REPORT.per_row,
+        {
+          slug: "zz-claude-test",
+          section_key: "10",
+          library: "Movies",
+          name: "zz-claude-test",
+          deleted: true,
+          delivered: 5,
+          watched: 0,
+        },
+      ],
+    });
+    clearDeletedRows.mockRejectedValueOnce(new Error("boom"));
+    renderReport();
+    await userEvent.click(await screen.findByRole("button", { name: "By row" }));
+    await userEvent.click(
+      await screen.findByRole("button", { name: /Show 1 deleted row/i }),
+    );
+    await userEvent.click(screen.getByRole("button", { name: /Delete their history/i }));
+
+    await userEvent.click(screen.getByRole("button", { name: /Delete the history/i }));
+
+    expect(await screen.findByText("Couldn’t delete the history. Try again.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Delete the history/i })).toBeEnabled();
+
+    // A fresh confirm must not open with the last attempt's failure already on it.
+    await userEvent.click(screen.getByRole("button", { name: /Keep it/i }));
+    await userEvent.click(screen.getByRole("button", { name: /Delete their history/i }));
+
+    expect(screen.queryByText("Couldn’t delete the history. Try again.")).toBeNull();
+  });
+
   it("deletes nothing when the confirm is dismissed", async () => {
     getDeletedRows.mockResolvedValue([
       { slug: "zz-claude-test", picks: 5, first_seen: null, last_seen: null },

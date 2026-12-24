@@ -10,7 +10,8 @@ import {
 import type * as ApiModule from "@/lib/api";
 import type { WatchedFilters, WatchedPage, WatchedTitle } from "@/lib/types";
 
-const { getUserWatched } = vi.hoisted(() => ({
+const { getUserWatched, blockSeed } = vi.hoisted(() => ({
+  blockSeed: vi.fn(),
   getUserWatched: vi.fn((_id: number, _filters: WatchedFilters) =>
     Promise.resolve({} as WatchedPage),
   ),
@@ -23,6 +24,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       getUserWatched: (id: number, filters: WatchedFilters) =>
         getUserWatched(id, filters),
+      blockSeed,
     },
   };
 });
@@ -301,6 +303,17 @@ describe("WatchHistory", () => {
       await screen.findByText(/another tool writes ratings/i),
     ).toBeInTheDocument();
     expect(screen.getByText(/ignores all 1455 of them/i)).toBeInTheDocument();
+  });
+});
+
+describe("WatchHistory — blocking a title", () => {
+  it("says so when the block is refused, rather than leaving the title as it was in silence", async () => {
+    blockSeed.mockRejectedValueOnce(new Error("boom"));
+    renderPanel();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Block Teacup" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t block that title. Try again.");
   });
 });
 
