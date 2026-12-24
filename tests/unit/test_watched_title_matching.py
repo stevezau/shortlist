@@ -42,7 +42,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=[_watch("Bluey (2018)", 2018), _watch("Grey\u2019s Anatomy")])
         recs = [{"title": "Bluey"}, {"title": "Grey's Anatomy"}, {"title": "Silo"}]
 
-        kept = _drop_watched_proposals(recs, _watched_titles([], profile))
+        kept = _drop_watched_proposals(recs, _watched_titles([], profile), {})
 
         assert [r["title"] for r in kept] == ["Silo"]
 
@@ -55,7 +55,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=[_watch("Doctor Who (2005)", 2005)])
         recs = [{"title": "Doctor Who", "year": 2023, "media": "show"}, {"title": "Doctor Who", "year": 2005}]
 
-        kept = _drop_watched_proposals(recs, _watched_titles([], profile))
+        kept = _drop_watched_proposals(recs, _watched_titles([], profile), {})
 
         assert [r["year"] for r in kept] == [2023]
 
@@ -63,7 +63,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=[_watch("Doctor Who (2005)", 2005)])
         recs = [{"title": "Doctor Who (2005)"}, {"title": "Doctor Who (2023)"}]
 
-        assert [r["title"] for r in _drop_watched_proposals(recs, _watched_titles([], profile))] == [
+        assert [r["title"] for r in _drop_watched_proposals(recs, _watched_titles([], profile), {})] == [
             "Doctor Who (2023)"
         ]
 
@@ -76,7 +76,7 @@ class TestWatchedProposalsAreDropped:
             {"title": "Bluey", "year": 2023, "media": "show"},
         ]
 
-        assert [r.get("year") for r in _drop_watched_proposals(recs, _watched_titles([], profile))] == [2023]
+        assert [r.get("year") for r in _drop_watched_proposals(recs, _watched_titles([], profile), {})] == [2023]
 
     def test_a_year_one_apart_matches_and_a_remake_decades_on_stays_apart(self):
         watched = TitleSet([("Dune", 1984)])
@@ -89,7 +89,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=[_movie("Poor Things", 2023)])
         recs = [{"title": "Poor Things", "year": 2024, "media": "movie"}]
 
-        assert _drop_watched_proposals(recs, _watched_titles([], profile)) == []
+        assert _drop_watched_proposals(recs, _watched_titles([], profile), {}) == []
 
     def test_a_year_the_history_does_not_know_matches_any_year(self):
         assert TitleSet([("Dune", None)]).matches("Dune", 2021)
@@ -100,7 +100,7 @@ class TestWatchedProposalsAreDropped:
         profile = SimpleNamespace(history=history)
         recs = [{"title": "Doctor Who", "year": 2023, "media": "show"}, {"title": "Doctor Who", "year": 2005}]
 
-        kept = _drop_watched_proposals(recs, _watched_titles([doctor_who], profile))
+        kept = _drop_watched_proposals(recs, _watched_titles([doctor_who], profile), {})
 
         assert [r["year"] for r in kept] == [2023]
 

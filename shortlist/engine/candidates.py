@@ -102,8 +102,7 @@ _DISCOVER_TOP_GENRES = 3  # how many of a person's dominant genres to widen into
 # (`curator.recommend_web` / the RAG's single `complete`), never one call per title, and the per-seed
 # web searches are driven by `recent_count` instead — so this costs output tokens for the extra
 # titles, not extra requests.
-_LLM_WEB_K = MAX_ROW_SIZE
-LLM_WEB_K = _LLM_WEB_K  # public, for the server's prompt preview
+LLM_WEB_K = MAX_ROW_SIZE  # public: the server's prompt preview shows the same count
 _TRACE_SEEDS_SAMPLE = 12  # per source, how many seeds' queries to record in the trace (display only)
 _TRACE_RETURNS_SAMPLE = 25  # per seed, how many returned titles to record in the trace (display only —
 # the UI shows the first few and lets you expand the rest, so this is the ceiling on what "expand" reveals)
@@ -280,7 +279,7 @@ def _watched_titles(seeds: list[Seed], profile) -> TitleSet:
     return TitleSet(entries)
 
 
-def _drop_watched_proposals(recs: list[dict], watched: TitleSet, web_trace: dict | None = None) -> list[dict]:
+def _drop_watched_proposals(recs: list[dict], watched: TitleSet, web_trace: dict) -> list[dict]:
     """Drop proposals naming a title this person has already watched.
 
     Both prompts say not to recommend one, and the structured path additionally removes watched titles
@@ -298,18 +297,20 @@ def _drop_watched_proposals(recs: list[dict], watched: TitleSet, web_trace: dict
     """
     kept = [r for r in recs if not watched.matches(r.get("title", ""), r.get("year"))]
     dropped = len(recs) - len(kept)
-    if dropped and web_trace is not None:
+    if dropped:
         # Recorded rather than silent: a model that spends a quarter of its answer on already-watched
         # titles is a prompt problem, and this is the number that would show it.
         web_trace["already_watched"] = dropped
     return kept
 
 
+def _label(title: str, year: int | None, media: str) -> str:
+    """A title as the run trace shows it: ``Title (2024) [show]``."""
+    return f"{title}{f' ({year})' if year else ''} [{media}]"
+
+
 def _rec_label(rec: dict) -> str:
-    """A web recommendation as a display string: ``"Title (2024) [show]"`` — for the run trace."""
-    year = rec.get("year")
-    media = rec.get("media") or "movie"
-    return f"{rec.get('title', '?')}{f' ({year})' if year else ''} [{media}]"
+    return _label(rec.get("title", "?"), rec.get("year"), rec.get("media") or "movie")
 
 
 def _capped_reply(reply: str) -> str:
@@ -339,7 +340,7 @@ def _web_via_search(
     seeds: list[Seed],
     k: int,
     stats: GatherStats,
-    web_trace: dict | None = None,
+    web_trace: dict,
     *,
     watched: TitleSet,
     cache: Cache | None = None,
@@ -358,7 +359,7 @@ def _web_via_search(
 
     ``credit`` (#152) gives each proposal the seeds it is credited to (``rec["for"]``); see `web_recommendations`.
 
-    ``web_trace`` (optional) collects a display record of the queries sent, whether each was cached,
+    ``web_trace`` collects a display record of the queries sent, whether each was cached,
     the RAG prompt handed to the curator, and the titles it proposed — the raw material of the run
     trace. Purely diagnostic; nothing here reads it back.
 
@@ -373,17 +374,15 @@ def _web_via_search(
     # The provider is part of the key: Exa returns page text and SearXNG returns engine snippets, so
     # serving one from the other's entry would make a backend switch invisible for the whole 7-day
     # TTL. (Pre-1.1 `exasearch:` keys simply age out — nothing reads them again.)
-    provider = getattr(search, "name", "exa")
+    provider = search.name
     per_query = getattr(search, "results_per_query", _WEB_SEARCH_PER_TITLE)
     # Exa extracts the recommended titles server-side inside the price of the search; SearXNG has no
     # synthesis of its own, so its snippets still go to the curator as prose. One code path, two
     # shapes, decided per provider rather than per setting.
     structured = extracts_titles(search)
-    if web_trace is not None:
-        # Which backend actually ran, recorded from the provider itself rather than inferred from the
-        # configured mode.
-        web_trace["provider"] = provider
-        web_trace["structured"] = structured
+    # Which backend actually ran, recorded from the provider itself rather than inferred from the configured mode.
+    web_trace["provider"] = provider
+    web_trace["structured"] = structured
     searched = _seeds_to_search(seeds, recent_count, favourite_seeds, favourite_count, older_seeds, older_count)
     for seed, kind in searched:
         key = f"{_WEB_SEARCH_CACHE_PREFIX}:{provider}:{seed.media_type.value}:{seed.tmdb_id}"
@@ -451,19 +450,15 @@ def _web_via_search(
     results = _interleave(per_seed)
     deduped = _dedupe_titles(_interleave(per_seed_titles))
     candidates = _drop_watched_titles(deduped, watched)
-    if web_trace is not None:
-        web_trace["searches"] = trace_queries
-        web_trace["watched_before_prompt"] = len(deduped) - len(candidates)
-        # Sampled like every other trace list. The prompt may carry 300 candidates; the trace is
-        # stored per user per run and rendered in a browser, so it takes a readable sample of them.
-        web_trace["extracted"] = [_title_label(t) for t in candidates[:_TRACE_RETURNS_SAMPLE]]
-        if failed_seeds:
-            # A lost search is a SILENT loss without this. Tolerating one dead seed (above) is right,
-            # but a run that quietly drops most of them looks identical in the trace to one where the
-            # web simply had little to say. Measured on the first real 46-user run: 23 of 36 searches
-            # died on timeout and the trace recorded none of it — the only evidence was a log line,
-            # which rotates and never reaches the "How we picked" page.
-            web_trace["failed_seeds"] = failed_seeds
+    web_trace["searches"] = trace_queries
+    web_trace["watched_before_prompt"] = len(deduped) - len(candidates)
+    # Sampled like every other trace list. The prompt may carry 300 candidates; the trace is stored per user
+    # per run and rendered in a browser, so it takes a readable sample of them.
+    web_trace["extracted"] = [_label(t.title, t.year, t.media) for t in candidates[:_TRACE_RETURNS_SAMPLE]]
+    if failed_seeds:
+        # Without this a run that lost most of its searches looks the same on the run page as one where the
+        # web had little to say.
+        web_trace["failed_seeds"] = failed_seeds
     # Prefer the structured list when the provider produced one: it costs a fraction of the prompt
     # and carries every seed's findings rather than a capped slice. An extraction that came back
     # empty — a mode that declined to synthesise, a shape change — still has the snippets, so this
@@ -473,8 +468,7 @@ def _web_via_search(
         kinds = [kind for _, kind in searched]
         if structured and any(kind != "recent" for kind in kinds):
             groups, shares = _fair_share(candidates, per_seed_titles, kinds, k)
-            if web_trace is not None:
-                web_trace["shares"] = shares
+            web_trace["shares"] = shares
             system, user = build_web_pick_prompt(profile, [], k, guidance=guidance, taste=taste, groups=groups)
         else:
             system, user = build_web_pick_prompt(profile, candidates[:_WEB_PICK_CAP], k, guidance=guidance, taste=taste)
@@ -506,23 +500,21 @@ def _web_via_search(
     reply = curator.complete(system, user)
     parsed = try_parse_web_titles(reply, k)
     titles = parsed or []
-    if parsed is None and web_trace is not None:
+    if parsed is None:
         # The parse warning logs only a preview; the full reply is what shows where it went wrong.
         web_trace["unparsed_reply"] = _capped_reply(reply)
     # A blank reply is a provider that never answered, not a model that answered in prose.
     if parsed is None and reply.strip() and getattr(curator, "name", "") == "openai_compatible":
         hint = _local_model_prose_hint(system, user)
         logger.warning("llm_web: {}", hint)
-        if web_trace is not None:
-            web_trace["hint"] = hint
+        web_trace["hint"] = hint
     stats.add_tokens("llm_web", getattr(curator, "last_tokens", 0), getattr(curator, "last_output_tokens", 0))
     # Same fallback for a model that answered with nothing usable — rate-limited, timed out, or
     # replying in prose. Degrading to Exa's own extraction beats losing the searches we just paid for.
     if not titles and candidates:
         return credited(_titles_as_proposals(candidates, web_trace, reason="the model returned no usable titles"))
-    if web_trace is not None:
-        web_trace["rag_system"] = system
-        web_trace["rag_user"] = user
+    web_trace["rag_system"] = system
+    web_trace["rag_user"] = user
     # `proposed` is recorded by the caller, once, AFTER already-watched titles are dropped — so the
     # trace shows what the run actually used rather than what the model first said.
     return credited(titles)
@@ -583,11 +575,11 @@ def _credit_proposals(
     found_by: dict[tuple[str, str], list[Seed]] = {}
     for (seed, _), titles in zip(searched, per_seed_titles, strict=True):
         for title in titles:
-            credited = found_by.setdefault(_title_key(title), [])
+            credited = found_by.setdefault(_title_key(title.title, title.media), [])
             if seed not in credited:
                 credited.append(seed)
     for rec in recs:
-        key = (str(rec.get("title", "")).strip().lower(), "show" if rec.get("media") == "show" else "movie")
+        key = _title_key(str(rec.get("title", "")), "show" if rec.get("media") == "show" else "movie")
         credited = list(found_by.get(key, []))
         if not credited and per_seed_snippets is not None:
             for (seed, _), snippets in zip(searched, per_seed_snippets, strict=True):
@@ -624,8 +616,9 @@ def _credit_by_because(recs: list[dict], listed: list[Seed]) -> None:
             rec["for"] = list(matches.values())
 
 
-def _title_key(candidate: TitleCandidate) -> tuple[str, str]:
-    return (candidate.title.strip().lower(), candidate.media)
+def _title_key(title: str, media: str) -> tuple[str, str]:
+    """What makes two mentions of a title the same one: its name and media type, never the year."""
+    return (title.strip().lower(), media)
 
 
 def _fair_share(
@@ -648,9 +641,9 @@ def _fair_share(
         for found, found_kind in zip(per_seed_titles, kinds, strict=True):
             if found_kind == kind:
                 for title in found:
-                    owner.setdefault(_title_key(title), kind)
+                    owner.setdefault(_title_key(title.title, title.media), kind)
     searches = {kind: kinds.count(kind) for kind in _KIND_ORDER}
-    by_kind = {kind: [c for c in candidates if owner.get(_title_key(c)) == kind] for kind in _KIND_ORDER}
+    by_kind = {kind: [c for c in candidates if owner.get(_title_key(c.title, c.media)) == kind] for kind in _KIND_ORDER}
     shares = {
         kind: max(1, round(k * searches[kind] / len(kinds))) if searches[kind] and by_kind[kind] else 0
         for kind in _KIND_ORDER[1:]
@@ -664,15 +657,14 @@ def _fair_share(
     return groups, {kind: shares[kind] for kind in _KIND_ORDER}
 
 
-def _titles_as_proposals(candidates: list[TitleCandidate], web_trace: dict | None, *, reason: str) -> list[dict]:
+def _titles_as_proposals(candidates: list[TitleCandidate], web_trace: dict, *, reason: str) -> list[dict]:
     """Exa's extracted titles as proposals, skipping the model entirely.
 
     The list is already interleaved across seeds, deduplicated and stripped of watched titles, so the
     first k are a spread rather than one seed's haul. Downstream is unchanged: they resolve against
     TMDB, get filtered to the library, and are ranked and explained by `picker`, which needs no LLM.
     """
-    if web_trace is not None:
-        web_trace["unpicked"] = reason
+    web_trace["unpicked"] = reason
     # NOT `candidates[:k]`: the caller drops already-watched proposals AFTER this returns, and run 18
     # measured about 1 in 10 of them watched. Slicing first would hand back k and deliver k-1 while
     # hundreds of unwatched candidates went unused. The model path cannot do this — it only ever
@@ -772,7 +764,7 @@ def _dedupe_titles(candidates: list[TitleCandidate]) -> list[TitleCandidate]:
     seen: set[tuple[str, str]] = set()
     out: list[TitleCandidate] = []
     for c in candidates:
-        key = (c.title.strip().lower(), c.media)
+        key = _title_key(c.title, c.media)
         if key in seen:
             continue
         seen.add(key)
@@ -789,12 +781,6 @@ def _drop_watched_titles(candidates: list[TitleCandidate], watched: TitleSet) ->
     searched seeds. Matched on the title and, when both sides give one, the year.
     """
     return [c for c in candidates if not watched.matches(c.title, c.year)]
-
-
-def _title_label(candidate: TitleCandidate) -> str:
-    """A TitleCandidate as a display string for the run trace."""
-    year = f" ({candidate.year})" if candidate.year else ""
-    return f"{candidate.title}{year} [{candidate.media}]"
 
 
 def _interleave[T](per_seed: list[list[T]]) -> list[T]:
@@ -1318,7 +1304,7 @@ def gather_candidates(
                 web_search_mode,
                 profile,
                 seeds,
-                _LLM_WEB_K,
+                LLM_WEB_K,
                 stats,
                 cache=web_search_cache,
                 recent_count=recent_count,

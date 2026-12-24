@@ -98,7 +98,7 @@ def test_the_pick_prompt_lists_each_kind_under_its_heading_and_says_how_many_to_
     # A title any recent search found is "recent", and the first kind to find a title keeps it.
     assert user.index("Shared") < favourite and user.index("Fav A") < older and user.index("Fav B") < older
     assert user.index("Old A") > older and user.count("Fav A") == 1
-    # 4 searches, k = _LLM_WEB_K: one favourite, two older, recent takes the rest.
+    # 4 searches, k = LLM_WEB_K: one favourite, two older, recent takes the rest.
     shares = stats.trace["web"]["shares"]
     assert shares["favourite"] > 0 and shares["older"] > shares["favourite"]
     assert shares["recent"] == sum(shares.values()) - shares["favourite"] - shares["older"]

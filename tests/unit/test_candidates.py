@@ -1727,7 +1727,7 @@ class TestTheTraceReportsRealSearchCounts:
 
 
 class TestTheWebSourceCanFillTheLargestRow:
-    """`_LLM_WEB_K` was a flat 20 while a row may be 40 (`MAX_ROW_SIZE`).
+    """`LLM_WEB_K` was a flat 20 while a row may be 40 (`MAX_ROW_SIZE`).
 
     It only bit in a non-default setup — `llm_web` enabled ALONE, on a row above 20 — but there it was
     the same shape as every other finding in this sweep: an invisible number quietly capping a visible
@@ -1735,10 +1735,10 @@ class TestTheWebSourceCanFillTheLargestRow:
     """
 
     def test_it_asks_for_enough_to_fill_the_largest_legal_row(self):
-        from shortlist.engine.candidates import _LLM_WEB_K
+        from shortlist.engine.candidates import LLM_WEB_K
         from shortlist.engine.models import MAX_ROW_SIZE
 
-        assert _LLM_WEB_K >= MAX_ROW_SIZE, "a row of MAX_ROW_SIZE must be fillable from this source alone"
+        assert LLM_WEB_K >= MAX_ROW_SIZE, "a row of MAX_ROW_SIZE must be fillable from this source alone"
 
     def test_the_ask_reaches_the_provider(self, monkeypatch):
         """The wiring, not the constant: `k` must actually arrive at the completion. It is asked for
@@ -1762,7 +1762,7 @@ class TestTheWebSourceCanFillTheLargestRow:
             "native",
             object(),
             [],
-            candidates_mod._LLM_WEB_K,
+            candidates_mod.LLM_WEB_K,
             candidates_mod.GatherStats(),
         )
 
