@@ -406,6 +406,41 @@ class TestACopyOfEachKindWithTheSameTitle:
         assert plex.set_smart_items.call_args.args[0] is smart
 
 
+class TestARemovedDuplicateReachesItsLibrarysEntry:
+    """The run page reads the per-library entry, whatever then happens to the row itself."""
+
+    def _shared_with_a_leftover(self, plex, movies) -> tuple[RowSpec, MagicMock]:
+        spec = _spec(shared=True)
+        live = MagicMock(ratingKey=555, smart=False, content=None)
+        live.title = "Gems" + row_marker(0)
+        live.items.return_value = []
+        leftover = MagicMock(ratingKey=777, smart=False, content=None)
+        leftover.title = "Gems"
+        plex.find_owned_collections.side_effect = lambda section, label: [live, leftover] if section is movies else []
+        return spec, leftover
+
+    def test_when_the_row_is_rebuilt_the_same_night(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        spec, leftover = self._shared_with_a_leftover(plex, movies)
+
+        breakdown: list[dict] = []
+        deliver_rows(plex, profile, picks(), engine_config, spec, order_work=[], breakdown=breakdown)
+
+        plex.create_smart_collection.assert_called_once()
+        assert leftover in [c.args[0] for c in plex.delete_owned_collection.call_args_list]
+        assert breakdown[0]["duplicates_removed"] == ["Gems"]
+
+    def test_when_the_rebuild_fails_and_the_old_row_is_kept(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        spec, _ = self._shared_with_a_leftover(plex, movies)
+        plex.create_smart_collection.side_effect = RuntimeError("PMS down")
+
+        breakdown: list[dict] = []
+        deliver_rows(plex, profile, picks(), engine_config, spec, order_work=[], breakdown=breakdown)
+
+        assert breakdown[0]["duplicates_removed"] == ["Gems"]
+
+
 class TestAnotherRowsCollectionIsNeverAStray:
     """Two of one person's rows can render one title in one library; each is the other's look-alike."""
 

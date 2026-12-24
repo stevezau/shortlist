@@ -1007,6 +1007,7 @@ def deliver_rows(
         # row, which points straight at removeItems (one DELETE per item) on a full-turnover row. The
         # PMS timing adapter breaks each of those calls down further (perf diag 2026-07-19).
         _one_start = time.monotonic()
+        duplicates_before = len(combined.duplicates_removed)
         one, stored, collection = _deliver_one(
             plex,
             section,
@@ -1076,7 +1077,7 @@ def deliver_rows(
                 "removed": list(one.removed),
                 "kept": list(one.kept),
                 "deleted": list(one.deleted),
-                "duplicates_removed": list(one.duplicates_removed),
+                "duplicates_removed": combined.duplicates_removed[duplicates_before:],
                 "created": one.created,
                 "sort_change": one.sort_change,
                 "picks": [
@@ -1621,7 +1622,7 @@ def _remove_row_duplicates(
     who: str,
     audit: list[str],
     claimed_keys: frozenset[int] = frozenset(),
-) -> list[str]:
+) -> None:
     """Delete the other copies of a row, keeping the collection already resolved as the row.
 
     Two shapes leave a second copy of one row in a library, and this one function settles both:
@@ -1674,13 +1675,10 @@ def _remove_row_duplicates(
         who: For the log line only.
         audit: The caller's run-wide accumulator (``CollectionDiff.duplicates_removed``). Each title is
             appended the moment its delete returns, because the row's own write comes next and may raise,
-            and then this function's return value never reaches the audit trail (rule 10).
+            and a delete that happened must still reach the audit trail (rule 10). A dry run appends what it
+            would delete. A failed delete is not appended: the duplicate is still on Plex, and the WARNING
+            says why.
         claimed_keys: ratingKeys of this person's other rows in this library, never deleted.
-
-    Returns:
-        The human titles of the collections removed (or, in a dry run, that would be), for this library's
-        ``CollectionDiff.duplicates_removed``. A failed delete is not among them: the duplicate is still on
-        Plex, and the WARNING says why.
     """
     keep_key = _rating_key(keep)
 
@@ -1696,9 +1694,7 @@ def _remove_row_duplicates(
     strays = _other_kind_twins(candidates, keep, title, wants_smart) + (
         _shared_row_leftovers(candidates, marker) if shared else []
     )
-    return _delete_strays(
-        plex, section, strays, title=title, label_prefix=label_prefix, dry_run=dry_run, who=who, audit=audit
-    )
+    _delete_strays(plex, section, strays, title=title, label_prefix=label_prefix, dry_run=dry_run, who=who, audit=audit)
 
 
 def _other_kind_twins(candidates: list, keep, title: str, wants_smart: bool) -> list:
@@ -1723,9 +1719,8 @@ def _delete_strays(
     dry_run: bool,
     who: str,
     audit: list[str],
-) -> list[str]:
+) -> None:
     """Delete each stray (or log that it would be) and record its title in `audit` as soon as it is gone."""
-    removed: list[str] = []
     for other in strays:
         if dry_run:
             logger.info(
@@ -1750,9 +1745,7 @@ def _delete_strays(
                     _failure_reason(exc),
                 )
                 continue
-        removed.append(strip_marker(other.title))
         audit.append(strip_marker(other.title))
-    return removed
 
 
 def _find_this_rows_collection(
@@ -2123,9 +2116,8 @@ def _deliver_one(
     collection = _prefer_wanted_kind(
         plex, section, owned, collection, title, wants_smart=plex_sort is not None, claimed_keys=claimed_keys
     )
-    removed_duplicates: list[str] = []
     if collection is not None:
-        removed_duplicates = _remove_row_duplicates(
+        _remove_row_duplicates(
             plex,
             section,
             owned,
@@ -2203,10 +2195,6 @@ def _deliver_one(
         removed=[i.title for i in existing_items if i.ratingKey not in wanted_set],
         kept=[title_by_key.get(k, str(k)) for k in wanted_keys if k in current_keys],
         collection_title=display,  # the human title: the marker is Plex's business, not the owner's
-        # This library's share of what `duplicates_audit` already holds, for its breakdown entry. Only this
-        # branch can carry any: the cleanup runs solely when a collection was RESOLVED, which is what
-        # sends us down this path.
-        duplicates_removed=list(removed_duplicates),
     )
     # A Plex-sorted row's sort can change with no membership change, which would otherwise leave no trace.
     sort_note = ""
