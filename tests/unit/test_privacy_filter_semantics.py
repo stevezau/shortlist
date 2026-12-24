@@ -239,15 +239,17 @@ class TestLeftAloneAccountsAreRepairedToo:
 
     def test_moving_shared_excludes_never_re_adds_a_per_person_one(self, mock_plextv):
         """Review 2026-09-13: the removal keep-rule leaves `label!=shortlist_bob` in place here, and the repair
-        carried it to an enforced position — hiding bob's row from an account the owner said to leave alone."""
+        carried it to an enforced position — hiding bob's row from an account the owner said to leave alone.
+        The shared exclude sits behind a `|`, so it does have to move."""
         kid = make_profile("kid", account_id=500)
-        remote = self._remote("contentRating!=R&label!=shortlist_bob|label=Kids&label!=shortlist__shared_x")
+        remote = self._remote("contentRating!=R&label!=shortlist_bob|label=Kids|label!=shortlist__shared_x")
         mock_plextv.users = [remote]
+
         written = privacy.clear_our_excludes(mock_plextv, kid, remote)
 
-        after = written["filterMovies"][1] if written else remote.filters["filterMovies"]
+        after = written["filterMovies"][1]
+        assert after == "contentRating!=R&label!=shortlist_bob|label=Kids&label!=shortlist__shared_x"
         assert unenforced_excludes(after, {"shortlist_bob"}) == {"shortlist_bob"}
-        assert unenforced_excludes(after, {"shortlist__shared_x"}) == set()
 
     def test_a_label_plex_cannot_read_still_lets_the_per_person_excludes_come_out(self, mock_plextv):
         """Review 2026-09-13: the move of the shared exclude raised on the `&` label and took the whole clear
