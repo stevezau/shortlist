@@ -360,7 +360,8 @@ class TestArrStatusEndpoint:
         assert "1" not in self._statuses(client)
 
     def test_one_arr_failing_does_not_lose_the_other(self, client: TestClient, monkeypatch):
-        """Sonarr being down must not blank out every movie's status too."""
+        """Sonarr being down must not blank out every movie's status, and it must be reported: the blank it
+        leaves behind reads the same as "Sonarr tracks none of these"."""
 
         class Broken:
             def status_by_ids(self):
@@ -370,6 +371,7 @@ class TestArrStatusEndpoint:
         self._patch(monkeypatch, client, cfg, radarr=FakeRadarrStatus({10: "downloaded"}), sonarr=Broken())
 
         body = client.get("/api/requests/status").json()
+        assert (body["radarr"], body["sonarr"]) == ("ok", "unreachable")
         assert body["statuses"]["1"] == "downloaded"
         assert body["statuses"]["2"] is None
 
@@ -412,21 +414,6 @@ class TestArrStatusEndpoint:
         assert (body["radarr"], body["sonarr"]) == ("unreachable", "ok")
         assert body["statuses"]["1"] is None
         assert body["statuses"]["2"] == "downloading"
-
-    def test_an_unreachable_arr_is_reported_not_silently_blank(self, client: TestClient, monkeypatch):
-        """The blank a down Sonarr leaves behind is indistinguishable from "Sonarr tracks none of
-        these" — so the inbox showed no badges for ever with nothing anywhere saying why."""
-
-        class Broken:
-            def status_by_ids(self):
-                raise RuntimeError("sonarr down")
-
-        cfg = RequestConfig(enabled=True, radarr=_RADARR, sonarr=_SONARR)
-        self._patch(monkeypatch, client, cfg, radarr=FakeRadarrStatus({10: "downloaded"}), sonarr=Broken())
-
-        body = client.get("/api/requests/status").json()
-        assert body["sonarr"] == "unreachable"
-        assert body["radarr"] == "ok"
 
     def test_an_arr_that_is_not_configured_reads_off_not_unreachable(self, client: TestClient, monkeypatch):
         """ "Off" and "down" want different words on screen: one is a choice, the other is a fault."""
