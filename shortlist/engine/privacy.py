@@ -1591,7 +1591,26 @@ def restore_user_restrictions(
 _HUB_COLLECTION_KEY = re.compile(r"/library/collections/(\d+)")
 
 
-def unhidden_rows_on_home(hubs: list[dict], owned: dict[str, object], user_slug: str) -> list[int]:
+def _other_peoples_keys(owned: Mapping[str, OwnedRow], user_slug: str) -> set[int]:
+    """ratingKeys of the per-person rows that are not this account's own.
+
+    A shared row is left out: it is meant to be seen, and its audience is enforced elsewhere.
+
+    Args:
+        owned: `PlexClient.owned_collections()`, label-slug -> row.
+        user_slug: The account whose own rows are not counted against it.
+    """
+    shared_marker = SHARED_LABEL_PREFIX[len(LABEL_PREFIX) + 1 :].lower()  # "_shared_" -> what the slug keeps
+    own: set[int] = set()
+    others: set[int] = set()
+    for slug, row in owned.items():
+        if slug.lower().startswith(shared_marker):
+            continue
+        (own if slug.lower() == user_slug.lower() else others).update(row.rating_keys)
+    return others - own
+
+
+def unhidden_rows_on_home(hubs: list[dict], owned: Mapping[str, OwnedRow], user_slug: str) -> list[int]:
     """ratingKeys of OUR per-person rows on this account's HOME that are not its own.
 
     The hub twin of `unhidden_rows_visible_to`, and the surface deliberately chosen for the
@@ -1613,27 +1632,18 @@ def unhidden_rows_on_home(hubs: list[dict], owned: dict[str, object], user_slug:
     Returns:
         Sorted ratingKeys of other people's rows on this account's Home. Empty means clean.
     """
-    shared_marker = SHARED_LABEL_PREFIX[len(LABEL_PREFIX) + 1 :].lower()
-    ours: set[int] = set()
-    theirs: set[int] = set()
-    for slug, row in owned.items():
-        if slug.lower().startswith(shared_marker):
-            continue  # a shared row is meant to be seen; its audience is enforced elsewhere
-        keys = {int(k) for k in getattr(row, "rating_keys", ())}
-        ours |= keys
-        if slug.lower() == user_slug.lower():
-            theirs |= keys
-    if not ours:
+    others = _other_peoples_keys(owned, user_slug)
+    if not others:
         return []
     visible: set[int] = set()
     for hub in hubs:
         match = _HUB_COLLECTION_KEY.search(str(hub.get("key") or hub.get("hubKey") or ""))
         if match:
             visible.add(int(match.group(1)))
-    return sorted((visible & ours) - theirs)
+    return sorted(visible & others)
 
 
-def unhidden_rows_visible_to(pms_as_user: PlexClient, owned: dict[str, object], user_slug: str) -> list[int]:
+def unhidden_rows_visible_to(pms_as_user: PlexClient, owned: Mapping[str, OwnedRow], user_slug: str) -> list[int]:
     """ratingKeys of OUR per-person rows this account can see that are not its own.
 
     Answers, by measurement, the question the skip above only ever assumed: when Plex refuses a label
@@ -1668,18 +1678,7 @@ def unhidden_rows_visible_to(pms_as_user: PlexClient, owned: dict[str, object], 
         Whatever the PMS read raises. A failure must NOT read as "nothing visible" — an empty answer
         from a failed read is the shape plex-safety rule 4 exists to refuse.
     """
-    shared_marker = SHARED_LABEL_PREFIX[len(LABEL_PREFIX) + 1 :].lower()  # "_shared_" -> what the slug keeps
-    ours: set[int] = set()
-    theirs: set[int] = set()
-    for slug, row in owned.items():
-        # A shared row is one collection everybody is meant to see, subject to its own audience — not
-        # an exposure. Including it would fire this on every server that runs one.
-        if slug.lower().startswith(shared_marker):
-            continue
-        keys = {int(k) for k in getattr(row, "rating_keys", ())}
-        ours |= keys
-        if slug.lower() == user_slug.lower():
-            theirs |= keys
-    if not ours:
+    others = _other_peoples_keys(owned, user_slug)
+    if not others:
         return []
-    return sorted((ours & pms_as_user.visible_collection_keys()) - theirs)
+    return sorted(others & pms_as_user.visible_collection_keys())
