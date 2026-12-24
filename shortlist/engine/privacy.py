@@ -948,8 +948,9 @@ def _plan_restrictions(
     refused: dict[str, str] | None,
     group_code: int | None,
     row_groups: Mapping[str, Sequence[frozenset[str]]] | None,
-) -> dict[str, tuple[str, str]] | None:
-    """The ``{field: (before, after)}`` merge `sync_user_restrictions` would write over `remote`, or None.
+) -> tuple[PlexTvUser, dict[str, tuple[str, str]]] | None:
+    """`remote` and the ``{field: (before, after)}`` merge `sync_user_restrictions` would write over it, or None
+    when there is nothing to write.
 
     Reads and writes nothing. The arguments are `sync_user_restrictions`'s own.
     """
@@ -1161,7 +1162,8 @@ def _plan_restrictions(
         if merged != current:
             desired_fields[fieldname] = merged
 
-    return {k: (remote.filters[k], v) for k, v in desired_fields.items()} or None
+    diff = {k: (remote.filters[k], v) for k, v in desired_fields.items()}
+    return (remote, diff) if diff else None
 
 
 def sync_user_restrictions(
@@ -1231,18 +1233,19 @@ def sync_user_restrictions(
         group_code=group_code,
         row_groups=row_groups,
     )
-    diff = plan(remote)
-    if diff and not dry_run:
-        remote = plextv.current_user(user.plex_account_id)
-        if remote is None:
+    planned = plan(remote)
+    if planned and not dry_run:
+        fresh = plextv.current_user(user.plex_account_id)
+        if fresh is None:
             # Not "it left, nothing to do": plex.tv can answer 200 with a partial list, and this account still
             # lacks its excludes. Raising blocks promotion; the next pass's roster settles which it was.
             raise LookupError("plex.tv listed this account when the pass began and not when its filter was due")
         if refused is not None:
             refused.clear()  # what the older copy could not read may be repaired by now
-        diff = plan(remote)
-    if not diff or remote is None:  # `remote` is never None with a diff; this is for the type checker
+        planned = plan(fresh)
+    if planned is None:
         return None
+    remote, diff = planned
 
     if snapshots.get(user.plex_account_id) is None:
         snapshot = FilterSnapshot(
