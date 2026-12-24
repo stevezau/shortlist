@@ -818,7 +818,7 @@ class TestRequestMissing:
             MissingTitle(1, "tmdb-hyped", MediaType.MOVIE, 2020, rating=9.0, vote_count=900),
             MissingTitle(2, "imdb-loved", MediaType.MOVIE, 2020, rating=7.5, vote_count=900),
         )
-        cfg = _cfg(radarr=RADARR, rating_source="imdb", mdblist_api_key="k")
+        cfg = _cfg(radarr=RADARR, rating_source="imdb")
         report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
         assert [c[0] for c in fake.movie_calls] == [2]
         assert report.considered == 1
@@ -831,7 +831,7 @@ class TestRequestMissing:
             MissingTitle(1, "mdblist boom", MediaType.MOVIE, 2020, rating=9.0, vote_count=900, demand=5),
             MissingTitle(2, "fine", MediaType.MOVIE, 2020, rating=8.0, vote_count=900, demand=1),
         )
-        cfg = _cfg(radarr=RADARR, rating_source="imdb", mdblist_api_key="k")
+        cfg = _cfg(radarr=RADARR, rating_source="imdb")
         _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
         assert [c[0] for c in fake.movie_calls] == [2]  # the raising lookup is skipped, the rest survive
 
@@ -844,7 +844,7 @@ class TestRequestMissing:
                 for i in range(1, 41)
             ]
         )
-        cfg = _cfg(radarr=RADARR, rating_source="imdb", mdblist_api_key="k", max_per_run=5)
+        cfg = _cfg(radarr=RADARR, rating_source="imdb", max_per_run=5)
         _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
         assert mdblist.calls <= requests_mod._lookup_budget(5)  # daily-cap guard holds
 
@@ -852,8 +852,8 @@ class TestRequestMissing:
         fake = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
         demand = self._demand(MissingTitle(1, "film", MediaType.MOVIE, 2020, rating=8.0, vote_count=900))
-        # rating_source imdb but no MDBList key/client -> gate on TMDB (never silently request nothing).
-        cfg = _cfg(radarr=RADARR, rating_source="imdb", mdblist_api_key="")
+        # rating_source imdb but no MDBList client -> gate on TMDB (never silently request nothing).
+        cfg = _cfg(radarr=RADARR, rating_source="imdb")
         _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=None)
         assert [c[0] for c in fake.movie_calls] == [1]
 
@@ -867,7 +867,7 @@ class TestRequestMissing:
             MissingTitle(1, "acclaimed", MediaType.MOVIE, 2020, rating=6.0, vote_count=10),
             MissingTitle(2, "panned", MediaType.MOVIE, 2020, rating=9.9, vote_count=10),
         )
-        cfg = _cfg(radarr=RADARR, rating_source="tomatoes", mdblist_api_key="k", min_votes=100)
+        cfg = _cfg(radarr=RADARR, rating_source="tomatoes", min_votes=100)
         _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
         assert [c[0] for c in fake.movie_calls] == [1]  # 9.0 clears despite 0 votes; 5.5 rejected
 
@@ -880,7 +880,7 @@ class TestRequestMissing:
             MissingTitle(1, "a", MediaType.MOVIE, 2020, rating=8.0, vote_count=900, demand=2),
             MissingTitle(2, "b", MediaType.MOVIE, 2020, rating=8.0, vote_count=900, demand=1),
         )
-        cfg = _cfg(radarr=RADARR, rating_source="imdb", mdblist_api_key="k")
+        cfg = _cfg(radarr=RADARR, rating_source="imdb")
         report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
         assert report.ratings_rate_limited is True
         assert sorted(c[0] for c in fake.movie_calls) == [1, 2]  # both requested via the TMDB fallback
@@ -1064,7 +1064,7 @@ class TestHybridSplit:
             # 1 wanter -> below the auto bar -> queued (with its IMDb score, checked below)
             MissingTitle(1, "imdb-loved", MediaType.MOVIE, 2020, rating=7.1, vote_count=120, demand=1),
         )
-        cfg = self._hybrid(rating_source="imdb", mdblist_api_key="k")
+        cfg = self._hybrid(rating_source="imdb")
         report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
         assert len(report.queued) == 1
         assert report.queued[0].rating == 8.8  # IMDb, not the 7.1 TMDB value it arrived with
@@ -1358,7 +1358,7 @@ class TestTheLookupBudgetFollowsTheOwnersRequestCap:
                 for i in range(1, 121)
             ]
         )
-        cfg = _cfg(radarr=RADARR, rating_source="imdb", mdblist_api_key="k", max_per_run=40)
+        cfg = _cfg(radarr=RADARR, rating_source="imdb", max_per_run=40)
 
         _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
 
@@ -1394,7 +1394,6 @@ class TestACachedHeadOfTheListMustNotStarveTheGate:
             **{
                 "radarr": RADARR,
                 "rating_source": "imdb",
-                "mdblist_api_key": "k",
                 "max_per_run": 3,
                 "min_rating": 7.3,
                 "min_votes": 100,
@@ -1557,7 +1556,6 @@ class TestTheCachedHeadStarvesRowsToo:
             **{
                 "radarr": RADARR,
                 "rating_source": "imdb",
-                "mdblist_api_key": "k",
                 "max_per_run": 4,
                 "min_rating": 7.3,
                 "min_votes": 100,

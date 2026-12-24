@@ -216,7 +216,7 @@ class TestTheLookupBudgetIsSharedToo:
     consume every lookup and row B reaches allocation with nothing rated to put in its slots."""
 
     def test_both_rows_get_titles_rated(self, radarr):
-        base = _cfg(rating_source="imdb", mdblist_api_key="k", max_per_run=10)
+        base = _cfg(rating_source="imdb", max_per_run=10)
         big = _demand(*[_title(i) for i in range(1, 300)])
         other = _demand(*[_title(i) for i in range(1000, 1300)])
         mdb = FakeMdbList({})
@@ -229,7 +229,7 @@ class TestTheLookupBudgetIsSharedToo:
     def test_an_unspent_share_passes_to_the_next_row(self, radarr):
         """Row A has two titles and cannot use its half, so row B gets the rest — the same
         redistribution the slot allocator does."""
-        base = _cfg(rating_source="imdb", mdblist_api_key="k", max_per_run=10)
+        base = _cfg(rating_source="imdb", max_per_run=10)
         mdb = FakeMdbList({})
         requests_mod.request_missing(
             base,
@@ -244,7 +244,7 @@ class TestTheLookupBudgetIsSharedToo:
 
     def test_a_title_in_two_rows_costs_one_live_lookup(self, radarr):
         """The second row's read is a cache hit, so overlap never doubles the quota spend."""
-        base = _cfg(rating_source="imdb", mdblist_api_key="k")
+        base = _cfg(rating_source="imdb")
         mdb = FakeMdbList({})
         requests_mod.request_missing(
             base,
@@ -320,7 +320,7 @@ class TestTheRateLimitStopsTheWholeRun:
         return {(t.tmdb_id, t.media_type): t for t in (_title(start + i) for i in range(n))}
 
     def test_later_rows_do_not_re_ask_a_spent_quota(self, radarr):
-        base = _cfg(rating_source="imdb", mdblist_api_key="k", max_per_run=10)
+        base = _cfg(rating_source="imdb", max_per_run=10)
         mdb = FakeMdbList({}, rate_limit_after=2)
         rows = _rows(*[(f"r{i}", base, self._demand_of(20, i * 100)) for i in range(4)])
 
@@ -332,7 +332,7 @@ class TestTheRateLimitStopsTheWholeRun:
 
     def test_the_run_still_completes_on_tmdb_ratings(self, radarr):
         """Falling back is the point — a spent quota must degrade the run, never end it."""
-        base = _cfg(rating_source="imdb", mdblist_api_key="k", max_per_run=10)
+        base = _cfg(rating_source="imdb", max_per_run=10)
         mdb = FakeMdbList({}, rate_limit_after=2)
         rows = _rows(*[(f"r{i}", base, self._demand_of(20, i * 100)) for i in range(4)])
 
