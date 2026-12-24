@@ -1,6 +1,6 @@
 """Shared retry + backoff for the engine's HTTP service clients.
 
-Every outbound call (TMDB, Tautulli, Trakt, Arr, OMDb, plex.tv reads) goes through here so a
+Every outbound call (TMDB, Tautulli, Trakt, Arr, plex.tv reads) goes through here so a
 transient blip — a read timeout, a dropped connection, an HTTP 429/5xx — is retried with exponential
 backoff instead of failing the whole run. (Run 3 on a large production server died on a single 30s PMS read timeout.)
 
@@ -37,13 +37,11 @@ from loguru import logger
 
 _SECRET_RE = re.compile(r"((?:X-Plex-Token|api_?key)=)[^&\s\"']+", re.IGNORECASE)
 
-# Credentials that can appear in a string but NOT as a query parameter, so `_SECRET_RE` misses them —
-# a header form, a JSON/dict body, or a bare provider key. Most of these are also in
-# `server/services/log_reader.scrub`; `redact()` is what guards API 502 details and `events`
-# rows (plex-safety rule 9 applies equally there), so it must be at least as strong. `X-Api-Key` —
-# the header `arr.py` sends — was missed by BOTH ladders before this: `api_?key` in the JSON pattern
-# below only matches a quoted key of exactly "api_key"/"apikey", not "X-Api-Key". Each pattern keeps
-# its label and replaces only the secret.
+# Credentials that can appear in a string but NOT as a query parameter, so `_SECRET_RE` misses them:
+# a header form, a JSON/dict body, or a bare provider key. This is the one redaction list: `redact()`
+# guards API error details and `events` rows, and the log view uses it through
+# `server/services/log_reader.scrub` (plex-safety rule 9). Each pattern keeps its label and replaces
+# only the secret.
 _EXTRA_SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
     # Header form: `X-Plex-Token: abc123`, `'X-Plex-Token': 'abc123'`, `X-Api-Key: abc123` (Sonarr/Radarr).
     # The value stops at `&` too, not just whitespace/quotes/brackets — this pattern runs AFTER
@@ -88,7 +86,7 @@ def redact(text: str) -> str:
     (plex-safety rule 9).
 
     plexapi/PMS error text (and other clients' errors) can embed the full request URL, credential and
-    all — a Plex ``X-Plex-Token`` or ``X-Plex-Client-Identifier`` header, a Tautulli/TMDB/OMDb
+    all — a Plex ``X-Plex-Token`` or ``X-Plex-Client-Identifier`` header, a Tautulli/TMDB/MDBList
     ``apikey``/``api_key`` query param, a bearer token, a JSON-shaped credential field, or a bare
     provider API key. Anything derived from an exception message must pass through here before it
     reaches a log line or an ``events`` row. Over-redaction is fine; a leaked key is not."""
@@ -169,8 +167,6 @@ def _send(
     retry_exc: tuple[type[Exception], ...],
     retry_status: frozenset[int],
     status_attempts: int | None = None,
-    base_backoff: float = BASE_BACKOFF_S,
-    max_backoff: float = MAX_BACKOFF_S,
     **kwargs,
 ) -> httpx.Response:
     """`attempts` bounds the EXPENSIVE failures — a timeout costs the caller's whole ceiling before
@@ -200,7 +196,7 @@ def _send(
                     elapsed,
                 )
                 raise
-            delay = _backoff(attempt, base_backoff, max_backoff)
+            delay = _backoff(attempt, BASE_BACKOFF_S, MAX_BACKOFF_S)
             _wait(delay, method, host, type(exc).__name__, attempt, attempts, elapsed)
             continue
         # Host + status + latency only (never the URL — its query can carry an api_key, rule 9). This
@@ -208,7 +204,7 @@ def _send(
         elapsed = time.monotonic() - started
         logger.debug("{} {} → {} in {:.2f}s", method, host, response.status_code, elapsed)
         if response.status_code in retry_status and attempt < status_budget:  # the cheap budget
-            delay = _retry_after(response) or _backoff(attempt, base_backoff, max_backoff)
+            delay = _retry_after(response) or _backoff(attempt, BASE_BACKOFF_S, MAX_BACKOFF_S)
             _wait(delay, method, host, f"HTTP {response.status_code}", attempt, status_budget, elapsed)
             continue
         return response

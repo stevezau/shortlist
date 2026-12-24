@@ -96,7 +96,7 @@ class TestRedact:
     def test_strips_service_api_keys_from_error_text(self):
         from shortlist.engine.clients.http_retry import redact
 
-        # Tautulli/OMDb carry `apikey=` in the URL; TMDB carries `api_key=` — both must be scrubbed,
+        # Tautulli/MDBList carry `apikey=` in the URL; TMDB carries `api_key=` — both must be scrubbed,
         # not just the Plex token, or a client that doesn't suppress raise_for_status could leak one.
         tautulli = redact("HTTPError for http://tautulli:8181/api/v2?apikey=DEADBEEFsecret&cmd=x")
         assert "DEADBEEFsecret" not in tautulli
