@@ -21,7 +21,6 @@ from shortlist.engine.seasons import (
     DateRule,
     Season,
     SeasonTitles,
-    _ListReader,
     _read_sources,
 )
 
@@ -190,7 +189,7 @@ def _candidate(media_type: MediaType, item: dict) -> Candidate:
 
 
 def load_theme(
-    tmdb: _ListReader | TmdbClient,
+    tmdb: TmdbClient,
     plex: CollectionReader,
     spec: ThemeSpec,
     library_index: dict[MediaType, dict[int, int]],
@@ -228,7 +227,7 @@ def load_theme(
         candidates = [c for c in candidates if c.vote_count >= spec.min_votes or (c.tmdb_id, c.media_type) in picked]
     held = len(items)
     logger.debug("theme {}: applying rules to {} titles on the server", spec.slug, len(candidates))
-    cheap = apply_limits(candidates, replace(spec.rules, max_runtime=None), tmdb)  # type: ignore[arg-type]
+    cheap = apply_limits(candidates, replace(spec.rules, max_runtime=None), tmdb)
     survivors = cheap.kept
     runtime_total = runtime_checked = 0
     if spec.rules.max_runtime is not None:
@@ -238,7 +237,7 @@ def load_theme(
             by_priority = sorted(survivors, key=lambda c: ((c.tmdb_id, c.media_type) not in picked, -c.vote_count))
             to_check = by_priority[: max(0, max_details)]
             runtime_checked = len(to_check)
-        checked = apply_runtime_limit(to_check, spec.rules.max_runtime, tmdb)  # type: ignore[arg-type]
+        checked = apply_runtime_limit(to_check, spec.rules.max_runtime, tmdb)
         too_long = {(c.tmdb_id, c.media_type) for c in checked.dropped_candidates}
         survivors = [c for c in survivors if (c.tmdb_id, c.media_type) not in too_long]
     allowed = {(c.tmdb_id, c.media_type) for c in survivors}
