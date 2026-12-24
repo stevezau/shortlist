@@ -24,6 +24,7 @@ from collections import Counter
 from collections.abc import Callable, Hashable
 from concurrent.futures import Future
 from dataclasses import dataclass, field
+from functools import partial
 
 from loguru import logger
 
@@ -43,6 +44,7 @@ from shortlist.engine.curator.base import (
     build_web_rag_prompt,
     try_parse_web_titles,
 )
+from shortlist.engine.limits import LookupGuard
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
 from shortlist.engine.ranking import discount_web_only
 from shortlist.engine.taste import TastePrompt
@@ -1138,6 +1140,29 @@ def genre_coherence(seed_genre_ids: set[int], candidate_genre_ids: list[int]) ->
     return 1.0 - 0.5 * (len(foreign) / len(set(candidate_genre_ids)))
 
 
+class _SourceGuard(LookupGuard):
+    """One source's lookups, and what it had to leave out."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.unnamed: dict[MediaType, str] = {}  # media types left out for want of a genre list, and why
+
+    @property
+    def got_nothing(self) -> bool:
+        """Whether the source lost something and nothing it asked for worked."""
+        return not self.succeeded and bool(self.error or self.unnamed)
+
+    def note(self) -> str:
+        """What was lost, for the log and the run trace; empty when nothing was."""
+        parts = list(self.unnamed.values())
+        if self.failures:
+            noun = "lookup" if self.failures == 1 else "lookups"
+            parts.append(f"{self.failures} {noun} failed: {', '.join(self.failed[:_TRACE_SEEDS_SAMPLE])}")
+        if self.skipped:
+            parts.append(f"{self.skipped} not tried after repeated failures")
+        return "; ".join(parts)
+
+
 def gather_candidates(
     tmdb: TmdbClient,
     seeds: list[Seed],
@@ -1186,12 +1211,38 @@ def gather_candidates(
     pool: dict[tuple[int, MediaType], Candidate] = {}
     attempted: set[str] = set()
     failures: dict[str, str] = {}  # source -> why it failed; named in the raise when ALL of them do
+    notes: dict[str, str] = {}  # source -> what it lost while still working
     genre_maps: dict[MediaType, dict[int, str]] = {}
+    genre_errors: dict[MediaType, str] = {}
 
     def genres_for(media_type: MediaType) -> dict[int, str]:
         if media_type not in genre_maps:
-            genre_maps[media_type] = tmdb.genre_names(media_type)
+            try:
+                genre_maps[media_type] = tmdb.genre_names(media_type)
+            except Exception as e:
+                genre_errors[media_type] = f"no {media_type.value} genre list ({type(e).__name__})"
+                genre_maps[media_type] = {}
+                logger.warning("candidates: {}; left those titles out tonight", genre_errors[media_type])
         return genre_maps[media_type]
+
+    def named(guard: _SourceGuard, media_type: MediaType) -> bool:
+        """Whether this type's titles can be taken. Genre NAMES are what a person's excluded genres are checked
+        against, so without the list a title would slip past one: that type sits the night out."""
+        genres_for(media_type)
+        if media_type in genre_errors:
+            guard.unnamed[media_type] = genre_errors[media_type]
+        return media_type not in genre_errors
+
+    def settle(source: str, guard: _SourceGuard) -> None:
+        """Record what a source lost: it failed only when nothing it asked for worked."""
+        note = guard.note()
+        if guard.got_nothing:
+            error = guard.error
+            failures[source] = f"{type(error).__name__}: {error}" if error else note
+        elif note:
+            notes[source] = note
+        if note:
+            logger.warning("{}: {}; continuing", source, note)
 
     # The best MEASURED affinity per title. Kept separately from `Candidate.affinity` because the
     # field's default (1.0) is "no ranking information", which is indistinguishable from a source
@@ -1247,11 +1298,6 @@ def gather_candidates(
         pool[key].sources.add(source)
         return pool[key]
 
-    # Fetch each media type's genre map once up front (it names every candidate, whatever source
-    # produced it) — never per seed.
-    for media_type in {s.media_type for s in seeds}:
-        genres_for(media_type)
-
     # Per-source, per-seed "what we asked for → what came back" records for the trace, so the operator
     # can follow a TMDB/Trakt query the same way they can an AI web search. Each returned title carries
     # its tmdb_id so the disposition pass (in _candidate_pool) can mark it kept/dropped precisely, not
@@ -1280,17 +1326,26 @@ def gather_candidates(
     def _record_seed_query(source: str, seed: Seed, returned: list[tuple[int, str]]) -> None:
         _record_query(source, seed.title, seed.media_type.value, returned)
 
+    # Every seeded source below asks one title at a time behind its own guard: a failure loses that title, not
+    # the titles after it. The `try` around each catches what no single lookup explains.
     if "tmdb_similar" in enabled:
         attempted.add("tmdb_similar")
         try:
+            guard = _SourceGuard()
             for seed in seeds:
+                if not named(guard, seed.media_type):
+                    continue
+                ok, suggested = guard.call(seed.title, partial(tmdb.suggestions, seed.tmdb_id, seed.media_type))
+                if not ok:
+                    continue
                 seed_genres = _seed_genre_ids(tmdb, seed)
                 returned: list[tuple[int, str]] = []
-                for item, affinity in tmdb.suggestions(seed.tmdb_id, seed.media_type):
+                for item, affinity in suggested:
                     coherence = genre_coherence(seed_genres, item.get("genre_ids") or [])
                     add(item, seed.media_type, "tmdb_similar", affinity * coherence).seeds.append(seed)
                     returned.append((int(item.get("id") or 0), item.get("title") or item.get("name") or ""))
                 _record_seed_query("tmdb_similar", seed, returned)
+            settle("tmdb_similar", guard)
         except Exception as e:
             # Isolated like every other source: a TMDB hiccup here must not kill the user's
             # whole run and discard the pools the other sources already gathered.
@@ -1299,22 +1354,33 @@ def gather_candidates(
 
     if "tmdb_discover" in enabled:
         attempted.add("tmdb_discover")
+
+        def widen(media_type: MediaType) -> tuple[list[str], list[dict]]:
+            genre_ids = _dominant_genre_ids(tmdb, seeds, media_type)
+            gmap = genres_for(media_type)
+            return [gmap[g] for g in genre_ids if g in gmap], tmdb.discover(media_type, genre_ids)
+
         try:
+            guard = _SourceGuard()
             discover_genres: dict[str, list[str]] = {}
             for media_type in {s.media_type for s in seeds}:
-                # No seed provenance — this is "in genres you like", not "because you watched X".
-                genre_ids = _dominant_genre_ids(tmdb, seeds, media_type)
-                gmap = genres_for(media_type)
-                genre_names = [gmap[g] for g in genre_ids if g in gmap]
+                if not named(guard, media_type):
+                    continue
+                ok, widened = guard.call(f"{media_type.value} discover", partial(widen, media_type))
+                if not ok:
+                    continue
+                genre_names, items = widened
                 discover_genres[media_type.value] = genre_names
                 returned = []
-                for item in tmdb.discover(media_type, genre_ids):
+                for item in items:
+                    # No seed provenance — this is "in genres you like", not "because you watched X".
                     add(item, media_type, "tmdb_discover")
                     returned.append((int(item.get("id") or 0), item.get("title") or item.get("name") or ""))
                 # Record the returns so the trace can expand this source title-by-title like the others.
                 # The "seed" here is the genre set it widened into, not a watched title.
                 _record_query("tmdb_discover", " · ".join(genre_names) or "your genres", media_type.value, returned)
             stats.trace["discover_genres"] = discover_genres  # the top genres discover widened into, per type
+            settle("tmdb_discover", guard)
         except Exception as e:
             # Discover is a supplementary "widen" source: a TMDB hiccup here must never discard the
             # tmdb_similar pool already gathered for this user. Degrade to "no widening", not a failure.
@@ -1324,9 +1390,15 @@ def gather_candidates(
     if "trakt" in enabled and trakt is not None:
         attempted.add("trakt")
         try:
+            guard = _SourceGuard()
             for seed in seeds:
+                if not named(guard, seed.media_type):
+                    continue
+                ok, related = guard.call(seed.title, partial(trakt.related, seed.tmdb_id, seed.media_type))
+                if not ok:
+                    continue
                 returned = []
-                for item in trakt.related(seed.tmdb_id, seed.media_type):
+                for item in related:
                     # Related-to-a-seed, so keep the provenance (a real "because you watched X").
                     cand = merge(
                         item["tmdb_id"], item["title"], seed.media_type, item.get("year"), item.get("genres"), "trakt"
@@ -1334,6 +1406,7 @@ def gather_candidates(
                     cand.seeds.append(seed)
                     returned.append((int(item["tmdb_id"]), item["title"]))
                 _record_seed_query("trakt", seed, returned)
+            settle("trakt", guard)
         except Exception as e:
             failures["trakt"] = f"{type(e).__name__}: {e}"
             logger.warning("trakt source failed ({}); continuing with the other sources", type(e).__name__)
@@ -1361,6 +1434,7 @@ def gather_candidates(
             # ranking cut) — the same fate every TMDB/Trakt return carries. `resolved`/`unresolved` stay as
             # bare labels for the "hallucinated, no match" strike-through; this is the richer join key.
             proposals: list[dict] = []
+            guard = _SourceGuard()
             for rec in web_recommendations(
                 curator,
                 search,
@@ -1380,7 +1454,13 @@ def gather_candidates(
                 credit=credit_web_titles,
             ):
                 media_type = MediaType.SHOW if rec.get("media") == "show" else MediaType.MOVIE
-                found = tmdb.search(rec["title"], media_type, year=rec.get("year"))
+                if not named(guard, media_type):
+                    continue
+                ok, found = guard.call(
+                    rec["title"], partial(tmdb.search, rec["title"], media_type, year=rec.get("year"))
+                )
+                if not ok:
+                    continue
                 if found:
                     credit_seeds = rec.get("for") or []
                     if credit_seeds:
@@ -1414,6 +1494,7 @@ def gather_candidates(
             web["resolved"] = resolved
             web["unresolved"] = unresolved
             web["proposals"] = proposals
+            settle("llm_web", guard)
         except Exception as e:
             failures["llm_web"] = f"{type(e).__name__}: {e}"
             logger.warning("llm_web source failed ({}); continuing with the other sources", type(e).__name__)
@@ -1426,15 +1507,9 @@ def gather_candidates(
             # Counted once it has titles to offer: a season with nothing here is no working source, so with
             # every other source down the pool fails loudly below instead of passing as a quiet empty.
             attempted.add(season_source)
-            try:
-                genres_for(media_type)
-            except Exception as e:
-                # Genre NAMES are what a person's excluded genres are checked against, so an unnamed title
-                # would slip past one. This kind of title sits the night out; the other kind still builds.
-                logger.warning(
-                    "season source: no {} genre list ({}); left out tonight", media_type.value, type(e).__name__
-                )
-                season_skipped = f"no {media_type.value} genre list ({type(e).__name__})"
+            genres_for(media_type)
+            if media_type in genre_errors:  # see `named`
+                season_skipped = genre_errors[media_type]
                 continue
             # No seed: these are in the pool because of the calendar, not because of a watch. What makes
             # them PERSONAL is this weight — how far each title stays inside the genres this person
@@ -1487,7 +1562,7 @@ def gather_candidates(
             "source": source,
             "status": "failed" if source in failures else "ok",
             "contributed": by_source.get(source, 0),
-            "detail": failures.get(source, ""),
+            "detail": failures.get(source) or notes.get(source, ""),
             # Per-seed "searched for X → got these back" sample; only the seeded TMDB/Trakt sources
             # have one (discover queries by genre, llm_web records its own queries under `web`).
             "queries": seed_queries.get(source, []),
@@ -1501,13 +1576,21 @@ def gather_candidates(
 
 
 def _dominant_genre_ids(tmdb: TmdbClient, seeds: list[Seed], media_type: MediaType) -> list[int]:
-    """The genres this person's seeds skew toward, weighted by each seed's recency/frequency."""
+    """The genres this person's seeds skew toward, weighted by each seed's recency.
+
+    Raises:
+        Exception: the last lookup's error, when not one seed's genres could be read.
+    """
     counts: Counter[int] = Counter()
+    guard = LookupGuard()
     for seed in seeds:
         if seed.media_type is not media_type:
             continue
-        for gid in tmdb.genre_ids_for(seed.tmdb_id, seed.media_type):
+        _, genre_ids = guard.call(seed.title, partial(tmdb.genre_ids_for, seed.tmdb_id, seed.media_type))
+        for gid in genre_ids or []:
             counts[gid] += seed.weight
+    if guard.error and not guard.succeeded:
+        raise guard.error
     return [gid for gid, _ in counts.most_common(_DISCOVER_TOP_GENRES)]
 
 

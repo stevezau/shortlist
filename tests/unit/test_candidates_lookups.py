@@ -13,6 +13,144 @@ from shortlist.engine.models import Candidate, MediaType, Seed
 from tests.unit.test_candidates import _FakeExtractingSearch, _NonNativeCurator, make_result, seed, web_profile
 
 
+def _item(tmdb_id: int) -> dict:
+    return {"id": tmdb_id, "title": f"Title {tmdb_id}", "genre_ids": [], "vote_average": 7.0}
+
+
+def _failing_for(*bad_ids: int):
+    def suggestions(tmdb_id, media_type):
+        if tmdb_id in bad_ids:
+            raise RuntimeError("tmdb 503")
+        return [(_item(100 + tmdb_id), 1.0)]
+
+    return suggestions
+
+
+def _source(stats: GatherStats, name: str) -> dict:
+    return next(s for s in stats.trace["sources"] if s["source"] == name)
+
+
+def test_one_failed_seed_does_not_end_the_similar_source(mock_tmdb):
+    mock_tmdb.suggestions.side_effect = _failing_for(2)
+    stats = GatherStats()
+
+    pool = gather_candidates(mock_tmdb, [seed(1), seed(2, "Arrival"), seed(3)], stats=stats)
+
+    assert {c.tmdb_id for c in pool} == {101, 103}
+    source = _source(stats, "tmdb_similar")
+    assert source["status"] == "ok"
+    assert "1 lookup failed: Arrival" in source["detail"]
+
+
+def test_an_outage_stops_after_five_failures_in_a_row(mock_tmdb):
+    mock_tmdb.suggestions.side_effect = RuntimeError("tmdb 503")
+
+    with pytest.raises(RuntimeError, match="every candidate source failed"):
+        gather_candidates(mock_tmdb, [seed(n) for n in range(1, 13)])
+
+    assert mock_tmdb.suggestions.call_count == 5
+
+
+def test_one_failed_seed_does_not_end_the_trakt_source(mock_tmdb):
+    def related(tmdb_id, media_type):
+        if tmdb_id == 1:
+            raise RuntimeError("trakt 503")
+        return [{"tmdb_id": 500 + tmdb_id, "title": "Related", "year": 2020, "genres": []}]
+
+    trakt = MagicMock()
+    trakt.related.side_effect = related
+    stats = GatherStats()
+
+    pool = gather_candidates(mock_tmdb, [seed(1), seed(2)], sources=["trakt"], trakt=trakt, stats=stats)
+
+    assert {c.tmdb_id for c in pool} == {502}
+    assert _source(stats, "trakt")["status"] == "ok"
+
+
+def test_discover_keeps_one_media_type_when_the_other_fails(mock_tmdb):
+    mock_tmdb.genre_ids_for.return_value = [18]
+
+    def discover(media_type, genre_ids):
+        if media_type is MediaType.MOVIE:
+            raise RuntimeError("tmdb 503")
+        return [_item(7)]
+
+    mock_tmdb.discover.side_effect = discover
+    show = Seed(tmdb_id=2, title="Show", media_type=MediaType.SHOW, weight=1.0)
+    stats = GatherStats()
+
+    pool = gather_candidates(mock_tmdb, [seed(1), show], sources=["tmdb_discover"], stats=stats)
+
+    assert {(c.tmdb_id, c.media_type) for c in pool} == {(7, MediaType.SHOW)}
+    assert _source(stats, "tmdb_discover")["status"] == "ok"
+
+
+def test_discover_reads_the_other_seeds_genres_when_one_fails(mock_tmdb):
+    def genre_ids(tmdb_id, media_type):
+        if tmdb_id == 1:
+            raise RuntimeError("tmdb 503")
+        return [35]
+
+    mock_tmdb.genre_ids_for.side_effect = genre_ids
+    mock_tmdb.discover.return_value = [_item(7)]
+
+    gather_candidates(mock_tmdb, [seed(1), seed(2)], sources=["tmdb_discover"])
+
+    mock_tmdb.discover.assert_called_once_with(MediaType.MOVIE, [35])
+
+
+def test_one_failed_proposal_lookup_keeps_the_rest_of_a_paid_web_reply(mock_tmdb):
+    def search(title, media_type, year=None):
+        if title == "Broken":
+            raise RuntimeError("tmdb 503")
+        return _item({"First": 1, "Last": 3}[title])
+
+    mock_tmdb.search.side_effect = search
+
+    class _Native:
+        supports_native_web_search = True
+
+        def recommend_web(self, profile, seeds, k, **kwargs):
+            return [{"title": t, "media": "movie"} for t in ("First", "Broken", "Last")]
+
+    stats = GatherStats()
+    pool = gather_candidates(
+        mock_tmdb, [seed(9)], sources=["llm_web"], curator=_Native(), profile=web_profile(), stats=stats
+    )
+
+    assert {c.tmdb_id for c in pool} == {1, 3}
+    assert stats.trace["web"]["resolved"] == ["First [movie]", "Last [movie]"]
+    assert stats.trace["web"]["unresolved"] == []
+    assert "1 lookup failed: Broken" in _source(stats, "llm_web")["detail"]
+
+
+@pytest.mark.parametrize("sources", [["tmdb_similar"], ["tmdb_similar", "tmdb_discover"]])
+def test_a_missing_genre_list_for_one_type_leaves_the_other_type_alone(mock_tmdb, sources):
+    def genre_names(media_type):
+        if media_type is MediaType.MOVIE:
+            raise RuntimeError("tmdb 503")
+        return {18: "Drama"}
+
+    mock_tmdb.genre_names.side_effect = genre_names
+    mock_tmdb.suggestions.side_effect = _failing_for()
+    mock_tmdb.genre_ids_for.return_value = [18]
+    mock_tmdb.discover.return_value = [_item(7)]
+    show = Seed(tmdb_id=2, title="Show", media_type=MediaType.SHOW, weight=1.0)
+    stats = GatherStats()
+
+    pool = gather_candidates(mock_tmdb, [seed(1), show], sources=sources, stats=stats)
+
+    assert pool and {c.media_type for c in pool} == {MediaType.SHOW}
+    assert "no movie genre list (RuntimeError)" in _source(stats, "tmdb_similar")["detail"]
+
+
+def test_a_missing_genre_list_with_nothing_else_fails_the_gather(mock_tmdb):
+    mock_tmdb.genre_names.side_effect = RuntimeError("tmdb 503")
+
+    with pytest.raises(RuntimeError, match="no movie genre list"):
+        gather_candidates(mock_tmdb, [seed(1)])
+
+
 class _DictCache:
     def __init__(self):
         self.store: dict[str, str] = {}

@@ -8,6 +8,7 @@ hiccuped.
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 
@@ -18,6 +19,7 @@ from shortlist.engine.models import Candidate, MediaType, RowLimits
 
 __all__ = [
     "LimitResult",
+    "LookupGuard",
     "RowLimits",
     "apply_limits",
     "apply_runtime_limit",
@@ -53,40 +55,57 @@ def runtime_minutes(details: dict, media_type: str) -> int | None:
     return minutes if isinstance(minutes, int) and minutes > 0 else None
 
 
-class _DetailsFetcher:
-    """TMDB details with a circuit breaker: after ``_MAX_CONSECUTIVE_FAILURES`` failures in a row, stop asking.
+class LookupGuard:
+    """Network lookups that may each fail alone. After ``_MAX_CONSECUTIVE_FAILURES`` in a row, stop asking.
 
-    Failures are not cached and a stalled TMDB can take ~90s each, so a pool of hundreds would otherwise
-    stall the run for hours. Titles that would have needed details count as unknown (kept).
+    Failures are not cached and a stalled service can take ~90s each, so without the stop an outage would
+    cost every remaining lookup its full retry time.
     """
 
-    def __init__(self, tmdb: TmdbClient) -> None:
-        self._tmdb = tmdb
+    def __init__(self) -> None:
         self._streak = 0
+        self._lock = threading.Lock()  # `apply_runtime_limit` looks titles up from several threads
+        self.succeeded = 0
         self.failures = 0
         self.skipped = 0
-        self._lock = threading.Lock()  # `apply_runtime_limit` calls `get` from several threads
+        self.failed: list[str] = []  # the labels of the lookups that failed
+        self.error: Exception | None = None  # the latest failure
 
     @property
     def open(self) -> bool:
         return self._streak >= _MAX_CONSECUTIVE_FAILURES
 
-    def get(self, c: Candidate) -> dict | None:
+    def call[T](self, label: str, lookup: Callable[[], T]) -> tuple[bool, T | None]:
+        """``(True, lookup())``, or ``(False, None)`` when it failed or was not tried."""
         if self.open:
             with self._lock:
                 self.skipped += 1
-            return None
+            return False, None
         try:
-            details = self._tmdb.details(c.tmdb_id, c.media_type)
-        except Exception:
+            value = lookup()
+        except Exception as e:
             with self._lock:
                 self._streak += 1
                 self.failures += 1
-            logger.debug("limits: details failed for {} {}", c.media_type, c.tmdb_id)
-            return None
+                self.failed.append(label)
+                self.error = e
+            logger.debug("lookup failed for {} ({})", label, type(e).__name__)
+            return False, None
         with self._lock:
             self._streak = 0
-        return details
+            self.succeeded += 1
+        return True, value
+
+
+class _DetailsFetcher(LookupGuard):
+    """TMDB details behind a `LookupGuard`. Titles that would have needed them count as unknown (kept)."""
+
+    def __init__(self, tmdb: TmdbClient) -> None:
+        super().__init__()
+        self._tmdb = tmdb
+
+    def get(self, c: Candidate) -> dict | None:
+        return self.call(f"{c.media_type} {c.tmdb_id}", lambda: self._tmdb.details(c.tmdb_id, c.media_type))[1]
 
 
 def apply_limits(candidates: list[Candidate], limits: RowLimits, tmdb: TmdbClient) -> LimitResult:
