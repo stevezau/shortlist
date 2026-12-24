@@ -189,26 +189,19 @@ def _send(
             elapsed = time.monotonic() - started
             if attempt >= attempts:  # the expensive budget
                 # Log the last failure: otherwise a request abandoned at its timeout looks the same as one
-                # that failed fast.
+                # that failed fast. No limit beside the attempt number: earlier attempts may have been
+                # retried statuses, which count against the other budget.
                 logger.warning(
-                    "{} {} failed ({}); attempt {}/{} took {:.1f}s, giving up",
+                    "{} {} failed ({}); attempt {} took {:.1f}s, giving up",
                     method,
                     host,
                     type(exc).__name__,
                     attempt,
-                    attempts,
                     elapsed,
                 )
                 raise
-            _wait(
-                _backoff(attempt, base_backoff, max_backoff),
-                method,
-                host,
-                type(exc).__name__,
-                attempt,
-                attempts,
-                elapsed,
-            )
+            delay = _backoff(attempt, base_backoff, max_backoff)
+            _wait(delay, method, host, type(exc).__name__, attempt, attempts, elapsed)
             continue
         # Host + status + latency only (never the URL — its query can carry an api_key, rule 9). This
         # is the per-call trail that answers "which service was slow tonight" at DEBUG.
@@ -216,7 +209,7 @@ def _send(
         logger.debug("{} {} → {} in {:.2f}s", method, host, response.status_code, elapsed)
         if response.status_code in retry_status and attempt < status_budget:  # the cheap budget
             delay = _retry_after(response) or _backoff(attempt, base_backoff, max_backoff)
-            _wait(delay, method, host, f"HTTP {response.status_code}", attempt, attempts, elapsed)
+            _wait(delay, method, host, f"HTTP {response.status_code}", attempt, status_budget, elapsed)
             continue
         return response
     raise AssertionError("unreachable: the loop always returns or raises")  # pragma: no cover
@@ -265,18 +258,17 @@ def throttle(last_write: float, min_interval: float, on_wait: Callable[[float], 
     return time.monotonic()
 
 
-def _wait(delay: float, method: str, host: str, reason: str, attempt: int, attempts: int, elapsed: float) -> None:
+def _wait(delay: float, method: str, host: str, reason: str, attempt: int, budget: int, elapsed: float) -> None:
+    """Log one failed attempt and sleep before the next. ``budget`` is the limit this kind of failure counts against."""
     logger.warning(
-        "{} {} failed ({}); retry {}/{} in {:.1f}s; attempt {}/{} took {:.1f}s",
+        "{} {} failed ({}) after {:.1f}s; retry {}/{} in {:.1f}s",
         method,
         host,
         reason,
-        attempt,
-        attempts,
-        delay,
-        attempt,
-        attempts,
         elapsed,
+        attempt,
+        budget,
+        delay,
     )
     time.sleep(delay)
 
