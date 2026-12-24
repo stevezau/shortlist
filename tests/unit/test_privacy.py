@@ -469,9 +469,9 @@ class TestSyncUserRestrictions:
     def test_a_parental_profile_is_skipped_without_calling_plextv(self, mock_plextv, snapshot_store):
         """Plex refuses label restrictions outright while a preset is applied — its own docs say the
         profile "must be set to None if you wish to edit Rating and Label restrictions". Live-confirmed
-        2026-07-29: a `little_kid` account 422s the write and sees 0 collections of any kind, so there
-        is nothing an exclude could hide. Skipping keeps one such account from blocking promotion for
-        the whole server (#14)."""
+        2026-07-29: a `little_kid` account 422s the write. Skipping keeps one such account from blocking
+        promotion for the whole server (#14). What such an account can see is measured separately
+        (`TestRowsWeCannotHide`)."""
         kid = make_profile("kid", user_type=UserType.MANAGED, account_id=500)
 
         wrote = sync_user_restrictions(
@@ -543,8 +543,7 @@ class TestSyncUserRestrictions:
 
     def test_prunes_a_stale_shared_exclude_but_keeps_private_and_foreign(self, mock_plextv, snapshot_store):
         """A re-enabled user (or one added to a shared row's audience) must get the shared-row exclude
-        REMOVED so the row is restored — but a private-row exclude and any foreign condition stay.
-        This is the only place we remove an exclude, and only ever for a shared row (never a leak)."""
+        REMOVED so the row is restored — but a live private row's exclude and any foreign condition stay."""
         sarah = self._users()[0]  # account 100, not opted out
         mock_plextv.users = [
             plextv_user(
@@ -996,7 +995,7 @@ class TestFilterDiffSummary:
         assert "filterMovies" in summary and "filterTelevision" in summary
 
     def test_a_change_outside_our_labels_is_still_reported(self):
-        """Pruning a shared row's label can leave our own exclude set identical — the write still
+        """A write that changes only the owner's values leaves our own excludes identical — the write still
         happened, so the log must not claim nothing changed."""
         summary = summarise_filter_diff(
             {"filterMovies": ("label!=Shortlist_a,other", "label!=Shortlist_a")}, self.PREFIX
@@ -1007,8 +1006,8 @@ class TestFilterDiffSummary:
 
 class TestSelfExclusionIsHealed:
     """An account's OWN label must never sit in its own filter — that hides a person from their own
-    row, permanently, because private-row excludes are otherwise union-only (removing one is the
-    leak direction, so nothing prunes them).
+    row for as long as it stays there: the only other prune of a private-row exclude is for somebody
+    who has departed, and this account has not.
 
     Reachable: delete a user's DB row while their collection still exists on Plex. `own_label`
     resolves to None, so `desired_excludes` adds their own label to their own filter — and re-adding

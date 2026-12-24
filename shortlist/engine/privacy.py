@@ -635,9 +635,9 @@ def admit_own_rows(raw: str, own_label: str, *, show: bool, label_prefix: str = 
     and the constant `shortlist` label, with no content rating — so `label=Kids` or `contentRating=G`
     hides a person's own rows from them. With `show`, the row's label is added as one more alternative in
     every allow group that would otherwise hide it: into the group's `label=` clause when it has one, else
-    as `|label=<own>` after the group. Measured on a real server: the rows then show on Home and in the
-    library, holding exactly the items the allow list admits, and a label added to only one of two ANDed
-    allow groups leaves the row hidden (`tests/fixtures/pms_share_filter_allow_lists.json`).
+    as `|label=<own>` after the group. A label added to only one of two ANDed allow groups leaves the row
+    hidden (`tests/fixtures/pms_share_filter_allow_lists.json`). This admits the collection, not its titles:
+    a row's members carry no `shortlist_*` label, so what fills it is picking only titles the account can see.
 
     Touches `own_label` and nothing else. Every other allow value is the owner's (rule 3) — Shortlist never
     wrote one before #115, so a shared row or a sibling's row in an allow list is a choice they made — and
@@ -1125,7 +1125,8 @@ def _plan_restrictions(
                 and decoded_slug in {d.lower() for d in departed_slugs}
             )
             # An account's OWN label must never sit in its own filter — that hides a person from
-            # their own row permanently, because private-row excludes are otherwise union-only.
+            # their own row for as long as it stays: a private-row exclude is otherwise removed only once its
+            # owner has departed.
             # Reachable: delete a user's DB row while their collection still exists on Plex, so
             # `own_label` is None and `desired_excludes` adds their own label to their own filter;
             # re-adding them later never undid it. Un-hiding someone's OWN row cannot leak to anyone
@@ -1428,7 +1429,8 @@ def summarise_filter_diff(diff: dict[str, tuple[str, str]], label_prefix: str) -
             if now and unenforced_excludes(before, now) and not unenforced_excludes(after, now):
                 parts.append(f"{fieldname} excludes moved to where Plex applies them")
                 continue
-            # A change outside our own excludes (pruning a shared row's label leaves the set equal).
+            # A change that leaves our excluded and allowed labels as they were: one of the owner's values, or
+            # how the clauses are arranged.
             parts.append(f"{fieldname} rewritten")
             continue
         bits = []

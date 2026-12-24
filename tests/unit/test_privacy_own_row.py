@@ -2,9 +2,9 @@
 
 Plex hides everything an allow list does not name — a Shortlist row included, because a row carries
 only its `shortlist_<slug>` label and no content rating. `admit_own_rows` adds that label as one more
-alternative in each allow group, which a real server was measured to honour: the row shows on Home and
-in the library, holding exactly the items the allow list admits
-(`tests/fixtures/pms_share_filter_allow_lists.json`).
+alternative in each allow group, which a real server was measured to honour: the row collection shows on
+Home and in the library (`tests/fixtures/pms_share_filter_allow_lists.json`). That admits the collection,
+not its titles, which carry no `shortlist_*` label: what fills a row is picking titles the account can see.
 
 Checked with the independent evaluator in `test_privacy_filter_semantics.py`, under the grouping the
 allow-list recording settled — `|` binds tighter than `&` — never with the parser under test.
