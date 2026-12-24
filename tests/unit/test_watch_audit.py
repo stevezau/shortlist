@@ -207,7 +207,7 @@ class TestBoundaries:
         `created=delivered` is the whole test. Without it this called `pick()` with the default
         `created_at` of `NOW - 2 days` against a play at `NOW - 1 day` — a full day apart, so it
         passed just as happily with the rule flipped to `<`. It was written when membership keyed on
-        `Run.started_at`, and was never updated when `_load_per_person` moved to `PickRow.created_at`;
+        `Run.started_at`, and was never updated when membership moved to `PickRow.created_at`;
         the mutation audit of 2026-08-24 caught it asserting nothing about its own name.
         """
         delivered = NOW - timedelta(days=1)
@@ -229,7 +229,7 @@ class TestBoundaries:
             assert (1, 510, "movie") in event_credits(s, RowMembership(s))
 
     def test_a_play_one_second_before_the_delivery_does_not(self, world):
-        # `created` is the delivery moment now, not the run's start — see `_load_per_person`.
+        # `created` is the delivery moment, not the run's start.
         pick(world, 2, 510, rating_key=10, created=NOW - timedelta(days=1))
         with world() as s:
             s.add(
@@ -510,7 +510,7 @@ class TestARowPlexNoLongerHasCreditsNothing:
     `collections` says a row is CONFIGURED. The ledger says the collection exists for that person, and
     the two diverge whenever a row is muted for someone, they leave its audience, or a cold start
     skips them — the run DELETES their collection while the row definition stays enabled. The snapshot
-    path has always joined the ledger; the event path did not, and `_contained_at` never expires a
+    path has always joined the ledger; the event path did not, and nothing expires a
     timeline, so the last contents of a row that stopped being delivered stayed creditable for ever.
     """
 
@@ -691,7 +691,7 @@ class TestDeliveryTimeIsWhenTheRowActuallyChanged:
     """
 
     def test_a_credit_is_not_computed_and_then_silently_discarded(self, world):
-        """`event_credits` said the title was in the row; `_credit_from_events` then found no pick old
+        """`event_credits` said the title was in the row; the reconcile then found no pick old
         enough to stamp, because every row for it was created after the play. Permanent: a watched
         title is never re-delivered, so `created_at` never moves."""
         run_started = NOW - timedelta(days=1)
@@ -979,7 +979,7 @@ class TestWatchHistoryAgesOutOnItsOwnSchedule:
 
 class TestSeriesPercentagesAreCleared:
     def test_the_migration_clears_a_series_percentage_and_leaves_films_alone(self, world):
-        """`_stamp_percent` never walks a percentage backwards — a guard that is right for its own
+        """A stamped percentage is never walked backwards — a guard that is right for its own
         reason (retention shrinks what sessions can report) and which would have preserved these wrong
         values for ever. Both picks carrying a percentage on a real server were series."""
         with world() as s:
