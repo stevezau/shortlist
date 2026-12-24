@@ -195,6 +195,28 @@ describe("AiTryIt", () => {
     expect(alert).not.toHaveTextContent(/answer in time/i);
   });
 
+  it("keeps a finished try-out under the person it ran for when another is chosen", async () => {
+    renderIt();
+    await userEvent.click(screen.getByRole("button", { name: /^Try it/ }));
+    await screen.findByText("Se7en");
+
+    await userEvent.selectOptions(screen.getByLabelText("Try it for"), "Mike");
+
+    expect(screen.getByText("What Sarah would get")).toBeInTheDocument();
+    expect(screen.queryByText(/without a result for Mike/)).toBeNull();
+  });
+
+  it("shows the error alone when the run can't be read, and lets it be tried again", async () => {
+    api.getRun.mockRejectedValue(new ApiError(500, "The run could not be read."));
+    renderIt();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Try it/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("The run could not be read.");
+    expect(screen.queryByRole("status", { name: /running/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /^Try it/ })).toBeEnabled();
+  });
+
   it("holds Try it back while there are unsaved changes, since it runs the saved row", () => {
     renderIt({ unsaved: true });
 
