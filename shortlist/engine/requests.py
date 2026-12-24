@@ -396,8 +396,7 @@ def _gate_rows(
         # Counted separately from the demand/year drops, because the "nothing qualified" alert tells
         # the owner WHICH limit to loosen. A pool emptied by "only" mode would otherwise be reported
         # as their demand and year settings being too tight — advice they could follow forever
-        # without effect. This codebase has fixed that exact mis-attribution once already (step 4
-        # below, "Name the limit that ACTUALLY bound").
+        # without effect.
         kept = {(m.tmdb_id, m.media_type) for m in pool}
         dropped_language_keys |= {(m.tmdb_id, m.media_type) for m in in_play} - kept
         report.pool_size += len(pool)
