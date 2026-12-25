@@ -34,6 +34,7 @@ from shortlist.server.db.models import (
     WatchSession,
     iso_utc,
 )
+from shortlist.server.services.context_builder import BUILT_FOR
 from shortlist.server.services.report_cache import current_generation, get_cached_report, store_report
 from shortlist.server.services.run_persistence import HIT_WINDOW_DAYS
 from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
@@ -297,7 +298,7 @@ def _watchers_count(session: Session, start, end=None, *, enabled_only: bool = F
     picks_filters = _watched_in(start, end)
     shared_filters = _shared_watched_in(start, end)
     if enabled_only:
-        enabled = session.query(User.id).filter(User.enabled.is_(True))
+        enabled = session.query(User.id).filter(*BUILT_FOR)
         picks_filters = [*picks_filters, PickRow.user_id.in_(enabled)]
         shared_filters = [*shared_filters, SharedRowWatch.user_id.in_(enabled)]
     return _distinct_across_both(session, PickRow.user_id, picks_filters, SharedRowWatch.user_id, shared_filters)
@@ -371,7 +372,7 @@ def _viewing_share(session: Session, since: datetime | None) -> dict:
     credit is stamped once, on the first watch. Windowing the credit too dropped a series someone started
     from their row before the window, and is still watching, out of "from rows" on the short windows only.
     """
-    enabled = [uid for (uid,) in session.query(User.id).filter(User.enabled.is_(True))]
+    enabled = [uid for (uid,) in session.query(User.id).filter(*BUILT_FOR)]
     first = {
         uid: as_utc(at)
         for uid, at in session.query(PickRow.user_id, func.min(PickRow.created_at))
@@ -490,7 +491,7 @@ class RowNamer:
         """This row's name template, or None once the row itself is gone."""
         if slug in self._templates:
             return self._templates[slug]
-        # Pre-0004 picks predate multi-row and carry a blank slug; they ARE the default row.
+        # A blank slug means the default row.
         return self._default if slug in ("", DEFAULT_SLUG) else None
 
     def label(self, slug: str, library: str) -> str:
@@ -541,11 +542,14 @@ def _breakdown(raw: dict, label) -> list[dict]:
     )
 
 
-def _requests_summary(session: Session, since: datetime | None) -> dict:
+def _requests_summary(session: Session, now: datetime, days: int | None) -> dict:
     """Requests that paid off: titles asked of Sonarr/Radarr that were LATER watched by someone.
 
     "Later" is the point: a title watched, then deleted from the library, then requested again has not paid
     off. So the watch is compared against `sent_at`, stamped once when the status flips to "sent".
+
+    ``old_unwatched`` counts the titles nobody watched among those sent at least HIT_WINDOW_DAYS ago, over the
+    same shifted window as :func:`_landing`: a title sent today has had no chance to arrive.
 
     `updated_at` is the fallback for rows sent before that column existed. It is a poor proxy — it has
     `onupdate`, so clearing an old title from the Sent log bumps it — but it is what those rows have,
@@ -555,12 +559,23 @@ def _requests_summary(session: Session, since: datetime | None) -> dict:
     def sent_time(row) -> datetime | None:
         return as_utc(row.sent_at or row.updated_at) if (row.sent_at or row.updated_at) else None
 
-    sent_rows = [
-        row
+    all_sent = [
+        (row.tmdb_id, row.media_type, when)
         for row in session.query(RequestCandidate).filter(RequestCandidate.status == "sent").all()
-        if (when := sent_time(row)) is not None and (since is None or when >= since)
+        if (when := sent_time(row)) is not None
     ]
-    sent = {(row.tmdb_id, row.media_type): sent_time(row) for row in sent_rows}
+
+    def sent_between(start: datetime | None, end: datetime | None = None) -> dict[tuple[int, str], datetime]:
+        return {
+            (tmdb_id, media): when
+            for tmdb_id, media, when in all_sent
+            if (start is None or when >= start) and (end is None or when < end)
+        }
+
+    span = timedelta(days=days) if days is not None else None
+    matured_until = now - timedelta(days=HIT_WINDOW_DAYS)
+    sent = sent_between(now - span if span else None)
+    matured = sent_between(matured_until - span if span else None, matured_until)
     # SHARED rows count, like everywhere else that counts a WATCH. The question here is "did asking
     # for this title lead to someone watching it", and a shared row is how a title reaches most of
     # the server — a request that landed on the shared row and was watched off it paid off exactly as
@@ -581,15 +596,19 @@ def _requests_summary(session: Session, since: datetime | None) -> dict:
             # both a personal and a shared row is one thing that person watched.
             if key not in watched_at_by_title or as_utc(watched) > as_utc(watched_at_by_title[key]):
                 watched_at_by_title[key] = watched
-    paid_off = sum(
-        1
-        for key, sent_at in sent.items()
-        if (watched := watched_at_by_title.get(key)) is not None and as_utc(watched) >= sent_at
-    )
+
+    def paid_off(titles: dict[tuple[int, str], datetime]) -> int:
+        return sum(
+            1
+            for key, sent_at in titles.items()
+            if (watched := watched_at_by_title.get(key)) is not None and as_utc(watched) >= sent_at
+        )
+
     return {
         "sent": len(sent),
         "pending": session.query(func.count(RequestCandidate.id)).filter_by(status="pending").scalar() or 0,
-        "watched_after_sent": paid_off,
+        "watched_after_sent": paid_off(sent),
+        "old_unwatched": len(matured) - paid_off(matured),
     }
 
 
@@ -607,42 +626,45 @@ BOUNCE_PERCENT = 5
 SETTLING_HOURS = 24
 
 
-def _playback_state(session: Session) -> tuple[set[tuple[int, int, str]], dict[tuple[int, int, str], datetime]]:
-    """Which titles are playing right now, and when each was LAST touched.
+def _playback_state(
+    session: Session, user_id: int | None = None
+) -> tuple[set[tuple[int, int, str]], dict[tuple[int, int, str], datetime]]:
+    """Which titles are playing right now, and when each was LAST touched; for everyone or one person.
 
     Both keyed `(user_id, tmdb_id, media_type)`. `watch_sessions` rows carry a rating key, so titles
-    are resolved through the same map the credit path uses rather than by guessing — the SHOW key
-    first, because a pick for a series stores the show's key while playback reports the episode.
+    are resolved through the same map the credit path uses rather than by guessing — `title_keys` reads the
+    SHOW key too, because a pick for a series stores the show's key while playback reports the episode.
 
     The "last touched" half is what the settling window counts from. `picks.watched_at` is pinned to the FIRST
     play and never moves, so settling from it would report "gave up" on someone who resumed tonight. On a real
     server 92% of resumes happen within an hour and 96% within six: the clock restarts on every touch.
     """
-    from shortlist.server.services.watch_events import tmdb_by_rating_key
+    from shortlist.server.services.watch_events import title_keys, tmdb_by_rating_key
 
-    tmdb_of = tmdb_by_rating_key(session)
-    by_account = {u.plex_account_id: u.id for u in session.query(User).all()}
-    live: set[tuple[int, int, str]] = set()
-    last_seen: dict[tuple[int, int, str], datetime] = {}
-    for account_id, rating_key, show_rating_key, ended_at, seen_at in session.query(
+    query = session.query(
         WatchSession.plex_account_id,
         WatchSession.rating_key,
         WatchSession.show_rating_key,
         WatchSession.ended_at,
         WatchSession.last_seen_at,
-    ).all():
-        user_id = by_account.get(account_id)
-        if user_id is None:
+    )
+    by_account = {u.plex_account_id: u.id for u in session.query(User).all() if user_id is None or u.id == user_id}
+    if user_id is not None:
+        query = query.filter(WatchSession.plex_account_id.in_(list(by_account)))
+    sittings = query.all()
+    tmdb_of = tmdb_by_rating_key(session, {k for s in sittings for k in (s.rating_key, s.show_rating_key) if k})
+    live: set[tuple[int, int, str]] = set()
+    last_seen: dict[tuple[int, int, str], datetime] = {}
+    for sitting in sittings:
+        person = by_account.get(sitting.plex_account_id)
+        if person is None:
             continue
-        for key in (show_rating_key, rating_key):
-            resolved = tmdb_of.get(key) if key else None
-            if not resolved:
-                continue
-            slot = (user_id, resolved[0], resolved[1])
-            if ended_at is None:
+        for tmdb_id, media_type in title_keys(sitting, tmdb_of):
+            slot = (person, tmdb_id, media_type)
+            if sitting.ended_at is None:
                 live.add(slot)
-            if seen_at is not None:
-                when = as_utc(seen_at)
+            if sitting.last_seen_at is not None:
+                when = as_utc(sitting.last_seen_at)
                 if slot not in last_seen or when > last_seen[slot]:
                     last_seen[slot] = when
     return live, last_seen
@@ -661,7 +683,9 @@ def _touched_at(
     return max(as_utc(m) for m in moments) if moments else None
 
 
-def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int, int, str], dict]:
+def resolve_outcomes(
+    session: Session, since: datetime | None, user_id: int | None = None
+) -> dict[tuple[int, int, str], dict]:
     """One outcome per (person, title), resolved over ALL their rows — the single source for the split.
 
     A title has one pick row per run that delivered it, and those rows disagree by design: the stamps
@@ -680,6 +704,9 @@ def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int
     latest delivery meant an abandonment never aged out while the row kept re-delivering the title —
     a 60-day-old drop still counted in the 7-day window, beside a `watched` figure that had correctly
     aged it out.
+
+    Args:
+        user_id: Resolve this person's titles only, read as such from the database; None resolves everyone's.
     """
     rows = session.query(
         PickRow.user_id,
@@ -693,13 +720,26 @@ def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int
         PickRow.collection_slug,
         PickRow.library,
     ).filter(or_(PickRow.watched_at.isnot(None), PickRow.max_percent.isnot(None)))
+    shared_rows = session.query(
+        SharedRowWatch.user_id,
+        SharedRowWatch.collection_slug,
+        SharedRowWatch.tmdb_id,
+        SharedRowWatch.media_type,
+        SharedRowWatch.title,
+        SharedRowWatch.watched_at,
+        SharedRowWatch.finished_at,
+        SharedRowWatch.max_percent,
+    )
+    if user_id is not None:
+        rows = rows.filter(PickRow.user_id == user_id)
+        shared_rows = shared_rows.filter(SharedRowWatch.user_id == user_id)
 
     out: dict[tuple[int, int, str], dict] = {}
     # Which delivery row `entry["row"]` currently comes from, as `(delivered_at, slug)`. Kept beside
     # the entry rather than inside it so the returned shape is unchanged — see the tie-break below.
     row_from: dict[tuple[int, int, str], tuple[datetime, str]] = {}
-    for user_id, tmdb_id, media_type, watched, finished, percent, created, title, slug, library in rows:
-        key = (user_id, tmdb_id, media_type)
+    for person, tmdb_id, media_type, watched, finished, percent, created, title, slug, library in rows:
+        key = (person, tmdb_id, media_type)
         entry = out.setdefault(
             key,
             {
@@ -744,17 +784,8 @@ def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int
     # Folded in rather than counted separately BECAUSE this function's whole job is one outcome per
     # person-title: a title on both a personal row and a shared one is one thing they watched, and
     # two independent tallies would report it twice and could disagree about how it ended.
-    for user_id, slug, tmdb_id, media_type, title, watched, finished, percent in session.query(
-        SharedRowWatch.user_id,
-        SharedRowWatch.collection_slug,
-        SharedRowWatch.tmdb_id,
-        SharedRowWatch.media_type,
-        SharedRowWatch.title,
-        SharedRowWatch.watched_at,
-        SharedRowWatch.finished_at,
-        SharedRowWatch.max_percent,
-    ):
-        key = (user_id, tmdb_id, media_type)
+    for person, slug, tmdb_id, media_type, title, watched, finished, percent in shared_rows:
+        key = (person, tmdb_id, media_type)
         entry = out.setdefault(
             key,
             {
@@ -789,7 +820,7 @@ def resolve_outcomes(session: Session, since: datetime | None) -> dict[tuple[int
         if entry["first_delivered"] is None and watched:
             entry["first_delivered"] = watched
 
-    live, last_seen = _playback_state(session)
+    live, last_seen = _playback_state(session, user_id)
     settled_before = datetime.now(UTC) - timedelta(hours=SETTLING_HOURS)
     resolved: dict[tuple[int, int, str], dict] = {}
     for key, entry in out.items():
@@ -1123,7 +1154,7 @@ def effectiveness(session: Session, window: str) -> dict:
 
     # Reach: who's actually covered. `users_enabled`/`rows_enabled` describe the server as it is
     # NOW, so they are deliberately not windowed — "3 of 11 people" only reads if 11 is current.
-    users_enabled = sum(1 for u in users.values() if u.enabled)
+    users_enabled = session.query(func.count(User.id)).filter(*BUILT_FOR).scalar() or 0
     got_picks = {
         uid for (uid,) in session.query(PickRow.user_id).distinct().filter(*_in_period(PickRow.created_at, since))
     }
@@ -1158,7 +1189,7 @@ def effectiveness(session: Session, window: str) -> dict:
         else 0
     )
 
-    requests = _requests_summary(session, since)
+    requests = _requests_summary(session, now, days)
 
     # The titles landing best: most distinct watchers among titles watched in the window. Shared rows
     # count — a title everyone found through the shared row is exactly what "landing best" means.
@@ -1359,6 +1390,16 @@ def shared_delivery_filters_for(slugs: list[str]) -> tuple:
     )
 
 
+def runs_that_built(slug: str):
+    """SELECT of the ids of the runs that built a row, for the run list and the row's count of its runs.
+
+    A per-person row leaves picks; a shared row writes none and leaves its own run record.
+    """
+    with_picks = select(PickRow.run_id).where(PickRow.collection_slug == slug)
+    shared = select(RunSharedRow.run_id).join(Run, Run.id == RunSharedRow.run_id)
+    return with_picks.union(shared.where(*shared_delivery_filters_for([slug])))
+
+
 def _delivery_span(session: Session, slugs: list[str]) -> dict[str, tuple[datetime, datetime]]:
     """``{slug: (first, last)}`` delivery of each row that has ever delivered.
 
@@ -1498,14 +1539,12 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
         for media_type, _ in sorted(distinct, key=lambda key: (str(key[0]), str(key[1]))):
             kind = str(media_type or "")
             shared_titles[kind] = shared_titles.get(kind, 0) + 1
-    # Counted the SAME way `/api/runs?collection=<slug>` selects them, because the panel's Runs tile
-    # links straight to that list — a tile that says 40 above a list of 11 is worse than no tile.
+    # The list the panel's Runs tile links to selects with the same `runs_that_built`: a tile that says 40 above a
+    # list of 11 is worse than no tile.
     # Both therefore count runs STILL ON RECORD: `runs.retention` prunes old runs and nulls the
     # picks' run_id (migration 0040, so picks outlive their run), and neither side pretends the
     # pruned ones are still there.
-    built_in = select(PickRow.run_id).filter(*mine).distinct()
-    shared_built_in = select(RunSharedRow.run_id).join(Run).filter(*shared_delivery_filters).distinct()
-    runs = session.query(func.count(Run.id)).filter(Run.id.in_(built_in.union(shared_built_in))).scalar() or 0
+    runs = session.query(func.count(Run.id)).filter(Run.id.in_(runs_that_built(slug))).scalar() or 0
 
     matured_until = now - timedelta(days=HIT_WINDOW_DAYS)
     cohort = [PickRow.created_at < matured_until]

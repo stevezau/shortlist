@@ -8,30 +8,19 @@ import threading
 import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
-
-import pytest
 
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.history import ShareTokenWatchSource
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
 from shortlist.server.db.models import User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.watch_sync import WatchSync
-from tests.db_helpers import disposing_engine
+from tests.watch_fixtures import watch_context
 
 SECTIONS = [
     SimpleNamespace(key="1", type="movie", title="Movies"),
     SimpleNamespace(key="2", type="show", title="TV Shows"),
 ]
-
-
-@pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
 
 
 def _people(sessions, count: int) -> list[UserProfile]:
@@ -121,12 +110,7 @@ class FakePms:
 
 def _ctx(pms: FakePms, *, concurrency: int) -> SimpleNamespace:
     plextv = SimpleNamespace(shared_server_tokens=lambda: dict(pms.tokens))
-    return SimpleNamespace(
-        plex=pms,
-        history_source=ShareTokenWatchSource(pms, plextv, owner_token="owner-token"),
-        config=SimpleNamespace(),
-        concurrency=concurrency,
-    )
+    return watch_context(pms, ShareTokenWatchSource(pms, plextv, owner_token="owner-token"), concurrency=concurrency)
 
 
 def _sync(

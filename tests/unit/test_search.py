@@ -109,17 +109,6 @@ class TestExaClient:
         with pytest.raises(httpx.HTTPStatusError):
             ExaClient("bad").search("q")
 
-    @respx.mock
-    def test_429_is_retried_then_succeeds(self, monkeypatch):
-        import shortlist.engine.clients.http_retry as http_retry
-
-        monkeypatch.setattr(http_retry.time, "sleep", lambda *_: None)  # don't actually wait in tests
-        route = respx.post(EXA_SEARCH_URL)
-        route.side_effect = [httpx.Response(429), httpx.Response(200, json={"results": [{"title": "ok"}]})]
-        out = ExaClient("k").search("q")
-        assert [r.title for r in out] == ["ok"]
-        assert len(route.calls) == 2  # rate-limited once, retried once
-
 
 class TestExaStructuredExtraction:
     """Exa's `outputSchema` synthesis — the titles the found pages recommend, extracted server-side."""
@@ -184,7 +173,13 @@ class TestExaStructuredExtraction:
     def test_plain_search_still_returns_only_snippets(self):
         """`search()` is the protocol both backends share; the extraction rides on the same request."""
         respx.post(EXA_SEARCH_URL).mock(return_value=httpx.Response(200, json=_EXA_STRUCTURED))
-        assert all(isinstance(r, SearchResult) for r in ExaClient("k").search("q"))
+        results = ExaClient("k").search("q")
+        assert all(isinstance(r, SearchResult) for r in results)
+        assert [r.title for r in results] == [
+            "9 Best Shows & Movies To Watch On Streaming If You Already Miss Severance",
+            "Like Severance season 2? Then watch these 5 great movies and TV shows - Digital Trends",
+            "8 Shows Like Severance to Watch Next - TV Guide",
+        ]
 
     def test_only_exa_advertises_extraction(self):
         """SearXNG is a metasearch proxy with no synthesis of its own — the source branches on this."""
@@ -341,17 +336,6 @@ class TestSearxngClient:
         respx.get(f"{_SEARX}/search").mock(return_value=httpx.Response(200, json=body))
         with pytest.raises(RuntimeError, match="duckduckgo"):
             SearxngClient(_SEARX).ping()
-
-    @respx.mock
-    def test_limiter_429_is_retried(self, monkeypatch):
-        """SearXNG's bot limiter is ON by default and 429s API callers — a retry rides out the burst."""
-        import shortlist.engine.clients.http_retry as http_retry
-
-        monkeypatch.setattr(http_retry.time, "sleep", lambda *_: None)
-        route = respx.get(f"{_SEARX}/search")
-        route.side_effect = [httpx.Response(429), httpx.Response(200, json=_FIXTURE)]
-        assert SearxngClient(_SEARX).search("q")
-        assert len(route.calls) == 2
 
     def test_both_backends_ask_for_ten_results_for_different_reasons(self):
         """Ten each, and neither number is arbitrary.

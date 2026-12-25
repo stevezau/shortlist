@@ -83,7 +83,7 @@ def test_default_row_is_listed_and_a_per_person_row_can_be_added(page: Page, app
     page.get_by_label("Name", exact=True).fill("Hidden Gems")
     page.get_by_role("button", name="Add row").click()
 
-    expect(page.get_by_text("Hidden Gems").first).to_be_visible(timeout=LOAD)
+    expect(_saved_row(page, "Hidden Gems")).to_be_visible(timeout=LOAD)
     slugs = {c["slug"] for c in app.api("GET", "/api/collections").json()}
     assert {"picked", "hidden_gems"} <= slugs
 
@@ -97,7 +97,7 @@ def test_a_shared_row_created_in_the_ui_is_stored_as_shared(page: Page, app: Sho
     expect(page.get_by_text("Only titles watched by at least")).to_be_visible()
     page.get_by_role("button", name="Add row").click()
 
-    expect(page.get_by_text("Popular Here").first).to_be_visible(timeout=LOAD)
+    expect(_saved_row(page, "Popular Here")).to_be_visible(timeout=LOAD)
     created = next(c for c in app.api("GET", "/api/collections").json() if c["name"] == "Popular Here")
     assert created["build"] == "shared"
 

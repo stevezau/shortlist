@@ -4,7 +4,8 @@
   ordering and the container shape are verbatim.
 
   NOTE THE QUERY. This is NO LONGER the read Shortlist makes: the show read now sends
-  `?type=2&viewedLeafCount!=0`, because `unwatched=0` omits a series whose show-level watch-state row
+  `?type=2&includeGuids=1&push=1&viewedLeafCount!=0&or=1&unwatched=0&pop=1`, which asks for either filter
+  (`pms_watched_shows_either.xml.txt`), because `unwatched=0` alone omits a series whose show-level watch-state row
   was never established (issue #108 — see the correction below and
   `pms_watched_episodes_rollup.xml.txt`). The recording is kept because it is the evidence for that
   change, and because the ROW shapes it captures — viewed/total pairs, a missing `lastViewedAt` — are

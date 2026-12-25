@@ -19,7 +19,8 @@ const startRun = vi.fn((_body: unknown) => Promise.resolve({ run_id: 42 }));
 vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: {
-    posterImageUrl: (id: number) => `/api/collections/${id}/poster/image`,
+    posterImageUrl: (id: number, version = "") =>
+      `/api/collections/${id}/poster/image?v=${encodeURIComponent(version)}`,
     // Not the size the rows below store, so a card shows which of the two it read.
     getSettings: () => Promise.resolve({ "row.size": 25 }),
     getLibraries: () =>
@@ -214,6 +215,12 @@ describe("RowCard", () => {
     expect(sources).toHaveLength(1);
     expect(sources[0]).toMatch(/^\/api\/collections\/1\/poster\/image/);
     expect(container.querySelector('[title^="No poster"]')).toBeNull();
+  });
+
+  it("asks for a replaced upload again instead of the cached picture", () => {
+    const poster = { ...POSTER, image_version: "2026-01-02T03:04:05" } as Collection["poster"];
+    const { container } = renderCard(collection({ poster }));
+    expect(container.querySelector("img")?.getAttribute("src")).toContain("2026-01-02T03%3A04%3A05");
   });
 
   it("renders configured text with representative library and current season context instead of a collage", async () => {

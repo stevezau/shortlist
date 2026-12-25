@@ -6,7 +6,7 @@ the fake, and Playwright drives a browser against it. Run with `pytest -m e2e`
 
 Two boundaries are faked so the suite never touches the network:
 - PMS + plex.tv          -> tests/fakes/fake_plex.py (real HTTP on loopback)
-- TMDB                   -> `_make_fake_tmdb` below (real HTTP on loopback)
+- TMDB                   -> tests/fakes/fake_tmdb.py (real HTTP on loopback)
 The Plex sign-in runs for real against the fake plex.tv. Only the popup the human would use is
 blocked in the browser (`block_plex_popup`).
 """
@@ -24,12 +24,11 @@ from pathlib import Path
 
 import httpx
 import pytest
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI
 from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
 from shortlist.engine.privacy import is_group_label
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
-from shortlist.server.db.models import Server, User
 from shortlist.server.main import create_app
 from shortlist.server.settings_store import SettingsStore
 from tests.e2e.capture import SHOTS_DIR
@@ -41,6 +40,8 @@ from tests.fakes.fake_plex import (
     redirect_plextv,
     seed_state,
 )
+from tests.fakes.fake_tmdb import make_fake_tmdb
+from tests.seeded_install import OWNER_ACCOUNT_ID, seed_install
 from tests.uvicorn_thread import UvicornThread
 
 #: The built SPA these tests drive, and the sources it is built from.
@@ -95,8 +96,6 @@ def _refuse_a_stale_spa() -> None:
             pytrace=False,
         )
 
-
-OWNER_ACCOUNT_ID = 555000001
 
 # seed_state() gives sarah/mike 8 watches each — below EngineConfig.min_history (10), which would
 # push every user down the cold-start path and never exercise seeds -> TMDB -> curator. Top both
@@ -276,208 +275,10 @@ def fake_plex() -> Iterator[tuple[str, str, FakePlexState]]:
     plextv.stop()
 
 
-@dataclass(frozen=True)
-class FakeTmdbTag:
-    """A TMDB tag (keyword) the fake knows: its name, and the titles a discover by it lists.
-
-    `*_in_library` are TMDB ids the fake PMS holds; `*_elsewhere` counts titles TMDB tags that no library
-    here has, as most of a real tag's list is. They are what a season's count has to leave out.
-    """
-
-    name: str
-    movies_in_library: tuple[int, ...] = ()
-    shows_in_library: tuple[int, ...] = ()
-    movies_elsewhere: int = 0
-    shows_elsewhere: int = 0
-
-
-#: Thanksgiving is the one tag of both Thanksgiving presets (#137). Its 31 films are two discover pages, and
-#: the six the library holds (1994 on) sort after the 25 it doesn't (1951-1975) in the release order a season
-#: reads, so they are all on page 2: a count that stopped at page 1 would find none of them.
-THANKSGIVING_TAG = 4543
-#: Made up: a second tag for the tag search to find beside it.
-THANKSGIVING_DINNER_TAG = 990001
-FAKE_TMDB_TAGS: dict[int, FakeTmdbTag] = {
-    THANKSGIVING_TAG: FakeTmdbTag(
-        "thanksgiving",
-        movies_in_library=(9011, 9012, 9013, 9014, 9015, 9016),
-        shows_in_library=(7003,),
-        movies_elsewhere=25,
-        shows_elsewhere=2,
-    ),
-    THANKSGIVING_DINNER_TAG: FakeTmdbTag("thanksgiving dinner", movies_elsewhere=3),
-}
-#: TMDB pages a list 20 at a time (tmdb_discover_paged.json: 676 results over 34 pages).
-TMDB_PAGE_SIZE = 20
-
-
-def _make_fake_tmdb(state: FakePlexState) -> FastAPI:
-    """Suggestions = the next 10 catalog titles after the seed — deterministic, always in-library.
-
-    Movie seeds suggest movies and TV seeds suggest shows, exactly as TMDB does. A movies-only
-    fake would never produce a show pick, so it could never catch a show being delivered into a
-    movie collection.
-    """
-    app = FastAPI()
-    movies = sorted(state.movies.values(), key=lambda m: m.tmdb_id)
-    shows = sorted(state.shows.values(), key=lambda m: m.tmdb_id)
-    by_id = {"movie": {m.tmdb_id: m for m in movies}, "tv": {s.tmdb_id: s for s in shows}}
-
-    def _listed(kind: str, tmdb_id: int, title: str, year: int) -> dict:
-        """One title as a TMDB list serves it (tmdb_discover_paged.json), less fields nothing reads."""
-        named = (
-            ("title", "original_title", "release_date")
-            if kind == "movie"
-            else ("name", "original_name", "first_air_date")
-        )
-        return {
-            "adult": False,
-            "id": tmdb_id,
-            named[0]: title,
-            named[1]: title,
-            named[2]: f"{year}-11-01",
-            "genre_ids": [1],
-            "original_language": "en",
-            "poster_path": f"/poster-{tmdb_id}.jpg",
-            "vote_average": 6.5,
-            "vote_count": 100 + tmdb_id % 900,
-        }
-
-    def _tagged(kind: str, tag_id: int) -> list[dict]:
-        tag = FAKE_TMDB_TAGS.get(tag_id)
-        if tag is None:
-            return []
-        held = tag.movies_in_library if kind == "movie" else tag.shows_in_library
-        elsewhere = tag.movies_elsewhere if kind == "movie" else tag.shows_elsewhere
-        titles = [_listed(kind, tmdb_id, by_id[kind][tmdb_id].title, by_id[kind][tmdb_id].year) for tmdb_id in held]
-        titles += [
-            _listed(kind, tag_id * 1000 + n, f"{tag.name.title()} {kind} {n}", 1950 + n)
-            for n in range(1, elsewhere + 1)
-        ]
-        return titles
-
-    def _suggest(catalog: list, tmdb_id: int, key: str) -> dict:
-        index = {item.tmdb_id: i for i, item in enumerate(catalog)}
-        base = index.get(tmdb_id, 0)
-        results = []
-        for offset in range(1, 11):
-            item = catalog[(base + offset) % len(catalog)]
-            results.append(
-                {
-                    "id": item.tmdb_id,
-                    key: item.title,
-                    "vote_average": item.audience_rating,
-                    "genre_ids": [1],
-                    # Real TMDB list responses carry the poster path; the request inbox reads it from
-                    # here rather than paying a detail call per title.
-                    "poster_path": f"/poster-{item.tmdb_id}.jpg",
-                    ("release_date" if key == "title" else "first_air_date"): f"{item.year}-06-01",
-                }
-            )
-        return {"results": results}
-
-    @app.get("/configuration")
-    def configuration() -> dict:
-        return {"images": {"base_url": "http://127.0.0.1/img"}}
-
-    @app.get("/genre/movie/list")
-    @app.get("/genre/tv/list")
-    def genres() -> dict:
-        return {"genres": [{"id": 1, "name": "Drama"}]}
-
-    @app.get("/search/movie")
-    @app.get("/search/tv")
-    def search_title(request: Request, query: str = "") -> dict:
-        """A title search over the fake library, by a piece of its name (`TmdbClient.search`)."""
-        kind = "movie" if request.url.path.endswith("/movie") else "tv"
-        needle = query.strip().casefold()
-        found = [
-            _listed(kind, item.tmdb_id, item.title, item.year)
-            for item in by_id[kind].values()
-            if needle and needle in item.title.casefold()
-        ]
-        return {"page": 1, "results": found, "total_pages": 1, "total_results": len(found)}
-
-    @app.get("/search/keyword")
-    def search_keyword(query: str = "") -> dict:
-        found = [
-            {"id": tag_id, "name": tag.name}
-            for tag_id, tag in FAKE_TMDB_TAGS.items()
-            if query.strip().casefold() in tag.name.casefold()
-        ]
-        return {"page": 1, "results": found, "total_pages": 1, "total_results": len(found)}
-
-    @app.get("/discover/movie")
-    @app.get("/discover/tv")
-    def discover(request: Request) -> dict:
-        """A tag list, paged as TMDB pages one and in the release order a season asks for.
-
-        `|` between tag ids is OR (tmdb_discover_paged.json). Only tags are listed: a genre query is
-        answered empty, which keeps every other e2e's taste-discover source as it was.
-        """
-        kind = request.url.path.rsplit("/", 1)[-1]
-        params = request.query_params
-        page = int(params.get("page") or 1)
-        if page > 500:
-            raise HTTPException(status_code=400, detail="page must be less than or equal to 500")
-        titles: dict[int, dict] = {}
-        for raw in (params.get("with_keywords") or "").split("|"):
-            if raw.strip().isdigit():
-                for title in _tagged(kind, int(raw)):
-                    titles.setdefault(title["id"], title)
-        dated = "release_date" if kind == "movie" else "first_air_date"
-        listing = sorted(titles.values(), key=lambda title: (title[dated], title["id"]))
-        start = (page - 1) * TMDB_PAGE_SIZE
-        return {
-            "page": page,
-            "results": listing[start : start + TMDB_PAGE_SIZE],
-            "total_pages": max(1, -(-len(listing) // TMDB_PAGE_SIZE)),
-            "total_results": len(listing),
-        }
-
-    # Declared before the two-segment catch-all below, which would answer it with a suggestion list.
-    @app.get("/movie/{tmdb_id}/keywords")
-    def movie_keywords(tmdb_id: int) -> dict:
-        """A film's tags, shaped as TMDB serves `/movie/{id}/keywords`: `keywords`, not `results`."""
-        tags = [
-            {"id": tag_id, "name": tag.name}
-            for tag_id, tag in FAKE_TMDB_TAGS.items()
-            if tmdb_id in tag.movies_in_library
-        ]
-        return {"id": tmdb_id, "keywords": tags}
-
-    @app.get("/movie/{tmdb_id}/{endpoint}")
-    def movie_suggestions(tmdb_id: int, endpoint: str) -> dict:
-        return _suggest(movies, tmdb_id, "title")
-
-    @app.get("/tv/{tmdb_id}/{endpoint}")
-    def tv_suggestions(tmdb_id: int, endpoint: str) -> dict:
-        return _suggest(shows, tmdb_id, "name")
-
-    # The title detail endpoints — how a poster is recovered for a title a NON-TMDB source surfaced
-    # (Trakt, the web search), which never carries one. Declared after the two-segment routes above so
-    # those keep matching `/movie/123/similar`.
-    #
-    # A title the fake library holds also carries its name, date and votes, as a real detail payload does:
-    # a season's hand pick is read from here (`TmdbClient.list_item`) and shows by that name in its sample.
-    # No `genres`, so the genre-led sources of every other e2e stay as they were.
-    @app.get("/movie/{tmdb_id}")
-    @app.get("/tv/{tmdb_id}")
-    def title_detail(tmdb_id: int, request: Request) -> dict:
-        kind = request.url.path.split("/")[1]
-        detail = {"id": tmdb_id, "poster_path": f"/poster-{tmdb_id}.jpg"}
-        if (item := by_id[kind].get(tmdb_id)) is not None:
-            detail = {**_listed(kind, tmdb_id, item.title, item.year), **detail}
-            del detail["genre_ids"]  # a detail payload carries `genres`, never `genre_ids`
-        return detail
-
-    return app
-
-
 @pytest.fixture(scope="session")
 def fake_tmdb(fake_plex) -> Iterator[str]:
     _, _, state = fake_plex
-    server = UvicornThread(_make_fake_tmdb(state))
+    server = UvicornThread(make_fake_tmdb(state))
     server.start()
     server.wait_until_up("/configuration")
     yield server.url
@@ -577,37 +378,9 @@ def fresh_app(reset_fake_plex: FakePlexState, _outside_services, tmp_path: Path)
 
 def _complete_setup(fastapi_app: FastAPI, state: FakePlexState) -> None:
     """What the wizard would have stored: the linked server and the people on it."""
-    pms_url = state.pms_url
     with fastapi_app.state.sessions() as session:
         store = SettingsStore(session, fastapi_app.state.secrets)
-        store.set("plex.url", pms_url)
-        store.set("plex.token", "owner-token")
-        store.set("tmdb.apikey", "fake")
-        store.set("setup.completed", True)
-        session.add(
-            Server(
-                machine_id=state.machine_id,
-                url=pms_url,
-                owner_account_id=OWNER_ACCOUNT_ID,
-            )
-        )
-        for user in state.users.values():
-            session.add(
-                User(
-                    plex_account_id=user.id,
-                    username=user.username,
-                    slug=user.username.lower(),
-                    user_type="managed" if user.home else "shared",
-                    # BOTH flags, because the product's skip needs both (`privacy.py`, and
-                    # `context_builder.enabled_profiles`) — plex.tv sets `restricted=1` for every Plex
-                    # Home account, preset or not, and only the preset says which. A fixture that
-                    # dropped either one built the profiled account a row like anyone else, so every
-                    # e2e ran against a roster the product cannot actually produce.
-                    restricted=user.home,
-                    restriction_profile=user.restriction_profile,
-                    enabled=True,
-                )
-            )
+        seed_install(session, store, state, plex_token="owner-token", tmdb_key="fake")
         session.commit()
 
 

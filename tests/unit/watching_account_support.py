@@ -3,30 +3,21 @@
 from __future__ import annotations
 
 from dataclasses import replace
-from pathlib import Path
 
 import pytest
 
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
-from shortlist.server.db.models import User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.db.models import Server, User
+from shortlist.server.db.session import make_session_factory
 from shortlist.server.services.watching_account import transfer_watch_history
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        yield factory
-
-
-@pytest.fixture
-def session(sessions):
-    with sessions() as db:
+def session(seeded_sessions):
+    with seeded_sessions() as db:
         db.add(User(id=1, plex_account_id=10, username="owner", slug="owner", user_type="owner"))
         db.add(User(id=2, plex_account_id=20, username="steve", slug="steve", user_type="managed"))
+        db.add(Server(machine_id="made-up-machine", url="http://plex.invalid", owner_account_id=10))
         db.commit()
         yield db
 
@@ -50,6 +41,7 @@ class FakePlex:
     def __init__(self, accounts: dict[str, dict[int, ItemState]] | None = None, history=()) -> None:
         self.state: dict[str, dict[int, ItemState]] = accounts or {}
         self.token = "ADMIN"
+        self.machine_id = "made-up-machine"
         self._history = list(history)
         self.writes: list[tuple] = []
 

@@ -1,6 +1,5 @@
 """Which titles a row picks: rating source, recency, seeds, variety, traces and row limits."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import json
@@ -18,42 +17,24 @@ from shortlist.engine.models import (
     MediaType,
     Pick,
     RowSpec,
-    UserProfile,
 )
 from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose, row_recipe
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
+from tests.unit.candidates_support import FakeSnippetSearch, make_result
 from tests.unit.pipeline_support import (
     _ledger,
+    _policy,
     _ranked,
     _requests_spec,
-    ctx,  # noqa: F401
+    _serve_libraries,
+    capture_demand,
+    radarr_requests,
 )
-from tests.unit.trace_support import _FakeSearch, make_result
+from tests.unit.row_overrides_support import RowCtxHelpers
 
 
-def _policy(ctx: EngineContext, user: UserProfile) -> RowPolicy:
-    return RowPolicy(
-        ctx=ctx,
-        user=user,
-        cfg=ctx.config,
-        specs=[],
-        library_index={},
-        report=MagicMock(),
-        resolve=_rating_key_resolver({}),
-    )
-
-
-def _serve_libraries(ctx: EngineContext, *sections: MagicMock) -> None:
-    """Make these the server's libraries; the first of each type is that type's library."""
-    ctx.plex.sections.return_value = list(sections)
-    by_type: dict[MediaType, MagicMock] = {}
-    for section in sections:
-        by_type.setdefault(MediaType(section.type), section)
-    ctx.plex.sections_by_type.return_value = by_type
-
-
-class TestRatingSource:
+class TestRatingSource(RowCtxHelpers):
     """Ordering by "Highest rated" when the owner picked a non-TMDB service (IMDb, Trakt, …).
 
     The score comes from MDBList, which the request gate already uses. Only rows actually ordered by
@@ -61,9 +42,7 @@ class TestRatingSource:
     """
 
     def _rating_ctx(self, ctx, source: str, mdblist):
-        from tests.unit.row_overrides_support import RowCtxHelpers
-
-        RowCtxHelpers()._ordered_row_ctx(ctx, "rating")
+        self._ordered_row_ctx(ctx, "rating")
         ctx.config.rating_source = source
         ctx.mdblist = mdblist
 
@@ -1412,7 +1391,7 @@ class TestLimitsAndRequestDemand:
     """A title a row's limits would never show must not be credited to that row's request tag."""
 
     def _demand(self, ctx: EngineContext, mock_plextv, monkeypatch, request_missing=None, **spec_kw):
-        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
+        from shortlist.engine.models import RequestReport
 
         mock_plextv.users = [plextv_user(100, "sarah")]
         ctx.tmdb.suggestions.return_value = _ranked(
@@ -1436,10 +1415,7 @@ class TestLimitsAndRequestDemand:
             ]
         )
         ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=5, media="movie", **spec_kw)]
-        ctx.config.requests = RequestConfig(
-            enabled=True,
-            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
-        )
+        ctx.config.requests = radarr_requests()
         captured = {}
 
         def spy(cfg, tmdb, demand, **kw):
@@ -1479,7 +1455,6 @@ class TestTheInboxNamesTheRowThatWanted:
     name, and the row's own fallback name is what it is then called."""
 
     def test_a_seedless_title_is_credited_to_the_rows_fallback_name(self, ctx, mock_plextv, monkeypatch):
-        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
         mock_plextv.users = [plextv_user(100, "sarah")]
         ctx.tmdb.genre_ids_for.return_value = [18]
@@ -1496,17 +1471,8 @@ class TestTheInboxNamesTheRowThatWanted:
                 candidate_sources=["tmdb_discover"],
             )
         ]
-        ctx.config.requests = RequestConfig(
-            enabled=True,
-            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
-        )
-        captured = {}
-
-        def spy(cfg, tmdb, demand, **kw):
-            captured["demand"] = demand
-            return RequestReport()
-
-        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", spy)
+        ctx.config.requests = radarr_requests()
+        captured = capture_demand(monkeypatch)
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         (row,) = captured["demand"]
@@ -1567,7 +1533,7 @@ class TestRowsDifferingOnlyByLimitsShareOneGather:
         assert picks["old"] == [10, 11, 12, 13, 14, 15]
         assert picks["older"] == [10, 11, 12]
 
-    def test_the_limited_pool_is_labelled_and_the_log_names_the_person_and_row(self, ctx, mock_plextv):
+    def test_the_limits_log_line_names_the_person_and_row_with_its_counts(self, ctx, mock_plextv):
 
         with captured_messages("INFO") as lines:
             self._run(ctx, mock_plextv, [self._row("all"), self._row("old", max_year=2000)])
@@ -1691,8 +1657,8 @@ class TestTheTraceVerdictCoversEveryRowSharingASearch:
         ids = [10, 11, 12, 15, 16]
         ctx.curator = MagicMock(supports_native_web_search=False, last_tokens=0, last_output_tokens=0)
         ctx.curator.complete.return_value = json.dumps([{"title": f"T{i}", "media": "movie"} for i in ids])
-        ctx.search = _FakeSearch([make_result("Best films")])
-        ctx.config.web_search_provider = "exa"
+        ctx.search = FakeSnippetSearch([make_result("Best films")])
+        ctx.config.web_search_provider = "searxng"
         ctx.tmdb.search.side_effect = lambda title, mt, year=None: (
             {"id": int(title[1:]), "title": title, "genre_ids": [], "vote_average": 7.0}
             if mt is MediaType.MOVIE

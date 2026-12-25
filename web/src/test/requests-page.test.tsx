@@ -94,7 +94,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
 type Served = RequestPage & { ids: number[] };
 
 /** A stand-in for the server's filtering, sorting, paging and facets, so the page can be driven by what it
- *  sends. The real thing is tested in `tests/integration/test_api_requests.py`. */
+ *  sends. The real thing is tested in `tests/integration/test_api_requests_inbox.py`. */
 function serveInbox(
   rows: RequestCandidate[],
   params: RequestListParams,
@@ -2592,11 +2592,9 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
   });
 
   it("names Overseerr, never the Arrs, everywhere on that route", async () => {
-    // Found by looking at the running app, not by reading the diff: ten review rounds and an
-    // architecture review all missed four strings on this page — the header, the bulk button, the
-    // "already in {app}" line and the sent-section heading — because a diff shows what changed and
-    // this page's Arr names had not. The assertion is deliberately the whole page, not four
-    // separate lookups, so a fifth string cannot be added without it failing.
+    // Four strings on this page name the app: the header, the bulk button, the "already in {app}" line
+    // and the sent-section heading. The assertion is deliberately the whole page, not four separate
+    // lookups, so a fifth string cannot be added without it failing.
     listRequests.mockResolvedValue([
       candidate({ id: 1, title: "Dune", media_type: "movie" }),
       candidate({

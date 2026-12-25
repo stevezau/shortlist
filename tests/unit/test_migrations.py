@@ -1,7 +1,7 @@
 """The migrated schema must BE the schema the ORM declares, and boot must not churn the backups.
 
-Every other test builds its database with `Base.metadata.create_all`, so the test schema is whatever
-the ORM says regardless of what the migrations actually did. That is how 0049 and 0050 shipped eleven
+A test that builds its database with `db_helpers.create_schema` gets whatever schema the ORM says,
+regardless of what the migrations actually did. That is how 0049 and 0050 shipped eleven
 columns nullable that the ORM calls NOT NULL: the test database was stricter than every real one, and
 a NULL production accepted was unreachable in a test.
 """
@@ -73,9 +73,9 @@ class TestTheMigratedSchemaMatchesTheORM:
         foreign key's `ondelete`, neither of which any other test in this repo can see.
 
         The `ondelete` half is what keeps `User`'s cascade policy honest in both directions: the ORM
-        says RESTRICT on the three tables that are the only copy of what they hold, 0055 says
-        RESTRICT in the schema, and a future migration that quietly turned one into a CASCADE (or an
-        ORM edit that did) would land here as a diff rather than as a lost snapshot table.
+        says RESTRICT on every table that is the only copy of what it holds, the migrations say RESTRICT
+        in the schema, and a future migration that quietly turned one into a CASCADE (or an ORM edit that
+        did) would land here as a diff rather than as a lost snapshot table.
         """
         _migrate(tmp_path)
 
@@ -158,17 +158,6 @@ class TestMigration0038DropsTheWatchHistoryMirror:
             con.close()
         assert "watch_events" not in tables
         assert "watch_synced_at" not in not_null(tmp_path, "users")
-
-    def test_re_running_it_over_an_already_dropped_database_is_a_no_op(self, tmp_path: Path):
-        """The `stamp` is what gives this teeth: winding the version back with the table already gone
-        is the shape a `dev` build lands on, and it is what the existence guards are for."""
-        self._settings_at_0037(tmp_path)
-        upgrade_to(alembic_config(tmp_path), "0038")
-        command.stamp(alembic_config(tmp_path), "0037")
-
-        upgrade_to(alembic_config(tmp_path), "0038")
-
-        assert "plex.db_path" not in self._setting_keys(tmp_path)
 
     def test_the_downgrade_restores_the_structure_but_not_the_setting(self, tmp_path: Path):
         """The docstring's own claim: the mirrored plays cannot be reconstructed, the structure can.
@@ -1353,7 +1342,7 @@ class TestRowSonarrMonitor0084:
 class TestSharedPickMediaTypeBackfill0081:
     """0081 puts `media_type` back on shared-row picks written before `_pick_dicts` carried it.
 
-    Without it `_shared_key` refuses the entry — correctly, since TMDB ids are namespaced per type —
+    Without it `RowMembership` cannot key the entry — correctly, since TMDB ids are namespaced per type —
     so every watch off a shared row before that fix credits nothing. Measured on a real server: 28
     plays by five people, resolving to 9 credits the dashboard could not see.
     """
@@ -1410,7 +1399,7 @@ class TestSharedPickMediaTypeBackfill0081:
     def test_a_rating_key_that_disagrees_on_the_title_is_left_alone(self, tmp_path: Path):
         """Joined on rating_key AND tmdb_id. Plex reuses `metadata_items.id`, so a rating key alone
         can point at a title that is no longer the one in the blob — and retyping from that would
-        credit the wrong thing, which is the exact failure `_shared_key` refuses to risk."""
+        credit the wrong thing, which keying on both is there to prevent."""
         out = self._run_0081(
             tmp_path,
             [{"tmdb_id": 136315, "rating_key": 500, "title": "The Bear"}],

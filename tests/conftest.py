@@ -62,6 +62,10 @@ def make_watched(title: str, days_ago: int = 1, media_type: MediaType = MediaTyp
     return WatchedItem(title=title, media_type=media_type, watched_at=NOW - timedelta(days=days_ago), **kw)
 
 
+def make_seed(tmdb_id: int, weight: float) -> Seed:
+    return Seed(tmdb_id=tmdb_id, title=f"seed{tmdb_id}", media_type=MediaType.MOVIE, weight=weight)
+
+
 def make_candidate(
     tmdb_id: int,
     title: str,

@@ -7,15 +7,19 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from httpx import Response
 
 from shortlist.server import auth
 from shortlist.server.api import sso
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Server, User
+from shortlist.server.services import jobs
+from tests.seeded_install import OWNER_ACCOUNT_ID
 from tests.shared_app import app_for
 
-OWNER_ID = 555000001
+OWNER_ID = OWNER_ACCOUNT_ID
 
 
 def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
@@ -30,21 +34,33 @@ def _wait_for_idle_jobs(app, timeout_s: float = 60) -> None:
     raise AssertionError("background jobs still running")
 
 
-def sync_users(client: TestClient, timeout_s: float = 30):
+def wait_for_drains(client: TestClient, timeout_s: float = 30) -> None:
+    """Wait for the job drains a request started in the background: its response does not wait for them."""
+    deadline = time.monotonic() + timeout_s
+    while jobs._drain_lifecycle(client.app.state).tasks:
+        if time.monotonic() > deadline:
+            raise AssertionError("a job drain was still running")
+        time.sleep(0.02)
+
+
+def post_user_sync(client: TestClient) -> Response:
     """`POST /api/users/sync` once no job drain is in flight, so the request runs its job inline.
 
     The endpoint runs `sync.users` in the request only when the queue is free. A drain still running from earlier
     work (the share-filter pass the last sync queued starts its own drain) makes it answer `queued: true` and run
     the job a moment later, after the test has already looked.
     """
-    from shortlist.server.services import jobs
-
-    deadline = time.monotonic() + timeout_s
-    while jobs._drain_lifecycle(client.app.state).tasks:
-        if time.monotonic() > deadline:
-            raise AssertionError("a job drain was still running")
-        time.sleep(0.02)
+    wait_for_drains(client)
     return client.post("/api/users/sync")
+
+
+def sync_users(client: TestClient) -> Response:
+    """`post_user_sync`, failing unless the sync really ran: a test that goes on to assert that nothing happened
+    would otherwise pass on a sync that failed, is still queued or was skipped."""
+    response = post_user_sync(client)
+    body = response.json()
+    assert response.status_code == 200 and not body["queued"] and not body.get("skipped"), response.text
+    return response
 
 
 @pytest.fixture
@@ -103,21 +119,21 @@ OWNER_JSON = {
 }
 
 
+def link_server(app: FastAPI) -> None:
+    """Link a Plex server owned by `OWNER_ID`, which is what turns the owner checks on."""
+    with app.state.sessions() as session:
+        session.add(Server(machine_id="m1", url="http://pms:32400", owner_account_id=OWNER_ID))
+        session.commit()
+
+
 @pytest.fixture
 def client(tmp_path: Path):
-    """The default `client` fixture (test_requests_api.py defines its own): a real app + TestClient,
+    """The default `client` fixture (requests_support.py adds queued titles to it): a real app + TestClient,
     a linked server (so owner checks are active), and two pre-seeded users (sarah, mike)."""
     app = app_for(tmp_path)
     with TestClient(app) as test_client:
-        # Link a server so owner checks are active, and add users.
+        link_server(app)
         with app.state.sessions() as session:
-            session.add(
-                Server(
-                    machine_id="m1",
-                    url="http://pms:32400",
-                    owner_account_id=OWNER_ID,
-                )
-            )
             session.add(User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True))
             session.add(User(plex_account_id=555000200, username="mike", slug="mike"))
             session.commit()

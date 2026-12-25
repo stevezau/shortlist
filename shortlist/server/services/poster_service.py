@@ -515,6 +515,12 @@ def _has_asset(session: Session, key: str) -> bool:
     return session.query(PosterAsset.key).filter(PosterAsset.key == key).first() is not None
 
 
+def upload_version(session: Session, collection_id: int) -> str | None:
+    """When a row's uploaded image was stored, or None without one. It changes on every replace."""
+    stored = session.query(PosterAsset.updated_at).filter(PosterAsset.key == _upload_key(collection_id)).scalar()
+    return stored.isoformat() if stored else None
+
+
 def has_upload(session: Session, collection_id: int) -> bool:
     """Whether a row has an uploaded image."""
     return _has_asset(session, _upload_key(collection_id))

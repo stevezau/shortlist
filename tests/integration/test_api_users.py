@@ -408,10 +408,8 @@ class TestUsersApi:
         assert cleared["display_name"] == "Sazza", "a blank nickname falls back to Tautulli's name"
 
     def test_a_nickname_that_collides_with_someone_else_is_refused(self, client: TestClient):
-        """`{user}` renders display_name, and only the USERNAME is unique on Plex. Two people
-        resolving to one display name ask for two collections with one title in one library, which
-        PMS refuses — so that person's row would fail every night with a generic-looking Plex
-        error. Caught at the point of entry instead, where it can be explained."""
+        """Two people with one display name cannot be told apart in Shortlist's lists, or in a `{user}` row
+        name. Plex does not mind: every per-person title ends in a marker unique to the account."""
         users = client.get("/api/users").json()
         sarah = next(u for u in users if u["username"] == "sarah")
         other = next(u for u in users if u["id"] != sarah["id"])
@@ -813,12 +811,13 @@ class TestUserSync:
 
         calls: list = []
 
-        async def spy(state, added):
-            calls.append(added)
+        async def spy(state, accounts, also):
+            calls.append(accounts)
 
         monkeypatch.setattr(user_sync, "_hide_existing_rows_from_new_accounts", spy)
 
         sync_users(client)
+        assert calls, "the spy must see the first sync, or its silence on the second proves nothing"
         calls.clear()
         sync_users(client)  # everyone already known
 
@@ -1842,9 +1841,8 @@ class TestUserPickOutcomes:
         assert client.get(f"/api/users/{uid}/outcomes").json() == []
 
     def test_it_returns_only_THIS_person(self, client: TestClient):
-        """The gate that matters. Deleting the user filter left every test here green (mutation
-        audit 2026-08-25) because they all used a single person — so the endpoint could have served
-        the whole server's watch history on one person's page with nothing to catch it."""
+        """The gate that matters. With one person seeded, an endpoint that dropped its user filter would
+        still pass, and would serve the whole server's watch history on one person's page."""
         users = client.get("/api/users").json()
         mine, theirs = users[0]["id"], users[1]["id"]
         settled = datetime.now(UTC) - timedelta(days=3)

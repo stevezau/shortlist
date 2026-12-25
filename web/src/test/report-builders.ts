@@ -105,7 +105,7 @@ export function effectivenessReport(patch: Partial<EffectivenessReport> = {}): E
     coverage: reportCoverage(),
     overall: reportOverall(),
     runs: { total: 0, in_window: 0, in_window_delta: null, last_finished: null, last_status: null, errors_last: 0 },
-    requests: { sent: 0, pending: 0, watched_after_sent: 0 },
+    requests: { sent: 0, pending: 0, watched_after_sent: 0, old_unwatched: 0 },
     top_titles: [],
     trend: [],
     per_user: [],

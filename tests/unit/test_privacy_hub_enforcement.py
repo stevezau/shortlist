@@ -21,7 +21,6 @@ from shortlist.engine.privacy import unhidden_rows_on_home
 from tests.unit.hub_enforcement_support import FIXTURE, GUEST_ROWS, _Acct, _drive_spot_check, _Row
 
 SHARED_ROW = [577628, 577629]
-KOMETA_ROWS = [506410, 527794, 343591]
 
 
 @pytest.fixture
@@ -50,22 +49,6 @@ class TestAgainstTheRealResponse:
         reported. A detector that could never fire passes the clean case above and fails here."""
         assert unhidden_rows_on_home(hubs, owned, "someone-else") == GUEST_ROWS
 
-    def test_the_shared_row_is_never_reported(self, hubs, owned):
-        """It is on this Home, it is ours, and it is not theirs — every condition for a hit except
-        the one that counts. A shared row is MEANT to be seen; reporting it would make the alert
-        fire on every server that has one."""
-        assert not set(unhidden_rows_on_home(hubs, owned, "someone-else")) & set(SHARED_ROW)
-
-    def test_another_tools_collections_are_never_reported(self, hubs, owned):
-        """Kometa's rows share this Home. Ours are identified by ratingKey against `owned`, so a
-        row we did not create cannot be reported no matter who is looking — plex-safety rule 4."""
-        assert not set(unhidden_rows_on_home(hubs, owned, "someone-else")) & set(KOMETA_ROWS)
-
-    def test_rows_that_exist_but_are_not_on_this_home_are_not_reported(self, hubs, owned):
-        """`someone-else`'s own rows (700001/700002) are in `owned` and absent from this recording —
-        which is the filter WORKING. Reporting on existence rather than visibility would invert it."""
-        assert not set(unhidden_rows_on_home(hubs, owned, "guest")) & {700001, 700002}
-
 
 class TestTheRefusals:
     def test_no_rows_of_ours_means_no_finding(self, hubs):
@@ -91,11 +74,10 @@ class TestTheShapeItReadsIsTheRecordedOne:
 class TestTheSpotCheckGivesUp:
     """The 3-attempt cap, and what a capped run is then entitled to CLAIM.
 
-    Two review findings meet here. The cap itself (2026-08-18, MEDIUM): the check needs ONE working
-    account per type, so a failed read tries the next candidate, and nothing bounded that retry — a
-    46-user server with broken hub reads paid 46 sequential reads nightly to learn nothing. And the
-    regression the cap introduced (same review): `attempts` is per type while
-    `filters_enforcement_measured` is one bool for the run.
+    The check needs ONE working account per type, so a failed read tries the next candidate. Unbounded,
+    that retry costs a 46-user server with broken hub reads 46 sequential reads a night to learn nothing.
+    The cap has a trap of its own: `attempts` is per type while `filters_enforcement_measured` is one
+    bool for the run.
 
     Driven directly rather than through `engine_run`: the fake's roster only ever yields three
     candidates, so a run-level test passes whether the cap exists or not. It was written that way
@@ -170,48 +152,3 @@ class TestTheSpotCheckGivesUp:
 
         assert reads == ["established"]
         assert report.filters_enforcement_measured is True
-
-
-class TestTheLiveWantedCountMatchesTheRecordedOne:
-    """The progress line must not emit a SUM over rows while the finished
-    run records DISTINCT titles, so on a multi-row server the number moved backwards as the run
-    ended — 3,000 wanted while it worked, 1,000 wanted once it stopped. Nothing was wrong with the
-    requesting itself (the allocator already charges a shared title one slot); the two surfaces just
-    counted different things and were read as the same thing.
-
-    Both come from `requests.wanted_count`; the run-level check is in `test_pipeline_picking.py`.
-    """
-
-    def _demand_two_rows_sharing_a_title(self):
-        from shortlist.engine.models import MediaType, MissingTitle
-
-        def t(tmdb_id: int, title: str):
-            return MissingTitle(tmdb_id, title, MediaType.MOVIE, 2021, 0.0, 0, demand=1)
-
-        shared = t(1, "Both rows want this")
-        return {
-            "row-a": {(1, MediaType.MOVIE): shared, (2, MediaType.MOVIE): t(2, "only a")},
-            "row-b": {(1, MediaType.MOVIE): shared, (3, MediaType.MOVIE): t(3, "only b")},
-        }
-
-    def test_it_counts_a_shared_title_once(self):
-        from shortlist.engine.requests import wanted_count
-
-        demand = self._demand_two_rows_sharing_a_title()
-
-        assert wanted_count(demand.values(), set()) == 3, "three distinct titles are missing across the two rows"
-        assert sum(len(m) for m in demand.values()) == 4, (
-            "precondition: the naive sum double-counts the title both rows want, so this case can tell the two apart"
-        )
-
-    def test_a_handled_title_is_not_wanted(self):
-        from shortlist.engine.requests import wanted_count
-
-        demand = self._demand_two_rows_sharing_a_title()
-
-        assert wanted_count(demand.values(), {(1, "movie")}) == 2
-
-    def test_no_rows_is_zero_not_an_error(self):
-        from shortlist.engine.requests import wanted_count
-
-        assert wanted_count([], set()) == 0

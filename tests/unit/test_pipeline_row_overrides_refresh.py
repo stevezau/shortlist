@@ -1,6 +1,5 @@
 """Row refresh cadence, named-row carry-forward, and pick order."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
@@ -18,11 +17,7 @@ from shortlist.engine.models import (
     RowSpec,
 )
 from tests.conftest import make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import (
-    _ranked,
-    ctx,  # noqa: F401
-    spy_build_picks,
-)
+from tests.unit.pipeline_support import _ranked, spy_build_picks
 from tests.unit.row_overrides_support import RowCtxHelpers
 
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -11,23 +10,14 @@ import pytest
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
 from shortlist.server.db.models import User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.on_server import OnServer
-from tests.db_helpers import disposing_engine
 
 SECTION = "1"
 
 
 @pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
-
-
-@pytest.fixture
-def user_id(sessions):
-    with sessions() as session:
+def user_id(seeded_sessions):
+    with seeded_sessions() as session:
         user = User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True)
         session.add(user)
         session.commit()
@@ -56,8 +46,11 @@ def sync(
     cache,
     sessions,
     user_id,
-    items,
+    items=(),
     *,
+    reader=None,
+    media_type=MediaType.MOVIE,
+    repair_dates=None,
     reconcile=False,
     section=SECTION,
     covers_window=True,
@@ -66,6 +59,10 @@ def sync(
     capture=None,
 ):
     """Run one section sync against a reader that returns `items`.
+
+    `reader` replaces that reader, for a test about what the read itself does (raising, answering
+    differently the second time, making no coverage claim). `items`, `covers_window` and `capture`
+    are then unused.
 
     `capture` collects one entry per read made, so a test can count them.
 
@@ -88,9 +85,10 @@ def sync(
             profile(),
             user_id,
             section,
-            MediaType.MOVIE,
-            read,
+            media_type,
+            reader or read,
             library=library,
+            repair_dates=repair_dates,
             reconcile=reconcile,
             on_server=on_server,
         )

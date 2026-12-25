@@ -12,7 +12,8 @@ from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import DEFAULT_SLUG, User
 from shortlist.server.services import jobs
 from tests.integration.api_collections_support import POSTER_KEYS, _plex_jobs
-from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex, wait_for_drains
+from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex
+from tests.integration.conftest import wait_for_drains
 
 # Response KEY SETS, spelled out — see the same note in test_api_users.py. A Pydantic response model
 # FILTERS the payload, so every model here sets `extra="allow"`; naming every key is what fails if
@@ -152,8 +153,9 @@ class TestCollectionsApi:
         assert ok.status_code == 201
         cid = ok.json()["id"]
 
-        patched = client.patch(f"/api/collections/{cid}", json={"audience_user_ids": [999_999]})
+        patched = client.patch(f"/api/collections/{cid}", json={"name": "Ghosts", "audience_user_ids": [999_999]})
         assert patched.status_code == 422
+        assert "999999" in patched.json()["detail"]
         # The refusal rolled back the whole PATCH, so the row still has the audience it started with.
         assert client.get("/api/collections").json()[-1]["audience_user_ids"] == [real]
 
@@ -1683,10 +1685,10 @@ class TestDeletingAPosterImage:
     def _reset_spy(self, monkeypatch):
         from shortlist.server.services import collection_reconcile as rec
 
-        calls: list[tuple[str, str]] = []
+        calls: list[tuple[str, str, str]] = []
 
         async def spy(state, *, slug, build, scope):
-            calls.append((slug, scope))
+            calls.append((slug, build, scope))
             return [], None
 
         monkeypatch.setattr(rec, "run_poster_reset", spy)
@@ -1694,14 +1696,14 @@ class TestDeletingAPosterImage:
 
     def test_it_clears_the_mode_and_reverts_the_artwork_on_plex(self, client: TestClient, monkeypatch):
         created = client.post("/api/collections", json={"name": "Gems", "poster": {"mode": "text", "title": "Gems"}})
-        cid, slug = created.json()["id"], created.json()["slug"]
+        cid, slug, build = (created.json()[key] for key in ("id", "slug", "build"))
         calls = self._reset_spy(monkeypatch)
 
         assert client.delete(f"/api/collections/{cid}/poster/image").status_code == 204
 
         row = next(c for c in client.get("/api/collections").json() if c["id"] == cid)
         assert row["poster"]["mode"] == "", "the mode must drop, or nothing can ever revert the artwork"
-        assert calls == [(slug, "collection.poster")]
+        assert calls == [(slug, build, "collection.poster")]
 
     def test_a_row_that_never_had_a_custom_poster_does_not_touch_plex(self, client: TestClient, monkeypatch):
         """Nothing was ever pushed, so there is nothing to revert — and a PMS round-trip per delete

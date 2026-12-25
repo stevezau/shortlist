@@ -50,9 +50,7 @@ def _connect_plex(page: Page, pms_url: str) -> None:
 
     # The picker lists the server and marks the address that answered. The unreachable one it
     # also advertises must be offered but disabled — a guess would have picked the wrong one.
-    # SLOW, not LOAD: proving an address is unreachable means waiting for it to time out, which is
-    # the entire point of testing rather than guessing.
-    expect(page.get_by_text(FakePlexState.friendly_name, exact=True).first).to_be_visible(timeout=SLOW)
+    expect(page.get_by_text(FakePlexState.friendly_name, exact=True).first).to_be_visible(timeout=LOAD)
     working = page.locator("button", has_text=pms_url).first
     expect(working).to_be_enabled(timeout=LOAD)
     # An unreachable address stays CLICKABLE by design — the probe only tried the plex.direct URL

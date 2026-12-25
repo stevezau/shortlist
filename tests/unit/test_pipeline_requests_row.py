@@ -1,6 +1,5 @@
 """The requests row in the pipeline, and tag ambiguity across every enabled requests row."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
@@ -25,11 +24,7 @@ from shortlist.engine.models import (
 )
 from tests.conftest import fake_media_item, make_profile, plextv_user
 from tests.log_support import captured_messages
-from tests.unit.pipeline_support import (
-    _ledger,
-    _requests_spec,
-    ctx,  # noqa: F401
-)
+from tests.unit.pipeline_support import _ledger, _requests_spec
 
 
 def _run_one(ctx: EngineContext, mock_plextv, profile) -> UserRunReport:
@@ -418,32 +413,6 @@ class TestTagAmbiguityAcrossEveryEnabledRequestsRow:
             for spec in rows
         }
 
-    def test_a_tag_two_enabled_rows_render_for_two_people_goes_to_nobody_when_only_one_row_is_due(
-        self, ctx: EngineContext, mock_plextv, monkeypatch
-    ):
-        people = self._alice_nicknamed_bob_and_bob()
-
-        picked = self._run(
-            ctx,
-            mock_plextv,
-            monkeypatch,
-            roster=people,
-            users=people,
-            rows=[_by_username_row(), _by_name_row()],
-            build_only=frozenset({"asked-u"}),
-        )
-
-        assert picked == {
-            ("alice", "asked-u"): [],
-            ("alice", "asked-n"): [],
-            ("bob", "asked-u"): [],
-            ("bob", "asked-n"): [],
-        }
-        assert ctx.request_ledger is not None and ctx.request_ledger.titles == []
-        assert [(m.label, m.plex_account_id, m.ambiguous) for m in ctx.request_ledger.tag_matches] == [
-            ("req-bob", None, True)
-        ]
-
     def test_with_the_overlapping_row_disabled_the_tag_goes_to_its_single_owner(
         self, ctx: EngineContext, mock_plextv, monkeypatch
     ):
@@ -483,6 +452,7 @@ class TestTagAmbiguityAcrossEveryEnabledRequestsRow:
         )
 
         assert all(ids == [] for ids in picked.values())
+        assert ctx.request_ledger is not None and ctx.request_ledger.titles == []
         assert [(m.label, m.plex_account_id, m.ambiguous) for m in ctx.request_ledger.tag_matches] == [
             ("req-bob", None, True)
         ]

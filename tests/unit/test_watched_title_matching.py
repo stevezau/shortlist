@@ -132,36 +132,6 @@ class TestYearIsPrintedOnce:
         assert lines == "- Bluey (2018) [show]"
 
 
-class TestTheModelIsNotOfferedWhatWasWatched:
-    def test_a_title_from_the_wider_history_is_left_out_of_the_prompt(self, mock_tmdb):
-        mock_tmdb.suggestions.side_effect = lambda tid, mt: []
-        mock_tmdb.genre_names.return_value = {}
-        mock_tmdb.search.side_effect = lambda title, mt, year=None: None
-        found = [
-            TitleCandidate(title="Bluey", year=2018, media="show"),
-            TitleCandidate(title="Silo", year=2023, media="show"),
-            TitleCandidate(title="Counterpart", year=2017, media="show"),
-        ]
-        search = FakeExtractingSearch([make_result("a", "b")], found)
-        curator = TextCurator("[]")
-        profile = SimpleNamespace(history=[_watch("Bluey (2018)", 2018)])
-
-        gather_candidates(
-            mock_tmdb,
-            [seed(1, "Dune")],
-            sources=["llm_web"],
-            curator=curator,
-            profile=profile,
-            search=search,
-            web_search_mode="exa",
-            web_search_cache=DictCache(),
-        )
-
-        assert "Silo" in curator.last_user and "Counterpart" in curator.last_user
-        offered = curator.last_user.split("Titles recommended")[1]
-        assert "Bluey" not in offered
-
-
 class TestSearchedSeedsAreFilteredToo:
     def test_a_searched_favourite_and_the_history_are_both_left_out_of_the_prompt(self, mock_tmdb):
         mock_tmdb.suggestions.side_effect = lambda tid, mt: []

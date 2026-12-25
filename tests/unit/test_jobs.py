@@ -1785,7 +1785,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
             # The real shape: `place_rows` NAMES the anchors it refused, so the audit can report each
             # one on its own. It used to return for the whole library on the first bad anchor.
             ctx.plex.place_rows.return_value = placement(
-                anchor="Archive 2019",
+                anchor="top",
                 moved=[],
                 repositioned=0,
                 skipped=True,
@@ -2282,7 +2282,7 @@ class TestScheduledRowVisibility:
     # ---- the write path -------------------------------------------------------------------
 
     def test_a_row_whose_collection_matches_no_spec_is_left_alone(self, app_sessions):
-        """The HIGH finding. A `{top_seed}` title cannot be re-rendered without picks, so if the
+        """A `{top_seed}` title cannot be re-rendered without picks, so if the
         delivery ledger has no key for it the collection matches nothing — and promotion's no-spec
         fallback PROMOTES, which would put a row scheduled OFF onto Home. Under-showing is the safe
         direction for this job, unlike a run."""

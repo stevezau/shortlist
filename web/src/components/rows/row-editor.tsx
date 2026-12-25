@@ -52,6 +52,7 @@ import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { showDaysSummary } from "@/lib/show-days";
 import { hasHome, hasLibrary } from "@/lib/placement";
+import { posterImageVersion } from "@/lib/poster-version";
 import { settingString } from "@/lib/format";
 import {
   queryKeys,
@@ -100,7 +101,7 @@ import {
 } from "@/lib/row-kinds";
 import { nextRunWords, titlesChangeWords } from "@/lib/row-schedule-words";
 import { sentenceCaseHighlights, type RowTemplate } from "@/lib/row-templates";
-import { selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/themes";
+import { followRow, selectsNothing, toSaveBody, useSaveTheme, type PendingTheme } from "@/lib/themes";
 import {
   idleHoldGlobal,
   idleHoldSeed,
@@ -506,11 +507,12 @@ export function RowEditor({
       ? [{ label: "Its list of titles", to: pendingTheme.origin === "ai" ? "a new AI-written list" : "your edited list" }]
       : []),
   ];
+  const themeToSave = pendingTheme && followRow(pendingTheme, input.media);
   // A row with no list has nothing to pick from, and the API refuses a theme that selects nothing.
   const aiBlocked = !aiRow
     ? null
-    : pendingTheme && selectsNothing(pendingTheme.draft)
-      ? pendingTheme.draft.media.includes("movie")
+    : themeToSave && selectsNothing(themeToSave.draft)
+      ? themeToSave.draft.media.includes("movie")
         ? "Add a tag, genre or title."
         : "Add a tag or title."
       : !collection && !pendingTheme
@@ -605,7 +607,7 @@ export function RowEditor({
     saveTheme.mutate(
       {
         id: themeId,
-        body: toSaveBody(pendingTheme, { tokens: tokensSpent, collectionId: collection?.id ?? null }),
+        body: toSaveBody(followRow(pendingTheme, input.media), { tokens: tokensSpent, collectionId: collection?.id ?? null }),
       },
       {
         onSuccess: (theme) => {
@@ -885,6 +887,7 @@ export function RowEditor({
                   onChange={(poster) => set({ poster })}
                   collectionId={collection?.id ?? null}
                   hasImage={hasUpload}
+                  storedVersion={posterImageVersion(collection?.poster)}
                   seasonal={isSeasonal}
                   themed={aiRow}
                 />
@@ -894,6 +897,7 @@ export function RowEditor({
                   input={previewed}
                   collectionId={collection?.id ?? null}
                   hasImage={hasUpload}
+                  imageVersion={posterImageVersion(collection?.poster)}
                   sampleSeason={previewSeason}
                   sampleTheme={previewTheme}
                 />

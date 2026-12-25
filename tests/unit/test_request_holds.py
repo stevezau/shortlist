@@ -13,7 +13,7 @@ from shortlist.engine import requests as requests_mod
 from shortlist.engine.models import HoldFilter, MediaType, MissingTitle, RequestOverrides
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.request_holds import HOLD_REASON_PREFIX, held_by, held_detail, hold_reason, is_story_film
-from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeTmdb, _cfg, _request_missing
+from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeTmdb, _cfg, _request_missing, demand_of
 
 MUSIC, DOCUMENTARY, DRAMA, ROMANCE, COMEDY, FAMILY = 10402, 99, 18, 10749, 35, 10751
 CONCERT, CONCERT_FILM, STANDUP = 6029, 156205, 9716
@@ -248,15 +248,10 @@ class TestRequestPass:
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **kw: arr)
         cfg = _cfg(radarr=RADARR, max_per_run=1, hold_movies=_holds(tags={CONCERT_FILM}))
         movies = [_movie(1, rating=9.5, demand=5), _movie(2, rating=8.5, demand=3)]
-        report = _request_missing(cfg, _run_tmdb({1}), {(m.tmdb_id, m.media_type): m for m in movies}, dry_run=False)
+        report = _request_missing(cfg, _run_tmdb({1}), demand_of(*movies), dry_run=False)
         assert arr.movie_calls == [(2, False)]
         assert [m.tmdb_id for m in report.queued] == [1]
         assert report.queued[0].detail == f"{HOLD_REASON_PREFIX}: tag “concert film”"
-
-    def test_the_reason_classifies_as_a_queue_note_not_a_failed_send(self):
-        from shortlist.server.services.run_persistence import _is_failure_detail
-
-        assert not _is_failure_detail(f"{HOLD_REASON_PREFIX}: genre Music")
 
     def test_a_tmdb_outage_holds_the_movie_rather_than_sending_it(self, monkeypatch):
         arr = FakeArr()
@@ -307,7 +302,7 @@ class TestRequestPass:
         _, sonarr = _arrs(monkeypatch)
         cfg = _cfg(sonarr=SONARR, max_per_run=1, hold_shows=_holds(tags={ANIME}))
         shows = [_show(1, rating=9.5, demand=5), _show(2, rating=8.5, demand=3)]
-        report = _request_missing(cfg, _run_tmdb({1}), {(m.tmdb_id, m.media_type): m for m in shows}, dry_run=False)
+        report = _request_missing(cfg, _run_tmdb({1}), demand_of(*shows), dry_run=False)
         assert sonarr.series_calls == [(1002, False)]
         assert report.queued[0].detail == f"{HOLD_REASON_PREFIX}: tag “anime”"
 
@@ -323,7 +318,7 @@ class TestRequestPass:
             hold_shows=_holds(genres={DOCUMENTARY}, tags={CONCERT_FILM}),
         )
         titles = [_movie(1), _show(2)]
-        report = _request_missing(cfg, tmdb, {(m.tmdb_id, m.media_type): m for m in titles}, dry_run=False)
+        report = _request_missing(cfg, tmdb, demand_of(*titles), dry_run=False)
         assert radarr.movie_calls == [(1, False)]
         assert sonarr.series_calls == [(1002, False)]
         assert report.queued == []

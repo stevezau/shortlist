@@ -4,7 +4,7 @@ import type { LucideIcon } from "lucide-react";
 
 import { StatusCell, StatusRow, StatusStrip } from "@/components/status-strip";
 import { Badge } from "@/components/ui/badge";
-import { formatDuration, people, runElapsedMs, runStatusLabel } from "@/lib/format";
+import { failedSummary, formatDuration, people, runElapsedMs, runStatusLabel } from "@/lib/format";
 import { sourceLabel } from "@/lib/pick-provenance";
 import { nameList, runPrivacyVerdict } from "@/lib/run-privacy";
 import { builtRowSlugs } from "@/lib/run-rows";
@@ -112,7 +112,7 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
   const peopleTone =
     failed > 0
       ? "error"
-      : (skipped > 0 && sharedBuilt === 0) || run.status === "error"
+      : (skipped > 0 && sharedBuilt === 0) || (run.status === "error" && !s.shared_error)
         ? "warn"
         : undefined;
   return (
@@ -152,7 +152,8 @@ export function RunStatTiles({ run, displayName }: { run: RunDetail; displayName
                   : `${skipped} skipped`
                 : // Everyone can succeed while the RUN fails (a refused share filter belongs to no
                   // person), so a failed run says so here. A healthy one needs no words.
-                  run.status === "error"
+                  // A failed shared row is no person's failure; the Result cell names it.
+                  run.status === "error" && !s.shared_error
                   ? (s.users_ok ?? 0) > 0
                     ? "built, but not promoted"
                     : "nobody was built"
@@ -275,7 +276,7 @@ function MetaFact({
  * filter on `ok`/`error`) — it is an OK run whose privacy measurement flagged somebody.
  */
 function ResultCell({ run }: { run: RunDetail }) {
-  const failed = run.stats.users_error ?? 0;
+  const failed = failedSummary(run.stats);
   if (run.status === "ok") {
     const health = runHealth(run);
     const warned = health.warnings > 0;
@@ -292,7 +293,7 @@ function ResultCell({ run }: { run: RunDetail }) {
             "OK"
           )
         }
-        sub={failed > 0 ? `${people(failed)} failed` : undefined}
+        sub={failed || undefined}
       />
     );
   }
@@ -305,9 +306,7 @@ function ResultCell({ run }: { run: RunDetail }) {
         sub={
           run.promotion_blockers.length > 0
             ? "Nothing was promoted"
-            : failed > 0
-              ? `${people(failed)} failed`
-              : "Didn’t finish cleanly"
+            : failed || "Didn’t finish cleanly"
         }
       />
     );

@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from typing import ClassVar
 
 import pytest
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import (
     MediaType,
@@ -27,7 +28,6 @@ from shortlist.server.services.run_persistence import (
     reconcile_watched,
 )
 from shortlist.server.services.sse import EventBus
-from tests.db_helpers import disposing_engine
 from tests.watch_fixtures import live_row, personal_delivery
 
 
@@ -794,25 +794,22 @@ class TestExclusionsSkippedAreAudited:
 
 
 class TestReconcileCommitsPerPerson:
-    def test_reconcile_watched_commits_once_per_person_so_the_write_lock_is_not_held_for_the_whole_pass(self, tmp_path):
+    def test_reconcile_watched_commits_once_per_person_so_the_write_lock_is_not_held_for_the_whole_pass(
+        self, seeded_sessions: sessionmaker
+    ):
         from sqlalchemy import event
 
-        from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+        with seeded_sessions() as session:
+            for n in range(3):
+                session.add(User(plex_account_id=700 + n, username=f"u{n}", slug=f"u{n}", enabled=True))
+            session.commit()
+        commits: list[int] = []
+        event.listen(seeded_sessions.kw["bind"], "commit", lambda conn: commits.append(1))
+        profiles = [type("P", (), {"slug": f"u{n}", "history": [], "history_complete": False})() for n in range(3)]
 
-        run_migrations(tmp_path)
-        with disposing_engine(make_engine(tmp_path)) as engine:
-            factory = make_session_factory(engine)
-            with factory() as session:
-                for n in range(3):
-                    session.add(User(plex_account_id=700 + n, username=f"u{n}", slug=f"u{n}", enabled=True))
-                session.commit()
-            commits: list[int] = []
-            event.listen(engine, "commit", lambda conn: commits.append(1))
-            profiles = [type("P", (), {"slug": f"u{n}", "history": [], "history_complete": False})() for n in range(3)]
+        reconcile_watched(seeded_sessions, profiles, {})
 
-            reconcile_watched(factory, profiles, {})
-
-            assert len(commits) >= 3
+        assert len(commits) >= 3
 
 
 class TestFinalizeKeepsTheRunScope:
@@ -826,6 +823,14 @@ class TestFinalizeKeepsTheRunScope:
         _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", ok=1, errors=0)
         assert run.stats["scope"] == scope
         assert "expected_users" not in run.stats and "expected_rows" not in run.stats
+
+    def test_what_the_run_was_asked_for_survives_finalize(self):
+        requested = {"user_ids": None, "collection_ids": [3], "dry_run": True}
+        run = Run(trigger="manual", status="running", stats={"requested": requested})
+
+        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", ok=1, errors=0)
+
+        assert run.stats["requested"] == requested
 
 
 class TestSlowSmartCollectionsAreStored:
