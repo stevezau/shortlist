@@ -312,6 +312,61 @@ class TestAJobQueuedDuringADrainStillRuns:
 
         assert _job(state.sessions, late).status == "done"
 
+    def test_a_long_job_holds_up_neither_reads_nor_the_request_that_queued_one(self, state):
+        """A writer in progress must not delay a backup or a notification, and a second writer stays queued."""
+        started, release = threading.Event(), threading.Event()
+
+        @jobs.handler("t.slow")
+        def slow(st, payload) -> dict:
+            started.set()
+            release.wait(10)
+            return {}
+
+        jobs.handler("t.writer")(lambda st, payload: {})
+        jobs._HANDLERS["backup.take"] = lambda st, payload: {}
+        jobs.enqueue(state.sessions, "t.slow")
+
+        async def scenario() -> tuple[int, int]:
+            first = asyncio.create_task(jobs.run_pending(state))
+            try:
+                assert await asyncio.to_thread(started.wait, 5)
+                writer = jobs.enqueue(state.sessions, "t.writer")
+                backup = jobs.enqueue(state.sessions, "backup.take")
+                assert await asyncio.wait_for(jobs.run_pending(state), timeout=5) == 1
+                assert _job(state.sessions, backup).status == "done"
+                assert _job(state.sessions, writer).status == "queued"
+            finally:
+                release.set()
+            await asyncio.wait_for(first, timeout=10)
+            await asyncio.wait_for(asyncio.gather(*jobs._drain_lifecycle(state).tasks), timeout=10)
+            await jobs.shutdown_background(state)
+            return writer, backup
+
+        writer, _ = asyncio.run(scenario())
+
+        assert _job(state.sessions, writer).status == "done"
+
+    def test_a_writer_that_drains_from_inside_itself_does_not_wait_for_its_own_turn(self, state):
+        """`sync.users` queues a privacy pass and drains while it is still running."""
+        queued: list[int] = []
+
+        async def outer(st, payload) -> dict:
+            queued.append(jobs.enqueue(st.sessions, "t.inner"))
+            await jobs.run_pending(st)
+            return {}
+
+        jobs._HANDLERS["t.outer"] = outer
+        jobs.handler("t.inner")(lambda st, payload: {})
+        jobs.enqueue(state.sessions, "t.outer")
+
+        async def scenario() -> None:
+            await asyncio.wait_for(jobs.run_pending(state), timeout=5)
+            await asyncio.wait_for(asyncio.gather(*jobs._drain_lifecycle(state).tasks), timeout=5)
+
+        asyncio.run(scenario())
+
+        assert _job(state.sessions, queued[0]).status == "done"
+
     def test_a_playback_wake_during_a_drain_starts_nothing_else(self, state):
         """A playback event may only run the read-only kind it asked for, so finding the drain busy must not
         turn into a full drain of everything queued behind it."""
@@ -462,8 +517,8 @@ class TestReaderWriterConcurrency:
         Jobs deferring to runs via `_plex_busy` used to be one-directional: it stopped a job STARTING
         during a run, but a writer already mid-flight kept merging share filters straight through the
         start of one. Runs now hold the same lock, and a writer that finds a run in progress stands
-        down rather than queueing behind it — a run holds the lock for its whole duration, and
-        `_drain` awaits its tasks while holding the drain lock, so parking would freeze the queue.
+        down rather than queueing behind it — a run holds the lock for its whole duration, so parking
+        would hold every other writer behind it.
         """
 
         async def scenario():
@@ -486,8 +541,8 @@ class TestReaderWriterConcurrency:
 
     def test_a_writer_gives_up_on_the_lock_rather_than_parking_for_ever(self, app_sessions, state, monkeypatch):
         """Bounds the late race: a run can take the lock between a writer's `_plex_busy` check and its
-        acquire. Without a cap the writer waits for the run's full duration, inside a `finally` the
-        drain lock is held across — freezing every other job, readers included."""
+        acquire. Without a cap the writer waits for the run's full duration, holding every other writer
+        behind it."""
         monkeypatch.setattr(jobs, "WRITER_LOCK_WAIT_S", 0.2)
 
         async def scenario():

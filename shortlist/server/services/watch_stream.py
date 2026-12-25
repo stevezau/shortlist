@@ -807,11 +807,9 @@ class WatchStream:
                     .first()
                 )
                 if pending is not None:
-                    # Already queued — but still WAKE. `run_pending` returns immediately when a
-                    # drain is already in flight, so an earlier wake can no-op and leave its job
+                    # Already queued — but still WAKE. An earlier wake can fail and leave its job
                     # sitting; without a nudge here the next session start returns at this line and
                     # nothing ever retries, which is the whole tick wait coming back silently.
-                    # A wake against a held lock costs one `locked()` check.
                     self._wake_the_worker()
                     return
             jobs.enqueue(self._sessions, "watch.reconcile")

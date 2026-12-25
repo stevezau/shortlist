@@ -549,13 +549,42 @@ async def drain_now(state, reason: str) -> None:
         )
 
 
+#: How many read-only jobs may run at once. Dial to 1 if a PMS complains about the concurrency.
+DEFAULT_MAX_PARALLEL_READONLY = 3
+
+
 @dataclass
 class _DrainLifecycle:
+    """What this app's drains share."""
+
     tasks: set[asyncio.Task] = field(default_factory=set)
     closing: bool = False
-    # Set by a drain that found the loop busy. The running drain may have finished claiming already,
-    # so it starts one more pass when it is done; otherwise the job waits for the next tick.
-    rerun: bool = False
+    # Set by a full drain that left the writers queued because another drain was running its own. That one starts
+    # another pass when its writers are done; otherwise the job would wait for the next tick.
+    writers_left: bool = False
+    #: The loop the three below belong to (see `_WRITER_LOCKS`).
+    loop: asyncio.AbstractEventLoop | None = None
+    #: Held while claiming, never while a job runs.
+    claiming: asyncio.Lock = field(default_factory=asyncio.Lock)
+    #: Held by the one drain that is running writers.
+    writing: asyncio.Lock = field(default_factory=asyncio.Lock)
+    #: The read-only jobs' slots, shared by every drain, and how many it was made with.
+    readers: asyncio.Semaphore = field(default_factory=lambda: asyncio.Semaphore(DEFAULT_MAX_PARALLEL_READONLY))
+    reader_slots: int = DEFAULT_MAX_PARALLEL_READONLY
+
+    def on_this_loop(self) -> None:
+        """Fresh locks and slots for a new event loop."""
+        loop = asyncio.get_running_loop()
+        if self.loop is not loop:
+            self.loop = loop
+            self.claiming, self.writing = asyncio.Lock(), asyncio.Lock()
+            self.readers = asyncio.Semaphore(self.reader_slots)
+
+    def reader_limit(self, slots: int) -> asyncio.Semaphore:
+        """The shared slots, remade when the setting has changed. Jobs already waiting keep the old ones."""
+        if slots != self.reader_slots:
+            self.reader_slots, self.readers = slots, asyncio.Semaphore(slots)
+        return self.readers
 
 
 def _drain_lifecycle(state) -> _DrainLifecycle:
@@ -927,8 +956,6 @@ def _plex_busy(state) -> bool:
     return bool(service is not None and getattr(service, "is_running", lambda: False)())
 
 
-_DRAIN_LOCK = asyncio.Lock()
-
 #: Per-event-loop locks. An `asyncio.Lock` binds itself to the loop of the first `await` that
 #: CONTENDS on it and raises from any other loop thereafter — so a single module-level lock is only
 #: safe while the process has exactly one loop for its lifetime. The server does; a test suite that
@@ -961,9 +988,6 @@ def plex_writer_lock() -> asyncio.Lock:
         _WRITER_LOCKS[loop] = lock
     return lock
 
-
-#: How many read-only jobs may run at once. Dial to 1 if a PMS complains about the concurrency.
-DEFAULT_MAX_PARALLEL_READONLY = 3
 
 #: How long a writer will wait for the writer lock before standing down and requeueing.
 #:
@@ -1003,12 +1027,11 @@ async def drain_kind(state, kind: str) -> int:
 async def run_pending(state) -> int:
     """Drain the queue. Returns how many jobs were dispatched.
 
-    One drain runs at a time, and it lasts until every job it claimed has finished. Within it, read-only
-    kinds go out concurrently up to `jobs.max_parallel_readonly`; anything that writes to Plex takes
-    `plex_writer_lock`.
-
-    A caller that finds a drain running returns immediately rather than queueing behind it in a request
-    path. Its job waits for that drain to finish, however long its jobs take, and then gets one more pass.
+    A drain claims what is queued, runs it and waits for those jobs, so a caller can read its job's result.
+    Drains overlap: a long job holds up only the jobs that cannot run beside it. Read-only kinds share
+    `jobs.max_parallel_readonly` slots across every drain. Anything that writes to Plex runs one at a time, and
+    a drain that finds another running writers leaves its writers queued and returns: a request never waits
+    behind someone else's write. The drain that is writing picks them up with one more pass when it is done.
 
     It does not bail on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up the
     database or re-reading the roster while a run is on is harmless.
@@ -1024,17 +1047,7 @@ async def _run_tracked_drain(state, only_kind: str | None = None) -> int:
     async def run() -> int:
         if lifecycle.closing:
             return 0
-        if _DRAIN_LOCK.locked():
-            # Only a full drain asks for one: a playback wake may start nothing but its own read-only kind.
-            lifecycle.rerun = lifecycle.rerun or only_kind is None
-            return 0
-        async with _DRAIN_LOCK:
-            lifecycle.rerun = False  # this drain claims everything queued so far
-            ran = await _drain(state, state.sessions, only_kind=only_kind)
-        if lifecycle.rerun:
-            # Its own task, so a request that started this drain does not also wait for work it did not queue.
-            drain_in_background(state, "work queued while the queue was draining")
-        return ran
+        return await _drain(state, state.sessions, only_kind=only_kind)
 
     task = asyncio.create_task(run())
     _track_drain(lifecycle, task)
@@ -1126,9 +1139,8 @@ async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
 
     Waiting behind ANOTHER JOB is fine and necessary — "disable everyone" queues one `user.cleanup`
     per person and drains them inline, and they have to run serially, not one-per-drain. Waiting
-    behind a RUN is not: a run holds the lock for its whole duration, and `_drain` awaits every task
-    it dispatched inside a `finally` while holding `_DRAIN_LOCK`, so a parked writer would freeze the
-    entire queue — readers included — for the length of the run.
+    behind a RUN is not: a run holds the lock for its whole duration, so a parked writer would hold
+    every other writer, and whoever is waiting on this drain, for the length of the run.
 
     So the wait is bounded two ways: skip entirely if a run is already in flight, and cap the wait for
     the lock so losing a late race costs a minute rather than an hour. Standing down is not a failure,
@@ -1174,43 +1186,69 @@ async def _guarded(dispatch: Coroutine, sessions, job_id: int, kind: str) -> Non
 
 
 async def _drain(state, sessions, only_kind: str | None = None) -> int:
+    lifecycle = _drain_lifecycle(state)
+    lifecycle.on_this_loop()
     readers: list[tuple[int, str]] = []
     writers: list[tuple[int, str]] = []
-    sem = asyncio.Semaphore(_max_parallel_readonly(state))
-    try:
-        while True:
-            busy = _plex_busy(state)
-            claimed = await _off_loop(
-                _claim, sessions, allow_writers=not busy, allow_history=not busy, only_kind=only_kind
-            )
-            if claimed is None:
-                break
-            (writers if writes_plex(claimed[1]) else readers).append(claimed)
-    finally:
-        # Dispatched once claiming is over, so a job put straight back is not claimed again by this drain.
-        started = [
-            asyncio.create_task(_guarded(_run_reader(sem, state, sessions, *job), sessions, *job)) for job in readers
-        ]
-        if writers:
-            # Writers are SERIALISED by the Plex lock anyway, so dispatching them as N concurrent tasks
-            # just puts N-1 of them in a 60s `wait_for` on that lock. One sequential runner instead:
-            # claim order, no contention, and a run can still interleave because the lock is taken per job.
-            async def _run_writers_in_order() -> None:
-                for job in writers:
-                    await _guarded(_run_writer(state, sessions, *job), sessions, *job)
-
-            started.append(asyncio.create_task(_run_writers_in_order()))
-        # Await everything dispatched before returning: callers (and tests) treat a completed
-        # `run_pending` as "the queue was drained", and a detached task outliving it would make
-        # "did that job run?" unanswerable.
-        if started:
-            # `return_exceptions` so one bad task never strands the others — but the results are
-            # LOOKED AT. Swallowing them silently is how a job that never ran looked like a job that
-            # ran and did nothing.
-            for outcome in await asyncio.gather(*started, return_exceptions=True):
-                if isinstance(outcome, BaseException):
-                    logger.opt(exception=outcome).error("job dispatch failed")
+    started: list[asyncio.Task] = []
+    async with lifecycle.claiming:
+        # Read once, before anything is awaited: the drain that is writing releases the flag it finds here. This
+        # also covers a handler that drains from inside a writer (`sync.users`), which must not wait on itself.
+        others_writing = lifecycle.writing.locked()
+        if others_writing and only_kind is None:
+            lifecycle.writers_left = True
+        try:
+            while True:
+                busy = _plex_busy(state)
+                claimed = await _off_loop(
+                    _claim,
+                    sessions,
+                    allow_writers=not busy and not others_writing,
+                    allow_history=not busy,
+                    only_kind=only_kind,
+                )
+                if claimed is None:
+                    break
+                (writers if writes_plex(claimed[1]) else readers).append(claimed)
+        finally:
+            # Dispatched once claiming is over, so a job put straight back is not claimed again by this drain.
+            if readers:
+                slots = lifecycle.reader_limit(_max_parallel_readonly(state))
+                started = [
+                    asyncio.create_task(_guarded(_run_reader(slots, state, sessions, *job), sessions, *job))
+                    for job in readers
+                ]
+            if writers:
+                await lifecycle.writing.acquire()  # free: only a claimer takes it, and we hold `claiming`
+                started.append(asyncio.create_task(_run_writers(state, sessions, lifecycle, writers)))
+    # Await everything dispatched before returning: callers (and tests) treat a completed
+    # `run_pending` as "what was queued has run", and a detached task outliving it would make
+    # "did that job run?" unanswerable.
+    if started:
+        # `return_exceptions` so one bad task never strands the others — but the results are
+        # LOOKED AT. Swallowing them silently is how a job that never ran looked like a job that
+        # ran and did nothing.
+        for outcome in await asyncio.gather(*started, return_exceptions=True):
+            if isinstance(outcome, BaseException):
+                logger.opt(exception=outcome).error("job dispatch failed")
     return len(readers) + len(writers)
+
+
+async def _run_writers(state, sessions, lifecycle: _DrainLifecycle, writers: list[tuple[int, str]]) -> None:
+    """One drain's writers, one after another in claim order. The caller has taken `lifecycle.writing`.
+
+    Writers are serialised by the Plex lock anyway, so running them as concurrent tasks would just put all but one
+    of them in a timed wait on that lock. A run can still interleave, because the lock is taken per job.
+    """
+    try:
+        for job in writers:
+            await _guarded(_run_writer(state, sessions, *job), sessions, *job)
+    finally:
+        lifecycle.writing.release()
+        if lifecycle.writers_left:
+            lifecycle.writers_left = False
+            # Its own task, so a request that started this drain does not also wait for work it did not queue.
+            drain_in_background(state, "work queued while the queue was writing")
 
 
 # --- handlers ---------------------------------------------------------------------------------
@@ -1563,8 +1601,8 @@ async def _sync_history(state, payload: dict) -> dict:
     the queue retries it. Reads only — nothing on Plex changes.
 
     Not started while a run is in flight (`_claimable`): `sync_watched` takes `RunService._lock`, which a
-    run holds for its whole duration, and `_drain` awaits every task it dispatched while holding
-    `_DRAIN_LOCK`, so waiting here would freeze the entire queue. The job stays queued and the next
+    run holds for its whole duration, so waiting here would hold a reader slot, and whoever waits on this drain,
+    for the length of the run. The job stays queued and the next
     drain picks it up.
     """
     from shortlist.server.services.watch_sync import plex_is_connected
