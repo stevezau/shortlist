@@ -71,6 +71,7 @@ import {
   watchedSummary,
   webMechanism,
   type LibraryView,
+  type WebSearch,
 } from "@/lib/trace";
 import { traceReadingLine, useScrollSpy } from "@/lib/use-scroll-spy";
 import type {
@@ -87,21 +88,11 @@ import type {
   TraceWatch,
   TraceWeb,
   TraceSelection,
+  TraceWatchlistTitle,
 } from "@/lib/types";
 import { coarseHitArea } from "@/lib/hit-area";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
-
-/** One saved title a watchlist row considered (`engine/watchlist_row.py`). */
-interface TraceWatchlistTitle {
-  tmdb_id: number;
-  media_type: "movie" | "show";
-  title: string;
-  /** A requests row's vocabulary — see {@link requestResultLabel}. */
-  result: string;
-}
-
-type SelectionEntry = TraceSelection & { watchlist?: TraceWatchlistTitle[] };
 
 /** Rows filled from a list Shortlist already holds. Nothing is searched for or ranked for them. */
 const LEDGER_DECISIONS: ReadonlySet<TraceSelection["decision"]> = new Set(["requests", "watchlist"]);
@@ -711,7 +702,7 @@ function LibraryFlow({
   lib: LibraryView;
   userId?: number;
   ratings?: TraceRatings;
-  selection?: SelectionEntry[];
+  selection?: TraceSelection[];
   rowWindows?: Record<string, number>;
   /** Row slug → the row's configured name, so the shortlist and delivery lines can name a row the
    *  way the owner does rather than by its slug. Empty is safe: the slug is the fallback. */
@@ -721,8 +712,7 @@ function LibraryFlow({
   sharedRow?: boolean;
 }) {
   const prose = MEDIA_IN_PROSE[lib.media] ?? MEDIA_IN_PROSE.both;
-  const hasWeb = Boolean(lib.web || lib.webSource);
-  const placesSearched = lib.sources.length + (hasWeb ? 1 : 0);
+  const placesSearched = lib.sources.length + (lib.web.length > 0 ? 1 : 0);
   const totalWatched = lib.watchedMovies + lib.watchedShows;
   const deliveredCount = lib.delivered.reduce((n, b) => n + b.picks.length, 0);
   // Cold start pulls the highest-rated titles on the server, so there's no seed, no search fan-out, and
@@ -884,7 +874,6 @@ function LibraryFlow({
               <SourcesFlow
                 sources={lib.sources}
                 web={lib.web}
-                webSource={lib.webSource}
                 discoverGenres={lib.discoverGenres}
               />
             ),
@@ -945,7 +934,8 @@ function LibraryFlow({
   const steps: FlowStepDef[] = defs.map((def, i) => ({ ...def, n: i + 1 }));
 
   const stepPicker = useRef<HTMLLabelElement>(null);
-  const active = useScrollSpy(steps.map((s) => s.id), stepPicker);
+  // A pixel of slack: a jump lands on the line, give or take a fraction.
+  const active = useScrollSpy(steps.map((s) => s.id), () => traceReadingLine(stepPicker.current) + 1);
   const highlight = useRef<{ section: HTMLElement; timer: ReturnType<typeof setTimeout> } | null>(null);
   useEffect(() => () => {
     if (highlight.current) {
@@ -1159,7 +1149,7 @@ function RequestsTable({
       <TableBody>
         {requests.map((request) => (
           <TableRow key={`${request.tmdb_id}:${request.media_type}`}>
-            <TableCell className="font-medium">{request.title}</TableCell>
+            <TableCell className="font-medium">{request.title || `TMDB id ${request.tmdb_id}`}</TableCell>
             {/* A date stays on one line: at phone width the table's own container scrolls, which
                 reads better than "Sep / 16, / 2026" stacked three high. */}
             <TableCell className="whitespace-nowrap text-muted-foreground">
@@ -1419,15 +1409,13 @@ function seedWhy(s: TraceSeed): string {
 function SourcesFlow({
   sources,
   web,
-  webSource,
   discoverGenres,
 }: {
   sources: TraceSource[];
-  web: TraceWeb | null;
-  webSource: TraceSource | null;
+  web: WebSearch[];
   discoverGenres: Record<string, string[]>;
 }) {
-  const branchCount = sources.length + (web || webSource ? 1 : 0);
+  const branchCount = sources.length + (web.length > 0 ? 1 : 0);
   if (branchCount === 0)
     return <Muted>No candidate sources ran for this library.</Muted>;
   return (
@@ -1449,10 +1437,19 @@ function SourcesFlow({
             <SourceCard src={src} discoverGenres={discoverGenres} />
           </li>
         ))}
-        {(web || webSource) && (
-          <li className="relative py-3">
+        {web.length > 0 && (
+          <li className="relative space-y-6 py-3">
             <BranchConnector />
-            <WebSourceCard web={web} source={webSource} />
+            {web.map((search, i) => (
+              <div key={i} className="space-y-2">
+                {web.length > 1 && (
+                  <p className="text-xs font-medium text-muted-foreground">
+                    Search {i + 1} of {web.length}. Some of their rows here search separately.
+                  </p>
+                )}
+                <WebSourceCard web={search.trace} source={search.source} />
+              </div>
+            ))}
           </li>
         )}
       </ul>
@@ -1526,6 +1523,7 @@ function SourceCard({
                 {src.contributed.toLocaleString()} new title
                 {src.contributed === 1 ? "" : "s"} to the pool.
               </p>
+              <PartialFailure source={src} />
               {(kept > 0 || droppedCount > 0) && (
                 <>
                   {/* The two numbers count DIFFERENT things, so the second line names its own
@@ -1794,6 +1792,13 @@ function RequestOutcomeTag({ request }: { request: TraceRequestOutcome }) {
   );
 }
 
+/** A source that still answered but lost something: some lookups, or all of them for one of the
+ *  library's rows while another's worked. */
+function PartialFailure({ source }: { source: TraceSource | null }) {
+  if (source?.status !== "ok" || !source.detail) return null;
+  return <p className="text-xs text-warning">Part of this search failed: {source.detail}</p>;
+}
+
 /** The AI web-search branch. This is a TWO-step source and the UI must say so, because the two
  *  steps look alike but aren't: (A) real web searches run — one per seed, via Exa and/or the model's
  *  own built-in search — and (B) the AI then READS all those results and proposes titles to watch.
@@ -1866,6 +1871,7 @@ function WebSourceCard({
           Couldn’t reach it: {source.detail}
         </p>
       )}
+      <PartialFailure source={source} />
 
       <div className="mt-3 space-y-4">
         {searches.length > 0 && (
@@ -1947,7 +1953,7 @@ function WebSourceCard({
                   Step 2
                 </span>
               )}
-              Titles the AI then suggested
+              {web?.unpicked ? "Titles straight from the web search" : "Titles the AI then suggested"}
               <span className="ml-1 font-normal text-muted-foreground">
                 (a check made this library&rsquo;s shortlist; the rest show why
                 they didn&rsquo;t)

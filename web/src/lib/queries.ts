@@ -35,6 +35,7 @@ import type {
   User,
   UserPatch,
   WatchedFilters,
+  WebPromptPreviewInput,
   SsoSettingsInput,
 } from "./types";
 
@@ -150,6 +151,40 @@ export const queryKeys = {
   supportHealth: ["support", "health"] as const,
   setupServers: ["setup", "servers"] as const,
 };
+
+/**
+ * The built-in web search wording. `recency` is the Recent releases it follows, so it is part of the key;
+ * `body` is what the server is asked with, which may leave it to the server's own saved value.
+ */
+export function useBuiltinWebPrompt(
+  backend: string,
+  recency: number | null,
+  body: WebPromptPreviewInput,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: queryKeys.webPromptPreviewBuiltin(backend, recency),
+    queryFn: () => api.previewWebPrompt(body),
+    enabled,
+  });
+}
+
+/** The system prompt a row's own instructions would send. `recency` as for `useBuiltinWebPrompt`. */
+export function useRowWebPrompt(
+  backend: string,
+  instructions: NonNullable<WebPromptPreviewInput["ai_instructions"]>,
+  recency: number | null,
+  body: WebPromptPreviewInput,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: queryKeys.webPromptPreview(backend, instructions.mode, instructions.text, recency),
+    queryFn: () => api.previewWebPrompt({ ...body, ai_instructions: instructions }),
+    enabled,
+    // Keeps the last prompt on screen while the next one loads, rather than a skeleton per pause in typing.
+    placeholderData: keepPreviousData,
+  });
+}
 
 /**
  * Every account's share filter, read live from plex.tv on each call.
@@ -1213,6 +1248,7 @@ export function useReport(window: ReportWindow = "30") {
 export function useSyncWatched() {
   const queryClient = useQueryClient();
   useSSE({
+    onReconnect: () => void queryClient.invalidateQueries({ queryKey: queryKeys.report }),
     onSyncFinished: (event) => {
       // Both kinds move the report: `watched` is the nightly sync re-reading Plex, `credited` is the
       // live pass that runs the moment someone stops playing a pick. They are separate kinds because

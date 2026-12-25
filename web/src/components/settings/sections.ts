@@ -1,3 +1,8 @@
+import { SEARCH_BACKENDS } from "@/lib/sources";
+
+/** The Privacy page's switch: one name for it on the page, in the settings search and in the docs. */
+export const DISABLED_SEE_NOTHING_LABEL = "Disabled people see no rows at all";
+
 /** The four Settings tabs, in display order. Each is its own address: `/settings/<value>`. */
 export const SETTINGS_TABS = [
   { value: "connections", label: "Connections" },
@@ -110,13 +115,18 @@ export type SettingsSearchEntry = {
 
 const at = (tab: SettingsTab, anchor: string) => `/settings/${tab}#${anchor}`;
 
+/** The search backends by name, so typing one finds where it is set up. */
+const EXTERNAL_BACKENDS = SEARCH_BACKENDS.filter((backend) => backend.value !== "native")
+  .map((backend) => backend.label.toLowerCase())
+  .join(" ");
+
 const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "AI assistants", keywords: "mcp chatgpt claude codex connect connection assistant access permissions", to: "/assistant-access", where: "Connections & permissions" },
   { label: "Plex", keywords: "server address token pms", to: at("connections", "connection-plex"), where: "Connections" },
   { label: "TMDB", keywords: "api key catalogue posters", to: at("connections", "connection-tmdb"), where: "Connections" },
   {
     label: "AI web search",
-    keywords: "ai provider model anthropic claude openai gpt gemini google ollama local exa searxng keenable curator key",
+    keywords: `ai provider model anthropic claude openai gpt gemini google ollama local ${EXTERNAL_BACKENDS} curator key`,
     to: at("connections", "connection-llm"),
     where: "Connections",
   },
@@ -129,7 +139,7 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Webhook", keywords: "discord slack ntfy gotify home assistant n8n alerts header", to: at("connections", "connection-notify"), where: "Connections" },
   { label: "Send alerts to a webhook", keywords: "notifications what to send events failed run", to: at("connections", "notifications"), where: "Connections" },
   { label: "Title sources", keywords: "tmdb similar discover trakt related candidates", to: at("defaults", "sources"), where: "Defaults" },
-  { label: "AI web search", keywords: "web search exa searxng keenable what to watch next", to: at("defaults", "sources"), where: "Defaults" },
+  { label: "AI web search", keywords: `web search ${EXTERNAL_BACKENDS} what to watch next`, to: at("defaults", "sources"), where: "Defaults" },
   { label: "Titles refresh every", keywords: "cadence nightly weekly monthly never days refresh", to: at("defaults", "refresh-days"), where: "Defaults" },
   { label: "Already-watched titles", keywords: "watched familiar rewatch percent", to: at("defaults", "watched-pct"), where: "Defaults" },
   { label: "Recent releases", keywords: "recency newer year preference", to: at("defaults", "recency"), where: "Defaults" },
@@ -157,8 +167,8 @@ const SETTINGS_SEARCH_INDEX: SettingsSearchEntry[] = [
   { label: "Pause all people", keywords: "pause resume stop", to: at("system", "pause-all"), where: "System" },
   { label: "Full uninstall", keywords: "uninstall remove restore danger", to: at("system", "danger"), where: "System" },
   {
-    label: "Disabled users see nothing",
-    keywords: "privacy disabled hide shared rows",
+    label: DISABLED_SEE_NOTHING_LABEL,
+    keywords: "privacy disabled users hide shared rows",
     to: "/privacy",
     where: "Moved to Privacy",
     moved: true,

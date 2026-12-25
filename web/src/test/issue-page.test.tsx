@@ -1189,7 +1189,7 @@ it("filters the check catalogue without running a check", async () => {
   expect(supportHealth).toHaveBeenCalledTimes(healthReads);
 
   await userEvent.clear(screen.getByRole("searchbox", { name: "Search diagnostic checks" }));
-  await userEvent.type(screen.getByRole("searchbox", { name: "Search diagnostic checks" }), "matched to a TMDB id");
+  await userEvent.type(screen.getByRole("searchbox", { name: "Search diagnostic checks" }), "number of titles");
   expect(screen.getByRole("button", { name: /libraries shortlist can see/i })).toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /ai activity/i })).toBeNull();
   expect(screen.queryByRole("button", { name: /ask plex directly/i })).toBeNull();
@@ -1213,6 +1213,23 @@ describe("IssuePage — a typed name", () => {
   it("finds the person by display name, ignoring case, and asks by their slug", async () => {
     renderPage();
     await userEvent.type(await openPerson(), "chris");
+    expect(screen.queryByText(/on this server is called/i)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
+
+    await waitFor(() => expect(supportPerson).toHaveBeenCalledWith("robin_test"));
+  });
+
+  it("takes a Plex username that differs from the name Shortlist files them under", async () => {
+    supportSuggestions.mockResolvedValue({
+      people: [
+        { slug: "robin_test", display_name: "Chris", username: "Robin.Test-TV", enabled: true },
+        { slug: "sam_test", display_name: "sam_test", username: "sam_test", enabled: false },
+      ],
+      titles: [],
+    });
+    renderPage();
+    await userEvent.type(await openPerson(), "robin.test-tv");
+
     expect(screen.queryByText(/on this server is called/i)).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
 

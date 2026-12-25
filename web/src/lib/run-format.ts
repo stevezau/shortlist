@@ -1,5 +1,5 @@
 import type { RunDetail, RunLogEntry } from "@/lib/types";
-import { joinList } from "@/lib/format";
+import { joinList, plural } from "@/lib/format";
 import { personName } from "@/lib/user-names";
 import {
   isServerStage,
@@ -175,7 +175,7 @@ export function tokenStepBreakdown(byStep?: Record<string, number>): string {
  * serves Exa and a self-hosted SearXNG. */
 export function webSearchSummary(count?: number): string {
   if (!count) return "";
-  return ` · ${count} web search${count === 1 ? "" : "es"}`;
+  return ` · ${plural(count, "web search", "web searches")}`;
 }
 
 /**

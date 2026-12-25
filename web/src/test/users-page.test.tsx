@@ -97,7 +97,7 @@ const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 const MIKE: User = { ...SARAH, id: 5, username: "mike", slug: "mike" };
 
 /** GET /api/privacy/status with one account per entry, matched to a person by `user_id`. */
-function privacy(accounts: { user_id: number; state: string; missing?: string[] }[]): PrivacyStatus {
+function privacy(accounts: { user_id: number; state: AccountPrivacy["state"]; missing?: string[] }[]): PrivacyStatus {
   return {
     accounts: accounts.map(
       ({ user_id, state, missing = [] }) =>
@@ -1044,10 +1044,10 @@ describe("UsersPage — one state vocabulary and the privacy column", () => {
     renderPage();
 
     const link = await screen.findByRole("link", { name: /kid can see 3 rows that aren’t theirs/ });
-    expect(link).toHaveTextContent("Fix in Plex");
+    expect(link).toHaveTextContent("How to fix in Plex");
     expect(link).toHaveAttribute("href", `/users/${KID.id}`);
     const cell = link.closest("td") as HTMLElement;
-    expect(cell).toHaveTextContent("Sees 3 rows not theirs · Fix in Plex");
+    expect(cell).toHaveTextContent("Sees 3 rows not theirs · How to fix in Plex");
     expect(cell.className).toMatch(/bg-warning/);
   });
 

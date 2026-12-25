@@ -69,7 +69,7 @@ def test_sdk_theme_sources_create_read_runtime_preserve_and_clear(tmp_path, monk
         assert ("discover", MediaType.SHOW, {"with_keywords": "111"}) in calls
         assert ("collection", "1", "Source collection") in calls
         assert ("item", 202, MediaType.MOVIE) in calls
-        assert titles.own == frozenset({(MediaType.MOVIE, 202)})
+        assert titles.own == frozenset({(202, MediaType.MOVIE)})
 
         # An older client omits these fields when editing the name; omission must not erase sources.
         update = {"action": "update", "theme_id": theme_id, "draft": {"name": "Renamed", "media": ["movie"]}}

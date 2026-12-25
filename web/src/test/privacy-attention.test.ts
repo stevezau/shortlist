@@ -13,7 +13,7 @@ import { describe, expect, it } from "vitest";
 import { privacyGlance, privacyNeedsAttention, rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
-function account(state: string): AccountPrivacy {
+function account(state: AccountPrivacy["state"]): AccountPrivacy {
   return {
     account_id: 1,
     display_name: "Sarah",
@@ -31,7 +31,7 @@ function account(state: string): AccountPrivacy {
   };
 }
 
-function status(summary: string, states: string[]): PrivacyStatus {
+function status(summary: string, states: AccountPrivacy["state"][]): PrivacyStatus {
   return {
     accounts: states.map(account),
     enforcement: {} as PrivacyStatus["enforcement"],
@@ -61,7 +61,7 @@ describe("privacyNeedsAttention", () => {
     expect(privacyNeedsAttention(status("clean", []))).toBe(false);
   });
 
-  it.each(["missing", "unreadable_filter", "refused_by_plex"])(
+  it.each(["missing", "unreadable_filter", "refused_by_plex"] as const)(
     "warns when an account is %s, even under a clean headline",
     (state) => {
       expect(privacyNeedsAttention(status("clean", ["hiding", state]))).toBe(true);
@@ -122,7 +122,7 @@ describe("rowsNotHidden", () => {
 
   // Not exposure: a clean filter, Plex's own limit on the owner, the owner's own choice, and a reading
   // with no rows to check against. Each must stay silent even with labels in `missing`.
-  it.each(["hiding", "owner", "left_alone", "unknown"])("is zero for an account that is %s", (state) => {
+  it.each(["hiding", "owner", "left_alone", "unknown"] as const)("is zero for an account that is %s", (state) => {
     expect(rowsNotHidden({ ...account(state), missing: OTHERS }, status("clean", []))).toBe(0);
   });
 });

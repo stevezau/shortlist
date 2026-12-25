@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from .types import Capability, GrantContext, GrantPreset, ResourceSelection
+from shortlist.server.assistant_auth.types import Capability, GrantContext, GrantPreset, ResourceSelection
 
 
 class AuthorizationDenied(PermissionError):

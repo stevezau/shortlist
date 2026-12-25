@@ -40,7 +40,8 @@ function hidesAnswer(
       return { text: `No: ${account.restriction_profile} restriction profile`, tone: "warn", link: true };
     case "left_alone":
       return { text: "No: left alone by choice", tone: "muted" };
-    default:
+    case "owner":
+    case "unknown":
       return { text: "Not checked", tone: "muted" };
   }
 }

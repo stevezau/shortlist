@@ -6,34 +6,29 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type * as QueriesModule from "@/lib/queries";
-import type { AssistantConsentFlow, AssistantGrant, AssistantStatus } from "@/lib/types";
+import type { AssistantConsentFlow, AssistantGrant } from "@/lib/types";
 import { AssistantConsentPage } from "@/pages/assistant-consent";
 
-const { beginAssistantConsent, getAssistantStatus, getAssistantGrants, createAssistantGrant, decideAssistantConsent } = vi.hoisted(() => ({
-  beginAssistantConsent: vi.fn(), getAssistantStatus: vi.fn(), getAssistantGrants: vi.fn(),
+const { beginAssistantConsent, getAssistantGrants, createAssistantGrant, decideAssistantConsent } = vi.hoisted(() => ({
+  beginAssistantConsent: vi.fn(), getAssistantGrants: vi.fn(),
   createAssistantGrant: vi.fn(), decideAssistantConsent: vi.fn(),
 }));
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
-  return { ...actual, api: { ...actual.api, beginAssistantConsent, getAssistantStatus, getAssistantGrants, createAssistantGrant, decideAssistantConsent } };
+  return { ...actual, api: { ...actual.api, beginAssistantConsent, getAssistantGrants, createAssistantGrant, decideAssistantConsent } };
 });
 vi.mock("@/lib/queries", async (importOriginal) => {
   const actual = await importOriginal<typeof QueriesModule>();
   return { ...actual, useSession: () => ({ data: { authenticated: true }, isPending: false, isError: false }) };
 });
 
-const status: AssistantStatus = {
-  enabled: true, resource: "https://shortlist.example/mcp", issuer: "https://shortlist.example/assistant/oauth",
-  configuration_error: null, configuration_hint: "",
-  presets: { inspect: ["instance.read"], manage_selected_rows: ["instance.read", "rows.update"], owner_automation: ["instance.read", "rows.update"] },
-  setting_groups: [],
-};
 const READ_ONLY: AssistantConsentFlow["read_only_scopes"] = [
   "instance.read", "config.read", "catalog.read", "people.read", "activity.read",
   "history.use", "history.export", "requests.read",
 ];
+const MANAGE: AssistantConsentFlow["manage_scopes"] = ["instance.read", "rows.update", "history.export", "maintenance.execute"];
 function flow(requested_scopes: AssistantConsentFlow["requested_scopes"]): AssistantConsentFlow {
-  return { flow_id: "flow", csrf_token: "csrf", client: { id: "client", name: "Claude" }, requested_scopes, read_only_scopes: READ_ONLY, redirect: { host: "localhost", loopback: true }, resource: "https://shortlist.example/mcp", expires_at: "2026-10-10T00:00:00Z" };
+  return { flow_id: "flow", csrf_token: "csrf", client: { id: "client", name: "Claude" }, requested_scopes, read_only_scopes: READ_ONLY, manage_scopes: MANAGE, redirect: { host: "localhost", loopback: true }, resource: "https://shortlist.example/mcp", expires_at: "2026-10-10T00:00:00Z" };
 }
 const savedGrant = {
   id: "existing", client_id: "client", name: "Restricted Claude", access_role: null, capabilities: ["instance.read"],
@@ -45,7 +40,7 @@ function renderConsent() {
   render(<QueryClientProvider client={client}><AssistantConsentPage /></QueryClientProvider>);
 }
 
-// The button stays disabled until the status and grants queries land; a click before that does nothing.
+// The button stays disabled until the grants query lands; a click before that does nothing.
 async function allowButton() {
   const button = await screen.findByRole("button", { name: "Allow connection" });
   await waitFor(() => expect(button).toBeEnabled());
@@ -54,10 +49,8 @@ async function allowButton() {
 
 describe("two-role OAuth owner consent", () => {
   beforeEach(() => {
-    for (const mock of [beginAssistantConsent, getAssistantStatus, getAssistantGrants, createAssistantGrant, decideAssistantConsent]) mock.mockReset();
-    getAssistantStatus.mockResolvedValue(status);
+    for (const mock of [beginAssistantConsent, getAssistantGrants, createAssistantGrant, decideAssistantConsent]) mock.mockReset();
     getAssistantGrants.mockResolvedValue([]);
-    createAssistantGrant.mockResolvedValue({ id: "new-grant" });
     decideAssistantConsent.mockReturnValue(new Promise(() => {}));
   });
 
@@ -69,10 +62,11 @@ describe("two-role OAuth owner consent", () => {
     expect(screen.getByText(/limited permissions/)).toBeVisible();
     expect(screen.queryByText(/Services this assistant can use|Lifetime call allowance|Advanced/)).not.toBeInTheDocument();
     await user.click(await allowButton());
-    await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith({
-      client_id: "client", name: "Claude", preset: "owner_automation", access_role: "manage",
-      capabilities: ["instance.read", "rows.update", "history.export", "ai.generate"],
+    await waitFor(() => expect(decideAssistantConsent).toHaveBeenCalledWith({
+      flow_id: "flow", csrf_token: "csrf", approved: true, grant_id: null,
+      new_connection: { name: "Claude", access_role: "manage" },
     }));
+    expect(createAssistantGrant).not.toHaveBeenCalled();
   });
 
   it("defaults a read-only client to View and disables an unusable Manage choice", async () => {
@@ -83,8 +77,8 @@ describe("two-role OAuth owner consent", () => {
     expect(screen.getByRole("radio", { name: /Manage Shortlist/ })).toBeDisabled();
     expect(screen.getByText(/requested read-only access/)).toBeVisible();
     await user.click(await allowButton());
-    await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith(expect.objectContaining({
-      access_role: "view", capabilities: ["instance.read"],
+    await waitFor(() => expect(decideAssistantConsent).toHaveBeenCalledWith(expect.objectContaining({
+      new_connection: { name: "Claude", access_role: "view" },
     })));
   });
 
@@ -95,16 +89,23 @@ describe("two-role OAuth owner consent", () => {
     expect(screen.getByRole("radio", { name: /Manage Shortlist/ })).toBeDisabled();
   });
 
+  it("says when a client asked for less than the server's Manage role allows", async () => {
+    beginAssistantConsent.mockResolvedValue({ ...flow(["instance.read", "rows.update"]), manage_scopes: ["rows.update"] });
+    renderConsent();
+    await allowButton();
+    expect(screen.queryByText(/limited permissions/)).not.toBeInTheDocument();
+  });
+
   it("lets a wider client choose View without widening the approved scope", async () => {
     const user = userEvent.setup();
     beginAssistantConsent.mockResolvedValue(flow(["instance.read", "rows.update"]));
     renderConsent();
     await user.click(await screen.findByRole("radio", { name: /View only/ }));
     await user.click(await allowButton());
-    await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledWith(expect.objectContaining({
-      access_role: "view", capabilities: ["instance.read", "rows.update"],
-    })));
-    expect(decideAssistantConsent).toHaveBeenCalledWith({ flow_id: "flow", csrf_token: "csrf", approved: true, grant_id: "new-grant" });
+    await waitFor(() => expect(decideAssistantConsent).toHaveBeenCalledWith({
+      flow_id: "flow", csrf_token: "csrf", approved: true, grant_id: null,
+      new_connection: { name: "Claude", access_role: "view" },
+    }));
   });
 
   it("reuses a limited existing grant without upgrading or changing historical quota", async () => {
@@ -154,5 +155,31 @@ describe("two-role OAuth owner consent", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("This authorization request has expired.");
     expect(screen.getByRole("button", { name: "Deny" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Allow connection" })).toBeEnabled();
+  });
+});
+
+describe("where an approval sends the access", () => {
+  beforeEach(() => {
+    getAssistantGrants.mockResolvedValue([]);
+  });
+
+  it("names an unfamiliar host, and that the app chose its own name, above the approve button", async () => {
+    beginAssistantConsent.mockResolvedValue({
+      ...flow(["instance.read"]), redirect: { host: "callbacks.example.net", loopback: false },
+    });
+    renderConsent();
+
+    const allow = await screen.findByRole("button", { name: "Allow connection" });
+    const host = screen.getByText("callbacks.example.net");
+    expect(host.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText(/The app chose its own name/)).toBeVisible();
+  });
+
+  it("reads a loopback callback as this computer", async () => {
+    beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
+    renderConsent();
+
+    expect(await screen.findByText("this computer")).toBeVisible();
+    expect(screen.queryByText("localhost")).not.toBeInTheDocument();
   });
 });

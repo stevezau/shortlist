@@ -16,14 +16,13 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.responses import JSONResponse
 
 from shortlist import __version__
+from shortlist.server.assistant.changes import ChangeService
+from shortlist.server.assistant.guides import SERVER_INSTRUCTIONS
+from shortlist.server.assistant.settings_adapter import SettingsAdapter
+from shortlist.server.assistant.theme_adapter import ThemeAdapter
+from shortlist.server.assistant.tools import register_tools
 from shortlist.server.assistant_auth.runtime import AssistantAuthSettings, build_assistant_auth_runtime
 from shortlist.server.services.local_effects import apply_local_steps
-
-from .changes import ChangeService
-from .guides import SERVER_INSTRUCTIONS
-from .settings_adapter import SettingsAdapter
-from .theme_adapter import ThemeAdapter
-from .tools import register_tools
 
 
 def settings_from_environment(environ: dict[str, str], *, base_path: str) -> AssistantAuthSettings:
@@ -42,12 +41,12 @@ def settings_from_environment(environ: dict[str, str], *, base_path: str) -> Ass
 
 def build_change_service(state) -> ChangeService:
     """Wire the closed domain registry; each adapter has a strict typed intent."""
-    from .maintenance_adapter import MaintenanceAdapter
-    from .people_seasons import PeopleAdapter, SeasonsAdapter
-    from .request_adapter import RequestAdapter
-    from .row_adapter import RowAdapter
-    from .run_adapter import ConfiguredRunAdapter, RunAdapter
-    from .setup_adapter import SetupAdapter
+    from shortlist.server.assistant.maintenance_adapter import MaintenanceAdapter
+    from shortlist.server.assistant.people_seasons import PeopleAdapter, SeasonsAdapter
+    from shortlist.server.assistant.request_adapter import RequestAdapter
+    from shortlist.server.assistant.row_adapter import RowAdapter
+    from shortlist.server.assistant.run_adapter import ConfiguredRunAdapter, RunAdapter
+    from shortlist.server.assistant.setup_adapter import SetupAdapter
 
     adapters = [
         SettingsAdapter(state.secrets),

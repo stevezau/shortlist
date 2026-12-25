@@ -175,6 +175,7 @@ function candidate(
     why: [],
     status: "pending",
     detail: "",
+    held_by: "",
     excluded: false,
     arr_slug: null,
     updated_at: null,
@@ -272,22 +273,13 @@ describe("RequestsPage", () => {
 
   it("says a waiting movie was held by the owner's request filter, and how to send it anyway", async () => {
     listRequests.mockResolvedValue([
-      candidate({ id: 1, title: "BTS: Permission to Dance on Stage", detail: "held by your request filter: tag “concert film”" }),
+      candidate({ id: 1, title: "BTS: Permission to Dance on Stage", held_by: "tag “concert film”" }),
       candidate({ id: 2, title: "A drama", detail: "demand below auto_min_demand (4)" }),
     ]);
     renderPage();
     expect(await screen.findByText("BTS: Permission to Dance on Stage")).toBeTruthy();
     expect(screen.getAllByText(/Held by your request filter \(tag “concert film”\)/)).toHaveLength(1);
     expect(screen.getByText(/Send it yourself if you want it/i)).toBeTruthy();
-  });
-
-  it("reads the held reason on a row saved by an older version, which used an em dash", async () => {
-    listRequests.mockResolvedValue([
-      candidate({ id: 1, title: "Concert", detail: "held by your request filter \u2014 tag “concert film”" }),
-    ]);
-    renderPage();
-    expect(await screen.findByText("Concert")).toBeTruthy();
-    expect(screen.getAllByText(/Held by your request filter \(tag “concert film”\)/)).toHaveLength(1);
   });
 
   it("warns when a waiting title is on the arr's exclusion list, naming the right app", async () => {
@@ -887,6 +879,24 @@ describe("RequestsPage", () => {
     await screen.findByText("1 to 100 of 150");
     expect(screen.queryByRole("group", { name: "Actions for the selected titles" })).toBeTruthy();
     expect(screen.queryByText(/100 selected/)).toBeNull();
+  });
+
+  it.each([2, 30])("says safe mode sent nothing when sending %i titles comes back as a preview", async (count) => {
+    listRequests.mockResolvedValue(
+      Array.from({ length: count }, (_, i) => candidate({ id: i + 1, tmdb_id: i + 1, title: `Title ${i + 1}` })),
+    );
+    sendRequests.mockResolvedValue({ sent: 0, dry_run: true, outcomes: [] });
+    renderPage();
+    await screen.findByText("Title 1");
+    await userEvent.click(screen.getByRole("checkbox", { name: new RegExp(`^${count} waiting`) }));
+
+    await userEvent.click(toolbar().getByRole("button", { name: new RegExp(`^Send ${count}`) }));
+    // More than 25 go in batches, behind a confirmation.
+    if (count > 25) {
+      await userEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: `Send ${count}` }));
+    }
+
+    expect(await screen.findByText("Safe mode is on, so nothing was sent.")).toBeTruthy();
   });
 
   it("asks before sending more than 25 titles, then sends them 25 at a time with progress", async () => {

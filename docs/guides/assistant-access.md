@@ -70,6 +70,10 @@ assistants** card should say **Enabled**, and its **Manage connections** button 
 
 ## Approve a connection
 
+An app that signs in through your browser shows a consent page first. Before you press **Allow
+connection**, check where it says access will be sent: a web address, or **this computer** for an app running
+on your own machine. The app chooses its own name, so deny a request whose address you don't recognise.
+
 Give the connection a name, choose **View only** or **Manage Shortlist**, then press **Connect**.
 
 - **View only** can read settings, rows, people and activity. It can't prepare or apply changes,

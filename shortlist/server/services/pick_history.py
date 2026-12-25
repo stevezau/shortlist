@@ -39,7 +39,7 @@ class DbPickHistory:
             .having(first_seen >= floor)
         )
         with self._sessions() as session:
-            return {_key(media, tmdb_id) for tmdb_id, media in session.execute(query)}
+            return {_key(tmdb_id, media) for tmdb_id, media in session.execute(query)}
 
     def latest(self, user_slug: str, row_slug: str) -> set[TitleKey]:
         with self._sessions() as session:
@@ -48,7 +48,7 @@ class DbPickHistory:
                 return set()
             ids = current_pick_ids(session, user_id=user.id).get(user.id, set())
             query = select(PickRow).where(PickRow.id.in_(ids), PickRow.collection_slug == row_slug)
-            return {_key(p.media_type, p.tmdb_id) for p in session.scalars(query)}
+            return {_key(p.tmdb_id, p.media_type) for p in session.scalars(query)}
 
 
 def _real_picks(user_slug: str, row_slug: str):
@@ -84,5 +84,5 @@ def latest_delivered(session: Session, user_id: int) -> list[dict]:
     return list(newest.values())
 
 
-def _key(media_type: str, tmdb_id: int) -> TitleKey:
-    return (MediaType(media_type), tmdb_id)
+def _key(tmdb_id: int, media_type: str) -> TitleKey:
+    return TitleKey(tmdb_id, MediaType(media_type))

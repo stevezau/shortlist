@@ -1,8 +1,9 @@
 """Curator protocol and web-search prompt building.
 
-The AI providers have ONE job here: FIND titles to watch next via web search. They never rank a
-candidate list or write a row's reasons — that is done in code (see ``ranking`` and ``picker``).
-Every title a provider proposes is resolved to a real TMDB id and library-verified downstream, so a
+For a run, the AI providers have one job: FIND titles to watch next via web search. The same providers
+also write AI rows' themes (the server's ``theme_author``) and draw AI poster images (``poster_service``).
+They never rank a candidate list or write a row's reasons: that is done in code (see ``ranking`` and
+``picker``). Every title a provider proposes is resolved to a real TMDB id and library-verified downstream, so a
 hallucinated title simply resolves to nothing rather than reaching a row.
 """
 
@@ -319,10 +320,10 @@ def build_web_prompt(
     """
     liked = [getattr(s, "title", "") for s in seeds if getattr(s, "title", "")][:RECENT_TITLES_MAX]
     now = year if year is not None else datetime.now(UTC).year
-    wide = taste is not None and taste.wide
-    system = _web_system(_WEB, k=k, year=now, guidance=guidance, wide=wide)
+    wide = taste if taste is not None and taste.wide else None
+    system = _web_system(_WEB, k=k, year=now, guidance=guidance, wide=wide is not None)
     if wide:
-        watched = taste.text
+        watched = wide.text
     elif liked:
         # A recent-list taste is ignored here: the seeds are already scoped to the row.
         watched = "They recently enjoyed:\n" + "\n".join(f"- {t}" for t in liked)

@@ -222,6 +222,11 @@ function RunDetailView({ runId }: { runId: number }) {
   // drop events for another run from the LOG, and so is the refetch, or sitting on
   // finished run #12 while run #40 streamed would refetch #12 on every one of #40's events.
   useSSE({
+    onReconnect: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.run(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runLog(runId) });
+    },
     onRunUserStage: (event) => {
       appendStage(event);
       if (stageBelongsToRun(event, runId)) {

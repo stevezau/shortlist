@@ -4,23 +4,32 @@ from __future__ import annotations
 
 from pydantic import JsonValue
 
-from shortlist.engine.candidates import KNOWN_SOURCES
+from shortlist.engine.candidates import KNOWN_SOURCES, SEARCH_PROVIDERS
+from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.models import (
+    COLD_STARTS,
     LANGUAGE_MODES,
+    MAX_MAX_SEEDS,
+    MAX_MIN_HISTORY,
+    MAX_PAST_COUNT,
+    MAX_RECENT_COUNT,
     MAX_REFRESH_DAYS,
     MAX_REQUEST_YEAR,
+    MAX_REQUESTS_PER_RUN,
     MAX_ROW_SIZE,
+    MAX_SEASON_COUNT,
+    MIN_GLOBAL_MAX_SEEDS,
+    MIN_MIN_HISTORY,
+    MIN_PAST_COUNT,
+    MIN_RECENT_COUNT,
     MIN_ROW_SIZE,
+    MIN_SEASON_COUNT,
     REQUEST_TARGETS,
     SONARR_MONITOR_MODES,
 )
 from shortlist.logging_config import LOG_LEVELS
-from shortlist.server.schedule_defaults import DEFAULT_CRONS
-from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
-from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
-
-from .models import (
+from shortlist.server.catalogs.models import (
     EFFECT_CAPABILITIES,
     Capability,
     Effect,
@@ -34,6 +43,9 @@ from .models import (
     SettingPrerequisite,
     ValueType,
 )
+from shortlist.server.schedule_defaults import DEFAULT_CRONS
+from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
+from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
 
 
 def _effect(kind: Effect, timing: EffectTiming, description: str) -> EffectReference:
@@ -140,7 +152,7 @@ def _setting(
 
 
 _RATING_SOURCE_OPTIONS = _options(
-    ("tmdb", "imdb", "trakt", "tomatoes", "metacritic"),
+    ("tmdb", *(source for source in RATING_SOURCES if source != "tmdb")),
     {"tmdb": "TMDB", "imdb": "IMDb", "trakt": "Trakt", "tomatoes": "Rotten Tomatoes", "metacritic": "Metacritic"},
 )
 _CONNECTION_EFFECTS = (
@@ -155,7 +167,9 @@ _CREDENTIAL_EFFECTS = (
 _PROVIDER_EFFECTS = (
     LOCAL,
     _effect(
-        Effect.PROVIDER_SPEND, EffectTiming.FUTURE_RUN, "Future runs and AI authoring can consume provider credits."
+        Effect.PROVIDER_SPEND,
+        EffectTiming.FUTURE_RUN,
+        "AI web search, AI-written rows and AI poster images can consume provider credits.",
     ),
     _effect(
         Effect.PERSONAL_DATA_DISCLOSURE,
@@ -363,7 +377,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "The single search backend used by the AI web-search title source.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(
-            ("native", "exa", "searxng", "keenable"),
+            SEARCH_PROVIDERS,
             {"native": "AI provider's native search", "exa": "Exa", "searxng": "SearXNG", "keenable": "Keenable"},
         ),
         prerequisites=(
@@ -502,9 +516,9 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "recommendations.genre_avoidance",
-        "Genre avoidance",
-        "How strongly ranking marks down genres a person watches far less than the library offers; zero is off "
-        "and one is full strength.",
+        "Avoid genres they skip",
+        "How much ranking lowers titles in genres a person watches less often than your libraries offer them, "
+        "from 0 (off) to 1.",
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=0, maximum=1, unit="weight"),
         effects=(LOCAL, FUTURE_ROW),
@@ -528,9 +542,11 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "recommendations.recent_count",
         "Web-search watch count",
-        "How many recent watches the AI web-search source searches for each row.",
+        "How many recent watches AI web search looks up for each row with Exa, SearXNG or Keenable. With the AI "
+        "provider's own search it has no effect; which rows use AI web search, the model and the schedule set "
+        "its cost.",
         SettingGroup.RECOMMENDATIONS,
-        range=NumericRange(minimum=1, maximum=25, unit="watched titles"),
+        range=NumericRange(minimum=MIN_RECENT_COUNT, maximum=MAX_RECENT_COUNT, unit="watched titles"),
         effects=(*_PROVIDER_EFFECTS, FUTURE_ROW),
     ),
     _setting(
@@ -539,7 +555,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "How many long-time favourites the AI web-search source searches for each row, on top of the recent "
         "watches; zero searches none.",
         SettingGroup.RECOMMENDATIONS,
-        range=NumericRange(minimum=0, maximum=10, unit="watched titles"),
+        range=NumericRange(minimum=MIN_PAST_COUNT, maximum=MAX_PAST_COUNT, unit="watched titles"),
         effects=(*_PROVIDER_EFFECTS, FUTURE_ROW),
     ),
     _setting(
@@ -548,7 +564,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "How many older watches, sampled across their history and rotating weekly, the AI web-search source "
         "searches for each row, on top of the recent watches; zero searches none.",
         SettingGroup.RECOMMENDATIONS,
-        range=NumericRange(minimum=0, maximum=10, unit="watched titles"),
+        range=NumericRange(minimum=MIN_PAST_COUNT, maximum=MAX_PAST_COUNT, unit="watched titles"),
         effects=(*_PROVIDER_EFFECTS, FUTURE_ROW),
     ),
     _setting(
@@ -567,7 +583,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Watched titles per row",
         "Most watched titles every candidate source starts from for a row.",
         SettingGroup.RECOMMENDATIONS,
-        range=NumericRange(minimum=5, maximum=100, unit="watched titles"),
+        range=NumericRange(minimum=MIN_GLOBAL_MAX_SEEDS, maximum=MAX_MAX_SEEDS, unit="watched titles"),
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
@@ -583,7 +599,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Minimum watch history",
         "Watched-title count required before Shortlist uses personal taste instead of the cold-start behavior.",
         SettingGroup.RECOMMENDATIONS,
-        range=NumericRange(minimum=1, maximum=100, unit="watched titles"),
+        range=NumericRange(minimum=MIN_MIN_HISTORY, maximum=MAX_MIN_HISTORY, unit="watched titles"),
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
@@ -591,7 +607,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Cold-start behavior",
         "What a person below the history threshold receives: server-popular titles or no row.",
         SettingGroup.RECOMMENDATIONS,
-        options=_options(("popular", "skip"), {"popular": "Popular titles", "skip": "No row"}),
+        options=_options(COLD_STARTS, {"popular": "Popular titles", "skip": "No row"}),
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
@@ -624,7 +640,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "privacy.hide_shared_from_disabled",
-        "Hide shared rows from disabled people",
+        "Disabled people see no rows at all",
         "Whether disabling a person also adds share filter excludes hiding every shared row from that account.",
         SettingGroup.ROW_DEFAULTS,
         effects=(
@@ -764,7 +780,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Maximum requests per run",
         "Hard cap on titles a real run may send across all rows and people; zero sends none.",
         SettingGroup.REQUESTS,
-        range=NumericRange(minimum=0, maximum=100, unit="titles"),
+        range=NumericRange(minimum=0, maximum=MAX_REQUESTS_PER_RUN, unit="titles"),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
@@ -997,7 +1013,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Seasons to request",
         "How many seasons first or last seasons take (1 to 99); ignored by the other choices.",
         SettingGroup.REQUESTS,
-        range=NumericRange(minimum=1, maximum=99, unit="seasons"),
+        range=NumericRange(minimum=MIN_SEASON_COUNT, maximum=MAX_SEASON_COUNT, unit="seasons"),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
     _setting(
@@ -1080,13 +1096,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=1, maximum=90, unit="days"),
         effects=(
             LOCAL,
-            _effect(
-                Effect.PLEX_WRITE,
-                EffectTiming.RECURRING,
-                "Future reconciliation can remove owned stale state after complete reads.",
-            ),
+            _effect(Effect.LOCAL_STATE, EffectTiming.RECURRING, "Deletes cached watches of removed libraries."),
         ),
-        capabilities=(Capability.MAINTENANCE_EXECUTE,),
     ),
     _setting(
         "backup.max_keep",

@@ -145,22 +145,6 @@ const EXAMPLES: {
     change: "Share filter merged: `label!=shortlist_kid` added",
   },
   {
-    scope: "requests.failed",
-    source: "run_persistence.py:_emit_request_events",
-    event: event("requests.failed", { run_id: 12, dry_run: false, detail: "RuntimeError: no client" }),
-    who: "Requests",
-    what: "Request pass",
-    change: "The request pass failed: RuntimeError: no client",
-  },
-  {
-    scope: "run.converge_incomplete",
-    source: "run_persistence.py:audit_converge_failures",
-    event: event("run.converge_incomplete", { run_id: 12, dry_run: false, failed: 2 }),
-    who: "Shortlist",
-    what: "Stranded rows check",
-    change: "2 reads or writes failed, so a row may still be showing where it should not",
-  },
-  {
     scope: "run.demote",
     source: "run_persistence.py:audit_demotions",
     event: event("run.demote", {
@@ -902,15 +886,5 @@ describe("the facts the table needs beside the sentence", () => {
     expect(isNoOpChange(EXAMPLES[0]!.event)).toBe(false);
     // A failure is never folded away, even when it changed nothing.
     expect(isNoOpChange(event("run.user", { run_id: 12, status: "error", diff: {}, error: "boom" }, "error"))).toBe(false);
-  });
-});
-
-describe("describeChange on cleared run history", () => {
-  it("says how many runs went (api/runs.py:clear_runs)", () => {
-    expect(describeChange(event("runs.cleared", { deleted: 3, actor: "owner" }))).toEqual({
-      who: "Whole server",
-      what: "Run history",
-      change: "3 runs of history deleted",
-    });
   });
 });

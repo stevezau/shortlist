@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import type { User } from "@/lib/types";
+import type { StepProps } from "@/pages/setup/step-props";
 import { StepUsers } from "@/pages/setup/step-users";
 import { makeUser } from "@/test/user-fixtures";
 
@@ -36,14 +37,16 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const SARAH: User = makeUser({ id: 4, history_depth: 120 });
 
-function renderStep() {
+const update = vi.fn();
+
+function renderStep(data: StepProps["data"] = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <StepUsers />
+        <StepUsers data={data} update={update} next={vi.fn()} complete={vi.fn()} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -193,5 +196,52 @@ describe("StepUsers when the people could not be read", () => {
     renderStep();
 
     expect(await screen.findByText("No users found")).toBeInTheDocument();
+  });
+});
+
+// The wizard mounts the step afresh on Back and on a refresh, so "done once" has to be saved.
+describe("StepUsers — everyone is pre-selected once per setup", () => {
+  beforeEach(() => {
+    update.mockReset();
+    getUsers.mockReset();
+    syncUsers.mockReset().mockResolvedValue({});
+    setAllUsersEnabled.mockReset().mockResolvedValue({ updated: 1, cleaned: 0, enabled: true });
+  });
+
+  it("switches everyone on at the first visit and records it", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false }]);
+    renderStep();
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ users_preselected: true }));
+    expect(setAllUsersEnabled).toHaveBeenCalledExactlyOnceWith(true);
+  });
+
+  it("changes nobody when someone is already on, and records it", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: true }]);
+    renderStep();
+
+    await waitFor(() => expect(update).toHaveBeenCalledWith({ users_preselected: true }));
+    expect(setAllUsersEnabled).not.toHaveBeenCalled();
+  });
+
+  it("leaves everyone off on a return after Select none", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false }]);
+    renderStep({ users_preselected: true });
+
+    // Select all is live only once the list is on screen, so the effect has had its chance.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Select all" })).toBeEnabled());
+    await waitFor(() => expect(syncUsers).toHaveBeenCalled());
+    await act(() => Promise.resolve());
+
+    expect(setAllUsersEnabled).not.toHaveBeenCalled();
+  });
+
+  it("does not record a pre-selection that was refused", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, enabled: false }]);
+    setAllUsersEnabled.mockRejectedValue(new ApiError(500, "no"));
+    renderStep();
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(update).not.toHaveBeenCalled();
   });
 });

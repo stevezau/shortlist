@@ -507,7 +507,7 @@ describe("RunDetailPage — grouped by library", () => {
     renderDetail("?tab=log");
 
     // The stage renders with its human label + the count detail.
-    expect(await screen.findByText(/curating with AI/)).toBeInTheDocument();
+    expect(await screen.findByText(/choosing titles/)).toBeInTheDocument();
     expect(screen.getByText(/120 candidates/)).toBeInTheDocument();
   });
 
@@ -533,7 +533,7 @@ describe("RunDetailPage — grouped by library", () => {
     ]);
 
     renderDetail("?tab=log");
-    await screen.findByText(/curating with AI/);
+    await screen.findByText(/choosing titles/);
 
     await userEvent.click(screen.getByRole("button", { name: "Plex writes" }));
 
@@ -541,7 +541,7 @@ describe("RunDetailPage — grouped by library", () => {
     // phases — so an unscoped query matches both and proves nothing about the filter.
     const log = within(screen.getByRole("log", { name: /Run activity log/i }));
     expect(log.getByText(/merging share filters/)).toBeInTheDocument();
-    expect(log.queryByText(/curating with AI/)).toBeNull();
+    expect(log.queryByText(/choosing titles/)).toBeNull();
     expect(screen.getByText("1 of 2 lines")).toBeInTheDocument();
   });
 
@@ -709,7 +709,7 @@ describe("RunDetailPage — grouped by library", () => {
     const active = within(steps)
       .getAllByRole("listitem")
       .find((step) => step.getAttribute("aria-current") === "step");
-    expect(active).toHaveTextContent("Curate with AI");
+    expect(active).toHaveTextContent("Choose titles");
     expect(active).toHaveTextContent("Picked");
     expect(active).not.toHaveTextContent("160");
     // Nothing on the panel claims a timing for a person still being built.
@@ -800,7 +800,7 @@ describe("RunDetailPage — grouped by library", () => {
     const people = await screen.findByRole("tablist", { name: "People in this run" });
     expect(within(people).getByText("In progress · 1")).toBeVisible();
     expect(within(people).getByText("Waiting · 1")).toBeVisible();
-    expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Curating with AI");
+    expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Choosing titles");
     expect(within(people).getByRole("tab", { name: /mike/ })).toHaveTextContent("Waiting");
     // One on the row card and one on sam's panel.
     expect(screen.getAllByText("Building")).toHaveLength(2);
@@ -1325,6 +1325,20 @@ describe("RunDetail — SSE stage events only refetch THIS run (issue 7.6)", () 
     );
   });
 
+  it("re-reads the run and its log when the stream comes back", async () => {
+    getRun.mockResolvedValue(run([]));
+    renderDetail("");
+    await screen.findAllByText("People");
+    FakeEventSource.instances.at(-1)?.emit("hello", {});
+    const runReads = getRun.mock.calls.length;
+    const logReads = getRunLog.mock.calls.length;
+
+    FakeEventSource.instances.at(-1)?.emit("hello", {});
+
+    await waitFor(() => expect(getRun.mock.calls.length).toBeGreaterThan(runReads));
+    expect(getRunLog.mock.calls.length).toBeGreaterThan(logReads);
+  });
+
   it("re-reads the activity log when this run finishes", async () => {
     // The warnings and errors a run logs reach its log through the log endpoint only — the SSE stage
     // stream carries narration. Without a re-read, someone who watched the run live never saw one.
@@ -1622,15 +1636,16 @@ describe("RunDetailPage — header actions", () => {
   });
 
   it("says why a Stop was refused, and reads the run again", async () => {
-    getRun.mockResolvedValueOnce({ ...run([]), status: "running", finished_at: null });
-    getRun.mockResolvedValue(run([]));
-    cancelRun.mockRejectedValue(new ApiError(409, "This run isn’t currently running."));
+    getRun.mockResolvedValue({ ...run([]), status: "running", finished_at: null });
+    cancelRun.mockRejectedValue(new ApiError(409, "This run isn't currently running."));
     renderDetail();
+    const stop = await screen.findByRole("button", { name: "Stop run" });
+    const reads = getRun.mock.calls.length;
 
-    await userEvent.click(await screen.findByRole("button", { name: "Stop run" }));
+    await userEvent.click(stop);
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("This run isn’t currently running.");
-    expect(await screen.findByRole("button", { name: "Run all rows now" })).toBeInTheDocument();
+    expect(await screen.findByText(/this run isn't currently running/i)).toBeInTheDocument();
+    await waitFor(() => expect(getRun.mock.calls.length).toBeGreaterThan(reads));
   });
 
   it("offers no second run while this one is still going", async () => {

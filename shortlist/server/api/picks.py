@@ -151,7 +151,7 @@ async def pick_poster(rating_key: int, request: Request) -> Response:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         url, token = str(store.get("plex.url") or ""), str(store.get("plex.token") or "")
-        timeout = int(store.get("plex.timeout_s") or 45)
+        timeout = int(store.get("plex.timeout_s"))
     if not url or not token:
         raise HTTPException(status_code=404, detail="Plex isn't connected")
 
