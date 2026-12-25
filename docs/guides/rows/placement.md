@@ -128,7 +128,8 @@ Each row can have its own artwork on Plex. Under **Row editor â†’ Name & look â†
   `{library_name}` and `{top_seed}` to personalise the text.
 - **AI image**: an image generated from your text and **Art style**, using your AI provider's image
   model. It is available when that provider is **OpenAI** or **Google**. Anthropic and local servers
-  can't generate images, so use a Text poster or Upload there.
+  can't generate images, so use a Text poster or Upload there. The text and art style are sent to the
+  provider, including the person's name if the text uses `{user}`.
 
 **Preview** shows a sample before saving. Generated images are made once and reused across runs, and
 refresh when you change the text or style. A poster that can't be made never blocks a row from

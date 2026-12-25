@@ -27,8 +27,8 @@ A Plex collection can only live in one library, and Plex applies its hiding rule
 who watches both films and TV gets one row in each, both carrying the same label. A row containing the
 wrong type for its library can't be hidden, so Shortlist keeps them apart.
 
-Your row size is the budget across both: a library with at least one pick gets a row, and a library
-with none gets nothing.
+Your row size applies to each library separately: a row of 15 can hold up to 15 films and 15 shows. A
+library with at least one pick gets a row, and a library with none gets nothing.
 
 ## Does Shortlist change share filters for people I haven't enabled?
 
@@ -104,8 +104,21 @@ Shortlist's are different for each person. See [Kometa in the tools comparison](
 
 ## What information is sent to the AI?
 
-Titles only: a short list of what someone recently enjoyed, so it can search for what to watch next. No
-usernames, account IDs, genres or viewing times.
+It depends on the AI features you use:
+
+- AI web search: up to 20 titles the person watched recently (for a shared row, titles several people
+  watched), plus your [AI instructions](guides/rows/what-goes-in.md#ai-instructions). Exa, SearXNG or
+  Keenable get one search for each watched title.
+- **History for AI web search** set wider than Recent only: also long-time favourites, older watches,
+  how many times a film was watched, how many episodes of a show they have seen, and their Plex star
+  ratings.
+- [AI rows](guides/ai.md#an-ai-row): your description and instructions, the current theme (name, genres,
+  tags, rules and titles), the names of recent themes, and recent titles when the theme is written for
+  one person.
+- AI image posters: the poster's text and art style. The text includes the person's name if it uses
+  `{user}`.
+
+Account IDs, email addresses and the dates or times something was watched are not sent.
 
 ## What if I uninstall?
 
