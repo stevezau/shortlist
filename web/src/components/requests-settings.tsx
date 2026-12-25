@@ -1,5 +1,5 @@
 import { Film, Inbox, Tv } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { ArrFilingFields } from "@/components/arr-filing-fields";
@@ -31,7 +31,7 @@ import {
 import { requestReadiness } from "@/lib/requests";
 import { SettingsNumberField } from "@/components/settings/number-field";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
-import { useAutosavedSettings } from "@/lib/autosave";
+import { useSettingsForm } from "@/lib/autosave";
 import { REDACTED } from "@/lib/constants";
 import { settingBool, settingNumber, settingString } from "@/lib/format";
 import { readHolds, writeHolds, type HoldDraft, type HoldMedia } from "@/lib/request-holds";
@@ -459,13 +459,44 @@ function OverseerrCard({
 }
 
 export function RequestsSettings({ settings }: { settings: Settings }) {
+  // Auto-save: no Save button. Any change persists shortly after you stop (so text fields never
+  // save mid-keystroke; toggles feel instant).
+  const { form, set, ...save } = useSettingsForm(readForm(settings), (form) => {
+    const values: Settings = {
+      "requests.enabled": form.enabled,
+      "requests.target": form.target,
+      "requests.overseerr.request_as_user_id": form.overseerrUserId,
+      // Address + API key are owned by Settings → Connections now; this form only saves the
+      // request-filing choices (quality profile + folder) and the policy below.
+      "requests.radarr.quality_profile_id": form.radarr.qualityProfileId,
+      "requests.radarr.root_folder": form.radarr.rootFolder,
+      "requests.sonarr.quality_profile_id": form.sonarr.qualityProfileId,
+      "requests.sonarr.root_folder": form.sonarr.rootFolder,
+      "requests.sonarr.monitor": form.sonarrMonitor,
+      "requests.season_count": form.seasonCount,
+      "requests.rating_source": form.ratingSource,
+      "requests.language_mode": form.languageMode,
+      "requests.preferred_languages": form.preferredLanguages,
+      "requests.min_rating_other": form.minRatingOther,
+      "requests.min_rating": form.minRating,
+      "requests.min_votes": form.minVotes,
+      "requests.min_demand": form.minDemand,
+      "requests.min_year": form.minYear,
+      "requests.max_year": form.maxYear,
+      "requests.max_per_run": form.maxPerRun,
+      "requests.auto_send": form.autoSend,
+      ...writeSavableHolds(form.movieHolds, "movie"),
+      ...writeSavableHolds(form.showHolds, "show"),
+      "requests.auto_min_demand": form.autoMinDemand,
+      "requests.auto_min_rating": form.autoMinRating,
+      "requests.tag": form.tag.trim(),
+      "requests.auto_user_tag": form.autoUserTag,
+    };
+    return values;
+  });
   const navigate = useNavigate();
   const { search } = useLocation();
-  const [form, setForm] = useState<RequestsForm>(() => readForm(settings));
   const viaSeerr = form.target === "overseerr";
-  const set = (patch: Partial<RequestsForm>) =>
-    setForm((prev) => ({ ...prev, ...patch }));
-
   // The MDBList key now lives in Settings → Connections (like TMDB/Trakt). Here we only need to know
   // whether it's set up, so a non-TMDB rating source can warn when it isn't.
   const mdblistConnected = hasMdblist(settings);
@@ -536,41 +567,6 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
   const goToConnections = () =>
     void navigate({ pathname: "/settings/connections", search, hash: "#connections" });
 
-  // Auto-save: no Save button. Any change persists shortly after you stop (so text fields never
-  // save mid-keystroke; toggles feel instant).
-  const save = useAutosavedSettings(form, () => {
-    const values: Settings = {
-      "requests.enabled": form.enabled,
-      "requests.target": form.target,
-      "requests.overseerr.request_as_user_id": form.overseerrUserId,
-      // Address + API key are owned by Settings → Connections now; this form only saves the
-      // request-filing choices (quality profile + folder) and the policy below.
-      "requests.radarr.quality_profile_id": form.radarr.qualityProfileId,
-      "requests.radarr.root_folder": form.radarr.rootFolder,
-      "requests.sonarr.quality_profile_id": form.sonarr.qualityProfileId,
-      "requests.sonarr.root_folder": form.sonarr.rootFolder,
-      "requests.sonarr.monitor": form.sonarrMonitor,
-      "requests.season_count": form.seasonCount,
-      "requests.rating_source": form.ratingSource,
-      "requests.language_mode": form.languageMode,
-      "requests.preferred_languages": form.preferredLanguages,
-      "requests.min_rating_other": form.minRatingOther,
-      "requests.min_rating": form.minRating,
-      "requests.min_votes": form.minVotes,
-      "requests.min_demand": form.minDemand,
-      "requests.min_year": form.minYear,
-      "requests.max_year": form.maxYear,
-      "requests.max_per_run": form.maxPerRun,
-      "requests.auto_send": form.autoSend,
-      ...writeSavableHolds(form.movieHolds, "movie"),
-      ...writeSavableHolds(form.showHolds, "show"),
-      "requests.auto_min_demand": form.autoMinDemand,
-      "requests.auto_min_rating": form.autoMinRating,
-      "requests.tag": form.tag.trim(),
-      "requests.auto_user_tag": form.autoUserTag,
-    };
-    return values;
-  }, { changedOnly: true });
 
   // The Requests tab has no save bar, so this form shows its own readout there, and only once there
   // is something to say: an idle card doesn't open on an empty status line.
