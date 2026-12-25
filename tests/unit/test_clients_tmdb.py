@@ -42,7 +42,7 @@ class TestTmdbClient:
 
     @respx.mock
     def test_discover_asks_once_per_genre_and_takes_turns(self):
-        """A comma between genre ids means "all of them" to TMDB, so each genre is its own query (F4a407e0)."""
+        """A comma between genre ids means "all of them" to TMDB, so each genre is its own query."""
         pages = {"18": [{"id": 1}, {"id": 2}, {"id": 3}], "28": [{"id": 4}, {"id": 1}]}
         route = respx.get("https://api.themoviedb.org/3/discover/movie").mock(
             side_effect=lambda request: httpx.Response(200, json={"results": pages[request.url.params["with_genres"]]})

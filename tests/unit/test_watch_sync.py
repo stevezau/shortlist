@@ -198,7 +198,8 @@ class TestParallelSync:
 
         assert _cached(seeded_sessions) == {p.plex_account_id: _expected(p.plex_account_id) for p in profiles[1:]}
         assert profiles[0].history == []
-        assert any("user1" in line and "RuntimeError" in line for line in lines), lines
+        failed = "watch-sync: history fetch failed for user1 (RuntimeError: the PMS went away"
+        assert any(line.startswith(failed) for line in lines), lines
         # Everyone still reaches the reconcile, the failed person included, exactly as the serial loop did.
         assert reconciled == [profiles]
         progress = [data["done"] for event, data in published if event == "sync.progress"]

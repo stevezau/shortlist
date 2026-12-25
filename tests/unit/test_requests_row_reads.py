@@ -9,49 +9,12 @@ import pytest
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.seerr import SeerrError
 from shortlist.engine.models import (
-    ArrTarget,
     MediaType,
     RequestSources,
-    SeerrTarget,
-    UserProfile,
-    UserType,
 )
 from shortlist.engine.requests_row import collect_requests
 from tests.log_support import captured_messages
-
-SEERR = SeerrTarget(url="http://seerr.test", api_key="k")
-ARR = ArrTarget(url="http://arr.test", api_key="k", quality_profile_id=0, root_folder="", tag="shortlist")
-PERSON = UserProfile(username="person1", plex_account_id=100001, user_type=UserType.SHARED, slug="person1")
-
-
-def _request(tmdb_id: int = 7, *, kind: str = "movie", status: int = 5, season: str = "", **media) -> dict:
-    row = {
-        "status": status,
-        "type": kind,
-        "createdAt": "2026-09-01T00:00:00.000Z",
-        "requestedBy": {"id": 11, "plexId": PERSON.plex_account_id},
-        "media": {"tmdbId": tmdb_id, "status": 5, "mediaAddedAt": "2026-09-02T00:00:00.000Z", **media},
-    }
-    if season:
-        row["seasons"] = [{"status": status, "updatedAt": season}]
-    return row
-
-
-def _seerr(requests: list[dict]) -> MagicMock:
-    client = MagicMock()
-    client.user_identities.return_value = {11: {"created_at": None, "plex_id": PERSON.plex_account_id}}
-    client.requests.return_value = requests
-    client.arr_settings.return_value = {"radarr": [], "sonarr": []}
-    client.media_dates.return_value = {}
-    return client
-
-
-def _radarr(items: list[dict], tags: dict[int, str] | None = None) -> MagicMock:
-    client = MagicMock()
-    client.app_name = "Radarr"
-    client.tags.return_value = tags if tags is not None else {1: "11-person1"}
-    client.movies.return_value = items
-    return client
+from tests.unit.requests_row_support import ARR, PERSON, SEERR, _item, _person_radarr, _request, _seerr
 
 
 def _sonarr(items: list[dict]) -> MagicMock:
@@ -60,16 +23,6 @@ def _sonarr(items: list[dict]) -> MagicMock:
     client.tags.return_value = {1: "11-person1"}
     client.series.return_value = items
     return client
-
-
-def _item(tmdb_id: object, title: str = "Alpha", tags: object = (1,)) -> dict:
-    return {
-        "tmdbId": tmdb_id,
-        "title": title,
-        "tags": list(tags) if isinstance(tags, tuple) else tags,
-        "added": "2026-09-01T00:00:00Z",
-        "hasFile": True,
-    }
 
 
 @pytest.fixture
@@ -97,7 +50,7 @@ class TestFailureLogging:
     def test_an_outage_is_left_for_the_caller_to_log(self, logged):
         seerr = _seerr([])
         seerr.user_identities.side_effect = SeerrError("down")
-        radarr = _radarr([])
+        radarr = _person_radarr([])
         radarr.tags.side_effect = ArrError("down")
 
         ledger = collect_requests(RequestSources(overseerr=SEERR, radarr=ARR), [PERSON], seerr=seerr, radarr=radarr)
@@ -123,7 +76,7 @@ class TestOneMalformedArrRecord:
             RequestSources(overseerr=SEERR, radarr=ARR, sonarr=ARR),
             [PERSON],
             seerr=_seerr([_request()]),
-            radarr=_radarr([_item(8)]),
+            radarr=_person_radarr([_item(8)]),
             sonarr=sonarr,
         )
 
@@ -131,14 +84,14 @@ class TestOneMalformedArrRecord:
         assert sorted((t.media_type, t.tmdb_id) for t in ledger.titles) == [(MediaType.MOVIE, 7), (MediaType.MOVIE, 8)]
 
     def test_null_tags_read_as_no_tags(self):
-        radarr = _radarr([_item(3, tags=None), _item("x", tags=None), _item(8)])
+        radarr = _person_radarr([_item(3, tags=None), _item("x", tags=None), _item(8)])
 
         ledger = collect_requests(RequestSources(radarr=ARR), [PERSON], radarr=radarr, seerr=_seerr([]))
 
         assert ledger.complete and [t.tmdb_id for t in ledger.titles] == [8]
 
     def test_a_zero_tmdb_id_is_no_id(self):
-        radarr = _radarr([_item(0, "No Id One"), _item(0, "No Id Two")])
+        radarr = _person_radarr([_item(0, "No Id One"), _item(0, "No Id Two")])
 
         ledger = collect_requests(RequestSources(radarr=ARR), [PERSON], radarr=radarr, seerr=_seerr([]))
 
