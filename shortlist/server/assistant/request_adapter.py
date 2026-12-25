@@ -35,6 +35,7 @@ from shortlist.server.services.request_actions import (
     normalize_candidate_ids,
     request_candidates_in_session,
     reserve_request_dispatches,
+    settle_unfinished_claims,
 )
 from shortlist.server.settings_store import SettingsStore
 
@@ -298,8 +299,22 @@ async def dispatch_assistant_requests(state, payload: dict, *, job_id: int) -> d
         return {"candidate_id": entry["candidate_id"], "status": status}
 
     outcomes = []
-    for entry in payload.get("entries", []):
-        outcomes.append(await send(entry))
+    try:
+        for entry in payload.get("entries", []):
+            outcomes.append(await send(entry))
+    except Exception:
+        # The job gets no second attempt, so the titles it never reached must not stay reserved. A cancellation
+        # (shutdown) is left out: the restart requeues the job, which then sends them.
+        with state.sessions() as session:
+            job = session.get(Job, job_id)
+            if job is not None and job.operation_id:
+                settle_unfinished_claims(
+                    session,
+                    AssistantRequestDispatch.operation_id == job.operation_id,
+                    detail="The send stopped before a final outcome was recorded.",
+                )
+                session.commit()
+        raise
     with state.sessions() as session:
         job = session.get(Job, job_id)
         operation = session.get(AssistantOperation, job.operation_id)

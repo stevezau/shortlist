@@ -179,9 +179,8 @@ class TestDryRunPreview:
         assert len(deleted) == 1, "only the dropped person's copy goes"
 
     def test_a_preview_says_it_could_not_find_out_when_plex_is_unreadable(self, client: TestClient, monkeypatch):
-        """The third state. `_stranded_sections` answers an unreachable Plex with an EMPTY set —
-        the right answer for a live edit ("not knowing which libraries exist must mean delete
-        nothing") and a lie in a preview, where it is indistinguishable from "this edit is safe".
+        """The third state. A preview of a narrowing with Plex unreadable plans no removal, which is
+        indistinguishable from "this edit is safe".
 
         A preview that under-reports a deletion is worse than no preview, so the two cases must not
         share one answer.

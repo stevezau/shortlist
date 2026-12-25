@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import type * as ApiModule from "@/lib/api";
 import { SettingsTabs } from "@/components/settings/section-layout";
 import { RequestsSettings } from "@/components/requests-settings";
 import type { Settings } from "@/lib/types";
@@ -43,18 +44,10 @@ const { putSettings, getSeerrOptions, getArrOptions } = vi.hoisted(() => ({
   ),
 }));
 
-vi.mock("@/lib/api", () => {
-  class ApiError extends Error {
-    status: number;
-    constructor(status: number, message: string) {
-      super(message);
-      this.status = status;
-    }
-  }
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
   return {
-    ApiError,
-    apiErrorMessage: (error: unknown, fallback: string) =>
-      error instanceof ApiError ? error.message : fallback,
+    ...actual,
     api: {
       putSettings: (values: Settings) => putSettings(values),
       testConnection: () => Promise.resolve({ ok: true, message: "Connected" }),
@@ -943,7 +936,6 @@ const CONNECTION_SHORTCUTS: { label: string; target: string; button: string; ind
 ];
 
 describe("Requests connection shortcuts across the Settings tabs", () => {
-  beforeEach(() => { Element.prototype.scrollIntoView = vi.fn(); });
   it.each(CONNECTION_SHORTCUTS)("opens Connections from $label and retains the Requests provider", async ({ target, button, index, connectedMdblist }) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const settings: Settings = { "requests.enabled": true, "requests.target": target, "requests.rating_source": "imdb",

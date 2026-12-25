@@ -29,7 +29,6 @@ from shortlist.server.db.models import (
     PickRow,
     RequestCandidate,
     Run,
-    RunLogLine,
     RunSharedRow,
     RunUser,
     iso_utc,
@@ -37,6 +36,7 @@ from shortlist.server.db.models import (
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
+from shortlist.server.services.run_persistence import delete_runs
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(require_owner)])
 
@@ -84,6 +84,15 @@ def _run_privacy(run: Run) -> dict | None:
         "write_failed": _measured_names(stats, "privacy_write_failed"),
         "left_alone": _measured_names(stats, "privacy_left_alone"),
     }
+
+
+def _has_privacy_warning(privacy: dict | None) -> bool:
+    """Whether an `ok` run's `_run_privacy` flags somebody: what the web's `hasPrivacyWarning` calls
+    "OK with warnings". `left_alone` is the owner's own choice, so it never counts."""
+    if privacy is None:
+        return False
+    flagged = ("can_see_others", "unreadable_filters", "filters_not_enforced", "write_failed", "unchecked")
+    return any(privacy[key] for key in flagged)
 
 
 def _run_summary(run: Run) -> dict:
@@ -157,12 +166,22 @@ def runs_summary(request: Request) -> dict:
         ok = session.query(func.count(Run.id)).filter(Run.status == "ok").scalar() or 0
         error = session.query(func.count(Run.id)).filter(Run.status == "error").scalar() or 0
         last = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
+        warned, newest_warned = 0, None
+        # Only the columns `_run_privacy` reads: the whole history is walked here.
+        measured = session.query(Run.id, Run.stats, Run.dry_run).filter(Run.status == "ok").order_by(Run.id.desc())
+        for run in measured:
+            privacy = _run_privacy(run)
+            if _has_privacy_warning(privacy):
+                warned += 1
+                newest_warned = newest_warned or {"id": run.id, "privacy": privacy}
         return {
             "total": total,
             "ok": ok,
             "error": error,
             "last_finished": iso_utc(last.finished_at) if last else None,
             "last_status": last.status if last else None,
+            "warned": warned,
+            "newest_warned": newest_warned,
         }
 
 
@@ -177,17 +196,7 @@ def clear_runs(request: Request, auth: Annotated[dict, Depends(require_owner)]) 
             raise HTTPException(
                 status_code=409, detail="Wait for queued or running runs to finish before clearing history."
             )
-        deleted = session.query(func.count(Run.id)).scalar() or 0
-        # Detach picks from their runs (null run_id) so the dashboard metrics survive, then delete
-        # the run history itself (per-user traces are the storage hog at ~100 KB per user per run).
-        session.query(PickRow).filter(PickRow.run_id.isnot(None)).update(
-            {PickRow.run_id: None}, synchronize_session=False
-        )
-        # Children go first and by name, as in `prune_runs`: `run_users` has no cascade, and the other two
-        # cascade only while `PRAGMA foreign_keys` is on.
-        for child in (RunUser, RunLogLine, RunSharedRow):
-            session.query(child).delete(synchronize_session=False)
-        session.query(Run).delete(synchronize_session=False)
+        deleted = delete_runs(session, None)
         add_audit(session, "runs.cleared", "info", deleted=deleted, actor=actor_of(auth, request))
         session.commit()
     invalidate_report_cache()
@@ -507,8 +516,9 @@ def get_run_user_trace(run_id: int, user_id: int, request: Request) -> dict:
 def get_run_shared_row_trace(run_id: int, collection_slug: str, request: Request) -> dict:
     """The full pipeline trace for one shared row in one run.
 
-    Same response model as the person trace. A shared row is built from pooled watching, so it has `gathers`
-    and no `history`. The row's title is returned as `username` and `display_name`. The body is `{}` for a
+    Same response model as the person trace. A shared row is a tally of pooled watching: it has `history`
+    (the most watched titles, each with an empty `library`) and a filled `breakdown`, and no `gathers`, since
+    nothing is searched. The row's title is returned as `username` and `display_name`. The body is `{}` for a
     run recorded before shared rows were traced.
     """
     with request.app.state.sessions() as session:
