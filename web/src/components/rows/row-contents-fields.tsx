@@ -10,10 +10,7 @@ import { InheritableField } from "@/components/rows/inheritable-field";
 import { RowAiInstructionsField } from "@/components/rows/row-ai-instructions-field";
 import { RowLimitsFields } from "@/components/rows/row-limits-fields";
 import { RowMaxSeedsSetting } from "@/components/rows/row-max-seeds-setting";
-import {
-  effectiveSources,
-  RowSourcesField,
-} from "@/components/rows/row-sources-field";
+import { RowSourcesField } from "@/components/rows/row-sources-field";
 import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { Label } from "@/components/ui/label";
@@ -33,8 +30,7 @@ import type { RowFill, RowSettingKey } from "@/lib/row-kinds";
 import {
   aiInstructionsInert,
   sourceShortLabel,
-  webSearchProvider,
-} from "@/lib/sources";
+  webSearchProvider, effectiveSources } from "@/lib/sources";
 import type { CollectionInput, Settings } from "@/lib/types";
 
 /**

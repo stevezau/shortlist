@@ -1,7 +1,7 @@
 import { ArrowUpDown } from "lucide-react";
 import { Link } from "react-router";
 
-import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
+import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { SettingRow, SettingsPanel, SettingsSection } from "@/components/settings/section-layout";
 import { Button } from "@/components/ui/button";
@@ -31,7 +31,6 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
     label: (on) => (on ? "on" : "off"),
     reset: setManageOrder,
   });
-  useReportModifiedCount("placement", countModified([mOrder]));
 
   return (
     <SettingsSection
@@ -86,7 +85,7 @@ export function RowPlacementSection({ settings }: { settings: Settings }) {
             <>
               Set on the row itself: top of the shelf, just after or before a
               collection you pick, or not positioned at all. Look for{" "}
-              <strong className="text-foreground">Plex placement</strong> in
+              <strong className="text-foreground">Placement</strong> in
               the row editor.
             </>
           }

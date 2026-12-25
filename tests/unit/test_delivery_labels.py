@@ -284,7 +284,7 @@ class TestTheDiffReportsWhatLandedNotWhatWasAsked:
             engine_config,
             RowSpec(slug="picked", name_template="Picked", size=10, media="movie"),
             sections=[movies],
-            section_picks={movies.key: [alive, gone]},
+            section_picks={str(movies.key): [alive, gone]},
             dry_run=False,
             breakdown=breakdown,
         )

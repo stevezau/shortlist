@@ -238,7 +238,10 @@ describe("RowCard", () => {
     expect(await screen.findByText("🎄 Christmas Favourites")).toBeInTheDocument();
     expect(await screen.findByText("From 4K Movies")).toBeInTheDocument();
     expect(container.querySelectorAll("img")).toHaveLength(0);
-    expect(container.querySelector("[data-poster-words]")).toHaveAttribute("data-poster-style", "midnight cinema");
+    // One neutral tile: the server picks the real colours, so a local tint would promise ones Plex won't show.
+    const tile = container.querySelector<HTMLElement>("[data-poster-words]")!;
+    expect(tile).toHaveTextContent("🎄 Christmas FavouritesFrom 4K Movies");
+    expect(tile.style.backgroundImage).toBe("");
   });
 
   it("falls back to the latest-pick collage when no configured poster can render", () => {

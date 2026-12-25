@@ -6,7 +6,6 @@ checks read them; the HTTP routes and their response models stay in `shortlist.s
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime
@@ -23,11 +22,24 @@ from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.candidates import KNOWN_SOURCES
 from shortlist.engine.delivery import target_sections
 from shortlist.engine.models import (
+    COLD_STARTS,
     LANGUAGE_MODES,
+    MAX_MAX_SEEDS,
+    MAX_PAST_COUNT,
+    MAX_RECENT_COUNT,
     MAX_REFRESH_DAYS,
     MAX_REQUEST_YEAR,
+    MAX_REQUESTS_PER_RUN,
     MAX_ROW_SIZE,
+    MAX_RUNTIME_MINUTES,
+    MAX_SEASON_COUNT,
+    MAX_TITLE_YEAR,
+    MIN_PAST_COUNT,
+    MIN_RECENT_COUNT,
+    MIN_ROW_MAX_SEEDS,
     MIN_ROW_SIZE,
+    MIN_SEASON_COUNT,
+    MIN_TITLE_YEAR,
     PLEX_SORTS,
     SONARR_MONITOR_MODES,
     SORTED_BY_PLEX,
@@ -35,6 +47,7 @@ from shortlist.engine.models import (
     SORTERS,
     RowSpec,
     dedupe_slug,
+    is_language_code,
     normalise_languages,
     row_language_mode_or_inherit,
     row_languages_or_inherit,
@@ -98,11 +111,6 @@ ORDERS = frozenset(ROW_ORDERS)
 PLEX_ORDER_REFUSAL = (
     "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."
 )
-
-
-#: What a row does for someone below the watch-history threshold. null -> inherit the global
-#: `recommendations.cold_start`. Mirrors `engine.rows.effective_cold_start`.
-COLD_STARTS = {"popular", "skip"}
 
 
 # "" (Plex default), "upload", "text" (built-in Pillow), "ai" (image model). "generate" is the
@@ -241,15 +249,19 @@ class CollectionIn(StrictRequestModel):
     # How much this row weights a title's release date: -1 leans older, 0 ignores age, 1 leans newer.
     # None -> inherit recommendations.recency.
     recency: float | None = Field(default=None, ge=-1.0, le=1.0)
-    recent_count: int | None = Field(default=None, ge=1, le=25)  # None -> inherit global recent_count
+    recent_count: int | None = Field(
+        default=None, ge=MIN_RECENT_COUNT, le=MAX_RECENT_COUNT
+    )  # None -> inherit global recent_count
     # Long-time favourites and older watches the web search also looks up (#152); None -> inherit the global.
-    favourite_count: int | None = Field(default=None, ge=0, le=10)
-    older_count: int | None = Field(default=None, ge=0, le=10)
-    max_seeds: int | None = Field(default=None, ge=1, le=100)  # None -> inherit the engine default (30)
+    favourite_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
+    older_count: int | None = Field(default=None, ge=MIN_PAST_COUNT, le=MAX_PAST_COUNT)
+    max_seeds: int | None = Field(
+        default=None, ge=MIN_ROW_MAX_SEEDS, le=MAX_MAX_SEEDS
+    )  # None -> inherit the engine default (30)
     # Per-row limits on what may be picked; None = no limit (#138). Year order is checked in `validate_row`.
-    max_runtime: int | None = Field(default=None, ge=1, le=600)  # minutes
-    min_year: int | None = Field(default=None, ge=1870, le=2100)
-    max_year: int | None = Field(default=None, ge=1870, le=2100)
+    max_runtime: int | None = Field(default=None, ge=1, le=MAX_RUNTIME_MINUTES)  # minutes
+    min_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
+    max_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
     min_rating: float | None = Field(default=None, ge=0.0, le=10.0)  # TMDB vote_average
     # "popular" | "skip" | None -> inherit the global recommendations.cold_start. Enforced in
     # `validate_row`, like every other closed set here.
@@ -271,7 +283,7 @@ class CollectionIn(StrictRequestModel):
     req_auto_send: bool | None = None
     req_auto_min_demand: int | None = Field(default=None, ge=1)
     req_auto_min_rating: float | None = Field(default=None, ge=0.0, le=10.0)
-    req_max_per_row: int | None = Field(default=None, ge=0, le=100)
+    req_max_per_row: int | None = Field(default=None, ge=0, le=MAX_REQUESTS_PER_RUN)
     req_radarr_quality_profile_id: int | None = Field(default=None, ge=1)
     req_radarr_root_folder: str | None = Field(default=None, max_length=512)
     req_sonarr_quality_profile_id: int | None = Field(default=None, ge=1)
@@ -284,7 +296,7 @@ class CollectionIn(StrictRequestModel):
         default=None, max_length=32, json_schema_extra={"enum": [*SONARR_MONITOR_MODES, None]}
     )
     # How many seasons first/last take for this row; null inherits requests.season_count.
-    req_season_count: int | None = Field(default=None, ge=1, le=99)
+    req_season_count: int | None = Field(default=None, ge=MIN_SEASON_COUNT, le=MAX_SEASON_COUNT)
     # This row's language preference; null on any of the three inherits the matching global. Same
     # advertised-enum reasoning as `req_sonarr_monitor` above.
     req_language_mode: str | None = Field(
@@ -482,9 +494,7 @@ def validate_row(body: CollectionIn) -> None:
             detail=f"req_language_mode must be null or one of {sorted(LANGUAGE_MODES)}",
         )
     if body.req_preferred_languages is not None:
-        # `[a-z]{2}`, not `.isalpha()` — see `_language_codes` in services/settings_validation.py for why a
-        # Unicode-aware check lets a homoglyph through that matches no TMDB language.
-        bad = [c for c in body.req_preferred_languages if not re.fullmatch(r"[a-z]{2}", str(c).strip().lower())]
+        bad = [c for c in body.req_preferred_languages if not is_language_code(str(c))]
         if bad:
             more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
             raise HTTPException(
@@ -1109,7 +1119,7 @@ def reject_duplicate_name(
         session, clash, secrets, catalogue=load_catalogue(session)
     ):
         culprit = fallback_name
-        where = "\u201cName for people with nothing watched yet\u201d"
+        where = "\u201cName for new people\u201d"
     raise HTTPException(
         status_code=422,
         detail=f"{culprit!r} is already the title of {whose}, which can build in the same library. "

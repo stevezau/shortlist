@@ -1,20 +1,18 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link } from "react-router";
 
 import { ErrorState } from "@/components/query-boundary";
 import { AiModePicker, AiTextFields, PROMPT_CLASS } from "@/components/rows/ai-text-fields";
+import { GLOBAL_SOURCES_HREF } from "@/components/rows/row-sources-field";
 import { Skeleton } from "@/components/ui/skeleton";
-import { api } from "@/lib/api";
 import { joinList, settingString } from "@/lib/format";
-import { queryKeys, useSettings } from "@/lib/queries";
+import { useBuiltinWebPrompt, useRowWebPrompt, useSettings } from "@/lib/queries";
 import { recencySeed } from "@/lib/row-globals";
 import type { AiInstructionsInert } from "@/lib/sources";
 import type { AiInstructions } from "@/lib/types";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 
 const PREVIEW_DEBOUNCE_MS = 400;
-const DEFAULTS_HREF = "/settings/defaults#sources";
 const LINK_CLASS = "underline underline-offset-2 hover:text-foreground";
 
 const PLACEHOLDERS_HINT = "You can use {count}, {year} and {last_year}.";
@@ -179,11 +177,8 @@ function DefaultInstructions({
   const serverText = settings.data ? settingString(settings.data, "llm_web.instructions").trim() : "";
   // The server reads blank server-wide text as "use the built-in wording" (`resolve_guidance`).
   const needsBuiltin = settings.isSuccess && serverText === "";
-  const builtin = useQuery({
-    queryKey: queryKeys.webPromptPreviewBuiltin(backend, effective, rowHistory(history)),
-    queryFn: () => api.previewWebPrompt({ ...rowRecency(recency), ...rowHistory(history) }),
-    enabled: needsBuiltin,
-  });
+  const asked = { ...rowRecency(recency), ...rowHistory(history) };
+  const builtin = useBuiltinWebPrompt(backend, effective, asked, needsBuiltin);
 
   let body;
   if (settings.isError || (needsBuiltin && builtin.isError)) {
@@ -206,7 +201,7 @@ function DefaultInstructions({
       {body}
       <p className="text-sm text-muted-foreground">
         Change the default in{" "}
-        <Link to={DEFAULTS_HREF} className={LINK_CLASS}>
+        <Link to={GLOBAL_SOURCES_HREF} className={LINK_CLASS}>
           Settings → Defaults → Title sources
         </Link>
         .
@@ -230,19 +225,14 @@ function PromptPreview({
   const settings = useSettings();
   const text = useDebouncedValue(value.text, PREVIEW_DEBOUNCE_MS);
   const effective = recency ?? (settings.data ? recencySeed(settings.data) : null);
-  const preview = useQuery({
-    queryKey: queryKeys.webPromptPreview(backend, value.mode, text, effective, rowHistory(history)),
-    queryFn: () =>
-      api.previewWebPrompt({
-        ai_instructions: { mode: value.mode, text },
-        ...rowRecency(recency),
-        ...rowHistory(history),
-      }),
-    // The key carries the server's Recent releases, so asking before settings load would ask twice.
-    enabled: !settings.isPending,
-    // Keeps the last prompt on screen while the next one loads, rather than a skeleton per pause in typing.
-    placeholderData: keepPreviousData,
-  });
+  // The key carries the server's Recent releases, so asking before settings load would ask twice.
+  const preview = useRowWebPrompt(
+    backend,
+    { mode: value.mode, text },
+    effective,
+    { ...rowRecency(recency), ...rowHistory(history) },
+    !settings.isPending,
+  );
 
   if (preview.isError) {
     return (

@@ -1,7 +1,6 @@
 import { NumberField } from "@/components/number-field";
+import { MAX_MAX_SEEDS, MIN_ROW_MAX_SEEDS } from "@/lib/constants";
 
-const MAX_SEEDS_MIN = 1;
-const MAX_SEEDS_MAX = 100;
 
 /** The one name this setting goes by, everywhere it appears (Settings → Finding titles and the row
  *  editor). It names its SCOPE — every source — because its neighbour, {@link RecentCountField},
@@ -11,14 +10,14 @@ const MAX_SEEDS_MAX = 100;
 export const MAX_SEEDS_LABEL = "Recent watches to match";
 
 /**
- * Picker for how many watched titles a row is built from ({@link MAX_SEEDS_MIN}..{@link MAX_SEEDS_MAX}).
+ * Picker for how many watched titles a row is built from ({@link MIN_ROW_MAX_SEEDS}..{@link MAX_MAX_SEEDS}).
  * Same self-buffering behaviour as {@link RecentCountField}.
  */
 export function MaxSeedsField({
   value,
   onChange,
   label = MAX_SEEDS_LABEL,
-  min = MAX_SEEDS_MIN,
+  min = MIN_ROW_MAX_SEEDS,
 }: {
   value: number;
   onChange: (count: number) => void;
@@ -33,7 +32,7 @@ export function MaxSeedsField({
       value={value}
       onChange={onChange}
       min={min}
-      max={MAX_SEEDS_MAX}
+      max={MAX_MAX_SEEDS}
       unit="watches"
       label={label}
       fallbackLabel={MAX_SEEDS_LABEL}

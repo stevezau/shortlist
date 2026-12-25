@@ -28,6 +28,7 @@ SETTING_VALUES = {
     "plextv.throttle_s": 0.01,
     "curator.provider": "google",
     "curator.model": "synthetic-model",
+    "curator.image_model": "synthetic-image-model",
     "row.name_template": "SDK {library_name} recommendations",
     "row.size": 12,
     "rows.manage_shelf_order": False,

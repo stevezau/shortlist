@@ -27,11 +27,10 @@ import {
   otherLanguageBar,
   type LanguageMode,
 } from "@/lib/request-language";
-import { requestReadiness } from "@/lib/requests";
+import { readLanguages, readOptionalNumber, requestReadiness } from "@/lib/requests";
 import { NumberInput } from "@/components/number-input";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import { useSettingsForm } from "@/lib/autosave";
-import { REDACTED } from "@/lib/constants";
 import { settingBool, settingNumber, settingString } from "@/lib/format";
 import { readHolds, writeHolds, type HoldDraft, type HoldMedia } from "@/lib/request-holds";
 import { useSeerrOptions } from "@/lib/queries";
@@ -112,23 +111,6 @@ function writeSavableHolds(draft: HoldDraft, media: HoldMedia): Settings {
     return Object.fromEntries(Object.entries(values).filter(([key]) => !key.endsWith("except_min_rating")));
   }
   return values;
-}
-
-/** A stored language list, defensively cleaned — the API accepts any two-letter code, and this
- * screen must render whatever is already in the DB rather than assume it wrote it. */
-function readLanguages(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return ["en"];
-  return raw
-    .filter((c): c is string => typeof c === "string")
-    .map((c) => c.trim().toLowerCase())
-    .filter((c, i, all) => c.length === 2 && all.indexOf(c) === i);
-}
-
-/** A stored number, or null — never a silent 0. `null` is "follow the minimum rating". */
-function readOptionalNumber(raw: unknown): number | null {
-  if (raw === null || raw === undefined || raw === "") return null;
-  const n = Number(raw);
-  return Number.isFinite(n) ? n : null;
 }
 
 function readArr(settings: Settings, prefix: string): ArrForm {
@@ -516,10 +498,11 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
   // "Connected" for the dropdown fetch means the SAVED settings already have a URL and key on file
   // (the key comes back redacted). A just-typed-but-unsaved value doesn't count — the server reads
   // the saved config to reach the app, so profiles/folders reflect what's saved.
-  const { radarrReady: radarrConnected, sonarrReady: sonarrConnected } = requestReadiness(settings);
-  const overseerrConnected =
-    Boolean(settingString(settings, "requests.overseerr.url")) &&
-    settingString(settings, "requests.overseerr.apikey") === REDACTED;
+  const {
+    radarrReady: radarrConnected,
+    sonarrReady: sonarrConnected,
+    overseerrReady: overseerrConnected,
+  } = requestReadiness(settings);
 
   // Shared with OverseerrCard's own call — TanStack dedupes on the key, so asking twice costs
   // nothing and neither component has to thread the list through the other.

@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowAiInstructionsField, type RowHistory } from "@/components/rows/row-ai-instructions-field";
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { AiInstructionsInert } from "@/lib/sources";
 import type { AiInstructions, Settings } from "@/lib/types";
 
@@ -288,6 +289,13 @@ describe("RowAiInstructionsField", () => {
     expect(await screen.findByText("Couldn't load the default instructions.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
+  });
+
+  it("says why the preview can't load, when the server gave a reason", async () => {
+    previewWebPrompt.mockRejectedValueOnce(new ApiError(500, "The database is locked."));
+    renderField({ value: { mode: "add", text: "x" } });
+    await userEvent.click(screen.getByText("What's sent"));
+    expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
   });
 
   it("offers a retry when the preview can't load", async () => {

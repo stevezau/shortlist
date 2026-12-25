@@ -26,7 +26,7 @@ from shortlist.engine.privacy import (
     shortlist_labels_in,
 )
 
-__all__ = ["flush_filters", "record_filter_write", "write_applied_at"]
+__all__ = ["flush_filters", "record_filter_write", "record_unconfirmed_write", "write_applied_at"]
 
 #: After the re-PUT, time for the PMS to apply what the push carried (a narrowing that arrives applies in ~3 s),
 #: so a read that follows sees the applied filters.
@@ -40,9 +40,19 @@ def record_filter_write(
     in a run, so the record still says what the account started as. The write is unflushed until a flush covers
     it (`report.unflushed_filter_writes`)."""
     entry = report.filter_writes.setdefault(user.plex_account_id, {"username": user.username, "fields": {}})
+    entry.pop("unconfirmed", None)
     for field_name, (before, after) in written.items():
         entry["fields"][field_name] = (entry["fields"].get(field_name, (before, after))[0], after)
     report.unflushed_filter_writes[user.plex_account_id] = ctx.clock()
+
+
+def record_unconfirmed_write(
+    ctx: EngineContext, report: RunReport, user: UserProfile, written: dict[str, tuple[str, str]]
+) -> None:
+    """Record a write that may or may not be stored: audited as unconfirmed, and flushed like any other, since
+    plex.tv may hold it."""
+    record_filter_write(ctx, report, user, written)
+    report.filter_writes[user.plex_account_id]["unconfirmed"] = True
 
 
 def _mark_flushed(ctx: EngineContext, report: RunReport) -> None:

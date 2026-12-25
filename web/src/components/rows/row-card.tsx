@@ -11,7 +11,7 @@ import {
 import { Link } from "react-router";
 
 import { OverflowMenu } from "@/components/rows/overflow-menu";
-import { builtAt, mediaLabel, rowKindTitle, rowReach } from "@/components/rows/row-facts";
+import { builtAt, mediaLabel, rowKindTitle, rowReach, savedTheme } from "@/components/rows/row-facts";
 import { RowRunAction } from "@/components/rows/row-run-action";
 import { RowEnableToggle } from "@/components/rows/row-enable-toggle";
 import { RowName } from "@/components/rows/row-name";
@@ -54,9 +54,7 @@ function RowCollage({ collection, libraries = [] }: { collection: Collection; li
   const [imageFailedFor, setImageFailedFor] = useState<string | null>(null);
   const libraryName = representativeLibraryName(collection, libraries);
   const season = collection.season_status?.showing ?? collection.season_status?.next ?? undefined;
-  const theme = collection.theme_name
-    ? { name: collection.theme_name, emoji: collection.theme_emoji ?? "" }
-    : undefined;
+  const theme = savedTheme(collection);
 
   if (poster?.mode === "text") {
     const rowName = renderRowName(
@@ -74,7 +72,6 @@ function RowCollage({ collection, libraries = [] }: { collection: Collection; li
         <PosterWords
           title={title || rowName || "Picked for You"}
           subtitle={subtitle}
-          posterStyle={poster.style}
         />
       </div>
     );
@@ -148,9 +145,9 @@ function builtLine(
  * One row in the Rows list: what it is, who it reaches, when it last built, and the two things done
  * to a row most often (switch it, run it). Everything else is in the "⋯" menu.
  *
- * The menu holds the way out too. A red "Remove or delete" on every card put red text on the page
- * before anyone had decided to remove anything, and the editor's Danger zone is where the difference
- * between the two is written down — so the menu item goes there rather than acting itself.
+ * The menu holds the way out too: a red "Remove or delete" on every card would put red text on the
+ * page before anyone had decided to remove anything. The editor's Danger zone is where the difference
+ * between the two is written down, so the menu item goes there rather than acting itself.
  */
 export function RowCard({
   collection,

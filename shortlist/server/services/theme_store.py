@@ -9,7 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from shortlist.engine.models import MediaType, RowLimits, slugify
+from shortlist.engine.models import MediaType, RowLimits, dedupe_slug, slugify
 from shortlist.engine.placeholders import uses_theme
 from shortlist.engine.themes import ThemeCollection, ThemePick, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Collection, Theme, ThemeHistory, User
@@ -103,11 +103,7 @@ def unique_slug(session: Session, name: str) -> str:
     """A slug made from ``name``, or ``…-2``, ``…-3`` — the first no stored theme has."""
     base = slugify(name).replace("_", "-") or "theme"
     taken = set(session.scalars(select(Theme.slug)))
-    slug, n = base, 2
-    while slug in taken:
-        slug = f"{base}-{n}"
-        n += 1
-    return slug
+    return dedupe_slug(base, taken.__contains__, "-")
 
 
 def _unique[T](items: list[T], key) -> list[T]:

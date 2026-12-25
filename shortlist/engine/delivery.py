@@ -31,7 +31,6 @@ from shortlist.engine.marker import MARKER_LENGTH, has_marker, log_title, marker
 from shortlist.engine.models import (
     LABEL_PREFIX,
     PLEX_SORTS,
-    SHARED_LABEL_PREFIX,
     SHARED_SLUG_PREFIX,
     CollectionDiff,
     EngineConfig,
@@ -41,6 +40,7 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
     WrittenDetails,
+    is_shared_label,
     owner_labels,
 )
 from shortlist.engine.placeholders import (
@@ -478,6 +478,71 @@ def render_poster_text(field_value: str, profile: UserProfile, picks: list[Pick]
 _POSTER_TEXT_ENGINES = {"text": "text", "ai": "ai", "generate": "ai"}
 
 
+def _poster_request(poster: PosterSpec, profile: UserProfile, picks: list[Pick], library_name: str) -> dict[str, str]:
+    """What the artist is asked to draw for one person's row in one library: `PosterArtist.render`'s arguments."""
+    return {
+        "title": render_poster_text(poster.title, profile, picks, library_name),
+        "subtitle": render_poster_text(poster.subtitle, profile, picks, library_name),
+        "style": poster.style,
+        "engine": _POSTER_TEXT_ENGINES[poster.mode],
+    }
+
+
+class _DrawnPosters:
+    """The posters one row's delivery uploads, drawn beforehand: `render` only looks one up."""
+
+    def __init__(self) -> None:
+        self.images: dict[tuple[str, str, str, str], bytes | None] = {}
+
+    def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
+        return self.images.get((title, subtitle, style, engine))
+
+
+def draw_posters(
+    profile: UserProfile,
+    picks: list[Pick],
+    config: EngineConfig,
+    spec: RowSpec,
+    *,
+    sections: list,
+    section_index: dict[str, dict[int, int]],
+    section_picks: dict[str, list[Pick]],
+    artist: PosterArtist | None,
+) -> PosterArtist | None:
+    """Draw a row's posters before its Plex writes, and return the artist `deliver_rows` should be given.
+
+    Drawing can take minutes on an image model and delivery holds the run's one Plex write lock, so every
+    other row would wait on it, and so would the exclude that hides a person's first row. Takes the arguments
+    `deliver_rows` takes, so it asks for what each library's upload will. A poster that fails to draw leaves
+    that row with Plex's own artwork, and a dry run draws nothing.
+
+    Returns:
+        ``artist`` itself when there is nothing to draw, else one that only hands back what was drawn.
+    """
+    poster = season_poster(spec)
+    if artist is None or config.dry_run or poster is None or poster.mode not in _POSTER_TEXT_ENGINES:
+        return artist
+    drawn = _DrawnPosters()
+    template = resolve_row_template(spec, profile, config)
+    for section in target_sections(sections, spec):
+        own = _library_picks(section, section_picks, section_index)
+        library_name = getattr(section, "title", "") or ""
+        if not own or not render_row_name(
+            template, profile, seed_source(own, picks), library_name=library_name, fallback_name=spec.fallback_name
+        ):
+            continue  # delivery writes no row here
+        request = _poster_request(poster, profile, own, library_name)
+        key = (request["title"], request["subtitle"], request["style"], request["engine"])
+        if key in drawn.images:
+            continue
+        try:
+            drawn.images[key] = artist.render(**request)
+        except Exception as exc:  # cosmetic: a poster must never break delivery
+            # Only the exception TYPE, not its message: a provider auth error can carry a key fragment.
+            logger.warning("{}: couldn't draw the poster ({})", profile.username, type(exc).__name__)
+    return drawn
+
+
 def apply_poster(
     plex: PlexClient,
     collection: Collection | None,
@@ -508,12 +573,7 @@ def apply_poster(
             if artist is None:
                 logger.debug("{}: no poster artist available — skipping poster in '{}'", profile.username, library_name)
                 return
-            image = artist.render(
-                title=render_poster_text(poster.title, profile, picks, library_name),
-                subtitle=render_poster_text(poster.subtitle, profile, picks, library_name),
-                style=poster.style,
-                engine=_POSTER_TEXT_ENGINES[poster.mode],
-            )
+            image = artist.render(**_poster_request(poster, profile, picks, library_name))
         else:
             return
         if not image:
@@ -1058,8 +1118,10 @@ def _library_picks(
     section: Any, section_picks: dict[str, list[Pick]], section_index: dict[str, dict[int, int]]
 ) -> list[Pick]:
     """One library's own picks, under its own ratingKeys: a Plex collection holds only its library's items."""
-    keys = section_index.get(section.key, {})
-    return [replace(p, rating_key=keys[p.tmdb_id]) for p in section_picks.get(section.key, []) if p.tmdb_id in keys]
+    keys = section_index.get(str(section.key), {})
+    return [
+        replace(p, rating_key=keys[p.tmdb_id]) for p in section_picks.get(str(section.key), []) if p.tmdb_id in keys
+    ]
 
 
 def remove_row(
@@ -2017,7 +2079,7 @@ def _deliver_one(
             collection,
             title=title,
             marker=marker,
-            shared=label.lower().startswith(SHARED_LABEL_PREFIX.lower()),
+            shared=is_shared_label(label),
             wants_smart=plex_sort is not None,
             dry_run=dry_run,
             who=profile.username,

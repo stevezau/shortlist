@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { hasUnsavedChanges, rowOverrides, toInput } from "@/lib/collections";
+import { blankInput, hasUnsavedChanges, rowOverrides, toInput } from "@/lib/collections";
 import type { Collection, CollectionInput, PlexLibrary } from "@/lib/types";
 import { fullCollection } from "@/test/collection-builders";
 
@@ -288,14 +288,14 @@ describe("rowOverrides", () => {
         collection({ placement: "home", placement_friends: "home" }),
         LIBRARIES,
       ),
-    ).toContain("Shows on: Home");
+    ).toContain("Shows on: Home screen");
     // Split placement -> shows both
     expect(
       rowOverrides(
         collection({ placement: "library", placement_friends: "both" }),
         LIBRARIES,
       ),
-    ).toContain("Owner: Library · Friends: Home & Library");
+    ).toContain("Owner: Recommended shelf · Everyone else: Home screen and Recommended shelf");
     // The engine never reads `pin_top`, so a row carrying only that is not pinned anywhere.
     expect(rowOverrides(collection({ pin_top: true }), LIBRARIES)).not.toContain(
       "Pinned to top",
@@ -341,6 +341,80 @@ describe("rowOverrides", () => {
       "Watched: all fresh",
       "Titles refresh: nightly",
     ]);
+  });
+
+  it("badges a rewatch row by what it IS, not by the cap that enables it", () => {
+    // "Watched: no filter" describes plumbing — on a rewatch row watched_pct only stops the pool
+    // dropping finished titles. Showing both would read as two competing settings.
+    const base = {
+      ...blankInput(),
+      rewatch: true,
+      watched_pct: 1,
+    };
+    const parts = rowOverrides(
+      base as unknown as Parameters<typeof rowOverrides>[0],
+      null,
+    );
+
+    // Worded as the row editor's own switch is. "Rewatches first" was our name for the ordering
+    // rule and meant nothing on a card (audit finding, Sep 2026).
+    expect(parts).toContain("“Watch it again” row");
+    expect(parts.some((p) => /Watched:/.test(p))).toBe(false);
+  });
+
+  it("names the scope of each seed-count badge, so two counts of watches cannot be confused", () => {
+    // These read "Recent watches: 3" and "Built from 1 watch" — two numbers of watches on one card,
+    // neither saying what counted them. One governs every source; the other is the slice of it the
+    // AI web search looks up (`candidates.py` searches `seeds[:recent_count]`).
+    const parts = rowOverrides(
+      {
+        ...blankInput(),
+        max_seeds: 30,
+        recent_count: 3,
+      } as unknown as Parameters<typeof rowOverrides>[0],
+      null,
+    );
+
+    expect(parts).toContain("All sources: 30 watches");
+    expect(parts).toContain("AI web search: 3 watches");
+    // The broader one leads, as it does in Settings — the narrower is a slice of it.
+    expect(parts.indexOf("All sources: 30 watches")).toBeLessThan(
+      parts.indexOf("AI web search: 3 watches"),
+    );
+  });
+
+  it("badges a row's own history mix, and nothing when it follows the server", () => {
+    const own = rowOverrides(
+      { ...blankInput(), favourite_count: 6, older_count: 3 } as unknown as Parameters<typeof rowOverrides>[0],
+      null,
+    );
+    expect(own).toContain("History mix: 6 favourites, 3 older");
+    const inherit = rowOverrides(blankInput() as unknown as Parameters<typeof rowOverrides>[0], null);
+    expect(inherit.some((part) => part.startsWith("History mix"))).toBe(false);
+  });
+
+  it("keeps the singular for a one-watch row", () => {
+    const parts = rowOverrides(
+      {
+        ...blankInput(),
+        max_seeds: 1,
+        recent_count: 1,
+      } as unknown as Parameters<typeof rowOverrides>[0],
+      null,
+    );
+
+    expect(parts).toContain("All sources: 1 watch");
+    expect(parts).toContain("AI web search: 1 watch");
+  });
+
+  it("badges an unstarted-only row", () => {
+    const parts = rowOverrides(
+      { ...blankInput(), unstarted_only: true } as unknown as Parameters<
+        typeof rowOverrides
+      >[0],
+      null,
+    );
+    expect(parts).toContain("Never started only");
   });
 });
 

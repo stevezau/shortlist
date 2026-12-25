@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextvars
 import json
 from concurrent.futures import ThreadPoolExecutor
 from itertools import zip_longest
@@ -13,6 +12,7 @@ from loguru import logger
 
 from shortlist.engine.clients import http_retry
 from shortlist.engine.models import MediaType
+from shortlist.engine.threads import map_in_context
 from shortlist.engine.title_match import title_words
 
 API = "https://api.themoviedb.org/3"
@@ -59,6 +59,12 @@ def _kind(media_type: MediaType) -> str:
     index, and an unknown value raises instead of reading the TV one.
     """
     return _KINDS[media_type]
+
+
+def release_year(item: dict) -> int | None:
+    """The year a TMDB list item (a film or a show) came out, or None when TMDB has no date for it."""
+    stamp = str(item.get("release_date") or item.get("first_air_date") or "")[:4]
+    return int(stamp) if len(stamp) == 4 and stamp.isdigit() else None
 
 
 class TmdbError(RuntimeError):
@@ -119,14 +125,23 @@ class TmdbClient:
         )
         if r.status_code == 404:
             return {}
+        if r.status_code == 401:
+            raise TmdbError("TMDB rejected the API key")
         if r.status_code != 200:
             # Never raise_for_status(): its message embeds the full URL, api_key included
             # (plex-safety rule 9 — secrets never in exception messages).
             raise TmdbError(f"TMDB API error HTTP {r.status_code} for {path}")
         return http_retry.json_body(r, app="TMDB", error=TmdbError)
 
-    def ping(self) -> bool:
-        return bool(self._get("/configuration"))
+    def ping(self) -> str:
+        """The settings Test button's probe.
+
+        Raises:
+            TmdbError: the key was refused, TMDB did not answer, or the address answered with nothing.
+        """
+        if not self._get("/configuration"):
+            raise TmdbError("TMDB returned nothing for /configuration. Check any proxy")
+        return "TMDB key works"
 
     # How much each endpoint's vouching is worth, and how fast that decays down its list.
     #
@@ -258,9 +273,19 @@ class TmdbClient:
         """
         return _keyword_map(self._get(f"/tv/{tmdb_id}/keywords").get("results"))
 
+    def match_keywords(self, query: str, limit: int = 10) -> list[dict]:
+        """TMDB tags whose name matches ``query``, from one cached call: ``{"id", "name"}`` per tag, in TMDB's
+        order, at most ``limit`` of them.
+        """
+        query = query.strip()
+        if not query:
+            return []
+        tags = (self._get("/search/keyword", params={"query": query}).get("results") or [])[:limit]
+        return [{"id": tag["id"], "name": tag["name"]} for tag in tags]
+
     def search_keywords(self, query: str, limit: int = 10, media_type: MediaType = MediaType.MOVIE) -> list[dict]:
-        """TMDB tags whose name matches ``query``, each with how many titles of ``media_type`` carry it — the
-        season editor's and the request holds' tag search.
+        """:meth:`match_keywords`, each tag with how many titles of ``media_type`` carry it — the season editor's
+        and the request holds' tag search.
 
         A tag's count is ``total_results`` from page 1 of discover, read for every tag at once. Both reads
         are cached like any other.
@@ -269,10 +294,7 @@ class TmdbClient:
             ``{"id", "name", "movies"}`` per tag (``"shows"`` for a show search), in TMDB's order, at most
             ``limit`` of them.
         """
-        query = query.strip()
-        if not query:
-            return []
-        tags = (self._get("/search/keyword", params={"query": query}).get("results") or [])[:limit]
+        tags = self.match_keywords(query, limit)
         kind = _kind(media_type)
         counted = "movies" if kind == "movie" else "shows"
 
@@ -280,12 +302,9 @@ class TmdbClient:
             page = self._get(f"/discover/{kind}", params={"with_keywords": str(tag["id"]), "include_adult": "false"})
             return int(page.get("total_results") or 0)
 
-        # In copies of the caller's context, as `discover_all` reads its pages, so a retry warning stays
-        # with the request that caused it.
-        contexts = [contextvars.copy_context() for _ in tags]
         with ThreadPoolExecutor(max_workers=_KEYWORD_COUNT_WORKERS) as pool:
-            counts = list(pool.map(lambda context, tag: context.run(titles, tag), contexts, tags))
-        return [{"id": tag["id"], "name": tag["name"], counted: n} for tag, n in zip(tags, counts, strict=True)]
+            counts = map_in_context(pool, titles, tags)
+        return [{**tag, counted: n} for tag, n in zip(tags, counts, strict=True)]
 
     def search_companies(self, query: str, limit: int = COMPANY_SEARCH_LIMIT) -> list[dict]:
         """TMDB production companies whose name matches ``query`` — the request holds' studio exceptions.
@@ -434,12 +453,8 @@ class TmdbClient:
         pages = [first]
         numbers = range(2, last + 1)
         if workers > 1 and numbers:
-            # In copies of the caller's contextvars, so a page read's warnings stay with the run that
-            # asked for them (see `pipeline._deliver_phase`); one copy per call, as a context can be
-            # entered by only one thread at a time.
-            contexts = [contextvars.copy_context() for _ in numbers]
             with ThreadPoolExecutor(max_workers=workers) as pool:
-                pages += pool.map(lambda context, page: context.run(read, page), contexts, numbers)
+                pages += map_in_context(pool, read, numbers)
         else:
             pages += [read(page) for page in numbers]
         titles: dict[int, dict] = {}
@@ -543,10 +558,8 @@ def _match_score(result: dict, query: str, year: int | None) -> tuple[int, int]:
 
     if year is None:
         return (title_score, 0)
-    date = str(result.get("release_date") or result.get("first_air_date") or "")
-    try:
-        found = int(date[:4])
-    except ValueError:
+    found = release_year(result)
+    if found is None:
         return (title_score, 0)
     gap = abs(found - year)
     # One year out is the common honest disagreement, so it still scores — just below an exact hit.

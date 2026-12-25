@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Literal
+
 from pydantic import Field, field_validator
 
 from shortlist.engine.placeholders import refusal
@@ -11,7 +13,7 @@ from shortlist.server.schema_base import StrictRequestModel
 class BlockSeedBody(StrictRequestModel):
     tmdb_id: int
     title: str = ""
-    media_type: str = ""  # movie | show; blank on a client that predates it
+    media_type: Literal["", "movie", "show"] = ""  # blank on a client that predates it
     year: int | None = None
 
 

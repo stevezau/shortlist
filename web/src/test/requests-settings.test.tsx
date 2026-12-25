@@ -846,7 +846,7 @@ describe("RequestsSettings", () => {
         "requests.overseerr.request_as_user_id": 4,
       });
       expect(await screen.findByText(/approve each title twice/)).toBeTruthy();
-      expect(screen.getByText(/Match the bars below to your guardrails/)).toBeTruthy();
+      expect(screen.getByText(/Turn on automatic sending and match its bars to your guardrails/)).toBeTruthy();
     });
 
     it("stays quiet about the trap when there is only one gate", async () => {
@@ -872,7 +872,7 @@ describe("RequestsSettings", () => {
         "requests.auto_min_rating": 7,
       });
       // Not "Nothing waits here" — max_per_run still queues the overflow, whatever the bars say.
-      expect(await screen.findByText(/up to 5 a night/)).toBeTruthy();
+      expect(await screen.findByText(/up to 5 per run/)).toBeTruthy();
     });
 
     it("still describes the Arr route in its own terms", async () => {

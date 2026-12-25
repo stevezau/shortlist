@@ -82,6 +82,31 @@ describe("RunLogPanel — lines the run logged at a level", () => {
   });
 });
 
+describe("RunLogPanel — Per-person", () => {
+  it("leaves out library and shared-row lines", async () => {
+    render(
+      <RunLogPanel
+        runId={5}
+        entries={[
+          entry({ seq: 0 }),
+          entry({ seq: 1, user: "Movies", stage: "indexing" }),
+          entry({ seq: 2, user: "shared_popular", stage: "delivering" }),
+        ]}
+        running={false}
+        people={["sarah"]}
+      />,
+    );
+    const log = within(screen.getByRole("log", { name: /Run activity log/i }));
+    expect(log.getByText("Movies")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Per-person" }));
+
+    expect(log.getByText("sarah")).toBeInTheDocument();
+    expect(log.queryByText("Movies")).not.toBeInTheDocument();
+    expect(log.queryByText("shared_popular")).not.toBeInTheDocument();
+  });
+});
+
 describe("RunLogPanel — Follow", () => {
   it("scrolls to the newest line instantly, never smoothly", () => {
     // A smooth scroll fired scroll events part-way down, which read as the reader scrolling up and

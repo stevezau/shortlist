@@ -43,7 +43,7 @@ import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import watched_page_request
 from shortlist.engine.curator import make_curator, provider_configured
-from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
+from shortlist.engine.models import EngineConfig, RowSpec, is_shared_label
 from shortlist.engine.rows import effective_idle_hold_days, effective_refresh_days, follows_a_watch
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
@@ -698,13 +698,16 @@ def _probe_tokens(session) -> tuple[bool, str]:
 
 def _probe_tmdb(store: SettingsStore) -> tuple[bool, str]:
     """Ask TMDB whether the saved key works: a revoked key looks the same as a good one in the settings."""
-    from shortlist.engine.clients.tmdb import TmdbClient
+    from shortlist.engine.clients.tmdb import TmdbClient, TmdbError
 
     key = store.get("tmdb.apikey")
     if not key:
         return False, "not set"
-    ok = TmdbClient(key, timeout=_PROBE_TIMEOUT_S).ping()
-    return ok, "key works" if ok else "TMDB rejected the key"
+    try:
+        TmdbClient(key, timeout=_PROBE_TIMEOUT_S).ping()
+    except TmdbError as e:
+        return False, str(e)  # written for the owner, and never carries the key
+    return True, "key works"
 
 
 #: Providers that run on the owner's own server, where an API key is optional.
@@ -2554,13 +2557,11 @@ def surfaces(request: Request) -> dict:
             error = _fail(e)
         _audit(session, "surfaces", {"rows": len(rows)})
 
-    shared_prefix = SHARED_LABEL_PREFIX.lower()
-
     def is_someone_elses(row: dict) -> bool:
         """A per-person row belonging to anyone but the owner. A SHARED row is public and may sit on
         the owner's Home legitimately, so it is not a violation."""
         label = (row.get("label") or "").lower()
-        if owner_label is None or not label or label.startswith(shared_prefix):
+        if owner_label is None or not label or is_shared_label(label):
             return False
         return label != owner_label
 
@@ -2629,7 +2630,7 @@ def surfaces(request: Request) -> dict:
         # did read Plex, and an unlabelled collection is a finding whoever the owner is.
         error = (
             "No owner is recorded yet, so this cannot say whose row is on your Home screen. "
-            "Sync users on the Users page, then check again."
+            "Press Add people on the Users page, then check again."
         )
     return {
         "rows": rows,
