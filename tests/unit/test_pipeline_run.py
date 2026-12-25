@@ -226,7 +226,7 @@ class TestRun:
 
     def test_a_dry_run_restores_nothing_it_did_not_write(self, ctx: EngineContext, mock_plextv):
         """Safe mode computes the repair diff but writes nothing, so claiming a restriction "applies again"
-        would repeat a false fact every night (architecture review 2026-09-13)."""
+        would repeat a false fact every night."""
         ctx.config.dry_run = True
         sarah, mike = make_profile("sarah", account_id=100), make_profile("mike", account_id=200)
         mock_plextv.users = [

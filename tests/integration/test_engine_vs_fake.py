@@ -1748,7 +1748,7 @@ def test_a_row_renamed_onto_its_twin_rows_name_in_another_library_is_rebuilt_und
 
 
 def test_two_libraries_renamed_onto_one_name_in_one_run_never_use_the_helper(fakes, tmp_path):
-    """Architecture review 2026-09-14 (HIGH). plexapi's `editTitle` leaves the object's title as it was, and
+    """plexapi's `editTitle` leaves the object's title as it was, and
     the run's collection cache keeps that object. So after the Movies row took the new name, the TV row's
     refused rename looked the name up in the cache, saw the Movies row under its OLD title, found no holder
     and freed the name with a helper — which took over the live Movies row's tag and renamed it away. The

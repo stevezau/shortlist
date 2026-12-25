@@ -500,12 +500,10 @@ class TestDeliverRows:
     def test_a_vanished_pick_does_not_erase_a_live_pick_that_shares_its_title(
         self, engine_config: EngineConfig, movies, shows
     ):
-        """Release review, 2026-08-18 (LOW). On the UPDATE path the vanished filter matched on TITLE
-        while everything around it diffs by ratingKey. Two picks can legitimately share a title — a
-        remake, or a film and its 4K edition surfacing under one name — so dropping 'Movie 1' because
-        one of them vanished also erased the copy Plex still holds, and `titles_added` in the run
-        stats inherited it. Same "the audit disagrees with the row" fault the block exists to
-        prevent (plex-safety rule 10), inverted."""
+        """The UPDATE path's vanished filter must match on ratingKey, as everything around it does. Two
+        picks can legitimately share a title (a remake, or a film and its 4K edition), so dropping
+        'Movie 1' because one of them vanished would also erase the copy Plex still holds, and
+        `titles_added` would inherit it (plex-safety rule 10, inverted)."""
         plex = self._plex(movies, shows)
         profile = make_profile()
         existing = MagicMock()
@@ -1204,9 +1202,9 @@ class TestSharedRowDuplicates:
 
     The loser is removed HERE and not in `sweep_broken_rows`. This is the one place that has already
     resolved which collection IS the row — by exact title match, or by the ledger's ratingKey — so the
-    duplicate is identified by IDENTITY rather than by a title suffix. An Architecture Review blocked the
-    sweep version on 2026-09-18: there, a leftover name-freeing helper carrying the shared label and
-    `row_marker(0)` counted as the sibling authorising the delete, and the live row went with it.
+    duplicate is identified by IDENTITY rather than by a title suffix. In the sweep, a leftover name-freeing
+    helper carrying the shared label and `row_marker(0)` would count as the sibling authorising the delete,
+    and the live row would go with it.
     """
 
     SHARED_LABEL = f"{SHARED_LABEL_PREFIX}popular"
@@ -1277,7 +1275,7 @@ class TestSharedRowDuplicates:
     def test_a_removed_duplicate_is_not_reported_as_a_deleted_row(self, engine_config, movies, shows):
         """`deleted` means the row itself is gone — the run page renders it as "Row deleted (this person no
         longer gets this row)". After a duplicate is removed the row is still live, so reporting it there
-        contradicts the picks shown beside it (v1.9.2 release review, MED)."""
+        contradicts the picks shown beside it."""
         live = self._collection("Popular on Home Server" + row_marker(0), 100)
         stale = self._collection("Popular on Home Server", 200)
         plex = self._plex(movies, shows, live, stale)

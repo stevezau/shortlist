@@ -332,7 +332,7 @@ class TestRowRefreshAndNaming(RowCtxHelpers):
         """A row whose last picks carry no seed AND no stamp — a cold-start row (the server's popular
         titles), or one #133 froze before the stamp existed — was rebuilt by 1.9.2 the night its pool
         first followed a watch. Reading "unknown" as "unmoved" instead kept most of those picks under a
-        brand-new "Because you watched Fargo" title (found by the 1.9.3 release review)."""
+        brand-new "Because you watched Fargo" title."""
         self._named_row_ctx(ctx, refresh_days=1)
         ctx.config.rows = [replace(ctx.config.rows[0], candidate_sources=["tmdb_similar"])]
         ctx.plex.build_library_index.return_value = {

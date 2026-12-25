@@ -1534,8 +1534,7 @@ class TestACachedHeadOfTheListMustNotStarveTheGate:
 
 
 class TestTheCachedHeadStarvesRowsToo:
-    """Release review, 2026-08-18 (MEDIUM). The same outage this module was rewritten for, rotated
-    onto the row axis — and it only appears once a run has three or more rows whose pools overlap.
+    """Head-of-cache starvation on the row axis. It needs three or more rows whose pools overlap.
 
     The lookup budget is split between rows, which is right: it is an API quota. But the WALK limit
     was derived from each row's share of it, while the rating cache the walk has to get past is
@@ -2143,8 +2142,8 @@ class TestOverseerrTarget:
 
 
 class TestATitleThatCannotBeSentNeverHoldsASlot:
-    """A refusal that will repeat must not win an auto-send slot night after night (release review,
-    2026-10-12): with one slot, a refused show took it every run and the film below it never went."""
+    """A refusal that will repeat must not win an auto-send slot night after night: with one
+    slot, a refused show would take it every run and the film below it would never go."""
 
     SHOW = MissingTitle(1399, "a show", MediaType.SHOW, 2011, rating=9.2, vote_count=900, demand=5)
     FILM = MissingTitle(550, "a film", MediaType.MOVIE, 1999, rating=8.8, vote_count=900, demand=3)

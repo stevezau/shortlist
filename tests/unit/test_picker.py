@@ -44,7 +44,7 @@ class TestReasonFor:
         """A season candidate is admitted on SEASON fit, not on genre overlap — `candidates.py` weights
         fit 0.5-1.0 and lets a title in with no shared genre at all — and `reason_for` never sees the
         person's genre profile, so it cannot honestly assert one. A failed genre lookup left the claim
-        empty for every title on the row (v1.9.1 release review)."""
+        empty for every title on the row."""
         no_genres = make_candidate(2, "Elf", seeds=[], genres=[], sources={"season"})
         assert reason_for(no_genres) == "Right for the season"
 

@@ -249,8 +249,8 @@ class TestTheSpotCheckGivesUp:
 
 
 class TestTheLiveWantedCountMatchesTheRecordedOne:
-    """Release review, 2026-08-18 (LOW). The progress line emitted a SUM over rows while the finished
-    run recorded DISTINCT titles, so on a multi-row server the number moved backwards as the run
+    """The progress line must not emit a SUM over rows while the finished
+    run records DISTINCT titles, so on a multi-row server the number moved backwards as the run
     ended — 3,000 wanted while it worked, 1,000 wanted once it stopped. Nothing was wrong with the
     requesting itself (the allocator already charges a shared title one slot); the two surfaces just
     counted different things and were read as the same thing.

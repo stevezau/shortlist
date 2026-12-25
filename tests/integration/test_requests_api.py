@@ -444,10 +444,8 @@ class TestApprovingAShowUsesItsRowsMonitorMode:
 
 
 class TestApprovingAcrossRowsSharesOneClient:
-    """Audit round 27, 2026-08-18: the approve path grouped by row and sent each group separately, so
-    approving titles from three rows built three Radarr clients — and several rows are usually the
-    SAME Radarr with different folders, so each got its own rate limiter and multiplied the write
-    rate to one server (plex-safety rule 6)."""
+    """Several rows are usually the SAME Radarr with different folders, so approving across rows must not
+    give each its own rate limiter and multiply the write rate to one server (plex-safety rule 6)."""
 
     def test_two_rows_on_one_server_share_a_write_clock(self, client: TestClient, monkeypatch):
         made: list = []

@@ -347,7 +347,7 @@ class TestPerRowOverrides:
         assert ctx.tmdb.suggestions.call_count == 1, "a rewatch row and a 0% row must share one pool"
 
     def test_a_zero_pct_row_and_an_unstarted_only_row_share_one_pool(self, ctx: EngineContext, mock_plextv):
-        """Found by architecture review 2026-08-05, and invisible to any membership assertion.
+        """Invisible to any membership assertion.
 
         Since 1.2 a 0% row's exclusion set already unions in the started shows, so a 0% row and a
         0% + `unstarted_only` row exclude byte-identical sets. `pool_key` still split them, which
