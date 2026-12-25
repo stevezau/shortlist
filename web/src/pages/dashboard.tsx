@@ -39,6 +39,9 @@ export function DashboardPage() {
   const startRun = useStartRun();
   const navigate = useNavigate();
 
+  // Not `isPending` alone: a failed report is fetched again when the Impact report mounts, which makes it
+  // pending again, and swapping that report for the skeleton would remount it and refetch for ever.
+  const loading = report.isPending && report.errorUpdateCount === 0;
   const firstRun =
     report.data !== undefined && report.data.runs.last_finished === null && report.data.first_pick === null;
   const pending = startRun.isPending ? (startRun.variables?.dry_run ? "dry" : "run") : null;
@@ -59,7 +62,7 @@ export function DashboardPage() {
         actions={
           // The first-run panel carries these itself; one filled-amber button per screen.
           // A failed report does not stop a run being started.
-          !report.isPending &&
+          !loading &&
           !firstRun && (
             <>
               <Button variant="outline" onClick={() => start(true)} loading={pending === "dry"} disabled={pending !== null}>
@@ -92,7 +95,7 @@ export function DashboardPage() {
 
       <PrivacyCallout status={privacy.data} />
 
-      {report.isPending ? (
+      {loading ? (
         <ReportSkeleton />
       ) : firstRun ? (
         <FirstRunPanel
