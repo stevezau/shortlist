@@ -214,6 +214,7 @@ QUEUE_REASON_PREFIXES = (
     HOLD_REASON_PREFIX,
     "Radarr isn't fully set up",
     "Sonarr isn't fully set up",
+    "Overseerr isn't connected",
     "no TheTVDB id",
     "not possible through Overseerr",
     "refused when last sent",
@@ -223,6 +224,7 @@ QUEUE_REASON_PREFIXES = (
     "Overseerr can't take",
     "TMDB lists no seasons",
     "Nothing was sent",
+    "the run was stopped",
     "demand below",
     "rating below",
     "max_per_run",
@@ -440,7 +442,7 @@ def _auto_eligible(
 
     A title that can never land is held here, BEFORE allocation, rather than skipped at the send: a
     skip is recorded nowhere, so the same title qualified again the next night and took a slot again.
-    That covers a media type with no usable Arr on the Arr route, and ``no_tvdb`` — the shows Sonarr
+    That covers a route or media type with no app to send to, and ``no_tvdb`` — the shows Sonarr
     can never be sent (see :func:`_shows_without_tvdb`), and a show on the *seerr route set to a mode it
     cannot take. ``refused`` are titles a send was refused for lately with a `STANDING_REFUSALS` status,
     keyed like ``already_handled``; each is held while the row would still send it the same way.
@@ -458,12 +460,14 @@ def _auto_eligible(
             reason = "Radarr isn't fully set up. Connect it and pick a quality profile and root folder"
         elif via_arr and m.media_type is not MediaType.MOVIE and cfg.sonarr is None:
             reason = "Sonarr isn't fully set up. Connect it and pick a quality profile and root folder"
+        elif not via_arr and cfg.overseerr is None:
+            reason = "Overseerr isn't connected. Add its address and API key"
         elif (m.tmdb_id, m.media_type) in (no_tvdb or set()):
             reason = "no TheTVDB id on TMDB, and Sonarr needs one. Add this show in Sonarr yourself"
         elif not via_arr and m.media_type is not MediaType.MOVIE and cfg.sonarr_monitor in _OVERSEERR_UNSUPPORTED_MODES:
             reason = "not possible through Overseerr: Pilot episode or Add unmonitored. Pick first or last seasons"
-        elif (refusal := (refused or {}).get((m.tmdb_id, m.media_type))) and _same_setup(
-            cfg, m.media_type, refusal.target
+        elif (refusal := (refused or {}).get((m.tmdb_id, m.media_type))) and SendSetup.of(cfg, m.media_type).repeats(
+            refusal.target
         ):
             reason = f"refused when last sent, tried again in a week: {refusal.detail}"
         elif m.excluded:
@@ -517,6 +521,7 @@ def request_missing(
     mdblist: MdbListClient | None = None,
     acquisition_guard: AcquisitionGuard | None = None,
     recently_refused: dict[tuple[int, str], Refusal] | None = None,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> RequestReport:
     """Auto-request the strongest missing titles per row; queue the rest for the owner to approve.
 
@@ -527,7 +532,8 @@ def request_missing(
     The two ceilings stay global and come from ``base_cfg``: ``max_per_run`` (the run's request cap)
     and the lookup budget derived from it. A row may only make itself more restrictive.
 
-    One title's failure never stops the rest: each is caught and recorded as its own outcome.
+    One title's failure never stops the rest: each is caught and recorded as its own outcome. Once
+    ``cancelled`` answers True nothing more is sent, and the titles left go to the inbox.
     """
     report = RequestReport(warnings=list(base_cfg.incomplete_targets))
     # A title the owner already asked for or turned down is out of the running: one still downloading
@@ -580,6 +586,7 @@ def request_missing(
         min_write_interval=min_write_interval,
         seerr=seerr,
         acquisition_guard=acquisition_guard,
+        cancelled=cancelled,
     )
     _record_sent(claims, report)
     _queue_failed(claims, report)
@@ -613,6 +620,11 @@ def _reconcile(
     flat = [m for _, _, qualifying in gated for m in qualifying]
     if seerr is not None:
         kept, held, report.arr_present = _apply_seerr_state(flat, seerr)
+        if seerr.blocklist_error:
+            report.warnings.append(
+                "Overseerr's blocklist could not be read, so a blocklisted title may be requested. "
+                f"{seerr.blocklist_error}"
+            )
     else:
         radarr = RadarrClient(base_cfg.radarr, min_write_interval=min_write_interval) if base_cfg.radarr else None
         sonarr = SonarrClient(base_cfg.sonarr, min_write_interval=min_write_interval) if base_cfg.sonarr else None
@@ -905,6 +917,7 @@ def _send_claims(
     seerr: SeerrClient | None = None,
     batch: RequestBatch | None = None,
     acquisition_guard: AcquisitionGuard | None = None,
+    cancelled: Callable[[], bool] = lambda: False,
 ) -> list[RequestOutcome]:
     """Send each claimed title under the target of the row that claimed it.
 
@@ -922,6 +935,11 @@ def _send_claims(
         batch.seerr[seerr.target] = seerr
     outcomes: list[RequestOutcome] = []
     for slug, title in claims:
+        if cancelled():
+            # Asked before every title: an add cannot be undone.
+            detail = "the run was stopped before this was sent. It will be tried again next run"
+            outcomes.append(_outcome(title, "skipped_not_sent", detail))
+            continue
         cfg = cfg_by_row[slug]
         guard = None if dry_run else acquisition_guard
         entered = False
@@ -1313,32 +1331,86 @@ _REQUEUED_SKIPS = (
 STANDING_REFUSALS = ("skipped_unsupported", "skipped_no_seasons", "skipped_not_found", "skipped_refused")
 
 
+@dataclass(frozen=True)
+class SendSetup:
+    """How one title is sent: the app, the server and the choices a refusal depends on.
+
+    The server's claim snapshot takes these values from here (`request_actions.target_snapshot`), and a
+    refused send is compared through it. None means the value does not apply or was not recorded.
+    """
+
+    service: str
+    destination: str | None = None
+    request_as_user_id: int | None = None
+    quality_profile_id: int | None = None
+    root_folder: str | None = None
+    monitor: str | None = None
+    season_count: int | None = None
+
+    @classmethod
+    def of(cls, cfg: RequestConfig, media_type: str) -> SendSetup:
+        """How ``cfg`` sends this media type now. An app that is not connected has no destination."""
+        movie = media_type == MediaType.MOVIE
+        via_seerr = cfg.target == "overseerr"
+        app = "overseerr" if via_seerr else "radarr" if movie else "sonarr"
+        monitor, season_count = (None, None) if movie else (cfg.sonarr_monitor, cfg.season_count)
+        target = cfg.overseerr if via_seerr else cfg.radarr if movie else cfg.sonarr
+        if target is None:
+            return cls(app, monitor=monitor, season_count=season_count)
+        destination = http_retry.without_url_credentials(target.url).rstrip("/")
+        if isinstance(target, SeerrTarget):
+            return cls(
+                app,
+                destination,
+                request_as_user_id=target.request_as_user_id,
+                monitor=monitor,
+                season_count=season_count,
+            )
+        return cls(
+            app,
+            destination,
+            quality_profile_id=target.quality_profile_id,
+            root_folder=target.root_folder,
+            monitor=monitor,
+            season_count=season_count,
+        )
+
+    @classmethod
+    def from_snapshot(cls, snapshot: dict) -> SendSetup:
+        """The setup a stored claim snapshot records."""
+        return cls(
+            service=snapshot.get("service", ""),
+            destination=snapshot.get("destination"),
+            request_as_user_id=snapshot.get("request_as_user_id"),
+            quality_profile_id=snapshot.get("quality_profile_id"),
+            root_folder=snapshot.get("root_folder"),
+            monitor=snapshot.get("monitor"),
+            season_count=snapshot.get("season_count"),
+        )
+
+    def repeats(self, refused: SendSetup) -> bool:
+        """Whether sending this way goes the way the refused send went. A change of app, of server, of the
+        quality profile, root folder or request-as account, or of how much of a show to grab is a new
+        attempt, so the hold lifts. A value the refused send did not record matches."""
+        if self.service != refused.service:
+            return False
+        for now, then in (
+            (self.destination, refused.destination),
+            (self.request_as_user_id, refused.request_as_user_id),
+            (self.quality_profile_id, refused.quality_profile_id),
+            (self.root_folder, refused.root_folder),
+        ):
+            if now is not None and then is not None and now != then:
+                return False
+        # A film has no season settings to differ on.
+        return self.monitor is None or (self.monitor, self.season_count) == (refused.monitor, refused.season_count)
+
+
 class Refusal(NamedTuple):
-    """A standing refusal the server hands back: its reason, and the target it was sent to."""
+    """A standing refusal the server hands back: its reason, and how that send was made."""
 
     detail: str
-    target: dict  # the claim's target snapshot (`request_actions.target_snapshot`)
-
-
-def _same_setup(cfg: RequestConfig, media_type: MediaType, target: dict) -> bool:
-    """Whether ``cfg`` would send this title the way the refused send went; a change of app, of server, of the
-    quality profile, root folder or request-as account, or of how much of a show to grab is a new attempt, so
-    the hold lifts. A snapshot that lacks one of these matches on the rest."""
-    by_arr = "radarr" if media_type is MediaType.MOVIE else "sonarr"
-    if target.get("service") != ("overseerr" if cfg.target == "overseerr" else by_arr):
-        return False
-    service = cfg.overseerr if cfg.target == "overseerr" else cfg.radarr if by_arr == "radarr" else cfg.sonarr
-    if service:
-        now: dict[str, object] = {"destination": service.url.rstrip("/")}
-        if isinstance(service, SeerrTarget):
-            now["request_as_user_id"] = service.request_as_user_id
-        else:
-            now |= {"quality_profile_id": service.quality_profile_id, "root_folder": service.root_folder}
-        if any(key in target and target[key] != value for key, value in now.items()):
-            return False
-    if media_type is MediaType.MOVIE:
-        return True
-    return target.get("monitor") == cfg.sonarr_monitor and target.get("season_count") == cfg.season_count
+    target: SendSetup
 
 
 def _today() -> date:

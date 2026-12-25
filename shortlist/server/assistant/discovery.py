@@ -15,6 +15,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import select
 
 from shortlist import __version__
+from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.server.assistant_auth import (
     AuthorizationDenied,
     Capability,
@@ -29,7 +30,6 @@ from shortlist.server.catalogs.templates import (
     get_template_catalog,
 )
 from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory, User
-from shortlist.server.net_guard import without_url_credentials
 from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS

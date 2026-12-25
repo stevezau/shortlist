@@ -297,9 +297,10 @@ POST /api/collections/{id}/up-next/regenerate {user_id}
 
 - `capabilities` -> `{ai: bool}`. Whether an AI provider is set. The AI row editor hides what needs one when false.
 - `prompts` -> `{guidance, mechanics}`. What the AI is told when it writes a theme: the editable guidance and the locked mechanics.
-- `preview` -> `{draft, stats: {named, resolved, in_library, after_rules, unwatched_median}, diff, tokens}`. It saves nothing. It asks the AI to write a theme from `brief` (required), or, with `current_theme_id`, to refine it by `change` (required). A paused row is refused with 409. `guidance` is up to 4000 characters, and empty keeps Shortlist's.
+- `preview` -> `{draft, stats: {named, resolved, in_library, after_rules}, diff, tokens}`. It saves nothing. It asks the AI to write a theme from `brief` (required), or, with `current_theme_id`, to refine it by `change` (required). A paused row is refused with 409. `guidance` is up to 4000 characters, and empty keeps Shortlist's.
 - The AI names each title as a movie or a show, and only that kind is looked up. A title with no kind is left out. Every title is checked against TMDB and the library, and the limits apply to the titles your libraries hold (an AI row never requests a missing one).
 - A refinement keeps the stored description (it goes to the AI as context and comes back unchanged in `draft.brief`) and the theme's tags and genres, hand-added ones included, unless the AI says to drop them.
+- Genres only match films. A theme that covers shows alone is written without any, and a save whose only content is genres is refused for one.
 - `diff` is null for a new theme. Otherwise it lists added and removed titles, tags and genres with before and after title counts.
 - `POST /api/themes` returns the theme. It stores `name`, `emoji`, `brief`, `origin` (`ai` or `manual`), `media`, `tags`, `genres`, `excluded_genres`, `collections`, `picks` (up to 200) and `rules`. PUT takes the same body. `tokens` is what the AI call cost, added to the theme's and the row's running totals. It is 0 for a hand edit.
 - `ai-pause` returns the row. A paused row keeps its theme and keeps building from it, and the theme endpoints answer 409 until resumed. 422 for a non-AI row.
