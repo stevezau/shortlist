@@ -106,6 +106,9 @@ titles by default), and the setting beneath it decides what those people get:
 
 The row appears (or returns) on the night they reach the threshold.
 
+If Plex or plex.tv does not answer on a night and what could be read is under that line, rows they already
+have are left as they are and the run marks that person failed.
+
 A `{top_seed}` row has no watch to name itself after for someone new. It is not built for them unless
 you fill in **Name for new people**, and they get it once they have watched enough.
 

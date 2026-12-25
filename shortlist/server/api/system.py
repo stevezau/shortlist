@@ -191,8 +191,17 @@ class LogsOut(PassthroughModel):
     file: str | None  # None when there is no log file yet
 
 
+#: Longer than the name searches: people paste part of an error line in.
+_MAX_LOG_SEARCH = 1000
+
+
 @_authed.get("/logs", response_model=LogsOut)
-async def logs(request: Request, level: str = "DEBUG", q: str = "", limit: int = 1000) -> dict:
+async def logs(
+    request: Request,
+    level: str = "DEBUG",
+    q: str = Query("", max_length=_MAX_LOG_SEARCH),
+    limit: int = Query(1000, ge=1, le=5000),
+) -> dict:
     """The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.
 
     Every line is redacted before it leaves the server.
@@ -203,7 +212,7 @@ async def logs(request: Request, level: str = "DEBUG", q: str = "", limit: int =
             request.app.state.config_dir,
             level=normalize_level(level),
             query=q,
-            limit=max(1, min(limit, 5000)),
+            limit=limit,
         ),
     )
 

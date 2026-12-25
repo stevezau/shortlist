@@ -829,7 +829,7 @@ def _deliver_phase(
     def first_row_hider(who: str) -> Callable[[], None]:
         """Hide `who`'s first row once, from inside the delivery that wrote it. Never raises.
 
-        A person's row calls this under the write lock; a shared row is delivered alone, after the pool joins.
+        Every row's delivery calls this under the write lock.
         """
         done = False
 
@@ -985,7 +985,6 @@ def _deliver_phase(
             spec,
             users,
             seed_index,
-            library_index,
             stored_labels,
             report,
             order_work,

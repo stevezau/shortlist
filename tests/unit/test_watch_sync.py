@@ -110,7 +110,7 @@ class FakePms:
     def build_library_index(self, section, genre_counts=None) -> dict[int, int]:
         return dict(self.library.get(str(section.key), {}))
 
-    def watched_titles(self, section_key, media_type, token: str, *, since=None) -> WatchedRead:
+    def watched_titles(self, section_key, media_type, token: str) -> WatchedRead:
         account = self._account_by_token[token]
         with self._lock:
             self.started.append((account, str(section_key)))
@@ -197,43 +197,11 @@ class TestAgregarrTrailers:
         assert {key for section, key, _title in _cached(sessions)[1] if section == "1"} == {trailer, real}
 
         pms.trailers = {"1": frozenset({trailer})}
-        with sessions() as s:
-            user_id = s.query(User.id).filter_by(plex_account_id=1).scalar()
-            for section in SECTIONS:
-                WatchCache(sessions).force_full_next_time(s, user_id, str(section.key))
-            s.commit()
         _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
 
         cached = _cached(sessions)[1]
         assert {key for section, key, _title in cached if section == "1"} == {real}
         assert {key for section, key, _title in cached if section == "2"} == {i.rating_key for i in _history_of(1, "2")}
-
-
-class TestAnIncrementalPassDeletesNothing:
-    """With no complete read there is no `on_server`, so not even an un-watch is deleted."""
-
-    def test_a_cached_row_the_read_no_longer_returns_is_kept(self, sessions):
-        (profile,) = _people(sessions, 1)
-        pms = FakePms([1])
-        _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
-        with sessions() as s:
-            user_id = s.query(User.id).filter_by(plex_account_id=1).scalar()
-            s.add(
-                WatchedTitle(
-                    user_id=user_id,
-                    section_key="1",
-                    rating_key=999_999,
-                    tmdb_id=999_999,
-                    title="Left the library",
-                    media_type="movie",
-                    viewed_at=datetime.now(UTC),
-                )
-            )
-            s.commit()
-
-        WatchSync(sessions, EventBus()).refresh_watched(_ctx(pms, concurrency=1), profile)
-
-        assert 999_999 in {key for _section, key, _title in _cached(sessions)[1]}
 
 
 class TestAWatchSurvivesAnUnsharedLibrary:
@@ -249,12 +217,12 @@ class TestAWatchSurvivesAnUnsharedLibrary:
         emptied = {"on": False}
         read = pms.watched_titles
 
-        def watched_titles(section_key, media_type, token, *, since=None):
+        def watched_titles(section_key, media_type, token):
             if str(section_key) == "3":
                 raise SectionNotShared("not shared")
             if emptied["on"] and str(section_key) == "1":
                 return WatchedRead(items=[], covers_window=True)
-            return read(section_key, media_type, token, since=since)
+            return read(section_key, media_type, token)
 
         pms.watched_titles = watched_titles
         _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
@@ -262,6 +230,27 @@ class TestAWatchSurvivesAnUnsharedLibrary:
         _sync(WatchSync(sessions, EventBus()), _ctx(pms, concurrency=1), [profile])
 
         assert film.rating_key in {key for section, key, _title in _cached(sessions)[1] if section == "1"}
+
+
+class TestAPartialReadServesTheCache:
+    def test_a_library_that_stops_answering_keeps_what_was_cached_from_it(self, sessions):
+        (profile,) = _people(sessions, 1)
+        pms = FakePms([1])
+        watch_sync = WatchSync(sessions, EventBus())
+        ctx = _ctx(pms, concurrency=1)
+        watch_sync.refresh_watched(ctx, profile, force_full=True)
+        read = pms.watched_titles
+
+        def watched_titles(section_key, media_type, token, *, since=None):
+            if str(section_key) == "1":
+                raise TimeoutError("library 1 is down")
+            return read(section_key, media_type, token, since=since)
+
+        pms.watched_titles = watched_titles
+        profile.take_history(watch_sync.refresh_watched(ctx, profile, force_full=True))
+
+        assert _held(profile) == _own(1)
+        assert (profile.history_read_failed, profile.history_complete) == (False, False)
 
 
 class TestParallelSync:

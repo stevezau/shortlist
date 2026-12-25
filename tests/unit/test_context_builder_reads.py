@@ -237,3 +237,15 @@ class TestAStoredBlankTakesTheStoresDefault:
             SettingsStore(session, box).set("run.concurrency", None)
 
         assert builder.build_plex_only(dry_run=True).concurrency == DEFAULTS["run.concurrency"]
+
+
+@pytest.mark.parametrize("read", ["profile_with_history", "user_history"])
+def test_a_partial_watch_read_is_an_error_not_a_short_history(builder, sessions, timeouts, monkeypatch, read):
+    def fetch(profile):
+        profile.history_read_failed = True
+        return []
+
+    monkeypatch.setattr(cb, "ShareTokenWatchSource", lambda *a, **k: MagicMock(fetch=fetch))
+
+    with pytest.raises(RuntimeError, match="watch history"):
+        READS[read](builder, sessions)

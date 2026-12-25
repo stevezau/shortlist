@@ -2,7 +2,6 @@ import { useId, useState, type ReactNode } from "react";
 
 import { RowName } from "@/components/rows/row-name";
 import { QueryBoundary } from "@/components/query-boundary";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -177,16 +176,9 @@ function AvoidRows({
   return (
     <fieldset className="space-y-2">
       <legend className="text-sm font-medium">Keep out titles already in:</legend>
-      {rows.isError ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 text-sm">
-          <p>Couldn’t read your other rows.</p>
-          <Button type="button" variant="outline" size="sm" onClick={() => void rows.refetch()}>
-            Read them again
-          </Button>
-        </div>
-      ) : (
       <QueryBoundary
         query={rows}
+        errorMessage="Couldn’t read your other rows."
         skeleton={
           <div role="status" aria-label="Checking the other rows" className="space-y-2">
             <Skeleton className="h-5 w-1/2" />
@@ -221,7 +213,6 @@ function AvoidRows({
           </>
         )}
       </QueryBoundary>
-      )}
     </fieldset>
   );
 }
