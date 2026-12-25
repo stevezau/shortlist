@@ -1741,6 +1741,30 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         assert len(deleted) == 2
         assert {id(c) for c in deleted} == {id(movies_c), id(shows_c)}
 
+    @pytest.mark.parametrize(
+        ("other_row_exists", "left_alone"),
+        [(False, False), (True, True)],
+        ids=["deleted-row", "switched-off-row"],
+    )
+    def test_only_a_row_that_still_exists_owns_the_collection_the_ledger_gives_it(
+        self, app_sessions, other_row_exists, left_alone
+    ):
+        _add_user(app_sessions, slug="sarah", account_id=100)
+        with app_sessions() as session:
+            session.add(Collection(slug="friday", name="Friday", media="movie"))
+            if other_row_exists:
+                session.add(Collection(slug="earlier", name="Friday", media="show", enabled=False))
+            session.add(Delivery(collection_slug="earlier", user_slug="sarah", library_key="2", rating_key=22))
+            session.commit()
+        plex, movies_c, shows_c = self._plex()
+
+        rec.reconcile_row_removal(
+            _state(app_sessions, plex), slug="friday", build="per_person", dry_run=False, removed=[]
+        )
+
+        deleted = [c.args[0] for c in plex.delete_owned_collection.call_args_list]
+        assert deleted == ([movies_c] if left_alone else [movies_c, shows_c])
+
     def test_a_row_whose_audience_leaves_this_person_out_claims_nothing_for_them(self, app_sessions):
         from shortlist.server.db.models import CollectionAudience
 

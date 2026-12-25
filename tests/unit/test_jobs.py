@@ -912,6 +912,69 @@ class TestRestoreAfterUnpause:
 
         assert calls == []
 
+    PAYLOADS = (("run.promote", {"slugs": ["sarah"]}), ("user.restore", {"slug": "sarah"}))
+
+    def _record_delivery(self, app_sessions, row_slug: str) -> None:
+        from shortlist.server.db.models import Delivery
+
+        with app_sessions() as session:
+            session.add(Delivery(collection_slug=row_slug, user_slug="sarah", library_key="1", rating_key=42))
+            session.commit()
+
+    @pytest.mark.parametrize(("kind", "payload"), PAYLOADS)
+    def test_a_row_the_person_muted_is_not_shown_while_its_removal_waits(self, app_sessions, kind, payload):
+        from shortlist.server.db.models import Collection, CollectionUserOverride, User
+
+        promoted: list = []
+        self._add_user(app_sessions)
+        with app_sessions() as session:
+            row = session.query(Collection).filter_by(slug="picked").one_or_none()
+            if row is None:
+                row = Collection(slug="picked", name="Picked")
+                session.add(row)
+                session.flush()
+            user = session.query(User).filter_by(slug="sarah").one()
+            session.add(CollectionUserOverride(collection_id=row.id, user_id=user.id, muted=True))
+            session.commit()
+        self._record_delivery(app_sessions, "picked")
+
+        jobs._HANDLERS[kind](self._state(app_sessions, promoted=promoted, merged=[], rows=[self.ROW]), payload)
+
+        assert promoted == []
+
+    @pytest.mark.parametrize("title_shared", [False, True], ids=["own-title", "title-another-row-wears"])
+    @pytest.mark.parametrize(("kind", "payload"), PAYLOADS)
+    def test_a_switched_off_row_is_not_shown_while_its_removal_waits(self, app_sessions, kind, payload, title_shared):
+        """A switched-off row is not among the run's rows, so nothing but the ledger names its collection."""
+        promoted: list = []
+        self._add_user(app_sessions)
+        self._record_delivery(app_sessions, "switched-off")
+        name = self.ROW.name_template if title_shared else "Something else"
+        rows = [RowSpec(slug="other", name_template=name, size=10)]
+
+        jobs._HANDLERS[kind](self._state(app_sessions, promoted=promoted, merged=[], rows=rows), payload)
+
+        assert promoted == []
+
+    def test_a_person_whose_rows_would_not_show_is_recorded_on_the_audit_entry(self, app_sessions):
+        from shortlist.server.db.models import Event
+
+        self._add_user(app_sessions)
+        state = self._state(app_sessions, promoted=[], merged=[])
+
+        def refuse(_collection, **_):
+            raise RuntimeError("Plex said no")
+
+        state.run_service.build_context(dry_run=False).plex.promote = refuse
+
+        with pytest.raises(RuntimeError, match="sarah"):
+            jobs._HANDLERS["run.promote"](state, {"slugs": ["sarah"]})
+
+        with app_sessions() as session:
+            [event] = session.query(Event).filter_by(scope="run.promote_after_restart").all()
+        assert "sarah" in event.message["error"]
+        assert event.level == "warning"
+
     def test_a_failed_filter_merge_promotes_nothing_at_all(self, app_sessions):
         """The whole point of doing the merge in this handler: if it cannot be proven private, the row
         stays down and the JOB fails, so the queue retries the pair together."""
@@ -1138,9 +1201,9 @@ class TestRestoreAfterUnpause:
 
         assert promoted == []
 
-    def test_an_unidentifiable_row_is_still_shown_when_no_row_is_hidden_today(self, app_sessions):
-        """The other cell. With nothing scheduled off, the fallback showing the row is the safe direction:
-        leaving it alone would make an un-paused person's row silently stay missing."""
+    def test_an_unidentifiable_row_is_left_alone_when_no_row_is_hidden_today_either(self, app_sessions):
+        """It may belong to a row switched off since, whose removal job is still waiting. It stays hidden
+        until its next delivery records which row it is."""
         promoted: list = []
         merged: list = []
         self._add_user(app_sessions)
@@ -1154,8 +1217,7 @@ class TestRestoreAfterUnpause:
 
         jobs._HANDLERS["user.restore"](state, {"slug": "sarah"})
 
-        # The no-spec fallback for a shared account: their own Home, never the owner's shelf.
-        assert [kwargs for _t, kwargs in promoted] == [{"shared": True, "home": False, "recommended": False}]
+        assert promoted == []
 
     def test_the_ledger_wins_over_a_stale_recorded_title(self, app_sessions):
         """Both sources can disagree — a title recorded before a rename, against a ratingKey that

@@ -95,7 +95,7 @@ class _OtherRows:
     delivered_keys: dict[tuple[str, str, str], int]
 
     def keys_for(self, user_slug: str) -> dict[str, frozenset[int]]:
-        """{section key -> ratingKeys} the ledger gives this person's other rows, enabled or not."""
+        """{section key -> ratingKeys} the ledger gives this person's other rows that exist, enabled or not."""
         return other_rows_keys(self.delivered_keys, user_slug, self.slug)
 
 
@@ -134,13 +134,18 @@ def _other_rows(session, secrets, slug: str) -> _OtherRows:
     for row in session.query(Delivery).filter(Delivery.title != ""):
         if row.collection_slug in slugs:
             delivered.setdefault((row.user_slug, row.collection_slug), set()).add((row.library_key, row.title))
+    # A deleted row owns nothing: counted, its leftover could never be removed by title again.
+    existing = set(session.scalars(select(Collection.slug)))
+    delivered_keys = {
+        key: rating_key for key, rating_key in ContextBuilder.delivered_keys(session).items() if key[1] in existing
+    }
     return _OtherRows(
         specs,
         SettingsStore(session, secrets).get("row.name_template") or "",
         delivered,
         load_catalogue(session),
         slug,
-        ContextBuilder.delivered_keys(session),
+        delivered_keys,
     )
 
 

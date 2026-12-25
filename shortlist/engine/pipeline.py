@@ -66,6 +66,7 @@ from shortlist.engine.privacy import (
     voids_owner_restriction,
 )
 from shortlist.engine.request_config import resolve_request_config
+from shortlist.engine.row_settings import is_muted
 from shortlist.engine.row_targets import target_sections
 from shortlist.engine.row_titles import render_row_name, resolve_row_template
 from shortlist.engine.run_inputs import (
@@ -1627,9 +1628,12 @@ def promote_user_rows(
     With neither, a static-titled row still matches via the rendered-title fallback below, and only a
     ``{top_seed}`` row with no ledger entry falls to ``_promote_one``'s no-spec branch — which shows it
     on its own audience's Home, not at the row's configured placement, which is why the ledger is
-    consulted first. Unless ``skip_unmatched``: then it is left exactly as it is. ``_promote_phase`` and
-    ``user.restore`` set it whenever a row is hidden today (``any_row_hidden_today``), because the
-    unidentified collection might be that row; ``rows.visibility`` always sets it.
+    consulted first. Unless ``skip_unmatched``: then it is left exactly as it is, and so is one the ledger
+    gives to a row this pass does not have, whatever its title. ``_promote_phase`` sets it whenever a row is
+    hidden today (``any_row_hidden_today``), because the unidentified collection might be that row;
+    ``rows.visibility``, ``user.restore`` and ``run.promote`` always set it.
+
+    A row this person muted is left exactly as it is: its collection is waiting to be removed.
 
     ``only_row`` narrows the pass to one row's collections: every other one, unidentified ones included,
     is left exactly as it is. ``rows.visibility`` sets it when the row editor queued it for one row.
@@ -1728,7 +1732,12 @@ def promote_user_rows(
     for section in ctx.plex.sections():
         for collection in ctx.plex.find_owned_collections(section, user.label):
             # Identity first: a ratingKey cannot be wrong, a title can be stale or unrenderable.
-            spec = by_key.get(int(collection.ratingKey)) or placements.get((str(section.key), collection.title))
+            rating_key = int(collection.ratingKey)
+            spec = by_key.get(rating_key)
+            # A switched-off row's collection can wear a title another row renders, so the title cannot
+            # claim one the ledger already gives to a row that is not here.
+            if spec is None and not (skip_unmatched and rating_key in (placement_keys or {})):
+                spec = placements.get((str(section.key), collection.title))
             if only_row is not None and (spec is None or spec.slug != only_row):
                 continue
             if spec is None and skip_unmatched:
@@ -1748,6 +1757,8 @@ def promote_user_rows(
                     "nor an un-pause can apply to it until its delivery record is rebuilt",
                     log_title(collection.title),
                 )
+                continue
+            if spec is not None and is_muted(user, spec):
                 continue
             if spec is not None:
                 built = built_for.get((user.slug, spec.slug, str(section.key)))

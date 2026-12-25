@@ -383,6 +383,7 @@ def _recover_from_previous_process(
     # covers runs started by hand, which are not restarted.
     # An interrupted scheduled run also gets one resume run (`_resume_interrupted_runs`). A full rebuild waits for
     # the schedule, so a crash loop cannot re-curate the whole server over and over.
+    from shortlist.server.services.job_catalog import RUN_PROMOTE_ATTEMPTS
     from shortlist.server.services.jobs import enqueue
 
     job_id = None
@@ -403,7 +404,7 @@ def _recover_from_previous_process(
     if unpromoted:
         # After the privacy pass in the queue. The job merges every filter itself, so it is safe in any order.
         try:
-            enqueue(sessions, "run.promote", {"slugs": unpromoted})
+            enqueue(sessions, "run.promote", {"slugs": unpromoted}, max_attempts=RUN_PROMOTE_ATTEMPTS)
         except Exception:
             logger.exception("the rows a restart left hidden were not queued to be shown. The next run shows them")
     return job_id

@@ -47,7 +47,7 @@ Sign-in is owner-only.
 - Only the browser that started a Plex sign-in can finish it. `POST /api/auth/pin` needs the `x-shortlist-csrf: 1` header and sets a cookie that lasts 10 minutes. `GET /api/auth/pin/{id}` answers 403 without that cookie.
 - Once the instance is claimed, the Plex account must match the linked server's owner (403 otherwise).
 - Before a server is linked, with a working `PLEX_TOKEN` set on the container, only that token's account can sign in (403 otherwise).
-- Before a server is linked, if the saved Plex token can't be read because `secret.key` is lost, the `PLEX_TOKEN` set on the container decides who can sign in. Without it, sign-in fails with 409. Restore `secret.key` or set `PLEX_TOKEN` and restart, or start with an empty config folder.
+- Before a server is linked, if the saved Plex token can't be read because `secret.key` is lost, the `PLEX_TOKEN` set on the container decides who can sign in. Without it, or if plex.tv refuses it, sign-in fails with 409. Restore `secret.key` or set `PLEX_TOKEN` and restart, or start with an empty config folder.
 - Before a server is linked and without a working token, any account that owns a Plex server can sign in and claim the instance. An account that owns none gets 403. Link your server in step 1.
 - If plex.tv can't be reached or answers with something that isn't a resources list, sign-in fails with 503.
 

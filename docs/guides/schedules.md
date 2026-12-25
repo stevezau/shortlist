@@ -55,7 +55,8 @@ for after your rows finish.
 
 A run can also restart after it built rows and before it put them on Home. Shortlist then updates
 everyone's share filters and shows those people's rows, for any run that wrote to Plex. This is
-**Show rows a restart left hidden** on Jobs. If a share filter can't be written, nothing is shown.
+**Show rows a restart left hidden** on Jobs. If a share filter can't be written, nothing is shown, and the job
+keeps trying for about two hours.
 
 ### Writing a custom schedule
 
