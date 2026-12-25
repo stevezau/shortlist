@@ -289,26 +289,6 @@ def _queued(kind: str) -> _TaskFactory:
     return build
 
 
-def _backup_max_keep(app) -> int:
-    """`backup.max_keep`, or the built-in limit when it is unset or out of range."""
-    from shortlist.server.services.backup import DEFAULT_MAX_BACKUPS
-
-    with app.state.sessions() as session:
-        custom = SettingsStore(session).get("backup.max_keep")
-    if custom and isinstance(custom, int) and 1 <= custom <= 100:
-        return custom
-    return DEFAULT_MAX_BACKUPS
-
-
-def _backup_task(app):
-    max_keep = _backup_max_keep(app)
-
-    async def fire() -> None:
-        await _queue_and_drain(app, "backup.take", {"label": "scheduled", "max_keep": max_keep})
-
-    return fire
-
-
 def _privacy_sync_task(app):
     async def fire() -> None:
         # Writer jobs wait out a run, so a long run would otherwise leave one pass queued per tick, all run
@@ -337,7 +317,7 @@ _SETTINGS_JOBS: tuple[tuple[str, str, _TaskFactory], ...] = (
     # notices someone leaving the share.
     ("sync.users_cron", USER_SYNC_JOB_ID, _queued("sync.users")),
     # The one job whose failure nobody notices until they need the backup.
-    ("backup.cron", BACKUP_JOB_ID, _backup_task),
+    ("backup.cron", BACKUP_JOB_ID, _queued("backup.take")),
     # Re-merges every account's share filter. Nothing checks hiding after a write (the Privacy Check and write
     # gate were removed on 2026-07-16 at the owner's request), so leak-safe write ordering is the only guarantee
     # and this pass is the cheapest safety net against drift: it builds, delivers and promotes nothing, so it can

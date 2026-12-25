@@ -866,10 +866,7 @@ async def create_backup(request: Request) -> dict:
     from shortlist.server.services.backup import take_backup
 
     state = request.app.state
-    max_keep = _backup_limit(state)
-    path = await asyncio.get_running_loop().run_in_executor(
-        None, lambda: take_backup(state.config_dir, label="manual", max_keep=max_keep)
-    )
+    path = await asyncio.get_running_loop().run_in_executor(None, lambda: take_backup(state.config_dir, label="manual"))
     if path is None:
         raise HTTPException(status_code=500, detail="backup failed")
     return {"name": path.name, "size_bytes": path.stat().st_size}
@@ -905,10 +902,7 @@ async def restore_backup_endpoint(
     from shortlist.server.services.backup import request_restore
 
     state = request.app.state
-    max_keep = _backup_limit(state)
-    ok = await asyncio.get_running_loop().run_in_executor(
-        None, lambda: request_restore(state.config_dir, body.name, max_keep=max_keep)
-    )
+    ok = await asyncio.get_running_loop().run_in_executor(None, request_restore, state.config_dir, body.name)
     if not ok:
         raise HTTPException(status_code=404, detail="backup not found")
     with state.sessions() as session:
@@ -962,15 +956,6 @@ async def cancel_restore_endpoint(request: Request, auth: Annotated[dict, Depend
             )
             session.commit()
     return {"pending": None}
-
-
-def _backup_limit(state) -> int:
-    """The owner's backup limit, as the scheduled backup reads it, for the rotation a backup or restore triggers."""
-    from shortlist.server.services.backup import DEFAULT_MAX_BACKUPS
-
-    with state.sessions() as session:
-        keep = SettingsStore(session).get("backup.max_keep")
-    return keep if isinstance(keep, int) and 1 <= keep <= 100 else DEFAULT_MAX_BACKUPS
 
 
 #: A job's whole lifecycle: queued -> running -> done | failed, plus the boot recovery that puts a
