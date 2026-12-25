@@ -89,7 +89,7 @@ describe("ShowSeasonsControl", () => {
     expect(screen.getByRole("button", { name: "More seasons" })).toBeDisabled();
   });
 
-  it("ticking Every season sends mode all and disables the stepper", async () => {
+  it("ticking Every season sends mode all and keeps the count", async () => {
     const onChange = renderControl("firstSeason", 2);
     await userEvent.click(screen.getByRole("checkbox", { name: "Every season" }));
     expect(onChange).toHaveBeenCalledWith({ mode: "all", count: 2 });

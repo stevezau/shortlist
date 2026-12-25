@@ -102,7 +102,7 @@ describe("RowSourcesField", () => {
 
     await waitFor(() => expect(aiSwitch()).not.toBeDisabled());
     expect(
-      screen.queryByText(/Needs an AI provider to choose titles/i),
+      screen.queryByText(/Needs Claude, GPT or Gemini|Needs an AI provider/i),
     ).toBeNull();
     expect(onChange).not.toHaveBeenCalled();
   });
