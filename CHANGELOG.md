@@ -31,6 +31,7 @@ All notable changes to this project are documented here. This project follows
 - Run pages, run lists, the Rows page and the dashboard load faster on large histories.
 - Screen reader and keyboard use is better across rows, runs, settings and the people lists.
 - Wording, counts, durations, tabs and copy buttons now read the same on every screen.
+- The Sent tab names the app a title was actually sent to. Titles with no recorded send, such as ones sent by 1.10.0 or earlier, show **Sent** with no **Open in** link.
 
 ### Fixed
 
@@ -97,7 +98,7 @@ All notable changes to this project are documented here. This project follows
 
 - A Plex sign-in now signs in only the browser that started it, so nobody else can collect your session when you approve it. Signing in from the login page works as before. A script that starts a Plex sign-in must now send `x-shortlist-csrf: 1` and keep the cookie it gets back.
 - The image ships updated versions of Pillow, pyasn1, joserfc, certifi and opentelemetry-api, which had known vulnerabilities.
-- Changing the AI provider or server address without typing a key now clears the saved key, so it is never sent to the new server.
+- Changing the AI provider or server address without typing a key now clears the saved key, so it is never sent to the new server. The AI card says so before you save.
 - Keys, tokens, passwords and service addresses are now masked in run errors, logs, audit entries, support reports and downloads.
 - A server address with a backslash, space or control character is refused, so it can't pass the address check and then reach a different host.
 - Request bodies over 8 MB are refused, flooding assistant sign-ups no longer blocks new connections, and Shortlist also refuses to fetch IPv6 cloud metadata addresses.

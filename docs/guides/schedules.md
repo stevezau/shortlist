@@ -64,7 +64,8 @@ Every **Custom** schedule box in Shortlist (a row's schedule, and the watch-hist
 backup pickers on Jobs) takes either form:
 
 - **Plain English**: `every 30 minutes`, `every 4 hours`, `every 4 hours at 17 past`, `hourly`,
-  `nightly at 3:30am`, `daily at 21:15`, `mondays at 9pm`, `weekdays at 6am`, `weekends at 10am`. An interval has to divide
+  `nightly at 3:30am`, `daily at 21:15`, `mondays at 9pm`, `weekdays at 6am`, `weekends at 10am`, `every night at 3am`. After `every evening` or `every
+  night`, a time up to 12 needs `am` or `pm`. An interval has to divide
   evenly into the hour (minutes) or the day (hours), so `every 45 minutes` and `every 7 hours` are not accepted.
 - **A cron expression** with five fields: minute, hour, day-of-month, month, day-of-week. `0 */6 * * *` is every six hours; `0 4 * * 1` is Mondays at 4am; `0 4 * * sat-sun`
   is weekends at 4am. As in standard cron, when you set both a day of the month and a day of the week,

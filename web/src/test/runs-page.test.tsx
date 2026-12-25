@@ -215,9 +215,8 @@ describe("RunsPage — the headline above the table", () => {
     getSchedule.mockReset();
   });
 
-  // Four tiles — Runs 1 / Succeeded 1 / Failed 0 / Last run — gave four boxes to one run's worth of
-  // information, three of them derivable from the fourth (audit finding, Sep 2026). Two tiles now:
-  // when it last ran, and how the history reads.
+  // Separate Runs, Succeeded and Failed tiles give several boxes to numbers derivable from one
+  // another. Two tiles: when it last ran, and how the history reads.
   it("does not spend a tile each on numbers derivable from the count", async () => {
     getRunsSummary.mockResolvedValue({
       total: 1,

@@ -9,7 +9,7 @@ import pytest
 from shortlist.engine.watch_replica import ItemState, OpKind, WatchState
 from shortlist.server.db.models import Server, User
 from shortlist.server.db.session import make_session_factory
-from shortlist.server.services.watching_account import transfer_watch_history
+from shortlist.server.services.watching_account import transfer_watch_history, undo_transfer
 
 
 @pytest.fixture
@@ -135,3 +135,17 @@ def _factory_for(session):
     millisecond, because WAL plus `busy_timeout` (`db/session.py`) is what makes it safe.
     """
     return make_session_factory(session.get_bind())
+
+
+def undo(session, plex, snapshot_id: int, **kw):
+    """`undo_transfer` of one snapshot on the target account, with the same real factory as `replicate`, committed."""
+    report = undo_transfer(
+        session,
+        sessions=_factory_for(session),
+        snapshot_id=snapshot_id,
+        plex=plex,
+        target_token="TARGET",
+        **kw,
+    )
+    session.commit()
+    return report

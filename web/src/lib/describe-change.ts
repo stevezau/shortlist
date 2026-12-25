@@ -611,7 +611,7 @@ export function describeChange(event: AuditEvent, names: NameLookup = {}): Chang
       // audit.py `audit_restored_restrictions` (#116) — a `|` the pre-#116 merge wrote had switched the owner's own restriction off.
       return { who: str(m.username), what: "Share filter", change: "Repaired: the restriction you set in Plex applies again" };
     case "user.departed.refused": {
-      // user_sync.py `_refuse` — `half` is which of the two things it declined to do.
+      // user_sync.py `_refusal_event` — `half` is which of the two things it declined to do.
       const declined = str(m.half) === "disable" ? "switch anyone off" : "mark anyone as gone";
       return {
         who: "People sync",

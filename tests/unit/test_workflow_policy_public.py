@@ -3,16 +3,9 @@
 import importlib.util
 from pathlib import Path
 
-import yaml
+from tests.unit.workflow_policy_support import _load
 
 ROOT = Path(__file__).parents[2]
-
-
-def _load(name: str) -> dict:
-    data = yaml.safe_load((ROOT / ".github" / "workflows" / name).read_text())
-    # YAML 1.1 reads the bare key `on` as True.
-    data["on"] = data.pop(True, data.get("on"))
-    return data
 
 
 def _check_prose():
@@ -24,7 +17,9 @@ def _check_prose():
 
 def test_the_docker_hub_short_description_follows_the_writing_rules_and_fits():
     (step,) = [
-        s for s in _load("dockerhub.yml")["jobs"]["description"]["steps"] if "short-description" in s.get("with", {})
+        s
+        for s in _load(ROOT / ".github" / "workflows" / "dockerhub.yml")["jobs"]["description"]["steps"]
+        if "short-description" in s.get("with", {})
     ]
     text = step["with"]["short-description"]
     prose = _check_prose()
@@ -36,6 +31,6 @@ def test_the_docker_hub_short_description_follows_the_writing_rules_and_fits():
 
 def test_stale_runs_daily_so_its_day_counts_hold():
     # The docs promise a close three weeks after the question. A weekly run stretched that to as much as five.
-    (schedule,) = _load("stale.yml")["on"]["schedule"]
+    (schedule,) = _load(ROOT / ".github" / "workflows" / "stale.yml")["on"]["schedule"]
 
     assert schedule["cron"].split()[2:] == ["*", "*", "*"]
