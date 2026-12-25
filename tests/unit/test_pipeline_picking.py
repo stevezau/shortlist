@@ -743,6 +743,23 @@ class TestSharedRowHonoursPickOrder:
                 seen.append(pick["tmdb_id"])
         return seen
 
+    def test_a_failed_delivery_records_no_picks(self, ctx: EngineContext, mock_plextv):
+        """The saved result is what the run page and history show: picks on a row Plex never took read as
+        delivered."""
+        self._ctx(ctx, "best")
+        ctx.plex.create_collection.side_effect = RuntimeError("Plex said no")
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+        profiles = [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)]
+        for profile in profiles:
+            profile.history = [make_watched("Old", days_ago=2, rating_key=2010, tmdb_id=10, year=1990)]
+
+        report = pipeline_mod.run(ctx, profiles)
+
+        shared = next(u for u in report.users if u.username == "Shared · popular")
+        assert shared.status == "error"
+        assert shared.picks == []
+        assert shared.counts.picks == 0
+
     def test_newest_first_actually_reorders_a_shared_row(self, ctx: EngineContext, mock_plextv):
         """10 is the better-ranked title, so ranking order leads with it; "newest" must not."""
         self._ctx(ctx, "newest")

@@ -4731,9 +4731,6 @@ def _shared_row(
                 sec_picks, spec.pick_order, row_slug=spec.slug, user_slug="", run_day=ctx.run_day
             )
     picks = [pick for sp in section_picks.values() for pick in sp]
-    user_report.picks = picks
-    user_report.counts.picks = len(picks)
-    user_report.status = "ok"
     if spec.season is not None and not picks:
         who = f"{len(audience)} {'person' if len(audience) == 1 else 'people'}"
         user_report.reason = _why_season_row_empty(
@@ -4762,6 +4759,10 @@ def _shared_row(
         written_details=_written_details(ctx, slug, spec.slug),
         plex_sort=plex_sort(spec),
     )
+    # Only once delivery returned: a failed row must not be saved listing picks it never wrote.
+    user_report.picks = picks
+    user_report.counts.picks = len(picks)
+    user_report.status = "ok"
     return agg if picks else None
 
 
