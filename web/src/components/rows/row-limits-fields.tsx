@@ -11,9 +11,9 @@ function clamp(n: number, min: number, max: number, whole: boolean): number {
   return Math.max(min, Math.min(max, rounded));
 }
 
-/** One optional number. Buffers what is typed and commits on blur/Enter, so a save never fires
- *  mid-type; blank commits null, which the API reads as "no limit". */
-function LimitInput({
+/** One optional number. Buffers what is typed and commits on blur/Enter (or at once for a change made
+ *  without focus), so a save never fires mid-type; blank commits null. */
+export function LimitInput({
   id,
   label,
   value,
@@ -22,6 +22,7 @@ function LimitInput({
   max,
   step,
   whole = true,
+  placeholder = "No limit",
   className = "w-28",
 }: {
   id?: string;
@@ -33,22 +34,18 @@ function LimitInput({
   step?: number;
   /** Whole numbers only; false allows one decimal. */
   whole?: boolean;
+  placeholder?: string;
   className?: string;
 }) {
-  const [text, setText] = useState(value === null ? "" : String(value));
-  // Re-sync when the value changes from elsewhere (reset, another tab); adjusted during render
-  // rather than in an effect — see the note in row-size-field.tsx.
-  const [syncedValue, setSyncedValue] = useState(value);
-  if (syncedValue !== value) {
-    setSyncedValue(value);
-    setText(value === null ? "" : String(value));
-  }
+  // Null while nothing is being typed, so the box always shows the value it is given.
+  const [draft, setDraft] = useState<string | null>(null);
 
-  const commit = (raw: string) => {
+  const commit = (raw: string | null) => {
+    if (raw === null) return;
     const parsed = raw.trim() === "" ? null : Number(raw);
     const next =
       parsed === null || Number.isNaN(parsed) ? null : clamp(parsed, min, max, whole);
-    setText(next === null ? "" : String(next));
+    setDraft(null);
     if (next !== value) onChange(next);
   };
 
@@ -61,17 +58,17 @@ function LimitInput({
       min={min}
       max={max}
       step={step}
-      value={text}
-      placeholder="No limit"
+      value={draft ?? value ?? ""}
+      placeholder={placeholder}
       onChange={(event) => {
-        setText(event.target.value);
         if (changedWithoutFocus(event.currentTarget)) commit(event.target.value);
+        else setDraft(event.target.value);
       }}
-      onBlur={() => commit(text)}
+      onBlur={() => commit(draft)}
       onKeyDown={(event) => {
         if (event.key === "Enter") {
           event.preventDefault();
-          commit(text);
+          commit(draft);
         }
       }}
       className={className}

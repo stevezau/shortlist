@@ -242,7 +242,7 @@ describe("RequestsSettings", () => {
 
     const before = await screen.findByLabelText(/Released on or before/i);
     await userEvent.clear(before);
-    await userEvent.type(before, "1990");
+    await userEvent.type(before, "1990{Enter}");
     await waitFor(() =>
       expect(putSettings.mock.calls.at(-1)?.[0]).toHaveProperty(
         "requests.max_year",
@@ -252,7 +252,7 @@ describe("RequestsSettings", () => {
 
     // An upper bound earlier than the lower bound can match nothing — the form says so.
     const after = screen.getByLabelText(/Released on or after/i);
-    await userEvent.type(after, "2010");
+    await userEvent.type(after, "2010{Enter}");
     expect(
       await screen.findByText(/no titles can match/i),
     ).toBeTruthy();
@@ -342,6 +342,55 @@ describe("RequestsSettings", () => {
       expect(await screen.findByText(/Couldn.t reach Radarr/)).toBeInTheDocument();
       expect(screen.getByLabelText("Quality")).toHaveDisplayValue("Profile #9");
       expect(screen.getByLabelText("Save to")).toHaveDisplayValue("/data/Gone");
+    });
+  });
+
+  describe("number boxes", () => {
+    const ON: Settings = { "requests.enabled": true, "requests.min_rating": 7, "requests.min_demand": 4 };
+
+    it("lets a box be cleared and retyped, saving only the finished number", async () => {
+      renderPanel(ON);
+      const wanted = await screen.findByLabelText("Wanted by at least");
+
+      await userEvent.clear(wanted);
+      await userEvent.type(wanted, "3");
+      expect(wanted).toHaveValue(3);
+      await userEvent.tab();
+
+      await waitFor(() => expect(putSettings).toHaveBeenCalledWith({ "requests.min_demand": 3 }));
+      expect(putSettings).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps the saved rating when the box is left empty, rather than saving no limit", async () => {
+      renderPanel(ON);
+      const rating = await screen.findByLabelText("Minimum TMDB rating");
+
+      await userEvent.clear(rating);
+      await userEvent.tab();
+
+      expect(rating).toHaveValue(7);
+    });
+
+    it("holds an impossible rating to 10, so the save is not refused", async () => {
+      renderPanel(ON);
+      const rating = await screen.findByLabelText("Minimum TMDB rating");
+
+      await userEvent.clear(rating);
+      await userEvent.type(rating, "75{Enter}");
+
+      await waitFor(() => expect(putSettings).toHaveBeenLastCalledWith({ "requests.min_rating": 10 }));
+    });
+
+    it("saves the rest of the panel while a rating exception is not above 0", async () => {
+      renderPanel({ ...ON, "requests.hold_genres": [99] });
+      const movies = within(await screen.findByRole("group", { name: "Movies" }));
+      await userEvent.click(movies.getByRole("button", { name: /Send anyway if/ }));
+
+      await userEvent.type(movies.getByLabelText("Rated at least"), "0");
+      await userEvent.click(movies.getByRole("button", { name: "Music" }));
+
+      await waitFor(() => expect(putSettings).toHaveBeenLastCalledWith({ "requests.hold_genres": [99, 10402] }));
+      expect(movies.getByText("Enter a rating above 0, or clear the box.")).toBeInTheDocument();
     });
   });
 
@@ -504,10 +553,13 @@ describe("RequestsSettings", () => {
         /Minimum TMDB rating, other languages/i,
       );
       await userEvent.clear(bar);
+      await userEvent.tab();
       await waitFor(() => {
         const saved = putSettings.mock.calls.at(-1)![0];
         expect(saved["requests.min_rating_other"]).toBeNull();
       });
+      // The box goes back to showing the bar it now follows.
+      expect(bar).toHaveValue(8.5);
     });
 
     it("hides the second bar in 'Only these', where no rating can rescue a title", async () => {
