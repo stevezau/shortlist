@@ -47,7 +47,7 @@ from shortlist.server.api import (
 )
 from shortlist.server.api import settings as settings_api
 from shortlist.server.base_path import BasePathMiddleware, base_path_from_env, render_shell
-from shortlist.server.db.models import Event, Run, Server
+from shortlist.server.db.models import Event, Job, Run, Server
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
@@ -63,6 +63,9 @@ WEB_DIST = Path(__file__).parent.parent.parent / "web" / "dist"
 #: Shortest secret we will trust. `token_urlsafe(48)` yields 64 chars, so anything materially shorter
 #: was not written by us — a truncated write, a disk-full first boot, or a `touch`.
 _MIN_SECRET_LEN = 32
+
+#: How often boot looks again while something else holds the job queue or the Plex writer lock.
+_SETTLE_POLL_S = 1.0
 
 
 def _instance_secret(config_dir: Path, name: str) -> str:
@@ -342,8 +345,12 @@ def _abort_orphaned_runs(session: Session, restore: dict | None) -> tuple[list[R
     return stale, unfinished, restored
 
 
-def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[Run], restored: bool) -> None:
-    """Notify about cut-short runs and requeue the jobs a previous process died inside."""
+def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[Run], restored: bool) -> int | None:
+    """Notify about cut-short runs and requeue the jobs a previous process died inside.
+
+    Returns the id of the privacy pass queued for the cut-short runs, or None when there was nothing to
+    queue or it could not be queued.
+    """
     crashed_runs = len(stale)
     if not restored:
         from shortlist.server.services import notify
@@ -364,15 +371,16 @@ def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[
     recover_stale(sessions, boot=True)
 
     # A run the previous process died inside can leave rows delivered but not yet promoted, and a first row can
-    # show in the Collections tab until its exclude lands. This pass settles share filters straight after boot
-    # instead of at the next scheduled privacy sync, and it covers runs started by hand, which are not restarted.
+    # show in the Collections tab until its exclude lands. This pass settles share filters at boot (before any
+    # resume run, see `_settle_filters_then_resume`) instead of at the next scheduled privacy sync, and it
+    # covers runs started by hand, which are not restarted.
     # An interrupted scheduled run also gets one resume run (`_resume_interrupted_runs`). A full rebuild waits for
     # the schedule, so a crash loop cannot re-curate the whole server over and over.
     if crashed_runs:
         from shortlist.server.services.jobs import enqueue
 
         try:
-            enqueue(sessions, "privacy.sync", {})
+            job_id = enqueue(sessions, "privacy.sync", {})
         except Exception:
             logger.exception(
                 "{} run(s) were interrupted by a restart and the privacy sync was not queued. "
@@ -384,6 +392,33 @@ def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[
                 "{} run(s) were interrupted by a restart — queued a privacy sync to make the server consistent",
                 crashed_runs,
             )
+            return job_id
+    return None
+
+
+async def _settle_filters_then_resume(app: FastAPI, privacy_job_id: int, unfinished: list[tuple]) -> None:
+    """Run the owed privacy pass to its end, then start the resume runs.
+
+    A queued run blocks every writer job, so a resume run started first keeps the pass waiting until it
+    ends, while a first row can be seen by other accounts. The resume run does not write that exclude
+    early: its people already have a row on the server. A pass that fails stays queued for its retry and
+    the runs are resumed anyway.
+    """
+    from shortlist.server.services import jobs
+
+    try:
+        while True:
+            await jobs.drain_kind(app.state, "privacy.sync")
+            with app.state.sessions() as session:
+                job = session.get(Job, privacy_job_id)
+                # Untried: something else held the queue or the writer lock, so nothing has run it yet.
+                waiting = job is not None and (job.status == "running" or (job.status == "queued" and not job.attempts))
+            if not waiting:
+                break
+            await asyncio.sleep(_SETTLE_POLL_S)
+    except Exception:
+        logger.exception("the privacy sync owed after a restart could not be run; it stays queued")
+    await _resume_interrupted_runs(app, unfinished)
 
 
 async def _resume_interrupted_runs(app: FastAPI, unfinished: list[tuple]) -> None:
@@ -440,6 +475,7 @@ async def _shutdown_services(
     scheduler: AsyncIOScheduler | None,
     watch_stream: WatchStream | None,
     stream_task: asyncio.Task | None,
+    resume_task: asyncio.Task | None,
     engine: Engine,
 ) -> None:
     """Stop everything `lifespan` started, in dependency order; the awaited teardown steps each run even if one
@@ -447,6 +483,9 @@ async def _shutdown_services(
     from shortlist.server.services import jobs
 
     bus.close()
+    if resume_task is not None:
+        # A pass already running is the job queue's, which `shutdown_background` waits for below.
+        resume_task.cancel()
     if scheduler is not None:
         scheduler.shutdown(wait=False)
     if watch_stream is not None:
@@ -455,6 +494,8 @@ async def _shutdown_services(
     # cancelling immediately makes that unreachable — every open session would survive the
     # restart with no `ended_at`, reading as "still playing" for ever.
     try:
+        if resume_task is not None:
+            await asyncio.gather(resume_task, return_exceptions=True)
         if stream_task is not None:
             try:
                 await asyncio.wait_for(stream_task, timeout=5)
@@ -525,7 +566,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             store = SettingsStore(session, app.state.secrets)
             _seed_settings_and_configure_logging(session, store, config_dir, restore, closed_notes)
             stale, unfinished, restored = _abort_orphaned_runs(session, restore)
-        _recover_from_previous_process(sessions, stale, restored)
+        privacy_job_id = _recover_from_previous_process(sessions, stale, restored)
 
         scheduler = None
         if app.state.background:
@@ -533,7 +574,12 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             scheduler.start()
             app.state.scheduler = scheduler
 
-        await _resume_interrupted_runs(app, unfinished)
+        resume_task = None
+        # With no server linked there are no share filters for a pass to settle.
+        if unfinished and privacy_job_id is not None and app.state.owner_account_id() is not None:
+            resume_task = asyncio.create_task(_settle_filters_then_resume(app, privacy_job_id, unfinished))
+        else:
+            await _resume_interrupted_runs(app, unfinished)
         watch_stream = stream_task = None
         if app.state.background:
             watch_stream, stream_task = _start_watch_stream(app)
@@ -547,7 +593,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             async with assistant_lifespan(app):
                 yield
         finally:
-            await _shutdown_services(app, bus, scheduler, watch_stream, stream_task, engine)
+            await _shutdown_services(app, bus, scheduler, watch_stream, stream_task, resume_task, engine)
             logger.info("shutdown complete: scheduler and playback listener stopped, database closed")
 
     # The interactive API docs + schema disclose the whole API surface unauthenticated. They're off
@@ -668,4 +714,12 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
     return app
 
 
-app = create_app() if os.environ.get("SHORTLIST_CONFIG") else None  # uvicorn target in the container
+def __getattr__(name: str) -> FastAPI:
+    """``main:app``, the uvicorn target in the container, built only when it is asked for.
+
+    Building it at import gave `uvicorn --factory` (devrun.sh) a second app it never served.
+    """
+    if name != "app":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()["app"] = app = create_app()
+    return app
