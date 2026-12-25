@@ -9,7 +9,8 @@ import { findProvider } from "@/lib/providers";
 import { queryKeys } from "@/lib/queries";
 import type { Settings } from "@/lib/types";
 
-const { putSettings, testConnection, getRuns } = vi.hoisted(() => ({
+const { putSettings, resetSettings, testConnection, getRuns } = vi.hoisted(() => ({
+  resetSettings: vi.fn((_keys: string[]) => Promise.resolve({} as Settings)),
   putSettings: vi.fn((v: Settings) => Promise.resolve(v)),
   testConnection: vi.fn((_service: string) =>
     Promise.resolve({ ok: true, message: "ok" }),
@@ -21,6 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   api: {
     putSettings: (v: Settings) => putSettings(v),
+    resetSettings: (keys: string[]) => resetSettings(keys),
     testConnection: (service: string) => testConnection(service),
     getRuns: () => getRuns(),
   },
@@ -44,6 +46,7 @@ function renderSection(settings: Settings) {
 describe("ConnectionsSection", () => {
   beforeEach(() => {
     putSettings.mockClear();
+    resetSettings.mockClear();
     testConnection.mockClear();
     getRuns.mockClear();
     getRuns.mockResolvedValue([]);
@@ -145,13 +148,15 @@ describe("ConnectionsSection", () => {
       const card = screen.getByTestId("connection-notify");
       await userEvent.click(within(card).getByRole("button", { name: /Remove Webhook connection/i }));
       await userEvent.click(within(card).getByRole("button", { name: /^Remove$/i }));
+      // Reset, not blanked: a blank header name would replace the default "Authorization".
       await waitFor(() =>
-        expect(putSettings).toHaveBeenCalledWith({
-          "notify.webhook.url": "",
-          "notify.webhook.auth_header_name": "",
-          "notify.webhook.auth_header_value": "",
-        }),
+        expect(resetSettings).toHaveBeenCalledWith([
+          "notify.webhook.url",
+          "notify.webhook.auth_header_name",
+          "notify.webhook.auth_header_value",
+        ]),
       );
+      expect(putSettings).not.toHaveBeenCalled();
     });
   });
 

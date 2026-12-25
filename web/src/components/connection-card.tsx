@@ -22,7 +22,7 @@ import {
 } from "@/components/ui/secret-input";
 import { api, apiErrorMessage } from "@/lib/api";
 import { SAVE_FAILED_MESSAGE, settingString } from "@/lib/format";
-import { useCuratorModels, useSaveSettings, useSettingDefaults } from "@/lib/queries";
+import { useCuratorModels, useResetSettings, useSaveSettings } from "@/lib/queries";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { Settings, TestableService } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -99,7 +99,7 @@ export type ConnectionField =
 
 /**
  * A connection to an external service: shows its status at a glance, tests it in place, and lets
- * the owner edit, add, or clear it right here as well as in the wizard.
+ * the owner edit, add, or remove it right here as well as in the wizard.
  */
 export function ConnectionCard({
   service,
@@ -109,7 +109,6 @@ export function ConnectionCard({
   need = "optional",
   requires,
   purpose,
-  next,
   glyph,
   settings,
   fields,
@@ -139,9 +138,6 @@ export function ConnectionCard({
   requires?: string;
   /** What the service is and what Shortlist does with it. One or two sentences. */
   purpose: string;
-  /** What to do once it is connected, or when it matters — kept out of `purpose` so the card reads
-      as "what is this" then "what do I do", rather than one undifferentiated block. */
-  next?: string;
   /** The service's brand mark, shown in the logo tile. */
   glyph: ReactNode;
   settings: Settings;
@@ -164,6 +160,7 @@ export function ConnectionCard({
 }) {
   const test = useMutation({ mutationFn: () => api.testConnection(service) });
   const save = useSaveSettings();
+  const reset = useResetSettings();
   const [editing, setEditing] = useState(false);
   const [testRequested, setTestRequested] = useState(false);
   // Idle-card "Remove" is a two-tap confirm: removing a connection is destructive (it wipes the
@@ -263,7 +260,7 @@ export function ConnectionCard({
       const value = values[field.key] ?? "";
       // A password left as the redacted placeholder OR left blank means "no change" — never wipe a
       // saved secret on Save. (Focusing a field clears its dots; saving without retyping must be a
-      // no-op, not a delete.) Clearing a secret is done deliberately via the Clear button.
+      // no-op, not a delete.) Deleting a secret is done deliberately with Remove.
       // The exception is a secret whose choice just changed: kept, it would go to the new one.
       if (field.kind === "password" && isSecretUnchanged(value) && !orphaned.has(field.key)) {
         continue;
@@ -285,23 +282,18 @@ export function ConnectionCard({
     });
   };
 
-  // Removing a connection blanks what was typed and puts each choice back to its default: the
-  // server refuses a blank choice, and the refusal would keep every secret on file.
-  const defaults = useSettingDefaults();
-  const canClear = defaults.data !== undefined || fields.every((field) => field.kind !== "select");
-  const clear = () => {
-    const payload: Settings = {};
-    for (const field of fields) {
-      payload[field.key] = field.kind === "select" ? defaults.data?.[field.key] : "";
-    }
-    save.mutate(payload, {
-      onSuccess: () => {
-        setEditing(false);
-        setConfirmRemove(false);
-        test.reset();
+  // Removing a connection puts its settings back to their defaults rather than writing blanks over them:
+  // a choice refuses a blank, and a blank header name would override the default one.
+  const remove = () =>
+    reset.mutate(
+      fields.map((field) => field.key),
+      {
+        onSuccess: () => {
+          setConfirmRemove(false);
+          test.reset();
+        },
       },
-    });
-  };
+    );
 
   return (
     <Card
@@ -325,7 +317,6 @@ export function ConnectionCard({
                 {!configured && need !== "required" && pill.label !== "Not set up" && <span className="sr-only">Not set up</span>}
               </h3>
               <p className="max-w-prose text-sm text-muted-foreground">{purpose}</p>
-              {next && <p className="max-w-prose text-sm text-muted-foreground">{next}</p>}
               {configured && !editing && <p className="break-words text-sm text-foreground/80">{summary}</p>}
               {builtInOnly && !editing && (
                 <p className="text-sm text-foreground/80">Rows use the built-in picker. Nothing to test.</p>
@@ -347,9 +338,8 @@ export function ConnectionCard({
                   <Button
                     variant="destructive"
                     size="sm"
-                    onClick={clear}
-                    loading={save.isPending}
-                    disabled={!canClear}
+                    onClick={remove}
+                    loading={reset.isPending}
                   >
                     Remove
                   </Button>
@@ -357,14 +347,14 @@ export function ConnectionCard({
                     variant="ghost"
                     size="sm"
                     onClick={() => setConfirmRemove(false)}
-                    disabled={save.isPending}
+                    disabled={reset.isPending}
                   >
                     Keep
                   </Button>
                 </div>
-                {save.isError && (
+                {reset.isError && (
                   <p className="text-sm text-destructive-text">
-                    {apiErrorMessage(save.error, "Remove failed.")}
+                    {apiErrorMessage(reset.error, "Remove failed.")}
                   </p>
                 )}
               </div>
@@ -388,7 +378,7 @@ export function ConnectionCard({
                   aria-label={`Remove ${title} connection`}
                   className="text-muted-foreground hover:text-destructive-text"
                   onClick={() => {
-                    save.reset();
+                    reset.reset();
                     setConfirmRemove(true);
                   }}
                 >
@@ -540,17 +530,6 @@ export function ConnectionCard({
               >
                 Cancel
               </Button>
-              {configured && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="ml-auto text-destructive-text hover:text-destructive-text"
-                  onClick={clear}
-                  disabled={save.isPending || !canClear}
-                >
-                  Clear
-                </Button>
-              )}
             </div>
           </div>
         ) : test.isSuccess ? (

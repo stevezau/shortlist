@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from shortlist.engine.clients.arr import ArrError
 from shortlist.engine.clients.http_retry import redact
@@ -43,6 +43,8 @@ router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(
 
 class SettingsUpdate(BaseModel):
     values: dict[str, object]
+    #: Keys to put back on their built-in default. A key can't be in `values` too.
+    resets: list[str] = Field(default_factory=list)
 
 
 class CuratorModelsRequest(BaseModel):
@@ -147,10 +149,11 @@ async def put_settings(
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
 
     state = request.app.state
+    resets = tuple(update.resets)
 
     def checked() -> dict:
         with state.sessions() as session:
-            return check_settings_change(SettingsStore(session, state.secrets), update.values)
+            return check_settings_change(SettingsStore(session, state.secrets), update.values, resets)
 
     # In a thread: the address guard resolves host names, and a slow resolver must not stall the loop. Checked
     # before the probe below, which fetches the address.
@@ -159,7 +162,7 @@ async def put_settings(
 
     def save() -> tuple[bool, tuple[dict, ...], dict]:
         with state.sessions() as session:
-            mutation = plan_settings_in_session(session, state.secrets, values)
+            mutation = plan_settings_in_session(session, state.secrets, values, resets=resets)
             apply_settings_in_session(session, state.secrets, mutation)
             if mutation.changed:
                 add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
