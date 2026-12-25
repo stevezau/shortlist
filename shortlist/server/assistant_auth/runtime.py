@@ -11,7 +11,7 @@ from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.oauth import OAuthService
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.assistant_auth.verifier import AssistantTokenVerifier
-from shortlist.server.net_guard import is_loopback
+from shortlist.server.net_guard import is_loopback, is_plain_http_url
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,11 +27,11 @@ class AssistantAuthSettings:
         if not self.enabled:
             return
         for label, value in (("issuer", self.issuer), ("resource", self.resource)):
+            if not is_plain_http_url(value):
+                raise ValueError(
+                    f"assistant OAuth {label} must be an absolute HTTP URL without user information, query or fragment"
+                )
             parsed = urlsplit(value)
-            if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.query or parsed.fragment:
-                raise ValueError(f"assistant OAuth {label} must be an absolute HTTP URL without query or fragment")
-            if parsed.username or parsed.password:
-                raise ValueError(f"assistant OAuth {label} must not contain user information")
             if parsed.scheme == "http" and not is_loopback(parsed.hostname):
                 raise ValueError(f"assistant OAuth {label} requires HTTPS outside loopback")
         if self.issuer.endswith("/"):

@@ -14,7 +14,7 @@ from authlib.integrations.starlette_client import StarletteIntegration, Starlett
 from loguru import logger
 from starlette.requests import Request
 
-from shortlist.server.net_guard import BlockedUrl, check_url, is_loopback
+from shortlist.server.net_guard import BlockedUrl, check_url, is_loopback, is_plain_http_url
 from shortlist.server.sso_store import SsoConfig
 
 DISCOVERY_PATH = "/.well-known/openid-configuration"
@@ -64,8 +64,7 @@ def normalise_issuer(raw: str) -> str:
     """
     issuer = raw.strip().removesuffix(DISCOVERY_PATH)
     _require_secure(issuer, "The provider address")
-    parts = urlsplit(issuer)
-    if parts.username or parts.password or parts.query or parts.fragment:
+    if not is_plain_http_url(issuer):
         raise OidcError("Enter the provider address without a username, password, ? or #.")
     return issuer
 

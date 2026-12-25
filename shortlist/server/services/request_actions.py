@@ -6,7 +6,6 @@ import hashlib
 import json
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
-from urllib.parse import urlsplit
 
 from sqlalchemy import or_, select, text
 from sqlalchemy.orm import Session
@@ -17,6 +16,7 @@ from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal, SendSetup
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, RequestCandidate, User
+from shortlist.server.net_guard import is_plain_http_url
 from shortlist.server.services.audit import add_audit
 
 MAX_ASSISTANT_REQUESTS = 25
@@ -175,15 +175,7 @@ def target_snapshot(cfg: RequestConfig, media_type: str) -> dict:
 
 
 def service_destination(url: str) -> str:
-    parsed = urlsplit(url)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.netloc
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
+    if not is_plain_http_url(url):
         raise ValueError("Request destinations must be configured as credential-free HTTP service URLs.")
     return url.rstrip("/")
 

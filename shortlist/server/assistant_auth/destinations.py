@@ -12,6 +12,7 @@ from shortlist.engine.clients.mdblist import API as MDBLIST_API
 from shortlist.engine.clients.search import EXA_SEARCH_URL, KEENABLE_DESTINATION
 from shortlist.engine.clients.tmdb import API as TMDB_API
 from shortlist.engine.clients.trakt import TRAKT_API
+from shortlist.server.net_guard import is_plain_http_url
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 if TYPE_CHECKING:
@@ -58,15 +59,7 @@ def provider_destination(store: SettingsStore) -> str:
         )
     else:
         destination = destinations.get(provider, "")
-    parsed = urlsplit(destination)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.netloc
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
+    if not is_plain_http_url(destination):
         raise ValueError("Configure a supported provider with an explicit credential-free endpoint first.")
     return destination.rstrip("/")
 
@@ -80,20 +73,14 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
     choices: list[ConfiguredDestination] = []
 
     def add(service_id: str, label: str, purposes: list[str], destination: str) -> None:
-        parsed = urlsplit(destination)
-        host = parsed.hostname
-        if (
-            host
-            and parsed.scheme in {"http", "https"}
-            and not (parsed.username or parsed.password or parsed.query or parsed.fragment)
-        ):
+        if is_plain_http_url(destination):
             choices.append(
                 ConfiguredDestination(
                     service_id=service_id,
                     label=label,
                     purposes=purposes,
                     destination_id=destination,
-                    host=host,
+                    host=urlsplit(destination).hostname,
                 )
             )
 
