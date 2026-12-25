@@ -24,7 +24,9 @@ from __future__ import annotations
 import asyncio
 import functools
 import inspect
-from collections.abc import Callable
+import weakref
+from collections.abc import Callable, Coroutine
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
@@ -37,6 +39,7 @@ from shortlist.engine.delivery import FREED_NAME_HELPER_KEY, row_marker
 from shortlist.engine.models import LABEL_PREFIX
 from shortlist.server.db.models import Job
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
+from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.settings_store import SettingsStore
 
 # A job still marked `running` this long after it started is presumed dead — its process is gone.
@@ -615,6 +618,35 @@ async def queue_privacy_sync(state, reason: str) -> None:
     await drain_now(state, reason)
 
 
+@dataclass
+class _Claims:
+    """The jobs of one database that this process has claimed and not yet closed or put back."""
+
+    held: set[int] = field(default_factory=set)
+    #: Claimed here, then neither closed nor put back because the database would not take the write.
+    #: Nothing is running them, so the sweep reclaims them whatever their age.
+    stranded: set[int] = field(default_factory=set)
+
+
+_CLAIMS: weakref.WeakKeyDictionary[object, _Claims] = weakref.WeakKeyDictionary()
+
+
+def _claims(sessions) -> _Claims:
+    return _CLAIMS.setdefault(sessions, _Claims())
+
+
+def _let_go(sessions, job_id: int) -> None:
+    claims = _claims(sessions)
+    claims.held.discard(job_id)
+    claims.stranded.discard(job_id)
+
+
+def _strand(sessions, job_id: int) -> None:
+    claims = _claims(sessions)
+    claims.stranded.add(job_id)
+    claims.held.discard(job_id)
+
+
 def recover_stale(sessions, *, boot: bool = False) -> int:
     """Requeue jobs whose worker died — at boot, and periodically for a mid-flight process kill.
 
@@ -624,34 +656,46 @@ def recover_stale(sessions, *, boot: bool = False) -> int:
     ``boot=True`` skips the age test. At startup NOTHING is running in this process, so every row
     still marked `running` is definitionally abandoned — making a container restart wait out
     ``STALE_AFTER`` before retrying a cleanup would be 30 minutes of doing nothing for no reason.
-    The periodic sweep keeps the age test, because there a `running` row usually IS this process.
+    The periodic sweep never touches a job this process holds, however long it has run.
+
+    A job that was started and has already gone past its limit is failed instead: it is stopping the
+    process, and requeuing it again would loop for ever. One pass beyond the limit is allowed, which
+    the one-attempt assistant jobs need to find out whether their write went through.
+
+    Returns:
+        How many jobs went back on the queue.
     """
     now = datetime.now(UTC)
+    claims = _claims(sessions)
+    # Read before the rows: a job closed while we look was held at this point.
+    held = set() if boot else set(claims.held)
+    exhausted: list[int] = []
+    requeued: list[int] = []
     with sessions() as session:
-        stale = session.query(Job).filter(Job.status == "running").all()
-        requeued = 0
-        for job in stale:
-            started = job.started_at
-            if started is not None and started.tzinfo is None:
-                started = started.replace(tzinfo=UTC)
-            # `started_at is None` means CLAIMED BUT NOT YET STARTED — `_claim` leaves it unset on
-            # purpose and `_execute` stamps it. A writer can sit there for up to WRITER_LOCK_WAIT_S
-            # waiting for the Plex lock, and a reader waits on the semaphore unbounded. Requeuing
-            # those is not recovery, it is duplication: the original coroutine is still alive and
-            # about to run the job, and the requeued copy gets claimed by the next drain, so one
-            # "disable everyone" batch could execute the same cleanup twice.
-            #
-            # At BOOT the same state means the opposite — no coroutine survived the restart — which
-            # is exactly what `boot=True` is for, and why it still reclaims them.
-            if not boot and (started is None or now - started < STALE_AFTER):
-                continue  # genuinely still running (or still waiting to) in this process
+        for job in session.query(Job).filter(Job.status == "running").all():
+            if job.id in held:
+                continue
+            started = utc(job.started_at)
+            # `started_at is None` means claimed but not yet started. Outside boot, only a job this
+            # process has given up on is safe to take from that state.
+            if not boot and job.id not in claims.stranded and (started is None or now - started < STALE_AFTER):
+                continue
+            if started is None:
+                job.attempts = max(0, job.attempts - 1)  # it never ran
+            elif job.attempts > job.max_attempts:
+                exhausted.append(job.id)
+                continue
             job.status = "queued"
             job.started_at = None
-            requeued += 1
+            requeued.append(job.id)
         if requeued:
             session.commit()
-            logger.warning("requeued {} job(s) abandoned by a previous process", requeued)
-        return requeued
+            logger.warning("requeued {} abandoned job(s)", len(requeued))
+    for job_id in requeued:
+        _let_go(sessions, job_id)
+    for job_id in exhausted:
+        _finish(sessions, job_id, error="Shortlist stopped while running this job, too many times to try it again")
+    return len(requeued)
 
 
 def writes_plex(kind: str) -> bool:
@@ -700,35 +744,42 @@ def _claim(
 
     SQLite has no ``SELECT ... FOR UPDATE SKIP LOCKED``, so the select-then-update is wrapped in
     ``BEGIN IMMEDIATE``, which takes the write lock up front and makes the pair atomic against any
-    other claimer — including the concurrent read-only handlers this now dispatches.
+    other claimer. An empty queue is found with a plain read first, which in WAL mode never waits
+    for a writer.
     """
     now = datetime.now(UTC)
     with sessions() as session:
+        query = session.query(Job).filter(Job.status == "queued")
+        if only_kind is not None:
+            query = query.filter(Job.kind == only_kind)
+        if query.first() is None:
+            return None
+        session.rollback()  # end the read, so the write transaction below starts clean
         session.execute(text("BEGIN IMMEDIATE"))
         try:
-            query = session.query(Job).filter(Job.status == "queued")
-            if only_kind is not None:
-                query = query.filter(Job.kind == only_kind)
             for job in query.order_by(Job.created_at, Job.id).all():
                 if not _claimable(job.kind, allow_writers=allow_writers, allow_history=allow_history):
                     continue
                 if job.attempts:
-                    ready_at = job.finished_at or job.created_at
-                    if ready_at is not None and ready_at.tzinfo is None:
-                        ready_at = ready_at.replace(tzinfo=UTC)
+                    ready_at = utc(job.finished_at or job.created_at)
                     schedule = _backoff_for(job.kind)
                     wait = schedule[min(job.attempts - 1, len(schedule) - 1)]
                     if ready_at is not None and now - ready_at < timedelta(seconds=wait):
                         continue  # still backing off after a failure
                 job.status = "running"
-                # `started_at` is stamped when the job actually STARTS (see `_execute`), not here.
+                # `started_at` is stamped when the job actually STARTS (see `_start`), not here.
                 # A writer can be claimed and then stand down without running, and dating it from the
-                # claim made those age toward STALE_AFTER — so the 30-minute sweep requeued jobs that
-                # had never begun, with a spurious "abandoned by a previous process" warning.
+                # claim would age it toward STALE_AFTER.
                 job.attempts += 1
-                kind = job.kind
-                session.commit()
-                return job.id, kind
+                claimed = job.id, job.kind
+                # Before the commit, so no sweep can see the row as running and not held.
+                _claims(sessions).held.add(job.id)
+                try:
+                    session.commit()
+                except Exception:
+                    _claims(sessions).held.discard(claimed[0])
+                    raise
+                return claimed
             session.rollback()
             return None
         except Exception:
@@ -736,12 +787,23 @@ def _claim(
             raise
 
 
+def _start(sessions, job_id: int) -> dict | None:
+    """Stamp a claimed job as running now. Returns its payload, or None when the row is gone."""
+    with sessions() as session:
+        job = session.get(Job, job_id)
+        if job is None:
+            return None
+        payload = dict(job.payload or {})
+        job.started_at = datetime.now(UTC)
+        session.commit()
+        return payload
+
+
 def _release(sessions, job_id: int) -> None:
     """Put a claimed job back on the queue without counting the attempt.
 
-    Used when a run starts between claiming a writer and running it: the job did not fail, it simply
-    lost the race for the writer lock, and burning one of its three attempts for that would retire a
-    perfectly good job after three unlucky nights.
+    For a job that never ran: it lost the race with a run, or the database would not let it start.
+    Burning one of its attempts for that would retire a perfectly good job.
     """
     with sessions() as session:
         job = session.get(Job, job_id)
@@ -750,6 +812,7 @@ def _release(sessions, job_id: int) -> None:
             job.started_at = None
             job.attempts = max(0, job.attempts - 1)
             session.commit()
+    _let_go(sessions, job_id)
 
 
 def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | None = None) -> None:
@@ -758,6 +821,7 @@ def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | N
     with sessions() as session:
         job = session.get(Job, job_id)
         if job is None:
+            _let_go(sessions, job_id)
             return
         job.finished_at = datetime.now(UTC)
         if error is None:
@@ -791,6 +855,7 @@ def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | N
             add_audit(session, "job.failed", "error", job_id=job.id, kind=job.kind, error=error, attempts=job.attempts)
         status = job.status
         session.commit()
+    _let_go(sessions, job_id)
     # After the commit, so the webhook's own job is queued behind a settled row. A retry is not news.
     if status in ("done", "failed"):
         from shortlist.server.services import notify
@@ -877,23 +942,13 @@ async def drain_kind(state, kind: str) -> int:
     """Run the queued jobs of ONE kind, and nothing else.
 
     `drain_now` drains the WHOLE queue, which is right for an operator action — they changed
-    something and everything pending should settle. It is wrong as a reflex to someone pressing play.
-    Seven kinds write to Plex or plex.tv, and the listener's wake fires on every session start and
-    stop, including from `_close_all` during shutdown — after the lifespan has deliberately stopped
-    the scheduler first. That let a playback event begin a share-filter merge on the way out of the
-    process, with the drain never resuming to mark the job finished.
+    something and everything pending should settle. It is wrong as a reflex to someone pressing play:
+    the listener's wake fires on every session start and stop, including from `_close_all` during
+    shutdown, and must not be what starts a job that writes to Plex or plex.tv.
 
     So a playback event may only ever run the read-only pass it actually asked for. Same lock and
     same claim path; only the kind is narrowed.
     """
-    # NOT while a run holds the writer. Only the job HANDLER goes to an executor; `_claim`'s
-    # `BEGIN IMMEDIATE` is synchronous SQLite on the event loop, so against a held writer it stalls
-    # the loop for the full `busy_timeout` — measured at 5.24s, blocking the websocket, every SSE
-    # stream and every request — and then raises `OperationalError` anyway. The job is not lost: the
-    # scheduler tick drains it the moment the run finishes. Skipping costs a delay that was going to
-    # happen regardless; not skipping costs five seconds of the whole app.
-    if _plex_busy(state):
-        return 0
     return await _run_tracked_drain(state, only_kind=kind)
 
 
@@ -941,28 +996,62 @@ async def _run_tracked_drain(state, only_kind: str | None = None) -> int:
     return await asyncio.shield(task)
 
 
-async def _execute(state, sessions, job_id: int, kind: str) -> None:
-    """Run one claimed job and close it out. Never raises — a handler's failure is the job's, not
-    the drain's, and one bad job must not stop everything queued behind it."""
-    with sessions() as session:
-        job = session.get(Job, job_id)
-        payload = dict(job.payload or {}) if job is not None else {}
-        if job is not None:
-            job.started_at = datetime.now(UTC)  # it is running NOW, not when it was claimed
-            session.commit()
-    if job is not None:
-        from shortlist.server.services import notify
+#: The queue's own database steps run here, one at a time and off the event loop: each can wait out
+#: SQLite's busy_timeout, which would stall every request and stream. Its own thread, so a handler
+#: occupying the default executor cannot hold up the bookkeeping.
+_QUEUE_THREAD = ThreadPoolExecutor(max_workers=1, thread_name_prefix="job-queue")
 
-        notify.enqueue_job_event(sessions, job_id, "job.started")
+#: Tries at recording a job's outcome. Each already waits out the 5 s busy_timeout.
+_RECORD_TRIES = 3
+
+
+async def _off_loop[T](step: Callable[..., T], *args, **kwargs) -> T:
+    return await asyncio.get_running_loop().run_in_executor(_QUEUE_THREAD, functools.partial(step, *args, **kwargs))
+
+
+async def _record(sessions, job_id: int, **outcome) -> None:
+    """Close a job out, retrying. A failure to record is never the handler's failure."""
+    for attempt in range(1, _RECORD_TRIES + 1):
+        try:
+            await _off_loop(_finish, sessions, job_id, **outcome)
+            return
+        except Exception as e:
+            logger.warning(
+                "job {}: could not record its outcome, try {}/{} ({}: {})",
+                job_id,
+                attempt,
+                _RECORD_TRIES,
+                type(e).__name__,
+                redact(str(e)),
+            )
+    _strand(sessions, job_id)
+
+
+async def _execute(state, sessions, job_id: int, kind: str) -> None:
+    """Run one claimed job and close it out. A handler's failure is the job's, not the drain's.
+
+    Raises:
+        Exception: the job could not be started, so its handler never ran (see `_guarded`).
+    """
+    payload = await _off_loop(_start, sessions, job_id)
+    if payload is None:
+        _let_go(sessions, job_id)
+        return
+    from shortlist.server.services import notify
+
+    await _off_loop(notify.enqueue_job_event, sessions, job_id, "job.started")
     fn = _HANDLERS.get(kind)
     if fn is None:
         # The kind no longer exists (an upgrade dropped it while a job was queued). Nothing can run it.
-        _finish(sessions, job_id, error=f"no handler registered for {kind!r}")
+        await _record(sessions, job_id, error=f"no handler registered for {kind!r}")
         return
-    # A handler that declares `job_id` gets its own row id. Only the watching-account transfer wants
-    # it — a retry must reuse the snapshot the FIRST attempt took, or it records the half-mirrored
-    # state the failed attempt left behind and the real "before" is lost. Passed by signature rather
-    # than to every handler, so the other fifteen are untouched.
+    # Asked again here because a run may have started since the claim, and nothing is awaited between
+    # this and the handler. Writers are re-checked in `_run_writer`, under the lock.
+    if not writes_plex(kind) and not _claimable(kind, allow_writers=False, allow_history=not _plex_busy(state)):
+        await _off_loop(_release, sessions, job_id)
+        return
+    # A handler that declares `job_id` gets its own row id, to tie what it saves to this job across
+    # retries. Passed by signature, so the handlers that don't need it don't take it.
     if "job_id" in inspect.signature(fn).parameters:
         fn = functools.partial(fn, job_id=job_id)
     try:
@@ -975,10 +1064,11 @@ async def _execute(state, sessions, job_id: int, kind: str) -> None:
             result = await fn(state, payload)
         else:
             result = await asyncio.get_running_loop().run_in_executor(None, functools.partial(fn, state, payload))
-        _finish(sessions, job_id, result=result or {})
     except Exception as e:
         # redact: a Plex/plex.tv error can carry a tokened URL (rule 9).
-        _finish(sessions, job_id, error=redact(f"{type(e).__name__}: {e}"))
+        await _record(sessions, job_id, error=redact(f"{type(e).__name__}: {e}"))
+    else:
+        await _record(sessions, job_id, result=result or {})
 
 
 async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
@@ -988,8 +1078,7 @@ async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
     per person and drains them inline, and they have to run serially, not one-per-drain. Waiting
     behind a RUN is not: a run holds the lock for its whole duration, and `_drain` awaits every task
     it dispatched inside a `finally` while holding `_DRAIN_LOCK`, so a parked writer would freeze the
-    entire queue — readers included — for the length of the run. That is the exact behaviour this
-    change set out to remove.
+    entire queue — readers included — for the length of the run.
 
     So the wait is bounded two ways: skip entirely if a run is already in flight, and cap the wait for
     the lock so losing a late race costs a minute rather than an hour. Standing down is not a failure,
@@ -997,19 +1086,19 @@ async def _run_writer(state, sessions, job_id: int, kind: str) -> None:
     otherwise retire a perfectly healthy job.
     """
     if _plex_busy(state):
-        _release(sessions, job_id)
+        await _off_loop(_release, sessions, job_id)
         return
     lock = plex_writer_lock()
     try:
         await asyncio.wait_for(lock.acquire(), timeout=WRITER_LOCK_WAIT_S)
     except TimeoutError:
         logger.info("job {} ({}) stood down — the Plex writer lock stayed held", job_id, kind)
-        _release(sessions, job_id)
+        await _off_loop(_release, sessions, job_id)
         return
     try:
         # Re-checked with the lock in hand: a run can start between the check above and here.
         if _plex_busy(state):
-            _release(sessions, job_id)
+            await _off_loop(_release, sessions, job_id)
             return
         await _execute(state, sessions, job_id, kind)
     finally:
@@ -1021,48 +1110,46 @@ async def _run_reader(sem: asyncio.Semaphore, state, sessions, job_id: int, kind
         await _execute(state, sessions, job_id, kind)
 
 
+async def _guarded(dispatch: Coroutine, sessions, job_id: int, kind: str) -> None:
+    """One claimed job. Whatever its bookkeeping raises, it is put back and the jobs behind it still run."""
+    try:
+        await dispatch
+    except Exception as e:
+        logger.opt(exception=e).error("job {} ({}) could not be run; putting it back", job_id, kind)
+        try:
+            await _off_loop(_release, sessions, job_id)
+        except Exception as again:
+            logger.warning("job {} ({}) could not be put back ({}); the sweep will", job_id, kind, type(again).__name__)
+            _strand(sessions, job_id)
+
+
 async def _drain(state, sessions, only_kind: str | None = None) -> int:
-    ran = 0
-    dispatched: set[asyncio.Task] = set()
-    # A separate list, because the done-callback below removes finished tasks from `dispatched` —
-    # gathering that set would only ever inspect the SLOW ones, and quietly skip the results of
-    # everything that finished first.
-    started: list[asyncio.Task] = []
+    readers: list[tuple[int, str]] = []
     writers: list[tuple[int, str]] = []
     sem = asyncio.Semaphore(_max_parallel_readonly(state))
     try:
         while True:
             busy = _plex_busy(state)
-            claimed = _claim(sessions, allow_writers=not busy, allow_history=not busy, only_kind=only_kind)
+            claimed = await _off_loop(
+                _claim, sessions, allow_writers=not busy, allow_history=not busy, only_kind=only_kind
+            )
             if claimed is None:
                 break
-            job_id, kind = claimed
-            if writes_plex(kind):
-                # Writers are SERIALISED by the Plex lock anyway, so dispatching them as N concurrent
-                # tasks just puts N-1 of them in a 60s `wait_for` on that lock. Disable forty people
-                # and the tail stands down on timeout and is re-claimed next tick — the same work,
-                # done repeatedly. Queue them for one sequential runner instead: identical ordering,
-                # no contention, and a run can still interleave because the lock is taken per job.
-                writers.append((job_id, kind))
-                ran += 1
-                continue
-            task = asyncio.create_task(_run_reader(sem, state, sessions, job_id, kind))
-            dispatched.add(task)
-            started.append(task)
-            task.add_done_callback(dispatched.discard)
-            ran += 1
+            (writers if writes_plex(claimed[1]) else readers).append(claimed)
     finally:
-        # The writers, in claim order, one at a time.
+        # Dispatched once claiming is over, so a job put straight back is not claimed again by this drain.
+        started = [
+            asyncio.create_task(_guarded(_run_reader(sem, state, sessions, *job), sessions, *job)) for job in readers
+        ]
         if writers:
-
+            # Writers are SERIALISED by the Plex lock anyway, so dispatching them as N concurrent tasks
+            # just puts N-1 of them in a 60s `wait_for` on that lock. One sequential runner instead:
+            # claim order, no contention, and a run can still interleave because the lock is taken per job.
             async def _run_writers_in_order() -> None:
-                for job_id, kind in writers:
-                    await _run_writer(state, sessions, job_id, kind)
+                for job in writers:
+                    await _guarded(_run_writer(state, sessions, *job), sessions, *job)
 
-            task = asyncio.create_task(_run_writers_in_order())
-            dispatched.add(task)
-            started.append(task)
-            task.add_done_callback(dispatched.discard)
+            started.append(asyncio.create_task(_run_writers_in_order()))
         # Await everything dispatched before returning: callers (and tests) treat a completed
         # `run_pending` as "the queue was drained", and a detached task outliving it would make
         # "did that job run?" unanswerable.
@@ -1072,8 +1159,8 @@ async def _drain(state, sessions, only_kind: str | None = None) -> int:
             # ran and did nothing.
             for outcome in await asyncio.gather(*started, return_exceptions=True):
                 if isinstance(outcome, BaseException):
-                    logger.exception("job dispatch failed", exc_info=outcome)
-    return ran
+                    logger.opt(exception=outcome).error("job dispatch failed")
+    return len(readers) + len(writers)
 
 
 # --- handlers ---------------------------------------------------------------------------------
@@ -1429,14 +1516,11 @@ async def _sync_history(state, payload: dict) -> dict:
     Watch history drives every recommendation, so a silent failure here degrades picks server-wide
     while everything still looks healthy. Reads only — nothing on Plex changes.
 
-    Bails when a run is in flight rather than waiting. `sync_watched` takes `RunService._lock`, which
-    a run holds for its whole duration — and `_drain` awaits every task it dispatched before
-    returning, holding `_DRAIN_LOCK`. Parking here would therefore freeze the entire queue, readers
-    included, for the length of the run. The run refreshes history itself anyway, so there is nothing
-    to lose: the scheduler's next tick picks this up.
+    Not started while a run is in flight (`_claimable`): `sync_watched` takes `RunService._lock`, which a
+    run holds for its whole duration, and `_drain` awaits every task it dispatched while holding
+    `_DRAIN_LOCK`, so waiting here would freeze the entire queue. The job stays queued and the next
+    drain picks it up.
     """
-    if _plex_busy(state):
-        return {"detail": "Skipped. A run is already reading watch history."}
     await state.run_service.sync_watched()
     return {"detail": "Watch history re-read for every enabled user, plus the owner"}
 
