@@ -27,8 +27,8 @@ from shortlist.engine import limits as limits_mod
 from shortlist.engine import picker, placeholders, ranking
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.mdblist import MdbListRateLimitError
+from shortlist.engine.clients.http_retry import describe_error, redact
+from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
@@ -885,31 +885,30 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
     Degrades rather than fails, because an order is cosmetic and a run is not:
 
     * no MDBList key configured -> None (TMDB), the setting's own documented fallback;
-    * quota spent (429) -> None for this row AND every later row this run (`mdblist_rate_limited`
-      latches), so a spent quota costs one failed call rather than one per row per user;
+    * quota spent (429) or MDBList down -> None for this row AND every later row this run
+      (`mdblist_off_for_run` latches), so it costs one failed call rather than one per row per user;
+    * one failed lookup -> None for this row: a title scored 0.0 for it would sink as if it were unrated;
     * a title that service has no score for -> 0.0, which `_apply_order` already sorts last.
     """
     source = ctx.config.rating_source
-    if source == "tmdb" or ctx.mdblist is None or not picks or ctx.mdblist_rate_limited:
+    if source == "tmdb" or ctx.mdblist is None or not picks or ctx.mdblist_off_for_run:
         return None
     overrides: dict[tuple[int, MediaType], float] = {}
     for pick in picks:
         try:
             found = ctx.mdblist.rating(pick.tmdb_id, pick.media_type, source)
-        except MdbListRateLimitError:
+        except (MdbListRateLimitError, MdbListUnavailableError) as e:
             # Latched for the whole run: without this every remaining rating-ordered row for every
-            # user re-attempts, and each attempt is retried three times honouring Retry-After (up to
+            # user re-attempts, and each 429 is retried three times honouring Retry-After (up to
             # 60s) — minutes of stall for a result that is discarded anyway.
-            ctx.mdblist_rate_limited = True
-            logger.warning(
-                "MDBList daily quota spent — ordering rows by TMDB score instead of {} for the rest of "
-                "this run (the quota resets daily)",
-                source,
+            ctx.mdblist_off_for_run = True
+            logger.warning("{}; ordering rows by TMDB score instead of {} for the rest of this run", e, source)
+            return None
+        except Exception as e:  # an order is cosmetic: this row goes by TMDB, and the run carries on
+            logger.debug(
+                "MDBList lookup failed for {} ({}); ordering this row by TMDB score", pick.title, redact(str(e))
             )
             return None
-        except Exception as e:  # one lookup hiccup makes that title unrated, never breaks the row
-            logger.debug("MDBList lookup failed for {} ({}) — treating as unrated", pick.title, redact(str(e)))
-            found = None
         overrides[(pick.tmdb_id, pick.media_type)] = found[0] if found else 0.0
     return overrides
 
@@ -2206,19 +2205,24 @@ def _remove_row_and_forget(
     """
     if report.diff is None:
         report.diff = CollectionDiff()
-    with _timed_lock(ctx, report):
-        removed_in = remove_row(
-            ctx.plex,
-            user,
-            cfg,
-            spec,
-            dry_run=cfg.dry_run,
-            diff=report.diff,
-            sections=sections,
-            delivered_keys=_ledger_keys(ctx, user, spec),
-            other_rows=_rows_as_seen_by(cfg, user),
-        )
-    report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key in removed_in)
+    removed_in: list[str] = []
+    try:
+        with _timed_lock(ctx, report):
+            remove_row(
+                ctx.plex,
+                user,
+                cfg,
+                spec,
+                dry_run=cfg.dry_run,
+                diff=report.diff,
+                sections=sections,
+                delivered_keys=_ledger_keys(ctx, user, spec),
+                other_rows=_rows_as_seen_by(cfg, user),
+                removed_in=removed_in,
+            )
+    finally:
+        # Also when a later library fails: what was deleted is gone, and Plex reuses its ratingKey.
+        report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key in removed_in)
     return removed_in
 
 
@@ -2884,9 +2888,10 @@ class RowPolicy:
                         older_count=self.effective_older_count(spec) if taste is not None and taste.wide else 0,
                     )
             except Exception as e:
-                why = redact(str(e))
-                self.pool_failures[gather_key] = f"{type(e).__name__}: {why}"
-                logger.warning("{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, why)
+                self.pool_failures[gather_key] = describe_error(e)
+                logger.warning(
+                    "{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, redact(str(e))
+                )
                 return None
             shared = gathered = self.gathers[gather_key]
             # Taken from the gather itself, not a narrowed copy, so the gather is still billed once.
@@ -2909,10 +2914,9 @@ class RowPolicy:
                 if ranking_stats is shared.stats:
                     # Nothing recorded the gather's cost, so the next row ranking it must.
                     shared.paid = False
-                why = redact(str(e))
-                self.pool_failures[key] = f"{type(e).__name__}: {why}"
+                self.pool_failures[key] = describe_error(e)
                 # The sources answered: this is a fault in ranking, so it keeps its traceback.
-                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, why)
+                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, redact(str(e)))
                 return None
             # Once per pool computation (this cache miss) — the gather's AI cost belongs to this user.
             # Label the pool by its media + sources, and by its seed count when this person's rows
@@ -3038,7 +3042,7 @@ def _cold_start(
 
 def _warm_start(
     policy: RowPolicy,
-    demand: requests_mod.DemandMap | None,
+    demand: requests_mod.RowDemand | None,
     library_of_watch: Callable[[WatchedItem], str],
     library_of_seed: Callable[[object], str],
 ) -> None:
@@ -4064,7 +4068,7 @@ def run_user(
     library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     user_report: UserRunReport,
-    demand: requests_mod.DemandMap | None = None,
+    demand: requests_mod.RowDemand | None = None,
     order_work: list[tuple] | None = None,
     swept: int = 0,
     on_first_row: Callable[[], None] | None = None,
@@ -4564,7 +4568,7 @@ def run_shared(
         )
     except Exception as e:  # one shared row's failure never stops the next (rule 6 resume-safety)
         user_report.status = "error"
-        user_report.error = f"{type(e).__name__}: {redact(str(e))}"
+        user_report.error = describe_error(e)
         logger.exception("shared row '{}': failed", spec.slug)
         agg = None
     finally:

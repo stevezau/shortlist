@@ -899,10 +899,16 @@ async def restore_backup_endpoint(
     # let the shutdown checkpoint write the old database back over the restored one. backups.apply_pending_restore
     # swaps it in at boot, takes the pre-restore copy there, and audits it in the restored database. The shared-
     # exclude prune is the only un-hiding path Shortlist has (rule 10).
-    from shortlist.server.services.backup import request_restore
+    from shortlist.server.services.backup import BackupFromNewerVersion, request_restore
 
     state = request.app.state
-    ok = await asyncio.get_running_loop().run_in_executor(None, request_restore, state.config_dir, body.name)
+    try:
+        ok = await asyncio.get_running_loop().run_in_executor(None, request_restore, state.config_dir, body.name)
+    except BackupFromNewerVersion:
+        raise HTTPException(
+            status_code=409,
+            detail="This backup was made by a newer Shortlist. Update Shortlist, then restore it.",
+        ) from None
     if not ok:
         raise HTTPException(status_code=404, detail="backup not found")
     with state.sessions() as session:

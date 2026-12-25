@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections import Counter
 from unittest.mock import MagicMock
 
+import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -23,6 +24,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.pipeline import _promote_phase
 from tests.conftest import make_profile, make_watched, plextv_user
+from tests.plex_doubles import placement
 from tests.unit.pipeline_support import (
     _ranked,
     ctx,  # noqa: F401
@@ -605,6 +607,31 @@ class TestLibraryScoping:
         # dead ratingKey would be re-presented on every later run.
         assert report.removed_deliveries == [{"row_slug": "gems", "library_key": "2"}]
 
+    def test_a_removal_that_fails_part_way_still_marks_what_it_deleted(self, ctx: EngineContext):
+        from shortlist.engine.models import CollectionDiff, RowOverride, UserRunReport
+        from shortlist.engine.rows import _remove_muted_and_retired
+
+        movies = MagicMock(type="movie", key="1", title="Movies")
+        second = MagicMock(type="movie", key="2", title="4K Movies")
+        ctx.plex.sections.return_value = [movies, second]
+        ctx.config.rows = [RowSpec(slug="gems", name_template="Hidden Gems", size=5, media="movie")]
+        ctx.config.rows_defined = True
+        ctx.config.dry_run = False
+        sarah = make_profile("sarah", account_id=100, row_overrides={"gems": RowOverride(muted=True)})
+
+        def find(section, label):
+            if section is second:
+                raise RuntimeError("PMS stalled")
+            return [MagicMock(title="Hidden Gems" + row_marker(100))]
+
+        ctx.plex.find_owned_collections.side_effect = find
+        report = UserRunReport(username="sarah", slug="sarah", diff=CollectionDiff())
+
+        with pytest.raises(RuntimeError):
+            _remove_muted_and_retired(ctx, sarah, ctx.config, report)
+
+        assert report.removed_deliveries == [{"row_slug": "gems", "library_key": "1"}]
+
 
 class TestLibraryIndexCache:
     """The cross-run tmdb_id -> ratingKey index cache in _library_index."""
@@ -807,7 +834,7 @@ class TestShelfOrderFailureIsAudited:
 
         from shortlist.engine.pipeline import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 3, "skipped": False, "verified": True}
+        result = placement(anchor="top", moved=[], repositioned=3, skipped=False, verified=True)
         ctx = placement_ctx(lambda *a, **k: result)
         report = run_report()
 
@@ -823,7 +850,7 @@ class TestShelfOrderFailureIsAudited:
 
         from shortlist.engine.pipeline import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 9, "skipped": False, "verified": False}
+        result = placement(anchor="top", moved=[], repositioned=9, skipped=False, verified=False)
         ctx = placement_ctx(lambda *a, **k: result)
         report = run_report()
 
@@ -839,7 +866,7 @@ class TestShelfOrderFailureIsAudited:
 
         from shortlist.engine.pipeline import _apply_placement
 
-        result = {"anchor": "top", "moved": [], "repositioned": 0, "skipped": True, "reason": "already in place"}
+        result = placement(anchor="top", moved=[], repositioned=0, skipped=True, reason="already in place")
         ctx = placement_ctx(lambda *a, **k: result)
         report = run_report()
 

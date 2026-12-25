@@ -18,7 +18,7 @@ from loguru import logger
 from plexapi.collection import Collection
 
 from shortlist.engine import filter_flush
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.plex_pms import PlexClient, create_or_remove_stray, sentinel_title
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
@@ -59,11 +59,6 @@ __all__ = [
 
 #: Seconds between two reads of an account's collections while waiting for Plex to apply a filter.
 _POLL_S = 2.0
-
-
-def _why(exc: Exception) -> str:
-    """What went wrong, safe to log and to persist: a PMS error can carry the request URL and its token (rule 9)."""
-    return redact(f"{type(exc).__name__}: {exc}")
 
 
 def _owners(ctx: EngineContext) -> dict[str, int]:
@@ -206,8 +201,10 @@ def backfill_group_labels(ctx: EngineContext, report: RunReport) -> None:
                     ctx.plex.edit_labels_batch(section, keys, label, remove=action == "remove")
                 entry["applied"] = True
             except Exception as exc:
-                logger.warning("Group label {} {} failed on library {} ({})", action, label, section, _why(exc))
-                entry["error"] = _why(exc)
+                logger.warning(
+                    "Group label {} {} failed on library {} ({})", action, label, section, describe_error(exc)
+                )
+                entry["error"] = describe_error(exc)
                 add_failed = add_failed or action == "add"
     if not ctx.config.dry_run:
         ctx.plex.invalidate_collections_cache()
@@ -276,7 +273,7 @@ def _candidates(
             try:
                 pms = _pms_as(ctx, user)
             except Exception as exc:
-                logger.warning("{}: could not open Plex as this account ({})", user.username, _why(exc))
+                logger.warning("{}: could not open Plex as this account ({})", user.username, describe_error(exc))
                 report.trim_skipped[user.username] = "read_failed"
                 continue
             if pms is None:
@@ -355,11 +352,13 @@ def _remove_sentinels(ctx: EngineContext, sentinels: list[Collection], report: R
             entry["applied"] = True
         except PermissionError as exc:
             # The guard says this is not provably ours: leave it, a person can remove it.
-            logger.warning("Left a privacy check collection in place: the delete guard refused it ({})", _why(exc))
-            entry["error"] = _why(exc)
+            logger.warning(
+                "Left a privacy check collection in place: the delete guard refused it ({})", describe_error(exc)
+            )
+            entry["error"] = describe_error(exc)
         except Exception as exc:
-            logger.warning("Could not delete a privacy check collection ({})", _why(exc))
-            entry["error"] = _why(exc)
+            logger.warning("Could not delete a privacy check collection ({})", describe_error(exc))
+            entry["error"] = describe_error(exc)
 
 
 def _verify(ctx: EngineContext, candidates: list[_Candidate], report: RunReport) -> None:
@@ -408,7 +407,7 @@ def _checks_per_account(
             pms = _pms_as(ctx, candidate.user)
             listed = None if pms is None else {str(section.key) for section in pms.sections()}
         except Exception as exc:
-            logger.warning("{}: could not list libraries to verify ({})", candidate.user.username, _why(exc))
+            logger.warning("{}: could not list libraries to verify ({})", candidate.user.username, describe_error(exc))
             report.trim_skipped[candidate.user.username] = "read_failed"
             continue
         if listed is None:
@@ -432,7 +431,9 @@ def _record_the_absent(
             pms = _pms_as(ctx, candidate.user)
             seen = None if pms is None else pms.visible_collection_keys()
         except Exception as exc:
-            logger.warning("{}: could not list collections to verify ({})", candidate.user.username, _why(exc))
+            logger.warning(
+                "{}: could not list collections to verify ({})", candidate.user.username, describe_error(exc)
+            )
             report.trim_skipped[candidate.user.username] = "read_failed"
             continue
         if seen is None:
@@ -461,7 +462,7 @@ def _exposed(ctx: EngineContext, user: UserProfile, owned: Mapping[str, OwnedRow
             exposed |= {key for key, account in marked.items() if account not in (0, user.plex_account_id)} & visible
         return sorted(exposed)
     except Exception as exc:
-        logger.warning("{}: could not list collections after the trim ({})", user.username, _why(exc))
+        logger.warning("{}: could not list collections after the trim ({})", user.username, describe_error(exc))
         return None
 
 
@@ -474,9 +475,9 @@ def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport,
     try:
         fresh = {u.id: u for u in ctx.plextv.list_users()}
     except Exception as exc:
-        logger.error("could not read plex.tv to put the trimmed labels back ({})", _why(exc))
+        logger.error("could not read plex.tv to put the trimmed labels back ({})", describe_error(exc))
         for candidate in leaked:
-            report.filter_trims[candidate.user.plex_account_id]["undo_error"] = _why(exc)
+            report.filter_trims[candidate.user.plex_account_id]["undo_error"] = describe_error(exc)
         return
     restored: list[_Candidate] = []
     for candidate in leaked:
@@ -489,8 +490,8 @@ def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport,
                 written[name] = (before, merge_label_excludes(before, set(labels)))
             ctx.plextv.update_user_filters(account_id, {name: after for name, (_b, after) in written.items()})
         except Exception as exc:
-            entry["undo_error"] = _why(exc)
-            logger.error("{}: the trim could not be put back ({})", candidate.user.username, _why(exc))
+            entry["undo_error"] = describe_error(exc)
+            logger.error("{}: the trim could not be put back ({})", candidate.user.username, describe_error(exc))
             continue
         filter_flush.record_filter_write(ctx, report, candidate.user, written)
         entry["undone"] = True
@@ -546,7 +547,7 @@ def _replan_trim(
         # flushed nor checked for a leak.
         planned = _plan_trims(_candidates(ctx, [user], roster, report), row_groups, report)
     except Exception as exc:
-        logger.warning("{}: could not re-read the account before the trim ({})", user.username, _why(exc))
+        logger.warning("{}: could not re-read the account before the trim ({})", user.username, describe_error(exc))
         report.trim_skipped[user.username] = "read_failed"
         return None
     return planned[0] if planned else None
@@ -604,17 +605,19 @@ def _apply_trims(
                 logger.error(
                     "{}: trim write raised ({}) and plex.tv could not be read back; unconfirmed",
                     user.username,
-                    _why(exc),
+                    describe_error(exc),
                 )
                 report.group_verifications_cleared.append(user.plex_account_id)
                 unconfirmed = True
                 continue
             if not stored:
-                logger.warning("{}: trim write failed ({}); retried next run", user.username, _why(exc))
+                logger.warning("{}: trim write failed ({}); retried next run", user.username, describe_error(exc))
                 report.filter_trims.pop(user.plex_account_id)
                 report.trim_skipped[user.username] = "write_failed"
                 continue
-            logger.warning("{}: trim write raised ({}) but plex.tv holds it; checking it", user.username, _why(exc))
+            logger.warning(
+                "{}: trim write raised ({}) but plex.tv holds it; checking it", user.username, describe_error(exc)
+            )
         filter_flush.record_filter_write(ctx, report, user, written)
         trimmed.append(candidate)
     if not trimmed:

@@ -2,9 +2,12 @@
 
 import logging
 import sys
+import traceback
 from typing import Literal, get_args
 
 from loguru import logger
+
+from shortlist.engine.clients.http_retry import redact
 
 # The levels the UI/API accept, quietest → loudest. TRACE adds full AI prompts + responses;
 # DEBUG adds per-source candidate counts, cache hits, throttle waits, and per-row/per-user timing.
@@ -63,6 +66,26 @@ def _bridge_stdlib_logging() -> None:
     _stdlib_bridged = True
 
 
+# Loguru's default layout, with the message and traceback masked. `services/log_reader` parses it back.
+_FORMAT = (
+    "<green>{time:YYYY-MM-DD HH:mm:ss.SSS}</green> | <level>{level: <8}</level> | "
+    "<cyan>{name}</cyan>:<cyan>{function}</cyan>:<cyan>{line}</cyan> - <level>{extra[masked]}</level>\n"
+)
+
+
+def _masked_format(record) -> str:
+    """The sinks' format: an exception's text, traceback included, is masked before it is written (rule 9).
+
+    Loguru appends a traceback itself only for a plain string format, so returning the template from a
+    function keeps the unmasked one out.
+    """
+    text = record["message"]
+    if record["exception"] is not None:
+        text += "\n" + "".join(traceback.format_exception(*record["exception"])).rstrip("\n")
+    record["extra"]["masked"] = redact(text)
+    return _FORMAT
+
+
 def normalize_level(level: str | None) -> str:
     """Coerce any input to a valid loguru level name, defaulting to INFO."""
     candidate = (level or "").strip().upper()
@@ -82,7 +105,15 @@ def configure_logging(level: str = "INFO", log_file: str | None = None) -> None:
     if log_file is not None:
         _log_file = log_file
     logger.remove()
-    logger.add(sys.stderr, level=normalize_level(level), backtrace=False, diagnose=False)
+    logger.add(sys.stderr, level=normalize_level(level), format=_masked_format, backtrace=False, diagnose=False)
     if _log_file:
-        logger.add(_log_file, level="DEBUG", rotation="10 MB", retention=10, backtrace=False, diagnose=False)
+        logger.add(
+            _log_file,
+            level="DEBUG",
+            format=_masked_format,
+            rotation="10 MB",
+            retention=10,
+            backtrace=False,
+            diagnose=False,
+        )
     _bridge_stdlib_logging()

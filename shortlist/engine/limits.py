@@ -14,7 +14,8 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.breaker import TRIP_AFTER, Breaker
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.models import Candidate, MediaType, RowLimits
 from shortlist.engine.threads import map_in_context
@@ -30,7 +31,6 @@ __all__ = [
 ]
 
 
-_MAX_CONSECUTIVE_FAILURES = 5
 #: Details lookups in flight at once for a pool of titles; the TMDB client's own retry/backoff still applies.
 DETAILS_WORKERS = 8
 
@@ -58,14 +58,14 @@ def runtime_minutes(details: dict, media_type: str) -> int | None:
 
 
 class LookupGuard:
-    """Network lookups that may each fail alone. After ``_MAX_CONSECUTIVE_FAILURES`` in a row, stop asking.
+    """Network lookups that may each fail alone. After ``breaker.TRIP_AFTER`` in a row, stop asking.
 
     Failures are not cached and a stalled service can take ~90s each, so without the stop an outage would
     cost every remaining lookup its full retry time.
     """
 
     def __init__(self) -> None:
-        self._streak = 0
+        self._breaker = Breaker()
         self._lock = threading.Lock()  # `apply_runtime_limit` looks titles up from several threads
         self.succeeded = 0
         self.failures = 0
@@ -76,11 +76,11 @@ class LookupGuard:
     @property
     def reason(self) -> str:
         """The latest failure as ``Type: message``, safe to log."""
-        return redact(f"{type(self.error).__name__}: {self.error}")
+        return describe_error(self.error) if self.error else ""
 
     @property
     def open(self) -> bool:
-        return self._streak >= _MAX_CONSECUTIVE_FAILURES
+        return self._breaker.open
 
     def call[T](self, label: str, lookup: Callable[[], T]) -> tuple[T] | None:
         """``(lookup(),)``, or None when it failed or was not tried. The tuple keeps a lookup's own None apart."""
@@ -92,14 +92,14 @@ class LookupGuard:
             value = lookup()
         except Exception as e:
             with self._lock:
-                self._streak += 1
+                self._breaker.failed()
                 self.failures += 1
                 self.failed.append(label)
                 self.error = e
             logger.debug("lookup failed for {} ({})", label, self.reason)
             return None
         with self._lock:
-            self._streak = 0
+            self._breaker.succeeded()
             self.succeeded += 1
         return (value,)
 
@@ -122,7 +122,7 @@ class _DetailsFetcher(LookupGuard):
         logger.warning(
             "limits: {} TMDB details lookups failed{}; {} titles kept as unknown (last failure: {})",
             self.failures,
-            f", then stopped asking after {_MAX_CONSECUTIVE_FAILURES} in a row" if self.open else "",
+            f", then stopped asking after {TRIP_AFTER} in a row" if self.open else "",
             unknown,
             self.reason,
         )

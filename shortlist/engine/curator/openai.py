@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import (
     ThreadLocalTokenCounts,
     build_web_prompt,
@@ -246,7 +247,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
                 return []
             # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
             if not self._schema_supported or self._says_nothing_about_schema(e):
-                logger.warning("llm_web (openai): {}", e)
+                logger.warning("llm_web (openai): {}", describe_error(e))
                 return []
             logger.debug("llm_web (openai) structured attempt failed ({}); retrying without a schema", type(e).__name__)
             try:
@@ -372,7 +373,7 @@ class OpenAICurator(ThreadLocalTokenCounts):
                     "reasoning_effort",
                 )
         except openai.OpenAIError as e:
-            logger.warning("complete (openai): {}", e)
+            logger.warning("complete (openai): {}", describe_error(e))
             return ""
         usage = getattr(r, "usage", None)
         self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)

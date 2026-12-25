@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable
@@ -28,6 +27,7 @@ from functools import partial
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.search import (
     SearchResult,
     SearchUnavailable,
@@ -48,7 +48,7 @@ from shortlist.engine.limits import LookupGuard
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
 from shortlist.engine.ranking import discount_web_only
 from shortlist.engine.taste import TastePrompt
-from shortlist.engine.title_match import TitleSet
+from shortlist.engine.title_match import TitleSet, title_words
 from shortlist.engine.web_guidance import Guidance
 
 # One cached web search PER recent title (Exa bills per search): cache the RESULTS by (media, tmdb_id)
@@ -555,17 +555,10 @@ def _seeds_to_search(
     return searched
 
 
-_NON_WORD = re.compile(r"[^a-z0-9]+")
-
-
-def _normalised(text: str) -> str:
-    return _NON_WORD.sub(" ", text.lower()).strip()
-
-
 def _named_in(title: str, text: str) -> bool:
     """Whether ``title`` appears in ``text`` as whole words, ignoring case and punctuation."""
-    needle = _normalised(title)
-    return len(needle) >= _MIN_SNIPPET_TITLE_CHARS and f" {needle} " in f" {_normalised(text)} "
+    needle = title_words(title)
+    return len(needle) >= _MIN_SNIPPET_TITLE_CHARS and f" {needle} " in f" {title_words(text)} "
 
 
 def _credit_proposals(
@@ -613,15 +606,15 @@ def _credit_by_because(recs: list[dict], listed: list[Seed]) -> None:
     """
     for rec in recs:
         named = rec.get("because")
-        if "for" in rec or not isinstance(named, str) or not _normalised(named):
+        if "for" in rec or not isinstance(named, str) or not title_words(named):
             continue
-        wanted = _normalised(named)
-        matches = {(s.tmdb_id, s.media_type): s for s in listed if _normalised(s.title) == wanted}
+        wanted = title_words(named)
+        matches = {(s.tmdb_id, s.media_type): s for s in listed if title_words(s.title) == wanted}
         if not matches:
             # A model asked for a because on every title shortens about 1 in 15 of them ("Mission Impossible"
             # for "Mission: Impossible - Dead Reckoning", measured 2026-10-11). A whole-word prefix names a watch
             # only when it fits exactly one, so "Alien" credits nothing beside "Alien: Romulus" and "Alien: Earth".
-            matches = {(s.tmdb_id, s.media_type): s for s in listed if _shortens(wanted, _normalised(s.title))}
+            matches = {(s.tmdb_id, s.media_type): s for s in listed if _shortens(wanted, title_words(s.title))}
         if len(matches) == 1:
             rec["for"] = list(matches.values())
 
@@ -1137,8 +1130,8 @@ def mark_shared_genres(
         if seed is None:
             continue
         names = genres_for(seed.media_type)
-        theirs = {_normalised(names[gid]): names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names}
-        shared = [theirs[key] for genre in candidate.genres if (key := _normalised(genre)) in theirs]
+        theirs = {title_words(names[gid]): names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names}
+        shared = [theirs[key] for genre in candidate.genres if (key := title_words(genre)) in theirs]
         detail = " and ".join(shared[:_REASON_MAX_GENRES]).lower()
         candidate.attributions.append(Attribution("genre", seed.title, seed.tmdb_id, detail))
 
@@ -1241,7 +1234,7 @@ def gather_candidates(
         note = guard.note()
         if guard.got_nothing:
             error = guard.error
-            failures[source] = f"{type(error).__name__}: {error}" if error else note
+            failures[source] = describe_error(error) if error else note
         elif note:
             notes[source] = note
         if note:
@@ -1350,7 +1343,7 @@ def gather_candidates(
         except Exception as e:
             # Isolated like every other source: a TMDB hiccup here must not kill the user's
             # whole run and discard the pools the other sources already gathered.
-            failures["tmdb_similar"] = f"{type(e).__name__}: {e}"
+            failures["tmdb_similar"] = describe_error(e)
             logger.warning("tmdb_similar source failed ({}); continuing with the other sources", type(e).__name__)
 
     if "tmdb_discover" in enabled:
@@ -1385,7 +1378,7 @@ def gather_candidates(
         except Exception as e:
             # Discover is a supplementary "widen" source: a TMDB hiccup here must never discard the
             # tmdb_similar pool already gathered for this user. Degrade to "no widening", not a failure.
-            failures["tmdb_discover"] = f"{type(e).__name__}: {e}"
+            failures["tmdb_discover"] = describe_error(e)
             logger.warning("tmdb_discover source failed ({}); continuing with the other sources", type(e).__name__)
 
     if "trakt" in enabled and trakt is not None:
@@ -1409,7 +1402,7 @@ def gather_candidates(
                 _record_seed_query("trakt", seed, returned)
             settle("trakt", guard)
         except Exception as e:
-            failures["trakt"] = f"{type(e).__name__}: {e}"
+            failures["trakt"] = describe_error(e)
             logger.warning("trakt source failed ({}); continuing with the other sources", type(e).__name__)
 
     # Whether this source can run is `_web_search_capable`'s question ALONE — also requiring
@@ -1496,7 +1489,7 @@ def gather_candidates(
             web["proposals"] = proposals
             settle("llm_web", guard)
         except Exception as e:
-            failures["llm_web"] = f"{type(e).__name__}: {e}"
+            failures["llm_web"] = describe_error(e)
             logger.warning("llm_web source failed ({}); continuing with the other sources", type(e).__name__)
 
     if season_items is not None:

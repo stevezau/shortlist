@@ -675,6 +675,23 @@ class TestRequestMissing:
         assert report.ratings_rate_limited is True
         assert sorted(c[0] for c in fake.movie_calls) == [1, 2]  # both requested via the TMDB fallback
 
+    def test_an_mdblist_outage_sends_nothing_judged_on_tmdb_and_flags_it(self, monkeypatch):
+        fake = FakeArr()
+        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
+        # Title 1 was rated on an earlier run and is cached; title 2 would need asking.
+        mdblist = FakeMdbList({1: (8.0, 900)}, down=True, cached={1})
+        demand = demand_of(
+            MissingTitle(1, "cached", MediaType.MOVIE, 2020, rating=8.0, vote_count=900, demand=2),
+            MissingTitle(2, "unrated", MediaType.MOVIE, 2020, rating=9.9, vote_count=900, demand=1),
+        )
+        cfg = _cfg(radarr=RADARR, rating_source="imdb")
+
+        report = _request_missing(cfg, FakeTmdb(), demand, dry_run=False, mdblist=mdblist)
+
+        assert report.ratings_unavailable is True
+        assert report.ratings_rate_limited is False
+        assert [c[0] for c in fake.movie_calls] == [1]
+
     def test_max_per_run_zero_requests_nothing(self, monkeypatch):
         fake = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
