@@ -1,7 +1,5 @@
 """What an assistant plan pins: saved state of any size, and only settings an owner can change."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
-
 import json
 
 import pytest
@@ -11,7 +9,6 @@ from shortlist.server.assistant.run_adapter import RunAdapter
 from shortlist.server.assistant.snapshots import CONFIGURATION_KEYS, settings_revision
 from shortlist.server.db.models import Theme
 from shortlist.server.settings_store import PRIVATE_KEYS, SettingsStore
-from tests.unit.assistant_fixtures import run_env  # noqa: F401
 
 PICKS = [{"tmdb_id": n, "media": "movie", "title": f"A made-up film number {n}", "year": 2001} for n in range(100)]
 

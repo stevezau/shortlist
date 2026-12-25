@@ -183,7 +183,7 @@ class TestRecentlyFinished:
         assert 901 not in delivered and 902 not in delivered, delivered
         assert {903, 904} <= set(delivered)
 
-    def test_the_default_is_thirty_days(self, engine_ctx, mock_plextv):
+    def test_the_default_is_thirty_days(self):
         assert _row().rewatch_cooldown_days == 30
 
     def test_zero_lets_anything_finished_back_in(self, engine_ctx, mock_plextv):

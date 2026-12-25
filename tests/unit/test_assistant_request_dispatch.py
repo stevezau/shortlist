@@ -1,7 +1,5 @@
 """Acquisition claims belong to the apply transaction and uncertain sends are never repeated."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
-
 from types import SimpleNamespace
 
 import pytest
@@ -14,10 +12,7 @@ from shortlist.server.assistant.request_adapter import dispatch_assistant_reques
 from shortlist.server.db.models import Collection, Event, Job, RequestCandidate, Server
 from shortlist.server.services.request_actions import recently_refused_requests
 from shortlist.server.settings_store import SettingsStore
-from tests.unit.assistant_fixtures import (
-    candidate,
-    request_env,  # noqa: F401
-)
+from tests.unit.assistant_fixtures import candidate
 from tests.unit.requests_support import FakeArr, FakeTmdb
 
 

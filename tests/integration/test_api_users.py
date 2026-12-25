@@ -408,10 +408,8 @@ class TestUsersApi:
         assert cleared["display_name"] == "Sazza", "a blank nickname falls back to Tautulli's name"
 
     def test_a_nickname_that_collides_with_someone_else_is_refused(self, client: TestClient):
-        """`{user}` renders display_name, and only the USERNAME is unique on Plex. Two people
-        resolving to one display name ask for two collections with one title in one library, which
-        PMS refuses — so that person's row would fail every night with a generic-looking Plex
-        error. Caught at the point of entry instead, where it can be explained."""
+        """Two people with one display name cannot be told apart in Shortlist's lists, or in a `{user}` row
+        name. Plex does not mind: every per-person title ends in a marker unique to the account."""
         users = client.get("/api/users").json()
         sarah = next(u for u in users if u["username"] == "sarah")
         other = next(u for u in users if u["id"] != sarah["id"])

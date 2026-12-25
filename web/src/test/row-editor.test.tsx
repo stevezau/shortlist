@@ -16,12 +16,13 @@ import { renderRowEditor } from "@/test/render-row-editor";
 import { BUILTINS } from "@/test/season-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
-const { updateCollection, putSettings, settingsData, settingsPending, startRun, scheduleData, privacyData, effectivenessData, librariesData } = vi.hoisted(() => ({
+const { createCollection, updateCollection, putSettings, settingsData, settingsPending, startRun, scheduleData, privacyData, effectivenessData, librariesData } = vi.hoisted(() => ({
   librariesData: { current: [] as unknown[] },
   // null = that endpoint fails, which is what every test that doesn't set one gets.
   scheduleData: { current: null as unknown },
   privacyData: { current: null as unknown },
   effectivenessData: { current: null as unknown },
+  createCollection: vi.fn((body: unknown) => Promise.resolve({ ...(body as object), id: 9 })),
   updateCollection: vi.fn((id: number, body: unknown) =>
     Promise.resolve({ ...(body as object), id }),
   ),
@@ -38,6 +39,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
+      createCollection: (body: unknown) => createCollection(body),
       updateCollection: (id: number, body: unknown) =>
         updateCollection(id, body),
       posterImageUrl: actual.api.posterImageUrl,
@@ -79,6 +81,7 @@ beforeEach(() => {
   scheduleData.current = null;
   privacyData.current = null;
   effectivenessData.current = null;
+  createCollection.mockClear();
   updateCollection.mockClear();
   startRun.mockClear();
   putSettings.mockClear();
@@ -2526,5 +2529,27 @@ describe("RowEditor — the previews and fields that read the saved row", () => 
     renderEditor(row(), [makeUser({ id: 4, username: "sarah" })]);
 
     expect(await screen.findByRole("link", { name: /No: rules stored, not applied/ })).toBeInTheDocument();
+  });
+});
+
+describe("RowEditor — adding a row", () => {
+  it("leaves the form only once the server has saved the new row", async () => {
+    // The preview shows the typed name straight away, so the name on screen is not proof of a save.
+    let answer: (saved: { id: number }) => void = () => {};
+    createCollection.mockImplementationOnce(
+      () => new Promise((resolve) => { answer = resolve as typeof answer; }),
+    );
+    const { onClose } = renderRowEditor({ collection: null, users: [] });
+
+    await userEvent.type(screen.getByLabelText("Name"), "Hidden Gems");
+    await userEvent.click(screen.getByRole("button", { name: "Add row" }));
+
+    await waitFor(() =>
+      expect(createCollection).toHaveBeenCalledWith(expect.objectContaining({ name: "Hidden Gems" })),
+    );
+    expect(screen.getAllByText(/Hidden Gems/).length).toBeGreaterThan(0);
+    expect(onClose).not.toHaveBeenCalled();
+    answer({ id: 9 });
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
 });

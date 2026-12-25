@@ -68,7 +68,6 @@ def world(sessions):
                 row_title="Staff Picks",
                 status="ok",
                 picks=[{"tmdb_id": 550, "media_type": "movie", "title": "Fight Club"}],
-                audience=None,
             )
         )
         shared_delivery(s, 1)
@@ -474,7 +473,6 @@ class TestEachRowKeepsItsOwnEarliestPlay:
                     row_title="Trending",
                     status="ok",
                     picks=[{"tmdb_id": 550, "media_type": "movie", "rating_key": 9001, "title": "Fight Club"}],
-                    audience=None,
                 )
             )
             shared_delivery(s, 2, slug="trending")
@@ -1290,7 +1288,6 @@ class TestASharedRowIsTimedByItsOwnDelivery:
                     row_title="Staff Picks",
                     status="ok",
                     picks=[{"tmdb_id": 999, "media_type": "movie", "rating_key": 1, "title": "Something Else"}],
-                    audience=None,
                     delivered_at=landed,
                 )
             )
@@ -1416,11 +1413,10 @@ class TestOneSharedRowsAudienceNeverAnswersForAnother:
                     row_title="Insiders",
                     status="ok",
                     picks=[{"tmdb_id": 680, "media_type": "movie", "title": "Pulp Fiction"}],
-                    audience=[77],
                     delivered_at=NOW - timedelta(hours=6),
                 )
             )
-            shared_delivery(s, 2, slug="insiders")
+            shared_delivery(s, 2, slug="insiders", audience=[77])
             # The public row in the `world` fixture, re-stamped as the MOST RECENT delivery.
             row = s.query(RowDeliverySnapshot).filter_by(source_key="fixture:1:shared:staff:1").one()
             row.audience = None

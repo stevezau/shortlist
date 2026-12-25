@@ -1,6 +1,5 @@
 """Rows Plex sorts: delivery creates, updates and switches smart id-list rows."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from unittest.mock import MagicMock
@@ -9,13 +8,12 @@ import pytest
 import requests
 
 from shortlist.engine import delivery
-from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import EngineConfig, MediaType, RowSpec, plex_sort
+from shortlist.engine.models import EngineConfig, RowSpec, plex_sort
 from tests.conftest import make_profile
 from tests.log_support import captured_messages
-from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
 from tests.unit.delivery_support import deliver_rows as _deliver_rows
+from tests.unit.delivery_support import picks, plex_mock
 
 RATING = "audienceRating:desc"
 
@@ -36,12 +34,7 @@ def _spec(**kw) -> RowSpec:
 
 
 def _plex(movies: MagicMock, shows: MagicMock) -> MagicMock:
-    plex = MagicMock(spec=PlexClient)
-    plex.sections.return_value = [movies, shows]
-    plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
-    plex.find_owned_collections.return_value = []
-    plex.matches_section.return_value = True
-    _labelling_plex_mock(plex)
+    plex = plex_mock(movies, shows)
     # fetch_items hands back what Plex holds for the keys asked for, nothing missing.
     plex.fetch_items.side_effect = lambda keys: ([MagicMock(ratingKey=k) for k in keys], [])
     plex.create_smart_collection.return_value = MagicMock(ratingKey=7001, labels=[])

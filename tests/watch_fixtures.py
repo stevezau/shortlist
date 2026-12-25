@@ -72,7 +72,7 @@ def personal_delivery(session, run_id, *, user_id=1, slug="picked", library="1")
     )
 
 
-def shared_delivery(session, run_id, *, slug="staff", library="1"):
+def shared_delivery(session, run_id, *, slug="staff", library="1", audience=None, muted=()):
     session.flush()
     report = session.get(RunSharedRow, (run_id, slug))
     run = session.get(Run, run_id)
@@ -88,8 +88,8 @@ def shared_delivery(session, run_id, *, slug="staff", library="1"):
         ledger.rating_key if ledger else 1,
         report.delivered_at or run.started_at,
         [dict(p) for p in report.picks],
-        audience=report.audience,
-        muted=report.muted or [],
+        audience=audience,
+        muted=list(muted),
         shared=True,
     )
 

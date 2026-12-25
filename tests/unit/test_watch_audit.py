@@ -1025,20 +1025,18 @@ class TestTheClocksAndTheMaxima:
                     collection_slug="staff",
                     status="ok",
                     picks=[{"tmdb_id": 550, "media_type": "movie"}],
-                    audience=[99],
                 )
             )
-            shared_delivery(s, 3, slug="staff")
+            shared_delivery(s, 3, slug="staff", audience=[99])
             s.add(
                 RunSharedRow(
                     run_id=4,
                     collection_slug="staff",
                     status="ok",
                     picks=[{"tmdb_id": 550, "media_type": "movie"}],
-                    audience=[77],
                 )
             )
-            shared_delivery(s, 4, slug="staff")
+            shared_delivery(s, 4, slug="staff", audience=[77])
             s.commit()
 
         with world() as s:
