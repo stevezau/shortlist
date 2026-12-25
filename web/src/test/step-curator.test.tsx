@@ -30,22 +30,23 @@ vi.mock("@/lib/api", () => ({
   },
 }));
 
-function renderStep(provider: CuratorProvider | undefined) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
+function renderStep(
+  provider: CuratorProvider | undefined,
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  ready = false,
+) {
   const update = vi.fn();
-  render(
+  const view = render(
     <QueryClientProvider client={client}>
       <StepCurator
-        data={{ curator_provider: provider }}
+        data={{ curator_provider: provider, curator_ready: ready }}
         update={update}
         next={vi.fn()}
         complete={vi.fn()}
       />
     </QueryClientProvider>,
   );
-  return { update, client };
+  return { update, client, unmount: view.unmount };
 }
 
 describe("StepCurator", () => {
@@ -147,5 +148,130 @@ describe("StepCurator", () => {
     await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));
     await act(async () => {});
     expect(update).not.toHaveBeenCalled();
+  });
+});
+
+describe("StepCurator — what is saved and what stays open", () => {
+  const stored = (values: Settings) => getSettings.mockImplementation(() => Promise.resolve(values));
+
+  beforeEach(() => {
+    getSettings.mockReset().mockImplementation(() => Promise.resolve({} as Settings));
+    putSettings.mockClear();
+    testConnection.mockClear();
+    getCuratorModels.mockReset().mockResolvedValue({ provider: "openai_compatible", models: [] });
+  });
+
+  async function pickCustomModel(name: string) {
+    await userEvent.selectOptions(screen.getByLabelText("Model"), "__custom__");
+    await userEvent.type(screen.getByLabelText("Custom model id"), name);
+  }
+
+  it("saves the model picked for a local server", async () => {
+    renderStep("openai_compatible");
+
+    await screen.findByLabelText(/Server URL/i);
+    await pickCustomModel("llama-local");
+    await userEvent.click(screen.getByRole("button", { name: /Save & test/i }));
+
+    await waitFor(() =>
+      expect(putSettings).toHaveBeenCalledWith(expect.objectContaining({ "curator.model": "llama-local" })),
+    );
+  });
+
+  it("clears the model of the provider saved before when a local server has none picked", async () => {
+    stored({ "curator.provider": "anthropic", "curator.model": "claude-haiku-4-5" } as Settings);
+    const { client } = renderStep("openai_compatible");
+    await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));
+
+    await userEvent.click(screen.getByRole("button", { name: /Save & test/i }));
+
+    await waitFor(() =>
+      expect(putSettings).toHaveBeenCalledWith(expect.objectContaining({ "curator.model": "" })),
+    );
+  });
+
+  it.each([
+    ["server URL", () => userEvent.type(screen.getByLabelText(/Server URL/i), "1")],
+    ["API key", () => userEvent.type(screen.getByLabelText(/API key \(optional\)/i), "x")],
+    ["model", () => pickCustomModel("other")],
+  ])("closes Next and drops the old result when the %s is edited after a passing test", async (_, edit) => {
+    const { update } = renderStep("openai_compatible", undefined, true);
+    await userEvent.click(await screen.findByRole("button", { name: /Save & test/i }));
+    expect(await screen.findByText("ok")).toBeInTheDocument();
+    update.mockClear();
+
+    await edit();
+
+    expect(update).toHaveBeenCalledWith({ curator_ready: false });
+    expect(screen.queryByText("ok")).not.toBeInTheDocument();
+  });
+
+  it("does not open Next on a test of values edited while it ran", async () => {
+    let answer: (result: { ok: boolean; message: string }) => void = () => {};
+    testConnection.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    const { update } = renderStep("openai_compatible");
+    await userEvent.click(await screen.findByRole("button", { name: /Save & test/i }));
+    await waitFor(() => expect(testConnection).toHaveBeenCalled());
+
+    await userEvent.type(screen.getByLabelText(/Server URL/i), "1");
+    await act(async () => answer({ ok: true, message: "ok" }));
+
+    expect(update).not.toHaveBeenCalledWith({ curator_ready: true });
+  });
+
+  it("keeps what was typed while the saved settings were still loading", async () => {
+    let load: (values: Settings) => void = () => {};
+    getSettings.mockImplementation(() => new Promise((resolve) => { load = resolve; }));
+    const { client } = renderStep("openai_compatible");
+    const url = await screen.findByLabelText(/Server URL/i);
+    await userEvent.clear(url);
+    await userEvent.type(url, "http://typed:1/v1");
+    await userEvent.type(screen.getByLabelText(/API key \(optional\)/i), "typed-key");
+    await pickCustomModel("typed-model");
+
+    await act(async () =>
+      load({
+        "curator.provider": "openai_compatible",
+        "curator.openai_base_url": "http://saved:2/v1",
+        "curator.api_key": "•••••",
+        "curator.model": "saved-model",
+      } as Settings),
+    );
+    await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));
+
+    expect(url).toHaveValue("http://typed:1/v1");
+    expect(screen.getByLabelText(/API key \(optional\)/i)).toHaveValue("typed-key");
+    expect(screen.getByLabelText("Custom model id")).toHaveValue("typed-model");
+  });
+
+  it("does not fill in the key or model saved for a different provider", async () => {
+    stored({ "curator.provider": "anthropic", "curator.api_key": "•••••", "curator.model": "claude-x" } as Settings);
+    const { client } = renderStep("openai_compatible");
+    await waitFor(() => expect(client.getQueryState(queryKeys.settings)?.status).toBe("success"));
+    await act(async () => {});
+
+    expect(screen.getByLabelText(/API key \(optional\)/i)).toHaveValue("");
+    expect(screen.queryByDisplayValue("claude-x")).not.toBeInTheDocument();
+  });
+
+  it("shows what was just saved after Back and Next, not the settings cached before", async () => {
+    let saved = {} as Settings;
+    getSettings.mockImplementation(() => Promise.resolve(saved));
+    putSettings.mockImplementationOnce((values: Settings) => {
+      saved = values;
+      return Promise.resolve(values);
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    const first = renderStep("openai_compatible", client);
+    const url = await screen.findByLabelText(/Server URL/i);
+    await userEvent.clear(url);
+    await userEvent.type(url, "http://gpu-box:8080/v1");
+    await userEvent.click(screen.getByRole("button", { name: /Save & test/i }));
+    await screen.findByText("ok");
+    first.unmount();
+
+    renderStep("openai_compatible", client);
+
+    await waitFor(() => expect(screen.getByLabelText(/Server URL/i)).toHaveValue("http://gpu-box:8080/v1"));
   });
 });

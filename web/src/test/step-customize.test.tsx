@@ -32,11 +32,11 @@ const SAVED = {
   "row.size": 25,
 };
 
-function renderStep(back = vi.fn()) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
+function renderStep(
+  back = vi.fn(),
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) {
+  return render(
     <QueryClientProvider client={client}>
       <StepCustomize
         data={{}}
@@ -144,5 +144,40 @@ describe("StepCustomize seeds from what is already saved", () => {
     expect(firstSave()["row.name_template"]).toContain(
       "{top_seed}",
     );
+  });
+});
+
+describe("StepCustomize after a save", () => {
+  it("shows what was just saved after Back and Next, not the settings cached before", async () => {
+    let saved: Record<string, unknown> = SAVED;
+    getSettings.mockImplementation(async () => saved);
+    putSettings.mockImplementationOnce(async (values: Record<string, unknown>) => {
+      saved = values;
+      return values;
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+    const first = renderStep(vi.fn(), client);
+    const name = await screen.findByDisplayValue("🔥 My Own Row Name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "Saturday picks");
+    await userEvent.click(screen.getByRole("button", { name: "Save & continue" }));
+    await waitFor(() => expect(putSettings).toHaveBeenCalled());
+    first.unmount();
+
+    renderStep(vi.fn(), client);
+
+    expect(await screen.findByDisplayValue("Saturday picks")).toBeInTheDocument();
+  });
+
+  it("will not save a blank custom name, and previews no name Plex would not get", async () => {
+    renderStep();
+    const name = await screen.findByDisplayValue("🔥 My Own Row Name");
+    await userEvent.clear(name);
+    await userEvent.type(name, "  ");
+
+    expect(screen.getByRole("button", { name: "Save & continue" })).toBeDisabled();
+    expect(screen.getByText("Enter a name")).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Preview on Plex" })).toHaveTextContent("Your row name");
+    expect(screen.getByRole("region", { name: "Preview on Plex" })).not.toHaveTextContent("{library_name}");
   });
 });
