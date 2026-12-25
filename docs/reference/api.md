@@ -11,6 +11,18 @@ Assistant connections use the separately authenticated MCP endpoint. See the
 [MCP assistant reference](assistant.md) for its tool contracts and permissions, and
 [Connect an assistant](../guides/assistant-access.md) for OAuth and local credentials.
 
+## Who can call what
+
+- A few routes [answer without a login](../guides/security.md#login-and-api-access).
+- Most routes take the owner's signed-in browser session or the API token (`Authorization: Bearer <token>`).
+- Some need the owner's browser session and answer 403 to any request with an `Authorization` header: the
+  single sign-on settings, assistant grants and approvals, `/api/assistant/*`, `/api/catalogs/*`, and the
+  request routes that say so under [Requests](#requests).
+- Changing who can sign in (`PUT /api/auth/sso/settings`, `POST /api/auth/sso/connect`) also needs a session
+  signed in with Plex.
+
+Changes made with a browser session need the `x-shortlist-csrf: 1` header.
+
 ## Sign-in and setup
 
 ```

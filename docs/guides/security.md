@@ -26,6 +26,7 @@ These answer without a login:
 
 - the web app's own files
 - the sign-in routes
+- the setup routes, on a fresh install with no server linked and no saved or seeded secrets
 - `/api/system/health`, which returns only `{"status": "ok"}`
 - with [assistant access](#assistant-access) on, its OAuth routes under `/assistant/oauth/` (approving a
   connection still needs you) and its discovery routes under `/.well-known/`
