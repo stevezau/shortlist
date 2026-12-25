@@ -355,6 +355,8 @@ export type RunUserResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
   cost: RunUserCost | null;
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunUserOut"];
 
 /** One SHARED row's slice of GET /api/runs/{id}.
@@ -364,6 +366,8 @@ export type RunUserResult = {
 export type RunSharedRowResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunSharedRowOut"];
 
 /** GET /api/runs/{id} — the run, its per-user results, and every shared row it built. */
@@ -664,6 +668,10 @@ export interface RunStats {
   users_error: number;
   /** Built nothing, but nothing went wrong (no row was due for them). Absent on legacy runs. */
   users_skipped?: number;
+  /** Shared rows, which the three counts of people leave out. Absent on legacy runs. */
+  shared_ok?: number;
+  shared_error?: number;
+  shared_skipped?: number;
   /** Titles added to rows across all users this run. */
   titles_added?: number;
   /** Titles rotated out of rows across all users this run. */

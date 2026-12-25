@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from shortlist.server.settings_store import SettingsStore
+    from shortlist.server.settings_store import DetachedSettings, SettingsStore
 
 READ_ONLY_PROBES = frozenset({"plex", "tautulli", "tmdb", "radarr", "sonarr", "overseerr", "mdblist", "trakt"})
 
@@ -78,7 +78,7 @@ def probe_read_only_connection(service: str, get: Callable[[str], object]) -> st
     raise ValueError("This connection has no non-generating read-only probe.")
 
 
-def _probe_exa(store: SettingsStore) -> str:
+def _probe_exa(store: SettingsStore | DetachedSettings) -> str:
     from shortlist.engine.clients.search import EXA_SEARCH_TYPES, ExaClient
 
     api_key = store.get("exa.apikey") or ""
@@ -93,7 +93,7 @@ def _probe_exa(store: SettingsStore) -> str:
     return ExaClient(api_key, search_type=EXA_SEARCH_TYPES[0]).ping()
 
 
-def _saved_curator(store: SettingsStore):
+def _saved_curator(store: SettingsStore | DetachedSettings):
     from shortlist.engine.curator import make_curator
     from shortlist.server.services.context_builder import curator_kwargs
 
@@ -106,7 +106,7 @@ def _saved_curator(store: SettingsStore):
 _PROBE_PROFILE = SimpleNamespace(history=[])
 
 
-def _probe_native_search(store: SettingsStore) -> str:
+def _probe_native_search(store: SettingsStore | DetachedSettings) -> str:
     """A REAL web search, not a capability lookup.
 
     `supports_native_web_search` says the provider offers the tool; it cannot say this account's plan or
@@ -144,7 +144,7 @@ def _probe_native_search(store: SettingsStore) -> str:
     return f"ok. The provider's own web search returned {len(found)} titles"
 
 
-def _probe_notify(store: SettingsStore) -> str:
+def _probe_notify(store: SettingsStore | DetachedSettings) -> str:
     """The one test that is not a ping: it really posts a message.
 
     A test button that exercised its own private send path would prove nothing about the 3am one. Same
@@ -155,7 +155,7 @@ def _probe_notify(store: SettingsStore) -> str:
     return notify.deliver(store, notify.sample_item())
 
 
-def _probe_searxng(store: SettingsStore) -> str:
+def _probe_searxng(store: SettingsStore | DetachedSettings) -> str:
     from shortlist.engine.clients.search import SearxngClient
 
     url = (store.get("searxng.url") or "").strip()
@@ -166,13 +166,13 @@ def _probe_searxng(store: SettingsStore) -> str:
     ).ping()
 
 
-def _probe_keenable(store: SettingsStore) -> str:
+def _probe_keenable(store: SettingsStore | DetachedSettings) -> str:
     from shortlist.engine.clients.search import KeenableClient
 
     return KeenableClient(store.get("keenable.apikey") or "").ping()
 
 
-def _probe_llm(store: SettingsStore) -> str:
+def _probe_llm(store: SettingsStore | DetachedSettings) -> str:
     curator = _saved_curator(store)
     if curator.can_complete:
         return f"Curator replied: {curator.ping()!r}"
@@ -191,7 +191,7 @@ OWNER_ONLY_PROBES: dict[str, Callable[[SettingsStore], str]] = {
 TESTABLE_SERVICES = READ_ONLY_PROBES | frozenset(OWNER_ONLY_PROBES)
 
 
-def probe_connection(service: str, store: SettingsStore) -> str:
+def probe_connection(service: str, store: SettingsStore | DetachedSettings) -> str:
     """Run the Test button's probe for one of ``TESTABLE_SERVICES``; returns the success line."""
     if service in READ_ONLY_PROBES:
         return probe_read_only_connection(service, store.get)

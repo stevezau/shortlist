@@ -1210,7 +1210,8 @@ export interface paths {
          *     filters and promotes every row delivered so far. It sends no requests to Radarr, Sonarr or Overseerr
          *     from then on.
          *
-         *     Asking twice succeeds. Answers 409 only when this server is not executing that run.
+         *     Asking twice succeeds. A queued run is cancelled at once. Answers 409 only when the run is neither queued
+         *     nor executing on this server.
          */
         post: operations["cancel_run_api_runs__run_id__cancel_post"];
         delete?: never;
@@ -2569,7 +2570,8 @@ export interface paths {
          * Logs
          * @description The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.
          *
-         *     Every line is redacted before it leaves the server.
+         *     Every line is redacted before it leaves the server. `context` also keeps that many lines either side of
+         *     each match, taken from INFO and louder.
          */
         get: operations["logs_api_system_logs_get"];
         put?: never;
@@ -3837,6 +3839,28 @@ export interface components {
         } & {
             [key: string]: unknown;
         };
+        /**
+         * ClientRegistrationOut
+         * @description The public client that was registered (RFC 7591).
+         */
+        ClientRegistrationOut: {
+            /** Client Id */
+            client_id: string;
+            /** Client Id Issued At */
+            client_id_issued_at: number;
+            /** Client Name */
+            client_name: string;
+            /** Grant Types */
+            grant_types: string[];
+            /** Redirect Uris */
+            redirect_uris: string[];
+            /** Response Types */
+            response_types: string[];
+            /** Token Endpoint Auth Method */
+            token_endpoint_auth_method: string;
+        } & {
+            [key: string]: unknown;
+        };
         /** CollectionCountOut */
         CollectionCountOut: {
             /** Found */
@@ -3867,6 +3891,7 @@ export interface components {
         };
         /** CollectionIn */
         CollectionIn: {
+            /** @description What AI web search should look for on this row. */
             ai_instructions?: components["schemas"]["AiInstructionsIn"];
             /**
              * Audience
@@ -3875,7 +3900,10 @@ export interface components {
              * @enum {string}
              */
             audience: "everyone" | "subset";
-            /** Audience User Ids */
+            /**
+             * Audience User Ids
+             * @description The people a subset row is for, as ids from GET /api/users.
+             */
             audience_user_ids?: number[];
             /**
              * Avoid Rows
@@ -3889,7 +3917,10 @@ export interface components {
              * @enum {string}
              */
             build: "per_person" | "shared";
-            /** Candidate Sources */
+            /**
+             * Candidate Sources
+             * @description Where this row's candidates come from. Empty inherits the global candidates.sources.
+             */
             candidate_sources?: string[];
             /**
              * Cold Start
@@ -3899,6 +3930,7 @@ export interface components {
             cold_start?: "popular" | "skip" | null;
             /**
              * Defer Rename
+             * @description PATCH only: save a new name_template without renaming the row's collections on Plex.
              * @default false
              */
             defer_rename: boolean;
@@ -3910,11 +3942,13 @@ export interface components {
             description: string;
             /**
              * Dry Run
+             * @description PATCH only: preview what the edit would do to Plex and write nothing.
              * @default false
              */
             dry_run: boolean;
             /**
              * Enabled
+             * @description Whether the row is active.
              * @default true
              */
             enabled: boolean;
@@ -3926,24 +3960,46 @@ export interface components {
             explore_brief: string;
             /**
              * Fallback Name
+             * @description What to call this row for someone whose name can't be filled in. Empty means the row is not built for them.
              * @default
              */
             fallback_name: string;
-            /** Favourite Count */
+            /**
+             * Favourite Count
+             * @description How many long-time favourites the AI web search also draws on; null inherits recommendations.favourite_count.
+             */
             favourite_count?: number | null;
-            /** Hub Anchor */
+            /**
+             * Hub Anchor
+             * @description Where the row sits on each library's Recommended shelf, keyed by Plex section key. Empty is the top of the shelf.
+             */
             hub_anchor?: {
                 [key: string]: components["schemas"]["HubAnchorIn"];
             };
-            /** Idle Hold Days */
+            /**
+             * Idle Hold Days
+             * @description How long the row waits to rebuild while its person has watched nothing; 0 never waits. Null inherits recommendations.idle_hold_days.
+             */
             idle_hold_days?: number | null;
-            /** Library Keys */
+            /**
+             * Library Keys
+             * @description Plex library keys the row builds in. Empty means every library of its media type.
+             */
             library_keys?: string[];
-            /** Max Runtime */
+            /**
+             * Max Runtime
+             * @description Longest title in minutes (a show's episode runtime); null is no limit.
+             */
             max_runtime?: number | null;
-            /** Max Seeds */
+            /**
+             * Max Seeds
+             * @description How many watched titles the row is built from; null inherits recommendations.max_seeds.
+             */
             max_seeds?: number | null;
-            /** Max Year */
+            /**
+             * Max Year
+             * @description Latest release year; null is no limit.
+             */
             max_year?: number | null;
             /**
              * Media
@@ -3952,23 +4008,37 @@ export interface components {
              * @enum {string}
              */
             media: "both" | "movie" | "show";
-            /** Min Rating */
+            /**
+             * Min Rating
+             * @description Lowest TMDB rating; null is no limit.
+             */
             min_rating?: number | null;
             /**
              * Min Watchers
+             * @description On a shared row, how many different people must have watched a title before that watch can shape the row.
              * @default 2
              */
             min_watchers: number;
-            /** Min Year */
+            /**
+             * Min Year
+             * @description Earliest release year; null is no limit.
+             */
             min_year?: number | null;
-            /** Name */
+            /**
+             * Name
+             * @description The row's name. It is also the collection title unless name_template is set.
+             */
             name: string;
             /**
              * Name Template
+             * @description The collection title; takes {user}, {library_name}, {top_seed} and the season or theme placeholders. Empty uses name.
              * @default
              */
             name_template: string;
-            /** Older Count */
+            /**
+             * Older Count
+             * @description How many older watches the AI web search also draws on; null inherits recommendations.older_count.
+             */
             older_count?: number | null;
             /**
              * Pick Order
@@ -3979,6 +4049,7 @@ export interface components {
             pick_order: "best" | "new_first" | "newest" | "rating" | "rotate" | "shuffle";
             /**
              * Pin Top
+             * @description Legacy: the engine ignores it. Use hub_anchor to place the row.
              * @default false
              */
             pin_top: boolean;
@@ -3996,12 +4067,22 @@ export interface components {
              * @enum {string}
              */
             placement_friends: "both" | "home" | "library" | "off";
+            /** @description The row's custom poster. */
             poster?: components["schemas"]["PosterIn"];
-            /** Recency */
+            /**
+             * Recency
+             * @description How much release date counts when ranking: -1 leans older, 0 ignores age, 1 leans newer. Null inherits recommendations.recency.
+             */
             recency?: number | null;
-            /** Recent Count */
+            /**
+             * Recent Count
+             * @description How many recent watches the AI web search draws on; null inherits recommendations.recent_count.
+             */
             recent_count?: number | null;
-            /** Refresh Days */
+            /**
+             * Refresh Days
+             * @description How often the row is rebuilt, in days; 0 freezes it. Null inherits recommendations.refresh_days.
+             */
             refresh_days?: number | null;
             /**
              * Refresh Share
@@ -4013,89 +4094,153 @@ export interface components {
              * @description Don't pick a title again within this many days; null is off.
              */
             repeat_cooldown_days?: number | null;
-            /** Req Auto Min Demand */
+            /**
+             * Req Auto Min Demand
+             * @description Fewest people who must want a title for it to auto-send; null inherits requests.auto_min_demand.
+             */
             req_auto_min_demand?: number | null;
-            /** Req Auto Min Rating */
+            /**
+             * Req Auto Min Rating
+             * @description Lowest rating for a title to auto-send; null inherits requests.auto_min_rating.
+             */
             req_auto_min_rating?: number | null;
-            /** Req Auto Send */
+            /**
+             * Req Auto Send
+             * @description Whether this row's requests are sent without approval; null inherits requests.auto_send.
+             */
             req_auto_send?: boolean | null;
-            /** Req Auto User Tag */
+            /**
+             * Req Auto User Tag
+             * @description Tag this row's Sonarr/Radarr requests with the wanting person's slug; null inherits the global requests.auto_user_tag.
+             */
             req_auto_user_tag?: boolean | null;
             /**
              * Req Language Mode
+             * @description How this row treats a title's original language when requesting: 'any' (one bar for everything), 'prefer' (other languages need a higher rating to auto-send), or 'only' (never request another language); null inherits the global requests.language_mode.
              * @enum {unknown}
              */
             req_language_mode?: "any" | "prefer" | "only" | null;
-            /** Req Max Per Row */
+            /**
+             * Req Max Per Row
+             * @description The most titles this row may request in one run; null allows up to requests.max_per_run.
+             */
             req_max_per_row?: number | null;
-            /** Req Max Year */
+            /**
+             * Req Max Year
+             * @description Latest release year this row requests; null inherits requests.max_year.
+             */
             req_max_year?: number | null;
-            /** Req Min Demand */
+            /**
+             * Req Min Demand
+             * @description Fewest people who must want a title before this row requests it; null inherits requests.min_demand.
+             */
             req_min_demand?: number | null;
-            /** Req Min Rating */
+            /**
+             * Req Min Rating
+             * @description Lowest rating for a title this row requests; null inherits requests.min_rating.
+             */
             req_min_rating?: number | null;
-            /** Req Min Rating Other */
+            /**
+             * Req Min Rating Other
+             * @description Rating another language must reach for this row to auto-send it. Null uses the global requests.min_rating_other. If that is also unset, the row uses its own req_min_rating plus 1.5.
+             */
             req_min_rating_other?: number | null;
-            /** Req Min Votes */
+            /**
+             * Req Min Votes
+             * @description Fewest rating votes for a title this row requests; null inherits requests.min_votes.
+             */
             req_min_votes?: number | null;
-            /** Req Min Year */
+            /**
+             * Req Min Year
+             * @description Earliest release year this row requests; null inherits requests.min_year.
+             */
             req_min_year?: number | null;
-            /** Req Preferred Languages */
+            /**
+             * Req Preferred Languages
+             * @description ISO 639-1 codes this row treats as preferred; null inherits the global requests.preferred_languages. An empty list is a row that cleared its languages.
+             */
             req_preferred_languages?: string[] | null;
-            /** Req Radarr Quality Profile Id */
+            /**
+             * Req Radarr Quality Profile Id
+             * @description Radarr quality profile for this row's requests; null inherits the global one.
+             */
             req_radarr_quality_profile_id?: number | null;
-            /** Req Radarr Root Folder */
+            /**
+             * Req Radarr Root Folder
+             * @description Radarr root folder for this row's requests; null inherits the global one.
+             */
             req_radarr_root_folder?: string | null;
-            /** Req Season Count */
+            /**
+             * Req Season Count
+             * @description How many seasons 'firstSeason'/'lastSeason' take for this row's requests; null inherits the global requests.season_count.
+             */
             req_season_count?: number | null;
-            /** Req Skip Library Keys */
+            /**
+             * Req Skip Library Keys
+             * @description Keys of this row's libraries it does not request titles for; null or empty requests for all of them. A library added to Plex later is on by default.
+             */
             req_skip_library_keys?: string[] | null;
             /**
              * Req Sonarr Monitor
+             * @description How much of a show Sonarr monitors for this row's requests (Sonarr's Add Series 'Monitor' choice); null inherits the global requests.sonarr.monitor.
              * @enum {unknown}
              */
             req_sonarr_monitor?: "all" | "firstSeason" | "lastSeason" | "pilot" | "none" | null;
-            /** Req Sonarr Quality Profile Id */
+            /**
+             * Req Sonarr Quality Profile Id
+             * @description Sonarr quality profile for this row's requests; null inherits the global one.
+             */
             req_sonarr_quality_profile_id?: number | null;
-            /** Req Sonarr Root Folder */
+            /**
+             * Req Sonarr Root Folder
+             * @description Sonarr root folder for this row's requests; null inherits the global one.
+             */
             req_sonarr_root_folder?: string | null;
             /**
              * Request Tag
+             * @description Tag added to titles requested through this row.
              * @default
              */
             request_tag: string;
             /**
              * Requests Early Refresh
+             * @description Requests rows only: rebuild soon after one of its requests arrives on Plex.
              * @default true
              */
             requests_early_refresh: boolean;
             /**
              * Requests Row
+             * @description Make this a 'Your requests' row: what each person asked for that is now on Plex and unwatched.
              * @default false
              */
             requests_row: boolean;
             /**
              * Requests Tag Pattern
+             * @description Requests rows only: the Radarr/Sonarr tag pattern that credits a person, with {username} or {name} in it.
              * @default
              */
             requests_tag_pattern: string;
             /**
              * Requests Window Days
+             * @description Requests rows only: drop titles that arrived more than this many days ago. 0 keeps them until watched.
              * @default 90
              */
             requests_window_days: number;
             /**
              * Rewatch
+             * @description Lead the row with titles the person has already finished.
              * @default false
              */
             rewatch: boolean;
             /**
              * Rewatch Cooldown Days
+             * @description Rewatch rows only: leave out titles finished within this many days. 0 is no cooldown.
              * @default 30
              */
             rewatch_cooldown_days: number;
             /**
              * Schedule
+             * @description This row's own run schedule, as a 5-field cron. Empty means it never runs on a schedule.
              * @default 30 3 * * *
              */
             schedule: string;
@@ -4118,6 +4263,7 @@ export interface components {
             seasons?: string[];
             /**
              * Seed Window
+             * @description How many recent watches the row cycles between, one per day. 1 is always the most recent.
              * @default 1
              */
             seed_window: number;
@@ -4128,11 +4274,13 @@ export interface components {
             show_days?: number[];
             /**
              * Size
+             * @description How many titles the row holds in each library.
              * @default 15
              */
             size: number;
             /**
              * Sort Order
+             * @description The row's place in your Rows order, lowest first.
              * @default 0
              */
             sort_order: number;
@@ -4168,13 +4316,18 @@ export interface components {
             theme_mode: "fixed" | "explore";
             /**
              * Unstarted Only
+             * @description Shows only: leave out every series the person has started.
              * @default false
              */
             unstarted_only: boolean;
-            /** Watched Pct */
+            /**
+             * Watched Pct
+             * @description The largest share of the row that may be already watched, 0 to 1; null inherits recommendations.watched_pct.
+             */
             watched_pct?: number | null;
             /**
              * Watchlist Row
+             * @description Make this a 'From your watchlist' row: each person's own watchlist titles that are in the library and unwatched.
              * @default false
              */
             watchlist_row: boolean;
@@ -4247,8 +4400,6 @@ export interface components {
             idle_hold_days: number | null;
             /** Last Delivered At */
             last_delivered_at: string | null;
-            /** Last Run Id */
-            last_run_id: number | null;
             /** Library Keys */
             library_keys: string[];
             /** Max Runtime */
@@ -4411,7 +4562,7 @@ export interface components {
             season_status: components["schemas"]["SeasonStatusOut"] | null;
             /**
              * Seasons
-             * @description Seasons this row follows, in calendar order. Empty means not seasonal.
+             * @description Seasons this row follows (see GET /api/seasons). Empty means it is not seasonal.
              */
             seasons: string[];
             /** Seed Window */
@@ -4520,7 +4671,7 @@ export interface components {
         };
         /**
          * ConnectionTestOut
-         * @description `message` is plain English either way: the success line, or a redacted failure.
+         * @description `message` is plain English either way: the success line, or a redacted failure the screens show as sent.
          */
         ConnectionTestOut: {
             /** Message */
@@ -4906,6 +5057,8 @@ export interface components {
             };
             /** Run Id */
             run_id: number | null;
+            /** Unchecked */
+            unchecked: string[] | null;
             /** Unhideable */
             unhideable: {
                 [key: string]: number[];
@@ -5572,11 +5725,6 @@ export interface components {
             machine_id: string;
             /** Owner Account Id */
             owner_account_id: number;
-            /**
-             * Plex Pass
-             * @default false
-             */
-            plex_pass: boolean;
             /** Plex Url */
             plex_url: string;
             /**
@@ -5584,11 +5732,6 @@ export interface components {
              * @default
              */
             server_name: string;
-            /**
-             * Version
-             * @default
-             */
-            version: string;
         };
         /** LinkedOut */
         LinkedOut: {
@@ -6533,6 +6676,8 @@ export interface components {
             rating: number;
             /** Row Slug */
             row_slug?: string | null;
+            /** Sent Via */
+            sent_via?: ("radarr" | "sonarr" | "overseerr") | null;
             /** Status */
             status: string;
             /** Tags */
@@ -6617,6 +6762,11 @@ export interface components {
              * @description Their earlier themes on this row, newest first.
              */
             history: components["schemas"]["ThemeRefOut"][];
+            /**
+             * Muted
+             * @description They muted this row, so no new theme is written for them.
+             */
+            muted: boolean;
             /** Name */
             name: string;
             /** @description The theme queued to start when the current one ends. */
@@ -7117,6 +7267,8 @@ export interface components {
             reason: string | null;
             /** Row Title */
             row_title: string;
+            /** Shareable Error */
+            shareable_error: string | null;
             /** Status */
             status: string;
         } & {
@@ -7198,6 +7350,8 @@ export interface components {
             rows_considered: {
                 [key: string]: string;
             };
+            /** Shareable Error */
+            shareable_error: string | null;
             /** Slug */
             slug: string;
             /** Status */
@@ -7419,6 +7573,8 @@ export interface components {
             slug: string;
             /** Tags */
             tags?: components["schemas"]["TagIO"][];
+            /** Today */
+            today: string;
             /** Used By */
             used_by: components["schemas"]["UsedByOut"][];
         } & {
@@ -12919,6 +13075,7 @@ export interface operations {
                 level?: string;
                 q?: string;
                 limit?: number;
+                context?: number;
             };
             header?: never;
             path?: never;
@@ -14132,9 +14289,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": {
-                        [key: string]: unknown;
-                    };
+                    "application/json": components["schemas"]["ClientRegistrationOut"];
                 };
             };
             /** @description Validation Error */

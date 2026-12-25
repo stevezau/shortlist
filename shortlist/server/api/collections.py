@@ -202,7 +202,6 @@ class CollectionOut(PassthroughModel):
     slug: str
     # The DEFAULT row's title is the global template, not its own stale `name` column — see `serialize_row`.
     name: str
-    last_run_id: int | None  # None until the row has ever built
     last_delivered_at: str | None  # the row's most recent delivery; None until it has delivered
     #: Up to four titles from the row's most recent delivery, best ranked first. Empty until it has built.
     preview_titles: list[PreviewTitleOut]

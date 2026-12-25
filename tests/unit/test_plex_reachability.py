@@ -17,6 +17,7 @@ from shortlist.server.services.plex_reachability import (
     explained,
     failure_reason,
 )
+from tests.log_support import captured_messages
 
 MACHINE = "a" * 32
 INTERNET = f"https://8-8-8-8.{MACHINE}.plex.direct:32400"
@@ -219,19 +220,14 @@ class TestErrorText:
 
 
 def test_a_swallowed_failure_is_logged_with_its_masked_message_and_where_it_was_raised():
-    from loguru import logger
 
     from shortlist.server.services.plex_reachability import log_failure
 
-    lines: list[str] = []
-    sink = logger.add(lines.append, level="DEBUG", format="{level} {message}")
-    try:
+    with captured_messages("DEBUG", format="{level} {message}") as lines:
         try:
             raise KeyError("http://plex.invalid?X-Plex-Token=madeuptoken123")
         except KeyError as e:
             log_failure("could not do it", e, "WARNING")
-    finally:
-        logger.remove(sink)
 
     [line] = lines
     assert line.startswith("WARNING could not do it (KeyError: ")

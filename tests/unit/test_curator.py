@@ -32,7 +32,7 @@ from shortlist.engine.web_guidance import Guidance
 from shortlist.server.services.connection_choices import read_curator_models
 from shortlist.server.services.theme_author import ThemeAuthorError, author_theme
 from tests.conftest import make_profile
-from tests.unit.log_support import captured_logs
+from tests.log_support import captured_logs
 
 FIXTURES = Path(__file__).parent.parent / "fixtures"
 

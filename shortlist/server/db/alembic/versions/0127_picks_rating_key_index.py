@@ -1,7 +1,7 @@
 """Index `picks.rating_key`, which the credit pass looks picks up by.
 
-Revision ID: 0126
-Revises: 0125
+Revision ID: 0127
+Revises: 0126
 """
 
 from __future__ import annotations
@@ -9,8 +9,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0126"
-down_revision = "0125"
+revision = "0127"
+down_revision = "0126"
 branch_labels = None
 depends_on = None
 

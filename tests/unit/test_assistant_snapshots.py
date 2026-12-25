@@ -11,7 +11,7 @@ from shortlist.server.assistant.run_adapter import RunAdapter
 from shortlist.server.assistant.snapshots import CONFIGURATION_KEYS, settings_revision
 from shortlist.server.db.models import Theme
 from shortlist.server.settings_store import PRIVATE_KEYS, SettingsStore
-from tests.unit.test_assistant_runs import run_env  # noqa: F401
+from tests.unit.assistant_fixtures import run_env  # noqa: F401
 
 PICKS = [{"tmdb_id": n, "media": "movie", "title": f"A made-up film number {n}", "year": 2001} for n in range(100)]
 

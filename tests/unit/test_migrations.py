@@ -13,7 +13,7 @@ import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
-from datetime import UTC, datetime
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -21,7 +21,6 @@ import sqlalchemy as sa
 from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.migration import MigrationContext
-from alembic.script import ScriptDirectory
 
 from shortlist.server.db import session as db_session
 from shortlist.server.db.models import Base
@@ -34,22 +33,17 @@ from shortlist.server.db.session import run_migrations as _migrate
 from shortlist.server.services import backup as backup_mod
 from tests.conftest import freeze_clock
 from tests.db_helpers import disposing_engine
-from tests.migration_helpers import alembic_config, run_migrations, upgrade_to
-
-
-def _write_setting(config_dir: Path, key: str, value) -> None:
-    """Write a setting exactly as the app does — the `{"v": ...}` envelope `SettingsStore` reads
-    back, and the NOT NULL `updated_at` its ORM default fills in. A bare value here would test a
-    shape the product never writes — the "fake must be no easier than the real server" rule."""
-    con = sqlite3.connect(config_dir / "shortlist.db")
-    try:
-        con.execute(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)",
-            (key, json.dumps({"v": value}), datetime.now(UTC).isoformat(sep=" ")),
-        )
-        con.commit()
-    finally:
-        con.close()
+from tests.migration_helpers import (
+    alembic_config,
+    columns,
+    head_revision,
+    indexes,
+    insert,
+    not_null,
+    run_migrations,
+    upgrade_to,
+    write_setting,
+)
 
 
 def _diffs(config_dir: Path) -> list:
@@ -60,51 +54,6 @@ def _diffs(config_dir: Path) -> list:
             return compare_metadata(context, Base.metadata)
     finally:
         engine.dispose()
-
-
-def _columns(config_dir: Path, table: str) -> dict[str, tuple[bool, str | None]]:
-    """column -> (NOT NULL, default)."""
-    with closing(sqlite3.connect(config_dir / "shortlist.db")) as con:
-        return {row[1]: (bool(row[3]), row[4]) for row in con.execute(f"PRAGMA table_info({table})")}
-
-
-def _not_null(config_dir: Path, table: str) -> dict[str, bool]:
-    return {name: not_null for name, (not_null, _default) in _columns(config_dir, table).items()}
-
-
-def _insert(con: sqlite3.Connection, table: str, **values) -> None:
-    """INSERT satisfying every NOT NULL column the table has NOW, so a fixture doesn't pin today's schema.
-
-    Columns not named are left NULL where allowed. A required one gets a blank of its type, and a required
-    foreign key points at the parent's first row, inserting one if the parent is empty.
-    """
-    row = dict(values)
-    parents = {fk[3]: (fk[2], fk[4]) for fk in con.execute(f"PRAGMA foreign_key_list({table})")}
-    columns = con.execute(f"PRAGMA table_info({table})").fetchall()
-    keys = [column for column in columns if column[5]]
-    for _cid, name, type_, notnull, default, pk in columns:
-        kind = type_.upper()
-        # A lone INTEGER primary key is the rowid, which SQLite numbers itself.
-        rowid = pk and len(keys) == 1 and kind == "INTEGER"
-        if name in row or rowid or not notnull or default is not None:
-            continue
-        if name in parents:
-            parent, key = parents[name]
-            if not con.execute(f"SELECT 1 FROM {parent} LIMIT 1").fetchone():
-                _insert(con, parent)
-            row[name] = con.execute(f"SELECT {key or 'rowid'} FROM {parent} LIMIT 1").fetchone()[0]
-        elif kind.startswith(("INT", "BOOL", "FLOAT", "NUM")):
-            row[name] = 0
-        elif kind == "DATETIME":
-            row[name] = "2026-01-02 03:04:05"
-        elif kind == "JSON":
-            row[name] = "{}"
-        else:
-            row[name] = ""
-    if not row:
-        con.execute(f"INSERT INTO {table} DEFAULT VALUES")
-        return
-    con.execute(f"INSERT INTO {table} ({', '.join(row)}) VALUES ({', '.join('?' * len(row))})", list(row.values()))
 
 
 #: Every column 0049/0050 created nullable while the ORM declared it NOT NULL.
@@ -159,7 +108,7 @@ class TestAnInterruptedRebuildDoesNotBrickTheContainer:
                 "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE '_alembic_tmp_%'"
             ).fetchall()
             picks = conn.execute("SELECT id FROM picks ORDER BY id").fetchall()
-        assert _stamp(tmp_path) == _head(tmp_path)
+        assert _stamp(tmp_path) == head_revision()
         assert left == [], "the leftover must be swept, not left to block the next boot"
         assert picks == [(1,), (2,)], "the REAL table is untouched — only the abandoned copy is dropped"
 
@@ -176,8 +125,8 @@ class TestMigration0038DropsTheWatchHistoryMirror:
     @staticmethod
     def _settings_at_0037(config_dir: Path) -> None:
         upgrade_to(alembic_config(config_dir), "0037")
-        _write_setting(config_dir, "plex.db_path", "/config/Library/…/com.plexapp.plugins.library.db")
-        _write_setting(config_dir, "plex.url", "http://pms:32400")
+        write_setting(config_dir, "plex.db_path", "/config/Library/…/com.plexapp.plugins.library.db")
+        write_setting(config_dir, "plex.url", "http://pms:32400")
 
     @staticmethod
     def _setting_keys(config_dir: Path) -> set[str]:
@@ -208,7 +157,7 @@ class TestMigration0038DropsTheWatchHistoryMirror:
         finally:
             con.close()
         assert "watch_events" not in tables
-        assert "watch_synced_at" not in _not_null(tmp_path, "users")
+        assert "watch_synced_at" not in not_null(tmp_path, "users")
 
     def test_re_running_it_over_an_already_dropped_database_is_a_no_op(self, tmp_path: Path):
         """The `stamp` is what gives this teeth: winding the version back with the table already gone
@@ -235,7 +184,7 @@ class TestMigration0038DropsTheWatchHistoryMirror:
         finally:
             con.close()
         assert "watch_events" in tables
-        assert "watch_synced_at" in _not_null(tmp_path, "users")
+        assert "watch_synced_at" in not_null(tmp_path, "users")
         assert "plex.db_path" not in self._setting_keys(tmp_path)
 
 
@@ -249,8 +198,8 @@ class TestMigration0053BackfillsBeforeItTightens:
         upgrade_to(alembic_config(config_dir), "0052")
         con = sqlite3.connect(config_dir / "shortlist.db")
         try:
-            _insert(con, "runs", id=7, trigger="schedule", started_at="2026-01-02 03:04:05", status="ok", stats="{}")
-            _insert(con, "users", id=3, plex_account_id=111, username="bob", slug="bob", prefs="{}")
+            insert(con, "runs", id=7, trigger="schedule", started_at="2026-01-02 03:04:05", status="ok", stats="{}")
+            insert(con, "users", id=3, plex_account_id=111, username="bob", slug="bob", prefs="{}")
             # An all-NULL narration line, and a fully-populated one that must survive byte-identical.
             con.execute("INSERT INTO run_log_lines (run_id, seq) VALUES (7, 1)")
             con.execute(
@@ -279,7 +228,7 @@ class TestMigration0053BackfillsBeforeItTightens:
         which is exactly how this repo once shipped a migration that was a no-op on every real DB."""
         self._seed_at_0052(tmp_path)
 
-        flags = _not_null(tmp_path, "run_log_lines")
+        flags = not_null(tmp_path, "run_log_lines")
         assert not any(flags[column] for column in TIGHTENED["run_log_lines"])
 
     def test_existing_nulls_are_backfilled_and_populated_rows_are_untouched(self, tmp_path: Path):
@@ -346,13 +295,13 @@ class TestMigration0053BackfillsBeforeItTightens:
                 )
             con.rollback()
 
-            indexes = sorted(row[1] for row in con.execute("PRAGMA index_list(watched_titles)"))
+            found = sorted(indexes(tmp_path, "watched_titles"))
             cascades = {row[2]: row[6] for row in con.execute("PRAGMA foreign_key_list(watched_titles)")}
         finally:
             con.close()
 
-        assert "ix_watched_titles_user_viewed" in indexes
-        assert "sqlite_autoindex_watched_titles_1" in indexes  # uq_watched_title
+        assert "ix_watched_titles_user_viewed" in found
+        assert "sqlite_autoindex_watched_titles_1" in found  # uq_watched_title
         assert cascades == {"users": "CASCADE"}
 
     def test_the_downgrade_widens_the_columns_again(self, tmp_path: Path):
@@ -361,7 +310,7 @@ class TestMigration0053BackfillsBeforeItTightens:
 
         command.downgrade(alembic_config(tmp_path), "0052")
 
-        flags = _not_null(tmp_path, "watched_titles")
+        flags = not_null(tmp_path, "watched_titles")
         assert not any(flags[column] for column in TIGHTENED["watched_titles"])
 
 
@@ -646,10 +595,6 @@ def _stamp(config_dir: Path) -> str:
         return con.execute("SELECT version_num FROM alembic_version").fetchone()[0]
 
 
-def _head(config_dir: Path) -> str:
-    return ScriptDirectory.from_config(alembic_config(config_dir)).get_current_head()
-
-
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes through directory permissions")
 class TestAnUpgradeNeedsItsBackup:
     """The pre-migration backup is the way back from a migration that goes wrong, and `take_backup`
@@ -663,8 +608,7 @@ class TestAnUpgradeNeedsItsBackup:
 
     @staticmethod
     def _has_requests_row(config_dir: Path) -> bool:
-        with closing(sqlite3.connect(config_dir / "shortlist.db")) as con:
-            return any(row[1] == "requests_row" for row in con.execute("PRAGMA table_info(collections)"))
+        return "requests_row" in columns(config_dir, "collections")
 
     def test_a_pending_migration_is_refused_when_its_backup_cannot_be_written(self, tmp_path: Path):
         upgrade_to(alembic_config(tmp_path), "0093")
@@ -704,7 +648,7 @@ class TestAnUpgradeNeedsItsBackup:
 
         run_migrations(tmp_path)
 
-        assert _stamp(tmp_path) == _head(tmp_path)
+        assert _stamp(tmp_path) == head_revision()
         assert self._has_requests_row(tmp_path)
         assert [name.endswith("_pre-migration.db") for name in self._backups(tmp_path)] == [True]
 
@@ -713,7 +657,7 @@ class TestAnUpgradeNeedsItsBackup:
         with _unwritable_backups(tmp_path):
             _migrate(tmp_path)
 
-        assert _stamp(tmp_path) == _head(tmp_path)
+        assert _stamp(tmp_path) == head_revision()
 
     def test_a_restart_with_nothing_pending_boots_without_a_backup(self, tmp_path: Path):
         run_migrations(tmp_path)
@@ -721,7 +665,7 @@ class TestAnUpgradeNeedsItsBackup:
         with _unwritable_backups(tmp_path):
             run_migrations(tmp_path)
 
-        assert _stamp(tmp_path) == _head(tmp_path)
+        assert _stamp(tmp_path) == head_revision()
         assert self._backups(tmp_path) == []
 
 
@@ -755,8 +699,8 @@ class TestUpgradingAnOldInstall:
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
             for table in _tables(con):
                 if table != "settings" and not con.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone():
-                    _insert(con, table)
-        _write_setting(tmp_path, "plex.url", "http://pms:32400")
+                    insert(con, table)
+        write_setting(tmp_path, "plex.url", "http://pms:32400")
         before = _row_counts(tmp_path)
         assert all(before.values()), "the fixture must seed every table"
 
@@ -777,7 +721,7 @@ class TestUpgradingAnOldInstall:
         )
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
             con.execute("UPDATE collections SET name = 'Chosen for you' WHERE slug = 'picked'")
-        _write_setting(tmp_path, "plex.url", "http://pms:32400")
+        write_setting(tmp_path, "plex.url", "http://pms:32400")
 
         run_migrations(tmp_path)
 
@@ -822,7 +766,7 @@ class TestRecencyDefaultAppliesToEveryInstall:
         """Nothing may write a row behind the owner's back: an upgraded server has to reach the same
         effective value a new one does, or the default silently means two different things."""
         upgrade_to(alembic_config(tmp_path), "0061")
-        _write_setting(tmp_path, "setup.completed", True)
+        write_setting(tmp_path, "setup.completed", True)
 
         run_migrations(tmp_path)
 
@@ -833,7 +777,7 @@ class TestRecencyDefaultAppliesToEveryInstall:
     def test_an_explicit_choice_is_never_overwritten(self, tmp_path: Path):
         """Someone who turned it down keeps exactly what they chose, upgrade or not."""
         upgrade_to(alembic_config(tmp_path), "0061")
-        _write_setting(tmp_path, "recommendations.recency", 0.0)
+        write_setting(tmp_path, "recommendations.recency", 0.0)
 
         run_migrations(tmp_path)
 
@@ -865,8 +809,8 @@ class TestDroppingTheAutoWebSearchBackend:
 
     def test_a_configured_searxng_wins(self, tmp_path: Path):
         upgrade_to(alembic_config(tmp_path), "0062")
-        _write_setting(tmp_path, "llm_web.search_provider", "auto")
-        _write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
+        write_setting(tmp_path, "llm_web.search_provider", "auto")
+        write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
 
         run_migrations(tmp_path)
 
@@ -880,8 +824,8 @@ class TestDroppingTheAutoWebSearchBackend:
         from shortlist.server.services.secrets import SecretBox
 
         upgrade_to(alembic_config(tmp_path), "0062")
-        _write_setting(tmp_path, "llm_web.search_provider", "auto")
-        _write_setting(tmp_path, "exa.apikey", SecretBox(tmp_path).encrypt("exa-key"))
+        write_setting(tmp_path, "llm_web.search_provider", "auto")
+        write_setting(tmp_path, "exa.apikey", SecretBox(tmp_path).encrypt("exa-key"))
 
         run_migrations(tmp_path)
 
@@ -890,9 +834,9 @@ class TestDroppingTheAutoWebSearchBackend:
     def test_searxng_beats_exa_when_both_are_set_up(self, tmp_path: Path):
         """Auto's own tie-break, kept: the free local one, so an upgrade never starts a bill."""
         upgrade_to(alembic_config(tmp_path), "0062")
-        _write_setting(tmp_path, "llm_web.search_provider", "auto")
-        _write_setting(tmp_path, "exa.apikey", "exa-key")
-        _write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
+        write_setting(tmp_path, "llm_web.search_provider", "auto")
+        write_setting(tmp_path, "exa.apikey", "exa-key")
+        write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
 
         run_migrations(tmp_path)
 
@@ -900,7 +844,7 @@ class TestDroppingTheAutoWebSearchBackend:
 
     def test_an_install_with_no_external_backend_falls_back_to_native(self, tmp_path: Path):
         upgrade_to(alembic_config(tmp_path), "0062")
-        _write_setting(tmp_path, "llm_web.search_provider", "auto")
+        write_setting(tmp_path, "llm_web.search_provider", "auto")
 
         run_migrations(tmp_path)
 
@@ -910,7 +854,7 @@ class TestDroppingTheAutoWebSearchBackend:
         """No row meant "the default", and the default WAS auto — so these installs need pinning as
         much as the explicit ones, or they silently land on the new default instead."""
         upgrade_to(alembic_config(tmp_path), "0062")
-        _write_setting(tmp_path, "exa.apikey", "exa-key")
+        write_setting(tmp_path, "exa.apikey", "exa-key")
 
         run_migrations(tmp_path)
 
@@ -919,8 +863,8 @@ class TestDroppingTheAutoWebSearchBackend:
     def test_an_explicit_choice_is_never_rewritten(self, tmp_path: Path):
         """Someone who already picked a backend by name keeps it, whatever else is configured."""
         upgrade_to(alembic_config(tmp_path), "0062")
-        _write_setting(tmp_path, "llm_web.search_provider", "native")
-        _write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
+        write_setting(tmp_path, "llm_web.search_provider", "native")
+        write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
 
         run_migrations(tmp_path)
 
@@ -931,8 +875,8 @@ class TestDroppingTheAutoWebSearchBackend:
         the install back to 0062's `auto` default — which, with an Exa key on file, silently resumed
         Exa searches and billing on the next run."""
         upgrade_to(alembic_config(tmp_path), "0062")
-        _write_setting(tmp_path, "llm_web.search_provider", "native")
-        _write_setting(tmp_path, "exa.apikey", "exa-key")
+        write_setting(tmp_path, "llm_web.search_provider", "native")
+        write_setting(tmp_path, "exa.apikey", "exa-key")
         run_migrations(tmp_path)
 
         command.downgrade(alembic_config(tmp_path), "0062")
@@ -946,8 +890,8 @@ class TestDroppingTheAutoWebSearchBackend:
 
     def test_the_downgrade_does_clear_what_the_upgrade_pinned(self, tmp_path: Path):
         upgrade_to(alembic_config(tmp_path), "0062")
-        _write_setting(tmp_path, "llm_web.search_provider", "auto")
-        _write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
+        write_setting(tmp_path, "llm_web.search_provider", "auto")
+        write_setting(tmp_path, "searxng.url", "http://searx.local:8080")
         run_migrations(tmp_path)
 
         command.downgrade(alembic_config(tmp_path), "0062")
@@ -998,7 +942,7 @@ class TestFreshnessBecomesADayCount:
         self, tmp_path: Path, freshness: float, days: int, why: str
     ):
         upgrade_to(alembic_config(tmp_path), "0064")
-        _write_setting(tmp_path, "recommendations.freshness", freshness)
+        write_setting(tmp_path, "recommendations.freshness", freshness)
 
         run_migrations(tmp_path)
 
@@ -1044,7 +988,7 @@ class TestFreshnessBecomesADayCount:
         is the only thing the engine ever read from it. Round-tripping must therefore be a no-op in
         behaviour, not in bytes."""
         upgrade_to(alembic_config(tmp_path), "0064")
-        _write_setting(tmp_path, "recommendations.freshness", 0.55)
+        write_setting(tmp_path, "recommendations.freshness", 0.55)
         run_migrations(tmp_path)
 
         command.downgrade(alembic_config(tmp_path), "0064")
@@ -1063,7 +1007,7 @@ class TestFreshnessBecomesADayCount:
         slowed is recoverable, being silently stopped is not.
         """
         run_migrations(tmp_path)
-        _write_setting(tmp_path, "recommendations.refresh_days", days)
+        write_setting(tmp_path, "recommendations.refresh_days", days)
 
         command.downgrade(alembic_config(tmp_path), "0064")
         run_migrations(tmp_path)
@@ -1074,7 +1018,7 @@ class TestFreshnessBecomesADayCount:
         """The other side of that clamp: 0 genuinely means "never" in BOTH schemes, so the fix above
         must not turn a pinned row into a fortnightly one."""
         run_migrations(tmp_path)
-        _write_setting(tmp_path, "recommendations.refresh_days", 0)
+        write_setting(tmp_path, "recommendations.refresh_days", 0)
 
         command.downgrade(alembic_config(tmp_path), "0064")
         run_migrations(tmp_path)
@@ -1097,9 +1041,9 @@ class TestRunsBeganAt:
         con = sqlite3.connect(config_dir / "shortlist.db")
         try:
             # One of each status a finished run can carry, all from before the column existed.
-            _insert(con, "runs", id=1, trigger="schedule", started_at="2026-01-02 03:04:05", status="ok", stats="{}")
-            _insert(con, "runs", id=2, trigger="manual", started_at="2026-01-02 04:04:05", status="error", stats="{}")
-            _insert(con, "runs", id=3, trigger="manual", started_at="2026-01-02 05:04:05", status="aborted", stats="{}")
+            insert(con, "runs", id=1, trigger="schedule", started_at="2026-01-02 03:04:05", status="ok", stats="{}")
+            insert(con, "runs", id=2, trigger="manual", started_at="2026-01-02 04:04:05", status="error", stats="{}")
+            insert(con, "runs", id=3, trigger="manual", started_at="2026-01-02 05:04:05", status="aborted", stats="{}")
             con.commit()
         finally:
             con.close()
@@ -1117,12 +1061,7 @@ class TestRunsBeganAt:
         shipped a migration that was a no-op on every real database."""
         self._seed_at_0067(tmp_path)
 
-        con = sqlite3.connect(tmp_path / "shortlist.db")
-        try:
-            columns = {row[1] for row in con.execute("PRAGMA table_info(runs)")}
-        finally:
-            con.close()
-        assert "began_at" not in columns
+        assert "began_at" not in columns(tmp_path, "runs")
 
     def test_runs_that_finished_keep_a_duration_and_aborted_ones_do_not(self, tmp_path: Path):
         self._seed_at_0067(tmp_path)
@@ -1175,7 +1114,7 @@ class TestRowFallbackName:
         # would pass against it too — pinning nothing. Build the state it WOULD have acted on.
         run_migrations(tmp_path)
         command.downgrade(alembic_config(tmp_path), "0069")
-        _write_setting(tmp_path, "row.name_template", "Spécifiquement pour le grand {user}")
+        write_setting(tmp_path, "row.name_template", "Spécifiquement pour le grand {user}")
         con = sqlite3.connect(tmp_path / "shortlist.db")
         try:
             con.execute("UPDATE collections SET name = 'Parce que vous avez regardé {top_seed}' WHERE slug = 'picked'")
@@ -1184,7 +1123,7 @@ class TestRowFallbackName:
             con.close()
         upgrade_to(alembic_config(tmp_path), "0070")
 
-        flags = _not_null(tmp_path, "collections")
+        flags = not_null(tmp_path, "collections")
         assert "fallback_name" in flags
         assert flags["fallback_name"] is False
 
@@ -1200,7 +1139,7 @@ def _insert_rows(config_dir: Path, *rows: tuple[str, dict]) -> None:
     """Seed rows, in order, into the database as it stands."""
     with closing(sqlite3.connect(config_dir / "shortlist.db")) as con, con:
         for table, values in rows:
-            _insert(con, table, **values)
+            insert(con, table, **values)
 
 
 def _one(config_dir: Path, query: str) -> tuple:
@@ -1309,10 +1248,9 @@ class TestManageSharingDefaultsToManaged:
     def test_the_column_is_not_nullable_so_no_account_is_ever_undecided(self, tmp_path: Path):
         run_migrations(tmp_path)
 
-        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as db, db:
-            column = next(c for c in db.execute("PRAGMA table_info(users)") if c[1] == "manage_sharing")
-        assert column[3] == 1  # notnull
-        assert column[4].strip("'") == "1"  # server default
+        required, default = columns(tmp_path, "users")["manage_sharing"]
+        assert required
+        assert default.strip("'") == "1"  # server default
 
 
 class TestPerRowRequestSettings0074:
@@ -1341,7 +1279,7 @@ class TestPerRowRequestSettings0074:
 
     def test_every_new_column_is_nullable_so_an_existing_row_inherits(self, tmp_path: Path):
         run_migrations(tmp_path)
-        collections = _not_null(tmp_path, "collections")
+        collections = not_null(tmp_path, "collections")
         for name in self._ROW_COLUMNS:
             assert name in collections, f"{name} missing after upgrade"
             assert not collections[name], f"{name} must be nullable — NULL is how a row inherits"
@@ -1364,7 +1302,7 @@ class TestPerRowRequestSettings0074:
         """NULL on everything queued before per-row settings existed; the approve path falls back to
         the global config for those, which is what they were queued under anyway."""
         run_migrations(tmp_path)
-        candidates = _not_null(tmp_path, "request_candidates")
+        candidates = not_null(tmp_path, "request_candidates")
         assert "row_slug" in candidates
         assert not candidates["row_slug"]
 
@@ -1378,7 +1316,7 @@ class TestRowAutoUserTag0075:
 
     def test_the_column_is_nullable_and_the_seeded_row_inherits(self, tmp_path: Path):
         run_migrations(tmp_path)
-        columns = _not_null(tmp_path, "collections")
+        columns = not_null(tmp_path, "collections")
         assert "req_auto_user_tag" in columns
         assert not columns["req_auto_user_tag"], "NULL is how a row inherits the global switch"
         con = sqlite3.connect(tmp_path / "shortlist.db")
@@ -1400,7 +1338,7 @@ class TestRowSonarrMonitor0084:
 
     def test_the_column_is_nullable_and_the_seeded_row_inherits(self, tmp_path: Path):
         run_migrations(tmp_path)
-        columns = _not_null(tmp_path, "collections")
+        columns = not_null(tmp_path, "collections")
         assert "req_sonarr_monitor" in columns
         assert not columns["req_sonarr_monitor"], "NULL is how a row inherits the global mode"
         con = sqlite3.connect(tmp_path / "shortlist.db")
@@ -1552,7 +1490,7 @@ class TestRequestLanguagePreference0085:
 
     def test_the_row_columns_are_nullable_and_the_seeded_row_inherits(self, tmp_path: Path):
         run_migrations(tmp_path)
-        columns = _not_null(tmp_path, "collections")
+        columns = not_null(tmp_path, "collections")
         for name in ("req_language_mode", "req_preferred_languages", "req_min_rating_other"):
             assert name in columns
             assert not columns[name], f"{name}: NULL is how a row inherits the global setting"
@@ -1574,7 +1512,7 @@ class TestRequestLanguagePreference0085:
 
         run_migrations(tmp_path)
 
-        assert _not_null(tmp_path, "request_candidates")["language"], "NOT NULL — the code treats '' as unknown"
+        assert not_null(tmp_path, "request_candidates")["language"], "NOT NULL — the code treats '' as unknown"
         assert _one(tmp_path, "SELECT language FROM request_candidates") == ("",)
 
 
@@ -1587,10 +1525,10 @@ class TestRowDescriptionAndSortPrefix0091:
 
     def test_every_existing_row_is_hands_off_and_no_collection_has_a_record(self, tmp_path: Path):
         run_migrations(tmp_path)
-        rows = _columns(tmp_path, "collections")
+        rows = columns(tmp_path, "collections")
         assert rows["description"] == (True, "''")
         assert rows["sort_title_prefix"] == (True, "''")
-        ledger = _columns(tmp_path, "deliveries")
+        ledger = columns(tmp_path, "deliveries")
         assert ledger["summary_written"][0] is False, "NULL is how the ledger says Shortlist wrote nothing"
         assert ledger["title_sort_written"][0] is False
         con = sqlite3.connect(tmp_path / "shortlist.db")
@@ -1608,10 +1546,10 @@ class TestSeasonalRows0092:
 
     def test_every_existing_row_is_not_seasonal(self, tmp_path: Path):
         run_migrations(tmp_path)
-        columns = _columns(tmp_path, "collections")
-        assert columns["seasons"] == (True, "'[]'")
-        assert columns["season_lead_days"] == (True, "'30'")
-        assert columns["season_after_days"] == (True, "'0'")
+        found = columns(tmp_path, "collections")
+        assert found["seasons"] == (True, "'[]'")
+        assert found["season_lead_days"] == (True, "'30'")
+        assert found["season_after_days"] == (True, "'0'")
         con = sqlite3.connect(tmp_path / "shortlist.db")
         try:
             seeded = con.execute("SELECT seasons, season_lead_days, season_after_days FROM collections").fetchall()
@@ -1642,8 +1580,8 @@ class TestCustomSeasons0095:
     def test_it_creates_an_empty_seasons_table(self, tmp_path: Path):
         run_migrations(tmp_path)
 
-        columns = _columns(tmp_path, "seasons")
-        assert columns == {
+        found = columns(tmp_path, "seasons")
+        assert found == {
             "id": (True, None),
             "slug": (True, None),
             "name": (True, None),
@@ -1682,7 +1620,7 @@ class TestCustomSeasons0095:
     def test_the_downgrade_drops_the_table(self, tmp_path: Path):
         run_migrations(tmp_path)
         command.downgrade(alembic_config(tmp_path), "0094")
-        assert _columns(tmp_path, "seasons") == {}
+        assert columns(tmp_path, "seasons") == {}
 
 
 class TestDeliverySeason0096:
@@ -1691,7 +1629,7 @@ class TestDeliverySeason0096:
 
     def test_it_adds_a_nullable_season_with_no_default(self, tmp_path: Path):
         run_migrations(tmp_path)
-        assert _columns(tmp_path, "deliveries")["season"] == (False, None)
+        assert columns(tmp_path, "deliveries")["season"] == (False, None)
 
     def test_an_existing_delivery_comes_out_unrecorded(self, tmp_path: Path):
         run_migrations(tmp_path)
@@ -1716,8 +1654,8 @@ class TestRowLimits0097:
 
     def test_it_adds_four_nullable_columns_with_no_default(self, tmp_path: Path):
         run_migrations(tmp_path)
-        columns = _columns(tmp_path, "collections")
-        assert all(columns[name] == (False, None) for name in self._LIMITS)
+        found = columns(tmp_path, "collections")
+        assert all(found[name] == (False, None) for name in self._LIMITS)
 
     def test_an_existing_row_reads_null(self, tmp_path: Path):
         run_migrations(tmp_path)
@@ -1729,26 +1667,20 @@ class TestRowLimits0097:
 class TestPicksReportIndexes0101:
     """0101 adds the two composite `picks` indexes the dashboard report reads through."""
 
-    @staticmethod
-    def _indexes(config_dir: Path) -> dict[str, list[str]]:
-        with closing(sqlite3.connect(config_dir / "shortlist.db")) as con:
-            names = [r[1] for r in con.execute("PRAGMA index_list(picks)")]
-            return {n: [c[2] for c in con.execute(f"PRAGMA index_info({n})")] for n in names}
-
     def test_head_has_both_indexes_with_their_columns_in_order(self, tmp_path: Path):
         run_migrations(tmp_path)
 
-        indexes = self._indexes(tmp_path)
-        assert indexes["ix_picks_user_title_dates"] == ["user_id", "tmdb_id", "media_type", "created_at", "watched_at"]
-        assert indexes["ix_picks_user_created"] == ["user_id", "created_at"]
+        found = indexes(tmp_path, "picks")
+        assert found["ix_picks_user_title_dates"] == ["user_id", "tmdb_id", "media_type", "created_at", "watched_at"]
+        assert found["ix_picks_user_created"] == ["user_id", "created_at"]
 
     def test_the_downgrade_drops_both_and_keeps_the_single_column_indexes(self, tmp_path: Path):
         run_migrations(tmp_path)
         command.downgrade(alembic_config(tmp_path), "0100")
 
-        indexes = self._indexes(tmp_path)
-        assert not {"ix_picks_user_title_dates", "ix_picks_user_created"} & set(indexes)
-        assert {"ix_picks_user_id", "ix_picks_created_at"} <= set(indexes)
+        found = indexes(tmp_path, "picks")
+        assert not {"ix_picks_user_title_dates", "ix_picks_user_created"} & set(found)
+        assert {"ix_picks_user_id", "ix_picks_created_at"} <= set(found)
 
     def test_the_average_days_query_is_answered_from_the_covering_index(self, tmp_path: Path):
         run_migrations(tmp_path)
@@ -1816,14 +1748,14 @@ _ADDED_COLUMNS = [
 
 
 class TestAdditiveColumnMigrations:
-    @pytest.mark.parametrize(("added_at", "before", "columns"), _ADDED_COLUMNS, ids=[c[0] for c in _ADDED_COLUMNS])
-    def test_the_downgrade_removes_what_the_migration_added(self, tmp_path: Path, added_at, before, columns):
+    @pytest.mark.parametrize(("added_at", "before", "added"), _ADDED_COLUMNS, ids=[c[0] for c in _ADDED_COLUMNS])
+    def test_the_downgrade_removes_what_the_migration_added(self, tmp_path: Path, added_at, before, added):
         run_migrations(tmp_path)
 
         command.downgrade(alembic_config(tmp_path), before)
 
-        for table, names in columns.items():
-            assert not names & _columns(tmp_path, table).keys(), f"{added_at} left columns on {table}"
+        for table, names in added.items():
+            assert not names & columns(tmp_path, table).keys(), f"{added_at} left columns on {table}"
 
 
 class TestRowShowDaysDowngrade0088:
@@ -1835,12 +1767,7 @@ class TestRowShowDaysDowngrade0088:
 
         command.downgrade(alembic_config(tmp_path), "0087")
 
-        con = sqlite3.connect(tmp_path / "shortlist.db")
-        try:
-            columns = {row[1] for row in con.execute("PRAGMA table_info(collections)")}
-        finally:
-            con.close()
-        assert not ({"show_days", "shown_state"} & columns)
+        assert not ({"show_days", "shown_state"} & columns(tmp_path, "collections").keys())
 
 
 class TestLookupIndexes0124:
@@ -1866,11 +1793,11 @@ class TestUnreadServerColumns0125:
     def test_the_link_survives_and_the_unread_columns_are_gone(self, tmp_path: Path):
         upgrade_to(alembic_config(tmp_path), "0124")
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con, con:
-            _insert(con, "server", machine_id="m1", url="http://pms:32400", owner_account_id=7, token_enc="sealed")
+            insert(con, "server", machine_id="m1", url="http://pms:32400", owner_account_id=7, token_enc="sealed")
 
         run_migrations(tmp_path)
 
-        assert set(_columns(tmp_path, "server")) == {"id", "machine_id", "url", "owner_account_id"}
+        assert set(columns(tmp_path, "server")) == {"id", "machine_id", "url", "owner_account_id"}
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             row = con.execute("SELECT machine_id, url, owner_account_id FROM server").fetchone()
         assert row == ("m1", "http://pms:32400", 7)
@@ -1880,4 +1807,4 @@ class TestUnreadServerColumns0125:
 
         command.downgrade(alembic_config(tmp_path), "0124")
 
-        assert {"name", "token_enc", "version", "plex_pass", "capabilities"} <= _columns(tmp_path, "server").keys()
+        assert {"name", "token_enc", "version", "plex_pass", "capabilities"} <= columns(tmp_path, "server").keys()

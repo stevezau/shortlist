@@ -43,7 +43,7 @@ class TestRequestableInEnabledLibraries:
         assert requestable_in_enabled_libraries([_movie(1)], [KIDS], [KIDS], frozenset({"2"})) == []
 
     def test_a_group_with_no_library_of_the_type_asks_only_when_none_of_the_rows_are_off(self):
-        """The main group's pool spans every library's seeds; the HIGH case (Movies, TV Shows, Anime)."""
+        """The main group's pool spans every library's seeds; so it holds Movies, TV Shows and Anime."""
         row = [MOVIES, SHOWS, ANIME]
         assert requestable_in_enabled_libraries([_show(2)], [MOVIES], row, frozenset({"3"})) == []
         assert requestable_in_enabled_libraries([_show(2)], [MOVIES], row, frozenset({"1"})) == [_show(2)]

@@ -43,6 +43,7 @@ function rotation(patch: Partial<ThemeRotation["targets"][number]> = {}): ThemeR
         started_at: "2026-10-01T00:00:00Z",
         next_due_at: "2026-10-08T12:00:00Z",
         history: [ref(7, "Space operas"), ref(8, "Courtroom drama")],
+        muted: false,
         ...patch,
       },
     ],

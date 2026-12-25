@@ -537,6 +537,8 @@ RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "req
 
 class Run(Base):
     __tablename__ = "runs"
+    #: A cleared run's id still names it in the paid-call ledger and the change log, so it is never reissued.
+    __table_args__: ClassVar[dict[str, bool]] = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     trigger: Mapped[str] = mapped_column(String(16))  # a `RunTrigger`

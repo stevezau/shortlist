@@ -19,6 +19,7 @@ import respx
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
 from shortlist.engine.watch_replica import ItemState, OpKind, WriteOp
+from tests.log_support import captured_messages
 
 MOVIES_URL = "http://pms:32400/library/sections/1/all"
 SHOWS_URL = "http://pms:32400/library/sections/2/all"
@@ -472,19 +473,14 @@ class TestTheOwnersTokenNeverReachesTheUrl:
 class TestAFutureStampInAWatchStateRead:
     @respx.mock
     def test_it_is_refused_and_warned_once_across_both_reads(self, mock_plex: PlexClient):
-        from shortlist.engine.clients import plex_pms
 
         ahead = int(datetime.now(UTC).timestamp()) + 3750 * 86400
         mock_plex._server.url.return_value = MOVIES_URL
         row = f'<Video ratingKey="5" type="movie" viewCount="1" viewOffset="9" lastViewedAt="{ahead}"/>'
         route_for(MOVIES_URL, container(row), container(row))
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
             mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
-        finally:
-            plex_pms.logger.remove(sink)
 
         assert state.items[5].last_viewed_at == 0
         assert len(lines) == 1

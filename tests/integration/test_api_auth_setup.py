@@ -22,6 +22,7 @@ from shortlist.server.auth import (
 from shortlist.server.db.models import Server, Setting, User
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
+from tests.log_support import captured_messages
 
 
 def _start_sign_in(browser: TestClient, pin_id: int = 42) -> httpx.Response:
@@ -194,8 +195,8 @@ class TestAuthBoundary:
 
 
 class TestAuthResponses:
-    """`/api/auth` decides which screen the SPA opens, so a key silently dropped by a response model
-    here is a login loop or a wizard nobody can reach.
+    """`/api/auth` decides which screen the SPA opens, so a key the handler stops returning is a login loop
+    or a wizard nobody can reach.
     """
 
     def test_a_signed_in_session_names_the_account(self, client: TestClient):
@@ -224,6 +225,7 @@ class TestAuthResponses:
         r = browser.post("/api/auth/logout")
 
         assert r.json() == {"ok": True}
+        assert f'{SESSION_COOKIE}=""' in r.headers["set-cookie"]
         assert SESSION_COOKIE not in browser.cookies
         assert browser.get("/api/users").status_code == 401
 
@@ -439,8 +441,8 @@ class TestApiToken:
         status = client.get("/api/system/api-token").json()
         assert status["enabled"] is True
         assert status["token"] == token
-        # All three key sets spelled out: these endpoints declare response models now, and dropping
-        # `token` here would make the reveal button show nothing while still reporting "enabled".
+        # All three key sets spelled out: a handler that stopped returning `token` here would make the reveal
+        # button show nothing while still reporting "enabled".
         assert set(status) == {"enabled", "created_at", "token", "unreadable"}
 
         # …but it must NEVER surface via the general settings endpoint (private + secret).
@@ -501,12 +503,9 @@ class TestApiToken:
 
 
 class TestSetupApi:
-    """The wizard's endpoints, which were the last handlers in the package returning a bare `dict`.
-
-    They now declare response models like everything else — and a response model FILTERS, so every
-    assertion below names the whole key set rather than the field it cares about. A model that forgot
-    `machine_id` or `owner_account_id` would leave the wizard unable to link a server at all, with
-    nothing failing anywhere else.
+    """The wizard's endpoints. Every assertion below names the whole key set rather than the field it cares
+    about: a handler that stopped returning `machine_id` or `owner_account_id` would leave the wizard unable
+    to link a server at all, with nothing failing anywhere else.
     """
 
     def _sign_in_with_a_plex_token(self, client: TestClient) -> None:
@@ -673,7 +672,6 @@ class TestSetupApi:
     def test_the_server_picker_logs_why_an_address_did_not_answer(self, client: TestClient):
         # Issue #139: a setup that landed on the internet address left nothing in the log to say why
         # the local one lost. The line names what KIND of address it was, never the address.
-        from loguru import logger
 
         self._sign_in_with_a_plex_token(client)
         resources = [
@@ -685,42 +683,31 @@ class TestSetupApi:
                 "connections": [{"uri": "http://10.0.0.5:32400", "local": True, "relay": False}],
             }
         ]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
-            with respx.mock:
-                respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=resources))
-                respx.get("http://10.0.0.5:32400/identity").mock(side_effect=httpx.ConnectError("refused"))
-                client.get("/api/setup/servers")
-        finally:
-            logger.remove(sink)
+        with captured_messages("INFO", format="{level}|{message}") as lines, respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=resources))
+            respx.get("http://10.0.0.5:32400/identity").mock(side_effect=httpx.ConnectError("refused"))
+            client.get("/api/setup/servers")
 
-        assert "INFO|setup probe: a private IP address did not answer (ConnectError: refused)\n" in lines
+        assert "INFO|setup probe: a private IP address did not answer (ConnectError: refused)" in lines
 
     def test_linking_a_server_logs_what_kind_of_address_was_saved(self, client: TestClient, answering_pms):
-        from loguru import logger
 
         self._sign_in_with_a_plex_token(client)
         answering_pms("m1")
         owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{level}|{message}")
-        try:
-            with respx.mock:
-                respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
-                client.post(
-                    "/api/setup/link",
-                    json={
-                        "plex_url": f"https://8-8-8-8.{'a' * 32}.plex.direct:32400",
-                        "machine_id": "m1",
-                        "server_name": "Home Server",
-                        "owner_account_id": OWNER_ID,
-                    },
-                )
-        finally:
-            logger.remove(sink)
+        with captured_messages("INFO", format="{level}|{message}") as lines, respx.mock:
+            respx.get("https://plex.tv/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
+            client.post(
+                "/api/setup/link",
+                json={
+                    "plex_url": f"https://8-8-8-8.{'a' * 32}.plex.direct:32400",
+                    "machine_id": "m1",
+                    "server_name": "Home Server",
+                    "owner_account_id": OWNER_ID,
+                },
+            )
 
-        assert "INFO|setup: linked Plex at a plex.direct (internet) address (https)\n" in lines
+        assert "INFO|setup: linked Plex at a plex.direct (internet) address (https)" in lines
 
     @staticmethod
     def _stored_link(client: TestClient) -> dict:
@@ -781,7 +768,7 @@ class TestSetupApi:
 class TestUninstall:
     def test_the_dry_run_reports_the_whole_plan_and_changes_nothing(self, client: TestClient, monkeypatch):
         """The preview is what the owner reads before pressing the one deliberately scary button, so
-        every line of it has to survive the response model — a dropped `collections_deleted` would
+        every line of it is pinned: a handler that stopped returning `collections_deleted` would
         show "nothing to remove" for a server full of rows."""
 
         collection = MagicMock(title="Picked for You", labels=[SimpleNamespace(tag="shortlist_sarah")])
@@ -843,7 +830,7 @@ class TestUninstall:
         assert data["total"] == 3
         assert set(data) == {"collections", "total", "orphans"}
         # Nested key set too: `orphan` is the flag the cleanup page acts on, and `rating_key` is how
-        # the owner finds the collection on Plex — a model that dropped either would be invisible.
+        # the owner finds the collection on Plex — a handler that stopped returning either would go unnoticed.
         assert [set(c) for c in data["collections"]] == [
             {"library", "title", "label", "rating_key", "kind", "slug", "orphan"}
         ] * 3

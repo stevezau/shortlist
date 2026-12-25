@@ -16,8 +16,8 @@ All from the repo root with `pnpm -C web`. The scripts are in `web/package.json`
 
 - Tests are in `web/src/test/`, named `<thing>.test.ts` or `.test.tsx`.
 - Shared helpers are in `web/src/lib/`. The API client, `ApiError` and `apiErrorMessage` are in
-  `web/src/lib/api.ts`. Plain-English connection test failures are in `web/src/lib/plain-test-error.ts`. Reuse
-  them before writing a new error message.
+  `web/src/lib/api.ts`. Reuse them before writing a new error message. A failed connection test arrives from
+  the server as a finished sentence: render it as sent.
 - Copy follows `.claude/rules/writing.md`. Run `python scripts/check_prose.py` after changing UI strings.
 
 ## API types

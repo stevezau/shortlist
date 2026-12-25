@@ -31,6 +31,7 @@ export function makeRunUser(patch: Partial<RunUserResult> = {}): RunUserResult {
     display_name: "Sarah",
     status: "ok",
     error: null,
+    shareable_error: null,
     reason: null,
     rows_considered: {},
     duration_ms: 100,

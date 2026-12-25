@@ -20,6 +20,7 @@ import respx
 from shortlist.engine.clients import arr as arr_mod
 from shortlist.engine.clients.arr import ArrError, RadarrClient, SonarrClient
 from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
+from tests.log_support import captured_messages
 
 
 @pytest.fixture(autouse=True)
@@ -770,14 +771,9 @@ class TestArrQueuePaging:
         respx.get("http://radarr.test/api/v3/queue").mock(
             return_value=httpx.Response(200, json={"records": [{"movieId": 11}], "totalRecords": 500})
         )
-        lines: list[str] = []
-        from shortlist.engine.clients import arr as arr_mod
 
-        sink = arr_mod.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             status = RadarrClient(RADARR).status_by_tmdb()
-        finally:
-            arr_mod.logger.remove(sink)
 
         assert status[11] == "downloading"  # what WAS read is still used
         assert any("read only" in line and "500" in line for line in lines)

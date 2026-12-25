@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
-from loguru import logger
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
@@ -18,7 +17,6 @@ from shortlist.engine.models import (
     MediaType,
     OverTime,
     Pick,
-    RowLimits,
     RowOverride,
     RowSpec,
     Seed,
@@ -38,36 +36,8 @@ from tests.conftest import (
     plextv_user,
 )
 from tests.db_helpers import create_schema, disposing_engine
-
-TAG = 555
-
-
-def theme_spec(**overrides) -> ThemeSpec:
-    fields = {
-        "slug": "twists",
-        "name": "Twist endings",
-        "emoji": "🌀",
-        "media": (MediaType.MOVIE,),
-        "tags": (TAG,),
-        "genres": (),
-        "excluded_genres": (),
-        "collections": (),
-        "picks": (),
-        "rules": RowLimits(),
-        "min_votes": None,
-    }
-    return ThemeSpec(**{**fields, **overrides})
-
-
-def theme_row(theme: ThemeSpec | None = None, **overrides) -> RowSpec:
-    values = {
-        "slug": "ai-twists",
-        "name_template": "{theme_emoji} {theme}",
-        "size": 5,
-        "media": "movie",
-        "theme": theme or theme_spec(),
-    }
-    return RowSpec(**{**values, **overrides})
+from tests.log_support import captured_messages
+from tests.unit.themes_support import TAG, theme_row, theme_spec
 
 
 @pytest.fixture
@@ -933,12 +903,8 @@ class TestPersonThemes:
         sarah_theme, mike_theme = theme_spec(slug="t0", tags=(601,)), theme_spec(slug="t1", tags=(602,))
         base = theme_spec(slug="base", tags=(601,))
         ctx.config.rows = [theme_row(base, person_themes=(("sarah", sarah_theme), ("mike", mike_theme)))]
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as messages:
             report = pipeline_mod.run(ctx, _people())
-        finally:
-            logger.remove(sink)
 
         assert ctx.theme_failures == {}
         assert {"t0", "base"} <= set(ctx.theme_titles) and "t1" not in ctx.theme_titles

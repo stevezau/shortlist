@@ -210,7 +210,7 @@ def test_held_tags_preview_the_inbox_and_survive_a_reload(page: Page, app: Short
     from shortlist.server.db.models import RequestCandidate
     from shortlist.server.db.session import make_engine, make_session_factory
     from tests.db_helpers import disposing_engine
-    from tests.e2e.conftest import THANKSGIVING_TAG
+    from tests.fakes.fake_tmdb import THANKSGIVING_TAG
 
     app.put_settings({"requests.enabled": True, "requests.auto_send": True})
     with disposing_engine(make_engine(Path(app.config_dir))) as engine, make_session_factory(engine)() as session:

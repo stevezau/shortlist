@@ -9,7 +9,7 @@ from shortlist.engine.models import MediaType, RowLimits
 from shortlist.engine.themes import ThemePick, ThemeSpec
 from shortlist.server.services.theme_author import ThemeAuthorError
 from shortlist.server.services.theme_models import ThemeIn, refuse_unusable, spec_view
-from tests.unit.test_theme_author import _answer, _Curator, _run, _Tmdb
+from tests.unit.theme_author_support import _answer, _Curator, _run, _Tmdb
 
 
 class _RecordingCurator(_Curator):

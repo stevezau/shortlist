@@ -98,4 +98,9 @@ def service_error_detail(app: str, url: str, error: Exception) -> str:
     text = redact(str(error))
     if isinstance(error, ArrError | SeerrError) and not error.unreachable:
         return text
+    return unanswered(app, url)
+
+
+def unanswered(app: str, url: str) -> str:
+    """The sentence for an app nothing came back from, naming the address's scheme and host only."""
     return f"{app} didn't answer at {_origin_of(url)}. Check the address and that it's running."

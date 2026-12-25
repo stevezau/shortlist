@@ -8,7 +8,6 @@ from contextlib import contextmanager, suppress
 import httpx
 import pytest
 import respx
-from loguru import logger
 
 from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients import http_retry
@@ -21,6 +20,7 @@ from shortlist.engine.clients.mdblist import (
     MdbListUnavailableError,
 )
 from shortlist.engine.models import MediaType
+from tests.log_support import captured_messages
 
 
 def _no_answer(client: MdbListClient, tmdb_id: int) -> type[MdbListNoAnswerError]:
@@ -59,12 +59,8 @@ class _DictCache:
 
 @contextmanager
 def _warnings() -> Iterator[list[str]]:
-    lines: list[str] = []
-    sink = logger.add(lambda m: lines.append(m.record["message"]), level="WARNING")
-    try:
+    with captured_messages() as lines:
         yield lines
-    finally:
-        logger.remove(sink)
 
 
 class TestMdbListRating:

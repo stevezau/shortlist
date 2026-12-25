@@ -383,22 +383,28 @@ def author_for_person(
     if tools.unavailable:
         raise ThemeAuthorError(tools.unavailable)
     media = row_media(collection)
+    brief = explore_brief_for(session, collection, user_id)
+    # The library, their history and the AI each take up to a minute. Nothing is staged yet, so ending the
+    # transaction before each gives the database connection back.
+    session.commit()
     index = library_index(
         tools.plex,
         sessions,
         media=collection.media or "both",
         library_keys=[str(k) for k in collection.library_keys or []],
     )
+    profile = profile_for(session, user_id)
+    session.commit()
     names = TagNames(tools.tmdb)
     try:
         draft = author(
-            brief=explore_brief_for(session, collection, user_id),
+            brief=brief,
             media=media,
             curator=tools.curator,
             tmdb=names,
             plex=tools.plex,
             library_index=index,
-            profile=profile_for(session, user_id),
+            profile=profile,
             guidance=theme_guidance(AiInstructions.from_stored(collection.prompt)),
             max_details=max_details,
         )
@@ -852,6 +858,7 @@ def _top_up_one(session, collection_id: int, theme_id: int, moment: datetime, de
     if deps.breaker.open:
         logger.info("theme top-up: theme {} waits (the AI provider isn't answering)", theme_id)
         return 0
+    session.commit()  # only read so far: give the connection back while Plex answers
     tool = deps.tools()
     if tool.unavailable:
         logger.info("theme top-up: theme {} waits ({})", theme_id, tool.unavailable)

@@ -19,6 +19,7 @@ from shortlist.engine.models import (
     SeerrTarget,
     TitleKey,
 )
+from tests.log_support import captured_messages
 from tests.unit.requests_support import (
     RADARR,
     SONARR,
@@ -814,12 +815,8 @@ class TestHybridSplit:
     def _blocked_log(self, cfg, demand) -> str:
         """The request pass's INFO lines. Loguru doesn't feed stdlib logging, so `caplog` sees
         nothing here — the suite's convention is a sink on the module's own logger."""
-        lines: list[str] = []
-        sink = requests_mod.logger.add(lines.append, level="INFO", format="{message}")
-        try:
+        with captured_messages("INFO") as lines:
             _request_missing(cfg, FakeTmdb(), demand, dry_run=False)
-        finally:
-            requests_mod.logger.remove(sink)
         return "\n".join(lines)
 
     def test_the_log_names_which_bar_blocked_each_queued_title(self, monkeypatch):
@@ -1523,8 +1520,6 @@ class TestLanguagePreference:
         why the on-screen warning says "every title Shortlist can identify a language for" rather
         than "every title": unknown stays permissive here, unlike in "only" mode.
         """
-        fake = FakeArr()
-        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
         demand = demand_of(
             self._title(1, "en", rating=8.2),  # known, and now "other" — below the 8.5 bar
             self._title(2, "ja", rating=8.2),  # known, likewise
@@ -1706,8 +1701,6 @@ class TestLanguagePreference:
     def test_nothing_is_counted_as_a_language_drop_in_the_other_modes(self, monkeypatch):
         """ "prefer" holds back at the AUTO tier, so it must never register as a base-floor drop —
         or the alert would blame the language setting for titles sitting safely in the inbox."""
-        fake = FakeArr()
-        monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: fake)
         demand = demand_of(self._title(1, "ja", rating=7.4))
         report = _request_missing(self._cfg_lang(language_mode="prefer"), FakeTmdb(), demand, dry_run=False)
         assert report.dropped_by_language == 0
@@ -2128,7 +2121,7 @@ class TestSeasonsOnTheSeerrRoute:
         monkeypatch.setattr(requests_mod, "SeerrClient", lambda *a, **k: fake)
         monkeypatch.setattr(requests_mod, "_today", lambda: date(2026, 10, 11))
         cfg = _cfg(overseerr=OVERSEERR, sonarr_monitor=mode, season_count=1)
-        tmdb = FakeTmdb({1399: 81189}, details=self.DETAILS if details is None else details)
+        tmdb = FakeTmdb({1399: 81189}, details=details)
         demand = demand_of(_show())
 
         report = _request_missing(cfg, tmdb, demand, dry_run=False)

@@ -229,27 +229,43 @@ def run_outcome(status: str, stats: dict | None) -> Literal["ok", "partial", "fa
         stats: `Run.stats`.
     """
     stats = stats or {}
-    failed_people = stats.get("users_error")
-    if status == "error" and (stats.get("error") or not stats.get("users_ok") or not failed_people):
+    failed = stats.get("users_error", 0) + stats.get("shared_error", 0)
+    succeeded = stats.get("users_ok", 0) + stats.get("shared_ok", 0)
+    if status == "error" and (stats.get("error") or not succeeded or not failed):
         return "failed"
-    return "partial" if failed_people else "ok"
+    return "partial" if failed else "ok"
+
+
+def failed_summary(stats: dict | None) -> str:
+    """Who and what failed in a run, e.g. "2 people and 1 shared row failed"; "" when nothing did.
+
+    Args:
+        stats: `Run.stats`. A run stored before shared rows were counted apart has no `shared_error`.
+    """
+    stats = stats or {}
+    people, rows = stats.get("users_error", 0), stats.get("shared_error", 0)
+    parts = []
+    if people:
+        parts.append(f"{people} {'person' if people == 1 else 'people'}")
+    if rows:
+        parts.append(f"{rows} shared {'row' if rows == 1 else 'rows'}")
+    return f"{' and '.join(parts)} failed" if parts else ""
 
 
 def run_partial_alert(run: Run) -> dict:
-    """The alert for a run that finished with some people failing. Shared by the bell and the webhook.
+    """The alert for a run that finished with something failing. Shared by the bell and the webhook.
 
     Args:
-        run: The run. Its `id` and `stats["users_error"]` are read.
+        run: The run. Its `id` and the failure counts in `stats` are read.
 
     Returns:
         A notification dict that names no account.
     """
-    failed = (run.stats or {}).get("users_error", 0)
     return {
         "id": f"run-partial-{run.id}",
         "severity": "warning",
-        "title": f"{failed} {'person' if failed == 1 else 'people'} failed in the last run",
-        "body": "Some people didn't rebuild in the most recent run. The rest finished fine.",
+        "title": f"{failed_summary(run.stats)} in the last run",
+        "body": "Not everything rebuilt in the most recent run. The rest finished fine.",
         "action_url": f"/runs/{run.id}",
         "action_label": "See the run",
         "dismissable": True,
@@ -497,16 +513,14 @@ def unresolved_run_problem(session: Session) -> Run | None:
         The run, or None when every failure has been made good.
     """
     real = (Run.dry_run.is_(False), Run.status.in_(("ok", "error")))
-    people_failed = func.coalesce(func.json_extract(Run.stats, "$.users_error"), 0)
-    problems = (
-        session.query(Run).filter(*real, or_(Run.status == "error", people_failed > 0)).order_by(Run.id.desc()).all()
+    failed = func.coalesce(func.json_extract(Run.stats, "$.users_error"), 0) + func.coalesce(
+        func.json_extract(Run.stats, "$.shared_error"), 0
     )
+    problems = session.query(Run).filter(*real, or_(Run.status == "error", failed > 0)).order_by(Run.id.desc()).all()
     if not problems:
         return None
     clean = (
-        session.query(Run.id, Run.stats)
-        .filter(*real, Run.status == "ok", people_failed == 0, Run.id > problems[-1].id)
-        .all()
+        session.query(Run.id, Run.stats).filter(*real, Run.status == "ok", failed == 0, Run.id > problems[-1].id).all()
     )
     people = {slug for (slug,) in session.query(User.slug).filter(User.enabled.is_(True))}
     rows = {slug for (slug,) in session.query(Collection.slug).filter(Collection.enabled.is_(True))}
@@ -534,7 +548,7 @@ def _last_run_problem(session: Session) -> dict | None:
         alert["body"] = "It ended in an error, and no run since has rebuilt everything it covered."
     else:
         alert["title"] = alert["title"].replace("in the last run", "in a run")
-        alert["body"] = "Some people didn't rebuild, and no run since has rebuilt everything that run covered."
+        alert["body"] = "Not everything rebuilt, and no run since has rebuilt everything that run covered."
     return alert
 
 
