@@ -3,6 +3,7 @@ import { type ReactNode, useId, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { ArrFilingFields } from "@/components/arr-filing-fields";
+import { NumberPresets } from "@/components/number-presets";
 import { RequestHoldsField } from "@/components/request-holds-field";
 import { LimitInput } from "@/components/rows/row-limits-fields";
 import { SaveStatus } from "@/components/save-status";
@@ -47,9 +48,11 @@ import type { Settings } from "@/lib/types";
 import { cn, oneDecimal } from "@/lib/utils";
 
 const MAX_PER_RUN = [3, 5, 10];
+const MAX_PER_RUN_LABEL = "Most to send automatically in one run";
 
 // The server's bounds (`settings_validation.py`). One value out of range refuses the whole save, so no
 // box hands the form one.
+const MAX_PER_RUN_LIMIT = 100;
 const MAX_RATING = 10;
 const MAX_DEMAND = 1000;
 const MAX_VOTES = 1_000_000;
@@ -846,14 +849,14 @@ export function RequestsSettings({ settings }: { settings: Settings }) {
                     {/* Lives here, not in Guardrails: the cap is only ever applied to automatic
                         sends (`request_missing` checks it after the auto bars), and with this
                         switch off it is never reached at all. */}
-                    <Segmented
-                      legend="Most to send automatically in one run"
-                      value={String(form.maxPerRun)}
-                      options={MAX_PER_RUN.map((n) => ({
-                        value: String(n),
-                        label: String(n),
-                      }))}
-                      onChange={(v) => set({ maxPerRun: Number(v) })}
+                    <p className="text-sm font-medium">{MAX_PER_RUN_LABEL}</p>
+                    <NumberPresets
+                      ariaLabel={MAX_PER_RUN_LABEL}
+                      value={form.maxPerRun}
+                      presets={MAX_PER_RUN.map((n) => ({ value: n, label: String(n) }))}
+                      min={0}
+                      max={MAX_PER_RUN_LIMIT}
+                      onChange={(maxPerRun) => set({ maxPerRun })}
                     />
                     {/* "per run", not "per night": `max_per_run` is counted once per run, and rows
                         carry their own schedules, so a server can run more than once a night. */}

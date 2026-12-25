@@ -462,6 +462,25 @@ describe("RequestsSettings", () => {
     ).toBeTruthy();
   });
 
+  it.each([20, 0])("shows a per-run cap of %d, which is none of the chips", async (cap) => {
+    renderPanel({ "requests.enabled": true, "requests.max_per_run": cap });
+
+    expect(await screen.findByLabelText("Most to send automatically in one run (custom value)")).toHaveValue(cap);
+  });
+
+  it("saves a typed per-run cap once, when it is finished", async () => {
+    renderPanel({ "requests.enabled": true, "requests.max_per_run": 5 });
+    const caps = await screen.findByRole("group", { name: "Most to send automatically in one run" });
+
+    await userEvent.click(within(caps).getByRole("button", { name: "Custom…" }));
+    const box = within(caps).getByLabelText("Most to send automatically in one run (custom value)");
+    await userEvent.clear(box);
+    await userEvent.type(box, "20{Enter}");
+
+    await waitFor(() => expect(putSettings).toHaveBeenLastCalledWith({ "requests.max_per_run": 20 }));
+    expect(putSettings).not.toHaveBeenCalledWith({ "requests.max_per_run": 2 });
+  });
+
   it("keeps the per-run cap with automatic sending, since that is all it caps", async () => {
     // `max_per_run` is only ever checked after the auto-send bars (`request_missing`), so with
     // automatic sending off it can never be reached — and must not read as a limit on the inbox.
