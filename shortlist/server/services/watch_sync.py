@@ -401,10 +401,9 @@ class WatchSync:
         mute and run scope — and reaching in for the private `_in_audience`/`_is_muted` to re-assemble
         it here meant the server owned a copy of a rule it does not define.
 
-        Fails OPEN: any context that cannot answer (a test double, an engine that predates the
-        export) is treated as in-scope, so the worst case is exactly the behaviour before this
-        narrowing — a complete history read for somebody the run then skips, never a person silently
-        missing their history.
+        Fails OPEN: any context that cannot answer (a test double) is treated as in-scope, so the worst case
+        is a complete history read for somebody the run then skips, never a person silently missing their
+        history.
         """
         config = getattr(ctx, "config", None)
         if config is None:

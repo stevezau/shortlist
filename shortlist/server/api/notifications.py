@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
 
 import shortlist
 from shortlist.server.auth import require_owner
 from shortlist.server.notifications import DISMISSED_KEY, build_notifications, with_dismissal
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import Level
 from shortlist.server.settings_store import SettingsStore
 from shortlist.server.whats_new import mark_seen, pending
@@ -57,7 +56,7 @@ def list_notifications(request: Request) -> dict:
     return {"notifications": items, "dismissed": dismissed}
 
 
-class Dismiss(BaseModel):
+class Dismiss(StrictRequestModel):
     id: str
 
 
@@ -103,7 +102,7 @@ def whats_new(request: Request) -> dict:
     return {"version": shortlist.__version__, "releases": releases}
 
 
-class SeenRelease(BaseModel):
+class SeenRelease(StrictRequestModel):
     version: str
 
 

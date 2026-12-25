@@ -129,8 +129,8 @@ export function useRunActive(enabled: boolean): boolean {
 /**
  * Does this job kind write to Plex or plex.tv? `GET /api/schedule` is the one endpoint that carries
  * `writes_plex` per kind (services/jobs.py's `JobKind.writes_plex`) — but it only lists the kinds
- * that run on a timer, so the four kinds queued automatically by a mutation (`user.cleanup`,
- * `user.hide`, `user.restore`, `row.reconcile`) are absent from it and fall back to `true` here.
+ * that run on a timer, so the kinds queued by a change (`assistant.converge`, `user.cleanup`) are
+ * absent from it and fall back to `true` here.
  * That mirrors the server's own default for a kind it doesn't recognise
  * (`services/jobs.py::writes_plex`): the safe assumption is "takes the lock", never "assume it's
  * harmless".

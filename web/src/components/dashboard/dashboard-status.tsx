@@ -44,7 +44,7 @@ function LastRunCell({
       <StatusCell
         testId={testId}
         label="Last run"
-        // An OK run that failed somebody keeps its label but goes amber, as it did before the redesign.
+        // An OK run that failed somebody keeps its label but goes amber.
         tone={verdict.tone === "ok" && failed > 0 ? "warn" : verdict.tone}
         value={
           verdict.warnings > 0 ? (

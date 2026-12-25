@@ -19,7 +19,7 @@ import {
 } from "@/lib/job-activity";
 import type { Job } from "@/lib/types";
 
-/** Job kinds whose SUCCESS is already announced by the page that triggers them, naming the person
+/** Steps whose SUCCESS is already announced by the page that triggers them, naming the person
  *  and the decision rather than the machinery. Failures are never suppressed. */
 const ANNOUNCED_BY_THE_PAGE = new Set([
   "user.cleanup",
@@ -27,10 +27,21 @@ const ANNOUNCED_BY_THE_PAGE = new Set([
   "user.restore",
 ]);
 
+/** Turning a person off or pausing them queues one job of steps: theirs, plus the privacy sync that
+ *  goes with it. The roster sync still queues a bare `user.cleanup`. */
+function announcedByThePage(job: Job): boolean {
+  if (job.kind !== "assistant.converge") return ANNOUNCED_BY_THE_PAGE.has(job.kind);
+  const steps = (job.payload?.steps ?? []) as { kind: string }[];
+  return (
+    steps.some((step) => ANNOUNCED_BY_THE_PAGE.has(step.kind)) &&
+    steps.every((step) => ANNOUNCED_BY_THE_PAGE.has(step.kind) || step.kind === "privacy.sync")
+  );
+}
+
 /** Whether a job gets a toast. One rule for starting and finishing: a loading toast never times
  *  out, so one that no finishing toast replaces stays on screen until a reload. */
 function shouldAnnounce(job: Job): boolean {
-  return job.status === "failed" || !ANNOUNCED_BY_THE_PAGE.has(job.kind);
+  return job.status === "failed" || !announcedByThePage(job);
 }
 
 /** Who or what a job is acting on, when its payload says. Undefined rather than a filler string:
@@ -97,17 +108,16 @@ function JobLine({
  * Live background-work indicator: a count in the header, a popover of what's happening, and a toast
  * when something starts or finishes.
  *
- * The gap this closes: the automatic job kinds — the cleanup queued when you disable someone, the
- * hide when you pause them, the reconcile when you change a row — had NO enqueue-time feedback at
- * all. You did a thing, and nothing visibly happened until you thought to open the Jobs page.
+ * The gap this closes: automatic jobs — the cleanup when you disable someone, the hide when you
+ * pause them, the reconcile when you change a row — had NO enqueue-time feedback at all. You did a thing, and nothing visibly happened until you thought to open the Jobs page.
  */
-/** `align` is which EDGE of the panel is pinned to the button — the same convention as
- *  {@link NotificationBell}. In the w-60 sidebar a w-80 panel pinned right runs off the left of the
- *  screen and its labels are cut in half, so the rail passes "left" to open it rightward into
- *  <main>; the mobile header, where the button sits at the right edge, passes "right". */
 export function ActivityIndicator({
   align = "left",
 }: {
+  /** Which EDGE of the panel is pinned to the button — the same convention as {@link NotificationBell}.
+   *  In the w-60 sidebar a w-80 panel pinned right runs off the left of the screen and its labels are
+   *  cut in half, so the rail passes "left" to open it rightward into <main>; the mobile header, where
+   *  the button sits at the right edge, passes "right". */
   align?: "left" | "right";
 }) {
   const query = useJobActivity();

@@ -2,7 +2,7 @@
 title: "Requests"
 description: Let Shortlist ask Radarr or Sonarr for titles your people want that the library doesn't have yet, with an approval inbox and guardrails.
 heading: Requests (Radarr and Sonarr)
-updated: 2026-10-10
+updated: 2026-12-26
 ---
 
 ## Requests (Radarr / Sonarr, or Overseerr)
@@ -184,10 +184,14 @@ when rated** (8.0 by default). A 7.9 wanted by twenty people still waits. Other 
   rest wait.
 - The run never rated it: when **Judge titles by** is anything other than TMDB, a run rates only as
   many titles as its rating-lookup budget allows (see below).
-- A refusal that would repeat: when Sonarr or Radarr can't find a title, or TMDB lists no seasons for a
-  show yet, the title stays in the inbox with the reason, and auto-send leaves it alone for a week so
-  it doesn't take a nightly slot from the titles below it. Changing where requests go, or how much of
-  a show to grab, lifts the wait. You can send it from the inbox at any time.
+- A refusal that would repeat: when Sonarr or Radarr can't find a title, TMDB lists no seasons for a show
+  yet, or the app refuses the request (a root folder that no longer exists, a missing permission, a spent
+  quota), the title stays in the inbox with the reason, and auto-send leaves it alone for a week so it
+  doesn't take a nightly slot from the titles below it. Changing where requests go, the quality profile,
+  root folder or request-as account, or how much of a show to grab, lifts the wait. You can send it from the
+  inbox at any time.
+- The app didn't get it: it couldn't be reached, rejected the API key, or asked Shortlist to slow down.
+  Nothing was sent, so the next run tries again.
 - Already in Radarr/Sonarr: the card shows a **Downloaded / Downloading / Searching / Not monitored**
   badge if either app already tracks it, which normally means someone added it by hand after it
   landed here. A show added under **Add unmonitored** reads as Not monitored. Films drop off the list on the next
@@ -392,6 +396,11 @@ person's requests in another person's private row. A tag that fits nobody, that 
 claim, or whose leading number is the Overseerr user ID of an account you chose for someone else, is
 ignored and listed in the panel. The **Users** page has a **Requests** column that shows **Linked**
 or **Not linked** (click it to choose their account), plus the tag they've been given by hand.
+
+A tag that starts with a number is also ignored when Overseerr's account of that number is someone
+else's, whether you typed the tag on a person's page or it fits a tag pattern. While Overseerr can't
+be read, a tag you typed that starts with a number is ignored unless that number is the account you
+chose for the person.
 
 ### Use my own tags
 

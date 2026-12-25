@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
 import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
@@ -37,6 +37,20 @@ export function Segmented<T extends string>({
   joined?: boolean;
 }) {
   const [stripRef, stripStyle] = useScrollStrip<HTMLDivElement>();
+  const id = useId();
+  // The same pattern as `GatedSwitch`: a natively disabled button takes no focus and no hover, so an
+  // option with a reason is `aria-disabled` instead and its reason is read out as its description.
+  const gate = (option: (typeof options)[number], index: number) => {
+    const reason = option.disabled ? option.reason : undefined;
+    return {
+      "aria-pressed": value === option.value,
+      disabled: option.disabled && !reason,
+      "aria-disabled": reason ? true : undefined,
+      "aria-describedby": reason ? `${id}-${index}` : undefined,
+      title: reason,
+      onClick: reason ? undefined : () => onChange(option.value),
+    };
+  };
   const buttons = joined ? (
     // Scrolls inside itself rather than wrapping: a joined bar broken over two lines reads as two
     // controls, and at 320px it must never push the page sideways. The focus ring is inset because
@@ -46,16 +60,13 @@ export function Segmented<T extends string>({
       style={stripStyle}
       className={cn("relative inline-flex max-w-full divide-x divide-border overflow-x-auto rounded-lg border border-border-strong bg-elevated", scrollStrip)}
     >
-      {options.map((option) => (
+      {options.map((option, index) => (
         <button
           key={option.value}
           type="button"
-          aria-pressed={value === option.value}
-          disabled={option.disabled}
-          title={option.disabled ? option.reason : undefined}
-          onClick={() => onChange(option.value)}
+          {...gate(option, index)}
           className={cn(
-            "inline-flex h-8 shrink-0 items-center whitespace-nowrap px-2 text-[13px] sm:px-3 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none",
+            "inline-flex h-8 shrink-0 items-center whitespace-nowrap px-2 text-[13px] sm:px-3 font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 motion-reduce:transition-none",
             value === option.value ? selectedClass : "text-muted-foreground hover:bg-raised hover:text-foreground",
           )}
         >
@@ -65,39 +76,30 @@ export function Segmented<T extends string>({
     </div>
   ) : (
     <div className="flex flex-wrap gap-2">
-      {options.map((option) => {
-        const button = (
-          <Button
-            key={option.value}
-            type="button"
-            size="sm"
-            variant="outline"
-            className={cn(value === option.value ? selectedClass : unselectedClass)}
-            aria-pressed={value === option.value}
-            disabled={option.disabled}
-            onClick={() => onChange(option.value)}
-          >
-            {option.label}
-          </Button>
-        );
-        if (!option.disabled || !option.reason) return button;
-        // A wrapper that DOES take pointer events, so hovering a dead option answers "why can't I
-        // pick this?" in place. `aria-describedby` is not usable here (the reason has no element of
-        // its own), so the text is also exposed to assistive tech via `aria-label`, and a caller
-        // that wants it visible renders it as a hint as well — a disabled button takes no focus, so
-        // hover alone would leave keyboard users with nothing.
-        return (
-          <span
-            key={option.value}
-            title={option.reason}
-            aria-label={option.reason}
-            className="inline-flex cursor-not-allowed"
-          >
-            {button}
-          </span>
-        );
-      })}
+      {options.map((option, index) => (
+        <Button
+          key={option.value}
+          size="sm"
+          variant="outline"
+          type="button"
+          {...gate(option, index)}
+          className={cn(
+            "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
+            value === option.value ? selectedClass : unselectedClass,
+          )}
+        >
+          {option.label}
+        </Button>
+      ))}
     </div>
+  );
+  // Beside the bar, not inside it: in a button the reason would join its name.
+  const reasons = options.map((option, index) =>
+    option.disabled && option.reason ? (
+      <span key={option.value} id={`${id}-${index}`} className="sr-only">
+        {option.reason}
+      </span>
+    ) : null,
   );
 
   if (legend) {
@@ -105,6 +107,7 @@ export function Segmented<T extends string>({
       <fieldset className="space-y-2">
         <legend className="text-sm font-medium">{legend}</legend>
         {buttons}
+        {reasons}
       </fieldset>
     );
   }
@@ -113,6 +116,7 @@ export function Segmented<T extends string>({
     // holding the row open at its full width (a flex item's minimum is its content's, 384px at 320).
     <div role="group" aria-label={ariaLabel} className={joined ? "min-w-0 max-w-full" : undefined}>
       {buttons}
+      {reasons}
     </div>
   );
 }

@@ -16,8 +16,7 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Setting
 from shortlist.server.main import create_app
-from shortlist.server.services.settings_validation import REDACTED_PLACEHOLDER
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 from tests.conftest import plextv_user
 from tests.integration.api_events_support import assert_declared
 
@@ -886,7 +885,8 @@ class TestSseEventPayloadsAreDocumented:
             session.add(RestrictionSnapshotRow(user_id=user_id, reason="initial", filters_before={"filterMovies": ""}))
             session.commit()
 
-        monkeypatch.setattr(privacy, "restore_user_restrictions", lambda *a, **k: True)
+        diff = {"filterMovies": ("label!=Shortlist_mike", "")}
+        monkeypatch.setattr(privacy, "restore_user_restrictions", lambda *a, **k: diff)
         plex = MagicMock()
         plex.sections.return_value = []
         plextv = MagicMock()
@@ -967,12 +967,12 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
 
     @staticmethod
     def _set(client: TestClient, key: str, value) -> None:
+        """Written to the table, not through the store: the marker key is no setting, and the store refuses it."""
         with client.app.state.sessions() as session:
-            if value is None:
-                session.query(Setting).filter(Setting.key == key).delete()
-                session.commit()
-            else:
-                SettingsStore(session).set(key, value)
+            session.query(Setting).filter(Setting.key == key).delete()
+            if value is not None:
+                session.add(Setting(key=key, value={"v": value}))
+            session.commit()
 
     @staticmethod
     def _get(client: TestClient, key: str):

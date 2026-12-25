@@ -249,6 +249,10 @@ class ConsentFlowOut(PassthroughModel):
     expires_at: str
 
 
+class GrantRevokedOut(PassthroughModel):
+    revoked: bool
+
+
 class ConsentDecisionOut(PassthroughModel):
     redirect_to: str
 
@@ -429,7 +433,7 @@ def create_owner_grant_router(repository: AssistantAuthRepository | None = None)
         credential = current_repository.issue_local_credential(grant_id, expires_at=expires_at).take()
         return {"credential": credential, "expires_at": expires_at.isoformat()}
 
-    @router.post("/{grant_id}/revoke")
+    @router.post("/{grant_id}/revoke", response_model=GrantRevokedOut)
     def revoke_grant(request: Request, grant_id: str, owner: BrowserOwnerDep) -> dict[str, bool]:
         current_repository = repository or _runtime(request).repository
         # Not `get_grant_context`: an expired connection must still be disconnectable, so it can be removed.

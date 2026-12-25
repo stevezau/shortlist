@@ -102,6 +102,7 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
         (
             "api.token",
             "curator.api_key",
+            "curator.image_model",
             "curator.model",
             "curator.ollama_url",
             "curator.openai_base_url",

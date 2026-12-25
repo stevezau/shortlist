@@ -20,11 +20,24 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.curator.base import Curator, taste_summary
 from shortlist.engine.models import MediaType, RowLimits, UserProfile, slugify
 from shortlist.engine.seasons import CollectionReader
+from shortlist.engine.taste import RECENT_TITLES_MAX
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemePick, ThemeSpec, load_theme
+from shortlist.server.services.theme_models import (
+    BRIEF_MAX,
+    EMOJI_MAX,
+    GENRES_MAX,
+    NAME_MAX,
+    PICKS_MAX,
+    REASON_MAX,
+    TAGS_MAX,
+    YEAR_MAX,
+    YEAR_MIN,
+)
 
 __all__ = [
     "BUILD_SYSTEM_GUIDANCE",
     "BUILD_SYSTEM_MECHANICS",
+    "PREVIEW_MAX_DETAILS",
     "ThemeAuthorError",
     "ThemeDiff",
     "ThemeDraft",
@@ -53,8 +66,9 @@ BUILD_SYSTEM_MECHANICS = (
     'year and whether it is a "movie" or a "show"; never invent a title. Each reason is at most 12 words. '
     "Set a rule only when the brief asks for that limit, otherwise null. min_rating is on TMDB's 0 to 10 "
     "scale (7.5 is a good film, never 75). max_runtime is in minutes. tags are short TMDB keyword phrases; "
-    "genres are TMDB genre names. drop_tags and drop_genres are for changing an existing theme only: list "
-    "the names from the current theme that no longer fit, otherwise leave them empty."
+    "genres are TMDB film genre names, and genres only match films: give none when Media is shows. "
+    "drop_tags and drop_genres are for changing an existing theme only: list the names from the current "
+    "theme that no longer fit, otherwise leave them empty."
 )
 
 # Room for ~60 titles with reasons; the provider default (2048 on Anthropic) cuts the list off mid-object.
@@ -62,17 +76,12 @@ _REPLY_TOKENS = 8000
 _UNREADABLE = "The AI's answer was not a theme Shortlist could read. Try again, or reword the brief."
 _CUT_OFF = "The AI's answer was cut off or unreadable. Try again, or pick a provider that gives longer replies."
 _CHECK_FAILED = "TMDB or Plex didn't answer while the list was being checked. Try again."
-_MAX_REASON = 160
+#: Running-time lookups a preview makes before it stops and leaves the rest to the nightly run.
+PREVIEW_MAX_DETAILS = 400
 _MAX_TITLES = 60
-_MAX_PICKS = 200  # `ThemeIn.picks`' max_length: a longer theme cannot be saved
 _MAX_TAGS = 10
-_MAX_GENRES = 10
-_MAX_NAME = 60
 _MAX_PHRASE = 120
-_MAX_BRIEF = 1000
-_MAX_TOTAL_TAGS = 20
 _MAX_RUNTIME = 600
-_MIN_YEAR, _MAX_YEAR = 1850, 2200
 _MEDIA_NAMES = {"movie": MediaType.MOVIE, "show": MediaType.SHOW}
 _MARKUP = re.compile(r"[*_`#\[\]{}<>|~\\]")
 
@@ -98,7 +107,6 @@ class ThemeStats:
     resolved: int
     in_library: int
     after_rules: int
-    unwatched_median: int | None
     #: The AI's reply was cut off at the token cap and only the titles before the cut were kept.
     truncated: bool = False
     #: Titles that needed a running-time check, and how many got one. Fewer checked than total means a
@@ -116,7 +124,6 @@ class ThemeDraft:
     brief: str
     stats: ThemeStats
     tokens: int
-    ai_reasons: dict[tuple[MediaType, int], str]
     titles: dict[tuple[MediaType, int], str] = field(default_factory=dict)
 
 
@@ -169,8 +176,8 @@ def author_theme(
     if getattr(curator, "name", "") == "none" or getattr(curator, "can_complete", True) is False:
         raise ThemeAuthorError("Writing a theme needs an AI provider. Add one in Settings, then try again.")
     system = (guidance.strip() or BUILD_SYSTEM_GUIDANCE.strip()) + " " + BUILD_SYSTEM_MECHANICS
-    brief = brief.strip()[:_MAX_BRIEF]
-    change = change.strip()[:_MAX_BRIEF] if current is not None else ""
+    brief = brief.strip()[:BRIEF_MAX]
+    change = change.strip()[:BRIEF_MAX] if current is not None else ""
     tag_names = dict(current_tag_names or {})
     user = _user_message(brief, change, medias, profile, current, tag_names, tmdb)
     try:
@@ -225,28 +232,31 @@ def _draft_from_reply(
     picks, titles, named, asked_kinds = _resolve_titles(proposal, medias, tmdb)
     tags = _resolve_tags(proposal, tmdb)
     proposed = _strings(proposal.get("genres"))
-    genres = tuple(g for g in proposed if g.strip().lower() in GENRE_IDS_BY_NAME)[:_MAX_GENRES]
+    genres = tuple(g for g in proposed if g.strip().lower() in GENRE_IDS_BY_NAME)[:GENRES_MAX]
     if unknown := [g for g in proposed if g.strip().lower() not in GENRE_IDS_BY_NAME]:
         # TV-only genres (Reality, Sci-Fi & Fantasy) land here: shows are never genre-queried.
         logger.info("theme author: dropped genre(s) that are not TMDB film genres: {}", ", ".join(unknown))
     if current is not None:
         tags, genres = _carry_over(proposal, current, tags, genres, tag_names)
-    name = _clean(str(proposal.get("name") or ""))[:_MAX_NAME].strip() or _clean(brief)[:40] or "Themed row"
+    name = _clean(str(proposal.get("name") or ""))[:NAME_MAX].strip() or _clean(brief)[:40] or "Themed row"
     # The owner's picks stay theirs even when the AI names one again, and only the AI's additions give way to
     # the size cap.
     kept = [p for p in current.picks if p.origin != "ai"] if current else []
     owned = {(p.media, p.tmdb_id) for p in kept}
-    added = [p for p in picks if (p.media, p.tmdb_id) not in owned][: max(_MAX_PICKS - len(kept), 0)]
+    added = [p for p in picks if (p.media, p.tmdb_id) not in owned][: max(PICKS_MAX - len(kept), 0)]
     kept_collections = current.collections if current else ()
-    if not (picks or tags or genres or kept or kept_collections):
-        raise ThemeAuthorError(
-            "The AI didn't suggest anything Shortlist could find. Try describing the row differently."
-        )
     # A kind the AI named nothing for stays out: tag and genre matches alone would fill that library with filler.
     # A kind it NAMED stays in even when matching rejected or failed every title: only a kind the AI truly left
     # out is dropped, and a library holding none of the theme's own titles is skipped later instead.
     named_kinds = {p.media for p in picks} | {p.media for p in kept} | asked_kinds
     covered = tuple(m for m in medias if m in named_kinds) or medias
+    if MediaType.MOVIE not in covered:
+        # Genres only ever add films, so on a shows-only theme they select nothing and are not stored.
+        genres = ()
+    if not (picks or tags or genres or kept or kept_collections):
+        raise ThemeAuthorError(
+            "The AI didn't suggest anything Shortlist could find. Try describing the row differently."
+        )
     spec = ThemeSpec(
         slug=current.slug if current else (slugify(name) or "theme"),
         name=current.name if current else name,
@@ -263,8 +273,6 @@ def _draft_from_reply(
     loaded = load_theme(tmdb, plex, spec, library_index, max_details=max_details)
     after_rules = sum(len(found) for found in loaded.titles.ids.values())
     held = loaded.held
-    # Rules come from TMDB, so a pick the rules drop must not be offered as the AI's reason for a row.
-    kept_reasons = {(p.media, p.tmdb_id): p.reason for p in picks if (p.media, p.tmdb_id) in loaded.reasons}
     in_spec = {(p.media, p.tmdb_id) for p in spec.picks}
     ai_kept = sum(1 for p in picks if (p.media, p.tmdb_id) in in_spec and p.tmdb_id in loaded.titles.ids[p.media])
     stats = ThemeStats(
@@ -272,7 +280,6 @@ def _draft_from_reply(
         resolved=len(picks),
         in_library=held,
         after_rules=after_rules,
-        unwatched_median=None,
         truncated=truncated,
         runtime_total=loaded.runtime_total,
         runtime_checked=loaded.runtime_checked,
@@ -284,7 +291,6 @@ def _draft_from_reply(
         brief=brief,
         stats=stats,
         tokens=tokens,
-        ai_reasons={key: reason for key, reason in kept_reasons.items() if reason},
         titles=titles,
     )
 
@@ -344,7 +350,7 @@ def _carry_over(
     hand — would otherwise vanish on Keep, silently changing which titles the row can draw on.
     """
     dropped_tags = {p.lower() for p in _strings(proposal.get("drop_tags"))[:_MAX_TAGS]}
-    dropped_genres = {p.lower() for p in _strings(proposal.get("drop_genres"))[:_MAX_GENRES]}
+    dropped_genres = {p.lower() for p in _strings(proposal.get("drop_genres"))[:GENRES_MAX]}
     gone_tags = {tag_id for tag_id, name in tag_names.items() if name.strip().lower() in dropped_tags}
     added_tags = [t for t in dict.fromkeys(tags) if t not in gone_tags]
     carried_tags = [t for t in dict.fromkeys(current.tags) if t not in gone_tags and t not in added_tags]
@@ -355,8 +361,8 @@ def _carry_over(
         if g.strip().lower() not in dropped_genres and g.strip().lower() not in added_genres
     }
     return (
-        _cap_carried_first(carried_tags, added_tags, _MAX_TOTAL_TAGS),
-        _cap_carried_first(list(carried_genres.values()), list(added_genres.values()), _MAX_GENRES),
+        _cap_carried_first(carried_tags, added_tags, TAGS_MAX),
+        _cap_carried_first(list(carried_genres.values()), list(added_genres.values()), GENRES_MAX),
     )
 
 
@@ -387,7 +393,7 @@ def _user_message(
             + _describe(current, current_tag_names, tmdb)
         )
     if profile is not None and profile.history:
-        parts.append("Tailor it to this person's taste.\n" + taste_summary(profile, 20))
+        parts.append("Tailor it to this person's taste.\n" + taste_summary(profile, RECENT_TITLES_MAX))
     return "\n\n".join(parts)
 
 
@@ -507,7 +513,7 @@ def _clean(text: str) -> str:
 
 
 def _emoji(value: object) -> str | None:
-    return value.strip()[:8] if isinstance(value, str) and value.strip() else None
+    return value.strip()[:EMOJI_MAX] if isinstance(value, str) and value.strip() else None
 
 
 def _number(value: object, kind: type) -> int | float | None:
@@ -535,8 +541,8 @@ def _rules(value: object) -> RowLimits:
     """
     raw = value if isinstance(value, dict) else {}
     runtime = _number(raw.get("max_runtime"), int)
-    min_year = _bounded(_number(raw.get("min_year"), int), _MIN_YEAR, _MAX_YEAR)
-    max_year = _bounded(_number(raw.get("max_year"), int), _MIN_YEAR, _MAX_YEAR)
+    min_year = _bounded(_number(raw.get("min_year"), int), YEAR_MIN, YEAR_MAX)
+    max_year = _bounded(_number(raw.get("max_year"), int), YEAR_MIN, YEAR_MAX)
     if min_year is not None and max_year is not None and min_year > max_year:
         min_year = max_year = None
     return RowLimits(
@@ -578,7 +584,7 @@ def _resolve_titles(
         if key is None or key in seen:
             continue
         seen.add(key)
-        reason = _clean(str(entry.get("reason") or ""))[:_MAX_REASON].strip()
+        reason = _clean(str(entry.get("reason") or ""))[:REASON_MAX].strip()
         picks.append(ThemePick(tmdb_id=key[1], media=media, origin="ai", reason=reason or None))
         titles[key] = str(hit.get("title") or hit.get("name") or title)
     return picks, titles, len(entries), asked_kinds

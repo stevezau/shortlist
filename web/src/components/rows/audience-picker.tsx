@@ -2,6 +2,7 @@ import { ChevronDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Segmented } from "@/components/segmented";
+import { people } from "@/lib/format";
 import type { CollectionInput, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -73,7 +74,7 @@ export function AudiencePicker({
                 ? "No users yet"
                 : chosen === 0
                   ? "Pick at least one person"
-                  : `${chosen} of ${users.length} ${users.length === 1 ? "person" : "people"} chosen`}
+                  : `${chosen} of ${people(users.length)} chosen`}
             </span>
             <ChevronDown
               aria-hidden="true"

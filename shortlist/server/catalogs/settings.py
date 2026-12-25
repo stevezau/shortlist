@@ -285,6 +285,14 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         effects=_PROVIDER_EFFECTS,
     ),
     _setting(
+        "curator.image_model",
+        "AI poster model",
+        "The model that draws AI posters. Blank uses the provider's built-in one. Google takes Imagen models only.",
+        SettingGroup.RECOMMENDATIONS,
+        prerequisites=(_prerequisite("curator.provider", ("openai", "google"), "Only these providers draw posters."),),
+        effects=_PROVIDER_EFFECTS,
+    ),
+    _setting(
         "curator.api_key",
         "AI provider API key",
         "The encrypted credential used with the configured hosted AI provider.",

@@ -135,7 +135,7 @@ function WhoGetsIt({
           <p className="text-sm text-muted-foreground">
             {chosen.length === 0
               ? "Nobody chosen. Pick at least one person."
-              : `${chosen.length} of ${users.length} ${users.length === 1 ? "person" : "people"} chosen. Disabled or paused people get no copy until they are enabled and unpaused.`}
+              : `${chosen.length} of ${people(users.length)} chosen. Disabled or paused people get no copy until they are enabled and unpaused.`}
           </p>
           <PeopleBrowser users={users}>
             {(visible) => (
@@ -143,7 +143,7 @@ function WhoGetsIt({
                 {visible.map((user) => (
                   <li key={user.id} className="flex min-w-0 items-center justify-between gap-3 py-2">
                     <span className="flex min-w-0 items-center gap-2 text-sm">
-                      <UserAvatar name={user.username} size="sm" />
+                      <UserAvatar name={personName(user)} size="sm" />
                       <span className="min-w-0 break-words">{personName(user)}</span>
                       {(!user.enabled || user.prefs?.paused) && (
                         <span className="shrink-0 text-xs text-muted-foreground">

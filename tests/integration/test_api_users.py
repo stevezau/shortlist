@@ -53,7 +53,6 @@ USER_KEYS = {
     "last_run_at",
     "picks_watched_30d",
     "last_pick_watched_at",
-    "preview_titles",
     "unhidden_rows",
     "departed",
 }
@@ -130,7 +129,7 @@ class TestUsersApi:
         # all, so it was removed rather than left looking enforced.
         r = client.patch(f"/api/users/{target['id']}", json={"enabled": True, "prefs": {"excluded_genres": ["Horror"]}})
         assert r.status_code == 200
-        assert set(r.json()) == USER_KEYS, "the PATCH renders the same person as the list"
+        assert set(r.json()) == USER_KEYS | {"queued"}, "the PATCH renders the same person as the list"
         assert r.json()["enabled"] is True
         assert r.json()["prefs"]["excluded_genres"] == ["Horror"]
 
@@ -649,7 +648,7 @@ class TestUsersApi:
         # Enable all -> everyone on, and NOTHING removed from Plex.
         r = client.post("/api/users/set-enabled", json={"enabled": True})
         assert r.status_code == 200 and r.json()["enabled"] is True
-        assert set(r.json()) == {"updated", "cleaned", "enabled"}
+        assert set(r.json()) == {"updated", "cleaned", "enabled", "queued"}
         assert all(u["enabled"] for u in client.get("/api/users").json())
         assert removed_labels == []  # enabling never triggers a Plex write
 
@@ -1105,6 +1104,28 @@ class TestUserSync:
         assert listed["sarah"]["departed"] is True
         assert listed["teen"]["departed"] is False
 
+    def test_a_removed_person_left_switched_on_is_turned_off_and_cleaned_up(
+        self, client: TestClient, plextv, remove_users_rows
+    ):
+        """An older bulk enable could switch on someone the owner had removed. No run builds for them any
+        more, so only this sweep can take their rows down, and the mass-departure guard must not refuse it."""
+        sync_users(client)
+        self._enable_everyone(client)
+        plextv.roster.mock(return_value=httpx.Response(200, text=self._roster_without("sarah")))
+        sync_users(client)
+        assert client.delete(f"/api/users/{self._users(client)['sarah']['id']}").status_code == 200
+        with client.app.state.sessions() as session:
+            # Everyone else off, so the removed person is 1 of 1 enabled.
+            session.query(User).update({User.enabled: User.slug == "sarah"})
+            session.commit()
+        remove_users_rows.reset_mock()
+
+        sync_users(client)
+
+        with client.app.state.sessions() as session:
+            assert session.query(User).filter_by(slug="sarah").one().enabled is False
+        assert any("sarah" in batch for batch in _removed(remove_users_rows))
+
     def test_an_old_unfiled_departure_cannot_veto_todays_real_one(self, client: TestClient, plextv, remove_users_rows):
         """The regression that made the two guards one `or`-ed check.
 
@@ -1243,6 +1264,38 @@ class TestUserSync:
         by_name = self._users(client)
         assert by_name["new-admin"]["user_type"] == "owner"
         assert by_name["steve"]["user_type"] == "shared"  # the old owner keeps their row, loses the exemption
+
+    def test_a_re_link_back_brings_a_departed_and_removed_owner_back(self, client: TestClient, plextv):
+        def link(account_id: int, username: str) -> None:
+            with client.app.state.sessions() as session:
+                session.query(Server).first().owner_account_id = account_id
+                session.commit()
+            client.cookies.set(
+                SESSION_COOKIE,
+                session_serializer(client.app.state.session_secret).dumps(
+                    {"account_id": account_id, "username": username}
+                ),
+            )
+            plextv.whoami.mock(
+                return_value=httpx.Response(200, json={**OWNER_JSON, "id": account_id, "username": username})
+            )
+
+        sync_users(client)
+        link(555000999, "new-admin")
+        sync_users(client)  # demotes steve
+        sync_users(client)  # steve is off the share, so he is marked gone
+        with client.app.state.sessions() as session:
+            old_owner = session.query(User).filter_by(plex_account_id=OWNER_ID).one()
+            assert old_owner.departed_at is not None
+            old_owner.removed_at = old_owner.departed_at
+            session.commit()
+
+        link(OWNER_ID, "steve")
+        sync_users(client)
+
+        steve = self._users(client)["steve"]
+        assert steve["user_type"] == "owner"
+        assert steve["departed"] is False
 
     @pytest.mark.parametrize(
         ("response", "why"),
@@ -1950,53 +2003,34 @@ class TestUserUpdateEvents:
         )
 
 
-def _seed_user_with_runs(session, slug: str, finished: datetime, *, account_id: int) -> list[str]:
-    """A user with two runs; only the LATER run's top three picks (by rank) may reach the preview."""
-    from shortlist.server.db.models import PickRow, Run, RunUser
+def _seed_user_with_runs(session, slug: str, finished: datetime, *, account_id: int) -> None:
+    """A user with two runs, the later of which finished a day before ``finished``."""
+    from shortlist.server.db.models import Run, RunUser
 
     user = User(plex_account_id=account_id, username=slug, slug=slug)
     session.add(user)
     session.flush()
-    runs = []
     for offset in (2, 1):
         run = Run(trigger="manual", status="ok", finished_at=finished - timedelta(days=offset))
         session.add(run)
         session.flush()
         session.add(RunUser(run_id=run.id, user_id=user.id, status="ok"))
-        runs.append(run)
-    for run, tag in zip(runs, ("old", "new"), strict=True):
-        for rank in (4, 1, 3, 2):
-            session.add(
-                PickRow(
-                    run_id=run.id,
-                    user_id=user.id,
-                    tmdb_id=rank,
-                    media_type="movie",
-                    rating_key=rank,
-                    rank=rank,
-                    title=f"{slug}-{tag}-{rank}",
-                )
-            )
-    return [f"{slug}-new-{rank}" for rank in (1, 2, 3)]
 
 
 class TestUsersListQueries:
-    def test_the_list_reports_last_run_time_and_a_three_title_preview_per_person(self, client: TestClient):
+    def test_the_list_reports_last_run_time_per_person(self, client: TestClient):
         finished = datetime(2026, 6, 1, 12, tzinfo=UTC)
         with client.app.state.sessions() as session:
-            expected = {
-                slug: _seed_user_with_runs(session, slug, finished, account_id=account_id)
-                for account_id, slug in enumerate(("ann", "bob", "cy"), start=900000)
-            }
+            seeded = ("ann", "bob", "cy")
+            for account_id, slug in enumerate(seeded, start=900000):
+                _seed_user_with_runs(session, slug, finished, account_id=account_id)
             session.commit()
 
         users = {u["username"]: u for u in client.get("/api/users").json()}
 
-        for slug, preview in expected.items():
-            assert users[slug]["preview_titles"] == preview
+        for slug in seeded:
             assert users[slug]["last_run_at"] == (finished - timedelta(days=1)).isoformat()
         for slug in ("sarah", "mike"):
-            assert users[slug]["preview_titles"] == []
             assert users[slug]["last_run_at"] is None
 
     def test_the_number_of_queries_does_not_grow_with_the_number_of_people(self, client: TestClient):

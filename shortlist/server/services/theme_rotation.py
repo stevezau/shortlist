@@ -39,9 +39,18 @@ from shortlist.server.db.models import (
     User,
 )
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.library_index import library_index
 from shortlist.server.services.theme_author import BUILD_SYSTEM_GUIDANCE, ThemeAuthorError, ThemeDraft, author_theme
-from shortlist.server.services.theme_models import TagNames, ThemeIn, ThemeSaveIn, refuse_unusable, row_view, spec_view
+from shortlist.server.services.theme_models import (
+    PICKS_MAX,
+    TagNames,
+    ThemeIn,
+    ThemeSaveIn,
+    refuse_unusable,
+    row_view,
+    spec_view,
+)
 from shortlist.server.services.theme_store import (
     RowPaused,
     ThemeStoreError,
@@ -199,7 +208,6 @@ class AuthoringTools:
 def authoring_tools(state) -> AuthoringTools:
     """The AI provider, TMDB client and Plex reader the way the themes API builds them. Connects to Plex."""
     from shortlist.engine.curator import make_curator
-    from shortlist.server.services.context_builder import curator_kwargs
     from shortlist.server.settings_store import SettingsStore
 
     with state.sessions() as session:
@@ -228,7 +236,7 @@ def authoring_tools(state) -> AuthoringTools:
 
 def audience_users(session: Session, collection: Collection) -> list[User]:
     """The people a per-person row builds for: enabled, still on the server, and in the subset if it has one."""
-    query = select(User).where(User.enabled.is_(True), User.departed_at.is_(None), User.removed_at.is_(None))
+    query = select(User).where(*BUILT_FOR)
     if collection.audience == "subset":
         query = query.where(
             User.id.in_(select(CollectionAudience.user_id).where(CollectionAudience.collection_id == collection.id))
@@ -579,7 +587,6 @@ def _history(session: Session, collection_id: int, user_id: int) -> dict[str, Th
         .order_by(ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
     )
     for row in session.scalars(query):
-        found.setdefault(row.state, None)
         if found[row.state] is None:
             found[row.state] = row
     return found
@@ -932,6 +939,8 @@ def _merge_new_picks(session, secrets, collection: Collection, theme: Theme, dra
         for p in draft.spec.picks
         if p.origin == "ai" and (p.tmdb_id, p.media.value) not in have
     ]
+    # Trimmed to what a theme may hold: over it, the save is refused and the paid call adds nothing.
+    added = added[: max(PICKS_MAX - len(theme.picks or []), 0)]
     view = row_view(theme)
     view["picks"] = [*view["picks"], *added]
     body = ThemeSaveIn(draft=ThemeIn.model_validate(view), tokens=draft.tokens, collection_id=collection.id)

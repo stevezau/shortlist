@@ -30,12 +30,12 @@ import {
   changeRunId,
   describeChange,
   isNoOpChange,
-  jobLabel,
   type ChangeDescription,
   type ChangeMode,
   type NameLookup,
 } from "@/lib/describe-change";
 import { triggerLabel, people, plural } from "@/lib/format";
+import { useJobLabels } from "@/lib/job-activity";
 import {
   useCollections,
   usePlexChanges,
@@ -61,6 +61,8 @@ interface ChangeLine {
 interface ChangeGroup {
   key: string;
   label: string;
+  /** The job kind behind the group, named from the server's catalogue when the heading is drawn. */
+  job?: string;
   facts: string[];
   lines: ChangeLine[];
   /** People whose row this run left exactly as it was — counted, not listed (see `isNoOpChange`). */
@@ -84,7 +86,11 @@ function groupKey(event: AuditEvent): string {
 }
 
 /** The header line's words for one group, from the run itself when the runs list still has it. */
-function groupHeading(first: AuditEvent, events: AuditEvent[], runs: Map<number, Run>): { label: string; facts: string[] } {
+function groupHeading(
+  first: AuditEvent,
+  events: AuditEvent[],
+  runs: Map<number, Run>,
+): Pick<ChangeGroup, "label" | "job" | "facts"> {
   const runId = changeRunId(first);
   if (runId !== null) {
     const run = runs.get(runId);
@@ -96,7 +102,7 @@ function groupHeading(first: AuditEvent, events: AuditEvent[], runs: Map<number,
     return { label: `Run #${runId}`, facts };
   }
   const job = typeof first.message.job === "string" ? first.message.job : "";
-  if (job) return { label: `Job: ${jobLabel(job)}`, facts: [longDateTime(first.ts, false)] };
+  if (job) return { label: "Job", job, facts: [longDateTime(first.ts, false)] };
   return { label: "Outside a run", facts: [longDateTime(first.ts, false)] };
 }
 
@@ -200,6 +206,7 @@ export function ChangesOnPlex() {
   const settings = useSettings();
   const collections = useCollections();
   const users = useUsers();
+  const jobLabel = useJobLabels();
   const [search, setSearch] = useState("");
   const [mode, setMode] = useState<ModeFilter>("all");
   const [opened, setOpened] = useState<ChangeLine | null>(null);
@@ -306,7 +313,9 @@ export function ChangesOnPlex() {
               {shown.map((group) => [
                 <TableRow key={group.key} className="block bg-muted/30 hover:bg-muted/30 md:table-row">
                   <TableCell colSpan={5} className="block px-4 py-2 text-sm text-muted-foreground md:table-cell">
-                    <span className="font-semibold text-foreground">{group.label}</span>
+                    <span className="font-semibold text-foreground">
+                      {group.job ? `${group.label}: ${jobLabel(group.job)}` : group.label}
+                    </span>
                     {[...group.facts, ...(group.unchanged > 0 ? [`${group.unchanged} unchanged`] : [])].map((fact) => (
                       <span key={fact}> · {fact}</span>
                     ))}

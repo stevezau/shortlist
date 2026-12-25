@@ -13,7 +13,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from shortlist.engine.curator import make_curator
@@ -21,13 +21,14 @@ from shortlist.engine.models import MediaType
 from shortlist.server.api.offload import off_loop, plex_reader, tmdb_or_503
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Collection, Theme
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import theme_store
 from shortlist.server.services.context_builder import curator_kwargs
 from shortlist.server.services.library_index import library_index
 from shortlist.server.services.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
     BUILD_SYSTEM_MECHANICS,
+    PREVIEW_MAX_DETAILS,
     ThemeAuthorError,
     author_theme,
     diff_themes,
@@ -44,17 +45,14 @@ from shortlist.server.services.theme_models import (
     row_view,
     spec_view,
 )
-from shortlist.server.services.theme_store import pick_titles, spec_from_row
+from shortlist.server.services.theme_store import PAUSED, pick_titles, spec_from_row
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/themes", tags=["themes"], dependencies=[Depends(require_owner)])
 
 _NO_AI = "Writing a theme needs an AI provider. Add one in Settings, then try again."
-PAUSED = "AI is paused for this row. Resume it from the row's menu to write or refine its theme."
 _NO_PROVIDERS = ("", "none", "null")
 _MAX_GUIDANCE = 4000
-#: Running-time lookups a preview makes before it stops and leaves the rest to the nightly run.
-PREVIEW_MAX_DETAILS = 400
 
 
 class ThemeOut(PassthroughModel):
@@ -78,7 +76,7 @@ class ThemeOut(PassthroughModel):
     topped_up_at: datetime | None = None
 
 
-class PreviewIn(BaseModel):
+class PreviewIn(StrictRequestModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     #: What the row is about. Required for a new theme; a refinement uses the stored theme's own and ignores this.
@@ -102,7 +100,6 @@ class ThemeStatsOut(PassthroughModel):
     resolved: int
     in_library: int
     after_rules: int
-    unwatched_median: int | None
     truncated: bool = False
     runtime_total: int = 0
     runtime_checked: int = 0

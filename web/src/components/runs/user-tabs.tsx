@@ -160,7 +160,7 @@ function UserRow({
         isSelected ? "bg-raised shadow-selected-y" : "hover:bg-muted/60",
       )}
     >
-      <UserAvatar name={result.username} size="sm" />
+      <UserAvatar name={personName(result)} size="sm" />
       <span className="min-w-0 flex-1">
         <span className="block break-words font-medium">
           {personName(result)}

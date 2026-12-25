@@ -148,10 +148,7 @@ function readArr(settings: Settings, prefix: string): ArrForm {
 function readForm(settings: Settings): RequestsForm {
   return {
     enabled: settingBool(settings, "requests.enabled"),
-    target:
-      settingString(settings, "requests.target", "arr") === "overseerr"
-        ? "overseerr"
-        : "arr",
+    target: requestReadiness(settings).target,
     overseerrUserId: settingNumber(
       settings,
       "requests.overseerr.request_as_user_id",

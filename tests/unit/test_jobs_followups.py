@@ -138,7 +138,9 @@ class TestARowRemovalIsReadAgainWhenItRuns:
         return asked
 
     def _run(self, app_sessions, **payload) -> None:
-        jobs._HANDLERS["row.reconcile"](_state(app_sessions), {"slug": "picked", "build": "per_person", **payload})
+        jobs._HANDLERS["row.reconcile"](
+            _state(app_sessions), {"slug": "picked", "build": "per_person", "scope": "collection.disable", **payload}
+        )
 
     def test_a_row_switched_back_on_keeps_its_collections(self, app_sessions, removals):
         _user(app_sessions, "sarah", 555000101)

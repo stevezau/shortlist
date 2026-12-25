@@ -82,7 +82,7 @@ class User(Base):
     * ``ondelete="RESTRICT"`` — the ONLY copy of something. `picks`, `run_users`, `row_delivery_snapshots`
       and `shared_row_watches` record what happened, and every lifetime dashboard metric is built on them.
       `restriction_snapshots` and `watch_state_snapshots` hold an account as it was BEFORE Shortlist changed
-      it: the share filters uninstall restores from (plex-safety rule 2), and the watch history an undone
+      it: the share filters uninstall reads (plex-safety rule 2), and the watch history an undone
       transfer restores from. Cascading those away would silently destroy an irreplaceable record.
 
     So a `DELETE FROM users` fails loudly for anyone with such a row, by design: nothing in the codebase
@@ -135,7 +135,7 @@ class User(Base):
     departed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     # The owner filed them away: picks and run history dropped, row hidden from the Users list. Never
     # a DELETE — `restriction_snapshots` is RESTRICT-keyed here and holds the only copy of their
-    # pre-Shortlist filters, which uninstall restores from (plex-safety rule 2).
+    # pre-Shortlist filters, which uninstall reads (plex-safety rule 2).
     removed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
     cold_start: Mapped[bool] = mapped_column(Boolean, default=False)
     label: Mapped[str] = mapped_column(String(255), default="")  # as stored by Plex (title-cased)
@@ -742,7 +742,7 @@ class RestrictionSnapshotRow(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     # RESTRICT, and this is the one that must never become a cascade: these are the person's share
-    # filters as they were BEFORE Shortlist, and uninstall restores from them (plex-safety rule 2).
+    # filters as they were BEFORE Shortlist, and uninstall reads them (plex-safety rule 2).
     # There is no second copy anywhere. See User's cascade policy.
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), index=True)
     taken_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
@@ -1058,7 +1058,7 @@ class RequestCandidate(Base):
     # the same list — so the flag means "the app was told never to fetch this" on both routes.
     excluded: Mapped[bool] = mapped_column(Boolean, default=False)
     # Owner cleared this from the Sent log. The row STAYS `status="sent"` — a load-bearing tombstone
-    # that stops a still-downloading title being re-requested (see delete_requests / _persist_request_queue)
+    # that stops a still-downloading title being re-requested (see delete_requests / persist_request_queue)
     # — so we hide it from the UI instead of deleting it. Excluded from the inbox list; engine unaffected.
     hidden: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     first_seen_run_id: Mapped[int | None] = mapped_column(Integer, nullable=True)  # which run first surfaced it

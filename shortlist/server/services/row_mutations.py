@@ -37,6 +37,7 @@ from shortlist.server.services.row_editing import (
     REQUEST_COLUMNS,
     TITLE_MOVING_FIELDS,
     CollectionIn,
+    PosterIn,
     anchored_to,
     apply_row_patch,
     known_seasons,
@@ -234,6 +235,8 @@ def update_row_in_session(
         for key in CollectionIn.model_fields
         if key in current and key not in {"dry_run", "defer_rename"}
     }
+    # The row is read back with `has_image` beside the poster's settings, which the body does not declare.
+    merged["poster"] = {key: value for key, value in current["poster"].items() if key in PosterIn.model_fields}
     merged.update({"dry_run": False, "defer_rename": False})
     merged.update(values)
     body = CollectionIn.model_validate(merged)
@@ -555,6 +558,7 @@ def steps_for_row_plan(plan: list[PlannedWork] | tuple[PlannedWork, ...], *, slu
             steps.append(
                 row_rename_step(
                     slug,
+                    build=build,
                     new_template=work.new_template,
                     old_template=work.old_template,
                     scope=work.scope,

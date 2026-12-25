@@ -71,14 +71,6 @@ def provider_destination(store: SettingsStore) -> str:
     return destination.rstrip("/")
 
 
-def _has_secret(session: Session, key: str) -> bool:
-    """Check configured presence without decrypting or returning credential material."""
-    from shortlist.server.db.models import Setting
-
-    row = session.get(Setting, key)
-    return bool(row and isinstance(row.value, dict) and row.value.get("v"))
-
-
 def configured_destinations(session: Session) -> list[ConfiguredDestination]:
     """List only supported services with exact current authorization destinations."""
     from shortlist.server.services.request_actions import service_destination
@@ -107,22 +99,22 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
 
     provider = str(store.get("curator.provider") or "")
     if provider not in {"", "none", "null"} and (
-        provider in {"ollama", "openai_compatible"} or _has_secret(session, "curator.api_key")
+        provider in {"ollama", "openai_compatible"} or store.has_secret("curator.api_key")
     ):
         with suppress(ValueError):
             add("curator", "AI provider", ["ai", "image", "search"], provider_destination(store))
-    if _has_secret(session, "exa.apikey"):
+    if store.has_secret("exa.apikey"):
         add("exa", "Exa search", ["search"], EXA_DESTINATION)
-    if _has_secret(session, "tmdb.apikey"):
+    if store.has_secret("tmdb.apikey"):
         add("tmdb", "TMDB", ["connection check"], TMDB_API)
-    if _has_secret(session, "trakt.client_id"):
+    if store.has_secret("trakt.client_id"):
         add("trakt", "Trakt", ["connection check"], TRAKT_API)
-    if _has_secret(session, "requests.mdblist.apikey"):
+    if store.has_secret("requests.mdblist.apikey"):
         add("mdblist", "MDBList", ["connection check"], MDBLIST_API)
     for service_id, label in (("plex", "Plex"), ("tautulli", "Tautulli")):
         url = str(store.get(f"{service_id}.url") or "")
         credential = "plex.token" if service_id == "plex" else "tautulli.apikey"
-        if url and _has_secret(session, credential):
+        if url and store.has_secret(credential):
             with suppress(ValueError):
                 add(service_id, label, ["connection check"], service_destination(url))
     if store.get("llm_web.search_provider") == "keenable":
@@ -133,7 +125,7 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
     for service_id, label in (("radarr", "Radarr"), ("sonarr", "Sonarr"), ("overseerr", "Seerr")):
         prefix = f"requests.{service_id}"
         url = str(store.get(f"{prefix}.url") or "")
-        if url and _has_secret(session, f"{prefix}.apikey"):
+        if url and store.has_secret(f"{prefix}.apikey"):
             with suppress(ValueError):
                 add(service_id, label, ["requests"], service_destination(url))
     return choices

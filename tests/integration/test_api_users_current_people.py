@@ -89,7 +89,7 @@ class TestPatchAnswer:
         patched = client.patch(f"/api/users/{user_id}", json={"nickname": ""}).json()
 
         assert listed["picks_watched_30d"] == 1
-        assert patched == listed
+        assert patched == {**listed, "queued": False}
 
 
 class TestFailedSync:
@@ -103,3 +103,31 @@ class TestFailedSync:
 
         assert r.status_code == 502
         assert "plex.tv said no" in r.json()["detail"]
+        assert r.json()["detail"].endswith("Shortlist will try again.")
+
+
+class TestAChangeThatHasNotReachedPlex:
+    """The page words its toast from `queued`, so it must be true exactly while the job is still waiting."""
+
+    def test_an_edit_and_turning_everyone_off_say_queued_while_a_run_holds_plex(self, client: TestClient, monkeypatch):
+        sync_users(client)
+        sarah = next(u["id"] for u in client.get("/api/users").json() if u["username"] == "sarah")
+        client.patch(f"/api/users/{sarah}", json={"enabled": True})
+
+        async def busy(*_args, **_kwargs):
+            return None
+
+        monkeypatch.setattr("shortlist.server.services.jobs.drain_now", busy)
+
+        patched = client.patch(f"/api/users/{sarah}", json={"enabled": False}).json()
+        client.patch(f"/api/users/{sarah}", json={"enabled": True})
+        everyone = client.post("/api/users/set-enabled", json={"enabled": False}).json()
+
+        assert patched["queued"] is True
+        assert everyone["queued"] is True
+
+    def test_an_edit_with_nothing_to_do_on_plex_is_not_queued(self, client: TestClient):
+        sync_users(client)
+        sarah = next(u["id"] for u in client.get("/api/users").json() if u["username"] == "sarah")
+
+        assert client.patch(f"/api/users/{sarah}", json={"request_tag": "x"}).json()["queued"] is False

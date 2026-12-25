@@ -109,6 +109,7 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str]) -> str |
         result = await run_row_rename_from_plex(
             state,
             slug=slug,
+            build="per_person",
             new_template=template,
             old_template=template,
             scope="user.nickname",
@@ -201,6 +202,8 @@ def _sync_owner(
     # account that carried the flag before an owner transfer keeps badging the owner for a state
     # that cannot exist.
     user.manage_sharing = True
+    # Nothing else can: the owner is in neither the roster loop nor the departure sweep.
+    _mark_present(user)
     return "updated"
 
 
@@ -218,6 +221,19 @@ class _RosterChanges:
     departed: list[str] = field(default_factory=list)
     #: {slug -> previous display name} for everyone whose `{user}` name moved.
     renamed: dict[str, str] = field(default_factory=dict)
+
+
+def _mark_present(user: User) -> None:
+    """This account is on the server now, so it has neither left nor is it filed away."""
+    # Re-DERIVED every sync, never latched: plex.tv lists them (or they own the server). A re-invite, a
+    # re-link back, or a roster blip that slipped past the sweep's guards therefore heals itself instead of
+    # leaving a permanent "gone" badge on a present account.
+    user.departed_at = None
+    # `removed_at` too. It is the owner's INTENT, so it is not re-derived lightly — but the intent was "file
+    # away someone who is gone", and they are not gone. Left latched, a re-invited person is absent from
+    # `/api/users` for ever with no field able to restore them: the list filters on it, and DELETE 409s because
+    # they are no longer departed.
+    user.removed_at = None
 
 
 def _save_roster(
@@ -261,15 +277,7 @@ def _save_roster(
             # Refreshed every sync so a rename in Tautulli follows through — but `nickname`
             # (the owner's own choice) is never touched, so an override always survives.
             user.friendly_name = friendly_names.get(r.id, user.friendly_name)
-            # Re-DERIVED every sync, never latched: plex.tv lists them, so they have not left.
-            # A re-invite (or a roster blip that slipped past the guards below) therefore heals
-            # itself here instead of leaving a permanent "gone" badge on a present account.
-            user.departed_at = None
-            # `removed_at` too. It is the owner's INTENT, so it is not re-derived lightly — but the
-            # intent was "file away someone who is gone", and they are not gone. Left latched, a
-            # re-invited person is absent from `/api/users` for ever with no field able to restore
-            # them: the list filters on it, and DELETE now 409s because they are no longer departed.
-            user.removed_at = None
+            _mark_present(user)
             changes.updated += 1
         progress(i)
 
@@ -306,7 +314,11 @@ def _sweep_departed(session: Session, roster: list[PlexTvUser], owner_account_id
     # read as a departure any sync where `owner_account_id` came back empty.
     known = session.query(User).filter(User.removed_at.is_(None), User.user_type != UserType.OWNER.value).all()
     gone = [u for u in known if u.plex_account_id not in on_roster] if roster else []
-    enabled = session.query(User).filter(User.enabled).all()
+    enabled = session.query(User).filter(User.enabled, User.removed_at.is_(None)).all()
+    # Removed by the owner yet still switched on: an older bulk enable could do that. The departure is already
+    # confirmed, so the partial-read guard below does not apply to them.
+    stranded = session.query(User).filter(User.enabled, User.removed_at.is_not(None)).all() if roster else []
+    stranded = [u for u in stranded if u.plex_account_id not in on_roster]
     # The two halves, decided SEPARATELY. Folded into one `or`-ed guard, the marking ratio could
     # veto the destructive half — the one that actually matters, because a genuinely departed
     # account left enabled keeps every run trying their dead share token while their collection
@@ -348,6 +360,7 @@ def _sweep_departed(session: Session, roster: list[PlexTvUser], owner_account_id
             )
             _refusal_event(session, "disable", [u.slug for u in to_disable], len(enabled))
             to_disable = []
+    to_disable += stranded
     departed = [u.slug for u in to_disable]
     for user in to_disable:
         logger.warning("{} no longer shares this server — turning them off and removing their rows", user.username)

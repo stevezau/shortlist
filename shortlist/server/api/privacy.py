@@ -27,16 +27,13 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, Request
 
 from shortlist.server.auth import require_owner
-from shortlist.server.db.models import RestrictionSnapshotRow, Run, Server, User, iso_utc
+from shortlist.server.db.models import RestrictionSnapshotRow, Server, User, iso_utc
+from shortlist.server.run_measurements import newest_run_with
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import privacy_status
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/privacy", tags=["privacy"], dependencies=[Depends(require_owner)])
-
-#: How far back to look for a run that actually measured enforcement. Matches
-#: `notifications._filters_not_enforced`, which reads the same key the same way.
-_ENFORCEMENT_RUN_LOOKBACK = 50
 
 
 class AccountPrivacyOut(PassthroughModel):
@@ -115,7 +112,7 @@ class PrivacyStatusOut(PassthroughModel):
     rows_error: str | None
     error: str | None
     enforcement: EnforcementOut
-    #: How many pre-Shortlist share-filter records uninstall can restore from (plex-safety rule 2).
+    #: How many pre-Shortlist share-filter records uninstall reads (plex-safety rule 2).
     #: Read from our own database, so it is reported even when plex.tv cannot be read.
     snapshots_kept: int
 
@@ -285,32 +282,20 @@ def _summary(status: privacy_status.SharingStatus, accounts: list[dict], enforce
 
 
 def _enforcement(session) -> dict:
-    """The newest run that MEASURED whether Plex is applying our excludes — not the newest run.
+    """What the newest run that MEASURED each privacy finding says — not merely the newest run.
 
     An errored run carries no measurement, so reading it would report "nothing exposed" for a night
-    nobody looked. The presence of the `filters_not_enforced` key is the measured flag: run
-    persistence writes it on every run that got as far as looking, empty included, and that empty
-    dict is what lets a fixed server clear the alert. Same read as
-    `notifications._filters_not_enforced`, which pins this shape for the notification card.
+    nobody looked. The presence of the key is the measured flag: run persistence writes it on every run
+    that got as far as looking, empty included, and that empty dict is what lets a fixed server clear the
+    alert.
     """
-    run = next(
-        (r for r in _recent_runs(session) if "filters_not_enforced" in (r.stats or {})),
-        None,
-    )
-    # Selected from its OWN newest measuring run. The two flags are INDEPENDENT — `run_persistence`
-    # writes `unhideable_rows` on `report.unhideable_measured` and `filters_not_enforced` on
-    # `report.filters_enforcement_measured` — so they routinely land on different nights. Reading one
-    # off the other's run reported "nothing unhideable" from a night that never looked, which is how
-    # a measured exposure rendered as a clean bill of health. Both other readers
-    # (`notifications._rows_we_cannot_hide`, `api/users.py`) already select independently.
-    #
-    # The starkest case is the FIRST run on any server: the enforcement spot-check reads the
-    # PRE-write roster, so no account carries our excludes yet and it measures nothing — while the
-    # 422 that records an unhideable row fires normally.
-    unhideable_run = next(
-        (r for r in _recent_runs(session) if "unhideable_rows" in (r.stats or {})),
-        None,
-    )
+    run = newest_run_with(session, "filters_not_enforced")
+    # Selected from its OWN newest measuring run. The two flags are independent — `run_persistence` writes
+    # `unhideable_rows` on `report.unhideable_measured` and `filters_not_enforced` on
+    # `report.filters_enforcement_measured` — so they routinely land on different nights. On the first run on
+    # any server the enforcement spot-check reads the PRE-write roster and measures nothing, while the 422 that
+    # records an unhideable row fires normally.
+    unhideable_run = newest_run_with(session, "unhideable_rows")
     unhideable_out = (
         {name: list(keys) for name, keys in ((unhideable_run.stats or {}).get("unhideable_rows") or {}).items()}
         if unhideable_run
@@ -338,13 +323,3 @@ def _enforcement(session) -> dict:
         "not_enforced": {name: list(keys) for name, keys in exposed.items()},
         **unhideable_fields,
     }
-
-
-def _recent_runs(session) -> list[Run]:
-    """The newest finished runs, once, so both measurements can be selected from the same window."""
-    return list(
-        session.query(Run)
-        .filter(Run.finished_at.isnot(None))
-        .order_by(Run.finished_at.desc())
-        .limit(_ENFORCEMENT_RUN_LOOKBACK)
-    )

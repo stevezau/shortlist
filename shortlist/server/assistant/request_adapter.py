@@ -23,6 +23,7 @@ from shortlist.server.services.request_actions import (
     apply_request_action_in_session,
     build_request_send_payload,
     candidate_resources,
+    changed_by_action,
     ensure_request_claims_available,
     finish_request_dispatch,
     missing_title,
@@ -100,7 +101,8 @@ class RequestAdapter:
             resources = candidate_resources(session, rows)
             effects = ()
             capabilities = (Capability.REQUESTS_MANAGE.value,)
-            description = f"{body.action.title()} {len(rows)} explicit request candidate(s)."
+            changing = changed_by_action(body.action, rows)
+            description = f"{body.action.title()} {len(changing)} of the {len(rows)} request candidate(s) named."
             if body.action == "archive":
                 description += (
                     " Archiving hides a sent title and deletes a waiting or rejected one. A deleted title can be "
@@ -108,7 +110,7 @@ class RequestAdapter:
                 )
             summary = {
                 "description": description,
-                "configuration_diff": {str(row.id): {"before": row.status, "after": body.action} for row in rows},
+                "configuration_diff": {str(row.id): {"before": row.status, "after": body.action} for row in changing},
                 "candidate_ids": list(body.candidate_ids),
             }
         return DomainPlan(

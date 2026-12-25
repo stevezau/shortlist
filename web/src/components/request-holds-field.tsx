@@ -426,6 +426,9 @@ function HoldPreviewPanel({
   // One row open at a time: it is a quick look at one title's studios, not a second editor.
   const [open, setOpen] = useState<number | null>(null);
   const chosen = new Set(draft.companies.map((c) => c.id));
+  // A studio goes in whole: a run matches ids, so one stored without its twin would still be held.
+  const fits = (studio: HoldCompany[]) =>
+    draft.companies.length + studio.filter((c) => !chosen.has(c.id)).length <= MAX_HOLD_TAGS;
   // Debounced as a string: a fresh object each render would restart the timer on every render.
   const key = JSON.stringify({
     media_type: media,
@@ -539,6 +542,8 @@ function HoldPreviewPanel({
                                 <span className="text-foreground">{studio[0].name}</span>
                                 {studio.every((c) => chosen.has(c.id)) ? (
                                   <span>Already let through</span>
+                                ) : !fits(studio) ? (
+                                  <span>No room: {MAX_HOLD_TAGS} studios is the most</span>
                                 ) : (
                                   <Button
                                     type="button"

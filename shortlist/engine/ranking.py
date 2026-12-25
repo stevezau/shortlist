@@ -1,14 +1,12 @@
-"""Candidate ranking — the whole of it, now that the LLM curate step is gone.
+"""Candidate ranking, all of it.
 
-Three rules, all learned the hard way:
+Three rules:
 
-1. Seed provenance scales a title's score, it never zeroes it. When the score was
-   ``seed_frequency x rating x weight``, every candidate from a seedless source — tmdb_discover,
-   llm_web — scored exactly 0 and sorted below the worst seeded title on the list.
-2. Rating is not similarity. Without `affinity` the only thing separating two single-seed
-   candidates was TMDB's average vote — so a well-rated but unrelated show beat an obviously
-   similar one, and a row seeded by a medical drama filled up with fantasy and sci-fi. Affinity
-   carries "how near the top of TMDB's list for THIS seed was it", which is the actual claim.
+1. Seed provenance scales a title's score, it never zeroes it: a candidate from a seedless source
+   (tmdb_discover, llm_web) must not score 0 and sort below the worst seeded title on the list.
+2. Rating is not similarity. `affinity` carries "how near the top of TMDB's list for THIS seed was it",
+   which is the actual claim; on vote average alone a well-rated but unrelated show beats an obviously
+   similar one.
 3. Each source gets a fair SHARE of the pool (`pre_rank`), then each seed gets a fair share of the
    final row (`diversify_by_seed`). Ranking by score alone cannot do this: 30 seeds x TMDB
    suggestions is hundreds of seeded candidates, so a single global sort fills every slot with
@@ -305,8 +303,8 @@ def pre_rank(
 def diversify_by_seed(candidates: list[Candidate], keep: int) -> list[Candidate]:
     """Top `keep` candidates spread across the tastes that seeded them (best-first within each seed).
 
-    This is the final row-selection step that used to be the LLM curate call's job. `pre_rank` gives
-    each *source* a fair share; this gives each *seed* one. Without it a single heavily-watched title
+    This is the final row-selection step. `pre_rank` gives each *source* a fair share; this gives each
+    *seed* one. Without it a single heavily-watched title
     dominates the row: a person with 30 Breaking Bad look-alikes and a handful of everything else got
     a row of nothing but Breaking Bad, and their other tastes dropped off entirely (measured: 2 of 4
     tastes survived to an 8-slot row; with this step, all 4 do). The single best-scoring title is
