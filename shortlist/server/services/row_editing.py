@@ -1145,7 +1145,7 @@ def reject_new_person_title_clash(
     audience_sent = bool(sent & {"audience", "audience_user_ids"})
     if audience_sent:
         subset = (body.audience if "audience" in sent else collection.audience) == "subset"
-        members = audience_after_set(body)
+        members = audience_after_set(session, collection, body)
         accounts = frozenset(account_by_user[uid] for uid in members if uid in account_by_user) if subset else None
     else:
         accounts = reconcile.frozenset_or_none(
@@ -1240,23 +1240,25 @@ def set_audience(session: Session, collection: Collection, body: CollectionIn) -
     """Replace this row's audience with the requested user ids, refusing any that don't exist
     (see :func:`validate_audience_ids`) before anything is deleted."""
     validate_audience_ids(session, body)
+    members = audience_after_set(session, collection, body)  # read before the delete: it may be the stored list
     session.query(CollectionAudience).filter_by(collection_id=collection.id).delete()
-    for user_id in audience_after_set(body):
+    for user_id in members:
         session.add(CollectionAudience(collection_id=collection.id, user_id=user_id))
 
 
-def audience_after_set(body: CollectionIn) -> list[int]:
+def audience_after_set(session: Session, collection: Collection, body: CollectionIn) -> list[int]:
     """The membership :func:`set_audience` leaves behind, deduped and in request order.
 
-    Gated on the RAW ``body.audience``, NOT the row's merged value — and that distinction is the
-    whole reason this is a function. `CollectionIn.audience` defaults to "everyone", so a PATCH that
-    sends ``audience_user_ids`` ALONE clears the membership of a row that stays "subset": everyone
-    is dropped, not just the ids left out. A preview that reasoned from the merged audience instead
-    reported one person's collection going while the save removed all forty.
+    Each half of the audience comes from the request when the request sent it and from the row when it
+    did not, so a PATCH naming only the people, or only "subset", never reads the other half's default.
     """
-    if body.audience != "subset":
+    sent = body.model_fields_set
+    if (body.audience if "audience" in sent else collection.audience) != "subset":
         return []
-    return list(dict.fromkeys(body.audience_user_ids))  # dedupe, keep order
+    if "audience_user_ids" in sent:
+        return list(dict.fromkeys(body.audience_user_ids))  # dedupe, keep order
+    stored = session.query(CollectionAudience.user_id).filter_by(collection_id=collection.id)
+    return sorted(user_id for (user_id,) in stored)
 
 
 def validate_audience_ids(session: Session, body: CollectionIn) -> None:
@@ -1273,7 +1275,9 @@ def validate_audience_ids(session: Session, body: CollectionIn) -> None:
             excluded from the share filter, so silently dropping an unrecognised id is the wrong
             direction to fail in.
     """
-    wanted = audience_after_set(body)
+    if "audience" in body.model_fields_set and body.audience != "subset":
+        return
+    wanted = list(dict.fromkeys(body.audience_user_ids))
     if not wanted:
         return
     known = {user_id for (user_id,) in session.query(User.id).filter(User.id.in_(wanted)).all()}
@@ -1549,11 +1553,9 @@ def projected_snapshot(session: Session, collection: Collection, body: Collectio
 
     Every field here is one `row_snapshot` reads, resolved the way the apply path resolves it. A
     projection that drifts is a preview that lies about a deletion, which is worse than no preview at
-    all, so two tests pin it: `test_a_dry_run_projects_exactly_what_the_real_patch_produces` runs both
-    over the matrix `plan_row_changes` branches on, and
-    `test_a_dry_run_reports_the_wipe_that_ids_without_an_audience_actually_perform` covers the
-    audience branch that matrix CANNOT reach — every row in it is `audience="everyone"`, which
-    resolves to the whole roster on both sides and so agrees trivially.
+    all, so `test_a_dry_run_projects_exactly_what_the_real_patch_produces` runs both over the matrix
+    `plan_row_changes` branches on. Every row in that matrix is `audience="everyone"`, so the subset
+    branch is pinned separately in `test_api_collections_audience_merge.py`.
 
     Args:
         session: Open session, for resolving the audience against the roster.
@@ -1575,11 +1577,8 @@ def projected_snapshot(session: Session, collection: Collection, body: Collectio
         # roster right now — which is what makes a row switched to everyone drop nobody.
         audience = frozenset(user_id for (user_id,) in session.query(User.id).all())
     elif sent & {"audience", "audience_user_ids"}:
-        # ...but the MEMBERSHIP is rewritten by `set_audience`, which gates on the RAW body value.
-        # Deferring to `audience_after_set` is what keeps the two from disagreeing: read from the
-        # merged audience instead and a PATCH sending only `audience_user_ids` previews one removal
-        # where the save performs one per person on the server.
-        audience = frozenset(audience_after_set(body))
+        # The same function the save writes the membership with, so the preview cannot disagree with it.
+        audience = frozenset(audience_after_set(session, collection, body))
     else:
         audience = before["audience"]
     return {
