@@ -872,6 +872,35 @@ class TestSharedRowsAndRunControl:
         assert shared_report.breakdown, "the shared row records a breakdown"
         assert all(e["row_slug"] == "popular" for e in shared_report.breakdown)
 
+    def test_a_shared_row_asks_the_ai_nothing_whatever_the_history_counts_say(self, ctx: EngineContext, mock_plextv):
+        """A shared row is a tally of what several people watched: no one person's history reaches the AI."""
+        ctx.config.web_search_provider = "native"
+        ctx.config.favourite_count = ctx.config.older_count = 4
+        ctx.config.rows = [
+            RowSpec(
+                slug="popular",
+                name_template="Popular",
+                size=5,
+                shared=True,
+                min_watchers=2,
+                candidate_sources=["llm_web"],
+                favourite_count=4,
+                older_count=4,
+            )
+        ]
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+        histories = {
+            "sarah": [make_watched("Fargo", days_ago=1, rating_key=999), make_watched("Ten", rating_key=1010)],
+            "mike": [make_watched("Fargo", days_ago=2, rating_key=999)],
+        }
+        ctx.history_source.fetch.side_effect = lambda user, **kw: histories[user.username]
+
+        report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+
+        shared_report = next(u for u in report.users if u.slug == "shared_popular")
+        assert [p.tmdb_id for p in shared_report.picks] == [900]
+        assert ctx.curator.method_calls == []
+
     def test_a_shared_text_poster_renders_and_uploads_to_its_collection(self, ctx: EngineContext, mock_plextv):
         """Shared delivery needs the same poster artist as a private row.
 

@@ -9,14 +9,6 @@ from tests.unit.taste_support import _NativeCurator, make_policy
 
 
 class TestNothingChangesWithoutInstructions:
-    def test_a_row_with_no_instructions_keeps_its_recipe_and_pool_key_byte_for_byte(self):
-        policy = make_policy(sources=["tmdb_similar", "llm_web"])
-        plain = RowSpec(slug="plain", name_template="Plain", size=5)
-        explicit_default = RowSpec(slug="plain", name_template="Plain", size=5, ai_instructions=None)
-        assert row_recipe(policy, plain) == row_recipe(policy, explicit_default)
-        assert "guide=" not in row_recipe(policy, plain)
-        assert policy.pool_key(plain) == policy.pool_key(explicit_default)
-
     def test_the_recipe_is_the_one_stored_before_instructions_existed(self):
         """Captured from the code before #138. A stored recipe that no longer matches rebuilds the row, so a
         drift here would rebuild every AI web search row on every server the night this ships."""

@@ -206,8 +206,7 @@ def test_a_new_watch_in_one_library_does_not_rebuild_its_sibling_as_a_settings_c
     second_night = _run(ctx, mock_plextv)
 
     decisions = {s["library"]: s["decision"] for s in second_night.trace["selection"]}
-    assert decisions["TV Shows"] != "settings_changed"
-    assert decisions["Anime"] != "settings_changed"
+    assert decisions == {"TV Shows": "refreshed", "Anime": "seed_moved"}
 
 
 @pytest.mark.parametrize("name", ["✨ {library_name} Picked for You", "Fresh finds"])
@@ -335,7 +334,7 @@ def test_a_library_moving_in_or_out_of_the_split_is_not_a_settings_change(ctx: E
             size=5,
             media="both",
             max_seeds=1,
-            refresh_days=8,
+            refresh_days=1,  # due on any date, so the decisions below do not depend on today
             candidate_sources=["tmdb_similar", "llm_web"],
         )
     ]
@@ -357,8 +356,8 @@ def test_a_library_moving_in_or_out_of_the_split_is_not_a_settings_change(ctx: E
     second_night = _run(ctx, mock_plextv)
 
     decisions = {s["library"]: s["decision"] for s in second_night.trace["selection"]}
-    assert {"Movies", "4K Movies"} <= decisions.keys(), decisions
-    assert "settings_changed" not in decisions.values(), decisions
+    # TV Shows had no row the night before, so it is built for the first time.
+    assert decisions == {"Movies": "refreshed", "4K Movies": "refreshed", "TV Shows": "rebuilt"}
 
 
 def test_the_trace_lists_every_library_s_own_seeds(ctx: EngineContext, mock_plextv):

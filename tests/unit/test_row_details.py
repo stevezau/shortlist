@@ -59,9 +59,17 @@ class TestNothingManaged:
         """The upgrade case, and every agregarr user's: both fields empty, no ledger record. A value
         another tool set must survive, so the collection is not even looked at."""
         plex = MagicMock(spec=PlexClient)
-        untouchable = MagicMock(spec=[])  # any attribute read raises
+        read: list[str] = []
 
-        written, changes = _apply(plex, untouchable, _spec())
+        class Untouchable:
+            def __getattr__(self, name: str):
+                # Recorded, not just raised: the code reads with `getattr(..., None)`, which swallows it.
+                read.append(name)
+                raise AttributeError(name)
+
+        written, changes = _apply(plex, Untouchable(), _spec())
+
+        assert read == []
 
         assert written == WrittenDetails()
         assert changes == {}
