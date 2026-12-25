@@ -570,8 +570,38 @@ def _ledger_keys(session, slug: str) -> dict[str, set[int]]:
     return keys
 
 
-def forget_user_deliveries(session, user_slug: str) -> None:
-    """Drop every ledger row for one person — their whole label was just removed from Plex.
+def remove_and_record(
+    ctx,
+    removed: list[str],
+    forget: Callable[[set[str] | None], None],
+    *,
+    dry_run: bool,
+    in_sections: set[str] | None = None,
+    **match,
+) -> None:
+    """`remove_row_collections`, recording what went even when a later library fails.
+
+    Appends the deleted titles to ``removed`` (rule 10), then calls ``forget`` with the libraries whose ledger
+    entries are now dead: ``in_sections`` (None = every library, including ones Plex no longer lists) after a
+    full walk, only those a collection was deleted from after a failed one. A dry run forgets nothing.
+    """
+    gone: list[tuple[str, str]] = []
+    done = False
+    try:
+        removed.extend(
+            remove_row_collections(ctx.plex, ctx.config, dry_run=dry_run, in_sections=in_sections, gone=gone, **match)
+        )
+        done = True
+    finally:
+        if not done:
+            removed.extend(title for _, title in gone)
+        if not dry_run and (done or gone):
+            forget(in_sections if done else {key for key, _ in gone})
+
+
+def forget_user_deliveries(session, user_slug: str, in_sections: set[str] | None = None) -> None:
+    """Drop every ledger row for one person — their whole label was just removed from Plex. ``in_sections``
+    limits it to those libraries, for a removal that stopped part way.
 
     `user.cleanup` deletes ALL of a user's collections at once (disable, or leaving the share), which
     the per-row `_forget_deliveries` never sees. Without this the ledger keeps pointing at ratingKeys
@@ -581,8 +611,11 @@ def forget_user_deliveries(session, user_slug: str) -> None:
     """
     from shortlist.server.services.delivery_snapshots import close_snapshots
 
-    close_snapshots(session, user_slug=user_slug)
-    session.query(Delivery).filter_by(user_slug=user_slug).delete(synchronize_session=False)
+    close_snapshots(session, user_slug=user_slug, libraries=in_sections)
+    query = session.query(Delivery).filter_by(user_slug=user_slug)
+    if in_sections is not None:
+        query = query.filter(Delivery.library_key.in_(in_sections))
+    query.delete(synchronize_session=False)
 
 
 def _forget_deliveries(
@@ -762,36 +795,34 @@ def reconcile_row_removal(
         # by the privacy pass the caller queues, not a per-user collection to remove here.
         if only_user_ids is None:
             ledger_slug = f"{SHARED_SLUG_PREFIX}_{slug}"
-            # The ledger records collections that EXIST, as the per-person branch below keeps it — and only after
-            # a real removal. A kept key is handed dead to the row's next delivery, credits plays to a collection
-            # that is gone (`watch_events.RowMembership`), and, once Plex reuses it, makes another row's key
-            # ambiguous so that row loses its handle too. So one library at a time, each forgotten as soon as its
-            # removal returns: a PMS failure in a later library must not keep the key of one already deleted.
+
+            def forget_shared(libraries: set[str] | None) -> None:
+                with state.sessions() as session:
+                    _forget_deliveries(session, slug, {ledger_slug}, libraries)
+                    session.commit()
+
+            # The ledger records collections that EXIST, as the per-person branch below keeps it. A kept key is
+            # handed dead to the row's next delivery, credits plays to a collection that is gone
+            # (`watch_events.RowMembership`), and, once Plex reuses it, makes another row's key ambiguous. So one
+            # library at a time, each forgotten as soon as its removal returns.
             # `sections()` is cached on the client, so walking it here costs no extra reads.
             for section in ctx.plex.sections():
                 section_key = str(section.key)
                 if in_sections is not None and section_key not in in_sections:
                     continue
-                removed.extend(
-                    remove_row_collections(
-                        ctx.plex,
-                        ctx.config,
-                        label=f"{SHARED_LABEL_PREFIX}{slug}",
-                        displays=None,
-                        dry_run=dry_run,
-                        in_sections={section_key},
-                    )
+                remove_and_record(
+                    ctx,
+                    removed,
+                    forget_shared,
+                    dry_run=dry_run,
+                    in_sections={section_key},
+                    label=f"{SHARED_LABEL_PREFIX}{slug}",
+                    displays=None,
                 )
-                if not dry_run:
-                    with state.sessions() as session:
-                        _forget_deliveries(session, slug, {ledger_slug}, {section_key})
-                        session.commit()
             # And the whole scope once every library is done, for an entry naming a library Plex no longer lists:
             # no collection can exist there, and no walk above reaches it.
             if not dry_run:
-                with state.sessions() as session:
-                    _forget_deliveries(session, slug, {ledger_slug}, in_sections)
-                    session.commit()
+                forget_shared(in_sections)
         return dry_run
     with state.sessions() as session:
         keys_by_user = _ledger_keys(session, slug)
@@ -805,26 +836,25 @@ def reconcile_row_removal(
         rating_keys = keys_by_user.get(user["slug"], set())
         if not displays and not rating_keys:
             return
-        removed.extend(
-            remove_row_collections(
-                ctx.plex,
-                ctx.config,
-                label=f"{LABEL_PREFIX}_{user['slug']}",
-                displays=displays,
-                rating_keys=rating_keys,
-                dry_run=dry_run,
-                in_sections=in_sections,
-                claimed_titles=_claimed_titles(ctx, user, other_rows),
-            )
-        )
-        # The ledger records collections that EXIST. Only after a real removal — a dry run changed nothing,
-        # and forgetting there would leave the next live attempt with no ledger to address by. Per person, as
-        # soon as theirs returns: a walk that fails on someone later must not keep entries for collections it
-        # already deleted, since the nightly sweep of a shared row's per-person copies tries every such key.
-        if not dry_run:
+
+        def forget_person(libraries: set[str] | None) -> None:
+            # Per person, as soon as theirs returns: the nightly sweep of a shared row's per-person copies tries
+            # every key left behind.
             with state.sessions() as session:
-                _forget_deliveries(session, slug, {user["slug"]}, in_sections)
+                _forget_deliveries(session, slug, {user["slug"]}, libraries)
                 session.commit()
+
+        remove_and_record(
+            ctx,
+            removed,
+            forget_person,
+            dry_run=dry_run,
+            in_sections=in_sections,
+            label=f"{LABEL_PREFIX}_{user['slug']}",
+            displays=displays,
+            rating_keys=rating_keys,
+            claimed_titles=_claimed_titles(ctx, user, other_rows),
+        )
 
     _walk_row_collections(
         ctx,

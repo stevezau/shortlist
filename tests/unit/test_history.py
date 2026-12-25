@@ -763,3 +763,47 @@ class TestWatchStampsRecordedFromARealServer:
     def test_the_show_reads_as_only_played_earlier(self):
         item = self._item("show")
         assert item is not None and item.only_played_earlier
+
+
+def _film(title: str, tmdb_id: int | None, year: int, days_ago: int = 1, **kw):
+    return make_watched(title, days_ago=days_ago, tmdb_id=tmdb_id, year=year, **kw)
+
+
+class TestOneTitleIsOneTmdbId:
+    """Two films can share a name, and one film can carry two names: the TMDB id says which is which."""
+
+    def test_two_same_named_films_are_two_seeds_and_two_recent_watches(self):
+        history = [_film("Dune", 438631, 2021, 1), _film("Dune", 841, 1984, 2)]
+
+        assert [s.tmdb_id for s in derive_seeds(history, lambda w: None)] == [438631, 841]
+        assert [w.tmdb_id for w in distinct_recent(history, limit=5)] == [438631, 841]
+
+    @pytest.mark.parametrize("ruled_out", ["blocked", "disliked"])
+    def test_ruling_one_same_named_film_out_leaves_the_other_seeding(self, ruled_out):
+        history = [_film("Dune", 438631, 2021, 1), _film("Dune", 841, 1984, 2)]
+        kwargs = {"blocked": {438631}} if ruled_out == "blocked" else {"disliked": {(438631, MediaType.MOVIE)}}
+
+        assert [s.tmdb_id for s in derive_seeds(history, lambda w: None, **kwargs)] == [841]
+
+    def test_one_film_under_two_library_titles_is_one_seed_named_by_its_newest_watch(self):
+        history = [_film("Amelie", 194, 2001, 9), _film("Amélie", 194, 2001, 1)]
+
+        [seed] = derive_seeds(history, lambda w: None)
+
+        assert (seed.title, seed.watch_count, seed.recency_days) == ("Amélie", 2, 0)
+        assert [w.title for w in distinct_recent(history, limit=5)] == ["Amélie"]
+
+    def test_a_copy_with_no_id_joins_the_copy_with_the_same_title_and_year(self):
+        history = [_film("Heat", None, 1995, 1), _film("Heat", 949, 1995, 2), _film("Heat", None, 1986, 3)]
+
+        seeds = derive_seeds(history, lambda w: None)
+
+        assert [(s.tmdb_id, s.watch_count) for s in seeds] == [(949, 2)]
+        assert [(w.tmdb_id, w.year) for w in distinct_recent(history, limit=5)] == [(None, 1995), (None, 1986)]
+
+    def test_a_copy_the_resolver_places_on_a_known_id_is_counted_with_it(self):
+        history = [_film("Heat", 949, 1995, 2), _film("Heat (Director's Cut)", None, 1995, 1)]
+
+        [seed] = derive_seeds(history, lambda w: 949)
+
+        assert (seed.watch_count, seed.title) == (2, "Heat (Director's Cut)")

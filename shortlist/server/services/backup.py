@@ -280,12 +280,20 @@ def _passes_integrity_check(path: Path) -> bool:
     return rows == [("ok",)] and has_version
 
 
+class BackupFromNewerVersion(Exception):
+    """The backup asked for was made by a newer Shortlist, so this one could not start on it."""
+
+
 def _has_an_unknown_revision(path: Path) -> bool:
     """True when `path` is stamped at a revision this version has no migration for, as a newer one's is.
 
     Restoring it would swap the database in, and then every boot would refuse it.
+
+    Raises:
+        sqlite3.Error: the file could not be read as a database.
     """
-    with closing(sqlite3.connect(path)) as con:
+    # immutable: a backup is never written again, and a plain open would leave `-wal`/`-shm` beside it.
+    with closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)) as con:
         stamps = {row[0] for row in con.execute("SELECT * FROM alembic_version")}
     _, known = script_revisions(str(ALEMBIC_DIR))
     return bool(stamps - known)
@@ -421,6 +429,9 @@ def request_restore(config_dir: Path, backup_name: str) -> bool:
 
     The running app keeps the database it has open until the restart; `apply_pending_restore` swaps
     the backup in at the start of the next boot, where nothing has the database open yet.
+
+    Raises:
+        BackupFromNewerVersion: a newer Shortlist made it; nothing is queued.
     """
     try:
         backup_name = safe_backup_name(backup_name)
@@ -431,6 +442,12 @@ def request_restore(config_dir: Path, backup_name: str) -> bool:
     if _is_partial(backup_name) or not (config_dir / BACKUP_SUBDIR / backup_name).exists():
         logger.error("backup not found: {}", backup_name)
         return False
+    try:
+        newer = _has_an_unknown_revision(config_dir / BACKUP_SUBDIR / backup_name)
+    except sqlite3.Error:
+        newer = False  # a damaged file: the integrity check refuses it when the restore is applied
+    if newer:
+        raise BackupFromNewerVersion(backup_name)
     queued = {"backup": backup_name, "requested_at": datetime.now(UTC).isoformat()}
     (config_dir / RESTORE_PENDING).write_text(json.dumps(queued))
     logger.warning("restore of {} queued — it is applied when Shortlist next starts", backup_name)

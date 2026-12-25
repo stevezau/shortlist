@@ -40,7 +40,7 @@ from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import UNINSTALLED_AT_KEY, SettingsStore
 
 _TOKEN_CREATED_KEY = "api.token_created_at"
 
@@ -108,7 +108,8 @@ async def api_token_status(request: Request) -> dict:
     """
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
-        token = store.get(API_TOKEN_KEY)
+        # One this secret.key cannot read no longer works, so the card offers a new one.
+        token = store.readable_secret(API_TOKEN_KEY)
         return {
             "enabled": bool(token),
             "created_at": store.get(_TOKEN_CREATED_KEY) or None,
@@ -190,8 +191,17 @@ class LogsOut(PassthroughModel):
     file: str | None  # None when there is no log file yet
 
 
+#: Longer than the name searches: people paste part of an error line in.
+_MAX_LOG_SEARCH = 1000
+
+
 @_authed.get("/logs", response_model=LogsOut)
-async def logs(request: Request, level: str = "DEBUG", q: str = "", limit: int = 1000) -> dict:
+async def logs(
+    request: Request,
+    level: str = "DEBUG",
+    q: str = Query("", max_length=_MAX_LOG_SEARCH),
+    limit: int = Query(1000, ge=1, le=5000),
+) -> dict:
     """The rotating log file, parsed and filtered, so a problem can be diagnosed without `docker logs`.
 
     Every line is redacted before it leaves the server.
@@ -202,7 +212,7 @@ async def logs(request: Request, level: str = "DEBUG", q: str = "", limit: int =
             request.app.state.config_dir,
             level=normalize_level(level),
             query=q,
-            limit=max(1, min(limit, 5000)),
+            limit=limit,
         ),
     )
 
@@ -531,6 +541,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
         if not body.dry_run:
             for row in enabled_rows:
                 row.enabled = False
+            SettingsStore(session).set(UNINSTALLED_AT_KEY, datetime.now(UTC).isoformat())
             session.commit()
     if not body.dry_run:
         rebuild_schedule(request.app)
@@ -899,10 +910,16 @@ async def restore_backup_endpoint(
     # let the shutdown checkpoint write the old database back over the restored one. backups.apply_pending_restore
     # swaps it in at boot, takes the pre-restore copy there, and audits it in the restored database. The shared-
     # exclude prune is the only un-hiding path Shortlist has (rule 10).
-    from shortlist.server.services.backup import request_restore
+    from shortlist.server.services.backup import BackupFromNewerVersion, request_restore
 
     state = request.app.state
-    ok = await asyncio.get_running_loop().run_in_executor(None, request_restore, state.config_dir, body.name)
+    try:
+        ok = await asyncio.get_running_loop().run_in_executor(None, request_restore, state.config_dir, body.name)
+    except BackupFromNewerVersion:
+        raise HTTPException(
+            status_code=409,
+            detail="This backup was made by a newer Shortlist. Update Shortlist, then restore it.",
+        ) from None
     if not ok:
         raise HTTPException(status_code=404, detail="backup not found")
     with state.sessions() as session:

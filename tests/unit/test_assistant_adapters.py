@@ -287,6 +287,22 @@ def test_cache_refresh_is_bounded_and_cannot_smuggle_a_job_payload(setup_env):
         )
 
 
+def test_an_applied_cache_refresh_needs_no_job(setup_env):
+    env = setup_env
+    applied: list[dict] = []
+    adapter = MaintenanceAdapter(SimpleNamespace(sessions=env.sessions, secrets=None))
+    service = ChangeService(env.sessions, {"maintenance": adapter}, apply_local=applied.extend)
+    plan = service.prepare(env.principal, "maintenance", {"task": "cache.refresh"})
+    service.approve(plan["change_id"], owner_account_id=env.principal.owner_account_id)
+
+    receipt = service.apply(env.principal, plan["change_id"], "cache-once")
+
+    assert receipt["status"] == "completed"
+    assert applied == [{"kind": "cache.invalidate", "payload": {}}]
+    with env.sessions() as session:
+        assert list(session.scalars(select(Job))) == []
+
+
 def test_request_intent_rejects_duplicates_and_unbounded_batches():
     with pytest.raises(ValueError):
         RequestIntent(action="send", candidate_ids=[1, 1])

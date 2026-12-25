@@ -75,7 +75,7 @@ def validate_assistant_values(intent: SettingsIntent) -> None:
             selected = value if definition.value_type in {ValueType.STRING_LIST, ValueType.INTEGER_LIST} else [value]
             if any(item not in options for item in selected):
                 raise ValueError(f"{key} is not one of the catalog's supported options.")
-        if definition.range is not None and not definition.range.minimum <= value <= definition.range.maximum:
+        if definition.range is not None and not definition.range.contains(value):
             raise ValueError(f"{key} is outside its supported range.")
 
 

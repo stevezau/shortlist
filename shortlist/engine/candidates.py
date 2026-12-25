@@ -18,7 +18,6 @@ from __future__ import annotations
 
 import json
 import math
-import re
 import threading
 from collections import Counter, defaultdict
 from collections.abc import Callable, Hashable
@@ -26,11 +25,14 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from functools import partial
 
+import httpx
 from loguru import logger
 
+from shortlist.engine.breaker import TRIP_AFTER, Breaker
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.search import (
     SearchResult,
+    SearchServerError,
     SearchUnavailable,
     TitleCandidate,
     WebSearchProvider,
@@ -49,7 +51,7 @@ from shortlist.engine.limits import LookupGuard
 from shortlist.engine.models import MAX_ROW_SIZE, Attribution, Candidate, MediaType, Seed, UserProfile
 from shortlist.engine.ranking import discount_web_only
 from shortlist.engine.taste import TastePrompt
-from shortlist.engine.title_match import TitleSet
+from shortlist.engine.title_match import TitleSet, title_words
 from shortlist.engine.web_guidance import Guidance
 
 # One cached web search PER recent title (Exa bills per search): cache the RESULTS by (media, tmdb_id)
@@ -220,6 +222,7 @@ def web_recommendations(
     stats: GatherStats,
     *,
     cache: Cache | None = None,
+    breaker: Breaker | None = None,
     recent_count: int = _WEB_SEARCH_MAX_TITLES,
     guidance: Guidance | None = None,
     taste: TastePrompt | None = None,
@@ -268,6 +271,7 @@ def web_recommendations(
             web_trace,
             watched=watched,
             cache=cache,
+            breaker=breaker,
             recent_count=recent_count,
             guidance=guidance,
             taste=taste,
@@ -369,6 +373,7 @@ def _web_via_search(
     *,
     watched: TitleSet,
     cache: Cache | None = None,
+    breaker: Breaker | None = None,
     recent_count: int = _WEB_SEARCH_MAX_TITLES,
     guidance: Guidance | None = None,
     taste: TastePrompt | None = None,
@@ -391,6 +396,7 @@ def _web_via_search(
     ``watched`` is the person's watched titles, built once by `web_recommendations`.
     """
     cache = cache or NullCache()
+    breaker = breaker or Breaker()
     trace_queries: list[dict] = []
     per_seed: list[list[SearchResult]] = []
     per_seed_titles: list[list[TitleCandidate]] = []
@@ -416,7 +422,7 @@ def _web_via_search(
         bought = False  # whether this gather paid for the search, rather than reusing one
         if stored is None:
             try:
-                payload, bought = _buy_search(search, cache, key, query, per_query, structured, stats)
+                payload, bought = _buy_search(search, cache, breaker, key, query, per_query, structured, stats)
             except Exception as e:
                 # One seed's failure must not cost the other nine. Exa's deeper modes take ~10s against a 100s
                 # ceiling at its CDN, and a request that exceeds it comes back as an HTML 524.
@@ -556,17 +562,10 @@ def _seeds_to_search(
     return searched
 
 
-_NON_WORD = re.compile(r"[^a-z0-9]+")
-
-
-def _normalised(text: str) -> str:
-    return _NON_WORD.sub(" ", text.lower()).strip()
-
-
 def _named_in(title: str, text: str) -> bool:
     """Whether ``title`` appears in ``text`` as whole words, ignoring case and punctuation."""
-    needle = _normalised(title)
-    return len(needle) >= _MIN_SNIPPET_TITLE_CHARS and f" {needle} " in f" {_normalised(text)} "
+    needle = title_words(title)
+    return len(needle) >= _MIN_SNIPPET_TITLE_CHARS and f" {needle} " in f" {title_words(text)} "
 
 
 def _credit_proposals(
@@ -614,15 +613,15 @@ def _credit_by_because(recs: list[dict], listed: list[Seed]) -> None:
     """
     for rec in recs:
         named = rec.get("because")
-        if "for" in rec or not isinstance(named, str) or not _normalised(named):
+        if "for" in rec or not isinstance(named, str) or not title_words(named):
             continue
-        wanted = _normalised(named)
-        matches = {(s.tmdb_id, s.media_type): s for s in listed if _normalised(s.title) == wanted}
+        wanted = title_words(named)
+        matches = {(s.tmdb_id, s.media_type): s for s in listed if title_words(s.title) == wanted}
         if not matches:
             # A model asked for a because on every title shortens about 1 in 15 of them ("Mission Impossible"
             # for "Mission: Impossible - Dead Reckoning", measured 2026-10-11). A whole-word prefix names a watch
             # only when it fits exactly one, so "Alien" credits nothing beside "Alien: Romulus" and "Alien: Earth".
-            matches = {(s.tmdb_id, s.media_type): s for s in listed if _shortens(wanted, _normalised(s.title))}
+            matches = {(s.tmdb_id, s.media_type): s for s in listed if _shortens(wanted, title_words(s.title))}
         if len(matches) == 1:
             rec["for"] = list(matches.values())
 
@@ -716,8 +715,15 @@ def _is_unusable_answer(error: Exception) -> bool:
     return isinstance(error, ValueError)
 
 
+def _is_no_answer(error: Exception) -> bool:
+    """Did the search backend fail to answer at all (timeout, connection, 5xx), rather than answer badly?"""
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code >= 500
+    return isinstance(error, httpx.TransportError | SearchServerError)
+
+
 def _buy_search(
-    search, cache: Cache, key: str, query: str, per_query: int, structured: bool, stats: GatherStats
+    search, cache: Cache, breaker: Breaker, key: str, query: str, per_query: int, structured: bool, stats: GatherStats
 ) -> tuple[dict, bool]:
     """A search the cache lacked, bought once however many people need it at the same moment.
 
@@ -729,9 +735,19 @@ def _buy_search(
         stored = cache.get(key)
         if stored is not None:
             return json.loads(stored), False
+        if breaker.open:
+            raise SearchUnavailable(f"{search.name} has stopped answering, so it is not asked again this run")
         try:
             payload = _search_one_seed(search, query, per_query, structured)
         except Exception as e:
+            if not _is_no_answer(e):
+                breaker.succeeded()
+            elif breaker.failed():
+                logger.warning(
+                    "llm_web: {} did not answer {} searches in a row; not searching again this run",
+                    search.name,
+                    TRIP_AFTER,
+                )
             if _is_unusable_answer(e):
                 stats.exa_searches += 1  # an unparseable 200 is still billed
                 # Remembered briefly so a stuck title is not re-billed by every user in the same run, flagged
@@ -739,6 +755,7 @@ def _buy_search(
                 # title and is never cached.
                 cache.set(key, json.dumps({"results": [], "titles": [], "failed": True}), _FAILED_CACHE_TTL_S)
             raise
+        breaker.succeeded()
         stats.exa_searches += 1
         cache.set(key, json.dumps(payload), _cache_ttl(payload, structured))
         return payload, True
@@ -1137,9 +1154,10 @@ def mark_shared_genres(
         seed = candidate.top_seed
         if seed is None:
             continue
+        candidate.attributions = [a for a in candidate.attributions if a.signal != "genre"]
         names = genres_for(seed.media_type)
-        theirs = {_normalised(names[gid]): names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names}
-        shared = [theirs[key] for genre in candidate.genres if (key := _normalised(genre)) in theirs]
+        theirs = {title_words(names[gid]): names[gid] for gid in _seed_genre_ids(tmdb, seed) if gid in names}
+        shared = [theirs[key] for genre in candidate.genres if (key := title_words(genre)) in theirs]
         detail = " and ".join(shared[:_REASON_MAX_GENRES]).lower()
         candidate.attributions.append(Attribution("genre", seed.title, seed.tmdb_id, detail))
 
@@ -1167,6 +1185,72 @@ class _SourceGuard(LookupGuard):
         return "; ".join(parts)
 
 
+def _describe(candidate: Candidate, item: dict, genre_names: dict[int, str]) -> None:
+    """Fill in a candidate from TMDB's own item for it. TMDB's genre names replace any another source gave: they
+    are what exclusions, genre avoidance and a pick's reason compare against."""
+    date = item.get("release_date") or item.get("first_air_date") or ""
+    candidate.genres = [genre_names[g] for g in item.get("genre_ids", []) if g in genre_names]
+    candidate.year = candidate.year or (int(date[:4]) if len(date) >= 4 and date[:4].isdigit() else None)
+    candidate.rating = float(item.get("vote_average") or 0.0)
+    candidate.vote_count = int(item.get("vote_count") or 0)
+    candidate.poster_path = candidate.poster_path or (item.get("poster_path") or "")
+    candidate.overview = candidate.overview or (item.get("overview") or "")
+    candidate.language = candidate.language or str(item.get("original_language") or "").lower()
+    candidate.described = True
+
+
+def describe_library_titles(
+    tmdb: TmdbClient,
+    candidates: list[Candidate],
+    library_index: dict[MediaType, dict[int, int]],
+    *,
+    excluded_genres: set[str],
+    dropped: list[tuple[Candidate, str]],
+) -> list[Candidate]:
+    """Describe from TMDB the library's titles that only a source without TMDB's data named (Trakt).
+
+    Only titles a library holds are looked up, from the cached details read: they are the ones that can reach a
+    row. One TMDB cannot describe loses the other source's genre words, and is left out when the person excludes
+    any genre: an exclusion is often a parent's, so "we couldn't check" is not a reason to show the title.
+
+    Args:
+        tmdb: The TMDB client.
+        candidates: The gathered pool; its candidates are updated in place.
+        library_index: media_type -> {tmdb_id -> ratingKey}.
+        excluded_genres: The person's genre exclusions.
+        dropped: Out-list for the run trace, as ``filter_candidates`` fills it.
+
+    Returns:
+        ``candidates`` without the ones left out.
+    """
+    guard = LookupGuard()
+    described: list[Candidate] = []
+    unchecked: set[int] = set()
+
+    def lookup(candidate: Candidate) -> tuple[dict, dict[int, str]] | None:
+        item = tmdb.list_item(candidate.tmdb_id, candidate.media_type)
+        return (item, tmdb.genre_names(candidate.media_type)) if item else None
+
+    for candidate in candidates:
+        if candidate.described or candidate.tmdb_id not in library_index.get(candidate.media_type, {}):
+            continue
+        got = guard.call(candidate.title, partial(lookup, candidate))
+        found = got[0] if got else None
+        if found:
+            _describe(candidate, *found)
+            described.append(candidate)
+            continue
+        candidate.genres = []
+        if excluded_genres:
+            unchecked.add(id(candidate))
+            dropped.append((candidate, "excluded_genre"))
+    if guard.failures:
+        logger.warning("TMDB could not describe {} title(s) another source found ({})", guard.failures, guard.reason)
+    # Their genre reason was worked out from the other source's words, so work it out again.
+    mark_shared_genres(tmdb, described, tmdb.genre_names)
+    return [c for c in candidates if id(c) not in unchecked]
+
+
 def gather_candidates(
     tmdb: TmdbClient,
     seeds: list[Seed],
@@ -1176,6 +1260,7 @@ def gather_candidates(
     profile: UserProfile | None = None,
     trakt: TraktClient | None = None,
     search: WebSearchProvider | None = None,
+    search_breaker: Breaker | None = None,
     web_search_mode: str = "native",
     web_search_cache: Cache | None = None,
     recent_count: int = _WEB_SEARCH_MAX_TITLES,
@@ -1200,6 +1285,8 @@ def gather_candidates(
     ``curator``/``profile`` are only needed by the ``llm_web`` source and ``trakt`` by the Trakt
     source; the TMDB sources ignore them. ``search``/``web_search_mode`` drive the ``llm_web``
     source's external-search backend (Exa, SearXNG or Keenable) — ``search`` is None when none is configured.
+    ``search_breaker`` is the run's, so a backend that stopped answering is not asked again; None gives this
+    call its own.
     ``web_guidance`` is the row's AI instructions for that source's prompt (#138); None = built-in.
     ``taste`` and the favourite and older seeds and counts widen what the AI sees of the person's history
     (#152); see `web_recommendations`. The defaults send exactly what this source has always sent.
@@ -1257,20 +1344,10 @@ def gather_candidates(
     def add(item: dict, media_type: MediaType, source: str, affinity: float | None = None) -> Candidate:
         key = (item["id"], media_type)
         if key not in pool:
-            date = item.get("release_date") or item.get("first_air_date") or ""
-            gmap = genres_for(media_type)
-            pool[key] = Candidate(
-                tmdb_id=item["id"],
-                title=item.get("title") or item.get("name") or "",
-                media_type=media_type,
-                year=int(date[:4]) if len(date) >= 4 and date[:4].isdigit() else None,
-                genres=[gmap[g] for g in item.get("genre_ids", []) if g in gmap],
-                rating=float(item.get("vote_average") or 0.0),
-                vote_count=int(item.get("vote_count") or 0),
-                poster_path=item.get("poster_path") or "",
-                overview=item.get("overview") or "",
-                language=str(item.get("original_language") or "").lower(),
-            )
+            title = item.get("title") or item.get("name") or ""
+            pool[key] = Candidate(tmdb_id=item["id"], title=title, media_type=media_type, described=False)
+        if not pool[key].described:
+            _describe(pool[key], item, genres_for(media_type))
         # Artwork folds like the rest: Trakt (`merge()`) has no poster to give, so a title it found before AI web search
         # or the season titles did would otherwise keep "" and cost a detail call in `request_missing` while a
         # response carrying the poster was in hand. Same rule `accumulate` uses.
@@ -1295,7 +1372,12 @@ def gather_candidates(
         key = (tmdb_id, media_type)
         if key not in pool:
             pool[key] = Candidate(
-                tmdb_id=tmdb_id, title=title, media_type=media_type, year=year, genres=list(genres or [])
+                tmdb_id=tmdb_id,
+                title=title,
+                media_type=media_type,
+                year=year,
+                genres=list(genres or []),
+                described=False,
             )
         pool[key].sources.add(source)
         return pool[key]
@@ -1446,6 +1528,7 @@ def gather_candidates(
                 LLM_WEB_K,
                 stats,
                 cache=web_search_cache,
+                breaker=search_breaker,
                 recent_count=recent_count,
                 guidance=web_guidance,
                 taste=taste,

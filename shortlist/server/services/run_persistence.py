@@ -1658,6 +1658,8 @@ def _emit_request_events(session: Session, run_id: int, report, waiting: int = 0
             _add_event(session, "requests.incomplete_config", "warning", run_id, dry_run=report.dry_run, detail=msg)
     if report.requests is not None and report.requests.ratings_rate_limited:
         _add_event(session, "requests.rate_limited", "warning", run_id, dry_run=report.dry_run)
+    if report.requests is not None and report.requests.ratings_unavailable:
+        _add_event(session, "requests.ratings_unavailable", "warning", run_id, dry_run=report.dry_run)
     # A run that asked for nothing still emits an event: otherwise "Shortlist has sent Radarr nothing
     # for five days" leaves no trace in the app beyond one INFO line in the
     # container log. Record the shape of the zero: how many titles cleared the base floors, how many
@@ -1691,6 +1693,7 @@ def _emit_request_events(session: Session, run_id: int, report, waiting: int = 0
             users=population,
             demand_floor=report.requests.demand_floor,
             demand_unreachable=unreachable,
+            ratings_unavailable=report.requests.ratings_unavailable,
         )
     # Written when the pass queued OR sent anything. `outcomes` holds only what was asked of an Arr, so
     # gating on it alone left a night that queued 51 titles for approval with no audit record at all.
@@ -1886,6 +1889,7 @@ def _finalize_run(
         "requests_pool": report.requests.pool_size if report.requests else 0,
         "requests_examined": report.requests.examined if report.requests else 0,
         "requests_lookups": report.requests.lookups_spent if report.requests else 0,
+        "requests_ratings_unavailable": bool(report.requests and report.requests.ratings_unavailable),
         "llm_tokens": sum(u.llm_tokens for u in report.users),
         # The output share of that total, which the provider bills at a higher rate. Absent on runs
         # recorded before it was measured — the UI then shows the total alone.
