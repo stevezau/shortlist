@@ -13,15 +13,16 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, tzinfo
 from typing import Any
 
-from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
+from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_MISSED, JobExecutionEvent
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.base import BaseTrigger
 from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 from loguru import logger
 
-from shortlist.server.db.models import Collection, Job
-from shortlist.server.schedule_defaults import DEFAULT_CRONS, SCHEDULE_MISSED_SCOPE
+from shortlist.server.db.models import Collection, Job, Run
+from shortlist.server.safe_mode import force_dry_run
+from shortlist.server.schedule_defaults import DEFAULT_CRONS, SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.settings_store import SettingsStore
 
 _JOB_PREFIX = "row-schedule::"
@@ -146,6 +147,27 @@ def _local_now() -> datetime:
     return datetime.now().astimezone()
 
 
+def _run_already_waiting(app, collection_ids: list[int]) -> int | None:
+    """The id of a queued scheduled run for exactly these rows, or None.
+
+    Without this a cron shorter than its run queues one more identical run per fire, for as long as the server
+    is up, and every queued run blocks the writer jobs. A run that has started does not count, so one run
+    always waits and a late fire still leads to a run.
+    """
+    with app.state.sessions() as session:
+        rows = session.query(Collection.slug).filter(Collection.id.in_(collection_ids), Collection.enabled.is_(True))
+        wanted = {slug for (slug,) in rows}
+        queued = session.query(Run).filter(
+            Run.status == "queued", Run.trigger == "schedule", Run.dry_run.is_(force_dry_run())
+        )
+        for run in queued:
+            scope = (run.stats or {}).get("scope") or {}
+            # `is_running`: a queued record no task in this process owns would otherwise block the cron for good.
+            if set(scope.get("row_slugs") or []) == wanted and app.state.run_service.is_running():
+                return run.id
+    return None
+
+
 def _make_job(app, cron: str, collection_ids: list[int]):
     last_slot: datetime | None = None
 
@@ -162,6 +184,9 @@ def _make_job(app, cron: str, collection_ids: list[int]):
         last_slot = slot
         logger.info("scheduled run firing: cron '{}' for {} row(s)", cron, len(collection_ids))
         try:
+            if (waiting := _run_already_waiting(app, collection_ids)) is not None:
+                logger.info("scheduled run skipped: run {} for the same rows is still waiting to start", waiting)
+                return
             await app.state.run_service.start_run(trigger="schedule", dry_run=False, collection_ids=collection_ids)
         except Exception:
             # Unguarded, this exception escapes into APScheduler and the run silently never happens —
@@ -169,6 +194,7 @@ def _make_job(app, cron: str, collection_ids: list[int]):
             # start_run only inserts a Run row + spawns the background task here; the token-bearing Plex
             # I/O runs inside _execute (its own redaction), so this traceback never carries a secret.
             logger.exception("scheduled run failed to start (cron '{}', {} row(s))", cron, len(collection_ids))
+            _record_start_failure(app, _job_id(cron), "Scheduled run")
 
     return fire
 
@@ -209,6 +235,8 @@ async def _queue_and_drain(app, kind: str, payload: dict | None = None) -> None:
         jobs.enqueue(app.state.sessions, kind, payload or {})
     except Exception:
         logger.exception("could not queue {}", kind)
+        entry = next(entry for entry in jobs.CATALOG if entry.kind == kind)
+        _record_start_failure(app, entry.schedule_job_id or kind, entry.label)
         return
     await jobs.drain_now(app.state, f"scheduled {kind}")
 
@@ -411,6 +439,58 @@ def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
     scheduler.add_job(sweep, "interval", minutes=5, id=JOBS_SWEEP_JOB_ID, max_instances=1, replace_existing=True)
 
 
+def _job_label(job_id: str) -> str | None:
+    """The Jobs page's name for a scheduler id, or None for a timer it does not list."""
+    from shortlist.server.services.jobs import CATALOG
+
+    return next((entry.label for entry in CATALOG if entry.schedule_job_id == job_id), None)
+
+
+def _write_off_loop(write: Callable[..., None], *args: object) -> None:
+    """Call a blocking audit writer without stalling the event loop, when one is running.
+
+    A missed or failed start often means the loop is congested or the database is locked; a commit waiting
+    out another writer's lock on the loop would stall it for up to the busy timeout. The writer logs its own
+    failure, so the future is never left holding an unretrieved exception.
+    """
+    try:
+        loop = asyncio.get_running_loop()
+    except RuntimeError:
+        write(*args)  # no loop to stall (a synchronous dispatch)
+        return
+    loop.run_in_executor(None, write, *args)
+
+
+def _write_start_failure(app, fields: dict[str, object]) -> None:
+    try:
+        from shortlist.server.services.audit import write_audit
+
+        # Warning, not error: the bell has its own item for this, and would count an error twice.
+        write_audit(app.state, SCHEDULE_FAILED_SCOPE, "warning", **fields)
+    except Exception:
+        logger.exception("could not record that scheduled job {} failed to start", fields["job"])
+
+
+def _record_start_failure(app, job_id: str, name: str | None) -> None:
+    """Record that a timer fired and its run or job could not be started, the way a miss is recorded."""
+    if getattr(app.state, "shutting_down", False):
+        return  # refusing new work at shutdown is not a fault
+    fields: dict[str, object] = {"job": job_id, "scheduled_for": datetime.now(UTC).isoformat()}
+    if name:
+        fields["name"] = name
+    _write_off_loop(_write_start_failure, app, fields)
+
+
+def _record_errored_runs(app):
+    """A listener for a timer whose own code raised before it could put its work on the queue."""
+
+    def listener(event: JobExecutionEvent) -> None:
+        if event.job_id not in _UNRECORDED_MISSES:
+            _record_start_failure(app, event.job_id, _job_label(event.job_id))
+
+    return listener
+
+
 def _record_missed_runs(app):
     """A listener that writes one audit event for each scheduled job APScheduler skipped as too late.
 
@@ -442,25 +522,15 @@ def _record_missed_runs(app):
         if event.job_id in _UNRECORDED_MISSES:
             return
         try:
-            from shortlist.server.services.jobs import CATALOG
-
             due = event.scheduled_run_time
             fields: dict[str, object] = {"job": event.job_id}
-            name = next((entry.label for entry in CATALOG if entry.schedule_job_id == event.job_id), None)
+            name = _job_label(event.job_id)
             if name:
                 fields["name"] = name
             fields["scheduled_for"] = due.astimezone(UTC).isoformat()
             # Measured at dispatch, moments after APScheduler's own lateness check: a skipped job never ran.
             fields["late_by_s"] = round((datetime.now(UTC) - due).total_seconds())
-            try:
-                loop = asyncio.get_running_loop()
-            except RuntimeError:
-                write(event.job_id, fields)  # no loop to stall (a synchronous dispatch): write it here
-                return
-            # A miss means the loop is already congested; a commit waiting out another writer's lock here
-            # would stall it for up to the busy timeout. `write` logs its own failure, so the future is
-            # never left holding an unretrieved exception.
-            loop.run_in_executor(None, write, event.job_id, fields)
+            _write_off_loop(write, event.job_id, fields)
         except Exception:
             logger.exception("could not record that scheduled job {} was skipped", event.job_id)
 
@@ -479,6 +549,7 @@ def build_scheduler(app) -> AsyncIOScheduler:
     # Here and never in `rebuild_schedule`: a rebuild re-adds jobs to this same scheduler, whose listeners
     # persist, so registering there would record every miss once per rebuild.
     scheduler.add_listener(_record_missed_runs(app), EVENT_JOB_MISSED)
+    scheduler.add_listener(_record_errored_runs(app), EVENT_JOB_ERROR)
     groups = schedule_groups(app)
     _register(scheduler, app, groups)
     _register_settings_driven_jobs(scheduler, app)

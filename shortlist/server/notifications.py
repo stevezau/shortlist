@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.run_measurements import newest_run_with
-from shortlist.server.schedule_defaults import SCHEDULE_MISSED_SCOPE
+from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE
 from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.services.watch_stream import STREAM_DOWN_ALERT_MINUTES, STREAM_DOWN_SINCE_KEY
@@ -1292,6 +1292,40 @@ def _scheduled_jobs_missed(session: Session) -> dict | None:
     }
 
 
+def _scheduled_jobs_failed(session: Session) -> dict | None:
+    """A scheduled run or job that could not be started at all, so nothing else records it."""
+    since = datetime.now(UTC) - timedelta(days=1)
+    events = (
+        session.query(Event)
+        .filter(Event.scope == SCHEDULE_FAILED_SCOPE, Event.ts >= since)
+        .order_by(Event.id.desc())
+        .limit(200)
+        .all()
+    )
+    if not events:
+        return None
+    failed = [_missed_job_in_words(e.message or {}) for e in events]
+    shown = failed if len(failed) <= 3 else [*failed[:2], f"{len(failed) - 2} more"]
+    listed = join_names(shown)
+    if len(events) == 1:
+        title = "A scheduled job didn't start"
+        body = f"{listed[0].upper()}{listed[1:]} could not be started. "
+        body += "It will be tried again at its next scheduled time. Open the log to see why."
+    else:
+        title = f"{len(events)} scheduled jobs didn't start"
+        body = f"These could not be started: {listed}. "
+        body += "Each will be tried again at its next scheduled time. Open the log to see why."
+    return {
+        "id": f"schedule-failed-{events[0].id}",
+        "severity": "warning",
+        "title": title,
+        "body": body,
+        "action_url": "/activity?tab=log",
+        "action_label": "Open the log",
+        "dismissable": True,
+    }
+
+
 def build_notifications(session: Session, store: SettingsStore, current_version: str) -> list[dict]:
     """Every currently-firing notification the owner hasn't dismissed, most severe first. Dismissal is
     by id, and each dismissable id encodes its state (the run id, the version), so a NEW failure or a
@@ -1304,6 +1338,7 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
         _last_run_problem(session),
         _failed_jobs(session),
         _scheduled_jobs_missed(session),
+        _scheduled_jobs_failed(session),
         _mdblist_quota(session),
         _requests_found_nothing(session),
         _recent_service_errors(session),

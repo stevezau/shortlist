@@ -9,6 +9,9 @@ from __future__ import annotations
 #: One event per scheduled job APScheduler skipped for starting later than its grace. Read by the bell.
 SCHEDULE_MISSED_SCOPE = "schedule.missed"
 
+#: One event per scheduled run or job that could not be started at all. Read by the bell.
+SCHEDULE_FAILED_SCOPE = "schedule.failed"
+
 #: The built-in cron for each schedulable settings key, and the ONLY place each of these expressions
 #: is written down — `settings_store.DEFAULTS` derives its blank placeholders from this dict. Keeping a
 #: second copy beside the settings defaults is what let the drift check be documented as off-by-default

@@ -482,6 +482,7 @@ async def _shutdown_services(
     before them raises (the first three synchronous stops are not guarded, as before)."""
     from shortlist.server.services import jobs
 
+    app.state.shutting_down = True  # a timer refused new work from here on is not a fault to report
     bus.close()
     if resume_task is not None:
         # A pass already running is the job queue's, which `shutdown_background` waits for below.
@@ -558,6 +559,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         # route's request state on an app's first request (~0.12s for ~190 routes).
         config_dir: Path = app.state.config_dir
         jobs.start_background(app.state)
+        app.state.shutting_down = False
         restore, closed_notes, engine = _open_database_and_wire_state(app, config_dir)
         sessions = app.state.sessions
         bus = app.state.bus

@@ -10,14 +10,19 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from apscheduler.events import EVENT_JOB_ERROR, JobExecutionEvent
 
+from shortlist.server import notifications
 from shortlist.server.catalogs import get_setting_definition
-from shortlist.server.db.models import Collection, Event, Job, Setting
+from shortlist.server.db.models import Collection, Event, Job, Run, Setting
+from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE
 from shortlist.server.scheduler import (
     _OFF_ABLE,
     _SETTINGS_JOBS,
     DEFAULT_CRONS,
     _backup_max_keep,
+    _make_job,
+    _queue_and_drain,
     build_scheduler,
     crontab_trigger,
     rebuild_schedule,
@@ -211,7 +216,7 @@ class TestSchedulerLateness:
         self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """An event loop blocked across several fire times catches up with ONE run, for the newest of them."""
-        from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_MISSED, JobExecutionEvent
+        from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_MISSED
         from apscheduler.executors import base as executor_base
         from apscheduler.schedulers import base as scheduler_base
 
@@ -389,8 +394,7 @@ class TestSchedulerLateness:
         from loguru import logger
 
         scheduler = build_scheduler(app)
-        [(listener, mask)] = scheduler._listeners
-        assert mask == EVENT_JOB_MISSED
+        [listener] = [callback for callback, mask in scheduler._listeners if mask == EVENT_JOB_MISSED]
 
         def locked():
             raise RuntimeError("database is locked")
@@ -957,3 +961,114 @@ class TestBackupLimit:
         assert advertised is not None
         low, high = int(advertised.minimum), int(advertised.maximum)
         assert [honoured(v) for v in (low - 1, low, high, high + 1)] == [False, True, True, False]
+
+
+class TestScheduledRunsDoNotPileUp:
+    """A cron shorter than its run queued one more identical run per fire, and a queued run blocks writer jobs."""
+
+    CRON = "*/30 * * * *"
+
+    @pytest.fixture
+    def rows(self, app: SimpleNamespace) -> list[int]:
+        _add(app.state.sessions, "a", self.CRON)
+        _add(app.state.sessions, "b", self.CRON)
+        return schedule_groups(app)[self.CRON]
+
+    @staticmethod
+    def _run(app: SimpleNamespace, *, status="queued", trigger="schedule", dry_run=False, rows=("a", "b")) -> None:
+        with app.state.sessions() as session:
+            session.add(
+                Run(status=status, trigger=trigger, dry_run=dry_run, stats={"scope": {"row_slugs": list(rows)}})
+            )
+            session.commit()
+
+    @staticmethod
+    def _fire(app: SimpleNamespace, rows: list[int], *, running: bool = True) -> AsyncMock:
+        start_run = AsyncMock()
+        app.state.run_service = SimpleNamespace(start_run=start_run, is_running=lambda: running)
+        asyncio.run(_make_job(app, TestScheduledRunsDoNotPileUp.CRON, rows)())
+        return start_run
+
+    def test_a_fire_behind_an_identical_queued_run_queues_nothing(self, app, rows):
+        self._run(app, status="running")
+        self._run(app)
+
+        self._fire(app, rows).assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "other",
+        [{"status": "running"}, {"rows": ("a",)}, {"trigger": "manual"}, {"dry_run": True}],
+        ids=["already-started", "other-rows", "started-by-hand", "dry"],
+    )
+    def test_any_other_run_does_not_stop_it(self, app, rows, other):
+        self._run(app, **other)
+
+        self._fire(app, rows).assert_awaited_once()
+
+    def test_a_queued_record_with_nothing_in_flight_does_not_stop_it(self, app, rows):
+        self._run(app)
+
+        self._fire(app, rows, running=False).assert_awaited_once()
+
+
+class TestAStartThatFailsIsRecorded:
+    @staticmethod
+    def _events(app: SimpleNamespace) -> list[Event]:
+        with app.state.sessions() as session:
+            return session.query(Event).filter(Event.scope == SCHEDULE_FAILED_SCOPE).all()
+
+    @staticmethod
+    def _failing_run(app: SimpleNamespace) -> None:
+        app.state.run_service = SimpleNamespace(start_run=AsyncMock(side_effect=RuntimeError("database is locked")))
+
+        async def fire_and_wait() -> None:
+            await _make_job(app, "0 2 * * *", [1])()
+            # The record is written off the loop; `asyncio.run` waits for the default executor on exit.
+
+        asyncio.run(fire_and_wait())
+
+    def test_a_row_run_that_cannot_start_leaves_an_event_and_an_alert(self, app):
+        self._failing_run(app)
+
+        (event,) = self._events(app)
+        assert (event.level, event.message["name"]) == ("warning", "Scheduled run")
+        with app.state.sessions() as session:
+            alert = notifications._scheduled_jobs_failed(session)
+        assert alert["id"] == f"schedule-failed-{event.id}"
+        assert '"Scheduled run" due at' in alert["body"].replace("“", '"')
+        assert "busy" not in alert["body"]
+
+    def test_nothing_is_recorded_while_the_app_is_shutting_down(self, app):
+        app.state.shutting_down = True
+
+        self._failing_run(app)
+
+        assert self._events(app) == []
+
+    def test_a_job_that_cannot_be_queued_is_recorded(self, app, monkeypatch):
+        def locked(*args, **kwargs):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(jobs, "enqueue", locked)
+
+        asyncio.run(_queue_and_drain(app, "backup.take"))
+
+        (event,) = self._events(app)
+        assert event.message["job"] == "db-backup"
+
+    def test_a_timer_that_raises_is_recorded(self, app):
+        async def execute() -> None:
+            scheduler = build_scheduler(app)
+            scheduler.start(paused=True)
+            try:
+                scheduler._dispatch_event(
+                    JobExecutionEvent(EVENT_JOB_ERROR, "privacy-sync", "default", datetime.now(UTC))
+                )
+            finally:
+                scheduler.shutdown(wait=False)
+                await asyncio.sleep(0)
+
+        asyncio.run(execute())
+
+        (event,) = self._events(app)
+        assert event.message["job"] == "privacy-sync"
