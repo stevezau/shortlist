@@ -2204,19 +2204,24 @@ def _remove_row_and_forget(
     """
     if report.diff is None:
         report.diff = CollectionDiff()
-    with _timed_lock(ctx, report):
-        removed_in = remove_row(
-            ctx.plex,
-            user,
-            cfg,
-            spec,
-            dry_run=cfg.dry_run,
-            diff=report.diff,
-            sections=sections,
-            delivered_keys=_ledger_keys(ctx, user, spec),
-            other_rows=_rows_as_seen_by(cfg, user),
-        )
-    report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key in removed_in)
+    removed_in: list[str] = []
+    try:
+        with _timed_lock(ctx, report):
+            remove_row(
+                ctx.plex,
+                user,
+                cfg,
+                spec,
+                dry_run=cfg.dry_run,
+                diff=report.diff,
+                sections=sections,
+                delivered_keys=_ledger_keys(ctx, user, spec),
+                other_rows=_rows_as_seen_by(cfg, user),
+                removed_in=removed_in,
+            )
+    finally:
+        # Also when a later library fails: what was deleted is gone, and Plex reuses its ratingKey.
+        report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key in removed_in)
     return removed_in
 
 
