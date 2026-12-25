@@ -17,7 +17,7 @@ from shortlist.engine.models import (
 from shortlist.logging_config import LOG_LEVELS
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
+from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
 
 from .models import (
     EFFECT_CAPABILITIES,
@@ -1240,7 +1240,7 @@ _SETTINGS += tuple(
 
 
 def _validate_registry() -> None:
-    expected = (set(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS
+    expected = KNOWN_KEYS
     actual = {definition.key for definition in _SETTINGS}
     duplicates = len(_SETTINGS) - len(actual)
     if actual != expected or duplicates:

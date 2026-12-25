@@ -82,6 +82,22 @@ class TestASeededTautulliKeyClosesTheGate:
             client.__exit__(None, None, None)
 
 
+class TestALostSecretKeyKeepsTheGateClosed:
+    def test_an_unreadable_seeded_secret_still_demands_a_login(self, tmp_path: Path):
+        """A restore without secret.key leaves credentials nothing can decrypt. That must not be a 500, and
+        it must not read as "nothing to protect"."""
+        _app(tmp_path, TAUTULLI_APIKEY="secret-key").__exit__(None, None, None)
+        (tmp_path / "secret.key").unlink()
+        client = _app(tmp_path)
+        try:
+            session = client.get("/api/auth/session")
+
+            assert session.status_code == 200, session.text
+            assert session.json()["login_required"] is True
+        finally:
+            client.__exit__(None, None, None)
+
+
 class TestATrulyEmptyInstanceOpensTheWizard:
     def test_no_secret_no_server_means_no_login_required(self, tmp_path: Path):
         client = _app(tmp_path)

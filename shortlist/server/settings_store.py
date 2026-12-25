@@ -1,6 +1,6 @@
 """Typed access to the settings table; env vars are one-time seeds migrated on first boot.
 
-MPG's proven pattern: `PLEX_URL`-style env vars are read ONCE into the DB and thereafter
+`PLEX_URL`-style env vars are read ONCE into the DB and thereafter
 ignored — the DB is the source of truth. Infrastructure vars (PORT, TZ, PUID/PGID,
 APP_BASE_PATH) stay live and are never persisted.
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 from typing import Any
 
+from cryptography.fernet import InvalidToken
 from loguru import logger
 from sqlalchemy.orm import Session
 
@@ -94,10 +95,6 @@ DEFAULTS: dict[str, Any] = {
     "requests.auto_user_tag": False,
     # (per-row schedules replaced the old global `schedule.cron` — each row carries its own cron on
     # the collections table; see Collection.schedule and shortlist/server/scheduler.py)
-    # Where Shortlist's rows sit in each library's Plex "Recommended" shelf, keyed by library (section)
-    # key: {"anchor": "<collection title>", "before": false}. Empty = leave Plex's default order (rows
-    # land last, under any co-managing tool like Kometa). Re-applied at end of each run; anchor is
-    # read-only, only our rows move.
     # Master switch for Shortlist touching the Recommended-shelf ORDER. False -> never reorder the
     # shelf (a co-managing tool like agregarr/Kometa owns the order). Default on.
     "rows.manage_shelf_order": True,
@@ -110,8 +107,8 @@ DEFAULTS: dict[str, Any] = {
     # want long after the run detail around it is gone.
     "events.retention": 0,
     # How often, in days, a watch sync also runs the dead-library sweep: dropping cached watches of libraries
-    # removed from Plex. It acts on one answer from the server, so it stays rare. Every sync reads each library
-    # in full (issue #108).
+    # removed from Plex. It acts on one answer from the server, so it stays rare. It gates nothing else: every
+    # sync reads each library in full (issue #108), so un-watches and pick credit follow the next sync.
     "sync.watch_full_days": 7,
     # (the schedulable crons are added below, derived from schedule_defaults.DEFAULT_CRONS)
     "backup.max_keep": 10,  # how many backups to retain
@@ -352,7 +349,20 @@ PRIVATE_KEYS = {
     "sso.client_id",
     "sso.client_secret",
     "sso.connection",
+    # Bookkeeping the syncs and the first boot keep for themselves (`services/watch_sync.py`,
+    # `services/user_sync.py`, `services/watch_events.py`, `seed_from_env`).
+    "report.watch_synced_at",
+    "report.watch_full_at",
+    "report.users_synced_at",
+    "setup.env_seeded",
+    "sync.history_cursor",
 }
+
+#: Every key the settings API accepts and the catalogue must describe.
+KNOWN_KEYS = (set(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS
+
+#: What a client is shown in place of a stored secret, and sends back to mean "leave it as it is".
+REDACTED_PLACEHOLDER = "•••••"
 
 # Dropped keys purged from the settings table on boot, so stale rows don't linger.
 #
@@ -374,6 +384,8 @@ LEGACY_KEYS = {
     "staleness_runs",
     "agregarr.url",
     "agregarr.apikey",
+    # Shelf placement lives on each row (`Collection.hub_anchor`).
+    "rows.hub_anchor",
 }
 
 ENV_SEEDS = {
@@ -454,6 +466,22 @@ class SettingsStore:
             return self._secrets.decrypt(value)
         return value
 
+    def readable_secret(self, key: str) -> str | None:
+        """A stored secret, "" when none is stored, or None when this secret.key cannot decrypt it.
+
+        For callers that replace or only show a credential, so a lost `/config/secret.key` does not stop the
+        owner saving a new one. Anything that acts on the credential uses `get`, which raises: read as "not
+        configured", an unreadable key would let a run treat a service it cannot reach as one with nothing in it.
+        """
+        try:
+            return self.get(key, "")
+        except InvalidToken:
+            return None
+
+    def has_secret(self, key: str) -> bool:
+        """Whether a credential is stored, readable or not. Never decrypts, so it needs no SecretBox."""
+        return bool(self.stored(key))
+
     def stored(self, key: str) -> Any:
         """What was written for a non-secret key, or None when nothing readable was.
 
@@ -517,7 +545,7 @@ class SettingsStore:
             value = self._unwrap(row, row.key)
             if value is _UNSET:
                 continue  # leave the default in place
-            out[row.key] = ("•••••" if value else "") if row.key in SECRET_KEYS else value
+            out[row.key] = (REDACTED_PLACEHOLDER if value else "") if row.key in SECRET_KEYS else value
         return out
 
     def _stored_secret(self, key: str) -> tuple[Setting | None, str | None]:

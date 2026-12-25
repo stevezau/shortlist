@@ -216,7 +216,8 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
             if session.query(Server).first() is not None:
                 return True
             store = SettingsStore(session, secret_box)
-            return any(store.get(key) for key in SECRET_KEYS)
+            # Not `get`: a credential this secret.key cannot decrypt is still one to protect.
+            return any(store.has_secret(key) for key in SECRET_KEYS)
 
     def verify_api_token(token: str) -> bool:
         """True iff ``token`` matches the stored owner API token (decrypted, constant-time compare).
