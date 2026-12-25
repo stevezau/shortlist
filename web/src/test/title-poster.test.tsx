@@ -83,6 +83,15 @@ describe("TitlePoster", () => {
     }
   });
 
+  it("asks for the next title's artwork after the one before it failed to load", () => {
+    const { container, rerender } = render(<TitlePoster ratingKey={1} />);
+    fireEvent.error(container.querySelector("img")!);
+
+    rerender(<TitlePoster ratingKey={2} />);
+
+    expect(container.querySelector("img")).toHaveAttribute("src", "/api/picks/2/poster");
+  });
+
   it("is decorative, because the title is already beside it as real text", () => {
     const { container } = render(<TitlePoster ratingKey={1} />);
 

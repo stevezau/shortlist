@@ -30,7 +30,9 @@ export function TitlePoster({
   // behind whatever network the browser is on, and the PMS proxy 404s a ratingKey that went stale
   // when a title was removed and re-added. Both fail at LOAD time, long after the value looked fine,
   // so falling back on error is what keeps that a tidy tile instead of a broken-image icon per row.
-  const [failed, setFailed] = useState(false);
+  // Which source failed, not whether one did: lists key their items by rank, so this instance is
+  // handed the next title's artwork.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
 
   const src = ratingKey
     ? apiUrl(`/api/picks/${ratingKey}/poster`)
@@ -47,7 +49,7 @@ export function TitlePoster({
     className,
   );
 
-  if (!src || failed) {
+  if (!src || src === failedSrc) {
     return (
       <div
         className={cn(box, "flex items-center justify-center bg-muted")}
@@ -66,7 +68,7 @@ export function TitlePoster({
       decoding="async"
       width={58}
       height={87}
-      onError={() => setFailed(true)}
+      onError={() => setFailedSrc(src)}
       className={cn(box, "object-cover")}
     />
   );
