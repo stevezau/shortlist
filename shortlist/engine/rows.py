@@ -687,6 +687,12 @@ def _utc(value: datetime | None) -> datetime | None:
     return value if value.tzinfo else value.replace(tzinfo=UTC)
 
 
+def _run_now(ctx: EngineContext) -> datetime:
+    """The moment this run's rows judge age and dates against: its start, or the clock on a direct
+    engine call that set none."""
+    return _utc(ctx.run_at) or datetime.now(UTC)
+
+
 def _held_for_idle(
     prior: list[Pick],
     last_watch: datetime | None,
@@ -2631,7 +2637,7 @@ class RowPolicy:
                 # Per-person rows only: a shared row derives no seeds.
                 # Decided once over the whole history, NOT from this row's slice — see `disliked`.
                 disliked=self.disliked,
-                now=_utc(self.ctx.run_at) or datetime.now(UTC),
+                now=_run_now(self.ctx),
             )
         return self.seed_cache[key]
 
@@ -2685,7 +2691,7 @@ class RowPolicy:
                     resolve=self.resolve,
                     favourites=favourites,
                     older=older,
-                    now=_utc(self.ctx.run_at) or datetime.now(UTC),
+                    now=_run_now(self.ctx),
                     lookback_years=self.cfg.older_lookback_years,
                     searched=searched,
                     seed_weight=median(recent_weights) if recent_weights else 1.0,
@@ -3322,7 +3328,7 @@ def _without_excluded(
         spec.over_time,
         user_slug=policy.user.slug,
         row_slug=spec.slug,
-        today=(_utc(ctx.run_at) or datetime.now(UTC)).date(),
+        today=_run_now(ctx).date(),
         history=ctx.pick_history,
         built_this_run=ctx.built_this_run,
         spare=spare,
@@ -3358,7 +3364,7 @@ def _build_section_picks(
     section_picks: dict[str, list[Pick]] = {}
     refresh_days = policy.effective_refresh_days(spec)
     hold_days = effective_idle_hold_days(spec, policy.cfg)
-    now = _utc(ctx.run_at) or datetime.now(UTC)
+    now = _run_now(ctx)
     finished = _finished_titles(policy) if spec.rewatch else {}
     cooling = frozenset(_recently_finished(finished, spec.rewatch_cooldown_days, now))
     for section in targets:
@@ -4300,7 +4306,7 @@ def _row_section_picks(
         ledger = ctx.request_ledger
         if ledger is None:
             return None  # no source configured — the Rows page says so; nothing to build or remove
-        section_picks = build_requests_picks(policy, spec, targets, k, ledger, now=datetime.now(UTC))
+        section_picks = build_requests_picks(policy, spec, targets, k, ledger, now=_run_now(ctx))
         return _picks_or_remove_empty(policy, spec, targets, section_picks, complete=ledger.complete)
     if spec.watchlist_row:
         watchlist = ctx.watchlist_ledger
