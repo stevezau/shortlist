@@ -7,6 +7,7 @@ nightly job is its other caller, so it is not this layer's to own.
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -525,6 +526,22 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
     return result
 
 
+def _change_blocked_seeds(request: Request, user_id: int, change: Callable[[list[dict]], list[dict]]) -> dict:
+    """Apply ``change`` to a person's blocked titles through the same locked, audited write as their PATCH."""
+    from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
+
+    with request.app.state.sessions() as session:
+        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # `prefs` is read, changed and written back
+        user = session.get(User, user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="user not found")
+        entries = change(blocked_entries(user.prefs or {}))
+        patch = UserPatch(prefs=UserPrefs(blocked_seeds=entries))
+        apply_person_in_session(session, prepare_person_in_session(session, user_id, patch))
+        session.commit()
+    return {"blocked_seeds": entries}
+
+
 @router.post("/{user_id}/blocked-seeds", response_model=BlockedSeedsOut)
 def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     """Stop a title being used as a seed for this person's recommendations.
@@ -532,42 +549,19 @@ def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     The title is not banned. That watch stops shaping their picks, which suits a one-off that is not
     representative of them.
     """
-    with request.app.state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # `prefs` is read, changed and written back
-        user = session.get(User, user_id)
-        if user is None:
-            raise HTTPException(status_code=404, detail="user not found")
-        prefs = dict(user.prefs or {})
-        entries = [e for e in blocked_entries(prefs) if e["tmdb_id"] != body.tmdb_id]
-        entries.append(
-            {
-                "tmdb_id": body.tmdb_id,
-                "title": body.title,
-                "media_type": body.media_type,
-                "year": body.year,
-            }
-        )
-        entries.sort(key=lambda e: (e["title"].lower(), e["tmdb_id"]))
-        prefs["blocked_seeds"] = entries
-        user.prefs = prefs
-        session.commit()
-    return {"blocked_seeds": entries}
+    entry = BlockSeedBody(tmdb_id=body.tmdb_id, title=body.title, media_type=body.media_type, year=body.year)
+
+    def add(entries: list[dict]) -> list[dict]:
+        kept = [e for e in entries if e["tmdb_id"] != body.tmdb_id]
+        return sorted([*kept, entry.model_dump()], key=lambda e: (e["title"].lower(), e["tmdb_id"]))
+
+    return _change_blocked_seeds(request, user_id, add)
 
 
 @router.delete("/{user_id}/blocked-seeds/{tmdb_id}", response_model=BlockedSeedsOut)
 def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
     """Unblock a title so it can be used as a seed again."""
-    with request.app.state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")  # `prefs` is read, changed and written back
-        user = session.get(User, user_id)
-        if user is None:
-            raise HTTPException(status_code=404, detail="user not found")
-        prefs = dict(user.prefs or {})
-        entries = [e for e in blocked_entries(prefs) if e["tmdb_id"] != tmdb_id]
-        prefs["blocked_seeds"] = entries
-        user.prefs = prefs
-        session.commit()
-    return {"blocked_seeds": entries}
+    return _change_blocked_seeds(request, user_id, lambda entries: [e for e in entries if e["tmdb_id"] != tmdb_id])
 
 
 @router.get("/search/titles", response_model=list[TitleMatchOut])

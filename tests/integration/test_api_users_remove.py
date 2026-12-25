@@ -10,6 +10,7 @@ from shortlist.server.api.users import ERASED_BY_USER_ID, KEPT_BY_USER_ID
 from shortlist.server.db.models import (
     Base,
     CollectionUserOverride,
+    Event,
     RequestCandidate,
     RestrictionSnapshotRow,
     Run,
@@ -133,3 +134,19 @@ def test_every_table_keyed_to_a_person_says_whether_remove_keeps_it():
     }
 
     assert keyed == {model.__tablename__ for model in ERASED_BY_USER_ID + KEPT_BY_USER_ID}
+
+
+def test_blocking_and_unblocking_a_title_are_both_on_the_audit_log(client: TestClient):
+    with client.app.state.sessions() as session:
+        uid = session.query(User).filter(User.slug == "sarah").one().id
+
+    client.post(f"/api/users/{uid}/blocked-seeds", json={"tmdb_id": 949, "title": "Heat", "media_type": "movie"})
+    client.delete(f"/api/users/{uid}/blocked-seeds/949")
+
+    with client.app.state.sessions() as session:
+        changes = [e.message for e in session.query(Event).filter_by(scope="users.update").order_by(Event.id)]
+    entry = {"tmdb_id": 949, "title": "Heat", "media_type": "movie", "year": None}
+    assert [(c["field"], c["before"], c["after"]) for c in changes] == [
+        ("prefs.blocked_seeds", None, [entry]),
+        ("prefs.blocked_seeds", [entry], []),
+    ]
