@@ -307,7 +307,7 @@ def test_register_reclaims_unused_clients_when_the_cap_is_reached(tmp_path, monk
 
     with _env(tmp_path) as env:
         monkeypatch.setattr(routes, "_MAX_OAUTH_CLIENTS", 3)
-        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.deque())
+        monkeypatch.setattr(routes, "_REGISTRATION_HITS", routes.SlidingWindow(30, 60))
         old = NOW - UNUSED_CLIENT_TTL - timedelta(hours=1)
         for index in range(3):
             _client(env.repository, f"spam-{index}", created=old)

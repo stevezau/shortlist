@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import secrets
 import time
-from collections import deque
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
@@ -18,6 +17,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from shortlist.server.auth import BrowserOwnerDep
+from shortlist.server.rate_limit import SlidingWindow
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 from .authlib_adapter import ASGIAuthorizationServer, PreparedOAuthRequest
@@ -724,16 +724,13 @@ def _serialize_grant_summary(summary: GrantSummary) -> dict[str, Any]:
 
 
 _MAX_OAUTH_CLIENTS = 1_000
-_REGISTRATION_HITS: deque[float] = deque()
+# Registration is open to anyone, so it is bounded per minute across all callers.
+_REGISTRATION_HITS = SlidingWindow(limit=30, seconds=60)
 
 
 def _rate_limit_registration() -> None:
-    now = time.monotonic()
-    while _REGISTRATION_HITS and now - _REGISTRATION_HITS[0] > 60:
-        _REGISTRATION_HITS.popleft()
-    if len(_REGISTRATION_HITS) >= 30:
+    if not _REGISTRATION_HITS.try_record():
         raise HTTPException(status_code=429, detail="too many OAuth client registrations")
-    _REGISTRATION_HITS.append(now)
 
 
 def _safe_redirect_uri(value: str) -> bool:

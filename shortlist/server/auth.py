@@ -9,7 +9,6 @@ stored encrypted; it is never logged.
 from __future__ import annotations
 
 import time
-from collections import deque
 from typing import Annotated
 
 import httpx
@@ -19,6 +18,7 @@ from loguru import logger
 from pydantic import BaseModel
 
 from shortlist.server import settings_store, sso_store
+from shortlist.server.rate_limit import SlidingWindow
 from shortlist.server.schema_base import PassthroughModel
 
 PLEXTV = "https://plex.tv"
@@ -50,40 +50,34 @@ def _bearer_token(request: Request) -> str | None:
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
-# Sliding-window limiter for the unauthenticated PIN endpoint, so it can't be spammed to hammer
-# plex.tv. In-memory is fine: a single self-hosted process, and a restart resetting the window is
-# harmless. Two ceilings, because behind `--proxy-headers` with FORWARDED_ALLOW_IPS=* the per-IP key
+# Limiter for the unauthenticated PIN endpoint, so it can't be spammed to hammer
+# plex.tv. Two ceilings, because behind `--proxy-headers` with FORWARDED_ALLOW_IPS=* the per-IP key
 # (`request.client.host`, from X-Forwarded-For) is client-spoofable — so a GLOBAL cap across all IPs
 # is the real backstop that bounds total plex.tv load even if an attacker rotates the header; the
 # per-IP cap is the finer-grained control for the honest-proxy case.
-_PIN_HITS: dict[str, deque[float]] = {}
-_PIN_ALL: deque[float] = deque()
 _PIN_MAX_PER_WINDOW = 10
 _PIN_MAX_GLOBAL = 60
 _PIN_WINDOW_S = 60.0
+_PIN_HITS: dict[str, SlidingWindow] = {}
+_PIN_ALL = SlidingWindow(_PIN_MAX_GLOBAL, _PIN_WINDOW_S)
 _PIN_BUSY = "Too many sign-in attempts. Wait a minute and try again."
 
 
 def rate_limit_pin(request: Request) -> None:
-    now = time.monotonic()
-    while _PIN_ALL and now - _PIN_ALL[0] > _PIN_WINDOW_S:
-        _PIN_ALL.popleft()
-    if len(_PIN_ALL) >= _PIN_MAX_GLOBAL:  # global ceiling: unspoofable, bounds total plex.tv load
+    if _PIN_ALL.full():  # global ceiling: unspoofable, bounds total plex.tv load
         raise HTTPException(status_code=429, detail=_PIN_BUSY)
 
     ip = (request.client.host if request.client else None) or "unknown"
-    hits = _PIN_HITS.setdefault(ip, deque())
-    while hits and now - hits[0] > _PIN_WINDOW_S:
-        hits.popleft()
-    if len(hits) >= _PIN_MAX_PER_WINDOW:
+    hits = _PIN_HITS.setdefault(ip, SlidingWindow(_PIN_MAX_PER_WINDOW, _PIN_WINDOW_S))
+    if hits.full():
         raise HTTPException(status_code=429, detail=_PIN_BUSY)
 
-    hits.append(now)
-    _PIN_ALL.append(now)
+    hits.record()
+    _PIN_ALL.record()
     # Bound memory: when the table grows large, drop other IPs whose window has fully expired.
     # Mutated in place (no reassignment), so it stays the module-level dict; only runs when big.
     if len(_PIN_HITS) > 4096:
-        for stale in [k for k, v in _PIN_HITS.items() if k != ip and (not v or now - v[-1] > _PIN_WINDOW_S)]:
+        for stale in [k for k, v in _PIN_HITS.items() if k != ip and not len(v)]:
             del _PIN_HITS[stale]
 
 
@@ -92,17 +86,13 @@ def rate_limit_pin(request: Request) -> None:
 # Deliberately NOT per-IP and set generously: the legit client polls the PIN every ~1.5s while the
 # owner authorizes in Plex, and a tight per-IP cap would break a normal login. A single owner (even a
 # few concurrent devices) never comes near this; it only ever trips under abuse.
-_POLL_ALL: deque[float] = deque()
 _POLL_MAX_GLOBAL = 600
+_POLL_ALL = SlidingWindow(_POLL_MAX_GLOBAL, _PIN_WINDOW_S)
 
 
 def _rate_limit_poll() -> None:
-    now = time.monotonic()
-    while _POLL_ALL and now - _POLL_ALL[0] > _PIN_WINDOW_S:
-        _POLL_ALL.popleft()
-    if len(_POLL_ALL) >= _POLL_MAX_GLOBAL:
+    if not _POLL_ALL.try_record():
         raise HTTPException(status_code=429, detail=_PIN_BUSY)
-    _POLL_ALL.append(now)
 
 
 def _client_headers(client_id: str) -> dict[str, str]:
@@ -331,33 +321,25 @@ def check_csrf(request: Request) -> None:
         raise HTTPException(status_code=403, detail=f"missing {CSRF_HEADER} header")
 
 
-# Failed API-token attempts, globally. The token is a 32-char urlsafe secret so brute force is not a
-# realistic threat, but an unthrottled `Bearer` check is a free oracle: it answers on every request,
-# at network speed, with no lockout and nothing in the log to notice. A global cap is the right shape
-# here rather than per-IP — behind `--forwarded-allow-ips=*` (the shipped default, so a reverse proxy
-# on any host works out of the box) `request.client.host` comes from a header the caller controls, so
-# a per-IP bucket is trivially evaded by rotating it.
-_TOKEN_FAILS: deque[float] = deque()
+# Failed API-token attempts, globally. Past the budget a wrong token gets 429 instead of 401. It is not a
+# lockout: every token is checked first, so a correct one always gets in and guessing is not slowed. Refusing
+# before the check would let anyone shut out real integrations by sending bad tokens; what stops guessing is
+# the token's 32 random characters. Global rather than per-IP: behind `--forwarded-allow-ips=*` (the shipped
+# default, so a reverse proxy on any host works out of the box) `request.client.host` comes from a header the
+# caller controls, so a per-IP bucket is evaded by rotating it.
 _TOKEN_MAX_FAILS = 20
 _TOKEN_WINDOW_S = 60.0
+_TOKEN_FAILS = SlidingWindow(_TOKEN_MAX_FAILS, _TOKEN_WINDOW_S)
 
 
-def _rate_limit_token_failures() -> None:
-    """Raise 429 once failed token attempts exceed the window's budget.
+def _count_token_failure() -> None:
+    """Record a failed API token, and raise 429 once the window's budget is spent.
 
-    Only FAILURES are counted, so a busy legitimate integration is never throttled — the limit is
-    invisible unless something is guessing.
-
-    Called AFTER the current failure has been recorded, so the Nth failure in a window is the one
-    that gets the 429 and `_TOKEN_MAX_FAILS` is the count at which throttling starts, not the number
-    of 401s allowed before it. That is one stricter than the constant's name suggests; it is stated
-    here rather than "corrected", because the correction would loosen a security control to fix a
-    naming inaccuracy.
+    Only failures are counted, so a busy legitimate integration is never affected. The failure is recorded
+    first, so the `_TOKEN_MAX_FAILS`th in a window is the first to get the 429.
     """
-    now = time.monotonic()
-    while _TOKEN_FAILS and now - _TOKEN_FAILS[0] > _TOKEN_WINDOW_S:
-        _TOKEN_FAILS.popleft()
-    if len(_TOKEN_FAILS) >= _TOKEN_MAX_FAILS:
+    _TOKEN_FAILS.record()
+    if _TOKEN_FAILS.full():
         raise HTTPException(status_code=429, detail="Too many failed API-token attempts. Wait a minute.")
 
 
@@ -380,9 +362,8 @@ def require_owner(request: Request) -> dict:
     if bearer is not None:
         if owner_id is not None and request.app.state.verify_api_token(bearer):
             return {"account_id": owner_id, "via": "api_token"}
-        _TOKEN_FAILS.append(time.monotonic())
         logger.warning("rejected an invalid or revoked API token")
-        _rate_limit_token_failures()
+        _count_token_failure()
         raise HTTPException(status_code=401, detail="invalid or revoked API token")
     check_csrf(request)
     session = read_session(request)
