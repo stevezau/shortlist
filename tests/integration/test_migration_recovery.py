@@ -22,7 +22,7 @@ from alembic.script import ScriptDirectory
 
 from shortlist.server.db import session as db_session
 from tests.db_helpers import disposing_engine
-from tests.migration_helpers import database_at
+from tests.migration_helpers import alembic_config, database_at
 
 pytestmark = pytest.mark.integration
 
@@ -45,13 +45,6 @@ REVISIONS = _revisions()
 def _version(engine) -> str:
     with engine.connect() as conn:
         return conn.execute(sa.text("SELECT version_num FROM alembic_version")).scalar()
-
-
-def _config(config_dir: Path) -> AlembicConfig:
-    cfg = AlembicConfig()
-    cfg.set_main_option("script_location", str(db_session.ALEMBIC_DIR))
-    cfg.set_main_option("sqlalchemy.url", db_session.db_url(config_dir))
-    return cfg
 
 
 def _schema(engine) -> set[tuple[str, str, str]]:
@@ -87,7 +80,7 @@ def test_every_revision_is_re_runnable_after_a_crash(tmp_path: Path):
     That is the state a crash after a revision's last statement leaves behind, on that revision's own
     schema: its DDL committed, its version stamp never written.
     """
-    cfg = _config(tmp_path)
+    cfg = alembic_config(tmp_path)
     with disposing_engine(db_session.make_engine(tmp_path)) as engine:
         for revision, parent in REVISIONS:
             command.upgrade(cfg, revision)
@@ -194,7 +187,7 @@ def test_a_boot_at_head_does_not_run_the_upgrade(tmp_path: Path, monkeypatch: py
 def test_a_boot_behind_head_still_upgrades(tmp_path: Path):
     """The skip must not swallow a real upgrade: a DB one revision behind reaches head."""
     head, parent = REVISIONS[-1]
-    command.upgrade(_config(tmp_path), parent)
+    command.upgrade(alembic_config(tmp_path), parent)
 
     db_session.run_migrations(tmp_path)
 

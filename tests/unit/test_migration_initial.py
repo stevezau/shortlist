@@ -8,8 +8,11 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from alembic import command
+
 from shortlist.server.db.session import make_engine, run_migrations
 from tests.db_helpers import disposing_engine
+from tests.migration_helpers import alembic_config
 
 
 class TestOllamaProviderMerge:
@@ -22,16 +25,9 @@ class TestOllamaProviderMerge:
 
     @staticmethod
     def _seed_at_0031(config_dir: Path, *, provider: str = "ollama") -> None:
-        from alembic import command
-        from alembic.config import Config as AlembicConfig
-
-        from shortlist.server.db.session import ALEMBIC_DIR, db_url
         from shortlist.server.settings_store import SettingsStore
 
-        cfg = AlembicConfig()
-        cfg.set_main_option("script_location", str(ALEMBIC_DIR))
-        cfg.set_main_option("sqlalchemy.url", db_url(config_dir))
-        command.upgrade(cfg, "0031")  # the revision an instance running `dev` sat at
+        command.upgrade(alembic_config(config_dir), "0031")  # the revision an instance running `dev` sat at
 
         with disposing_engine(make_engine(config_dir)) as engine:
             from sqlalchemy.orm import Session
