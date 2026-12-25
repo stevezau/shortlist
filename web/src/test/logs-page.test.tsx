@@ -238,6 +238,40 @@ describe("LogsPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("says how far a capped Warnings view looked, instead of saying there are no warnings", async () => {
+    // The server sends only the newest lines, so an older warning is not in the page at all.
+    getLogs.mockResolvedValue(page([line()], { truncated: true, total_matched: 5000 }));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
+
+    expect(await screen.findByText("No warnings in the newest 1 lines")).toBeInTheDocument();
+    expect(screen.getByText(/The download has the full history/)).toBeInTheDocument();
+    // "All" shows everything the server matched, so the button does not promise a level.
+    expect(screen.getByRole("button", { name: "Show all lines" })).toBeInTheDocument();
+  });
+
+  it("does not say no line has the text when the matches are just not near a warning", async () => {
+    getLogs.mockResolvedValue(page([line()]));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
+
+    await userEvent.type(screen.getByLabelText("Filter log lines"), "server");
+
+    expect(await screen.findByText("No warnings, or lines beside one, contain “server”.")).toBeInTheDocument();
+  });
+
+  it("counts the lines a capped Warnings view shows, not the lines it read", async () => {
+    const messages = ["a", "b", "c", "d", "e", "f"].map((message) => line({ message }));
+    messages[0] = line({ level: "WARNING", message: "plex.tv was slow" });
+    getLogs.mockResolvedValue(page(messages, { truncated: true, total_matched: 5000 }));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Warnings" }));
+
+    expect(await screen.findByText(/Showing 3 of the newest 6 lines \(5000 in all\)/)).toBeInTheDocument();
+  });
+
   it("says it is working while the zip is built, instead of looking dead", async () => {
     // It was a plain `<a download>`: the browser fetched silently while the server zipped the logs,
     // which takes seconds on a busy instance. Nothing on screen changed, so the honest reading was
