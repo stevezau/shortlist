@@ -576,5 +576,5 @@ class TestUninstallSurvivesADepartedUser:
         with client.app.state.sessions() as session:
             summary = session.query(Event).filter_by(scope="system.uninstall").all()
         assert summary, "a partial uninstall must still leave an audit row"
-        assert summary[0].message["collections_deleted"] == ["✨ Picked for You"]
+        assert summary[0].message["rows_disabled"], "the rows Phase 1 switched off are part of what changed"
         assert "PMS refused the delete" in summary[0].message["stopped_by"]

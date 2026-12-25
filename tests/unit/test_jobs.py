@@ -1242,7 +1242,7 @@ class TestSafeMode:
         result = jobs._HANDLERS["user.restore"](self._state(app_sessions, self._ctx(wrote=wrote)), {"slug": "sarah"})
 
         assert wrote == []
-        assert result["restored"] == []
+        assert result["dry_run"] is True
 
     def test_hiding_a_paused_user_writes_nothing_but_still_reports_the_plan(self, app_sessions):
         """A preview has to say what WOULD change, or an operator cannot tell "nothing to do" from

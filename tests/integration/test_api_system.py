@@ -777,9 +777,10 @@ class TestSystemResponseShapes:
                 raise TimeoutError("PMS is busy")
 
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        # The HTTP answer a browser gets, rather than the exception the default test client re-raises.
+        browser = TestClient(client.app, raise_server_exceptions=False, cookies=client.cookies)
 
-        with pytest.raises(TimeoutError):
-            client.get("/api/system/libraries")
+        assert browser.get("/api/system/libraries").status_code >= 500
 
 
 class TestClosedSetFieldsMatchWhatTheCodeWrites:
