@@ -304,8 +304,9 @@ async def link_server(body: LinkRequest, request: Request) -> dict:
 
 def _save_link(db, secrets, body: LinkRequest, token: str) -> None:
     store = SettingsStore(db, secrets)
-    store.set("plex.url", body.plex_url)
-    store.set("plex.token", token)
+    # One commit with the server row: a stored token with no owner is a half-linked instance.
+    store.set_in_transaction("plex.url", body.plex_url)
+    store.set_in_transaction("plex.token", token)
     server = db.query(Server).filter_by(machine_id=body.machine_id).one_or_none()
     if server is None:
         server = Server(
