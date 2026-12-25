@@ -1,11 +1,12 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { WhatsNewDialog } from "@/components/layout/whats-new-dialog";
 import { queryKeys } from "@/lib/queries";
 import type { WhatsNew } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 
 const { getWhatsNew, markWhatsNewSeen } = vi.hoisted(() => ({
   getWhatsNew: vi.fn(),
@@ -20,15 +21,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 function renderDialog() {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <WhatsNewDialog />
-    </QueryClientProvider>,
-  );
-  return client;
+  return renderWithProviders(<WhatsNewDialog />).client;
 }
 
 /** The dialog is also absent while the notes load, so an absence means nothing until they have. */

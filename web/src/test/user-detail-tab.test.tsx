@@ -1,11 +1,10 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
-import { MemoryRouter } from "react-router";
+import { screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserDetailBody } from "@/pages/user-detail";
 import type * as ApiModule from "@/lib/api";
 import type { UserRow } from "@/lib/types";
+import { renderWithProviders } from "@/test/render-app";
 import { userRow } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
@@ -35,16 +34,7 @@ const requestsRow = (patch: Partial<UserRow> = {}) =>
 const USER = makeUser({ display_name: "Sarah H" });
 
 function renderAt(url: string) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[url]}>
-        <UserDetailBody user={USER} />
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
+  renderWithProviders(<UserDetailBody user={USER} />, { at: url });
 }
 
 beforeEach(() => {

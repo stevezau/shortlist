@@ -36,7 +36,6 @@ def _client(tmp_path, monkeypatch, *, prefix="", enabled=True, capabilities=None
                 Server(
                     machine_id="mcp-test",
                     url="http://unreachable.invalid",
-                    token_enc="not-a-token",
                     owner_account_id=42,
                 )
             )
@@ -509,9 +508,7 @@ def test_official_sdk_client_round_trip_over_loopback(tmp_path, monkeypatch, mod
     try:
         server.start()
         with app.state.sessions() as session:
-            session.add(
-                Server(machine_id="sdk-test", url="http://unused.invalid", token_enc="unused", owner_account_id=42)
-            )
+            session.add(Server(machine_id="sdk-test", url="http://unused.invalid", owner_account_id=42))
             session.commit()
         repository = app.state.assistant_auth.repository
         grant = repository.create_grant(
@@ -605,7 +602,6 @@ def test_dynamic_registration_requires_explicit_consent_before_narrow_oauth_mcp_
                 Server(
                     machine_id="dcr-integration-test",
                     url="http://unreachable.invalid",
-                    token_enc="not-a-token",
                     owner_account_id=42,
                 )
             )

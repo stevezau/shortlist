@@ -4,24 +4,30 @@ service (provider capability, the text/AI studio, image storage, generation cach
 from __future__ import annotations
 
 import io
+from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from PIL import Image
 
-from shortlist.engine.delivery import apply_poster, render_poster_text
-from shortlist.engine.models import LABEL_PREFIX, PosterSpec, UserProfile, UserType
+from shortlist.engine.delivery import apply_poster, render_poster_text, season_poster
+from shortlist.engine.models import LABEL_PREFIX, PosterSpec, RowSpec, UserProfile, UserType
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.services.poster_service import (
     PosterStudio,
+    ai_image_prompt,
     clear_assets,
     has_preview,
     has_upload,
     image_provider_status,
     load_generated,
+    load_preview,
     load_upload,
+    poster_font,
     poster_seed,
+    preview_poster,
     prune_generated,
     store_upload,
 )
@@ -750,3 +756,104 @@ class TestAiImageCounts:
             studio.render(title="Three", subtitle="", style="", engine="ai")
 
         assert (studio.images_generated, studio.images_failed) == (1, 2)
+
+
+def _png(colour: str = "red") -> bytes:
+    out = io.BytesIO()
+    Image.new("RGB", (1024, 1536), colour).save(out, format="PNG")
+    return out.getvalue()
+
+
+class TestPersonalTextIsNeverSentToTheImageProvider:
+    """A poster whose text is about one person is drawn here; the provider only makes the artwork."""
+
+    @staticmethod
+    def _studio(sessions) -> tuple[PosterStudio, MagicMock]:
+        artist = MagicMock()
+        artist.render.return_value = _png()
+        return PosterStudio(sessions, artist), artist
+
+    @staticmethod
+    def _apply(studio: PosterStudio, poster: PosterSpec, name: str, seeded: list | None = None) -> bytes:
+        plex = MagicMock()
+        apply_poster(
+            plex, "COLL", poster, _profile(name), seeded or [], library_name="Movies", artist=studio, dry_run=False
+        )
+        return plex.upload_poster.call_args.args[1]
+
+    @pytest.mark.parametrize(
+        "poster",
+        [
+            PosterSpec(mode="ai", title="{user}'s picks", style="noir"),
+            PosterSpec(mode="generate", title="Hi", subtitle="Because you watched {top_seed}", style="noir"),
+        ],
+    )
+    def test_only_the_style_is_sent_and_one_artwork_serves_everyone(self, sessions, poster):
+        studio, artist = self._studio(sessions)
+        watched = [replace(pick, seed_title="Heat") for pick in picks(1)]
+
+        drawn = [self._apply(studio, poster, name, watched) for name in ("Priya", "Tobias")]
+
+        assert [c.kwargs for c in artist.render.call_args_list] == [
+            {"title": "", "subtitle": "", "style": "noir", "engine": "ai"}
+        ]
+        assert all(image != _png() for image in drawn), "the words are drawn onto the artwork"
+
+    def test_each_person_still_gets_their_own_words(self, sessions):
+        studio, _ = self._studio(sessions)
+        poster = PosterSpec(mode="ai", title="{user}'s picks")
+
+        assert self._apply(studio, poster, "Priya") != self._apply(studio, poster, "Tobias")
+
+    def test_text_about_nobody_is_sent_as_it_always_was(self, sessions):
+        studio, artist = self._studio(sessions)
+
+        self._apply(studio, PosterSpec(mode="ai", title="New in {library_name}", style="noir"), "Priya")
+
+        assert artist.render.call_args.kwargs == {
+            "title": "New in Movies",
+            "subtitle": "",
+            "style": "noir",
+            "engine": "ai",
+        }
+
+    @pytest.mark.parametrize(("own", "sent"), [(True, ""), (False, "Heists")])
+    def test_a_persons_own_theme_is_personal_and_the_rows_theme_is_not(self, sessions, own, sent):
+        theme = SimpleNamespace(name="Heists", emoji="")
+        row_theme = SimpleNamespace(name="Westerns", emoji="")
+        spec = RowSpec(
+            slug="explore",
+            name_template="{theme}",
+            size=10,
+            poster=PosterSpec(mode="ai", title="{theme}"),
+            theme=theme,
+            person_themes=(("priya", theme if own else row_theme),),
+        )
+        studio, artist = self._studio(sessions)
+
+        self._apply(studio, season_poster(spec), "Priya")
+
+        assert artist.render.call_args.kwargs["title"] == sent
+
+    def test_the_editor_preview_asks_for_artwork_only_and_is_then_cached(self, sessions):
+        studio, artist = self._studio(sessions)
+
+        image = preview_poster(studio, "ai", "{user}'s picks", "", "noir")
+
+        assert artist.render.call_args.kwargs["title"] == ""
+        with sessions() as session:
+            assert has_preview(session, "ai", "{user}'s picks", "", "noir")
+            assert load_preview(session, "ai", "{user}'s picks", "", "noir") == image
+
+    def test_a_prompt_with_no_words_asks_for_none(self):
+        assert "No text" in ai_image_prompt("", "", "noir")
+        assert "No text" not in ai_image_prompt("Hi", "", "noir")
+
+
+class TestTextPosterFont:
+    @pytest.mark.parametrize("char", ["é", "ñ", "Ł", "ğ", "Ж", "Ω", "\u2013", "\u2014"])
+    def test_accented_greek_cyrillic_and_dashes_have_their_own_glyph(self, char):
+        font = poster_font(96)
+        missing = bytes(font.getmask("\ue000"))
+
+        assert bytes(font.getmask(char)) != missing

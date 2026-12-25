@@ -13,45 +13,45 @@ from pathlib import Path
 import pytest
 
 API = Path(__file__).resolve().parents[2] / "shortlist" / "server" / "api"
-#: The routers held to the rule.
-MODULES = ("notifications", "runs", "schedule", "setup", "sso", "support", "users")
-#: Calls inside a session block that take SQLite's write lock.
-WRITES = ("commit", "BEGIN IMMEDIATE", "_audit(", "add_audit(", ".set(")
+MODULES = tuple(sorted(path.stem for path in API.glob("*.py")))
+#: What takes SQLite's write lock: inside a session block, or in a job enqueue, which opens its own session.
+WRITES = ("commit()", "BEGIN IMMEDIATE", "_audit(", "add_audit(", "store.set(", "SettingsStore(session).set(")
 
 
-#: Still on the loop: `test_shared_row_watches.py` awaits it against an in-memory database, which a worker
-#: thread cannot see.
-EXEMPT = {"remove_departed_user"}
-
-
-def _is_route(node: ast.AsyncFunctionDef) -> bool:
-    return any(
-        isinstance(d, ast.Call) and isinstance(d.func, ast.Attribute) and getattr(d.func.value, "id", "") == "router"
-        for d in node.decorator_list
-    )
-
-
-def _session_blocks_on_the_loop(node: ast.AST):
-    """Every `with ...sessions()` block the coroutine runs itself, skipping nested functions."""
+def _runs_here(node: ast.AST):
+    """Every node the function runs itself, skipping the functions and lambdas it only defines or hands on."""
     for child in ast.iter_child_nodes(node):
-        if isinstance(child, (ast.FunctionDef, ast.Lambda)):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
             continue
-        if isinstance(child, ast.With) and any("sessions()" in ast.unparse(i.context_expr) for i in child.items):
-            yield child
-        yield from _session_blocks_on_the_loop(child)
+        yield child
+        yield from _runs_here(child)
+
+
+def _writes_itself(function: ast.AST) -> bool:
+    for node in _runs_here(function):
+        session_block = isinstance(node, ast.With) and any(
+            "sessions()" in ast.unparse(item.context_expr) for item in node.items
+        )
+        if session_block and any(write in ast.unparse(node).replace("'", "") for write in WRITES):
+            return True
+        if isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] == "enqueue":
+            return True
+    return False
 
 
 @pytest.mark.parametrize("module", MODULES)
-def test_no_async_route_writes_to_the_database_on_the_event_loop(module):
+def test_no_async_function_writes_to_the_database_on_the_event_loop(module):
     tree = ast.parse((API / f"{module}.py").read_text())
+    functions = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    # A plain helper that writes is as blocking as the block itself when a coroutine calls it directly.
+    writers = {node.name for node in functions if isinstance(node, ast.FunctionDef) and _writes_itself(node)}
 
     offenders = [
         node.name
-        for node in tree.body
-        if isinstance(node, ast.AsyncFunctionDef) and _is_route(node)
-        if node.name not in EXEMPT
-        for block in _session_blocks_on_the_loop(node)
-        if any(write in ast.unparse(block).replace("'", "") for write in WRITES)
+        for node in functions
+        if isinstance(node, ast.AsyncFunctionDef)
+        if _writes_itself(node)
+        or any(isinstance(n, ast.Call) and getattr(n.func, "id", "") in writers for n in _runs_here(node))
     ]
 
     assert offenders == []

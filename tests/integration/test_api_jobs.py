@@ -629,7 +629,7 @@ class TestScheduleApi:
     def test_every_job_reports_the_built_in_cron_it_falls_back_to(self, client: TestClient):
         """The SPA has no copy of `DEFAULT_CRONS` and must not grow one, so the only way it can offer
         "put this back on its built-in schedule" is for the server to say what that schedule is."""
-        from shortlist.server.scheduler import DEFAULT_CRONS
+        from shortlist.server.schedule_defaults import DEFAULT_CRONS
 
         jobs = {entry["kind"]: entry for entry in client.get("/api/schedule").json()["jobs"]}
         assert {entry["setting"]: entry["default_cron"] for entry in jobs.values()} == DEFAULT_CRONS
@@ -745,7 +745,7 @@ class TestScheduleApi:
         Asserts the LIVE trigger, not that a next_run exists: a job left on its boot-time cron still
         reports a next run, so `next_run is not None` passes whether or not the edit was applied.
         """
-        from shortlist.server.scheduler import DEFAULT_CRONS
+        from shortlist.server.schedule_defaults import DEFAULT_CRONS
         from shortlist.server.services.jobs import CATALOG
 
         for key in DEFAULT_CRONS:

@@ -261,6 +261,32 @@ class TestOutcomesTheJobsPageShows:
 
         assert result["skipped"] is True and result["detail"].startswith("Skipped")
 
+    @pytest.mark.parametrize(
+        ("counts", "detail"),
+        [
+            ((3, 0, 0), "Watch history re-read for 3 of 3 people"),
+            (
+                (1, 1, 1),
+                "Watch history re-read for 1 of 3 people; 1 only partly, because a library could not be read; "
+                "could not read 1",
+            ),
+            ((0, 0, 0), "Nobody's watch history to re-read"),
+            (None, "Skipped. Plex is not connected yet"),
+        ],
+    )
+    def test_a_history_sync_says_who_it_read(self, app_sessions, monkeypatch, counts, detail):
+        from shortlist.server.services import watch_sync
+
+        async def sync_watched():
+            return None if counts is None else watch_sync.WatchSyncCounts(*counts)
+
+        monkeypatch.setattr(watch_sync, "plex_is_connected", lambda sessions: True)
+        state = SimpleNamespace(sessions=app_sessions, run_service=SimpleNamespace(sync_watched=sync_watched))
+
+        result = asyncio.run(jobs._HANDLERS["sync.history"](state, {}))
+
+        assert result["detail"] == detail
+
     def test_a_theme_pass_names_failures_first(self):
         detail = jobs._themes_detail({"failed": 2, "authored_current": 1, "promoted": 3}, 0, dry_run=False)
 

@@ -393,8 +393,6 @@ def _known_sources(value: object) -> str | None:
     return f"unknown source(s) {unknown}; valid: {sorted(KNOWN_SOURCES)}" if unknown else None
 
 
-# Values the UI already constrains — but the API accepted anything, so a bad value from any other
-# client reached the engine (`row.size: "abc"` crashed every run and 500'd two endpoints).
 def _notify_events(value: object) -> str | None:
     from shortlist.server.services.notify import EVENTS
 
@@ -445,7 +443,9 @@ _TEXT_KEYS = (
     "tautulli.url",
 )
 
-# Every key in KNOWN_KEYS has an entry here (a test holds it to that). A later entry replaces an earlier one.
+# Values the UI already constrains are checked here too: any other client can send anything, and a bad value
+# reaches the engine. Every key in KNOWN_KEYS has an entry (a test holds it to that). A later entry replaces
+# an earlier one.
 VALIDATORS = {
     **dict.fromkeys(SECRET_KEYS, _is_text),
     **dict.fromkeys(_TEXT_KEYS, _is_text),
@@ -633,11 +633,11 @@ def check_settings_change(
 ) -> dict[str, object]:
     """Refuse a change that may not be saved, and return its values as they will be stored.
 
-    Writes nothing. Resolves host names (`reject_blocked_urls`), so call it off the event loop.
+    Writes nothing and does no network I/O, so it can run inside a transaction. A caller that accepts addresses
+    must also call `reject_blocked_urls` on the result, outside one.
 
     Raises:
-        HTTPException: 422 for an unknown key, a key both set and reset, a value a setting may not hold or an
-            address the server must not fetch.
+        HTTPException: 422 for an unknown key, a key both set and reset, or a value a setting may not hold.
     """
     unknown = (set(values) | set(resets)) - KNOWN_KEYS
     if unknown:
@@ -646,7 +646,6 @@ def check_settings_change(
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
     stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
     validate_values(dict(values), stored=stored)
-    reject_blocked_urls(dict(values))
     return {
         key: value.strip() if key in FETCHED_URL_KEYS and isinstance(value, str) else value
         for key, value in values.items()

@@ -275,7 +275,12 @@ export function RowSeasonsField({
           </p>
         )}
         {ticked.length > 0 && (
-          <SeasonYearStrip seasons={ticked} leadDays={value.season_lead_days} afterDays={value.season_after_days} />
+          <SeasonYearStrip
+            seasons={ticked}
+            leadDays={value.season_lead_days}
+            afterDays={value.season_after_days}
+            today={ticked[0]!.today}
+          />
         )}
       </div>
 

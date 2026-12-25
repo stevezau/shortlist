@@ -77,7 +77,8 @@ def test_cancelled_run_keeps_its_worker_and_writer_lock_until_shutdown_finishes(
                 await service.start_run(trigger="manual", dry_run=True)
             with pytest.raises(RuntimeError, match="shutting down"):
                 await service.dispatch_queued_assistant_run(run_id)
-            await service.sync_watched()
+            with pytest.raises(jobs.JobPostponed):
+                await service.sync_watched()
             assert service._tasks == {caller}
 
             release.set()

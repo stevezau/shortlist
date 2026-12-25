@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import ast
+import inspect
+import textwrap
+from collections import Counter
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -9,9 +14,19 @@ from hypothesis import HealthCheck, example, given, settings
 from hypothesis import strategies as st
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.engine.models import MediaType, MissingTitle, RequestOutcome, RequestReport
+from shortlist.engine.models import (
+    ArrTarget,
+    MediaType,
+    MissingTitle,
+    RequestConfig,
+    RequestOutcome,
+    RequestReport,
+    SeerrTarget,
+)
+from shortlist.engine.request_holds import held_by
+from shortlist.engine.requests import Refusal, SendSetup, _auto_eligible
 from shortlist.server.db.models import RequestCandidate
-from shortlist.server.services.run_persistence import persist_request_queue
+from shortlist.server.services.run_persistence import _is_failure_detail, persist_request_queue
 
 
 def _report(
@@ -367,78 +382,51 @@ class TestEveryQueueReasonIsAThresholdNotAFailure:
     threshold note that should have replaced it."""
 
     def test_every_queue_reason_the_gate_can_emit_classifies_as_a_threshold(self):
-        """Every reason `_auto_eligible` can assign, read out of its own AST — not restated here.
+        """Each way `_auto_eligible` holds a title back, produced by running it, so a reason built any way counts.
 
-        `requests.py` warns that restating these strings is what lets them drift: an unprefixed reason
-        makes `_is_failure_detail` record a merely-held title as a request that FAILED, which then
-        outlives the threshold note that should have replaced it.
-
-        Walked with `ast`, not a regex, and that difference is the point. A regex only sees reasons
-        written as `reason = "..."`, so one built by a lookup table, a helper call or a concatenation
-        is invisible to it — the test passes while covering nothing, which is the failure mode it
-        exists to prevent. This sees every FORM of assignment to `reason` (plain, annotated,
-        augmented, walrus, tuple-unpacked) and asserts each value is a plain literal, so anything it
-        cannot verify fails loudly instead of silently.
+        The assignments to `reason` are counted from its source: a new way to hold a title fails here until
+        it has a case.
         """
-        import ast
-        import inspect
-        import textwrap
+        radarr, sonarr = ArrTarget("http://radarr", "k", 1, "/m"), ArrTarget("http://sonarr", "k", 1, "/t")
+        seerr = SeerrTarget("http://seerr", "k")
+        arr = RequestConfig(auto_send=True, radarr=radarr, sonarr=sonarr, auto_min_demand=1, auto_min_rating=0.0)
+        overseerr = replace(arr, target="overseerr", overseerr=seerr)
+        movie, show = _title(1, rating=8.0), _title(1, media_type=MediaType.SHOW, rating=8.0)
+        key = movie.key
+        refusal = Refusal("Radarr returned HTTP 400", SendSetup.of(arr, MediaType.MOVIE))
+        cases: list[tuple[RequestConfig, MissingTitle, dict]] = [
+            (replace(arr, auto_send=False), movie, {}),
+            (replace(arr, radarr=None), movie, {}),
+            (replace(arr, sonarr=None), show, {}),
+            (replace(overseerr, overseerr=None), movie, {}),
+            (arr, show, {"no_tvdb": {show.key}}),
+            (replace(overseerr, sonarr_monitor="pilot"), show, {}),
+            (arr, movie, {"refused": {key: refusal}}),
+            (arr, replace(movie, excluded=True), {}),
+            (overseerr, replace(movie, excluded=True), {}),
+            (arr, movie, {"holds": {key: "genre Music"}}),
+            (replace(arr, auto_min_demand=99), movie, {}),
+            (replace(arr, auto_min_rating=9.9), movie, {}),
+            (replace(arr, language_mode="prefer", min_rating_other=9.9), replace(movie, language="ko"), {}),
+        ]
 
-        from shortlist.engine import requests as requests_mod
-        from shortlist.engine.requests import QUEUE_REASON_PREFIXES
-        from shortlist.server.services.run_persistence import _is_failure_detail
+        reasons = []
+        for cfg, title, extra in cases:
+            eligible, held_back = _auto_eligible(cfg, [replace(title)], Counter(), **extra)
+            assert not eligible, (cfg, extra)
+            reasons.append(held_back[0].detail)
 
-        tree = ast.parse(textwrap.dedent(inspect.getsource(requests_mod._auto_eligible)))
-
-        def targets_reason(node) -> bool:
-            """Every way `reason` can be written to, not just `reason = ...`.
-
-            `AnnAssign` (`reason: str = ...`), `AugAssign` (`reason += ...`), a walrus and a tuple
-            target are all real Python and all invisible to a bare `ast.Assign` + `ast.Name` filter —
-            so a new reason written any of those ways would pass SILENTLY, which is the failure this
-            test exists to end. Catching them here makes an unverifiable form fail loudly instead.
-            """
-            if isinstance(node, ast.Assign):
-                targets = node.targets
-            elif isinstance(node, (ast.AnnAssign, ast.AugAssign, ast.NamedExpr)):
-                targets = [node.target]
-            else:
-                return False
-            flat = [e for t in targets for e in (t.elts if isinstance(t, (ast.Tuple, ast.List)) else [t])]
-            return any(isinstance(t, ast.Name) and t.id == "reason" for t in flat)
-
-        assigns = [node for node in ast.walk(tree) if targets_reason(node)]
-        assert assigns, "found no assignments to `reason` — has the gate been restructured?"
-
-        leading: list[str] = []
-        for node in assigns:
-            value = node.value
-            assert value is not None, "a bare `reason: str` annotation assigns nothing to check"
-            if isinstance(value, ast.Constant) and isinstance(value.value, str):
-                leading.append(value.value)
-            elif isinstance(value, ast.JoinedStr):
-                # An f-string: only the leading literal matters, because the prefixes are leading
-                # words and any interpolation comes after them. Both degenerate forms are checked
-                # rather than indexed blindly — `f""` parses to an EMPTY `values`, so `values[0]`
-                # would raise IndexError and report a crash where the point is to report a reason
-                # that cannot be prefix-matched.
-                first = value.values[0] if value.values else None
-                assert isinstance(first, ast.Constant), (
-                    "a reason that is empty or starts with an interpolation cannot be prefix-matched; "
-                    "give it a literal opening or add its form to QUEUE_REASON_PREFIXES"
-                )
-                leading.append(first.value)
-            else:
-                raise AssertionError(
-                    f"`reason` assigned a {type(value).__name__} this test cannot verify — a lookup "
-                    "table or helper would slip past prefix checking entirely. Keep reasons literal."
-                )
-
-        for text in leading:
-            assert text.startswith(QUEUE_REASON_PREFIXES), (
-                f"{text!r} matches no prefix in QUEUE_REASON_PREFIXES — a held title would be recorded as a failed send"
-            )
+        tree = ast.parse(textwrap.dedent(inspect.getsource(_auto_eligible)))
+        ways = [
+            2 if isinstance(node.value, ast.IfExp) else 1
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Assign) and any(getattr(t, "id", "") == "reason" for t in node.targets)
+        ]
+        assert len(set(reasons)) == len(reasons) == sum(ways), reasons
+        for text in reasons:
             assert not _is_failure_detail(text), f"{text!r} reads as a send failure"
+        # Only the owner's request filter is named to the inbox as a hold.
+        assert [held_by(text) for text in reasons if held_by(text)] == ["genre Music"]
 
 
 _KEYS = st.sampled_from([(1, MediaType.MOVIE), (1, MediaType.SHOW), (2, MediaType.MOVIE), (3, MediaType.SHOW)])

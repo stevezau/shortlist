@@ -27,7 +27,7 @@ def _paid_run(
     state, *, calls=2, images=0, approved=False, dry_run=True, acquisitions=0, provider="openai", managed=False
 ):
     with state.sessions() as session:
-        session.add(Server(id=1, machine_id="paid", url="http://fake.invalid", token_enc="fake", owner_account_id=42))
+        session.add(Server(id=1, machine_id="paid", url="http://fake.invalid", owner_account_id=42))
         store = SettingsStore(session, state.secrets)
         store.set_in_transaction("curator.provider", provider)
         store.set_in_transaction("curator.api_key", "fake-key-never-sent")

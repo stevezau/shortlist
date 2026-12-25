@@ -431,7 +431,7 @@ describe("SeasonEditorDialog", () => {
   });
 
   it("sends the owner to Settings, not Try again, when there is no TMDB key", async () => {
-    mocks.previewSeason.mockRejectedValue(new ApiError(503, "Add a TMDB API key in Settings first."));
+    mocks.previewSeason.mockRejectedValue(new ApiError(503, "Add a TMDB API key in Settings first.", { code: "tmdb_key_missing" }));
     renderEditor({ kind: "preset", preset: THANKSGIVING_US });
     expect(await screen.findByText("Add a TMDB API key in Settings first.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Settings in a new tab" })).toHaveAttribute("href", "/settings#connections");
@@ -555,7 +555,7 @@ describe("SeasonEditorDialog", () => {
 
   it("shows the server's duplicate-name refusal by the name", async () => {
     const clash = "There's already a season called “Thanksgiving”.";
-    mocks.createSeason.mockRejectedValue(new ApiError(422, clash));
+    mocks.createSeason.mockRejectedValue(new ApiError(422, clash, { code: "season_name_taken" }));
     renderEditor({ kind: "preset", preset: THANKSGIVING_US });
 
     await userEvent.click(screen.getByRole("button", { name: "Save and add to this row" }));

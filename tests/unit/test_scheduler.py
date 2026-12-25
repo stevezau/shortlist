@@ -17,11 +17,10 @@ from shortlist.server import notifications
 from shortlist.server import scheduler as scheduler_mod
 from shortlist.server.catalogs import get_setting_definition
 from shortlist.server.db.models import Collection, Event, Job, Run, Setting
-from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE
+from shortlist.server.schedule_defaults import DEFAULT_CRONS, SCHEDULE_FAILED_SCOPE
 from shortlist.server.scheduler import (
     _OFF_ABLE,
     _SETTINGS_JOBS,
-    DEFAULT_CRONS,
     _make_job,
     _queue_and_drain,
     build_scheduler,
