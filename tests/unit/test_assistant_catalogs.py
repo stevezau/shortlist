@@ -8,17 +8,20 @@ import pytest
 from pydantic import ValidationError
 
 from shortlist.server.catalogs import (
+    Capability,
     Effect,
     ResetBehavior,
+    SettingGroup,
     get_setting_definition,
     get_settings_catalog,
     get_template_catalog,
-    require_known_effects,
 )
 from shortlist.server.catalogs.generate_typescript import render_row_templates_typescript
 from shortlist.server.catalogs.models import NumericRange, SettingDefinition
 from shortlist.server.catalogs.responses import NumericRangeOut, SettingDefinitionOut
+from shortlist.server.catalogs.settings import _setting
 from shortlist.server.catalogs.templates import BROWSER_ROW_INPUT_DEFAULTS, ROW_INPUT_DEFAULTS
+from shortlist.server.services.row_editing import CollectionIn
 from shortlist.server.services.settings_validation import KNOWN_KEYS
 from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
 
@@ -48,17 +51,28 @@ def test_a_search_key_that_bills_per_search_declares_spend(key: str) -> None:
     assert Effect.PROVIDER_SPEND in {effect.kind for effect in get_setting_definition(key).effects}
 
 
+@pytest.mark.parametrize("key", ["curator.provider", "curator.model", "llm_web.search_provider"])
+def test_an_ai_provider_setting_says_ordinary_runs_can_spend(key: str) -> None:
+    spend = [e for e in get_setting_definition(key).effects if e.kind is Effect.PROVIDER_SPEND]
+
+    assert [e.description for e in spend] == ["Future runs and AI authoring can consume provider credits."]
+
+
+@pytest.mark.parametrize("app", ["overseerr", "radarr", "sonarr"])
+@pytest.mark.parametrize("field", ["url", "apikey"])
+def test_a_request_app_connection_is_not_tied_to_the_request_destination(app: str, field: str) -> None:
+    """A "Your requests" row reads every app with an address and a key, whatever `requests.target` says."""
+    assert get_setting_definition(f"requests.{app}.{field}").prerequisites == ()
+
+
 def test_catalog_distinguishes_null_value_from_reset() -> None:
     assert get_setting_definition("requests.min_rating_other").reset_behavior is ResetBehavior.LITERAL_NULL
     assert get_setting_definition("sync.watch_cron").reset_behavior is ResetBehavior.RESTORE_DEFAULT
 
 
-def test_unknown_settings_and_effects_fail_closed() -> None:
+def test_unknown_settings_fail_closed() -> None:
     with pytest.raises(KeyError, match="unknown setting"):
         get_setting_definition("new.unclassified.setting")
-
-    with pytest.raises(ValueError, match="unknown effect"):
-        require_known_effects(["local_config", "unclassified_admin_shortcut"])
 
 
 def test_row_templates_have_complete_effective_configuration() -> None:
@@ -101,7 +115,7 @@ def test_internal_range_remains_strict_and_public_range_preserves_extensions() -
 
 
 def test_generated_frontend_row_templates_are_current() -> None:
-    generated = Path("web/src/lib/row-templates.generated.ts")
+    generated = Path(__file__).resolve().parents[2] / "web/src/lib/row-templates.generated.ts"
 
     assert generated.read_text() == render_row_templates_typescript()
 
@@ -110,3 +124,23 @@ def test_browser_transient_defaults_are_not_advertised_to_assistants() -> None:
     """The browser needs its REST request default without making it a persistent MCP field."""
     assert BROWSER_ROW_INPUT_DEFAULTS["defer_rename"] is False
     assert "defer_rename" not in ROW_INPUT_DEFAULTS
+
+
+def test_a_capability_the_effects_already_imply_is_refused() -> None:
+    """A `capabilities=` argument must always add something, or a reader cannot tell the ones that do."""
+    with pytest.raises(ValueError, match=r"new\.key: capabilities already implied.*config\.write"):
+        _setting("new.key", "Label", "Description.", SettingGroup.SYSTEM, capabilities=(Capability.CONFIG_WRITE,))
+
+
+def test_every_schedule_requires_the_schedules_capability() -> None:
+    schedules = [d for d in get_settings_catalog() if d.group is SettingGroup.SCHEDULES]
+
+    assert schedules
+    assert all(Capability.SCHEDULES_WRITE in d.required_capabilities for d in schedules)
+
+
+def test_every_stored_row_field_is_offered_to_assistants() -> None:
+    """A field added to `CollectionIn` has to be listed too, or assistants and templates silently lack it."""
+    request_controls = {"defer_rename", "dry_run"}
+
+    assert set(ROW_INPUT_DEFAULTS) == set(CollectionIn.model_fields) - request_controls

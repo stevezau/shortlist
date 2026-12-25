@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from loguru import logger
+
 import shortlist.logging_config as lc
 from shortlist.logging_config import LOG_LEVELS, configure_logging, normalize_level
 
@@ -26,10 +28,16 @@ class TestConfigureLogging:
         # file sink must survive so the on-disk debug log isn't silently dropped.
         log_file = tmp_path / "shortlist.log"
         try:
-            configure_logging("INFO", log_file=str(log_file))
-            assert lc._log_file == str(log_file)
-            configure_logging("DEBUG")  # no path — simulates a live level change
-            assert lc._log_file == str(log_file)
+            configure_logging("DEBUG", log_file=str(log_file))
+            configure_logging("INFO")  # no path: a live level change
+
+            logger.info("after the level change")
+            # The file takes DEBUG whatever the console level is.
+            logger.debug("quieter than the console")
+
+            written = log_file.read_text()
+            assert "after the level change" in written
+            assert "quieter than the console" in written
         finally:
             # Leave loguru clean (stderr only) so a later test never writes to the tmp file sink.
             lc._log_file = None

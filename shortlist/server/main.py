@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import hashlib
 import hmac
 import logging
@@ -48,7 +47,7 @@ from shortlist.server.api import (
 )
 from shortlist.server.api import settings as settings_api
 from shortlist.server.base_path import BasePathMiddleware, base_path_from_env, render_shell
-from shortlist.server.db.models import Event, Run, Server
+from shortlist.server.db.models import Event, Job, Run, Server
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
@@ -65,6 +64,9 @@ WEB_DIST = Path(__file__).parent.parent.parent / "web" / "dist"
 #: was not written by us — a truncated write, a disk-full first boot, or a `touch`.
 _MIN_SECRET_LEN = 32
 
+#: How often boot looks again while something else holds the job queue or the Plex writer lock.
+_SETTLE_POLL_S = 1.0
+
 
 def _instance_secret(config_dir: Path, name: str) -> str:
     """The instance's signing secret, regenerating it if what's on disk is unusable.
@@ -79,10 +81,11 @@ def _instance_secret(config_dir: Path, name: str) -> str:
     if len(existing) < _MIN_SECRET_LEN:
         if path.exists():
             logger.warning("{} was empty or truncated — generating a new one (existing sessions end)", name)
-        # Create with the mode already set, rather than write-then-chmod: between those two calls the
-        # file is world-readable at whatever the umask allows.
+        # The mode is set before the secret is written: `os.open` applies it only to a file it creates, and the
+        # short file being replaced may be readable by others.
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as fh:
+            os.fchmod(fd, 0o600)
             fh.write(pysecrets.token_urlsafe(48))
         return path.read_text().strip()
     return existing
@@ -127,23 +130,33 @@ class _SecurityHeaders(BaseHTTPMiddleware):
         return response
 
 
+def _access_args(record: logging.LogRecord) -> tuple | None:
+    """uvicorn's access-log arguments ``(client, method, path with query, HTTP version, status)``, else None."""
+    args = record.args
+    return args if isinstance(args, tuple) and len(args) == 5 else None
+
+
 class _AccessNoiseFilter(logging.Filter):
-    """Drop the health-check + SSE access-log lines that otherwise flood `docker logs` every few
-    seconds and bury the app's own run logs. Every other request is still logged."""
+    """Drop the access-log lines of successful health checks and event streams, which otherwise flood
+    `docker logs` every few seconds and bury the app's own run logs. Every other request is still logged."""
 
     _NOISY = ("/api/system/health", "/api/events")
 
     def filter(self, record: logging.LogRecord) -> bool:
-        message = record.getMessage()
-        return not any(path in message for path in self._NOISY)
+        args = _access_args(record)
+        if args is None:
+            return True
+        # `endswith`, because uvicorn logs the path with APP_BASE_PATH still on it.
+        path = str(args[2]).partition("?")[0]
+        return not (path.endswith(self._NOISY) and int(args[4]) < 400)
 
 
 class _RedactSsoCallback(logging.Filter):
     """Keep the sign-in code and state, which arrive in the callback's query, out of the access log."""
 
     def filter(self, record: logging.LogRecord) -> bool:
-        args = record.args
-        if isinstance(args, tuple) and len(args) == 5 and "/api/auth/sso/callback?" in str(args[2]):
+        args = _access_args(record)
+        if args is not None and "/api/auth/sso/callback?" in str(args[2]):
             record.args = (*args[:2], str(args[2]).partition("?")[0], *args[3:])
         return True
 
@@ -206,7 +219,8 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
             if session.query(Server).first() is not None:
                 return True
             store = SettingsStore(session, secret_box)
-            return any(store.get(key) for key in SECRET_KEYS)
+            # Not `get`: a credential this secret.key cannot decrypt is still one to protect.
+            return any(store.has_secret(key) for key in SECRET_KEYS)
 
     def verify_api_token(token: str) -> bool:
         """True iff ``token`` matches the stored owner API token (decrypted, constant-time compare).
@@ -222,7 +236,8 @@ def _open_database_and_wire_state(app: FastAPI, config_dir: Path) -> tuple[dict 
         except Exception:
             logger.exception("API-token verify failed to read/decrypt the stored token")
             return False
-        return bool(stored) and hmac.compare_digest(str(stored), token)
+        # Bytes, because `compare_digest` raises on non-ASCII text and a header can carry any byte.
+        return bool(stored) and hmac.compare_digest(str(stored).encode(), token.encode())
 
     def sso_connection() -> sso_store.SsoConnection | None:
         """The provider account the current owner connected, or None."""
@@ -330,8 +345,12 @@ def _abort_orphaned_runs(session: Session, restore: dict | None) -> tuple[list[R
     return stale, unfinished, restored
 
 
-def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[Run], restored: bool) -> None:
-    """Notify about cut-short runs and requeue the jobs a previous process died inside."""
+def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[Run], restored: bool) -> int | None:
+    """Notify about cut-short runs and requeue the jobs a previous process died inside.
+
+    Returns the id of the privacy pass queued for the cut-short runs, or None when there was nothing to
+    queue or it could not be queued.
+    """
     crashed_runs = len(stale)
     if not restored:
         from shortlist.server.services import notify
@@ -351,20 +370,55 @@ def _recover_from_previous_process(sessions: sessionmaker[Session], stale: list[
     recover_assistant_run_calls(sessions)
     recover_stale(sessions, boot=True)
 
-    # A run the previous process died inside leaves rows DELIVERED BUT UNPROMOTED — safe, but
-    # nobody sees them and nothing would rebuild until the next schedule, potentially a day away.
-    # Queue a share-filter pass so the half-finished state is at least made consistent; a full
-    # rebuild waits for the schedule rather than firing an expensive LLM run on every restart
-    # (a crash-loop would otherwise re-curate the whole server repeatedly).
+    # A run the previous process died inside can leave rows delivered but not yet promoted, and a first row can
+    # show in the Collections tab until its exclude lands. This pass settles share filters at boot (before any
+    # resume run, see `_settle_filters_then_resume`) instead of at the next scheduled privacy sync, and it
+    # covers runs started by hand, which are not restarted.
+    # An interrupted scheduled run also gets one resume run (`_resume_interrupted_runs`). A full rebuild waits for
+    # the schedule, so a crash loop cannot re-curate the whole server over and over.
     if crashed_runs:
         from shortlist.server.services.jobs import enqueue
 
-        with contextlib.suppress(Exception):
-            enqueue(sessions, "privacy.sync", {})
+        try:
+            job_id = enqueue(sessions, "privacy.sync", {})
+        except Exception:
+            logger.exception(
+                "{} run(s) were interrupted by a restart and the privacy sync was not queued. "
+                "The next scheduled privacy sync covers it",
+                crashed_runs,
+            )
+        else:
             logger.warning(
                 "{} run(s) were interrupted by a restart — queued a privacy sync to make the server consistent",
                 crashed_runs,
             )
+            return job_id
+    return None
+
+
+async def _settle_filters_then_resume(app: FastAPI, privacy_job_id: int, unfinished: list[tuple]) -> None:
+    """Run the owed privacy pass to its end, then start the resume runs.
+
+    A queued run blocks every writer job, so a resume run started first keeps the pass waiting until it
+    ends, while a first row can be seen by other accounts. The resume run does not write that exclude
+    early: its people already have a row on the server. A pass that fails stays queued for its retry and
+    the runs are resumed anyway.
+    """
+    from shortlist.server.services import jobs
+
+    try:
+        while True:
+            await jobs.drain_kind(app.state, "privacy.sync")
+            with app.state.sessions() as session:
+                job = session.get(Job, privacy_job_id)
+                # Untried: something else held the queue or the writer lock, so nothing has run it yet.
+                waiting = job is not None and (job.status == "running" or (job.status == "queued" and not job.attempts))
+            if not waiting:
+                break
+            await asyncio.sleep(_SETTLE_POLL_S)
+    except Exception:
+        logger.exception("the privacy sync owed after a restart could not be run; it stays queued")
+    await _resume_interrupted_runs(app, unfinished)
 
 
 async def _resume_interrupted_runs(app: FastAPI, unfinished: list[tuple]) -> None:
@@ -421,13 +475,18 @@ async def _shutdown_services(
     scheduler: AsyncIOScheduler | None,
     watch_stream: WatchStream | None,
     stream_task: asyncio.Task | None,
+    resume_task: asyncio.Task | None,
     engine: Engine,
 ) -> None:
     """Stop everything `lifespan` started, in dependency order; the awaited teardown steps each run even if one
     before them raises (the first three synchronous stops are not guarded, as before)."""
     from shortlist.server.services import jobs
 
+    app.state.shutting_down = True  # a timer refused new work from here on is not a fault to report
     bus.close()
+    if resume_task is not None:
+        # A pass already running is the job queue's, which `shutdown_background` waits for below.
+        resume_task.cancel()
     if scheduler is not None:
         scheduler.shutdown(wait=False)
     if watch_stream is not None:
@@ -436,6 +495,8 @@ async def _shutdown_services(
     # cancelling immediately makes that unreachable — every open session would survive the
     # restart with no `ended_at`, reading as "still playing" for ever.
     try:
+        if resume_task is not None:
+            await asyncio.gather(resume_task, return_exceptions=True)
         if stream_task is not None:
             try:
                 await asyncio.wait_for(stream_task, timeout=5)
@@ -458,6 +519,27 @@ async def _shutdown_services(
                     engine.dispose()
 
 
+def _bundle_file(web_root: Path, path: str) -> Path | None:
+    """The file of the web bundle that a request path names, or None when it names none.
+
+    Args:
+        web_root: The resolved bundle folder.
+        path: The caller-controlled request path, already percent-decoded.
+
+    Returns:
+        A file inside ``web_root``, or None.
+    """
+    # Containment guard: uvicorn does NOT collapse `..`/`%2e%2e`, so a crafted `../../config/secret.key` would
+    # otherwise escape the bundle and leak the Fernet key + DB. Resolve and require the target stays inside
+    # web_root before serving it as a file (plex-safety: secrets never leave the box).
+    try:
+        target = (web_root / path).resolve()
+        return target if target.is_relative_to(web_root) and target.is_file() else None
+    except (OSError, ValueError):
+        # A null byte, or a segment longer than the filesystem allows: no such file.
+        return None
+
+
 def create_app(config_dir: Path | None = None, *, background: bool = True) -> FastAPI:
     """Build the app. `background=False` is for tests: the lifespan then starts neither the scheduler (with its
     job worker) nor the playback listener. The server never passes it."""
@@ -477,6 +559,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
         # route's request state on an app's first request (~0.12s for ~190 routes).
         config_dir: Path = app.state.config_dir
         jobs.start_background(app.state)
+        app.state.shutting_down = False
         restore, closed_notes, engine = _open_database_and_wire_state(app, config_dir)
         sessions = app.state.sessions
         bus = app.state.bus
@@ -485,7 +568,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             store = SettingsStore(session, app.state.secrets)
             _seed_settings_and_configure_logging(session, store, config_dir, restore, closed_notes)
             stale, unfinished, restored = _abort_orphaned_runs(session, restore)
-        _recover_from_previous_process(sessions, stale, restored)
+        privacy_job_id = _recover_from_previous_process(sessions, stale, restored)
 
         scheduler = None
         if app.state.background:
@@ -493,7 +576,12 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             scheduler.start()
             app.state.scheduler = scheduler
 
-        await _resume_interrupted_runs(app, unfinished)
+        resume_task = None
+        # With no server linked there are no share filters for a pass to settle.
+        if unfinished and privacy_job_id is not None and app.state.owner_account_id() is not None:
+            resume_task = asyncio.create_task(_settle_filters_then_resume(app, privacy_job_id, unfinished))
+        else:
+            await _resume_interrupted_runs(app, unfinished)
         watch_stream = stream_task = None
         if app.state.background:
             watch_stream, stream_task = _start_watch_stream(app)
@@ -507,7 +595,7 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
             async with assistant_lifespan(app):
                 yield
         finally:
-            await _shutdown_services(app, bus, scheduler, watch_stream, stream_task, engine)
+            await _shutdown_services(app, bus, scheduler, watch_stream, stream_task, resume_task, engine)
             logger.info("shutdown complete: scheduler and playback listener stopped, database closed")
 
     # The interactive API docs + schema disclose the whole API surface unauthenticated. They're off
@@ -619,20 +707,21 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
                 # endpoint with HTML and a 200, so a JSON client parsed a web page and "this endpoint is gone"
                 # could only be checked on a server whose SPA had not been built.
                 raise HTTPException(status_code=404)
-            if path:
-                # Containment guard: `path` is caller-controlled and uvicorn does NOT collapse
-                # `..`/`%2e%2e`, so a crafted `../../config/secret.key` would otherwise escape the
-                # bundle and leak the Fernet key + DB. Resolve and require the target stays inside
-                # web_root before serving it as a file (plex-safety: secrets never leave the box).
-                target = (web_root / path).resolve()
-                if target.is_relative_to(web_root) and target.is_file():
-                    # `/index.html` needs the same rewrite as the fallback shell.
-                    if target == index:
-                        return shell_response()
-                    return FileResponse(target)
-            return shell_response()
+            target = _bundle_file(web_root, path) if path else None
+            # `/index.html` needs the same rewrite as the fallback shell.
+            if target is None or target == index:
+                return shell_response()
+            return FileResponse(target)
 
     return app
 
 
-app = create_app() if os.environ.get("SHORTLIST_CONFIG") else None  # uvicorn target in the container
+def __getattr__(name: str) -> FastAPI:
+    """``main:app``, the uvicorn target in the container, built only when it is asked for.
+
+    Building it at import gave `uvicorn --factory` (devrun.sh) a second app it never served.
+    """
+    if name != "app":
+        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
+    globals()["app"] = app = create_app()
+    return app

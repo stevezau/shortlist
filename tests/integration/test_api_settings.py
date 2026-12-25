@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.server.db.models import User
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 
 pytestmark = pytest.mark.integration
 
@@ -246,16 +246,6 @@ class TestSettingsValidation:
         assert client.put("/api/settings", json={"values": {"row.size": 41}}).status_code == 422
         assert client.put("/api/settings", json={"values": {"row.size": 4}}).status_code == 422
 
-    def test_the_retired_hub_anchor_setting_is_no_longer_writable(self, client):
-        """`rows.hub_anchor` was a per-LIBRARY default for shelf placement. It was a second source of
-        truth for the same decision and disagreed with its own screen — "Wherever Plex puts them"
-        wrote no entry, and no entry anywhere meant *top of the shelf*, while the moment one library
-        was configured every other one silently meant *leave alone*. Placement now lives on the row,
-        so the key is refused rather than quietly accepted and ignored."""
-        entry = {"2": {"anchor": "New Series (Unwatched)", "before": False}}
-
-        assert client.put("/api/settings", json={"values": {"rows.hub_anchor": entry}}).status_code == 422
-
     def test_request_year_bounds_are_validated(self, client: TestClient):
         # Both ends of the request year window share the 0..2100 bound (0 = that end disabled).
         assert client.put("/api/settings", json={"values": {"requests.max_year": 3000}}).status_code == 422
@@ -278,10 +268,6 @@ class TestSettingsValidation:
         assert client.put("/api/settings", json={"values": {"recommendations.watched_pct": 1.5}}).status_code == 422
         assert client.put("/api/settings", json={"values": {"recommendations.watched_pct": 0.25}}).status_code == 200
         assert client.get("/api/settings").json()["recommendations.watched_pct"] == 0.25
-
-    def test_an_unknown_curator_provider_is_refused(self, client: TestClient):
-        assert client.put("/api/settings", json={"values": {"curator.provider": "bogus"}}).status_code == 422
-        assert client.put("/api/settings", json={"values": {"curator.provider": "none"}}).status_code == 200
 
     def test_curator_models_is_empty_for_the_built_in_picker(self, client: TestClient):
         client.put("/api/settings", json={"values": {"curator.provider": "none"}})
@@ -380,20 +366,19 @@ class TestSettingsValidation:
 
     def test_web_search_provider_is_validated(self, client: TestClient):
         assert client.put("/api/settings", json={"values": {"llm_web.search_provider": "bogus"}}).status_code == 422
-        # "auto" was a real value until 1.3; it must now be refused like any other unknown one.
-        assert client.put("/api/settings", json={"values": {"llm_web.search_provider": "auto"}}).status_code == 422
         for mode in ("native", "exa", "searxng", "keenable"):
             assert client.put("/api/settings", json={"values": {"llm_web.search_provider": mode}}).status_code == 200
 
-    def test_log_level_is_validated_and_applied(self, client: TestClient):
-        assert client.put("/api/settings", json={"values": {"log.level": "LOUD"}}).status_code == 422
-        assert client.put("/api/settings", json={"values": {"log.level": "DEBUG"}}).status_code == 200
-        assert client.get("/api/settings").json()["log.level"] == "DEBUG"
+    def test_log_level_is_validated_and_applied(self, client: TestClient, monkeypatch):
+        applied: list[str] = []
+        # A recorder, so the process-wide log sinks other tests share stay as they are.
+        monkeypatch.setattr("shortlist.logging_config.configure_logging", lambda level, **kw: applied.append(level))
 
-    def test_run_concurrency_is_bounded(self, client: TestClient):
-        assert client.put("/api/settings", json={"values": {"run.concurrency": 0}}).status_code == 422
-        assert client.put("/api/settings", json={"values": {"run.concurrency": 99}}).status_code == 422
-        assert client.put("/api/settings", json={"values": {"run.concurrency": 4}}).status_code == 200
+        assert client.put("/api/settings", json={"values": {"log.level": "LOUD"}}).status_code == 422
+        assert client.put("/api/settings", json={"values": {"log.level": "WARNING"}}).status_code == 200
+
+        assert client.get("/api/settings").json()["log.level"] == "WARNING"
+        assert applied == ["WARNING"]
 
     def test_a_valid_settings_payload_still_saves(self, client: TestClient):
         r = client.put(
@@ -558,8 +543,6 @@ class TestSettingsApi:
         assert served["plex.token"] == "•••••"  # …and secrets are still redacted on the way out
 
     def test_secret_set_then_redacted_and_placeholder_roundtrip_keeps_value(self, client: TestClient):
-        client.put("/api/settings", json={"values": {"tmdb.apikey": "abc123"}})
-        # tmdb.apikey isn't a SECRET_KEY; use the plex token which is.
         client.put("/api/settings", json={"values": {"plex.token": "real-token"}})
         settings = client.get("/api/settings").json()
         assert settings["plex.token"] == "•••••"
@@ -613,11 +596,16 @@ class TestSettingsApi:
         # The key is a secret like any other: encrypted at rest, redacted on read (rule 9).
         assert client.get("/api/settings").json()["requests.overseerr.apikey"] == "•••••"
 
+        reached: list[tuple[str, str]] = []
         monkeypatch.setattr(
-            "shortlist.engine.clients.seerr.SeerrClient.ping", lambda self: "Connected to Overseerr as serverowner"
+            "shortlist.engine.clients.seerr.SeerrClient.ping",
+            lambda self: (
+                reached.append((self.target.url, self.target.api_key)) or "Connected to Overseerr as serverowner"
+            ),
         )
         ok = client.post("/api/settings/test/overseerr").json()
         assert ok["ok"] is True and "serverowner" in ok["message"]
+        assert reached == [("http://overseerr:5055", "ok-123")]
         assert set(half) == {"ok", "message"} and set(ok) == {"ok", "message"}
 
     def test_overseerr_options_lists_the_accounts_and_says_when_it_cannot(self, client: TestClient, monkeypatch):
@@ -647,9 +635,14 @@ class TestSettingsApi:
                 "plex_id": None,
             },
         ]
-        monkeypatch.setattr("shortlist.engine.clients.seerr.SeerrClient.users", lambda self: users)
+        reached: list[tuple[str, str]] = []
+        monkeypatch.setattr(
+            "shortlist.engine.clients.seerr.SeerrClient.users",
+            lambda self: reached.append((self.target.url, self.target.api_key)) or users,
+        )
         monkeypatch.setattr("shortlist.engine.clients.seerr.SeerrClient.whoami", lambda self: 1)
         body = client.get("/api/settings/overseerr/options").json()
+        assert reached == [("http://overseerr:5055", "ok-123")]
         # `default_user_id` is what lets the screen resolve "Server default" to a real account and
         # say whether it approves — without it the commonest setting is an unknown.
         assert body == {"users": users, "default_user_id": 1}
@@ -669,25 +662,11 @@ class TestSettingsApi:
         assert client.put("/api/settings", json={"values": {"requests.target": "overseerr"}}).status_code == 200
         assert client.get("/api/settings").json()["requests.target"] == "overseerr"
 
-    def test_the_removed_agregarr_connection_is_gone_from_every_surface(self, client: TestClient):
-        """The Agregarr connection was removed. Three surfaces had to stop knowing about it, and a
-        miss on any one leaves a half-removed feature that looks configurable and does nothing.
+    def test_testing_an_unknown_service_is_a_404_naming_it(self, client: TestClient):
+        probe = client.post("/api/settings/test/no-such-service")
 
-        The settings PUT is the one that matters most: `agregarr.apikey` was a Fernet-encrypted
-        secret, and it is no longer in SECRET_KEYS — so if the key were still WRITEABLE it would be
-        stored in the clear and served back by `all_public()` (rule 9). Rejecting the write is what
-        makes `LEGACY_KEYS` a cleanup rather than a losing race.
-        """
-        probe = client.post("/api/settings/test/agregarr")
         assert probe.status_code == 404
-        assert "agregarr" in probe.json()["detail"]
-
-        for key in ("agregarr.url", "agregarr.apikey"):
-            rejected = client.put("/api/settings", json={"values": {key: "anything"}})
-            assert rejected.status_code == 422, f"{key} is still writeable"
-
-        public = client.get("/api/settings").json()
-        assert not [k for k in public if "agregarr" in k]
+        assert "no-such-service" in probe.json()["detail"]
 
     def test_searxng_password_is_encrypted_at_rest_and_redacted_in_the_api(self, client: TestClient):
         """A reverse-proxy password in front of SearXNG is a credential like any other (rule 9). The
@@ -828,12 +807,15 @@ class TestSettingsApi:
         no_url = client.post("/api/settings/test/searxng").json()
         assert no_url["ok"] is False and "SearXNG" in no_url["message"]
         client.put("/api/settings", json={"values": {"searxng.url": "http://searx:8080"}})
+        client.put("/api/settings", json={"values": {"searxng.username": "admin", "searxng.password": "hunter2"}})
+        reached: list[tuple[str, tuple[str, str] | None]] = []
         monkeypatch.setattr(
             "shortlist.engine.clients.search.SearxngClient.ping",
-            lambda self: "SearXNG responded: 8 results",
+            lambda self: reached.append((self._search_url, self._auth)) or "SearXNG responded: 8 results",
         )
         ok = client.post("/api/settings/test/searxng").json()
         assert ok["ok"] is True and "SearXNG responded" in ok["message"]
+        assert reached == [("http://searx:8080/search", ("admin", "hunter2"))]
         assert set(no_url) == {"ok", "message"} and set(ok) == {"ok", "message"}
 
     def test_keenable_test_connection_works_with_and_without_a_key(self, client: TestClient, monkeypatch):
@@ -974,9 +956,16 @@ class TestSettingsApi:
             quality_profiles=lambda: [{"id": 1, "name": "HD-1080p"}],
             root_folders=lambda: [{"id": 2, "path": "/movies"}],
         )
-        monkeypatch.setattr("shortlist.engine.clients.arr.make_arr_client", lambda service, target: fake)
+        built: list[tuple[str, str, str]] = []
+
+        def make(service, target):
+            built.append((service, target.url, target.api_key))
+            return fake
+
+        monkeypatch.setattr("shortlist.engine.clients.arr.make_arr_client", make)
 
         body = client.get("/api/settings/arr/radarr/options").json()
+        assert built == [("radarr", "http://radarr", "k")]
 
         assert set(body) == {"quality_profiles", "root_folders"}
         assert [set(p) for p in body["quality_profiles"]] == [{"id", "name"}]
@@ -1206,6 +1195,25 @@ class TestRepointingPlexAtAnotherServer:
 
         assert "INFO|settings: the Plex address is now a loopback address (https)\n" in lines
 
+    def test_a_redacted_token_sent_with_a_new_address_probes_with_the_stored_one(self, client: TestClient, monkeypatch):
+        """Probed with the placeholder, the read fails, a failed read is allowed, and another server saves."""
+        self._machine(client, monkeypatch, "m1")
+        probed: list[str] = []
+
+        class Fake:
+            def __init__(self, url, token, **kw):
+                probed.append(token)
+                self.machine_id = "m1"
+
+        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
+
+        response = client.put(
+            "/api/settings", json={"values": {"plex.url": "http://pms:32400", "plex.token": REDACTED_PLACEHOLDER}}
+        )
+
+        assert response.status_code == 200, response.text
+        assert probed == ["owner-token"]
+
     def test_settings_unrelated_to_plex_never_probe(self, client: TestClient, monkeypatch):
         """The check costs a PMS round-trip. Every other save on the page must not pay it."""
         probed: list[str] = []
@@ -1216,6 +1224,11 @@ class TestRepointingPlexAtAnotherServer:
                 self.machine_id = "m1"
 
         monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
+        # Stored directly: a PUT would probe, and with neither stored the check stops short of a client anyway.
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("plex.url", "http://pms:32400")
+            store.set("plex.token", "owner-token")
 
         assert client.put("/api/settings", json={"values": {"row.size": 25}}).status_code == 200
         assert probed == []

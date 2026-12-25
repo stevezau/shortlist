@@ -14,9 +14,10 @@ from shortlist.engine.models import (
     REQUEST_TARGETS,
     SONARR_MONITOR_MODES,
 )
-from shortlist.server.scheduler import DEFAULT_CRONS
+from shortlist.logging_config import LOG_LEVELS
+from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services.notify import EVENTS as NOTIFICATION_EVENTS
-from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
+from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS
 
 from .models import (
     EFFECT_CAPABILITIES,
@@ -79,12 +80,22 @@ def _value_type(key: str, explicit: ValueType | None) -> ValueType:
     return ValueType.STRING
 
 
-def _capabilities(effects: tuple[EffectReference, ...], extra: tuple[Capability, ...]) -> tuple[Capability, ...]:
-    capabilities = [Capability.CONFIG_WRITE]
+def _capabilities(
+    key: str, group: SettingGroup, effects: tuple[EffectReference, ...], extra: tuple[Capability, ...]
+) -> tuple[Capability, ...]:
+    """What changing a setting requires: what its group and effects imply, then ``extra``.
+
+    Raises:
+        ValueError: If ``extra`` repeats an implied capability, so that every one passed means something.
+    """
+    implied = [Capability.CONFIG_WRITE]
     for effect in effects:
-        capabilities.extend(EFFECT_CAPABILITIES[effect.kind])
-    capabilities.extend(extra)
-    return tuple(dict.fromkeys(capabilities))
+        implied.extend(EFFECT_CAPABILITIES[effect.kind])
+    if group is SettingGroup.SCHEDULES:
+        implied.append(Capability.SCHEDULES_WRITE)
+    if redundant := [capability.value for capability in extra if capability in implied]:
+        raise ValueError(f"{key}: capabilities already implied, leave them out: {redundant}")
+    return tuple(dict.fromkeys((*implied, *extra)))
 
 
 def _setting(
@@ -123,10 +134,14 @@ def _setting(
         secret=secret,
         assistant_writable=assistant_writable and not secret,
         effects=effects,
-        required_capabilities=_capabilities(effects, capabilities),
+        required_capabilities=_capabilities(key, group, effects, capabilities),
     )
 
 
+_RATING_SOURCE_OPTIONS = _options(
+    ("tmdb", "imdb", "trakt", "tomatoes", "metacritic"),
+    {"tmdb": "TMDB", "imdb": "IMDb", "trakt": "Trakt", "tomatoes": "Rotten Tomatoes", "metacritic": "Metacritic"},
+)
 _CONNECTION_EFFECTS = (
     LOCAL,
     _effect(Effect.EXTERNAL_READ, EffectTiming.FUTURE_RUN, "Future checks and runs can contact this service."),
@@ -138,7 +153,9 @@ _CREDENTIAL_EFFECTS = (
 )
 _PROVIDER_EFFECTS = (
     LOCAL,
-    _effect(Effect.PROVIDER_SPEND, EffectTiming.FUTURE_RUN, "Future AI authoring can consume provider credits."),
+    _effect(
+        Effect.PROVIDER_SPEND, EffectTiming.FUTURE_RUN, "Future runs and AI authoring can consume provider credits."
+    ),
     _effect(
         Effect.PERSONAL_DATA_DISCLOSURE,
         EffectTiming.FUTURE_RUN,
@@ -159,7 +176,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.PLEX,
         assistant_writable=False,
         effects=_CONNECTION_EFFECTS,
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "plex.token",
@@ -168,7 +184,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.PLEX,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS,
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "plex.orphan_confirm_delay_s",
@@ -201,7 +216,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
                 Effect.PLEX_PRIVACY_WRITE, EffectTiming.FUTURE_RUN, "Changes pacing of future share-filter writes."
             ),
         ),
-        capabilities=(Capability.AUDIENCES_WRITE,),
     ),
     _setting(
         "tautulli.url",
@@ -210,7 +224,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.METADATA,
         assistant_writable=False,
         effects=_CONNECTION_EFFECTS,
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "tautulli.apikey",
@@ -219,7 +232,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.METADATA,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS,
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "tmdb.apikey",
@@ -228,7 +240,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.METADATA,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS,
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "trakt.client_id",
@@ -237,12 +248,12 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.METADATA,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS,
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "curator.provider",
         "AI provider",
-        "The provider used to author AI themes; none disables provider-backed authoring.",
+        "The provider behind AI web search, AI-written rows and AI poster images. None turns them off, except "
+        "AI web search through Exa.",
         SettingGroup.RECOMMENDATIONS,
         options=_options(
             ("none", "anthropic", "openai", "google", "openai_compatible", "ollama", ""),
@@ -261,7 +272,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     _setting(
         "curator.model",
         "AI model",
-        "The model identifier used when Shortlist asks the configured provider to author a theme.",
+        "The model Shortlist asks the configured provider for in AI web search and AI-written rows.",
         SettingGroup.RECOMMENDATIONS,
         prerequisites=(
             _prerequisite(
@@ -279,12 +290,11 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.RECOMMENDATIONS,
         assistant_writable=False,
         effects=_CREDENTIAL_EFFECTS + _PROVIDER_EFFECTS[1:],
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "curator.ollama_url",
         "Local AI server address",
-        "The Ollama or compatible local server address used for provider-backed theme authoring.",
+        "The Ollama or compatible local server address used for AI web search and AI-written rows.",
         SettingGroup.RECOMMENDATIONS,
         prerequisites=(
             _prerequisite(
@@ -293,7 +303,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         ),
         assistant_writable=False,
         effects=_CONNECTION_EFFECTS + _PROVIDER_EFFECTS[1:],
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "curator.openai_base_url",
@@ -305,7 +314,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         ),
         assistant_writable=False,
         effects=_CONNECTION_EFFECTS + _PROVIDER_EFFECTS[1:],
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "row.name_template",
@@ -381,7 +389,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             *_CREDENTIAL_EFFECTS,
             _effect(Effect.PROVIDER_SPEND, EffectTiming.FUTURE_RUN, "Future Exa searches can incur usage charges."),
         ),
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "exa.search_type",
@@ -409,7 +416,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
                 "History-derived search queries can be sent to SearXNG and its upstream engines.",
             ),
         ),
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "searxng.username",
@@ -419,7 +425,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         assistant_writable=False,
         prerequisites=(_prerequisite("llm_web.search_provider", ("searxng",), "Used only by SearXNG web search."),),
         effects=_CONNECTION_EFFECTS,
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "searxng.password",
@@ -429,7 +434,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         assistant_writable=False,
         prerequisites=(_prerequisite("llm_web.search_provider", ("searxng",), "Used only by SearXNG web search."),),
         effects=_CREDENTIAL_EFFECTS,
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "keenable.apikey",
@@ -451,7 +455,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
                 "with or without a key.",
             ),
         ),
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "recommendations.watched_pct",
@@ -490,8 +493,9 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "recommendations.genre_avoidance",
-        "Genre variety",
-        "How strongly ranking avoids repeating genres already selected for the same row.",
+        "Genre avoidance",
+        "How strongly ranking marks down genres a person watches far less than the library offers; zero is off "
+        "and one is full strength.",
         SettingGroup.RECOMMENDATIONS,
         range=NumericRange(minimum=0, maximum=1, unit="weight"),
         effects=(LOCAL, FUTURE_ROW),
@@ -562,16 +566,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Recommendation rating source",
         "The service whose score is used when a row sorts by highest rated.",
         SettingGroup.RECOMMENDATIONS,
-        options=_options(
-            ("tmdb", "imdb", "trakt", "tomatoes", "metacritic"),
-            {
-                "tmdb": "TMDB",
-                "imdb": "IMDb",
-                "trakt": "Trakt",
-                "tomatoes": "Rotten Tomatoes",
-                "metacritic": "Metacritic",
-            },
-        ),
+        options=_RATING_SOURCE_OPTIONS,
         effects=(LOCAL, FUTURE_ROW),
     ),
     _setting(
@@ -631,7 +626,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
                 "Queues share-filter reconciliation for affected accounts.",
             ),
         ),
-        capabilities=(Capability.AUDIENCES_WRITE,),
     ),
     _setting(
         "privacy.group_labels",
@@ -647,7 +641,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
                 "Queues share-filter reconciliation for every account.",
             ),
         ),
-        capabilities=(Capability.AUDIENCES_WRITE,),
     ),
     _setting(
         "requests.enabled",
@@ -655,7 +648,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Whether recommendation runs may create candidates for titles not yet available in Plex.",
         SettingGroup.REQUESTS,
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.target",
@@ -665,23 +657,13 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         options=_options(tuple(REQUEST_TARGETS), {"arr": "Radarr and Sonarr", "overseerr": "Overseerr or Jellyseerr"}),
         prerequisites=(_prerequisite("requests.enabled", (True,), "Used when missing-title requests are enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.rating_source",
         "Request rating source",
         "The score source used by request thresholds; non-TMDB sources require MDBList.",
         SettingGroup.REQUESTS,
-        options=_options(
-            ("tmdb", "imdb", "trakt", "tomatoes", "metacritic"),
-            {
-                "tmdb": "TMDB",
-                "imdb": "IMDb",
-                "trakt": "Trakt",
-                "tomatoes": "Rotten Tomatoes",
-                "metacritic": "Metacritic",
-            },
-        ),
+        options=_RATING_SOURCE_OPTIONS,
         prerequisites=(_prerequisite("requests.enabled", (True,), "Used when missing-title requests are enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
     ),
@@ -692,7 +674,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         assistant_writable=False,
         effects=(*_CREDENTIAL_EFFECTS, FUTURE_REQUEST),
-        capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.min_rating",
@@ -701,7 +682,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=0, maximum=10, unit="rating"),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.language_mode",
@@ -713,7 +693,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             {"any": "Any language", "prefer": "Prefer selected languages", "only": "Only selected languages"},
         ),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.preferred_languages",
@@ -726,7 +705,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             ),
         ),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.min_rating_other",
@@ -739,7 +717,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         reset_behavior=ResetBehavior.LITERAL_NULL,
         prerequisites=(_prerequisite("requests.language_mode", ("prefer",), "Used only by preferred-language mode."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.min_votes",
@@ -748,7 +725,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=0, maximum=1_000_000, unit="votes"),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.min_demand",
@@ -757,7 +733,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=1, maximum=1000, unit="people"),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.min_year",
@@ -766,7 +741,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=0, maximum=2100, unit="year"),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.max_year",
@@ -775,7 +749,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=0, maximum=2100, unit="year"),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.max_per_run",
@@ -784,7 +757,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=0, maximum=100, unit="titles"),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.auto_send",
@@ -792,7 +764,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Whether candidates clearing the higher automatic thresholds are sent without manual approval.",
         SettingGroup.REQUESTS,
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.hold_genres",
@@ -803,7 +774,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         value_type=ValueType.INTEGER_LIST,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.hold_tags",
@@ -813,7 +783,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.hold_except_companies",
@@ -823,7 +792,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.hold_except_min_rating",
@@ -837,7 +805,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         reset_behavior=ResetBehavior.LITERAL_NULL,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.hold_show_genres",
@@ -848,7 +815,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         value_type=ValueType.INTEGER_LIST,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.hold_show_tags",
@@ -858,7 +824,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.hold_show_except_companies",
@@ -868,7 +833,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.hold_show_except_min_rating",
@@ -882,7 +846,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         reset_behavior=ResetBehavior.LITERAL_NULL,
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.auto_min_demand",
@@ -892,7 +855,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=1, maximum=1000, unit="people"),
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.auto_min_rating",
@@ -902,7 +864,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=0, maximum=10, unit="rating"),
         prerequisites=(_prerequisite("requests.auto_send", (True,), "Used only when automatic sending is enabled."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.tag",
@@ -910,7 +871,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Tag applied to every title Shortlist adds to Radarr or Sonarr; blank applies no common tag.",
         SettingGroup.REQUESTS,
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.auto_user_tag",
@@ -918,27 +878,24 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Whether Radarr or Sonarr requests also receive the wanting person's Shortlist slug as a tag.",
         SettingGroup.REQUESTS,
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.overseerr.url",
         "Overseerr address",
-        "The Overseerr or Jellyseerr address used when that request destination is selected.",
+        "The Overseerr or Jellyseerr address. Used to file requests when it is the request destination, and read "
+        "for 'Your requests' and 'From your watchlist' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("overseerr",), "Used by the Overseerr request destination."),),
         effects=(*_CONNECTION_EFFECTS, FUTURE_REQUEST),
-        capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.overseerr.apikey",
         "Overseerr API key",
-        "The encrypted credential used to submit and inspect Overseerr or Jellyseerr requests.",
+        "The encrypted credential used to submit and inspect Overseerr or Jellyseerr requests, including for "
+        "'Your requests' and 'From your watchlist' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("overseerr",), "Used by the Overseerr request destination."),),
         effects=(*_CREDENTIAL_EFFECTS, FUTURE_REQUEST),
-        capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.overseerr.request_as_user_id",
@@ -948,27 +905,23 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=0, maximum=1_000_000, unit="user ID"),
         prerequisites=(_prerequisite("requests.target", ("overseerr",), "Used by the Overseerr request destination."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.radarr.url",
         "Radarr address",
-        "The Radarr server address used for missing films.",
+        "The Radarr server address. Used to file missing films when Radarr and Sonarr are the request destination, "
+        "and read for 'Your requests' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr/Sonarr requests."),),
         effects=(*_CONNECTION_EFFECTS, FUTURE_REQUEST),
-        capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.radarr.apikey",
         "Radarr API key",
-        "The encrypted credential used to submit and inspect Radarr requests.",
+        "The encrypted credential used to submit and inspect Radarr requests, including for 'Your requests' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr/Sonarr requests."),),
         effects=(*_CREDENTIAL_EFFECTS, FUTURE_REQUEST),
-        capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.radarr.quality_profile_id",
@@ -978,7 +931,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=0, maximum=1_000_000, unit="profile ID"),
         prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr requests."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.radarr.root_folder",
@@ -987,27 +939,23 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr requests."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.sonarr.url",
         "Sonarr address",
-        "The Sonarr server address used for missing series.",
+        "The Sonarr server address. Used to file missing series when Radarr and Sonarr are the request destination, "
+        "and read for 'Your requests' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr/Sonarr requests."),),
         effects=(*_CONNECTION_EFFECTS, FUTURE_REQUEST),
-        capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.sonarr.apikey",
         "Sonarr API key",
-        "The encrypted credential used to submit and inspect Sonarr requests.",
+        "The encrypted credential used to submit and inspect Sonarr requests, including for 'Your requests' rows.",
         SettingGroup.REQUESTS,
         assistant_writable=False,
-        prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Radarr/Sonarr requests."),),
         effects=(*_CREDENTIAL_EFFECTS, FUTURE_REQUEST),
-        capabilities=(Capability.CONNECTIONS_MANAGE, Capability.REQUESTS_SEND),
     ),
     _setting(
         "requests.sonarr.quality_profile_id",
@@ -1017,7 +965,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         range=NumericRange(minimum=0, maximum=1_000_000, unit="profile ID"),
         prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Sonarr requests."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.sonarr.root_folder",
@@ -1026,7 +973,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         prerequisites=(_prerequisite("requests.target", ("arr",), "Used by direct Sonarr requests."),),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.sonarr.monitor",
@@ -1036,7 +982,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         options=_options(tuple(SONARR_MONITOR_MODES)),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "requests.season_count",
@@ -1045,7 +990,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         SettingGroup.REQUESTS,
         range=NumericRange(minimum=1, maximum=99, unit="seasons"),
         effects=(LOCAL, FUTURE_REQUEST),
-        capabilities=(Capability.REQUESTS_SEND,),
     ),
     _setting(
         "notify.webhook.enabled",
@@ -1064,7 +1008,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             _prerequisite("notify.webhook.enabled", (True,), "Required when webhook notifications are enabled."),
         ),
         effects=_CREDENTIAL_EFFECTS + _NOTIFY_EFFECTS[1:],
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "notify.webhook.events",
@@ -1097,7 +1040,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
             _prerequisite("notify.webhook.enabled", (True,), "Used when webhook notifications are enabled."),
         ),
         effects=_CREDENTIAL_EFFECTS + _NOTIFY_EFFECTS[1:],
-        capabilities=(Capability.CONNECTIONS_MANAGE,),
     ),
     _setting(
         "notifications.dismissed",
@@ -1123,8 +1065,8 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
     ),
     _setting(
         "sync.watch_full_days",
-        "Missing-title reconciliation interval",
-        "Days between passes that act on titles absent from a complete Plex library read.",
+        "Removed-library cleanup interval",
+        "Days between passes that drop Shortlist's cached watches of libraries removed from Plex.",
         SettingGroup.SYSTEM,
         range=NumericRange(minimum=1, maximum=90, unit="days"),
         effects=(
@@ -1142,6 +1084,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Backups to keep",
         "Maximum number of automatic Shortlist database backups retained on disk.",
         SettingGroup.SYSTEM,
+        range=NumericRange(minimum=1, maximum=100, unit="backups"),
     ),
     _setting(
         "jobs.max_parallel_readonly",
@@ -1163,7 +1106,7 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
         "Container log verbosity: TRACE includes full prompts, DEBUG includes run details, and INFO or above is "
         "quieter.",
         SettingGroup.SYSTEM,
-        options=_options(("TRACE", "DEBUG", "INFO", "WARNING", "ERROR")),
+        options=_options(LOG_LEVELS),
     ),
     _setting(
         "paused_all",
@@ -1176,7 +1119,6 @@ _SETTINGS: tuple[SettingDefinition, ...] = (
                 Effect.SCHEDULER_CHANGE, EffectTiming.IMMEDIATE, "Prevents run execution while the pause is active."
             ),
         ),
-        capabilities=(Capability.SCHEDULES_WRITE,),
     ),
     _setting(
         "setup.completed",
@@ -1213,7 +1155,7 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
         "Watch-history sync schedule",
         "Cron schedule for refreshing Plex watch history used by recommendation rows.",
         (LOCAL, _effect(Effect.PLEX_READ, EffectTiming.RECURRING, "Reads watch history on the configured schedule.")),
-        (Capability.SCHEDULES_WRITE,),
+        (),
     ),
     "sync.users_cron": (
         "People sync schedule",
@@ -1224,7 +1166,7 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
                 Effect.PLEX_READ, EffectTiming.RECURRING, "Reads the Plex account roster on the configured schedule."
             ),
         ),
-        (Capability.SCHEDULES_WRITE,),
+        (),
     ),
     "backup.cron": (
         "Backup schedule",
@@ -1235,7 +1177,7 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
                 Effect.SCHEDULER_CHANGE, EffectTiming.RECURRING, "Creates local backups on the configured schedule."
             ),
         ),
-        (Capability.SCHEDULES_WRITE,),
+        (),
     ),
     "privacy.sync_cron": (
         "Privacy reconciliation schedule",
@@ -1244,13 +1186,13 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
             LOCAL,
             _effect(Effect.PLEX_PRIVACY_WRITE, EffectTiming.RECURRING, "Can merge protective share-filter exclusions."),
         ),
-        (Capability.SCHEDULES_WRITE, Capability.AUDIENCES_WRITE),
+        (),
     ),
     "rows.visibility_cron": (
-        "Seasonal visibility schedule",
-        "Cron schedule for showing and hiding owned seasonal Plex rows as their windows open and close.",
-        (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Can change visibility of owned seasonal rows.")),
-        (Capability.SCHEDULES_WRITE,),
+        "Row visibility schedule",
+        "Cron schedule for showing and hiding owned Plex rows for their chosen days and seasons.",
+        (LOCAL, _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Can change visibility of owned rows.")),
+        (),
     ),
     "sync.check_cron": (
         "Drift-check schedule",
@@ -1259,13 +1201,13 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
             LOCAL,
             _effect(Effect.PLEX_WRITE, EffectTiming.RECURRING, "Can correct owned Plex state after complete reads."),
         ),
-        (Capability.SCHEDULES_WRITE, Capability.MAINTENANCE_EXECUTE),
+        (Capability.MAINTENANCE_EXECUTE,),
     ),
     "maintenance.prune_cron": (
         "History pruning schedule",
         "Cron schedule for deleting run and event records older than their retention settings.",
         (LOCAL, _effect(Effect.LOCAL_STATE, EffectTiming.RECURRING, "Deletes expired local history records.")),
-        (Capability.SCHEDULES_WRITE,),
+        (),
     ),
     "themes.rotate_cron": (
         "Explore theme rotation schedule",
@@ -1278,7 +1220,7 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
                 "Can author due Explore themes through the configured AI provider.",
             ),
         ),
-        (Capability.SCHEDULES_WRITE, Capability.AI_GENERATE),
+        (),
     ),
 }
 
@@ -1298,7 +1240,7 @@ _SETTINGS += tuple(
 
 
 def _validate_registry() -> None:
-    expected = (set(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS
+    expected = KNOWN_KEYS
     actual = {definition.key for definition in _SETTINGS}
     duplicates = len(_SETTINGS) - len(actual)
     if actual != expected or duplicates:

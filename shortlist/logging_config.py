@@ -2,12 +2,14 @@
 
 import logging
 import sys
+from typing import Literal, get_args
 
 from loguru import logger
 
 # The levels the UI/API accept, quietest → loudest. TRACE adds full AI prompts + responses;
 # DEBUG adds per-source candidate counts, cache hits, throttle waits, and per-row/per-user timing.
-LOG_LEVELS = ("TRACE", "DEBUG", "INFO", "WARNING", "ERROR")
+LogLevel = Literal["TRACE", "DEBUG", "INFO", "WARNING", "ERROR"]
+LOG_LEVELS: tuple[LogLevel, ...] = get_args(LogLevel)
 
 # Remember the file sink between reconfigurations so a live level change (settings PUT) can rebuild
 # the stderr sink without losing — or duplicating — the rotating debug file.

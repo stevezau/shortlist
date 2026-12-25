@@ -4,95 +4,97 @@ from __future__ import annotations
 
 from copy import deepcopy
 
-from shortlist.engine.models import SORTED_BY_SHORTLIST
-from shortlist.engine.seasons import PRESETS
+from shortlist.server.services.row_editing import CollectionIn
 
-from .models import Capability, RowTemplateDefinition, SeasonPresetReference
+from .models import Capability, RowTemplateDefinition
 
-# Mirrors the persistent CollectionInput shape used for a new assistant row. Browser-only transient
-# controls such as defer_rename are deliberately absent: template values must be round-trippable.
+# The row fields a new assistant row takes, in the order the frontend and assistants list them. Browser-only
+# transient controls such as defer_rename are deliberately absent: template values must be round-trippable.
+_ROW_FIELDS = (
+    "name",
+    "build",
+    "audience",
+    "audience_user_ids",
+    "enabled",
+    "schedule",
+    "size",
+    "media",
+    "sort_order",
+    "name_template",
+    "fallback_name",
+    "description",
+    "sort_title_prefix",
+    "min_watchers",
+    "request_tag",
+    "candidate_sources",
+    "library_keys",
+    "watched_pct",
+    "rewatch",
+    "rewatch_cooldown_days",
+    "requests_row",
+    "requests_window_days",
+    "requests_tag_pattern",
+    "requests_early_refresh",
+    "watchlist_row",
+    "unstarted_only",
+    "refresh_days",
+    "idle_hold_days",
+    "recency",
+    "recent_count",
+    "favourite_count",
+    "older_count",
+    "max_seeds",
+    "max_runtime",
+    "min_year",
+    "max_year",
+    "min_rating",
+    "cold_start",
+    "req_min_rating",
+    "req_min_votes",
+    "req_min_demand",
+    "req_min_year",
+    "req_max_year",
+    "req_auto_send",
+    "req_auto_min_demand",
+    "req_auto_min_rating",
+    "req_max_per_row",
+    "req_radarr_quality_profile_id",
+    "req_radarr_root_folder",
+    "req_sonarr_quality_profile_id",
+    "req_sonarr_root_folder",
+    "req_sonarr_monitor",
+    "req_season_count",
+    "req_language_mode",
+    "req_preferred_languages",
+    "req_min_rating_other",
+    "req_skip_library_keys",
+    "req_auto_user_tag",
+    "seed_window",
+    "pick_order",
+    "sorted_by",
+    "placement",
+    "placement_friends",
+    "show_days",
+    "seasons",
+    "season_lead_days",
+    "season_after_days",
+    "pin_top",
+    "hub_anchor",
+    "poster",
+    "ai_instructions",
+    "theme_id",
+    "theme_mode",
+    "explore_brief",
+    "theme_days",
+    "refresh_share",
+    "repeat_cooldown_days",
+    "avoid_rows",
+)
+# The model requires a name, so it has no default there: a blank one stands for "not chosen yet".
+_MODEL_DEFAULTS = {"name": "", **CollectionIn.model_construct().model_dump()}
 # Template values are deliberately partial; effective_values resolves them over this mapping for
 # assistant planning.
-ROW_INPUT_DEFAULTS: dict[str, object] = {
-    "name": "",
-    "build": "per_person",
-    "audience": "everyone",
-    "audience_user_ids": [],
-    "enabled": True,
-    "schedule": "30 3 * * *",
-    "size": 15,
-    "media": "both",
-    "sort_order": 0,
-    "name_template": "",
-    "fallback_name": "",
-    "description": "",
-    "sort_title_prefix": "",
-    "min_watchers": 2,
-    "request_tag": "",
-    "candidate_sources": [],
-    "library_keys": [],
-    "watched_pct": None,
-    "rewatch": False,
-    "rewatch_cooldown_days": 30,
-    "requests_row": False,
-    "requests_window_days": 90,
-    "requests_tag_pattern": "",
-    "requests_early_refresh": True,
-    "watchlist_row": False,
-    "unstarted_only": False,
-    "refresh_days": None,
-    "idle_hold_days": None,
-    "recency": None,
-    "recent_count": None,
-    "favourite_count": None,
-    "older_count": None,
-    "max_seeds": None,
-    "max_runtime": None,
-    "min_year": None,
-    "max_year": None,
-    "min_rating": None,
-    "cold_start": None,
-    "req_min_rating": None,
-    "req_min_votes": None,
-    "req_min_demand": None,
-    "req_min_year": None,
-    "req_max_year": None,
-    "req_auto_send": None,
-    "req_auto_min_demand": None,
-    "req_auto_min_rating": None,
-    "req_max_per_row": None,
-    "req_radarr_quality_profile_id": None,
-    "req_radarr_root_folder": None,
-    "req_sonarr_quality_profile_id": None,
-    "req_sonarr_root_folder": None,
-    "req_sonarr_monitor": None,
-    "req_season_count": None,
-    "req_language_mode": None,
-    "req_preferred_languages": None,
-    "req_min_rating_other": None,
-    "req_skip_library_keys": None,
-    "req_auto_user_tag": None,
-    "seed_window": 1,
-    "pick_order": "best",
-    "sorted_by": SORTED_BY_SHORTLIST,
-    "placement": "both",
-    "placement_friends": "both",
-    "show_days": [],
-    "seasons": [],
-    "season_lead_days": 30,
-    "season_after_days": 0,
-    "pin_top": False,
-    "hub_anchor": {},
-    "poster": {"mode": "", "title": "", "subtitle": "", "style": ""},
-    "ai_instructions": {"mode": "default", "text": ""},
-    "theme_id": None,
-    "theme_mode": "fixed",
-    "explore_brief": "",
-    "theme_days": None,
-    "refresh_share": None,
-    "repeat_cooldown_days": None,
-    "avoid_rows": None,
-}
+ROW_INPUT_DEFAULTS: dict[str, object] = {key: _MODEL_DEFAULTS[key] for key in _ROW_FIELDS}
 
 # The browser's ``CollectionInput`` also carries this transient request control so its normal
 # create form can use the REST endpoint without supplying a special-case value.  It is not a
@@ -100,8 +102,7 @@ ROW_INPUT_DEFAULTS: dict[str, object] = {
 # row-plan input contract above.
 BROWSER_ROW_INPUT_DEFAULTS: dict[str, object] = {**ROW_INPUT_DEFAULTS, "defer_rename": False}
 
-# The MCP catalog needs one compact description of row values.  Keep this alongside the
-# accepted defaults so the list of names cannot drift from RowIntent's creation contract.
+# Fields whose description an assistant needs beyond what `CollectionIn` advertises.
 _ROW_FIELD_DESCRIPTIONS: dict[str, str] = {
     "enabled": "Whether the row is active. Assistant-created rows default to inactive until explicitly enabled.",
     "schedule": "Five-field cron in the installation timezone. The stored cron is inactive while enabled is false.",
@@ -111,78 +112,14 @@ _ROW_FIELD_DESCRIPTIONS: dict[str, str] = {
     "poster": "Poster source and optional text fields. Text posters use the built-in renderer and no AI.",
     "hub_anchor": "Optional placement after a row or foreign collection, or at the top of a library shelf.",
     "ai_instructions": "Instructions for provider-backed web search: default, add, or own.",
-    "ai_paused": "Stops recurring AI top-ups for a themed row while retaining its saved picks.",
 }
 
 
-def _row_field_type(value: object) -> str:
-    """Return the JSON type advertised for a row field default."""
-    if value is None:
-        return "string | number | boolean | object | array | null"
-    if isinstance(value, bool):
-        return "boolean"
-    if isinstance(value, int):
-        return "integer"
-    if isinstance(value, float):
-        return "number"
-    if isinstance(value, str):
-        return "string"
-    if isinstance(value, list):
-        return "array"
-    if isinstance(value, dict):
-        return "object"
-    return "unknown"
-
-
 def _build_row_field_definitions() -> dict[str, dict[str, object]]:
-    definitions = {
-        key: {
-            "type": _row_field_type(value),
-            "default": deepcopy(value),
-            "nullable": value is None,
-            "description": _ROW_FIELD_DESCRIPTIONS.get(
-                key,
-                "Nullable row value; null clears or inherits according to the field. Omit it to preserve "
-                "the template default.",
-            ),
-        }
-        for key, value in ROW_INPUT_DEFAULTS.items()
-    }
-    definitions["ai_paused"] = {
-        "type": "boolean",
-        "default": False,
-        "description": _ROW_FIELD_DESCRIPTIONS["ai_paused"],
-    }
-    definitions["audience"]["enum"] = ["everyone", "explicit"]
-    definitions["build"]["enum"] = ["per_person", "shared"]
-    definitions["poster"]["shape"] = {
-        "mode": {"type": "string", "enum": ["", "upload", "text", "ai", "generate"], "default": ""},
-        "title": {"type": "string", "max_length": 120},
-        "subtitle": {"type": "string", "max_length": 120},
-        "style": {"type": "string", "max_length": 400},
-    }
-    definitions["poster"]["effects"] = {
-        "text": "local rendering only; no AI or provider call",
-        "ai": "provider image generation; requires the run's image allowance",
-        "upload": "reuses an image uploaded through the owner UI; no URL or path is accepted",
-    }
-    definitions["ai_paused"]["effects"] = {"true": "prevents recurring provider top-ups", "false": "allows them"}
-    definitions["hub_anchor"]["shape"] = {
-        "anchor": {"type": "string", "default": ""},
-        "row": {"type": "string", "default": ""},
-        "before": {"type": "boolean", "default": False},
-        "top": {"type": "boolean", "default": False},
-        "enabled": {"type": "boolean", "default": True},
-    }
-    definitions["ai_instructions"]["shape"] = {
-        "mode": {"type": "string", "enum": ["default", "add", "own"], "default": "default"},
-        "text": {"type": "string", "default": "", "max_length": 2000},
-    }
-    # Replace default-inferred types with the accepted REST model's JSON schema.  The assistant
-    # create adapter uses this same model after applying its inactive-row default, so this keeps
-    # enums, bounds, unions and nested object shapes in one validation contract.
-    from shortlist.server.services.row_editing import CollectionIn
+    """Each row field's JSON schema, from the model the assistant create adapter validates with.
 
+    One validation contract keeps the advertised enums, bounds, unions and nested shapes the accepted ones.
+    """
     canonical = CollectionIn.model_json_schema()
     schema_defs = canonical.get("$defs", {})
 
@@ -194,16 +131,20 @@ def _build_row_field_definitions() -> dict[str, dict[str, object]]:
             return resolve(schema_defs[ref.rsplit("/", 1)[-1]])
         return {key: resolve(value) for key, value in node.items() if key != "$ref"}
 
+    definitions: dict[str, dict[str, object]] = {}
     for key in ROW_INPUT_DEFAULTS:
-        property_schema = canonical.get("properties", {}).get(key)
-        if property_schema is None:
-            continue
-        merged = resolve(property_schema)
-        if isinstance(merged, dict):
-            merged.setdefault("default", deepcopy(ROW_INPUT_DEFAULTS[key]))
-            if key in _ROW_FIELD_DESCRIPTIONS:
-                merged["description"] = _ROW_FIELD_DESCRIPTIONS[key]
-            definitions[key] = merged
+        definition = resolve(canonical["properties"][key])
+        definition.setdefault("default", deepcopy(ROW_INPUT_DEFAULTS[key]))
+        if key in _ROW_FIELD_DESCRIPTIONS:
+            definition["description"] = _ROW_FIELD_DESCRIPTIONS[key]
+        definitions[key] = definition
+    # Not a `CollectionIn` field: it pauses a themed row's AI top-ups.
+    definitions["ai_paused"] = {
+        "type": "boolean",
+        "default": False,
+        "description": "Stops recurring AI top-ups for a themed row while retaining its saved picks.",
+        "effects": {"true": "prevents recurring provider top-ups", "false": "allows them"},
+    }
     return definitions
 
 
@@ -517,17 +458,3 @@ def get_template_definition(template_id: str) -> RowTemplateDefinition:
         if template.id == template_id:
             return template
     raise KeyError(f"unknown row template {template_id!r}")
-
-
-def get_season_preset_catalog() -> tuple[SeasonPresetReference, ...]:
-    """Return descriptive references to the existing engine-owned season presets."""
-    return tuple(
-        SeasonPresetReference(
-            key=preset.key,
-            label=preset.label,
-            description=preset.description,
-            category=preset.category,
-            note=preset.note,
-        )
-        for preset in PRESETS
-    )

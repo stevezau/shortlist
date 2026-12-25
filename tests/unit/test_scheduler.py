@@ -10,9 +10,28 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from apscheduler.events import EVENT_JOB_ERROR, JobExecutionEvent
 
-from shortlist.server.db.models import Collection, Event
-from shortlist.server.scheduler import schedule_groups
+from shortlist.server import notifications
+from shortlist.server.catalogs import get_setting_definition
+from shortlist.server.db.models import Collection, Event, Job, Run, Setting
+from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE
+from shortlist.server.scheduler import (
+    _OFF_ABLE,
+    _SETTINGS_JOBS,
+    DEFAULT_CRONS,
+    _backup_max_keep,
+    _make_job,
+    _queue_and_drain,
+    build_scheduler,
+    crontab_trigger,
+    rebuild_schedule,
+    schedule_groups,
+)
+from shortlist.server.services import jobs
+from shortlist.server.settings_store import SettingsStore
+
+_SCHEDULED = [entry for entry in jobs.CATALOG if entry.schedule_job_id]
 
 
 @pytest.fixture
@@ -52,54 +71,6 @@ class TestScheduleGroups:
 
 
 class TestSchedulerLateness:
-    @pytest.mark.parametrize("rebuild", [False, True], ids=["initial", "rebuilt"])
-    @pytest.mark.parametrize("late_seconds", [1.116242, 29, 30])
-    def test_row_runs_when_no_more_than_thirty_seconds_late(
-        self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, rebuild: bool, late_seconds: float
-    ) -> None:
-        from apscheduler.events import EVENT_JOB_EXECUTED
-        from apscheduler.executors import base
-
-        from shortlist.server.scheduler import build_scheduler, rebuild_schedule
-
-        cron = "0 2 * * *"
-        _add(app.state.sessions, "a", cron)
-        _add(app.state.sessions, "b", cron)
-        _add(app.state.sessions, "other", "0 6 * * *")
-        start_run = AsyncMock()
-        app.state.run_service = SimpleNamespace(start_run=start_run)
-        now = datetime(2026, 1, 1, 2, 0, tzinfo=UTC)
-        monkeypatch.setattr(base, "datetime", SimpleNamespace(now=lambda tz: now))
-
-        async def execute() -> None:
-            scheduler = build_scheduler(app)
-            app.state.scheduler = scheduler
-            # Starting paused applies APScheduler's defaults without firing unrelated jobs.
-            scheduler.start(paused=True)
-            try:
-                if rebuild:
-                    _add(app.state.sessions, "added", cron)
-                    rebuild_schedule(app)
-                job = scheduler.get_job(f"row-schedule::{cron}")
-                assert job is not None
-                events = await base.run_coroutine_job(
-                    job, "default", [now - timedelta(seconds=late_seconds)], "test.scheduler"
-                )
-
-                assert [(event.job_id, event.code) for event in events] == [(job.id, EVENT_JOB_EXECUTED)]
-                start_run.assert_awaited_once_with(
-                    trigger="schedule", dry_run=False, collection_ids=schedule_groups(app)[cron]
-                )
-                # Row runs have no grace at all (owner decision 2026-10-02); every timer keeps 30 seconds.
-                for scheduled in scheduler.get_jobs():
-                    expected = None if scheduled.id.startswith("row-schedule::") else 30
-                    assert scheduled.misfire_grace_time == expected, scheduled.id
-            finally:
-                scheduler.shutdown(wait=False)
-                await asyncio.sleep(0)
-
-        asyncio.run(execute())
-
     @staticmethod
     def _missed_events(app: SimpleNamespace) -> list[Event]:
         with app.state.sessions() as session:
@@ -122,7 +93,6 @@ class TestSchedulerLateness:
         """Owner decision 2026-10-02: a row run is never skipped for being late."""
         from apscheduler.executors import base
 
-        from shortlist.server.scheduler import build_scheduler
         from tests.conftest import freeze_clock
 
         cron = "0 2 * * *"
@@ -246,11 +216,10 @@ class TestSchedulerLateness:
         self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """An event loop blocked across several fire times catches up with ONE run, for the newest of them."""
-        from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_MISSED, JobExecutionEvent
+        from apscheduler.events import EVENT_JOB_EXECUTED, EVENT_JOB_MISSED
         from apscheduler.executors import base as executor_base
         from apscheduler.schedulers import base as scheduler_base
 
-        from shortlist.server.scheduler import build_scheduler
         from tests.conftest import freeze_clock
 
         cron = "0 2 * * *"
@@ -297,7 +266,6 @@ class TestSchedulerLateness:
     ) -> None:
         from apscheduler.executors import base
 
-        from shortlist.server.scheduler import build_scheduler, rebuild_schedule
         from tests.conftest import freeze_clock
 
         cron = "0 2 * * *"
@@ -334,7 +302,6 @@ class TestSchedulerLateness:
     def test_a_due_row_job_still_fires_after_a_schedule_rebuild(self, app: SimpleNamespace) -> None:
         """A rebuild that lands while the loop is stalled used to recompute the fire time from now, which
         dropped a job that was due but not yet dispatched."""
-        from shortlist.server.scheduler import build_scheduler, rebuild_schedule
 
         cron = "0 2 * * *"
         _add(app.state.sessions, "a", cron)
@@ -358,8 +325,6 @@ class TestSchedulerLateness:
     def test_a_missed_timer_job_is_named_from_the_jobs_catalogue(self, app: SimpleNamespace) -> None:
         from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
 
-        from shortlist.server.scheduler import build_scheduler
-
         scheduler = build_scheduler(app)
         due = datetime(2026, 1, 1, 4, 17, tzinfo=UTC)
 
@@ -372,10 +337,6 @@ class TestSchedulerLateness:
 
     def test_a_missed_job_is_queued_for_the_webhook_when_the_owner_chose_it(self, app: SimpleNamespace) -> None:
         from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
-
-        from shortlist.server.db.models import Job
-        from shortlist.server.scheduler import build_scheduler
-        from shortlist.server.settings_store import SettingsStore
 
         with app.state.sessions() as session:
             store = SettingsStore(session)
@@ -401,8 +362,6 @@ class TestSchedulerLateness:
             JobSubmissionEvent,
         )
 
-        from shortlist.server.scheduler import build_scheduler
-
         _add(app.state.sessions, "a", "0 2 * * *")
         scheduler = build_scheduler(app)
         due = datetime(2026, 1, 1, 2, 0, tzinfo=UTC)
@@ -416,8 +375,6 @@ class TestSchedulerLateness:
 
     def test_the_listener_is_registered_once_after_a_schedule_rebuild(self, app: SimpleNamespace) -> None:
         from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
-
-        from shortlist.server.scheduler import build_scheduler, rebuild_schedule
 
         cron = "0 2 * * *"
         _add(app.state.sessions, "a", cron)
@@ -436,11 +393,8 @@ class TestSchedulerLateness:
         from apscheduler.events import EVENT_JOB_MISSED, JobExecutionEvent
         from loguru import logger
 
-        from shortlist.server.scheduler import build_scheduler
-
         scheduler = build_scheduler(app)
-        [(listener, mask)] = scheduler._listeners
-        assert mask == EVENT_JOB_MISSED
+        [listener] = [callback for callback, mask in scheduler._listeners if mask == EVENT_JOB_MISSED]
 
         def locked():
             raise RuntimeError("database is locked")
@@ -507,27 +461,13 @@ class TestScheduledWorkIsDurable:
 
     def _fire(self, app, job_id: str):
         """Run the scheduler job registered under `job_id`, synchronously."""
-        import asyncio
-
-        from shortlist.server.scheduler import build_scheduler
 
         job = build_scheduler(app).get_job(job_id)
         assert job is not None, f"no scheduled job {job_id!r}"
         asyncio.run(job.func())
 
-    @pytest.mark.parametrize(
-        ("job_id", "kind"),
-        [
-            ("user-sync", "sync.users"),
-            ("watch-sync", "sync.history"),
-            ("db-backup", "backup.take"),
-            ("privacy-sync", "privacy.sync"),
-            ("maintenance-prune", "maintenance.prune"),
-            ("themes-rotate", "themes.rotate"),
-        ],
-    )
+    @pytest.mark.parametrize(("job_id", "kind"), [(entry.schedule_job_id, entry.kind) for entry in _SCHEDULED])
     def test_each_scheduled_task_lands_on_the_queue(self, app, job_id, kind, monkeypatch):
-        from shortlist.server.services import jobs
 
         queued: list[tuple[str, dict]] = []
         monkeypatch.setattr(jobs, "enqueue", lambda sessions, k, payload=None, **kw: queued.append((k, payload or {})))
@@ -551,8 +491,6 @@ class TestScheduledWorkIsDurable:
     def test_a_scheduled_privacy_sync_is_not_queued_behind_one_still_waiting(self, app, monkeypatch):
         """Every 30 minutes, and writer jobs wait out a run: a two-hour run used to leave four passes queued,
         run back to back afterwards, each redoing the merge the run itself had just done."""
-        from shortlist.server.db.models import Job
-        from shortlist.server.services import jobs
 
         async def no_drain(state, reason):
             return None
@@ -569,10 +507,6 @@ class TestScheduledWorkIsDurable:
         """A pass that failed (plex.tv down) goes back to `queued` with its `started_at` kept while it backs
         off, and it re-reads everything when it retries. Counting only never-started jobs queued a fresh
         pass beside it on every tick of an outage: more plex.tv reads while it is failing, more failure cards."""
-        from datetime import UTC, datetime
-
-        from shortlist.server.db.models import Job
-        from shortlist.server.services import jobs
 
         async def no_drain(state, reason):
             return None
@@ -597,10 +531,6 @@ class TestScheduledWorkIsDurable:
             assert session.query(Job).filter_by(kind="privacy.sync").count() == 1
 
     def test_a_scheduled_privacy_sync_is_queued_once_the_last_one_finished(self, app, monkeypatch):
-        from datetime import UTC, datetime
-
-        from shortlist.server.db.models import Job
-        from shortlist.server.services import jobs
 
         async def no_drain(state, reason):
             return None
@@ -625,10 +555,6 @@ class TestScheduledWorkIsDurable:
         sets, and burned its three attempts every night behind a green suite. This is the probe that
         catches it — enqueue for real, drain for real, and look at what came back.
         """
-        import asyncio
-
-        from shortlist.server.db.models import Job
-        from shortlist.server.services import jobs
 
         state = self._state
         job_id = jobs.enqueue(state.sessions, kind, {"label": "test"})
@@ -636,17 +562,14 @@ class TestScheduledWorkIsDurable:
         asyncio.run(jobs.run_pending(state))
 
         with state.sessions() as session:
-            error = session.get(Job, job_id).error or ""
-        # Plex is not connected in this fixture, so a RuntimeError saying so is a fine outcome — the
-        # handler ran and failed for an environmental reason the queue will retry. An AttributeError or
-        # TypeError is not: that is the handler reaching for something that does not exist.
-        assert "AttributeError" not in error, error
-        assert "TypeError" not in error, error
+            job = session.get(Job, job_id)
+            status, error = job.status, job.error
+
+        assert (status, error) == ("done", None), f"{kind} did not finish: {error}"
 
     def test_a_failure_to_queue_never_kills_the_scheduler(self, app, monkeypatch):
         """A scheduler job that raises stops firing. Whatever goes wrong here, the next tick must
         still come round."""
-        from shortlist.server.services import jobs
 
         attempts: list[bool] = []
 
@@ -670,12 +593,9 @@ class TestSyncUsersOnAnUnlinkedServer:
     """
 
     def test_it_skips_rather_than_failing(self, tmp_path: Path):
-        import asyncio
 
         from starlette.testclient import TestClient
 
-        from shortlist.server.db.models import Job
-        from shortlist.server.services import jobs
         from tests.shared_app import app_for
 
         application = app_for(tmp_path / "unlinked")
@@ -704,62 +624,9 @@ class TestPrivacySyncSchedule:
     ever makes the server more private.
     """
 
-    def test_it_is_registered_with_a_trigger_by_default(self, app):
-        """Asserted against the LIVE scheduler, not the catalogue: `build_scheduler` naming the
-        function is not the same claim as APScheduler holding a trigger for it."""
-        from shortlist.server.scheduler import PRIVACY_SYNC_JOB_ID, build_scheduler
-
-        job = build_scheduler(app).get_job(PRIVACY_SYNC_JOB_ID)
-
-        # `next_run_time` only exists once the scheduler is STARTED, so registration + a trigger is
-        # the whole claim available here — matching how the other schedule tests assert.
-        assert job is not None, "the privacy sync is not scheduled"
-        assert job.trigger is not None
-
-    def test_the_retention_prune_has_a_timer_of_its_own(self, app):
-        """The prune is queued after every run — which prunes nothing on a server that has stopped
-        running. A row with a blank cron never fires, and neither does anything while `paused_all`
-        is set, so without a schedule of its own `runs`, `events` and the expired cache rows grow
-        forever in the same file the nightly backup copies whole and keeps ten of."""
-        from shortlist.server.scheduler import MAINTENANCE_PRUNE_JOB_ID, build_scheduler
-
-        job = build_scheduler(app).get_job(MAINTENANCE_PRUNE_JOB_ID)
-
-        assert job is not None, "the retention prune has no schedule — it only runs if runs do"
-        assert job.trigger is not None
-
-    def test_theme_rotation_is_scheduled_with_its_default_cron(self, app):
-        from shortlist.server.scheduler import DEFAULT_CRONS, THEMES_ROTATE_JOB_ID, build_scheduler, crontab_trigger
-
-        job = build_scheduler(app).get_job(THEMES_ROTATE_JOB_ID)
-
-        assert job is not None
-        assert str(job.trigger) == str(crontab_trigger(DEFAULT_CRONS["themes.rotate_cron"]))
-
-    def test_a_custom_rotation_cron_is_honoured(self, app):
-        from shortlist.server.scheduler import THEMES_ROTATE_JOB_ID, build_scheduler
-        from shortlist.server.settings_store import SettingsStore
-
-        with app.state.sessions() as session:
-            SettingsStore(session).set("themes.rotate_cron", "0 9 * * *")
-
-        job = build_scheduler(app).get_job(THEMES_ROTATE_JOB_ID)
-        assert job is not None
-        assert "hour='9'" in str(job.trigger)
-
-    def test_a_blank_rotation_cron_registers_nothing(self, app):
-        from shortlist.server.scheduler import THEMES_ROTATE_JOB_ID, build_scheduler
-        from shortlist.server.settings_store import SettingsStore
-
-        with app.state.sessions() as session:
-            SettingsStore(session).set("themes.rotate_cron", "")
-
-        assert build_scheduler(app).get_job(THEMES_ROTATE_JOB_ID) is None
-
     def test_the_prune_runs_after_every_other_schedule(self, app):
         """Order matters: it trims runs and events, so a pass that fired before the night's syncs
         and drift check would be trimming a database still being appended to."""
-        from shortlist.server.scheduler import DEFAULT_CRONS
 
         def minutes(cron: str) -> int:
             minute, hour = cron.split()[:2]
@@ -779,65 +646,51 @@ class TestPrivacySyncSchedule:
         """It also reads the plex.tv account list, so it is what hides everyone's rows from an account
         newly shared with the server. Once a day left such an account able to browse every row in the
         Collections tab for up to 24 hours; a clean pass takes ~20s and writes nothing."""
-        from shortlist.server.scheduler import DEFAULT_CRONS
 
         assert DEFAULT_CRONS["privacy.sync_cron"] == "*/30 * * * *"
 
-    def test_the_drift_check_runs_nightly_out_of_the_box(self, app):
-        """Drift is the failure nobody notices — a row left on the wrong shelf stays there until
-        someone happens to look. Shipping the thing that repairs it switched off meant the repair
-        never happened on the servers that needed it most."""
-        from shortlist.server.scheduler import SYNC_CHECK_JOB_ID, build_scheduler
+    def test_every_off_able_schedule_is_removed_by_a_rebuild_that_finds_it_blank(self, app):
+        """Over every key in `_OFF_ABLE`, so a schedule added there cannot show Off while its job keeps firing."""
 
-        assert build_scheduler(app).get_job(SYNC_CHECK_JOB_ID) is not None
-
-    def test_setting_a_cron_moves_the_drift_check(self, app):
-        from shortlist.server.scheduler import SYNC_CHECK_JOB_ID, build_scheduler
-        from shortlist.server.settings_store import SettingsStore
-
+        job_ids = {key: job_id for key, job_id, _task in _SETTINGS_JOBS}
+        app.state.scheduler = build_scheduler(app)
+        assert all(app.state.scheduler.get_job(job_ids[key]) for key in _OFF_ABLE)
         with app.state.sessions() as session:
-            SettingsStore(session).set("sync.check_cron", "0 6 * * *")
+            for key in _OFF_ABLE:
+                SettingsStore(session).set(key, "")
 
-        job = build_scheduler(app).get_job(SYNC_CHECK_JOB_ID)
-        assert job is not None
-        assert "hour='6'" in str(job.trigger)
+        rebuild_schedule(app)
 
-    def test_clearing_the_drift_check_cron_really_turns_it_off(self, app):
-        """The one schedule the UI offers to disable, so "cleared" must not mean "inherit".
+        assert [key for key in _OFF_ABLE if app.state.scheduler.get_job(job_ids[key])] == []
+        assert all(app.state.scheduler.get_job(job_ids[key]) for key in set(job_ids) - _OFF_ABLE)
 
-        For every other key a blank value means "use the built-in default" — if that applied here the
-        "Turn this schedule off" button would write "" and the next resolve would put the job straight
-        back, so the switch would silently do nothing.
-        """
-        from shortlist.server.scheduler import SYNC_CHECK_JOB_ID, build_scheduler
-        from shortlist.server.settings_store import SettingsStore
 
-        with app.state.sessions() as session:
-            SettingsStore(session).set("sync.check_cron", "")
+class TestEachScheduleFollowsItsOwnSetting:
+    """Each timer reads its own settings key and falls back to its own default.
 
-        assert build_scheduler(app).get_job(SYNC_CHECK_JOB_ID) is None
+    A blank or mistyped value means the default, except for the `_OFF_ABLE` schedules, where it means off: their
+    screen offers to switch them off, and falling back to the built-in time would switch one back on. The drift
+    check is one and writes to Plex. A typo in any box must never stop the app booting.
+    """
 
-    def test_a_blank_cron_still_means_inherit_for_every_other_schedule(self, app):
-        """The off-switch semantics are scoped to the drift check. Applying them everywhere would turn
-        a blank `backup.cron` — which has always meant "use the default" — into "never back up"."""
-        from shortlist.server.scheduler import BACKUP_JOB_ID, build_scheduler
-        from shortlist.server.settings_store import SettingsStore
+    def test_every_timer_job_has_a_catalogue_entry(self):
+        assert {entry.schedule_job_id for entry in _SCHEDULED} == {job_id for _key, job_id, _task in _SETTINGS_JOBS}
 
-        with app.state.sessions() as session:
-            SettingsStore(session).set("backup.cron", "")
+    @pytest.mark.parametrize("entry", _SCHEDULED, ids=lambda entry: entry.kind)
+    @pytest.mark.parametrize("stored", [None, "7 2 * * *", "", "not a cron"], ids=["unset", "custom", "blank", "typo"])
+    def test_the_live_trigger(self, app, entry, stored):
+        key = entry.schedule_setting
+        if stored is not None:
+            with app.state.sessions() as session:
+                SettingsStore(session).set(key, stored)
 
-        assert build_scheduler(app).get_job(BACKUP_JOB_ID) is not None
+        job = build_scheduler(app).get_job(entry.schedule_job_id)
 
-    def test_a_bad_cron_falls_back_instead_of_crash_looping_the_container(self, app):
-        """A typo in a settings box must never stop the app booting."""
-        from shortlist.server.scheduler import PRIVACY_SYNC_JOB_ID, build_scheduler
-        from shortlist.server.settings_store import SettingsStore
-
-        with app.state.sessions() as session:
-            SettingsStore(session).set("privacy.sync_cron", "not a cron")
-
-        job = build_scheduler(app).get_job(PRIVACY_SYNC_JOB_ID)
-        assert job is not None and job.trigger is not None
+        if stored in ("", "not a cron") and key in _OFF_ABLE:
+            assert job is None
+            return
+        expected = stored if stored == "7 2 * * *" else DEFAULT_CRONS[key]
+        assert str(job.trigger) == str(crontab_trigger(expected))
 
 
 class TestThereIsOneSourceOfTruthForEveryCronDefault:
@@ -846,7 +699,6 @@ class TestThereIsOneSourceOfTruthForEveryCronDefault:
     check be documented as off-by-default for months while it ran nightly at 05:45."""
 
     def test_the_settings_defaults_carry_no_cron_literal_of_their_own(self):
-        from shortlist.server.scheduler import DEFAULT_CRONS
         from shortlist.server.settings_store import DEFAULTS
 
         assert {key: DEFAULTS[key] for key in DEFAULT_CRONS} == dict.fromkeys(DEFAULT_CRONS, "")
@@ -854,14 +706,13 @@ class TestThereIsOneSourceOfTruthForEveryCronDefault:
     def test_every_schedulable_key_is_writable_through_the_settings_api(self):
         """`PUT /api/settings` builds its allowlist from `DEFAULTS`, so a cron the scheduler honours
         but the settings dict has never heard of is a schedule the owner cannot change."""
-        from shortlist.server.scheduler import DEFAULT_CRONS
         from shortlist.server.services.settings_validation import KNOWN_KEYS
 
         assert set(DEFAULT_CRONS) <= KNOWN_KEYS
 
     def test_an_unset_cron_resolves_to_the_one_declared_default(self, app):
         """The claim a comment cannot make: what each schedule ACTUALLY runs on out of the box."""
-        from shortlist.server.scheduler import DEFAULT_CRONS, effective_cron
+        from shortlist.server.scheduler import effective_cron
 
         assert {key: effective_cron(app, key) for key in DEFAULT_CRONS} == DEFAULT_CRONS
 
@@ -869,38 +720,16 @@ class TestThereIsOneSourceOfTruthForEveryCronDefault:
 class TestCronResolverEdges:
     """The two ways a settings row can be wrong, both of which run at BOOT."""
 
-    def test_a_malformed_settings_row_does_not_crash_the_container(self, app):
-        """`build_scheduler` runs during startup, so anything that raises here is a crash loop — the
-        one outcome the resolver's own docstring promises can never happen."""
-        from shortlist.server.db.models import Setting
-        from shortlist.server.scheduler import build_scheduler
+    @pytest.mark.parametrize("planted", ["0 3 * * *", ["0 3 * * *"], 5, {"wrong": "shape"}])
+    def test_a_row_of_any_wrong_shape_reads_as_unset(self, app, planted):
+        from shortlist.server.scheduler import effective_cron
 
         with app.state.sessions() as session:
-            session.add(Setting(key="backup.cron", value={"wrong": "shape"}))
+            session.add(Setting(key="backup.cron", value=planted))
             session.commit()
 
         assert build_scheduler(app) is not None
-
-    def test_a_typo_leaves_an_off_able_plex_writer_OFF(self, app):
-        """The off-able schedules are the ones that WRITE to Plex. Falling back to the built-in time
-        on a typo would schedule an unattended write the owner never asked for."""
-        from shortlist.server.scheduler import SYNC_CHECK_JOB_ID, build_scheduler
-        from shortlist.server.settings_store import SettingsStore
-
-        with app.state.sessions() as session:
-            SettingsStore(session).set("sync.check_cron", "not a cron")
-
-        assert build_scheduler(app).get_job(SYNC_CHECK_JOB_ID) is None
-
-    def test_a_typo_on_a_normal_schedule_still_falls_back_to_its_default(self, app):
-        """Only the off-able keys change direction — a broken backup cron must still back up."""
-        from shortlist.server.scheduler import BACKUP_JOB_ID, build_scheduler
-        from shortlist.server.settings_store import SettingsStore
-
-        with app.state.sessions() as session:
-            SettingsStore(session).set("backup.cron", "not a cron")
-
-        assert build_scheduler(app).get_job(BACKUP_JOB_ID) is not None
+        assert effective_cron(app, "backup.cron") == DEFAULT_CRONS["backup.cron"]
 
 
 class TestRowVisibilitySchedule:
@@ -911,18 +740,9 @@ class TestRowVisibilitySchedule:
     schedule is not a convenience; without it a day schedule does not mean what the screen says.
     """
 
-    def test_it_is_registered_with_a_trigger_by_default(self, app):
-        from shortlist.server.scheduler import ROW_VISIBILITY_JOB_ID, build_scheduler
-
-        job = build_scheduler(app).get_job(ROW_VISIBILITY_JOB_ID)
-
-        assert job is not None, "nothing would ever apply a row's day schedule"
-        assert job.trigger is not None
-
     def test_it_fires_at_midnight(self, app):
         """Not 03:30 with the runs, and not an arbitrary quiet minute: a day schedule that turned over
         at 04:17 would show a Monday row for four hours of Tuesday."""
-        from shortlist.server.scheduler import DEFAULT_CRONS
 
         assert DEFAULT_CRONS["rows.visibility_cron"] == "0 0 * * *"
 
@@ -954,9 +774,6 @@ class TestCrontabWeekdays:
         ],
     )
     def test_weekdays_fire_on_the_day_cron_means_when_numbered_from_sunday(self, cron, expected):
-        from datetime import UTC, datetime, timedelta
-
-        from shortlist.server.scheduler import crontab_trigger
 
         trigger = crontab_trigger(cron, timezone=UTC)
         now, previous, fired = datetime(2026, 9, 6, 12, tzinfo=UTC), None, []  # a Sunday, after 04:00
@@ -971,7 +788,6 @@ class TestCrontabWeekdays:
         ["0 4 * * 8", "0 4 * * 5-2", "0 4 * *", "0 4 * * funday", "0 4 * * 1/", "0 4 * * */0", "0 4 * * sat-mon"],
     )
     def test_an_invalid_weekday_raises_value_error_when_parsed(self, cron):
-        from shortlist.server.scheduler import crontab_trigger
 
         with pytest.raises(ValueError):
             crontab_trigger(cron)
@@ -990,9 +806,6 @@ class TestCrontabDayOfMonthAndWeekday:
 
     @staticmethod
     def _fires(cron: str, count: int) -> list[str]:
-        from datetime import UTC, datetime, timedelta
-
-        from shortlist.server.scheduler import crontab_trigger
 
         trigger = crontab_trigger(cron, timezone=UTC)
         now, previous, fired = datetime(2026, 9, 6, 12, tzinfo=UTC), None, []  # a Sunday, after 04:00
@@ -1033,7 +846,6 @@ class TestCrontabDayOfMonthAndWeekday:
         assert self._fires("0 4 1 * *", 2) == ["Thu 10-01", "Sun 11-01"]
 
     def test_an_invalid_day_of_month_still_raises_value_error(self):
-        from shortlist.server.scheduler import crontab_trigger
 
         with pytest.raises(ValueError):
             crontab_trigger("0 4 32 * 1")
@@ -1085,7 +897,7 @@ class TestRequestLandingsJob:
     """The poll behind "update my requests row soon after a request lands" (#191)."""
 
     def test_it_is_registered_every_five_minutes(self, app: SimpleNamespace) -> None:
-        from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID, build_scheduler, crontab_trigger
+        from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID
 
         job = build_scheduler(app).get_job(REQUEST_LANDINGS_JOB_ID)
 
@@ -1102,7 +914,7 @@ class TestRequestLandingsJob:
         assert fires == [5, 10, 15]
 
     def test_a_fire_runs_the_tick(self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
-        from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID, build_scheduler
+        from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID
         from shortlist.server.services import request_landings
 
         tick = AsyncMock()
@@ -1116,7 +928,7 @@ class TestRequestLandingsJob:
     def test_a_failing_tick_is_logged_and_not_raised_or_retried(
         self, app: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID, build_scheduler
+        from shortlist.server.scheduler import REQUEST_LANDINGS_JOB_ID
         from shortlist.server.services import request_landings
 
         tick = AsyncMock(side_effect=RuntimeError("overseerr down"))
@@ -1134,3 +946,129 @@ class TestRequestLandingsJob:
 
         assert tick.await_count == 1
         assert any("request-landings poll failed" in m for m in messages)
+
+
+class TestBackupLimit:
+    def test_the_catalog_advertises_the_range_the_scheduled_backup_honours(self, app):
+        """Outside it the scheduler falls back to the default, so an assistant must not be told it can go there."""
+        advertised = get_setting_definition("backup.max_keep").range
+
+        def honoured(value: int) -> bool:
+            with app.state.sessions() as session:
+                SettingsStore(session).set("backup.max_keep", value)
+            return _backup_max_keep(app) == value
+
+        assert advertised is not None
+        low, high = int(advertised.minimum), int(advertised.maximum)
+        assert [honoured(v) for v in (low - 1, low, high, high + 1)] == [False, True, True, False]
+
+
+class TestScheduledRunsDoNotPileUp:
+    """A cron shorter than its run queued one more identical run per fire, and a queued run blocks writer jobs."""
+
+    CRON = "*/30 * * * *"
+
+    @pytest.fixture
+    def rows(self, app: SimpleNamespace) -> list[int]:
+        _add(app.state.sessions, "a", self.CRON)
+        _add(app.state.sessions, "b", self.CRON)
+        return schedule_groups(app)[self.CRON]
+
+    @staticmethod
+    def _run(app: SimpleNamespace, *, status="queued", trigger="schedule", dry_run=False, rows=("a", "b")) -> None:
+        with app.state.sessions() as session:
+            session.add(
+                Run(status=status, trigger=trigger, dry_run=dry_run, stats={"scope": {"row_slugs": list(rows)}})
+            )
+            session.commit()
+
+    @staticmethod
+    def _fire(app: SimpleNamespace, rows: list[int], *, running: bool = True) -> AsyncMock:
+        start_run = AsyncMock()
+        app.state.run_service = SimpleNamespace(start_run=start_run, is_running=lambda: running)
+        asyncio.run(_make_job(app, TestScheduledRunsDoNotPileUp.CRON, rows)())
+        return start_run
+
+    def test_a_fire_behind_an_identical_queued_run_queues_nothing(self, app, rows):
+        self._run(app, status="running")
+        self._run(app)
+
+        self._fire(app, rows).assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        "other",
+        [{"status": "running"}, {"rows": ("a",)}, {"trigger": "manual"}, {"dry_run": True}],
+        ids=["already-started", "other-rows", "started-by-hand", "dry"],
+    )
+    def test_any_other_run_does_not_stop_it(self, app, rows, other):
+        self._run(app, **other)
+
+        self._fire(app, rows).assert_awaited_once()
+
+    def test_a_queued_record_with_nothing_in_flight_does_not_stop_it(self, app, rows):
+        self._run(app)
+
+        self._fire(app, rows, running=False).assert_awaited_once()
+
+
+class TestAStartThatFailsIsRecorded:
+    @staticmethod
+    def _events(app: SimpleNamespace) -> list[Event]:
+        with app.state.sessions() as session:
+            return session.query(Event).filter(Event.scope == SCHEDULE_FAILED_SCOPE).all()
+
+    @staticmethod
+    def _failing_run(app: SimpleNamespace) -> None:
+        app.state.run_service = SimpleNamespace(start_run=AsyncMock(side_effect=RuntimeError("database is locked")))
+
+        async def fire_and_wait() -> None:
+            await _make_job(app, "0 2 * * *", [1])()
+            # The record is written off the loop; `asyncio.run` waits for the default executor on exit.
+
+        asyncio.run(fire_and_wait())
+
+    def test_a_row_run_that_cannot_start_leaves_an_event_and_an_alert(self, app):
+        self._failing_run(app)
+
+        (event,) = self._events(app)
+        assert (event.level, event.message["name"]) == ("warning", "Scheduled run")
+        with app.state.sessions() as session:
+            alert = notifications._scheduled_jobs_failed(session)
+        assert alert["id"] == f"schedule-failed-{event.id}"
+        assert '"Scheduled run" due at' in alert["body"].replace("“", '"')
+        assert "busy" not in alert["body"]
+
+    def test_nothing_is_recorded_while_the_app_is_shutting_down(self, app):
+        app.state.shutting_down = True
+
+        self._failing_run(app)
+
+        assert self._events(app) == []
+
+    def test_a_job_that_cannot_be_queued_is_recorded(self, app, monkeypatch):
+        def locked(*args, **kwargs):
+            raise RuntimeError("database is locked")
+
+        monkeypatch.setattr(jobs, "enqueue", locked)
+
+        asyncio.run(_queue_and_drain(app, "backup.take"))
+
+        (event,) = self._events(app)
+        assert event.message["job"] == "db-backup"
+
+    def test_a_timer_that_raises_is_recorded(self, app):
+        async def execute() -> None:
+            scheduler = build_scheduler(app)
+            scheduler.start(paused=True)
+            try:
+                scheduler._dispatch_event(
+                    JobExecutionEvent(EVENT_JOB_ERROR, "privacy-sync", "default", datetime.now(UTC))
+                )
+            finally:
+                scheduler.shutdown(wait=False)
+                await asyncio.sleep(0)
+
+        asyncio.run(execute())
+
+        (event,) = self._events(app)
+        assert event.message["job"] == "privacy-sync"

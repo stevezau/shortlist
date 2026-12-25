@@ -149,16 +149,6 @@ class RowTemplateDefinition(CatalogModel):
     required_capabilities: tuple[Capability, ...] = (Capability.ROWS_CREATE,)
 
 
-class SeasonPresetReference(CatalogModel):
-    """Reference to the existing backend season preset catalog."""
-
-    key: str
-    label: str
-    description: str
-    category: str
-    note: str
-
-
 # Minimum effect-specific capabilities used when a catalog describes downstream consequences. An
 # operation must also authorize its action and resources; this mapping never grants an effect by
 # itself and is deliberately stricter than generic configuration access.
@@ -176,24 +166,3 @@ EFFECT_CAPABILITIES: dict[Effect, tuple[Capability, ...]] = {
     Effect.CREDENTIAL_CHANGE: (Capability.CONNECTIONS_MANAGE,),
     Effect.PERSONAL_DATA_DISCLOSURE: (Capability.HISTORY_PROVIDERS,),
 }
-
-
-def require_known_effects(effects: list[str] | tuple[str, ...]) -> tuple[Effect, ...]:
-    """Return classified effects, rejecting an unknown value.
-
-    Args:
-        effects: Effect names supplied by a domain registry or planner.
-
-    Returns:
-        The corresponding effect enum values.
-
-    Raises:
-        ValueError: If any effect has no policy classification.
-    """
-    known: list[Effect] = []
-    for value in effects:
-        try:
-            known.append(Effect(value))
-        except ValueError as exc:
-            raise ValueError(f"unknown effect {value!r}; deny the operation until it is classified") from exc
-    return tuple(known)
