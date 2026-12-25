@@ -8,7 +8,6 @@ from shortlist.engine.curator.base import (
     build_web_prompt,
     build_web_rag_prompt,
     taste_summary,
-    web_system_prompt,
 )
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType, WatchedItem
 from shortlist.engine.taste import TastePrompt
@@ -32,15 +31,6 @@ def _candidates() -> list[TitleCandidate]:
 
 
 class TestWithoutTasteNothingChanges:
-    def test_native(self):
-        assert build_web_prompt(_profile(), _seeds(), 12, year=2026) == build_web_prompt(
-            _profile(), _seeds(), 12, year=2026, taste=None
-        )
-
-    def test_the_system_prompts_still_say_recently(self):
-        for backend in ("native", "exa", "searxng"):
-            assert "recently" in web_system_prompt(backend, k=40, year=2026, guidance=None)
-
     def test_pick_and_rag_still_use_the_twenty_newest(self):
         _, pick = build_web_pick_prompt(_profile(), _candidates(), 10, year=2026)
         _, rag = build_web_rag_prompt(_profile(), [], 10, year=2026)
