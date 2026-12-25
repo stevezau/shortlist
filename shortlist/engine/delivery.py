@@ -1118,6 +1118,7 @@ def remove_row(
     sections: list | None = None,
     delivered_keys: dict[str, int] | None = None,
     other_rows: list[RowSpec] | None = None,
+    removed_in: list[str] | None = None,
 ) -> list[str]:
     """Delete a user's collection for a row they've muted or that a cold start skips, in every library.
 
@@ -1156,9 +1157,10 @@ def remove_row(
 
     Returns the section keys a collection was actually deleted in, so the caller can have those ledger
     entries forgotten — a key whose collection is gone must not be re-presented on the next run.
-    Empty in a dry run: nothing was deleted, so nothing may be forgotten.
+    Empty in a dry run: nothing was deleted, so nothing may be forgotten. ``removed_in`` is the
+    caller's own list for them, filled as each delete returns, so it survives a later library failing.
     """
-    removed_in: list[str] = []
+    removed_in = [] if removed_in is None else removed_in
     wanted_label = spec.label or f"{LABEL_PREFIX}_{profile.slug}"
     marker = row_marker(0) if spec.shared else row_marker(profile.plex_account_id)
     template = resolve_row_template(spec, profile, config)
@@ -1255,6 +1257,7 @@ def remove_row_collections(
     in_sections: set[str] | None = None,
     rating_keys: set[int] | None = None,
     claimed_titles: set[tuple[str, str]] | None = None,
+    gone: list[tuple[str, str]] | None = None,
 ) -> list[str]:
     """Delete Shortlist collections carrying ``label`` — an on-demand reconcile OUTSIDE a run (a
     config change, or a manual "remove from Plex").
@@ -1284,7 +1287,10 @@ def remove_row_collections(
     the server more private. Scans EVERY library by default,
     so a copy left in a library the row no longer targets is still removed. ``delete_owned_collection``
     refuses anything without a ``shortlist_`` label, so a foreign (Kometa) collection is never touched.
-    Returns the display titles removed (or, in a dry run, that would be).
+    Returns the display titles removed (or, in a dry run, that would be). ``gone`` is the caller's own
+    list of ``(section key, display title)``, appended as each real delete returns: it survives an
+    exception part-way through, so the caller can still audit and forget exactly what went (rule 10). A
+    dry run adds nothing to it.
     """
     if not label.lower().startswith(f"{LABEL_PREFIX}_"):
         # Lowercased because `find_owned_collections` matches case-insensitively and `User.label`
@@ -1314,6 +1320,8 @@ def remove_row_collections(
             else:
                 plex.delete_owned_collection(collection, LABEL_PREFIX)
                 logger.info("removed '{}' in '{}' (label {})", display, section.title, label)
+                if gone is not None:
+                    gone.append((str(section.key), display))
     return removed
 
 

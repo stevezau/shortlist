@@ -853,3 +853,54 @@ class TestTheLedgerRemovesAnUnrenderableRow:
         _remove(plex, sections, "Because you watched {top_seed}", {"77": 4242})
 
         assert deleted == []
+
+
+class TestARemovalThatFailsPartWayKeepsItsRecord:
+    """Plex deletes in one library and fails in the next: the caller still knows what went (rule 10)."""
+
+    def _plex(self, movies, shows) -> MagicMock:
+        plex = MagicMock(spec=PlexClient)
+        plex.sections.return_value = [movies, shows]
+        rows = {
+            movies: MagicMock(title="✨ Picked for You" + row_marker(100), ratingKey=1),
+            shows: MagicMock(title="✨ Picked for You" + row_marker(100), ratingKey=2),
+        }
+        plex.find_owned_collections.side_effect = lambda section, label: [rows[section]]
+        plex.delete_owned_collection.side_effect = [None, RuntimeError("plex went away")]
+        return plex
+
+    def test_remove_row_collections_reports_each_delete_with_its_library(self, engine_config, movies, shows):
+        from shortlist.engine.delivery import remove_row_collections
+
+        gone: list[tuple[str, str]] = []
+
+        with pytest.raises(RuntimeError):
+            remove_row_collections(
+                self._plex(movies, shows),
+                engine_config,
+                label="shortlist_sarah",
+                displays=None,
+                dry_run=False,
+                gone=gone,
+            )
+
+        assert gone == [("1", "✨ Picked for You")]
+
+    def test_remove_row_reports_the_library_it_already_emptied(self, movies, shows):
+        removed_in: list[str] = []
+        diff = CollectionDiff()
+
+        with pytest.raises(RuntimeError):
+            remove_row(
+                self._plex(movies, shows),
+                make_profile(),
+                EngineConfig(),
+                RowSpec(slug="picked", name_template="✨ Picked for You", size=5),
+                dry_run=False,
+                diff=diff,
+                sections=[movies, shows],
+                removed_in=removed_in,
+            )
+
+        assert removed_in == ["1"]
+        assert diff.deleted == ["✨ Picked for You"]
