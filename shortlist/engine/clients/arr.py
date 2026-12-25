@@ -15,7 +15,6 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 from contextlib import contextmanager
-from functools import cached_property
 
 from loguru import logger
 
@@ -107,11 +106,6 @@ class _ArrClient(KeyedApiClient[ArrTarget]):
 
     _existing_tags: dict[str, int] | None = None  # lowercased label -> id, fetched once per run
 
-    @cached_property
-    def _resolved(self) -> dict[str, int]:
-        """Lowercased label -> id, memoised across titles."""
-        return {}
-
     def _get(self, path: str, **params: object) -> object:
         r = self._send_get(path, params)
         if r.status_code != 200:
@@ -128,7 +122,7 @@ class _ArrClient(KeyedApiClient[ArrTarget]):
         # Radarr/Sonarr answer a duplicate add with 400 and a validation body; treat every non-2xx
         # as an error the caller records, with the app's own message.
         if r.status_code >= 300:
-            raise ArrError(f"{self.app_name} refused the add (HTTP {r.status_code}): {http_retry.error_text(r)}")
+            raise ArrError(f"{self.app_name} refused the request (HTTP {r.status_code}): {http_retry.error_text(r)}")
         try:
             return r.json()
         except ValueError as e:
@@ -144,13 +138,11 @@ class _ArrClient(KeyedApiClient[ArrTarget]):
 
     def quality_profiles(self) -> list[dict]:
         """[{id, name}] so the UI can offer a dropdown instead of asking for a raw profile id."""
-        data = self._get("/api/v3/qualityprofile")
-        return [{"id": p["id"], "name": p["name"]} for p in data] if isinstance(data, list) else []
+        return [{"id": p["id"], "name": p["name"]} for p in self._records("/api/v3/qualityprofile")]
 
     def root_folders(self) -> list[dict]:
         """[{id, path}] so the UI can offer a dropdown instead of asking for a raw path."""
-        data = self._get("/api/v3/rootfolder")
-        return [{"id": f["id"], "path": f["path"]} for f in data] if isinstance(data, list) else []
+        return [{"id": f["id"], "path": f["path"]} for f in self._records("/api/v3/rootfolder")]
 
     @staticmethod
     def _ids_from(records: list, key: str) -> set[int]:
@@ -225,28 +217,23 @@ class _ArrClient(KeyedApiClient[ArrTarget]):
         return sorted(i for i in ids if i is not None)
 
     def _resolve_tag(self, label: str) -> int | None:
-        """One label → its Sonarr/Radarr tag id (created if new). Memoised by lowercased label."""
-        key = label.lower()
-        if key in self._resolved:
-            return self._resolved[key]
+        """One sanitised (so lowercase) label → its Sonarr/Radarr tag id, created if new. Memoised."""
         if self._existing_tags is None:
             # A malformed reply raises (via `tags`) rather than reading as "no tags yet": that would
             # POST a duplicate of every tag the app already has.
             self._existing_tags = {label.lower(): tag_id for tag_id, label in self.tags().items()}
-        if key in self._existing_tags:
-            self._resolved[key] = self._existing_tags[key]
-            return self._resolved[key]
+        if label in self._existing_tags:
+            return self._existing_tags[label]
         created = self._post("/api/v3/tag", {"label": label})
         tag_id = int(created["id"]) if isinstance(created, dict) and created.get("id") is not None else None
         if tag_id is not None:
-            self._resolved[key] = tag_id
-            self._existing_tags[key] = tag_id
+            self._existing_tags[label] = tag_id
             # A real write into the operator's arr — leave a trail.
             logger.debug("{}: created tag {!r} (id {})", self.app_name, label, tag_id)
         return tag_id
 
     def _records(self, path: str) -> list[dict]:
-        """A list endpoint read as state (library, tags, exclusions). A 200 that is not a list of objects raises.
+        """A list endpoint (library, tags, exclusions, profiles, folders). A 200 that is not a list of objects raises.
 
         Coerced to an empty list, a ``{}``, ``null`` or a proxy's bare string reads as an answer: on a
         requests row, "nobody asked for anything" on a COMPLETE ledger, which removes the row; on an
@@ -312,12 +299,15 @@ class RadarrClient(_ArrClient):
     def add_movie(
         self, tmdb_id: int, *, dry_run: bool, extra_tags: set[str] | None = None
     ) -> tuple[str, str, str | None]:
-        """Request one movie by TMDB id. Returns (status, detail, slug); never raises for a normal skip.
+        """Request one movie by TMDB id. Returns (status, detail, slug).
 
         ``extra_tags`` are per-user/per-row labels layered onto the target's global tag. ``slug`` is
         Radarr's titleSlug for the inbox deep-link (None if the title didn't resolve).
-        status is one of: would_request (dry-run), requested, skipped_present, skipped_not_found,
-        skipped_not_sent, error.
+        status is one of: would_request (dry-run), requested, skipped_present, skipped_not_found.
+
+        Raises:
+            ArrNotSentError: The add failed before it was posted, so the title certainly was not sent.
+            ArrError: The add was posted and refused, or its outcome is unknown.
         """
         with _nothing_sent_yet():
             resource = self._get("/api/v3/movie/lookup/tmdb", tmdbId=tmdb_id)
@@ -407,12 +397,11 @@ class SonarrClient(_ArrClient):
         season_count: int = 1,
         tmdb_seasons: dict[int, bool] | None = None,
     ) -> tuple[str, str, str | None]:
-        """Request one series by TVDB id. Returns (status, detail, slug); never raises for a normal skip.
+        """Request one series by TVDB id. Returns (status, detail, slug).
 
         ``extra_tags`` are per-user/per-row labels layered onto the target's global tag. ``slug`` is
         Sonarr's titleSlug — the ONLY way to deep-link its series page (Sonarr has no id-based URL).
-        status is one of: would_request (dry-run), requested, skipped_present, skipped_not_found,
-        skipped_not_sent, error.
+        status is one of: would_request (dry-run), requested, skipped_present, skipped_not_found.
 
         ``monitor`` is one of ``SONARR_MONITOR_MODES`` and decides how much of the show Sonarr
         monitors, and therefore downloads: "all" takes the whole back catalogue, "firstSeason" a
@@ -420,6 +409,10 @@ class SonarrClient(_ArrClient):
         "lastSeason" to that many seasons; Sonarr has no mode for that, so it is sent as per-season flags.
         ``tmdb_seasons`` maps TMDB's season numbers to whether each has started airing: "lastSeason" passes
         over an announced one, as the Overseerr route does (see `aired_sonarr_seasons`).
+
+        Raises:
+            ArrNotSentError: The add failed before it was posted, so the title certainly was not sent.
+            ArrError: The add was posted and refused, or its outcome is unknown.
         """
         with _nothing_sent_yet():
             results = self._get("/api/v3/series/lookup", term=f"tvdb:{tvdb_id}")
