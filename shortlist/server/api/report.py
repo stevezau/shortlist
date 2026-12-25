@@ -46,7 +46,7 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     iso_utc,
 )
-from shortlist.server.scheduler import WATCH_SYNC_JOB_ID
+from shortlist.server.scheduler import WATCH_SYNC_JOB_ID, next_run
 from shortlist.server.services import report_service
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
@@ -237,9 +237,7 @@ def effectiveness(
     # A plain def, not async def: about 30 synchronous queries, one a GROUP BY over the whole picks table, would
     # stall SSE and every other request on the event loop. Starlette runs a sync handler in a worker thread.
     # Read off the scheduler here rather than in the service — that layer has no app state.
-    scheduler = getattr(request.app.state, "scheduler", None)
-    job = scheduler.get_job(WATCH_SYNC_JOB_ID) if scheduler else None
-    next_watch_sync = iso_utc(job.next_run_time) if job and job.next_run_time else None
+    next_watch_sync = next_run(request.app, WATCH_SYNC_JOB_ID)
     with request.app.state.sessions() as session:
         return report_service.cached_effectiveness(session, window, next_watch_sync=next_watch_sync)
 

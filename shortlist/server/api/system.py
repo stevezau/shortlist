@@ -35,7 +35,7 @@ from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.scheduler import rebuild_schedule
+from shortlist.server.scheduler import next_run, rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
@@ -1076,14 +1076,6 @@ async def jobs_catalog(request: Request) -> list[dict]:
     from shortlist.server.db.models import Job
     from shortlist.server.services.jobs import CATALOG
 
-    scheduler = getattr(request.app.state, "scheduler", None)
-
-    def next_run(job_id: str | None) -> str | None:
-        if not (scheduler and job_id):
-            return None
-        scheduled = scheduler.get_job(job_id)
-        return iso_utc(scheduled.next_run_time) if scheduled and scheduled.next_run_time else None
-
     with request.app.state.sessions() as session:
         # One grouped scan for the counts, rather than a query per kind per status.
         tallies: dict[tuple[str, str], int] = {
@@ -1115,7 +1107,7 @@ async def jobs_catalog(request: Request) -> list[dict]:
                     # schedulable job rather than each being wired by hand — which is how privacy sync
                     # and the drift check ended up with no way to set a schedule at all.
                     "schedule_setting": entry.schedule_setting or "",
-                    "next_run": next_run(entry.schedule_job_id),
+                    "next_run": next_run(request.app, entry.schedule_job_id),
                     "last": _job_dict(last) if last else None,
                     "total": sum(counts.values()),
                     "queued": counts.get("queued", 0),
