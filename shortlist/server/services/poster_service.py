@@ -338,6 +338,16 @@ def load_upload(session: Session, collection_id: int) -> tuple[bytes, str] | Non
     return (asset.image, asset.content_type) if asset is not None else None
 
 
+def _has_asset(session: Session, key: str) -> bool:
+    """Whether an image is stored under ``key``, without reading the image itself."""
+    return session.query(PosterAsset.key).filter(PosterAsset.key == key).first() is not None
+
+
+def has_upload(session: Session, collection_id: int) -> bool:
+    """Whether a row has an uploaded image."""
+    return _has_asset(session, _upload_key(collection_id))
+
+
 def load_generated(session: Session, seed: str) -> bytes | None:
     """The cached rendered image for a (engine, text, style) ``seed`` (prior render), or None."""
     asset = session.get(PosterAsset, _gen_key(seed))
@@ -423,7 +433,15 @@ def preview_poster(studio: PosterStudio, mode: str, title: str, subtitle: str, s
     )
 
 
+def _preview_seed(mode: str, title: str, subtitle: str, style: str) -> str:
+    return poster_seed(preview_engine(mode), _sample_text(title), _sample_text(subtitle), style)
+
+
 def load_preview(session: Session, mode: str, title: str, subtitle: str, style: str) -> bytes | None:
     """The cached preview image for a text/AI-mode row (from a prior preview or run), or None."""
-    engine = preview_engine(mode)
-    return load_generated(session, poster_seed(engine, _sample_text(title), _sample_text(subtitle), style))
+    return load_generated(session, _preview_seed(mode, title, subtitle, style))
+
+
+def has_preview(session: Session, mode: str, title: str, subtitle: str, style: str) -> bool:
+    """Whether a preview image is cached for a text/AI-mode row, without reading it."""
+    return _has_asset(session, _gen_key(_preview_seed(mode, title, subtitle, style)))

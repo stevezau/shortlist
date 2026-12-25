@@ -89,7 +89,8 @@ class PlannedWork:
     """One unit of follow-up work an edit owes Plex.
 
     Attributes:
-        kind: One of :data:`RECONCILE`, :data:`PRIVACY_SYNC`, :data:`RENAME`, :data:`POSTER_RESET`.
+        kind: One of :data:`RECONCILE`, :data:`PRIVACY_SYNC`, :data:`RENAME`, :data:`POSTER_RESET`,
+            :data:`VISIBILITY`.
         scope: The audit scope for a reconcile/rename/poster reset, or the plain-English reason a
             privacy sync is owed (it lands in the job's detail line and the Jobs page).
         only_user_ids: RECONCILE — remove only these users' copies, not the whole row.

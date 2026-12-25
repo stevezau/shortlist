@@ -41,7 +41,7 @@ from shortlist.engine.models import (
     row_season_count_or_inherit,
 )
 from shortlist.engine.placeholders import refusal
-from shortlist.engine.rows import row_shown_today
+from shortlist.engine.rows import ROW_ORDERS, row_shown_today
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.web_guidance import INSTRUCTION_MODES, MAX_INSTRUCTIONS_CHARS
 from shortlist.server.db.models import (
@@ -63,7 +63,6 @@ from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import poster_service
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.poster_service import load_upload
 from shortlist.server.services.row_changes import (
     RowChange,
 )
@@ -91,8 +90,8 @@ MEDIA = {"movie", "show", "both"}
 PLACEMENTS = {"both", "home", "library", "off"}
 
 
-#: How a row's picks are ordered in the delivered collection. Mirrors `engine.rows.ROW_ORDERS`.
-ORDERS = {"best", "rating", "newest", "shuffle", "new_first", "rotate"}
+#: How a row's picks are ordered in the delivered collection.
+ORDERS = frozenset(ROW_ORDERS)
 PLEX_ORDER_REFUSAL = (
     "Plex can only sort by rating, release date or shuffle. Pick one of those orders, or let Shortlist sort the row."
 )
@@ -222,8 +221,7 @@ class CollectionIn(StrictRequestModel):
     # Preview only: validate this edit, work out what it would owe Plex, and write NOTHING — not the
     # row, not the audience, not `row.name_template`, not the job queue (plex-safety rule 8).
     # Implemented by PROJECTING the post-edit snapshot (`projected_snapshot`), never by applying the
-    # edit and rolling back: `SettingsStore.set` commits inside itself, so a rollback would not undo
-    # a default-row rename and the "preview" would have permanently retitled every row on the server.
+    # edit and rolling back: a preview must write nothing and hold no write transaction.
     # Composes with `defer_rename` rather than clashing with it — a deferred rename simply plans no
     # RENAME, in the preview exactly as in the save.
     dry_run: bool = False
@@ -481,7 +479,7 @@ def validate_row(body: CollectionIn) -> None:
             detail=f"req_language_mode must be null or one of {sorted(LANGUAGE_MODES)}",
         )
     if body.req_preferred_languages is not None:
-        # `[a-z]{2}`, not `.isalpha()` — see `_language_codes` in api/settings.py for why a
+        # `[a-z]{2}`, not `.isalpha()` — see `_language_codes` in services/settings_validation.py for why a
         # Unicode-aware check lets a homoglyph through that matches no TMDB language.
         bad = [c for c in body.req_preferred_languages if not re.fullmatch(r"[a-z]{2}", str(c).strip().lower())]
         if bad:
@@ -541,6 +539,11 @@ def validate_row(body: CollectionIn) -> None:
     )
 
 
+def ai_row_refusal(kind: str) -> str:
+    """Why an AI row can't be a "requests" or "watchlist" row, worded once for both checks that refuse it."""
+    return f"An AI row can't also be a {kind} row"
+
+
 def validate_ledger_row(
     *, requests_row: bool, watchlist_row: bool, build: str, rewatch: bool, seasons: list[str], has_theme: bool = False
 ) -> None:
@@ -567,7 +570,17 @@ def validate_ledger_row(
     if seasons:
         raise HTTPException(status_code=422, detail=f"A {kind} row can't be seasonal. It shows {whenever}.")
     if has_theme:
-        raise HTTPException(status_code=422, detail=f"A {kind} row can't also be an AI row")
+        raise HTTPException(status_code=422, detail=ai_row_refusal(kind))
+
+
+def followed_rows(hub_anchor: object) -> dict[str, str]:
+    """Section key -> the row each stored ``hub_anchor`` entry positions its row against.
+
+    Read with the engine's own parser, so an entry that is switched off or set to top follows nothing,
+    whatever ``row`` it still carries.
+    """
+    parsed = context_builder.ContextBuilder._parse_hub_anchors(hub_anchor)
+    return {library: anchor.anchor_row for library, anchor in parsed.items() if anchor.anchor_row}
 
 
 def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str) -> None:
@@ -582,10 +595,10 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
     ``editing_slug`` is "" when creating: a brand-new row has no slug yet and nothing can point at it,
     so it cannot be part of a cycle — only its own outgoing edges need checking.
     """
-    wanted = {lib: a.row.strip() for lib, a in body.hub_anchor.items() if a.row.strip()}
+    wanted = followed_rows({lib: a.model_dump() for lib, a in body.hub_anchor.items()})
     if not wanted:
         return
-    rows = {c.slug: (c.hub_anchor or {}) for c in session.query(Collection).all()}
+    rows = {c.slug: followed_rows(c.hub_anchor) for c in session.query(Collection).all()}
     for lib, target in wanted.items():
         if target == editing_slug:
             raise HTTPException(status_code=422, detail=f"hub_anchor[{lib}]: a row can't be positioned after itself")
@@ -612,8 +625,7 @@ def validate_anchor_rows(session: Session, body: CollectionIn, editing_slug: str
                 )
                 break
             seen.add(hop)
-            entry = rows.get(hop, {})
-            hop = str(entry.get(lib, {}).get("row") or "").strip() if isinstance(entry.get(lib), dict) else ""
+            hop = rows.get(hop, {}).get(lib, "")
 
 
 def anchored_to(entry: object, gone: str) -> bool:
@@ -673,15 +685,12 @@ def poster_view(session: Session, collection: Collection) -> dict:
     cfg = collection.poster or {}
     mode = (cfg.get("mode") or "").strip()
     if mode == "upload":
-        has_image = load_upload(session, collection.id) is not None
+        has_image = poster_service.has_upload(session, collection.id)
     elif mode == "text":
         has_image = True
     elif mode in ("ai", "generate"):
-        has_image = (
-            poster_service.load_preview(
-                session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
-            )
-            is not None
+        has_image = poster_service.has_preview(
+            session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
         )
     else:
         has_image = False
@@ -826,7 +835,7 @@ def serialize_row(
         # already rendered into `name` above. A database written before the API guarded that column
         # still carries a stale value, and the SPA reads `name_template || name` in three places —
         # so the editor would show a title Plex no longer uses, and the rename screen would send it
-        # as `old_template`, match nothing (`collection_reconcile.py:527`), report "renamed 0
+        # as `old_template`, match nothing, report "renamed 0
         # collections", and leave the next run to build a second collection beside the old one.
         # Neutralising it here rather than in a migration keeps one place responsible for the rule.
         "name_template": "" if collection.slug == DEFAULT_SLUG else collection.name_template,
@@ -961,13 +970,10 @@ def validate_theme(
     if rewatch:
         raise HTTPException(status_code=422, detail="An AI row can't also be a rewatch row")
     if requests_row:
-        raise HTTPException(status_code=422, detail="An AI row can't also be a requests row")
+        raise HTTPException(status_code=422, detail=ai_row_refusal("requests"))
     if watchlist_row:
-        raise HTTPException(status_code=422, detail="An AI row can't also be a watchlist row")
+        raise HTTPException(status_code=422, detail=ai_row_refusal("watchlist"))
     return theme
-
-
-EXPLORE_COLUMNS = ("theme_mode", "explore_brief", "theme_days", "refresh_share", "repeat_cooldown_days", "avoid_rows")
 
 
 EXPLORE_DEFAULTS = {
@@ -978,6 +984,7 @@ EXPLORE_DEFAULTS = {
     "repeat_cooldown_days": None,
     "avoid_rows": None,
 }
+EXPLORE_COLUMNS = tuple(EXPLORE_DEFAULTS)
 
 
 def validate_explore(
@@ -1230,16 +1237,10 @@ def unique_slug(session: Session, base: str) -> str:
 
 
 def set_audience(session: Session, collection: Collection, body: CollectionIn) -> None:
-    """Replace this row's audience with the requested user ids, refusing any that don't exist.
-
-    The ids are RESOLVED first, deliberately. `CollectionAudience.user_id` is a foreign key and the
-    connection runs with `PRAGMA foreign_keys=ON`, so an unknown id used to surface as an
-    `IntegrityError` at commit — an unhandled 500 carrying a SQL string, where every other bad input
-    on this router is a 422. And on a SHARED row this list is what decides who is excluded from the
-    share filter, so silently dropping an id nobody recognises is the wrong direction to fail in.
-    """
-    session.query(CollectionAudience).filter_by(collection_id=collection.id).delete()
+    """Replace this row's audience with the requested user ids, refusing any that don't exist
+    (see :func:`validate_audience_ids`) before anything is deleted."""
     validate_audience_ids(session, body)
+    session.query(CollectionAudience).filter_by(collection_id=collection.id).delete()
     for user_id in audience_after_set(body):
         session.add(CollectionAudience(collection_id=collection.id, user_id=user_id))
 
@@ -1261,10 +1262,8 @@ def audience_after_set(body: CollectionIn) -> list[int]:
 def validate_audience_ids(session: Session, body: CollectionIn) -> None:
     """Refuse an audience naming a user who does not exist.
 
-    Hoisted out of `set_audience` so the PATCH handler can run it BEFORE its first write. It used to
-    fire from inside the apply half, after `SettingsStore.set` had already committed — so a
-    default-row rename refused for an unknown id answered 422 while every row on the server had been
-    permanently retitled.
+    Its own function so the PATCH handler can run it before its first write, and so a preview, which
+    writes nothing, refuses the same ids the save would.
 
     Raises:
         HTTPException: 422 naming the unknown ids. `CollectionAudience.user_id` is a foreign key and
@@ -1437,9 +1436,8 @@ def apply_row_patch(
 ) -> None:
     """Write a validated PATCH onto the row. Every write the handler makes, and nothing else.
 
-    Split out so the handler reads validate → (preview and stop) → apply, and so the one write that a
-    transaction cannot take back — `SettingsStore.set`, which commits inside itself — sits on this
-    side of that line rather than up among the checks.
+    Split out so the handler reads validate → (preview and stop) → apply: a preview must write nothing
+    and hold no write transaction, so every write sits on this side of that line.
 
     Args:
         session: Open session; the caller commits.
@@ -1451,6 +1449,7 @@ def apply_row_patch(
         default_rename_to: The new global ``row.name_template`` a default-row rename resolved to,
             or "" for every other edit. Resolved by the caller before the preview branch.
     """
+    was_requests_row = bool(collection.requests_row)  # read before the column loop overwrites it
     if default_rename_to:
         SettingsStore(session, secrets).set_in_transaction("row.name_template", default_rename_to)
     elif "name" in sent and not is_default:
@@ -1458,19 +1457,16 @@ def apply_row_patch(
     for column in PATCHABLE_COLUMNS:
         if column in sent:
             # The DEFAULT row must never carry its own `name_template`: its title IS the global
-            # `row.name_template`, written just above. The engine already knows this and forces
-            # the field empty for this row when it builds specs (`context_builder.py:604,698`),
-            # so a stored value never reaches delivery — but `report_service.py` PREFERS it over
-            # the global, so a row that has one shows a stale name in reports the moment
-            # Settings → Defaults changes. The rename screen sends `name` and `name_template`
-            # together, which is right for every other row, so the guard belongs here rather
-            # than in one caller: any client sending the field would otherwise reintroduce it.
+            # `row.name_template`, written just above, and every reader takes it from there, so a
+            # stored value would only go stale. The rename screen sends `name` and `name_template`
+            # together, which is right for every other row, so the guard belongs here rather than
+            # in one caller.
             if column == "name_template" and is_default:
                 continue
             setattr(collection, column, getattr(body, column))
     if not collection.requests_row:
         collection.requests_early_refresh = False  # only a requests row has requests to wait for
-    elif "requests_row" in sent and "requests_early_refresh" not in sent:
+    elif not was_requests_row and "requests_early_refresh" not in sent:
         collection.requests_early_refresh = True  # a row turned into a requests row starts on
     if "theme_id" in sent and body.theme_id is None:
         # Without a theme the row is no longer an AI row, and these exist only on one.
@@ -1548,10 +1544,8 @@ def row_snapshot(session: Session, collection: Collection) -> dict:
 def projected_snapshot(session: Session, collection: Collection, body: CollectionIn, sent: set[str]) -> dict:
     """What :func:`row_snapshot` WOULD return after this PATCH, computed without touching the row.
 
-    The dry-run counterpart to `row_snapshot`, and deliberately NOT "apply it and roll back": the
-    handler's default-row rename goes through `SettingsStore.set`, which commits inside itself, so a
-    rollback would not undo it — a preview of one row's rename would permanently retitle every row on
-    the server.
+    The dry-run counterpart to `row_snapshot`, and deliberately NOT "apply it and roll back": a
+    preview must write nothing and hold no write transaction.
 
     Every field here is one `row_snapshot` reads, resolved the way the apply path resolves it. A
     projection that drifts is a preview that lies about a deletion, which is worse than no preview at

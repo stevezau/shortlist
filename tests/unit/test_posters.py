@@ -12,6 +12,8 @@ from shortlist.engine.models import LABEL_PREFIX, PosterSpec, UserProfile, UserT
 from shortlist.server.services.poster_service import (
     PosterStudio,
     clear_assets,
+    has_preview,
+    has_upload,
     image_provider_status,
     load_generated,
     load_upload,
@@ -523,3 +525,26 @@ class TestNormalizeUpload:
 
         with pytest.raises(ValueError):
             normalize_upload(b"this is not an image")
+
+
+class TestWhetherAPosterExists:
+    """The Rows list asks only whether there is an image, so these must not read it."""
+
+    def test_an_uploaded_image_is_reported_without_being_loaded(self, sessions):
+        from sqlalchemy import event
+
+        with sessions() as session:
+            store_upload(session, 1, b"image-bytes", "image/png")
+            session.commit()
+        statements: list[str] = []
+
+        def record(_conn, _cursor, statement, *_rest) -> None:
+            statements.append(statement)
+
+        event.listen(sessions.kw["bind"], "before_cursor_execute", record)
+        with sessions() as session:
+            assert has_upload(session, 1) is True
+            assert has_upload(session, 2) is False
+            assert has_preview(session, "text", "Title", "", "") is False
+
+        assert statements and not any("poster_assets.image" in statement for statement in statements)
