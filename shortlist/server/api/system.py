@@ -25,7 +25,7 @@ import os
 import platform
 import secrets as pysecrets
 from datetime import UTC, datetime
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import PlainTextResponse
@@ -36,11 +36,12 @@ import shortlist
 from shortlist.engine.clients.http_retry import redact
 from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
-from shortlist.server.db.models import Collection, Event, RestrictionSnapshotRow, User, iso_utc
+from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, log_reader
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import (
     INTERACTIVE_TIMEOUT_S as _CONNECTION_INTERACTIVE_TIMEOUT_S,
 )
@@ -137,7 +138,7 @@ class ApiTokenCreatedOut(PassthroughModel):
 
 
 @_authed.post("/api-token", response_model=ApiTokenCreatedOut)
-async def create_api_token(request: Request) -> dict:
+async def create_api_token(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Generate (or replace) the owner API token. Stored encrypted at rest; regenerating invalidates
     the previous token immediately."""
     token = API_TOKEN_PREFIX + pysecrets.token_urlsafe(32)
@@ -146,9 +147,9 @@ async def create_api_token(request: Request) -> dict:
         store = SettingsStore(session, request.app.state.secrets)
         store.set(API_TOKEN_KEY, token)  # encrypted at rest via SECRET_KEYS
         store.set(_TOKEN_CREATED_KEY, created)
-        # Audit the mint of an owner-level, CSRF-exempt credential — timestamp only, never the token
+        # Audit the mint of an owner-level, CSRF-exempt credential — never the token
         # (plex-safety rule 10).
-        session.add(Event(scope="api_token.create", level="info", message={"at": created}))
+        add_audit(session, "api_token.create", "info", actor=actor_of(auth, request))
         session.commit()
     logger.info("owner API token (re)generated")  # NEVER log the token itself
     return {"token": token, "created_at": created}
@@ -159,13 +160,13 @@ class ApiTokenRevokedOut(PassthroughModel):
 
 
 @_authed.delete("/api-token", response_model=ApiTokenRevokedOut)
-async def revoke_api_token(request: Request) -> dict:
+async def revoke_api_token(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Revoke the API token. Any script still using it gets 401 on its next call."""
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
         store.set(API_TOKEN_KEY, "")
         store.set(_TOKEN_CREATED_KEY, "")
-        session.add(Event(scope="api_token.revoke", level="warning", message={"at": datetime.now(UTC).isoformat()}))
+        add_audit(session, "api_token.revoke", "warning", actor=actor_of(auth, request))
         session.commit()
     logger.info("owner API token revoked")
     return {"enabled": False}
@@ -183,7 +184,6 @@ async def image_provider(request: Request) -> dict:
     row editor uses it to enable the "Generate" poster option.
     """
     from shortlist.server.services.poster_service import image_provider_status
-    from shortlist.server.settings_store import SettingsStore
 
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
@@ -255,7 +255,6 @@ async def debug_bundle(request: Request) -> str:
     from sqlalchemy import func, text
 
     from shortlist.server.db.models import PickRow, RequestCandidate, Run
-    from shortlist.server.settings_store import SettingsStore
     from shortlist.server.version_check import build_provenance
 
     lines: list[str] = ["=== Shortlist debug bundle ===", f"version: {shortlist.__version__}"]
@@ -307,8 +306,8 @@ async def debug_bundle(request: Request) -> str:
 
     scheduler = getattr(request.app.state, "scheduler", None)
     if scheduler is not None:
-        jobs = [f"{j.id}→{iso_utc(j.next_run_time)}" for j in scheduler.get_jobs()]
-        lines.append("scheduled jobs: " + (", ".join(jobs) if jobs else "(none)"))
+        scheduled = [f"{j.id}→{iso_utc(j.next_run_time)}" for j in scheduler.get_jobs()]
+        lines.append("scheduled jobs: " + (", ".join(scheduled) if scheduled else "(none)"))
 
     lines.append("=== end ===")
     return "\n".join(lines)
@@ -390,9 +389,6 @@ async def owned_collections_audit(request: Request) -> dict:
     from shortlist.engine.clients.plex_pms import PlexClient
     from shortlist.engine.delivery import strip_marker
     from shortlist.engine.models import SHARED_LABEL_PREFIX
-    from shortlist.server.db.models import Collection as Coll
-    from shortlist.server.db.models import User
-    from shortlist.server.settings_store import SettingsStore
 
     state = request.app.state
 
@@ -401,7 +397,7 @@ async def owned_collections_audit(request: Request) -> dict:
             store = SettingsStore(session, state.secrets)
             url, token = store.get("plex.url"), store.get("plex.token")
             user_slugs = {u.slug for u in session.query(User).all()}
-            coll_slugs = {c.slug for c in session.query(Coll).all()}
+            coll_slugs = {c.slug for c in session.query(Collection).all()}
         if not url or not token:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
 
@@ -470,7 +466,8 @@ class UninstallCollectionOut(PassthroughModel):
     """One Shortlist collection the uninstall deletes, by where it lives and whose it is."""
 
     library: str
-    person: str  # the owner's name when we know the label's slug, otherwise the slug itself
+    # The owner's name when we know them, otherwise the label's slug, or "account <id>" for a row with no label.
+    person: str
     title: str
 
 
@@ -491,9 +488,7 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
     """The one line the Uninstall page shows, and the only one an API consumer gets.
 
     "Your server is as we found it" is the whole claim the operator is trusting, so it is said only
-    when it is TRUE. Every caveat composes rather than short-circuits: an uninstall with both
-    failures and departures used to report only the failures, so the departed accounts vanished from
-    every consumer reading this line rather than the page — the API and the audit event included.
+    when it is TRUE. Every caveat composes rather than short-circuits, so failures never hide departed accounts.
     """
     skipped = len(result["filters_skipped"])
     unreachable = len(result["filters_unreachable"])
@@ -545,7 +540,7 @@ def _uninstall_message(result: dict, *, dry_run: bool) -> str:
 
 
 @_authed.post("/uninstall", response_model=UninstallOut)
-async def uninstall(body: UninstallRequest, request: Request) -> dict:
+async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Restore every share filter snapshot, delete every Shortlist collection, disable every row and clear its
     schedule so nothing rebuilds, and report.
 
@@ -601,6 +596,7 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
         emit(f"Switched off {rows_disabled} row{'' if rows_disabled == 1 else 's'} and cleared their schedules")
 
     def do_uninstall() -> tuple[dict, list[dict], Exception | None]:
+        from shortlist.engine.delivery import has_marker, marker_account
         from shortlist.engine.models import SHARED_LABEL_PREFIX, FilterSnapshot
         from shortlist.engine.privacy import (
             RestoreVerificationError,
@@ -656,32 +652,34 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
         try:
             emit("Reading your Plex libraries to find Shortlist collections…")
             with state.sessions() as session:
-                names_by_slug = {u.slug: u.username for u in session.query(User).all()}
+                users = session.query(User).all()
+                names_by_slug = {u.slug: u.username for u in users}
+                names_by_account = {u.plex_account_id: u.username for u in users}
             for section in ctx.plex.sections():
                 for collection in section.collections():
-                    owner_labels = [
-                        label.tag for label in collection.labels if label.tag.lower().startswith("shortlist_")
-                    ]
-                    if owner_labels:
-                        deleted.append(collection.title)
-                        label = owner_labels[0].lower()
-                        # A shared row's label is `shortlist__shared_<slug>`; slicing off "shortlist_"
-                        # would name a person "_shared_<slug>".
-                        if label.startswith(SHARED_LABEL_PREFIX.lower()):
-                            person = "Shared row"
-                        else:
-                            slug = label[len("shortlist_") :]
-                            person = names_by_slug.get(slug, slug)
-                        deleted_detail.append(
-                            {
-                                "library": section.title,
-                                "person": person,
-                                "title": collection.title,
-                            }
-                        )
-                        if not body.dry_run:
-                            emit(f"Deleting collection “{collection.title}” from Plex…")
-                            ctx.plex.delete_owned_collection(collection, "shortlist")
+                    label = next(
+                        (lb.tag.lower() for lb in collection.labels if lb.tag.lower().startswith("shortlist_")), None
+                    )
+                    # The title marker alone proves a collection is ours. A label read can come back empty, and a
+                    # row skipped here would be left with nothing hiding it once the filters are restored.
+                    if label is None and not has_marker(collection.title):
+                        continue
+                    if label is None:
+                        account = marker_account(collection.title)
+                        # A shared row's marker carries account 0.
+                        person = names_by_account.get(account, f"account {account}") if account else "Shared row"
+                    elif label.startswith(SHARED_LABEL_PREFIX.lower()):
+                        # A shared row's label is `shortlist__shared_<slug>`; slicing off "shortlist_" would name
+                        # a person "_shared_<slug>".
+                        person = "Shared row"
+                    else:
+                        slug = label[len("shortlist_") :]
+                        person = names_by_slug.get(slug, slug)
+                    deleted.append(collection.title)
+                    deleted_detail.append({"library": section.title, "person": person, "title": collection.title})
+                    if not body.dry_run:
+                        emit(f"Deleting collection “{collection.title}” from Plex…")
+                        ctx.plex.delete_owned_collection(collection, "shortlist")
             # Privacy-check collections an interrupted run left behind carry no `shortlist_` label, so the walk
             # above never matched them. `delete_privacy_sentinel` accepts nothing else.
             for sentinel in ctx.plex.privacy_sentinels():
@@ -690,6 +688,15 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
                 if not body.dry_run:
                     emit(f"Deleting privacy check collection “{sentinel.title}” from Plex…")
                     ctx.plex.delete_privacy_sentinel(sentinel)
+            if not body.dry_run:
+                # Read again before any filter is touched: a row still on the server needs the excludes hiding it.
+                ctx.plex.invalidate_collections_cache()
+                left = [f"{row['library']}: {row['title']}" for row in ctx.plex.owned_row_surfaces(flags=False)]
+                if left:
+                    raise RuntimeError(
+                        f"{len(left)} Shortlist row(s) are still on Plex, so their share filters were left in "
+                        f"place ({', '.join(left)})"
+                    )
         except Exception as e:
             return report(), per_user_events, e
 
@@ -816,14 +823,15 @@ async def uninstall(body: UninstallRequest, request: Request) -> dict:
     writer = jobs.plex_writer_lock() if not body.dry_run else contextlib.nullcontext()
     async with writer:
         result, per_user, fatal = await asyncio.get_running_loop().run_in_executor(None, do_uninstall)
+    actor = actor_of(auth, request)
     with state.sessions() as session:
         for entry in per_user:
-            session.add(Event(scope="uninstall.user", level="warning", message=entry))
-        summary = {**result, "at": datetime.now(UTC).isoformat()}
+            add_audit(session, "uninstall.user", "warning", **entry, actor=actor)
+        summary = dict(result)
         if fatal is not None:
             # Without this the audit row asserts a clean uninstall that actually died partway.
             summary["stopped_by"] = redact(f"{type(fatal).__name__}: {fatal}")
-        session.add(Event(scope="system.uninstall", level="warning", message=summary))
+        add_audit(session, "system.uninstall", "warning", **summary, actor=actor)
         session.commit()
     if fatal is not None:
         detail = redact(f"{type(fatal).__name__}: {fatal}")
@@ -874,8 +882,10 @@ async def create_backup(request: Request) -> dict:
     """Take a manual backup now."""
     from shortlist.server.services.backup import take_backup
 
+    state = request.app.state
+    max_keep = _backup_limit(state)
     path = await asyncio.get_running_loop().run_in_executor(
-        None, lambda: take_backup(request.app.state.config_dir, label="manual")
+        None, lambda: take_backup(state.config_dir, label="manual", max_keep=max_keep)
     )
     if path is None:
         raise HTTPException(status_code=500, detail="backup failed")
@@ -895,7 +905,9 @@ class BackupRestoredOut(PassthroughModel):
 
 
 @_authed.post("/backups/restore", response_model=BackupRestoredOut)
-async def restore_backup_endpoint(body: RestoreRequest, request: Request) -> dict:
+async def restore_backup_endpoint(
+    body: RestoreRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Queue a restore from a named backup. It is applied when the app next starts, and can be seen and
     cancelled (`GET` and `DELETE` below) until then. A restore left waiting for over a day is not applied.
 
@@ -917,13 +929,7 @@ async def restore_backup_endpoint(body: RestoreRequest, request: Request) -> dic
     if not ok:
         raise HTTPException(status_code=404, detail="backup not found")
     with state.sessions() as session:
-        session.add(
-            Event(
-                scope="backup.restore_requested",
-                level="warning",
-                message={"backup": body.name, "at": datetime.now(UTC).isoformat()},
-            )
-        )
+        add_audit(session, "backup.restore_requested", "warning", backup=body.name, actor=actor_of(auth, request))
         session.commit()
     return {
         "restored": body.name,
@@ -960,7 +966,7 @@ async def pending_restore_endpoint(request: Request) -> dict:
 
 
 @_authed.delete("/backups/restore", response_model=PendingRestoreOut)
-async def cancel_restore_endpoint(request: Request) -> dict:
+async def cancel_restore_endpoint(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Cancel the restore waiting for the next start. Nothing has been changed yet, so nothing is undone."""
     from shortlist.server.services.backup import cancel_restore
 
@@ -968,29 +974,20 @@ async def cancel_restore_endpoint(request: Request) -> dict:
     cancelled = cancel_restore(state.config_dir)
     if cancelled is not None:
         with state.sessions() as session:
-            session.add(
-                Event(
-                    scope="backup.restore_cancelled",
-                    level="info",
-                    message={"backup": cancelled["backup"], "at": datetime.now(UTC).isoformat()},
-                )
+            add_audit(
+                session, "backup.restore_cancelled", "info", backup=cancelled["backup"], actor=actor_of(auth, request)
             )
             session.commit()
     return {"pending": None}
 
 
 def _backup_limit(state) -> int:
-    """The owner's backup limit, as the scheduled backup reads it, for the rotation a restore triggers."""
+    """The owner's backup limit, as the scheduled backup reads it, for the rotation a backup or restore triggers."""
     from shortlist.server.services.backup import DEFAULT_MAX_BACKUPS
 
     with state.sessions() as session:
         keep = SettingsStore(session).get("backup.max_keep")
     return keep if isinstance(keep, int) and 1 <= keep <= 100 else DEFAULT_MAX_BACKUPS
-
-
-# Strong references to in-flight background drains. asyncio holds only a weak reference to a task,
-# so without this the garbage collector can cancel one mid-job.
-_BACKGROUND_DRAINS: set[asyncio.Task] = set()
 
 
 #: A job's whole lifecycle: queued -> running -> done | failed, plus the boot recovery that puts a
@@ -1077,7 +1074,7 @@ async def list_jobs(
             query = query.filter(~and_(Job.status == "done", quiet))
         if before_id is not None:
             query = query.filter(Job.id < before_id)
-        rows = query.order_by(Job.created_at.desc(), Job.id.desc()).limit(min(limit, 200)).all()
+        rows = query.order_by(Job.created_at.desc(), Job.id.desc()).limit(limit).all()
         return [_job_dict(job) for job in rows]
 
 
@@ -1196,11 +1193,7 @@ async def run_job(body: RunJobRequest, request: Request) -> dict:
     state = request.app.state
     job_id = enqueue(state.sessions, body.kind, body.payload)
     if body.background:
-        # Fire and forget on THIS loop. Losing the task to a restart is not a lost job — the row is
-        # committed, and the drain tick picks it up regardless.
-        task = asyncio.create_task(run_pending(state))
-        _BACKGROUND_DRAINS.add(task)  # a bare create_task can be garbage-collected mid-flight
-        task.add_done_callback(_BACKGROUND_DRAINS.discard)
+        jobs.drain_in_background(state, f"{body.kind} was started by hand")
     else:
         await run_pending(state)
     from shortlist.server.db.models import Job

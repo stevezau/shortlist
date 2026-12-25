@@ -4,13 +4,16 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from datetime import UTC, datetime, timedelta
+from queue import Queue
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, Response, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from loguru import logger
 from pydantic import BaseModel, Field
+from sqlalchemy import func, select
 from starlette.responses import JSONResponse, StreamingResponse
 
 import shortlist.server.services.context_builder as context_builder
@@ -21,17 +24,20 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.placeholders import fill_theme, uses_season, uses_theme
 from shortlist.engine.web_guidance import INSTRUCTION_MODES
+from shortlist.server.api.offload import off_loop
+from shortlist.server.api.themes import PAUSED, PREVIEW_MAX_DETAILS
 from shortlist.server.assistant.row_effects import (
+    poster_reset_step,
     privacy_sync_step,
     queue_convergence_in_session,
     reconcile_step,
+    row_rename_step,
     schedule_rebuild_step,
 )
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     DEFAULT_SLUG,
     Collection,
-    Event,
     Theme,
     ThemeHistory,
     User,
@@ -40,8 +46,9 @@ from shortlist.server.db.models import (
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
-from shortlist.server.services import jobs, poster_service, report_service
-from shortlist.server.services.audit import add_audit, write_audit
+from shortlist.server.services import jobs, poster_service, report_service, theme_rotation, theme_store
+from shortlist.server.services.audit import actor_of, add_audit, write_audit
+from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
 from shortlist.server.services.row_changes import (
     POSTER_RESET,
     PRIVACY_SYNC,
@@ -90,8 +97,10 @@ from shortlist.server.services.row_mutations import (
     apply_prevalidated_row_update_in_session,
     create_row_in_session,
     delete_row_in_session,
+    set_ai_paused_in_session,
 )
 from shortlist.server.services.season_catalogue import load_catalogue
+from shortlist.server.services.theme_author import ThemeAuthorError
 from shortlist.server.services.theme_store import spec_from_row
 from shortlist.server.settings_store import SettingsStore
 
@@ -373,6 +382,37 @@ class PosterUploadOut(PassthroughModel):
     mode: str
 
 
+def _require_collection(session, collection_id: int) -> Collection:
+    collection = session.get(Collection, collection_id)
+    if collection is None:
+        raise HTTPException(status_code=404, detail="collection not found")
+    return collection
+
+
+async def _take_writer_lock(state) -> asyncio.Lock | None:
+    """The one-writer lock the job worker and every run take, or None while one of them keeps it.
+
+    Every route here that writes to Plex itself holds it. A RUN holds it for many minutes, so that is not
+    waited for; a writer JOB takes seconds, so that is.
+    """
+    if state.run_service.is_running():
+        return None
+    writer = jobs.plex_writer_lock()
+    try:
+        await asyncio.wait_for(writer.acquire(), timeout=jobs.WRITER_LOCK_WAIT_S)
+    except TimeoutError:
+        return None
+    return writer
+
+
+def _moves_libraries(collection: Collection, body: CollectionIn, sent: set[str]) -> bool:
+    """Whether this PATCH changes where the row builds. The editor re-sends both fields on every save."""
+    media = body.media if "media" in sent else collection.media
+    old_keys = sorted(str(k) for k in collection.library_keys or [])
+    keys = sorted(str(k) for k in body.library_keys) if "library_keys" in sent else old_keys
+    return (media, keys) != (collection.media, old_keys)
+
+
 @router.get("", response_model=list[CollectionOut])
 async def list_collections(request: Request) -> list[dict]:
     with request.app.state.sessions() as session:
@@ -417,8 +457,7 @@ async def create_collection(body: CollectionIn, request: Request) -> dict:
 @router.patch("/{collection_id}", response_model=CollectionOut)
 async def update_collection(collection_id: int, body: CollectionIn, request: Request) -> dict:
     """Edit a row. Validates the change, applies it, then queues and runs the Plex work it needs."""
-    # The table of what an edit owes Plex lives in services/row_changes.py. It replaced a set of mutable flags and
-    # conditional dispatches in this handler that could not be tested without a Plex context.
+    # The table of what an edit owes Plex lives in services/row_changes.py.
     validate_row(body)
     # Only touch fields the request actually sent, so a partial PATCH (e.g. an enable toggle) never
     # resets the columns it omitted back to CollectionIn's defaults.
@@ -428,17 +467,21 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
     # database transaction; the mutation service only consumes this bounded
     # snapshot and never performs network I/O while local writes are pending.
     section_snapshot = None
-    if not body.dry_run and sent & {"media", "library_keys"}:
+    reads_libraries = False
+    if not body.dry_run:
+        with state.sessions() as session:
+            reads_libraries = _moves_libraries(_require_collection(session, collection_id), body, sent)
+    if reads_libraries:
         try:
-            section_snapshot = state.run_service.build_context(dry_run=True).plex.sections()
+            section_snapshot = await run_in_threadpool(
+                lambda: state.run_service.build_context(dry_run=True, plex_only=True).plex.sections()
+            )
         except Exception as e:
             logger.warning("could not read libraries to narrow row scope ({}) — nothing removed", type(e).__name__)
             section_snapshot = []
     queued_effects = False
     with state.sessions() as session:
-        collection = session.get(Collection, collection_id)
-        if collection is None:
-            raise HTTPException(status_code=404, detail="collection not found")
+        collection = _require_collection(session, collection_id)
         catalogue = load_catalogue(session)
         if "seasons" in sent:
             body.seasons = known_seasons(body.seasons, catalogue=catalogue)
@@ -541,26 +584,19 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
         # does: a PATCH may send either half. Sending `name_template` ALONE changes the title and used
         # to be checked by nothing at all, while sending `name` alone on a row that carries its own
         # template changes no title and was checked as though it did.
-        # `fallback_name` is checked for the DEFAULT row too. Its `name`/`name_template` are exempt
-        # because its title is the global setting (handled below), but its fallback IS a per-row
-        # column, and the new "no name for newcomers" alert points operators straight at that field —
-        # so it was the one write on the row editor with no duplicate-title check behind it. Two rows
-        # rendering one title for one person in one library share a single Plex collection.
+        # `fallback_name` is checked for the DEFAULT row too: it is a per-row column, and two rows rendering one
+        # title for one person in one library share a single Plex collection.
         if (sent & {"fallback_name"}) or (not is_default and sent & {"name", "name_template"}):
-            merged = merged_template(collection, body, sent)
-            # The FALLBACK is a real title that really gets written, so two rows carrying the same one
-            # land on a single collection for every person who needs it — the same trap the template
-            # check exists for. POST checked it from the start; PATCH did not, and PATCH is the path
-            # the row editor saves through, so the state POST returns 422 for was reachable in one
-            # ordinary edit.
+            # The default row wears the global template; its own `name` column is seed data nothing renders.
+            title_worn = reconcile.row_template(session, collection.slug, state.secrets)
+            merged = (body.name.strip() or title_worn) if is_default else merged_template(collection, body, sent)
+            # The FALLBACK is a real title that really gets written, so it is checked like the template.
             merged_fallback = (
                 body.fallback_name if "fallback_name" in sent else (collection.fallback_name or "")
             ) or ""
             # A `{theme}` template keys on "" until filled, so "{theme} too" -> "{theme}" looked like no move at
             # all: compare the titles the row wears before and after, each with its own theme filled in.
-            title_before = fill_theme(
-                collection.name_template or collection.name, reconcile.theme_of(session, collection)
-            )
+            title_before = fill_theme(title_worn, reconcile.theme_of(session, collection))
             moved = reconcile.title_key(fill_theme(merged, merged_spec)) != reconcile.title_key(title_before)
             fallback_moved = reconcile.title_key(merged_fallback) != reconcile.title_key(collection.fallback_name or "")
             # Only when the TITLE actually moves. The editor re-sends `name` on every save, so
@@ -629,9 +665,8 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
         # user's own `row_name_tpl` override in `resolve_row_template`. Its `name` column is never
         # touched (the editor round-trips the template as the name, which must not clobber it).
         #
-        # RESOLVED here, WRITTEN below the dry-run return: `SettingsStore.set` commits inside itself,
-        # so writing it at this point would make a PREVIEW of this rename permanent — the one edit on
-        # this handler that an end-of-request rollback could not take back.
+        # RESOLVED here, WRITTEN below the dry-run return and the last validation, so a preview or a refusal
+        # writes nothing.
         if "name" in sent and is_default:
             new_template = body.name.strip()
             previous = SettingsStore(session, state.secrets).get("row.name_template") or ""
@@ -666,8 +701,7 @@ async def update_collection(collection_id: int, body: CollectionIn, request: Req
             seasons=body.seasons if "seasons" in sent else list(collection.seasons or []),
             has_theme=merged_theme_id is not None,
         )
-        # Hoisted above the writes: `set_audience` raises this from inside the apply half, which on a
-        # default-row rename meant answering 422 after `SettingsStore.set` had already committed.
+        # Checked above the writes, so a preview is refused by it too.
         if sent & {"audience", "audience_user_ids"}:
             validate_audience_ids(session, body)
 
@@ -792,9 +826,7 @@ async def delete_collection(collection_id: int, request: Request, dry_run: bool 
     # dry_run is a query parameter because DELETE bodies are awkward through fetch and FastAPI.
     state = request.app.state
     with state.sessions() as session:
-        collection = session.get(Collection, collection_id)
-        if collection is None:
-            raise HTTPException(status_code=404, detail="collection not found")
+        collection = _require_collection(session, collection_id)
         # The default row is deletable like any other: rows are user-created,
         # `EngineConfig.rows_defined` means an empty list is "everything is off" rather than
         # "resurrect the default", and an un-deletable item with no visible reason is its own bug
@@ -874,62 +906,103 @@ class RenameRequest(BaseModel):
     dry_run: bool = False
 
 
+def _save_rename(session, secrets, collection: Collection, body: RenameRequest) -> str:
+    """Check and save a name sent to /rename, and return the template the row's collections should wear.
+
+    The caller commits. A name in the body is saved here for standalone use without the dialog's PATCH, which
+    has already saved the same one. A dry run only previews it.
+    """
+    is_default = collection.slug == DEFAULT_SLUG
+    new_template = body.name_template.strip()
+    if not new_template:
+        if is_default:
+            return SettingsStore(session).get("row.name_template") or collection.name_template or collection.name
+        return collection.name_template or collection.name
+    # /rename retitles the collections on Plex and works without a PATCH first, so it runs the same title checks,
+    # BEFORE either write: a refusal renames nothing here or on Plex.
+    reject_season_name_without_seasons(
+        new_template,
+        [] if is_default else list(collection.seasons or []),
+        row_has_theme=collection.theme_id is not None,
+    )
+    reject_duplicate_name(
+        session,
+        secrets,
+        new_template,
+        exclude_slug=collection.slug,
+        build=collection.build,
+        media=collection.media,
+        library_keys=collection.library_keys or [],
+        theme=reconcile.theme_of(session, collection),
+    )
+    # An explore row also wears each person's own theme, which the check above never sees.
+    if not is_default:
+        reject_new_person_title_clash(
+            session,
+            secrets,
+            collection,
+            CollectionIn(name=collection.name, name_template=new_template),
+            {"name_template"},
+            media=collection.media,
+            library_keys=collection.library_keys or [],
+            theme=reconcile.theme_of(session, collection),
+        )
+    if not body.dry_run:
+        # The DEFAULT row's title IS the global setting, and its own column must stay empty, as in PATCH.
+        if is_default:
+            SettingsStore(session).set("row.name_template", new_template)
+        else:
+            collection.name_template = new_template
+    return new_template
+
+
 @router.post("/{collection_id}/rename")
-async def rename_collection_stream(collection_id: int, body: RenameRequest, request: Request) -> StreamingResponse:
+async def rename_collection_stream(
+    collection_id: int, body: RenameRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> StreamingResponse:
     """Rename this row's collections on Plex, streaming SSE events as each user's collection is
     renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event."""
-    import json
-    from queue import Queue
-
-    with request.app.state.sessions() as session:
-        collection = session.get(Collection, collection_id)
-        if collection is None:
-            raise HTTPException(status_code=404, detail="row not found")
-        slug = collection.slug
-        build = collection.build
-        # If a new template is provided, save it now (standalone use without the dialog PATCH).
-        # If called from the dialog flow, the PATCH already saved it — this is idempotent.
-        new_template = body.name_template.strip()
-        if new_template:
-            # The SIXTH door onto the title collision, and the only one that goes on to retitle the
-            # collections on Plex itself (`reconcile_row_rename_iter`, below). The SPA reaches it
-            # through the rename page, which PATCHes first and so is already guarded — but this
-            # endpoint documents standalone use one line up, and an API client taking that route
-            # could hand two rows one title, or overwrite the global template, with nothing to stop
-            # it. Checked BEFORE either write, so a refusal renames nothing here or on Plex.
-            reject_season_name_without_seasons(
-                new_template,
-                [] if slug == DEFAULT_SLUG else list(collection.seasons or []),
-                row_has_theme=collection.theme_id is not None,
-            )
-            reject_duplicate_name(
-                session,
-                request.app.state.secrets,
-                new_template,
-                exclude_slug=slug,
-                build=build,
-                media=collection.media,
-                library_keys=collection.library_keys or [],
-                theme=reconcile.theme_of(session, collection),
-            )
-            # Same rule as the PATCH handler: the DEFAULT row's title IS the global setting, and its
-            # own column must stay empty. Writing it here would undo that guard within the same
-            # flow — the rename screen PATCHes and then immediately POSTs to this endpoint, so a
-            # column cleared one request ago came straight back.
-            if slug == DEFAULT_SLUG:
-                SettingsStore(session).set("row.name_template", new_template)
-            else:
-                collection.name_template = new_template
+    # While a run or a writer job is changing Plex, the rename is queued to follow it instead, and the stream
+    # is one event whose `error` says so: the only message the rename page shows without a 'done'.
+    state = request.app.state
+    writer = None
+    queued = False
+    # A preview, and anything in safe mode, writes nothing to Plex.
+    if not (body.dry_run or force_dry_run()):
+        writer = await _take_writer_lock(state)
+        queued = writer is None
+    try:
+        with state.sessions() as session:
+            collection = _require_collection(session, collection_id)
+            slug = collection.slug
+            build = collection.build
+            new_template = _save_rename(session, state.secrets, collection, body)
+            if queued:
+                step = row_rename_step(
+                    slug,
+                    new_template=new_template,
+                    old_template=body.old_template.strip(),
+                    scope="collection.rename",
+                )
+                queue_convergence_in_session(session, [step], domain="rows", effect_key=f"row-{collection_id}-rename")
             session.commit()
-        else:
-            # No template in the body — read the current one from the DB (already saved by PATCH).
-            new_template = collection.name_template or collection.name
-            if slug == DEFAULT_SLUG:
-                new_template = SettingsStore(session).get("row.name_template") or new_template
+    except BaseException:
+        if writer is not None:
+            writer.release()
+        raise
+
+    if queued:
+        jobs.drain_in_background(state, f"row '{slug}' was renamed")
+        busy = (
+            "The new name is saved. Shortlist is busy changing Plex, so the rename is queued and runs when "
+            "that work finishes."
+        )
+        return _event_stream(iter([f"data: {json.dumps({'error': busy})}\n\n"]))
 
     old_template = body.old_template.strip() or None
-    state = request.app.state
     q: Queue = Queue()
+    actor = actor_of(auth, request)
+    loop = asyncio.get_running_loop()
 
     def _run():
         renames: list[dict] = []
@@ -947,6 +1020,7 @@ async def rename_collection_stream(collection_id: int, body: RenameRequest, requ
                 # found nothing and reported success.
                 build=build,
                 dry_run=body.dry_run,
+                holds_writer_lock=writer is not None,
             ):
                 if event.get("error"):
                     failures.append(f"{event.get('user', '?')}: {event['error']}")
@@ -974,12 +1048,15 @@ async def rename_collection_stream(collection_id: int, body: RenameRequest, requ
                     new_template=new_template,
                     dry_run=effective_dry_run,
                     error=error or ("; ".join(failures) or None),
+                    actor=actor,
                 )
             except Exception as audit_error:
                 logger.warning("rename audit not written: {}", redact(str(audit_error)))
+            # Held until the last write, however early the browser disconnects.
+            if writer is not None:
+                loop.call_soon_threadsafe(writer.release)
             q.put(None)  # sentinel
 
-    loop = asyncio.get_running_loop()
     loop.run_in_executor(None, _run)
 
     async def generate():
@@ -994,10 +1071,12 @@ async def rename_collection_stream(collection_id: int, body: RenameRequest, requ
                 break
             yield f"data: {json.dumps(event)}\n\n"
 
+    return _event_stream(generate())
+
+
+def _event_stream(events) -> StreamingResponse:
     return StreamingResponse(
-        generate(),
-        media_type="text/event-stream",
-        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+        events, media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
     )
 
 
@@ -1013,32 +1092,24 @@ async def cleanup_collection(collection_id: int, body: CleanupRequest, request: 
     each person is found by the exact title the last run delivered. A shared row is found by its own label.
     `dry_run` previews the plan.
     """
+    if force_dry_run():
+        body.dry_run = True  # safe mode: report a preview, and take no writer lock for it
     state = request.app.state
     with state.sessions() as session:
-        collection = session.get(Collection, collection_id)
-        if collection is None:
-            raise HTTPException(status_code=404, detail="collection not found")
+        collection = _require_collection(session, collection_id)
         slug, build, name = collection.slug, collection.build, collection.name
 
-    # A real cleanup is a Plex writer, so it takes the one-writer lock the job worker and every run take.
-    # Without it, a cleanup overlapping a run that delivers this row could forget the ledger key the run had
-    # just written, leaving that row's plays uncredited until a later delivery found it by label again.
-    # Same policy as uninstall: 409 for a RUN, which holds the lock for many minutes; a bounded wait for a
-    # writer JOB, which is seconds. A preview writes nothing and never takes it.
-    writer = None if body.dry_run else jobs.plex_writer_lock()
-    if writer is not None:
-        if state.run_service.is_running():
-            raise HTTPException(
-                status_code=409,
-                detail="A run is updating Plex right now, so nothing was removed. Try again once it finishes.",
-            )
-        try:
-            await asyncio.wait_for(writer.acquire(), timeout=jobs.WRITER_LOCK_WAIT_S)
-        except TimeoutError:
-            raise HTTPException(
-                status_code=409,
-                detail="Shortlist is busy making other changes on Plex, so nothing was removed. Try again in a minute.",
-            ) from None
+    # Without the lock, a cleanup overlapping a run that delivers this row could forget the ledger key the run
+    # had just written, leaving that row's plays uncredited until a later delivery found it by label again.
+    # A preview writes nothing and never takes it.
+    writer = None if body.dry_run else await _take_writer_lock(state)
+    if writer is None and not body.dry_run:
+        raise HTTPException(
+            status_code=409,
+            detail="A run is updating Plex right now, so nothing was removed. Try again once it finishes."
+            if state.run_service.is_running()
+            else "Shortlist is busy making other changes on Plex, so nothing was removed. Try again in a minute.",
+        )
     try:
         removed, error = await reconcile.run_reconcile(
             state, slug=slug, build=build, dry_run=body.dry_run, scope="collection.cleanup"
@@ -1056,13 +1127,6 @@ async def cleanup_collection(collection_id: int, body: CleanupRequest, request: 
     }
 
 
-def _require_collection(session, collection_id: int) -> Collection:
-    collection = session.get(Collection, collection_id)
-    if collection is None:
-        raise HTTPException(status_code=404, detail="collection not found")
-    return collection
-
-
 class AiPauseRequest(StrictRequestModel):
     paused: bool
 
@@ -1073,8 +1137,6 @@ async def pause_ai(collection_id: int, body: AiPauseRequest, request: Request) -
     spends tokens writing or refining one (409 from the theme endpoints until resumed)."""
     with request.app.state.sessions() as session:
         collection = _require_collection(session, collection_id)
-        from shortlist.server.services.row_mutations import set_ai_paused_in_session
-
         set_ai_paused_in_session(session, collection, body.paused)
         session.commit()
         return serialize_row(session, collection, catalogue=load_catalogue(session))
@@ -1137,67 +1199,84 @@ def _theme_ref(row, themes: dict[int, Theme]) -> dict:
     }
 
 
-def _person_name(user: User) -> str:
-    return user.nickname or user.friendly_name or user.username
-
-
 def _audience_person(session, collection: Collection, user_id: int) -> User:
-    from shortlist.server.services.theme_rotation import audience_users
-
-    person = next((u for u in audience_users(session, collection) if u.id == user_id), None)
+    person = next((u for u in theme_rotation.audience_users(session, collection) if u.id == user_id), None)
     if person is None:
         raise HTTPException(status_code=404, detail="That person isn't in this row's audience.")
     return person
 
 
+def _shown_history(session, collection_id: int, user_ids: list[int]) -> dict[int, list]:
+    """Each person's newest history entries of every state, newest first: all the rotation view shows.
+
+    One query, cut in SQL: history grows by a row per person per theme period and is never pruned.
+    """
+    newest_first = (ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
+    ranked = (
+        select(
+            ThemeHistory.id,
+            func.row_number()
+            .over(partition_by=(ThemeHistory.user_id, ThemeHistory.state), order_by=newest_first)
+            .label("age"),
+        )
+        .where(ThemeHistory.collection_id == collection_id, ThemeHistory.user_id.in_(user_ids))
+        .subquery()
+    )
+    query = (
+        select(ThemeHistory)
+        .join(ranked, ranked.c.id == ThemeHistory.id)
+        .where(ranked.c.age <= _HISTORY_SHOWN)
+        .order_by(*newest_first)
+    )
+    by_person: dict[int, list] = {}
+    for row in session.scalars(query):
+        by_person.setdefault(row.user_id, []).append(row)
+    return by_person
+
+
 @router.get("/{collection_id}/theme-rotation", response_model=ThemeRotationOut)
 async def get_theme_rotation(collection_id: int, request: Request) -> dict:
     """Where each person's Explore rotation stands: their current theme, the one queued next, and what came before."""
-    from shortlist.server.services.theme_rotation import DEFAULT_THEME_DAYS, audience_users
-
     with request.app.state.sessions() as session:
         collection = _ai_row(session, collection_id)
-        days = collection.theme_days or DEFAULT_THEME_DAYS
+        days = collection.theme_days or theme_rotation.DEFAULT_THEME_DAYS
+        people = theme_rotation.audience_users(session, collection)
+        rows_by_person = _shown_history(session, collection.id, [person.id for person in people])
+        theme_ids = {row.theme_id for rows in rows_by_person.values() for row in rows if row.theme_id}
+        # Not the whole Theme: each carries its full list of picks.
+        themes = {
+            theme.id: theme
+            for theme in session.execute(select(Theme.id, Theme.name, Theme.emoji).where(Theme.id.in_(theme_ids)))
+        }
         targets = []
-        for person in audience_users(session, collection):
-            rows = (
-                session.query(ThemeHistory)
-                .filter(ThemeHistory.collection_id == collection.id, ThemeHistory.user_id == person.id)
-                .order_by(ThemeHistory.started_at.desc(), ThemeHistory.id.desc())
-                .all()
-            )
-            themes = {
-                t.id: t for t in session.query(Theme).filter(Theme.id.in_([r.theme_id for r in rows if r.theme_id]))
-            }
+        for person in people:
+            rows = rows_by_person.get(person.id, [])
             current = next((r for r in rows if r.state == "current"), None)
             upcoming = next((r for r in rows if r.state == "next"), None)
             targets.append(
                 {
                     "user_id": person.id,
-                    "name": _person_name(person),
+                    "name": person.display_name,
                     "current": None if current is None else _theme_ref(current, themes),
                     "next": None if upcoming is None else _theme_ref(upcoming, themes),
                     "started_at": None if current is None else iso_utc(current.started_at),
                     "next_due_at": None if current is None else iso_utc(current.started_at + timedelta(days=days)),
-                    "history": [_theme_ref(r, themes) for r in rows if r.state == "past"][:_HISTORY_SHOWN],
+                    "history": [_theme_ref(r, themes) for r in rows if r.state == "past"],
                 }
             )
         return {"mode": collection.theme_mode or "fixed", "days": days, "targets": targets}
 
 
 @router.put("/{collection_id}/up-next", response_model=ThemeRefOut)
-async def set_up_next(collection_id: int, body: UpNextRequest, request: Request) -> dict:
+async def set_up_next(
+    collection_id: int, body: UpNextRequest, request: Request, auth: Annotated[dict, Depends(require_owner)]
+) -> dict:
     """Point a person's "Up next" at a saved theme, replacing any theme already queued. Changes no Plex state."""
-    from shortlist.server.api.seasons import off_loop
-    from shortlist.server.services.person_up_next import apply_up_next_in_session, prepare_up_next_in_session
-    from shortlist.server.services.theme_rotation import target_lock
-    from shortlist.server.services.theme_store import TitleClash
-
     state = request.app.state
 
     def write() -> dict:
         # Under the person's rotation lock: a nightly pass may be mid-write for the same person.
-        with target_lock(collection_id, body.user_id), state.sessions() as session:
+        with theme_rotation.target_lock(collection_id, body.user_id), state.sessions() as session:
             try:
                 selection = prepare_up_next_in_session(
                     session, collection_id, body.user_id, body.theme_id, secrets=state.secrets
@@ -1205,7 +1284,7 @@ async def set_up_next(collection_id: int, body: UpNextRequest, request: Request)
                 queued = apply_up_next_in_session(session, selection)
             except LookupError as error:
                 raise HTTPException(status_code=404, detail=str(error)) from None
-            except (TitleClash, ValueError) as error:
+            except (theme_store.TitleClash, ValueError) as error:
                 raise HTTPException(status_code=422, detail=str(error)) from None
             collection, person, theme = selection.collection, selection.person, selection.theme
             add_audit(
@@ -1215,6 +1294,7 @@ async def set_up_next(collection_id: int, body: UpNextRequest, request: Request)
                 slug=collection.slug,
                 user=person.slug,
                 theme=theme.slug,
+                actor=actor_of(auth, request),
             )
             session.commit()
             return _theme_ref(queued, {theme.id: theme})
@@ -1228,11 +1308,6 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
 
     409 while the row's AI is paused, 422 without an AI provider or when the row isn't set to Explore.
     """
-    from shortlist.server.api.seasons import off_loop
-    from shortlist.server.api.themes import PAUSED, PREVIEW_MAX_DETAILS
-    from shortlist.server.services import theme_rotation, theme_store
-    from shortlist.server.services.theme_author import ThemeAuthorError
-
     state = request.app.state
     with state.sessions() as session:
         collection = _ai_row(session, collection_id)
@@ -1240,13 +1315,34 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
             raise HTTPException(status_code=422, detail="Turn on Explore for this row first.")
         if collection.ai_paused:
             raise HTTPException(status_code=409, detail=PAUSED)
-        _audience_person(session, collection, body.user_id)
+        person = _audience_person(session, collection, body.user_id)
+        # Before the AI call: nothing is built for a muted person, so the theme would never be used.
+        if person not in theme_rotation.rotating_users(session, collection):
+            raise HTTPException(
+                status_code=422, detail=f"{person.display_name} muted this row, so it isn't built for them."
+            )
 
     def write() -> dict:
         tools = theme_rotation.authoring_tools(state)
         if tools.unavailable:
             raise HTTPException(status_code=tools.status, detail=tools.unavailable)
         spent: list[int] = []
+
+        def profile_for(session, user_id: int):
+            # Translated here so only the history read is reported this way: any other error reaches off_loop,
+            # which logs it.
+            try:
+                return state.run_service.profile_with_history(session, user_id)
+            except (KeyError, IndexError):
+                raise  # a bug, not a missing person
+            except LookupError:
+                raise HTTPException(status_code=422, detail="That person is no longer on the server.") from None
+            except RuntimeError as error:
+                logger.warning("could not read watch history for a theme ({})", type(error).__name__)
+                raise HTTPException(
+                    status_code=502, detail="Shortlist couldn't read their watch history. Check the Plex connection."
+                ) from None
+
         try:
             with theme_rotation.target_lock(collection_id, body.user_id), state.sessions() as session:
                 collection = session.get(Collection, collection_id)
@@ -1261,19 +1357,12 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
                         curator=tools.curator,
                         tmdb=tools.tmdb,
                         plex=tools.plex,
-                        profile_for=state.run_service.profile_with_history,
+                        profile_for=profile_for,
                         spent=spent,
                         max_details=PREVIEW_MAX_DETAILS,
                     )
                 except ThemeAuthorError as e:
                     raise HTTPException(status_code=422, detail=str(e)) from None
-                except LookupError:
-                    raise HTTPException(status_code=422, detail="That person is no longer on the server.") from None
-                except RuntimeError:
-                    raise HTTPException(
-                        status_code=502,
-                        detail="Shortlist couldn't read their watch history. Check the Plex connection.",
-                    ) from None
                 except theme_store.RowPaused:
                     raise HTTPException(status_code=409, detail=PAUSED) from None
                 except theme_store.TitleClash as e:
@@ -1297,19 +1386,21 @@ async def regenerate_up_next(collection_id: int, body: RegenerateRequest, reques
 
 
 @router.post("/{collection_id}/poster/upload", response_model=PosterUploadOut)
-async def upload_poster_image(collection_id: int, request: Request, file: Annotated[UploadFile, File()]) -> dict:
+async def upload_poster_image(
+    collection_id: int,
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    auth: Annotated[dict, Depends(require_owner)],
+) -> dict:
     """Store an uploaded poster image for a row and switch the row to upload mode.
 
     The image is downscaled to poster size and saved as JPEG. Any text the person typed for a generated
     poster is kept.
     """
-    # Refuse on the declared length BEFORE reading the body: `await file.read()` buffers the whole
-    # upload (Starlette spills past ~1 MB to a temp file), so checking the size afterwards means a
-    # 500 MB post is fully received and written to disk only to be rejected. A missing or lying
-    # Content-Length still hits the real check below — this is a cheap early out, not the guard.
-    # The 4 KB allowance is the multipart envelope (boundaries + part headers), which Content-Length
-    # counts and the image bytes do not — without it a file a few bytes under the cap would be
-    # refused here by a check that is only meant to catch the obviously-too-big.
+    # FastAPI has already received the whole body (and spilled a large file to disk) before this runs, so this
+    # only saves reading an obviously oversized upload into memory. The size check on the bytes is the guard.
+    # The 4 KB allowance is the multipart envelope (boundaries + part headers), which Content-Length counts and
+    # the image bytes do not.
     declared = request.headers.get("content-length")
     if declared is not None and declared.isdigit() and int(declared) > poster_service.MAX_UPLOAD_BYTES + 4096:
         raise HTTPException(status_code=413, detail="The image is over 8 MB. Use a smaller one.")
@@ -1319,7 +1410,7 @@ async def upload_poster_image(collection_id: int, request: Request, file: Annota
     if len(raw) > poster_service.MAX_UPLOAD_BYTES:
         raise HTTPException(status_code=413, detail="The image is over 8 MB. Use a smaller one.")
     try:
-        image, content_type = poster_service.normalize_upload(raw)
+        image, content_type = await run_in_threadpool(poster_service.normalize_upload, raw)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     with request.app.state.sessions() as session:
@@ -1328,12 +1419,13 @@ async def upload_poster_image(collection_id: int, request: Request, file: Annota
         cfg = dict(collection.poster or {})
         cfg["mode"] = "upload"
         collection.poster = cfg
-        session.add(
-            Event(
-                scope="collection.poster",
-                level="info",
-                message={"slug": collection.slug, "mode": "upload", "at": datetime.now(UTC).isoformat()},
-            )
+        add_audit(
+            session,
+            "collection.poster",
+            "info",
+            slug=collection.slug,
+            mode="upload",
+            actor=actor_of(auth, request),
         )
         session.commit()
     return {"ok": True, "mode": "upload"}
@@ -1349,12 +1441,14 @@ async def get_poster_image(collection_id: int, request: Request) -> Response:
     state = request.app.state
     with state.sessions() as session:
         collection = _require_collection(session, collection_id)
-        stored = poster_service.load_upload(session, collection_id)
-        if stored is not None:
-            return Response(stored[0], media_type=stored[1])
         cfg = collection.poster or {}
         mode = (cfg.get("mode") or "").strip()
-        if mode in ("text", "ai", "generate"):
+        # The row's mode decides: an upload is kept across a mode change but is not what Plex gets then.
+        if mode == "upload":
+            stored = poster_service.load_upload(session, collection_id)
+            if stored is not None:
+                return Response(stored[0], media_type=stored[1])
+        elif mode in ("text", "ai", "generate"):
             cached = poster_service.load_preview(
                 session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
             )
@@ -1420,11 +1514,13 @@ async def delete_poster_image(collection_id: int, request: Request) -> None:
         had_custom = bool((collection.poster or {}).get("mode"))
         poster_service.clear_assets(session, collection_id)
         collection.poster = {**(collection.poster or {}), "mode": ""}
+        # Queued like the same revert from the row editor, so it takes its turn behind a run or writer job.
+        if had_custom:
+            step = poster_reset_step(slug, build=build, scope="collection.poster")
+            queue_convergence_in_session(session, [step], domain="rows", effect_key=f"row-{collection_id}-poster")
         session.commit()
     if had_custom:
-        # Cosmetic and privacy-neutral (the hiding label and promotion are untouched), so gate-exempt.
-        # Best-effort + audited, exactly like the same revert from the row editor.
-        await reconcile.run_poster_reset(state, slug=slug, build=build, scope="collection.poster")
+        await jobs.drain_now(state, f"the poster of row '{slug}' was removed")
 
 
 class RowLibraryEffectiveness(PassthroughModel):
@@ -1471,15 +1567,13 @@ class RowEffectivenessOut(PassthroughModel):
 
 
 @router.get("/{collection_id}/effectiveness", response_model=RowEffectivenessOut)
-async def collection_effectiveness(collection_id: int, request: Request) -> dict:
+def collection_effectiveness(collection_id: int, request: Request) -> dict:
     """How this row has performed: delivered, watched, and the landing rate."""
-    # Separate from /api/report/effectiveness, which runs about 30 queries in a worker thread. This runs four, so
-    # opening the row editor stays cheap. Both read the same columns through report_service, so they agree on what
-    # counts as a hit.
+    # Separate from /api/report/effectiveness: this reads one row's picks instead of the whole report. A plain
+    # def, so Starlette runs it in a worker thread: it scans those picks, which are never pruned. Both read the
+    # same columns through report_service, so they agree on what counts as a hit.
     with request.app.state.sessions() as session:
-        collection = session.get(Collection, collection_id)
-        if collection is None:
-            raise HTTPException(status_code=404, detail="collection not found")
+        collection = _require_collection(session, collection_id)
         # Keyed on the SLUG, which is what picks are stamped with — a row renamed or re-created keeps
         # its slug, and that is the identity its history hangs off.
         return report_service.row_effectiveness(session, collection.slug)

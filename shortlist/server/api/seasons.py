@@ -7,21 +7,15 @@ only ever listed and read (plex-safety rule 4).
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
-from collections.abc import Callable
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request, Response
-from loguru import logger
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import ConfigDict, Field
 from sqlalchemy import select
-from starlette.datastructures import State
 
 import shortlist.server.services.context_builder as context_builder
 from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import (
@@ -34,6 +28,7 @@ from shortlist.engine.seasons import (
     Preset,
     Season,
 )
+from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, plex_reader, tmdb_or_503
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
@@ -49,16 +44,11 @@ from shortlist.server.services.theme_models import CollectionIO, TagIO
 
 router = APIRouter(prefix="/seasons", tags=["seasons"], dependencies=[Depends(require_owner)])
 
-#: A search shorter than this answers nothing rather than everything.
-_MIN_QUERY = 2
 #: Titles one library search returns.
 _LIBRARY_SEARCH_LIMIT = 10
 #: Pages of one TMDB list the editor reads at once. A run reads with the client's default: only an owner
 #: waiting on a page is worth the burst.
 _PREVIEW_PAGE_WORKERS = 6
-
-_NO_TMDB = "Add a TMDB API key in Settings first."
-_NO_PLEX = "Plex isn't connected yet. Finish setup first."
 
 
 # Request and response share these, so they pass undeclared keys through (`schema_base.PassthroughModel`); the
@@ -315,9 +305,7 @@ async def preview_season(body: SeasonPreviewIn, request: Request) -> dict:
     shows the date problem beside the count.
     """
     state = request.app.state
-    tmdb = state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail=_NO_TMDB)
+    tmdb = tmdb_or_503(state)
     draft = _draft(body)
     today = context_builder.local_now().date()
 
@@ -345,9 +333,7 @@ async def next_date(body: DateRuleIO) -> dict:
     Depends on the rule alone, so a failed count (no TMDB key, Plex down) does not stop the date from
     showing. Uses only the server's clock.
     """
-    rule = DateRule(
-        kind=body.kind, month=body.month, day=body.day, nth=body.nth, weekday=body.weekday, offset=body.offset
-    )
+    rule = _rule_from_body(body)
     try:
         rule.validate()
     except ValueError as e:
@@ -369,11 +355,9 @@ async def tmdb_tags(request: Request, q: str = "", media: Literal["movie", "show
     many shows it would hold.
     """
     query = q.strip()
-    if len(query) < _MIN_QUERY:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
-    tmdb = request.app.state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail=_NO_TMDB)
+    tmdb = tmdb_or_503(request.app.state)
     return await off_loop(lambda: tmdb.search_keywords(query, media_type=MediaType(media)), "TMDB tag search")
 
 
@@ -383,7 +367,7 @@ async def plex_collections(request: Request, q: str = "") -> list[dict]:
     Shortlist are excluded.
     """
     query = q.strip().casefold()
-    if len(query) < _MIN_QUERY:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
     state = request.app.state
     found = await off_loop(lambda: plex_reader(state).list_collections(), "Plex collection list")
@@ -407,11 +391,17 @@ async def plex_collections(request: Request, q: str = "") -> list[dict]:
 async def library_search(request: Request, q: str = "") -> list[dict]:
     """Films and shows in the libraries whose title contains `q`, for picking by hand."""
     query = q.strip()
-    if len(query) < _MIN_QUERY:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
     state = request.app.state
     titles = await off_loop(lambda: plex_reader(state).search_titles(query, _LIBRARY_SEARCH_LIMIT), "library search")
     return [{"tmdb_id": t.tmdb_id, "media_type": t.media_type.value, "title": t.title, "year": t.year} for t in titles]
+
+
+def _rule_from_body(rule: DateRuleIO) -> DateRule:
+    return DateRule(
+        kind=rule.kind, month=rule.month, day=rule.day, nth=rule.nth, weekday=rule.weekday, offset=rule.offset
+    )
 
 
 def _draft(body: SeasonPreviewIn) -> Season:
@@ -421,14 +411,7 @@ def _draft(body: SeasonPreviewIn) -> Season:
         slug="draft",
         name="Draft",
         emoji="",
-        rule=DateRule(
-            kind=body.rule.kind,
-            month=body.rule.month,
-            day=body.rule.day,
-            nth=body.rule.nth,
-            weekday=body.rule.weekday,
-            offset=body.rule.offset,
-        ),
+        rule=_rule_from_body(body.rule),
         description="",
         keywords=tuple(dict.fromkeys(tag.id for tag in body.tags)),
         movie_genres=(body.genre,) if body.genre is not None else (),
@@ -461,22 +444,3 @@ def _preset_view(preset: Preset) -> dict:
             for pick in preset.picks
         ],
     }
-
-
-def plex_reader(state: State) -> PlexClient:
-    """The owner's PMS (this connects: call it off the event loop), or 503 before setup."""
-    plex = state.run_service.build_plex_reader()
-    if plex is None:
-        raise HTTPException(status_code=503, detail=_NO_PLEX)
-    return plex
-
-
-async def off_loop[T](read: Callable[[], T], what: str) -> T:
-    """``read()`` in a worker thread. A TMDB or Plex failure is a 502 whose message carries no credential."""
-    try:
-        return await asyncio.get_running_loop().run_in_executor(None, read)
-    except HTTPException:
-        raise
-    except Exception as e:
-        logger.warning("{} failed ({})", what, type(e).__name__)
-        raise HTTPException(status_code=502, detail=redact(f"{type(e).__name__}: {e}")) from e

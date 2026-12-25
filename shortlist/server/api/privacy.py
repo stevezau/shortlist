@@ -1,9 +1,9 @@
 """Sharing and privacy, as an owner-readable screen rather than a support-mode text blob.
 
 Three verifications already exist and run today: a batched plex.tv read-back that blocks promotion
-(`pipeline.py:864`), an enforcement spot-check through a real account's eyes (`pipeline.py:551`), and
-a live per-account filter audit (`support.py`'s `sharing`). What did NOT exist was a screen. This
-module is that screen's data, over the same computation the support tool uses.
+(the pipeline's `_privacy_sync_phase`), an enforcement spot-check through a real account's eyes (its
+`_verify_filters_enforced`), and a live per-account filter audit (`support.py`'s `sharing`). What did NOT
+exist was a screen. This module is that screen's data, over the same computation the support tool uses.
 
 **Nothing here is derived from what Shortlist wrote.** Not `report.filter_writes`, not the
 `run.privacy_sync` events, not a run's own success. Those record an intention that reached plex.tv;
@@ -245,19 +245,14 @@ def _summary(status: privacy_status.SharingStatus, accounts: list[dict], enforce
     **A measured exposure beats a CLEAN filter set, and loses to a missing rule.** Both halves are
     load-bearing and neither is obvious.
 
-    Against clean: `_verify_filters_enforced` only spot-checks accounts that already carry our
-    excludes, so the state discussion #88 reported — Plex storing every rule and serving other
-    people's rows anyway — has `missing` EMPTY on every account. Ranking on `missing` alone printed
-    "Every account hides all N rows that aren't theirs" above the red panel saying Plex is ignoring
-    the filter. Stored is not enforced.
+    Against clean: `_verify_filters_enforced` only spot-checks accounts that already carry our excludes, so
+    Plex can store every rule and serve other people's rows anyway, with `missing` empty on every account.
+    Stored is not enforced.
 
-    Against missing: the two CAN co-occur, which a first pass here assumed they could not. The
-    engine's gate is `any(...)` — at least ONE of our labels, not all of them (`pipeline.py:602`) —
-    and `unhidden_rows_on_home` reports any of our rows on that Home whether or not that row's
-    exclude was ever stored. So an account carrying one exclude and missing another is both. When
-    that happens the missing rule is the one the owner can act on (the next run merges it back),
-    while "Plex is ignoring the filter" tells them to file an issue — so the actionable verdict
-    leads, and the measurement still reaches the enforcement panel on its own.
+    Against missing: the two can co-occur. The engine's gate is `any(...)` (at least one of our labels) and
+    `unhidden_rows_on_home` reports any of our rows on that Home, so an account carrying one exclude and
+    missing another is both. The missing rule is the one the owner can act on, so it leads, and the
+    measurement still reaches the enforcement panel.
     """
     if status.error:
         return "unreadable"
@@ -278,7 +273,7 @@ def _summary(status: privacy_status.SharingStatus, accounts: list[dict], enforce
     # missing rule fixes itself on the next run. Above `clean`, because a run that looked through a
     # profiled account's eyes and SAW other people's rows is a measured exposure, and printing
     # "every account hides every row" over the top of it is the exact defect this page exists to
-    # prevent. `filters_not_enforced` was given this treatment and its sibling was missed.
+    # prevent.
     if enforcement["unhideable_measured"] and enforcement["unhideable"]:
         return "unhideable"
     # `left_alone` deliberately does NOT escalate. It is the owner's own per-account choice

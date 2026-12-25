@@ -2,13 +2,12 @@
 
 A request asks a download app for a file — it touches no Plex object. It is gated only on the owner
 session and on requests being configured. Sending runs in a
-worker thread (the Arr/TMDB clients are sync) and respects ``dry_run``.
+worker thread (the Arr/TMDB clients are sync) and respects ``dry_run`` and safe mode.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextvars
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -27,10 +26,12 @@ from shortlist.engine.models import HoldFilter, MediaType
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.request_holds import is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
-from shortlist.server.api.seasons import off_loop
+from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
-from shortlist.server.db.models import Collection, Event, RequestCandidate, User, iso_utc
+from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
+from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import row_request_overrides
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
@@ -349,8 +350,47 @@ class RejectedOut(PassthroughModel):
     rejected: int
 
 
+def _change_inbox(
+    body: RequestAction,
+    request: Request,
+    auth: dict,
+    action: str,
+    changeable: ColumnElement,
+    change: Callable[[Session, RequestCandidate], None],
+) -> int:
+    """Apply one inbox action to the ids `changeable` allows, and return how many that is. A dry run counts them
+    and changes nothing."""
+    with request.app.state.sessions() as session:
+        rows = session.query(RequestCandidate).filter(RequestCandidate.id.in_(body.ids), changeable).all()
+        if not body.dry_run:
+            for row in rows:
+                change(session, row)
+        add_audit(
+            session,
+            f"requests.{action}",
+            "info",
+            ids=body.ids,
+            count=len(rows),
+            dry_run=body.dry_run,
+            actor=actor_of(auth, request),
+        )
+        session.commit()
+    return len(rows)
+
+
+def _set_status(status: InboxStatus) -> Callable[[Session, RequestCandidate], None]:
+    def change(_session: Session, row: RequestCandidate) -> None:
+        row.status = status
+
+    return change
+
+
+def _hide(_session: Session, row: RequestCandidate) -> None:
+    row.hidden = True
+
+
 @router.post("/reject", response_model=RejectedOut)
-def reject_requests(body: RequestAction, request: Request) -> dict:
+def reject_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Permanently dismiss the given waiting titles. Sent and already rejected ids are skipped, and the count
     covers only the titles changed.
 
@@ -358,17 +398,8 @@ def reject_requests(body: RequestAction, request: Request) -> dict:
     `/delete` to remove a title without blocking it, or to lift a rejection so a later run can surface it
     again.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
-            .all()
-        )
-        for row in rows:
-            row.status = "rejected"
-        session.add(Event(scope="requests.reject", level="info", message={"ids": body.ids, "count": len(rows)}))
-        session.commit()
-    return {"rejected": len(rows)}
+    count = _change_inbox(body, request, auth, "reject", RequestCandidate.status == "pending", _set_status("rejected"))
+    return {"rejected": count}
 
 
 class RestoredOut(PassthroughModel):
@@ -376,22 +407,13 @@ class RestoredOut(PassthroughModel):
 
 
 @router.post("/restore", response_model=RestoredOut)
-def restore_requests(body: RequestAction, request: Request) -> dict:
+def restore_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Move rejected titles back to the pending queue (Waiting) so they can be sent again.
 
     Only rejected rows are restored. The row keeps its recorded demand, wanters, reason and tags.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "rejected")
-            .all()
-        )
-        for row in rows:
-            row.status = "pending"
-        session.add(Event(scope="requests.restore", level="info", message={"ids": body.ids, "count": len(rows)}))
-        session.commit()
-    return {"restored": len(rows)}
+    count = _change_inbox(body, request, auth, "restore", RequestCandidate.status == "rejected", _set_status("pending"))
+    return {"restored": count}
 
 
 class DeletedOut(PassthroughModel):
@@ -399,7 +421,7 @@ class DeletedOut(PassthroughModel):
 
 
 @router.post("/delete", response_model=DeletedOut)
-def delete_requests(body: RequestAction, request: Request) -> dict:
+def delete_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Remove the given titles from the inbox entirely.
 
     Unlike `/reject`, the title can return to the pending queue if a later run picks it again. Use it to
@@ -408,17 +430,7 @@ def delete_requests(body: RequestAction, request: Request) -> dict:
     Sent rows are never deleted: a sent id in the request is skipped. The sent record stops a title that is
     still downloading from being requested again.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status != "sent")
-            .all()
-        )
-        count = len(rows)
-        for row in rows:
-            session.delete(row)
-        session.add(Event(scope="requests.delete", level="info", message={"ids": body.ids, "count": count}))
-        session.commit()
+    count = _change_inbox(body, request, auth, "delete", RequestCandidate.status != "sent", Session.delete)
     return {"deleted": count}
 
 
@@ -427,26 +439,14 @@ class ClearedOut(PassthroughModel):
 
 
 @router.post("/clear", response_model=ClearedOut)
-def clear_requests(body: RequestAction, request: Request) -> dict:
+def clear_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Hide the given sent titles from the send log.
 
     The row stays sent, so the title is still not requested again, but it no longer shows in the inbox. Only
     sent rows are cleared. Pending and rejected ids are ignored.
     """
-    with request.app.state.sessions() as session:
-        rows = (
-            session.query(RequestCandidate)
-            .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "sent")
-            .all()
-        )
-        count = 0
-        for row in rows:
-            if not row.hidden:
-                row.hidden = True
-                count += 1
-        session.add(Event(scope="requests.clear", level="info", message={"ids": body.ids, "count": count}))
-        session.commit()
-    return {"cleared": count}
+    uncleared = and_(RequestCandidate.status == "sent", ~RequestCandidate.hidden)
+    return {"cleared": _change_inbox(body, request, auth, "clear", uncleared, _hide)}
 
 
 #: Whether an Arr answered this fetch. "off" means it isn't configured at all — a distinct thing
@@ -532,17 +532,11 @@ async def get_arr_status(request: Request) -> dict:
                 return None, e
 
         with ThreadPoolExecutor(max_workers=2, thread_name_prefix="requests-status") as pool:
-            # Each submit runs in a copy of this thread's context, or loguru's `contextualize` keys
-            # are lost on the pool threads.
             radarr_read = (
-                pool.submit(contextvars.copy_context().run, _guarded, lambda: RadarrClient(cfg.radarr).status_by_tmdb())
-                if cfg.radarr
-                else None
+                pool.submit(_guarded, lambda: RadarrClient(cfg.radarr).status_by_tmdb()) if cfg.radarr else None
             )
             sonarr_read = (
-                pool.submit(contextvars.copy_context().run, _guarded, lambda: SonarrClient(cfg.sonarr).status_by_ids())
-                if cfg.sonarr
-                else None
+                pool.submit(_guarded, lambda: SonarrClient(cfg.sonarr).status_by_ids()) if cfg.sonarr else None
             )
             if radarr_read:
                 radarr_reach = "ok"
@@ -641,8 +635,6 @@ class RowSourcesOut(PassthroughModel):
 #: time (cached after), so an inbox of thousands must not turn one chip click into a minute of calls.
 HOLD_PREVIEW_LIMIT = 100
 _HOLD_PREVIEW_WORKERS = 8
-#: As the season editor's searches: one letter matches half of TMDB.
-_MIN_SEARCH = 2
 #: No company name is longer, and the text goes to TMDB as typed.
 _MAX_COMPANY_SEARCH = 100
 
@@ -724,9 +716,7 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
     )
     if not holds.picked:
         return {"checked": len(rows), "waiting": waiting, "held": [], "unread": 0, "excepted": []}
-    tmdb = request.app.state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="Add a TMDB API key in Settings first.")
+    tmdb = tmdb_or_503(request.app.state)
 
     def judge(row) -> tuple[str, bool, str, list[dict]] | None:
         """``(reason, story, exception, companies)`` — ``("", False, "", [])`` for an allowed title, None if
@@ -760,7 +750,7 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
 
     def judge_all() -> list[tuple[str, bool, str, list[dict]] | None]:
         with ThreadPoolExecutor(max_workers=_HOLD_PREVIEW_WORKERS, thread_name_prefix="hold-preview") as pool:
-            return list(pool.map(lambda row: contextvars.copy_context().run(judge, row), rows))
+            return list(pool.map(judge, rows))
 
     verdicts = await asyncio.to_thread(judge_all)
     held, excepted = [], []
@@ -799,11 +789,9 @@ async def tmdb_companies(
     an owner means under regional offices and archives of the same name.
     """
     query = q.strip()
-    if len(query) < _MIN_SEARCH:
+    if len(query) < MIN_SEARCH_CHARS:
         return []
-    tmdb = request.app.state.run_service.build_tmdb_only()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="Add a TMDB API key in Settings first.")
+    tmdb = tmdb_or_503(request.app.state)
     return await off_loop(lambda: tmdb.search_companies(query), "TMDB company search")
 
 
@@ -931,22 +919,43 @@ _CLAIMED_DETAIL = {
 }
 
 
+def _settle_unfinished_claims(session: Session, claim_ids: list[int]) -> None:
+    """Close the claims a send reserved and did not finish, so they stop blocking their titles.
+
+    A claim never started was not sent. One that started may have been, so only the owner can clear it.
+    """
+    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+
+    unfinished = session.query(AssistantRequestDispatch).filter(
+        AssistantRequestDispatch.id.in_(claim_ids),
+        AssistantRequestDispatch.status.in_(("reserved", "external_started")),
+    )
+    for claim in unfinished:
+        claim.status = "outcome_unknown" if claim.status == "external_started" else "refused"
+        claim.finished_at = datetime.now(UTC)
+        claim.result = {"detail": "The send stopped before a final outcome was recorded."}
+
+
 class SendOut(PassthroughModel):
-    sent: int  # counts "would_request" too, so a dry run still reports what it would have done
+    sent: int  # counts "would_request" too on a requested dry run; 0 when safe mode forced the preview
     dry_run: bool
     outcomes: list[SendOutcomeOut]
 
 
 @router.post("/send", response_model=SendOut)
-async def send_requests(body: RequestAction, request: Request) -> dict:
+async def send_requests(body: RequestAction, request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Ask Sonarr or Radarr for the chosen pending titles.
 
     A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
     sent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes
     keep a claim on the row until the owner checks the destination and releases it.
     """
+    # Safe mode makes every send a dry run, and `sent` is then 0.
     state = request.app.state
     svc = state.run_service
+    actor = actor_of(auth, request)
+    safe_mode = force_dry_run()
+    dry_run = safe_mode or body.dry_run
 
     def _send() -> dict:
         cfg, tmdb = svc.build_requests_context()
@@ -973,7 +982,10 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
                 .filter(RequestCandidate.id.in_(body.ids), RequestCandidate.status == "pending")
                 .all()
             )
-            entries = [request_send_entry(session, row, cfg) for row in rows]
+            try:
+                entries = [request_send_entry(session, row, cfg) for row in rows]
+            except ValueError as error:  # an app address saved with a login or a query string
+                raise HTTPException(status_code=409, detail=str(error)) from None
             # One claimed title must not stall the batch: report it and send the rest.
             claimed = {
                 entry["candidate_id"]: status for entry, status in request_entry_claim_statuses(session, entries)
@@ -995,7 +1007,7 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
             }
             cfg_by_row = {"": cfg} | {slug: resolve_request_config(cfg, ov) for slug, ov in overrides.items()}
             claims = []
-            if not body.dry_run:
+            if not dry_run:
                 try:
                     claims = reserve_request_dispatches(session, rows, entries, origin="manual")
                 except ValueError as error:
@@ -1007,62 +1019,71 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
         # No database transaction remains open during metadata reads or acquisition calls.
         batch = RequestBatch()
         outcomes = list(skipped)
-        for entry in entries:
-            dispatch_id = dispatch_ids.get(entry["candidate_id"])
-            if dispatch_id is not None:
-                with state.sessions() as session:
-                    session.execute(text("BEGIN IMMEDIATE"))
-                    current = start_manual_request_dispatch(session, dispatch_id)
-                    session.commit()
-                if current is None:
-                    outcomes.append(
-                        {
-                            "id": entry["candidate_id"],
-                            "title": entry["title"]["title"],
-                            "status": "skipped_changed",
-                            "detail": "The selected candidate is no longer pending.",
-                        }
-                    )
-                    continue
-            slug = entry["row_slug"] if entry["row_slug"] in cfg_by_row else ""
-            try:
-                report = request_titles_by_row(
-                    cfg_by_row, tmdb, [(slug, missing_title(entry["title"]))], dry_run=body.dry_run, batch=batch
-                )
-                outcome = report.outcomes[0] if report.outcomes else None
-                if outcome is None:
-                    raise RuntimeError("The acquisition service returned no outcome")
-            except Exception:
-                outcome = SimpleNamespace(
-                    status="error",
-                    detail="The acquisition outcome is uncertain; check the destination before retrying.",
-                    arr_slug=None,
-                )
-            with state.sessions() as session:
+        try:
+            for entry in entries:
+                title = {"id": entry["candidate_id"], "title": entry["title"]["title"]}
+                dispatch_id = dispatch_ids.get(entry["candidate_id"])
                 if dispatch_id is not None:
-                    finish_request_dispatch(session, dispatch_id, outcome)
-                else:
-                    row = session.get(RequestCandidate, entry["candidate_id"])
-                    if row is not None:
-                        row.detail = outcome.detail
-                        if outcome.arr_slug:
-                            row.arr_slug = outcome.arr_slug
+                    with state.sessions() as session:
+                        session.execute(text("BEGIN IMMEDIATE"))
+                        current = start_manual_request_dispatch(session, dispatch_id)
+                        session.commit()
+                    if current is None:
+                        detail = "The selected candidate is no longer pending."
+                        outcomes.append({**title, "status": "skipped_changed", "detail": detail})
+                        continue
+                slug = entry["row_slug"] if entry["row_slug"] in cfg_by_row else ""
+                try:
+                    report = request_titles_by_row(
+                        cfg_by_row,
+                        tmdb,
+                        [(slug, missing_title(entry["title"]))],
+                        dry_run=dry_run,
+                        batch=batch,
+                    )
+                    outcome = report.outcomes[0] if report.outcomes else None
+                    if outcome is None:
+                        raise RuntimeError("The acquisition service returned no outcome")
+                except Exception as e:
+                    logger.warning(
+                        "request send: title {} (TMDB {}) failed ({}: {})",
+                        entry["candidate_id"],
+                        entry["title"]["tmdb_id"],
+                        type(e).__name__,
+                        redact(str(e)),
+                    )
+                    outcome = SimpleNamespace(
+                        status="error",
+                        detail="The preview failed; nothing was sent."
+                        if dry_run
+                        else "The acquisition outcome is uncertain; check the destination before retrying.",
+                        arr_slug=None,
+                    )
+                # Listed before the claim is settled, so the audit keeps what the app answered even if that fails.
+                outcomes.append({**title, "status": outcome.status, "detail": outcome.detail})
+                # A dry run has no claim, and writes nothing to the inbox row.
+                if dispatch_id is not None:
+                    with state.sessions() as session:
+                        finish_request_dispatch(session, dispatch_id, outcome)
+                        session.commit()
+        finally:
+            failed = any(outcome["status"] == "error" for outcome in outcomes)
+            with state.sessions() as session:
+                _settle_unfinished_claims(session, list(dispatch_ids.values()))
+                add_audit(
+                    session,
+                    "requests.send",
+                    "warning" if failed else "info",
+                    dry_run=dry_run,
+                    outcomes=outcomes,
+                    actor=actor,
+                )
                 session.commit()
-            outcomes.append(
-                {
-                    "id": entry["candidate_id"],
-                    "title": entry["title"]["title"],
-                    "status": outcome.status,
-                    "detail": outcome.detail,
-                }
-            )
-        with state.sessions() as session:
-            session.add(
-                Event(scope="requests.send", level="info", message={"dry_run": body.dry_run, "outcomes": outcomes})
-            )
-            session.commit()
-        sent = sum(1 for outcome in outcomes if outcome["status"] in ("requested", "would_request"))
-        return {"sent": sent, "dry_run": body.dry_run, "outcomes": outcomes}
+        # A dry run the caller asked for counts what it would send. Safe mode was not asked for, and the inbox
+        # adds `sent` up as titles asked for.
+        counted = () if safe_mode else ("requested", "would_request")
+        sent = sum(1 for outcome in outcomes if outcome["status"] in counted)
+        return {"sent": sent, "dry_run": dry_run, "outcomes": outcomes}
 
     return await asyncio.get_running_loop().run_in_executor(None, _send)
 
@@ -1147,19 +1168,16 @@ def release_acquisition_claim(
             "released_by_owner": owner.account_id,
             "released_at": datetime.now(UTC).isoformat(),
         }
-        session.add(
-            Event(
-                scope="requests.claim_release",
-                level="warning",
-                message={
-                    "claim_id": claim.id,
-                    "owner_account_id": owner.account_id,
-                    "previous_status": previous,
-                    "tmdb_id": claim.request_body["title"]["tmdb_id"],
-                    "media_type": claim.request_body["title"]["media_type"],
-                    "destination": claim.destination,
-                },
-            )
+        add_audit(
+            session,
+            "requests.claim_release",
+            "warning",
+            claim_id=claim.id,
+            owner_account_id=owner.account_id,
+            previous_status=previous,
+            tmdb_id=claim.request_body["title"]["tmdb_id"],
+            media_type=claim.request_body["title"]["media_type"],
+            destination=claim.destination,
         )
         session.commit()
         return {"id": claim.id, "status": "released"}
@@ -1209,18 +1227,15 @@ def request_again(candidate_id: int, request: Request, owner: BrowserOwnerDep) -
             claim.result = {**claim.result, "released_by_owner": owner.account_id, "released_at": released_at}
         candidate.status = "pending"
         candidate.hidden = False
-        session.add(
-            Event(
-                scope="requests.request_again",
-                level="warning",
-                message={
-                    "candidate_id": candidate.id,
-                    "claim_ids": sorted(claim.id for claim in released),
-                    "tmdb_id": candidate.tmdb_id,
-                    "media_type": candidate.media_type,
-                    "owner_account_id": owner.account_id,
-                },
-            )
+        add_audit(
+            session,
+            "requests.request_again",
+            "warning",
+            candidate_id=candidate.id,
+            claim_ids=sorted(claim.id for claim in released),
+            tmdb_id=candidate.tmdb_id,
+            media_type=candidate.media_type,
+            owner_account_id=owner.account_id,
         )
         session.commit()
         return {"id": candidate.id, "status": "pending"}

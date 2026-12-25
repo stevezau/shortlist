@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Annotated
 from urllib.parse import urlsplit
@@ -21,6 +22,7 @@ from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
+from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
 from shortlist.server.services.connection_choices import (
     ArrNotConfigured,
     configured_arr_connection,
@@ -30,6 +32,7 @@ from shortlist.server.services.connection_choices import (
 from shortlist.server.services.plex_reachability import error_text
 from shortlist.server.services.settings_validation import (
     KNOWN_KEYS,
+    REDACTED_PLACEHOLDER,
     reject_blocked_urls,
     validate_values,
 )
@@ -74,9 +77,11 @@ async def _reject_a_different_server(state, values: dict[str, object]) -> None:
         if server is None:
             return  # not linked yet — this IS the link, and setup owns that path
         store = SettingsStore(session, state.secrets)
-        url = str(values.get("plex.url") or store.get("plex.url") or "")
+        # Trimmed as it will be stored: with a trailing space the probe cannot parse the address, reads
+        # that as "unreachable" and lets a different server through.
+        url = str(values.get("plex.url") or store.get("plex.url") or "").strip()
         token = values.get("plex.token")
-        token = str(store.get("plex.token") or "") if token in (None, "•••••") else str(token)
+        token = str(store.get("plex.token") or "") if token in (None, REDACTED_PLACEHOLDER) else str(token)
     if not url or not token:
         return
 
@@ -126,6 +131,28 @@ async def get_setting_defaults() -> dict:
     return {key: value for key, value in DEFAULTS.items() if key not in PRIVATE_KEYS and key not in SECRET_KEYS}
 
 
+def _ai_key_destination(get: Callable[[str], object]) -> tuple[str, str]:
+    """Where the saved AI key may be sent: the provider, plus the server address for a self-hosted one."""
+    provider = str(get("curator.provider") or "none").lower()
+    if provider not in ("openai_compatible", "ollama"):
+        return provider, ""
+    url = str(get("curator.openai_base_url") or get("curator.ollama_url") or "")
+    # "ollama" is the pre-merge name of the same provider.
+    return "openai_compatible", url.strip().rstrip("/")
+
+
+def _drop_an_ai_key_bound_elsewhere(saved: Callable[[str], object], values: dict) -> dict:
+    """``values``, clearing the saved AI key when they move the provider or address without bringing a key."""
+
+    def after(key: str) -> object:
+        return values[key] if key in values else saved(key)
+
+    brings_a_key = values.get("curator.api_key") not in (None, "", REDACTED_PLACEHOLDER)
+    if brings_a_key or _ai_key_destination(after) == _ai_key_destination(saved) or not saved("curator.api_key"):
+        return values
+    return {**values, "curator.api_key": ""}
+
+
 @router.put("", response_model=SettingsOut)
 async def put_settings(
     update: SettingsUpdate,
@@ -139,22 +166,29 @@ async def put_settings(
     if unknown:
         raise HTTPException(status_code=422, detail=f"unknown settings: {sorted(unknown)}")
     validate_values(update.values)
-    reject_blocked_urls(update.values)
+    # The address guard resolves host names, so it runs in a thread: a slow resolver must not stall the loop.
+    await asyncio.to_thread(reject_blocked_urls, update.values)
     await _reject_a_different_server(request.app.state, update.values)
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
     from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
 
     state = request.app.state
-    with state.sessions() as session:
-        mutation = prepare_settings_in_session(session, state.secrets, update.values)
-        apply_settings_in_session(session, state.secrets, mutation)
-        if mutation.changed:
-            add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
-        if mutation.steps:
-            queue_convergence_in_session(session, list(mutation.steps), domain="settings")
-        session.commit()
-        result = SettingsStore(session, state.secrets).all_public()
-    if mutation.steps:
+
+    def save() -> tuple[bool, dict]:
+        with state.sessions() as session:
+            values = _drop_an_ai_key_bound_elsewhere(SettingsStore(session, state.secrets).get, update.values)
+            mutation = prepare_settings_in_session(session, state.secrets, values)
+            apply_settings_in_session(session, state.secrets, mutation)
+            if mutation.changed:
+                add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
+            if mutation.steps:
+                queue_convergence_in_session(session, list(mutation.steps), domain="settings")
+            session.commit()
+            return bool(mutation.steps), SettingsStore(session, state.secrets).all_public()
+
+    # In a thread too: preparing the change runs the address guard again.
+    needs_drain, result = await asyncio.to_thread(save)
+    if needs_drain:
         await jobs.drain_now(state, "settings changed")
     return result
 
@@ -164,24 +198,7 @@ async def put_settings(
 # prove the provider's web-search tool actually runs, without needing a real user.
 _PROBE_PROFILE = SimpleNamespace(history=[])
 
-_TESTABLE_SERVICES = frozenset(
-    {
-        "plex",
-        "tautulli",
-        "tmdb",
-        "radarr",
-        "sonarr",
-        "overseerr",
-        "mdblist",
-        "trakt",
-        "exa",
-        "searxng",
-        "keenable",
-        "native_search",
-        "notify",
-        "llm",
-    }
-)
+_TESTABLE_SERVICES = READ_ONLY_PROBES | {"exa", "searxng", "keenable", "native_search", "notify", "llm"}
 
 
 class ConnectionTestOut(PassthroughModel):
@@ -203,8 +220,6 @@ async def test_connection(service: str, request: Request) -> dict:
         # reason to Fernet-decrypt every stored key just to ping one connection.
         with state.sessions() as session:
             get = SettingsStore(session, state.secrets).get
-            from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
-
             if service in READ_ONLY_PROBES:
                 return probe_read_only_connection(service, get)
             if service == "exa":
@@ -308,10 +323,13 @@ class ArrOptionsOut(PassthroughModel):
 
 def _origin_of(url: str) -> str:
     """``scheme://host[:port]`` of a configured address: no credentials, path or query string."""
-    parsed = urlsplit(url)
-    host = parsed.hostname or ""
-    port = f":{parsed.port}" if parsed.port else ""
-    return f"{parsed.scheme}://{host}{port}" if parsed.scheme and host else "the address you entered"
+    try:
+        parsed = urlsplit(url)
+        host = parsed.hostname or ""
+        port = f":{parsed.port}" if parsed.port else ""
+    except ValueError:  # a stored port can be out of range or not a number
+        host = ""
+    return f"{parsed.scheme}://{host}{port}" if host and parsed.scheme else "the address you entered"
 
 
 def _service_error_detail(app: str, url: str, error: Exception) -> str:
@@ -417,6 +435,7 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
     list, and the UI falls back to a free-text field.
     """
     # Only the exception class is logged, since an SDK can embed the key in error text.
+    # The saved key is used only for the saved provider and server address, whatever the form is editing.
 
     from shortlist.server.services.context_builder import curator_kwargs
 
@@ -426,7 +445,7 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
     # -gated, so not a drive-by, but it defeated a control this codebase deliberately built.
     if body.ollama_url:
         try:
-            check_url(body.ollama_url, what="The AI server URL")
+            await asyncio.to_thread(check_url, body.ollama_url, what="The AI server URL")
         except BlockedUrl as e:
             raise HTTPException(422, str(e)) from e
     overrides = {
@@ -441,12 +460,18 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
     with state.sessions() as session:
         saved = SettingsStore(session, state.secrets).get
 
-        def get(key: str) -> object:
+        def typed_or_saved(key: str) -> object:
             # A supplied override wins, except the redacted placeholder which means "the saved key".
             override = overrides.get(key)
-            if override and override != "•••••":
+            if override and override != REDACTED_PLACEHOLDER:
                 return override
             return saved(key)
+
+        typed_key = body.api_key if body.api_key != REDACTED_PLACEHOLDER else ""
+        key_moved = not typed_key and _ai_key_destination(typed_or_saved) != _ai_key_destination(saved)
+
+        def get(key: str) -> object:
+            return None if key == "curator.api_key" and key_moved else typed_or_saved(key)
 
         provider = (get("curator.provider") or "none").lower()
         kwargs = curator_kwargs(get)
