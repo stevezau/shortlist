@@ -242,6 +242,25 @@ class TestWatchedPagingWithoutTotalSize:
         return f"<MediaContainer {attrs}>{videos}</MediaContainer>"
 
     @respx.mock
+    def test_a_short_page_with_no_total_does_not_end_the_read(self, mock_plex: PlexClient):
+        """A server that caps the container below what was asked, and names no total, answers every page short."""
+        self._mock_url(mock_plex)
+
+        def capped(request: httpx.Request) -> httpx.Response:
+            start = int(request.headers["X-Plex-Container-Start"])
+            rows = [(key, f"Title {key}", 1_752_000_000) for key in range(start + 1, min(start + 2, 5) + 1)]
+            return httpx.Response(
+                200, text=TestWatchedTitles._watched_xml(*rows).replace(f' totalSize="{len(rows)}"', "")
+            )
+
+        respx.get(self._URL).mock(side_effect=capped)
+
+        read = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK")
+
+        assert [item.tmdb_id for item in read.items] == [1, 2, 3, 4, 5]
+        assert read.covers_window is False
+
+    @respx.mock
     def test_a_response_without_totalSize_still_reads_every_page(self, mock_plex: PlexClient):
         """Falling back to `size` made the total equal the page length, so the walk stopped after one
         page and returned 500 of 1200 titles with no warning — a partial watched set reported as
@@ -250,7 +269,8 @@ class TestWatchedPagingWithoutTotalSize:
         pages = [
             self._page(0, 500, total_size=False),
             self._page(500, 500, total_size=False),
-            self._page(1000, 200, total_size=False),  # short page = the end
+            self._page(1000, 200, total_size=False),
+            self._page(1200, 0, total_size=False),  # only an empty page ends it
         ]
         calls = {"n": 0}
 
@@ -296,6 +316,15 @@ class TestWatchedWindowCoverage:
             attrs += f' totalSize="{total}"'
         return f"<MediaContainer {attrs}>{videos}</MediaContainer>"
 
+    def _without_total(self, rows: list[tuple[int, str, int]]):
+        """A server that names no `totalSize`: one short page, then an empty one past the end."""
+
+        def answer(request: httpx.Request) -> httpx.Response:
+            page = rows if request.headers["X-Plex-Container-Start"] == "0" else []
+            return httpx.Response(200, text=self._page(page, size=len(page), total=None))
+
+        return answer
+
     @respx.mock
     def test_a_complete_read_claims_coverage_when_it_reached_the_servers_own_total(self, mock_plex: PlexClient):
         """A complete read's window is the whole library, and reaching `totalSize` proves it saw it.
@@ -319,9 +348,7 @@ class TestWatchedWindowCoverage:
         SHORT page with a 200. Indistinguishable from a small library — so the walk cannot prove it
         saw everything, and must not let the cache delete what it did not read."""
         self._mock_url(mock_plex)
-        respx.get(self._URL).mock(
-            return_value=httpx.Response(200, text=self._page([(1, "Heat", self._NOW)], size=1, total=None))
-        )
+        respx.get(self._URL).mock(side_effect=self._without_total([(1, "Heat", self._NOW)]))
 
         read = mock_plex.watched_titles("1", MediaType.MOVIE, "TOK")
 
@@ -372,7 +399,7 @@ class TestWatchedWindowCoverage:
             assert {r.title for r in session.query(WatchedTitle).all()} == {"Newest", "Older"}
             stamped = session.query(WatchSyncState).one().last_full_at
 
-        respx.get(self._URL).mock(return_value=httpx.Response(200, text=self._page(everything[:1], size=1, total=None)))
+        respx.get(self._URL).mock(side_effect=self._without_total(everything[:1]))
         complete_read(now=datetime.now(UTC) + timedelta(seconds=1))
 
         with seeded_sessions() as session:
