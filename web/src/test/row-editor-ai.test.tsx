@@ -107,7 +107,7 @@ beforeEach(() => {
 
 describe("an AI row's placeholder lists", () => {
   it("name the theme under the rename box and the poster text", async () => {
-    renderEditor({ collection: aiRow({ poster: { mode: "text", title: "", subtitle: "", style: "", has_image: false } }) });
+    renderEditor({ collection: aiRow({ poster: { mode: "text", title: "", subtitle: "", style: "", has_image: false, image_version: null } }) });
     const poster = screen.getByLabelText("Subtitle (optional)").parentElement!.parentElement!;
     expect(within(poster).getByText("{theme}")).toBeInTheDocument();
 

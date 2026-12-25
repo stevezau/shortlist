@@ -1001,7 +1001,7 @@ class TestReconcileRowRenameIter:
         assert events[-1] == {"done": True, "total": 1, "dry_run": False}
 
     def test_a_name_that_could_not_be_freed_is_not_blamed_on_something_holding_it(self, app_sessions):
-        """Review 2026-09-14: every KEPT said "something else there already has that name", including a
+        """Every KEPT once said "something else there already has that name", including a
         failed label write while freeing it, which sent the owner looking for a collection that did not exist."""
         from plexapi.exceptions import BadRequest
 

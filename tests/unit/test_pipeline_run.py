@@ -194,7 +194,7 @@ class TestRun:
         assert unreadable["username"] == "sarah" and "Kids & Family" in unreadable["found"]
         assert not report.promotion_blockers
         ctx.plex.promote.assert_called()
-        # Refused PER FIELD (review 2026-09-13): the unreadable Movies filter is left alone, but Sarah's TV
+        # Refused PER FIELD: the unreadable Movies filter is left alone, but Sarah's TV
         # filter can be enforced and is — a bad label in one field must not leave the other unhidden.
         sarah_writes = [call.args[1] for call in mock_plextv.update_user_filters.call_args_list if call.args[0] == 100]
         assert sarah_writes == [{"filterTelevision": "label!=Shortlist_mike"}]

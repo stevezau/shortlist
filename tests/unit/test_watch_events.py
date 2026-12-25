@@ -442,7 +442,6 @@ class TestEngagementReport:
                     max_percent=percent,
                 )
             )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="1")
             s.commit()
 
     def test_the_four_outcomes_are_told_apart(self, world):
@@ -452,6 +451,9 @@ class TestEngagementReport:
         self._pick(world, 2, watched=NOW - timedelta(hours=2), percent=40, title="Gave up")
         self._pick(world, 3, watched=NOW - timedelta(hours=3), percent=2, title="Bounced off")
         self._pick(world, 4, watched=NOW - timedelta(hours=4), percent=None, title="Unknown")
+        with world() as s:
+            personal_delivery(s, 1)
+            s.commit()
 
         with world() as s:
             data = engagement(s, "30")
@@ -719,10 +721,9 @@ class TestAnAccountWeDoNotKnowCreditsNobody:
 
 
 class TestTheCursorOverlapIsLoadBearing:
-    """The read cursor is rewound a minute before every read. Deleting that rewind left the whole
-    suite green (mutation audit 2026-08-24) — `test_re_reading_the_same_window_inserts_nothing` proves
-    the overlap is HARMLESS but nothing proved it was necessary, so the line that stops a play being
-    lost for ever could have been removed as dead weight.
+    """The read cursor is rewound a minute before every read. `test_re_reading_the_same_window_inserts_nothing`
+    proves the overlap is HARMLESS; this proves it is necessary, so the line that stops a play being lost
+    for ever cannot be removed as dead weight.
     """
 
     def test_the_read_asks_for_a_minute_before_the_cursor(self, sessions):

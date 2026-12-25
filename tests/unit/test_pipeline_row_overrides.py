@@ -51,6 +51,7 @@ class TestPerRowOverrides:
 
         report = pipeline_mod.run(ctx, [sarah])
 
+        assert report.users[0].status != "error"
         assert report.users[0].picks == []
         ctx.plex.create_collection.assert_not_called()
         ctx.plex.promote.assert_not_called()
@@ -690,8 +691,9 @@ class TestPerRowOverrides:
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
 
-        pipeline_mod.run(ctx, [sarah])
+        report = pipeline_mod.run(ctx, [sarah])
 
+        assert report.users[0].status != "error"
         ctx.plex.create_collection.assert_not_called()
         ctx.plex.promote.assert_not_called()
 

@@ -25,9 +25,6 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi import FastAPI
-
-pytest.importorskip("playwright.sync_api", reason="playwright is not installed")
-
 from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
 from shortlist.engine.privacy import is_group_label

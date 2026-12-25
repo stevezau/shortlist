@@ -347,7 +347,7 @@ class TestRuns:
 
         # Every poster carries its own reason under the title, so the first such caption is what
         # shows the page has loaded.
-        reason_re = re.compile(r"Because you watched .+|Worth another watch|They asked for these")
+        reason_re = re.compile(r"Because you watched .+|Worth another watch|They asked for this")
         expect(page.get_by_text(re.compile(r"^Because you watched .+")).first).to_be_visible(timeout=LOAD)
         # Rows collapse to the first 5 picks (collapseAfter=5), so expand every row before counting:
         # this test asserts EVERY pick carries a reason, not just the first few.

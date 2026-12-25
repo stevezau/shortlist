@@ -224,6 +224,7 @@ class TestARestoreOfABackupFromANewerVersion:
         assert backup_mod.pending_restore(tmp_path) is None
         assert sorted(os.listdir(tmp_path / "backups")) == files
 
+    @pytest.mark.real_migrations
     def test_an_older_backup_still_restores(self, tmp_path: Path):
         upgrade_to(alembic_config(tmp_path), "0001")
         older = backup_mod.take_backup(tmp_path, label="older")

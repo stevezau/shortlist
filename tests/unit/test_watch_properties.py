@@ -268,8 +268,8 @@ class TestReportInvariants:
 
     @given(pct=percents)
     # The boundaries, ALWAYS drawn. `st.integers(0, 100)` with 50 examples reaches an exact edge only
-    # by luck: a mutation audit (2026-08-24) found this test killed `FINISHED_PERCENT >= ` -> ` > `
-    # on only one of three cold runs, and `.hypothesis` is gitignored so CI starts cold every time.
+    # by luck: without these, a `FINISHED_PERCENT >= ` -> ` > ` slip is caught on only some cold runs,
+    # and `.hypothesis` is gitignored so CI starts cold every time.
     # A property test says "for all"; these say "and definitely for the values the rule turns on".
     @example(pct=0)
     @example(pct=BOUNCE_PERCENT - 1)
