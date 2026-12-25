@@ -8,8 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_collections_context_support import row_spec
 from tests.integration.api_collections_support import _plex_jobs
 from tests.integration.test_api_collections_ai_row import make_theme
 
@@ -421,17 +420,6 @@ class TestRowShowDaysApi:
     no way to spell "never": switching the row off already means that.
     """
 
-    def _spec(self, client: TestClient, slug: str):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        return next(s for s in specs if s.slug == slug)
-
     def test_show_days_round_trips(self, client: TestClient):
         created = client.post("/api/collections", json={"name": "Date Night", "show_days": [5, 6]})
 
@@ -444,7 +432,7 @@ class TestRowShowDaysApi:
         created = client.post("/api/collections", json={"name": "Always On", "placement": "home"})
 
         assert created.json()["show_days"] == []
-        assert self._spec(client, "always_on").placement == "home"
+        assert row_spec(client, "always_on").placement == "home"
 
     @pytest.mark.parametrize("bad", [[0], [8], [1, 9], [-1], ["mon"]])
     def test_a_weekday_outside_one_to_seven_is_rejected(self, bad, client: TestClient):
@@ -469,9 +457,9 @@ class TestRowShowDaysApi:
         assert created.status_code == 201
         assert created.json()["show_days"] == []
         assert created.json()["shown_today"] is True
-        assert self._spec(client, "all_week").placement == "both"
+        assert row_spec(client, "all_week").placement == "both"
 
-    def test_changing_the_days_is_applied_now_rather_than_at_the_next_midnight(self, client: TestClient, monkeypatch):
+    def test_changing_the_days_is_applied_now_rather_than_at_the_next_midnight(self, client: TestClient):
         """Set "weekdays only" on a Saturday and the row has to go NOW. Waiting for midnight is the
         exact bug the `collection.disable` rule was added to fix: you save, nothing happens, and it
         reads as broken."""
@@ -484,7 +472,7 @@ class TestRowShowDaysApi:
             ("rows.visibility", {"row": "weekdays", "dry_run": False})
         ]
 
-    def test_an_edit_that_leaves_the_days_alone_queues_no_visibility_work(self, client: TestClient, monkeypatch):
+    def test_an_edit_that_leaves_the_days_alone_queues_no_visibility_work(self, client: TestClient):
         """Renaming a row must not fire a server-wide converge."""
         cid = client.post("/api/collections", json={"name": "Weekdays", "show_days": [1]}).json()["id"]
         before = {job["id"] for job in _plex_jobs(client)}
@@ -529,9 +517,6 @@ class TestRequestsRowFields:
     serializer AND the spec build, and the shapes such a row cannot take."""
 
     def test_requests_row_fields_round_trip_and_reach_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         body = {
             "name": "📬 {library_name} you asked for",
             "build": "per_person",
@@ -549,12 +534,7 @@ class TestRequestsRowFields:
             "req-{username}",
         )
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        spec = next(s for s in specs if s.slug == out["slug"])
+        spec = row_spec(client, out["slug"])
         assert (spec.requests_row, spec.requests_window_days, spec.requests_tag_pattern) == (True, 30, "req-{username}")
 
     def test_requests_early_refresh_round_trips(self, client: TestClient):
@@ -635,9 +615,6 @@ class TestWatchlistRowFields:
     and the shapes such a row cannot take."""
 
     def test_the_switch_round_trips_and_reaches_the_spec(self, client: TestClient):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
         body = {"name": "From your watchlist", "build": "per_person", "watchlist_row": True, "size": 20}
         r = client.post("/api/collections", json=body)
         assert r.status_code == 201, r.text
@@ -645,12 +622,7 @@ class TestWatchlistRowFields:
         assert out["watchlist_row"] is True and out["requests_row"] is False
         assert {row["id"]: row for row in client.get("/api/collections").json()}[out["id"]]["watchlist_row"] is True
 
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            specs = builder._build_rows(
-                session, SettingsStore(session, client.app.state.secrets), catalogue=load_catalogue(session)
-            )
-        spec = next(s for s in specs if s.slug == out["slug"])
+        spec = row_spec(client, out["slug"])
         assert spec.watchlist_row is True and spec.requests_row is False
 
     def test_a_new_row_is_not_a_watchlist_row(self, client: TestClient):
