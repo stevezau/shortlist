@@ -1884,6 +1884,38 @@ def kept_stats(stats: dict | None) -> dict:
     }
 
 
+def privacy_measurements(report: RunReport) -> dict:
+    """What a pass actually looked at of who can see whose rows, under the keys `Run.stats` uses.
+
+    A key is present only when this pass measured it, so an empty value is a finding that clears an alert and an
+    absent one says nothing. A saved run and the privacy sync both store exactly this.
+    """
+    stats: dict = {}
+    # Present ONLY when the pass reached the privacy phase and actually looked. Readers pick the
+    # latest run or privacy sync carrying this key and treat it as the truth, so writing it unconditionally meant a
+    # run that died in the sweep phase published an empty finding and silently cleared a live alert
+    # and every badge. Absent now means "this run did not measure", which is what they already
+    # assumed it meant.
+    if report.unhideable_measured:
+        stats["unhideable_rows"] = dict(report.unhideable_rows)
+        # Same measured-flag discipline, same reason: the privacy loop that fills it ran, so empty is a
+        # finding that clears the alert (#116 — filters Plex itself cannot read).
+        stats["unreadable_filters"] = dict(report.unreadable_filters)
+        # Accounts the privacy loop could not vouch for, written empty too: absent reads as "not recorded",
+        # which the run page shows as not fully measured, never as "nobody".
+        stats["privacy_unchecked"] = list(report.privacy_unchecked)
+        stats["privacy_write_failed"] = list(report.privacy_write_failed)
+        stats["privacy_left_alone"] = list(report.privacy_left_alone)
+    # Accounts whose filter Shortlist wrote and Plex is not applying. Written on every run that
+    # actually MEASURED, empty included — that empty dict is what lets a fixed server clear the
+    # alert. Keyed on the measured flag rather than on emptiness, because the notification reads the
+    # newest run carrying the key: writing only when non-empty pinned an undismissable error card
+    # through every clean run that followed one bad night.
+    if report.filters_enforcement_measured:
+        stats["filters_not_enforced"] = dict(report.filters_not_enforced)
+    return stats
+
+
 def _finalize_run(
     run: Run,
     report,
@@ -1992,28 +2024,7 @@ def _finalize_run(
     # Accounts Plex refuses a hide-list for that can nonetheless SEE other people's rows. Not a
     # blocker — nothing we do hides them — so the run succeeds and this is how the owner finds out.
     #
-    # Present ONLY when the run reached the privacy phase and actually looked. Both readers pick the
-    # latest run carrying this key and treat it as the truth, so writing it unconditionally meant a
-    # run that died in the sweep phase published an empty finding and silently cleared a live alert
-    # and every badge. Absent now means "this run did not measure", which is what they already
-    # assumed it meant.
-    if report.unhideable_measured:
-        stats["unhideable_rows"] = dict(report.unhideable_rows)
-        # Same measured-flag discipline, same reason: the privacy loop that fills it ran, so empty is a
-        # finding that clears the alert (#116 — filters Plex itself cannot read).
-        stats["unreadable_filters"] = dict(report.unreadable_filters)
-        # Accounts the privacy loop could not vouch for, written empty too: absent reads as "not recorded",
-        # which the run page shows as not fully measured, never as "nobody".
-        stats["privacy_unchecked"] = list(report.privacy_unchecked)
-        stats["privacy_write_failed"] = list(report.privacy_write_failed)
-        stats["privacy_left_alone"] = list(report.privacy_left_alone)
-    # Accounts whose filter Shortlist wrote and Plex is not applying. Written on every run that
-    # actually MEASURED, empty included — that empty dict is what lets a fixed server clear the
-    # alert. Keyed on the measured flag rather than on emptiness, because the notification reads the
-    # newest run carrying the key: writing only when non-empty pinned an undismissable error card
-    # through every clean run that followed one bad night.
-    if report.filters_enforcement_measured:
-        stats["filters_not_enforced"] = dict(report.filters_not_enforced)
+    stats.update(privacy_measurements(report))
     # Written only on a run that measured, empty included: the notification reads the newest run carrying the key.
     if report.slow_smart_collections is not None:
         stats["slow_smart_collections"] = [

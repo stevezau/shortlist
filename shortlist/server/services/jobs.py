@@ -39,7 +39,7 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import FREED_NAME_HELPER_KEY
 from shortlist.engine.marker import row_marker
 from shortlist.engine.models import LABEL_PREFIX
-from shortlist.server.db.models import Job, WatchStateSnapshot
+from shortlist.server.db.models import Job, WatchStateSnapshot, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
 from shortlist.server.services.plex_reachability import log_failure
@@ -904,6 +904,7 @@ def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | N
             logger.error("job {} ({}) gave up after {} attempts: {}", job.id, job.kind, job.attempts, error)
             add_audit(session, "job.failed", "error", job_id=job.id, kind=job.kind, error=error, attempts=job.attempts)
         status = job.status
+        measured = status == "done" and "privacy" in job.result
         session.commit()
     _let_go(sessions, job_id)
     # After the commit, so the webhook's own job is queued behind a settled row. A retry is not news.
@@ -911,6 +912,8 @@ def _finish(sessions, job_id: int, *, result: dict | None = None, error: str | N
         from shortlist.server.services import notify
 
         notify.enqueue_job_event(sessions, job_id, "job.finished" if status == "done" else "job.failed")
+        if measured:
+            notify.after_privacy_sync(sessions)
 
 
 def _plex_busy(state) -> bool:
@@ -1419,6 +1422,8 @@ def _privacy_sync(state, payload: dict) -> dict:
     far more often than rows are built, which is when a position changes. `sync.check` repairs a
     broken shelf on demand.
     """
+    from shortlist.server.services.run_persistence import privacy_measurements
+
     ctx, dry_run = _job_context(state, payload)
     report = _merge_filters(state, ctx, dry_run, "privacy.sync", "reporting the filters as merged")
     _audit_hub_orderings(state, report, dry_run, job="privacy.sync")
@@ -1489,7 +1494,7 @@ def _privacy_sync(state, payload: dict) -> dict:
         or report.hub_orderings
         or standing != _last_privacy_sync_standing(state)
     )
-    return {
+    result = {
         "swept": swept,
         "converged": report.converged,
         "reason": reason,
@@ -1498,6 +1503,11 @@ def _privacy_sync(state, payload: dict) -> dict:
         "quiet": quiet,
         "standing": standing,
     }
+    # This job saves no run, so its result is where the bell and the pages read what it saw. A dry run changed
+    # nothing on Plex and records nothing: it must not clear an alert.
+    if not dry_run and (measured := privacy_measurements(report)):
+        result["privacy"] = {**measured, "measured_at": iso_utc(datetime.now(UTC))}
+    return result
 
 
 def _last_privacy_sync_standing(state) -> list[str]:

@@ -649,13 +649,13 @@ function EnforcementPanel({ data }: { data: PrivacyStatus }) {
             )}
             {measured && !ignored && (
               <p className="text-sm text-muted-foreground">
-                Checked in run #{run_id}
+                {run_id === null ? "Checked by a privacy sync" : `Checked in run #${run_id}`}
                 {measured_at ? ` on ${formatDate(measured_at)}` : ""}.
               </p>
             )}
             {ignored && (
               <p className="text-sm text-destructive-text" role="alert">
-                {exposed.join(", ")} can see other people&rsquo;s rows even though Plex saved the share filters (run #{run_id}). This likely affects every shared or managed account. Please open an issue.
+                {exposed.join(", ")} can see other people&rsquo;s rows even though Plex saved the share filters{run_id === null ? "" : ` (run #${run_id})`}. This likely affects every shared or managed account. Please open an issue.
               </p>
             )}
             <p className="text-sm text-muted-foreground">

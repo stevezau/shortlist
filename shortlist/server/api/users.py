@@ -44,7 +44,7 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
-from shortlist.server.run_measurements import newest_run_with, privacy_findings
+from shortlist.server.run_measurements import newest_measurement, privacy_findings
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import actor_of, add_audit
@@ -245,8 +245,8 @@ def _unhidden_row_counts(session) -> dict[int | str, int]:
     Plex refuses a label hide-list for a managed account with a parental Restriction Profile, so those
     accounts are left out of the privacy filters, and some of them can see collections. Each run measures it.
     """
-    run = newest_run_with(session, "unhideable_rows")
-    found = privacy_findings((run.stats or {}).get("unhideable_rows")) if run else []
+    newest = newest_measurement(session, "unhideable_rows")
+    found = privacy_findings(newest.stats.get("unhideable_rows")) if newest else []
     return {f.username if f.account_id is None else f.account_id: len(f.found) for f in found}
 
 

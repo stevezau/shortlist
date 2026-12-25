@@ -30,7 +30,7 @@ from fastapi import APIRouter, Depends, Request
 
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import RestrictionSnapshotRow, User, iso_utc
-from shortlist.server.run_measurements import findings_by_username, newest_run_with
+from shortlist.server.run_measurements import findings_by_username, newest_measurement
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import privacy_status
 from shortlist.server.services.linked_server import linked_server
@@ -290,29 +290,29 @@ def _summary(status: privacy_status.SharingStatus, accounts: list[dict], enforce
 
 
 def _enforcement(session) -> dict:
-    """What the newest run that MEASURED each privacy finding says — not merely the newest run.
+    """What the newest run or privacy sync that MEASURED each privacy finding says — not merely the newest run.
 
     An errored run carries no measurement, so reading it would report "nothing exposed" for a night
     nobody looked. The presence of the key is the measured flag: run persistence writes it on every run
     that got as far as looking, empty included, and that empty dict is what lets a fixed server clear the
     alert.
     """
-    run = newest_run_with(session, "filters_not_enforced")
-    # Selected from its OWN newest measuring run. The two flags are independent — `run_persistence` writes
+    newest = newest_measurement(session, "filters_not_enforced")
+    # Selected from its OWN newest measurement. The two flags are independent — `run_persistence` writes
     # `unhideable_rows` on `report.unhideable_measured` and `filters_not_enforced` on
     # `report.filters_enforcement_measured` — so they routinely land on different nights. On the first run on
     # any server the enforcement spot-check reads the PRE-write roster and measures nothing, while the 422 that
     # records an unhideable row fires normally.
-    unhideable_run = newest_run_with(session, "unhideable_rows")
-    unhideable_out = findings_by_username((unhideable_run.stats or {}).get("unhideable_rows")) if unhideable_run else {}
+    unhideable = newest_measurement(session, "unhideable_rows")
+    unhideable_out = findings_by_username(unhideable.stats.get("unhideable_rows")) if unhideable else {}
     unhideable_fields = {
         "unhideable": unhideable_out,
-        "unhideable_measured": unhideable_run is not None,
-        "unhideable_run_id": unhideable_run.id if unhideable_run else None,
-        "unhideable_measured_at": iso_utc(unhideable_run.finished_at) if unhideable_run else None,
-        "unchecked": (unhideable_run.stats or {}).get("privacy_unchecked") if unhideable_run else None,
+        "unhideable_measured": unhideable is not None,
+        "unhideable_run_id": unhideable.run_id if unhideable else None,
+        "unhideable_measured_at": iso_utc(unhideable.measured_at) if unhideable else None,
+        "unchecked": unhideable.stats.get("privacy_unchecked") if unhideable else None,
     }
-    if run is None:
+    if newest is None:
         return {
             "measured": False,
             "run_id": None,
@@ -320,11 +320,11 @@ def _enforcement(session) -> dict:
             "not_enforced": {},
             **unhideable_fields,
         }
-    exposed = findings_by_username((run.stats or {}).get("filters_not_enforced"))
+    exposed = findings_by_username(newest.stats.get("filters_not_enforced"))
     return {
         "measured": True,
-        "run_id": run.id,
-        "measured_at": iso_utc(run.finished_at),
+        "run_id": newest.run_id,
+        "measured_at": iso_utc(newest.measured_at),
         "not_enforced": exposed,
         **unhideable_fields,
     }
