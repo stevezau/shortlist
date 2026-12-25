@@ -87,3 +87,20 @@ def test_a_cleanup_that_fails_leaves_the_create_error_to_the_caller(engine_confi
 
     with pytest.raises(TimeoutError):
         _deliver(plex, engine_config)
+
+
+def test_a_listing_that_cannot_be_read_first_never_stops_the_create_or_its_clean_up(engine_config, movies):
+    plex, on_server = _plex(movies, existing=[], applies=True)
+    reads = iter([TimeoutError("listing timed out")])
+
+    def listing():
+        if (error := next(reads, None)) is not None:
+            raise error
+        return list(on_server)
+
+    movies.collections.side_effect = listing
+
+    with pytest.raises(TimeoutError, match="read timed out"):
+        _deliver(plex, engine_config)
+
+    plex.delete_owned_collection.assert_called_once_with(on_server[-1], "shortlist")

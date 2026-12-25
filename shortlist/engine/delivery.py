@@ -1449,8 +1449,15 @@ def _create_or_remove_stray(plex: PlexClient, section, title: str, create: Calla
     unlabelled collection is hidden by no share filter. What was there beforehand is noted by ratingKey,
     so only a collection this create made can be taken: a rebuild creates under a title the old row still
     holds. The later sweep still covers a create that lands after this re-read.
+
+    A listing that cannot be read beforehand does not stop the create: the clean-up then takes any unlabelled
+    collection of this exact marked title, which is what the sweep would delete anyway.
     """
-    before = {_rating_key(c) for c in section.collections()}
+    try:
+        before = {_rating_key(c) for c in section.collections()}
+    except Exception as exc:
+        logger.debug("could not list '{}' before a create ({})", section.title, type(exc).__name__)
+        before = set()
     try:
         return create()
     except Exception:
