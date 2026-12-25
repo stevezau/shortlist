@@ -483,9 +483,9 @@ def render_poster_text(field_value: str, profile: UserProfile, picks: list[Pick]
     return render_row_name(field_value, profile, picks, library_name=library_name)
 
 
-# Poster modes that produce an image from text (vs "upload", which carries its own bytes). Each maps
-# to a render engine the injected artist understands. "generate" is the pre-text-engine name for "ai".
-_POSTER_TEXT_ENGINES = {"text": "text", "ai": "ai", "generate": "ai"}
+# Poster modes that produce an image from text (vs "upload", which carries its own bytes). Each is also
+# the name of the render engine the injected artist is asked for.
+_POSTER_TEXT_MODES = ("text", "ai")
 
 
 def _poster_request(poster: PosterSpec, profile: UserProfile, picks: list[Pick], library_name: str) -> dict:
@@ -494,7 +494,7 @@ def _poster_request(poster: PosterSpec, profile: UserProfile, picks: list[Pick],
         "title": render_poster_text(poster.title, profile, picks, library_name),
         "subtitle": render_poster_text(poster.subtitle, profile, picks, library_name),
         "style": poster.style,
-        "engine": _POSTER_TEXT_ENGINES[poster.mode],
+        "engine": poster.mode,
     }
     # Asked of the template: the filled text no longer says where a name or a title came from.
     if request["engine"] == "ai" and (
@@ -536,7 +536,7 @@ def draw_posters(
         ``artist`` itself when there is nothing to draw, else one that only hands back what was drawn.
     """
     poster = season_poster(spec)
-    if artist is None or config.dry_run or poster is None or poster.mode not in _POSTER_TEXT_ENGINES:
+    if artist is None or config.dry_run or poster is None or poster.mode not in _POSTER_TEXT_MODES:
         return artist
     drawn = _DrawnPosters()
     template = resolve_row_template(spec, profile, config)
@@ -591,7 +591,7 @@ def apply_poster(
             return
         if poster.mode == "upload":
             image = poster.image
-        elif poster.mode in _POSTER_TEXT_ENGINES:
+        elif poster.mode in _POSTER_TEXT_MODES:
             if artist is None:
                 logger.debug("{}: no poster artist available — skipping poster in '{}'", profile.username, library_name)
                 return

@@ -1779,17 +1779,14 @@ def _maintenance_prune(state, payload: dict) -> dict:
 
     with state.sessions() as session:
         store = SettingsStore(session)
-        # `or 0` on BOTH: a legacy or hand-edited row storing null made `int(None)` raise — and it
-        # raised inside the run's persist transaction, where the cost was the whole persist.
+        # `or 0` on BOTH: a hand-edited row storing null would make `int(None)` raise.
         months = int(store.get("runs.retention") or 0)
         event_months = int(store.get("events.retention") or 0)
-        # Legacy DBs store the old count-based "100" — values beyond the new 24-month max are treated
-        # as 0 (keep forever) until the owner visits Settings and sets a real month value.
-        runs = prune_runs(session, months if 0 < months <= 24 else 0)
-        events = prune_events(session, event_months if 0 < event_months <= 24 else 0)
+        runs = prune_runs(session, months)
+        events = prune_events(session, event_months)
         cached = prune_expired_cache(session)
         themes = prune_rotated_themes(session)
-        finished_jobs = prune_jobs(session, months if 0 < months <= 24 else 0)
+        finished_jobs = prune_jobs(session, months)
         posters = prune_generated(session)
         # Fixed windows, not owner settings: these rows are working state (codes, tokens, unapplied plans).
         assistant = prune_assistant_state(session, now=datetime.now(UTC))

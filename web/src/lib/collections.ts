@@ -110,11 +110,7 @@ export function toInput(collection: Collection): CollectionInput {
     pin_top: collection.pin_top ?? false,
     hub_anchor: collection.hub_anchor ?? {},
     poster: {
-      // Legacy "generate" rows edit as "ai" (the renamed engine).
-      mode:
-        collection.poster?.mode === "generate"
-          ? "ai"
-          : (collection.poster?.mode ?? ""),
+      mode: collection.poster?.mode ?? "",
       title: collection.poster?.title ?? "",
       subtitle: collection.poster?.subtitle ?? "",
       style: collection.poster?.style ?? "",

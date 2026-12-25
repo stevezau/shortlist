@@ -57,12 +57,7 @@ export function StepCurator({ data, update }: StepProps) {
     const sameProvider = !data.curator_provider || data.curator_provider === savedFor;
     const savedKey = settingString(saved, "curator.api_key");
     if (savedKey && sameProvider && !edited.current.apiKey) setApiKey(savedKey);
-    // What this step SAVES is `curator.openai_base_url`, so that is what it must seed from;
-    // `curator.ollama_url` is the pre-merge key, read as a fallback for an instance configured
-    // before the two providers were merged.
-    const savedUrl =
-      settingString(saved, "curator.openai_base_url") ||
-      settingString(saved, "curator.ollama_url");
+    const savedUrl = settingString(saved, "curator.openai_base_url");
     if (savedUrl && !edited.current.url) setOllamaUrl(savedUrl);
     const savedModel = settingString(saved, "curator.model");
     if (savedModel && sameProvider && !edited.current.model) setModel(savedModel);

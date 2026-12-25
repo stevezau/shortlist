@@ -114,9 +114,8 @@ PLEX_ORDER_REFUSAL = (
 )
 
 
-# "" (Plex default), "upload", "text" (built-in Pillow), "ai" (image model). "generate" is the
-# pre-text-engine name for "ai", accepted for backward compatibility.
-POSTER_MODES = {"", "upload", "text", "ai", "generate"}
+# "" (Plex default), "upload", "text" (built-in Pillow), "ai" (image model).
+POSTER_MODES = {"", "upload", "text", "ai"}
 
 
 def closed_set(values: frozenset[str] | set[str], default: str, description: str) -> Field:
@@ -176,6 +175,13 @@ class PosterIn(StrictRequestModel):
     title: str = Field(default="", max_length=120)
     subtitle: str = Field(default="", max_length=120)
     style: str = Field(default="", max_length=400)
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def _current_mode_name(cls, mode: object) -> object:
+        """API clients were told to send "generate", the old name of "ai", so it is translated here and
+        nowhere else."""
+        return "ai" if mode == "generate" else mode
 
 
 class AiInstructionsIn(StrictRequestModel):
@@ -914,7 +920,7 @@ def poster_view(session: Session, collection: Collection) -> dict:
         has_image = image_version is not None
     elif mode == "text":
         has_image = True
-    elif mode in ("ai", "generate"):
+    elif mode == "ai":
         has_image = poster_service.has_preview(
             session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
         )

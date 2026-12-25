@@ -393,9 +393,7 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
     overrides = {
         "curator.provider": body.provider,
         "curator.api_key": body.api_key,
-        # The picker sends a local server's URL under the pre-merge field name; it feeds the one
-        # local/OpenAI-compatible provider's base URL, so set both keys from it.
-        "curator.ollama_url": body.ollama_url,
+        # The request's field keeps its older name; renaming it would break API clients.
         "curator.openai_base_url": body.ollama_url,
     }
     state = request.app.state

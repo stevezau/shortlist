@@ -813,6 +813,20 @@ class TestSettingsApi:
         assert "invalid x-api-key" in body["message"]  # the real cause
         assert "Exa" not in body["message"]  # NOT "go and buy a search vendor"
 
+    @pytest.mark.parametrize(
+        "values",
+        [
+            {"curator.provider": "openai_compatible"},
+            {"curator.provider": "openai_compatible", "curator.openai_base_url": "  "},
+        ],
+        ids=["no-address", "blank-address"],
+    )
+    def test_a_local_provider_with_no_server_url_is_refused(self, client: TestClient, values):
+        r = client.put("/api/settings", json={"values": values})
+
+        assert r.status_code == 422 and "server URL" in r.json()["detail"]
+        assert client.get("/api/settings").json()["curator.provider"] == "none"
+
     def test_native_search_test_names_the_web_search_tool_when_only_the_search_fails(
         self, client: TestClient, monkeypatch
     ):
@@ -826,7 +840,8 @@ class TestSettingsApi:
         assert "BadRequestError" in body["message"] and "Exa" in body["message"]
 
     def test_native_search_test_refuses_a_provider_that_cannot_search(self, client: TestClient):
-        client.put("/api/settings", json={"values": {"curator.provider": "ollama"}})
+        values = {"curator.provider": "openai_compatible", "curator.openai_base_url": "http://llama:8080/v1"}
+        assert client.put("/api/settings", json={"values": values}).status_code == 200
         body = client.post("/api/settings/test/native_search").json()
         assert body["ok"] is False and "cannot search the web" in body["message"]
 

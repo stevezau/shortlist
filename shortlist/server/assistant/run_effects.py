@@ -26,12 +26,10 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
     legacy assistant budget demands while retaining the exact effect projection.
     """
     provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
-    if provider == "ollama":
-        provider = "openai_compatible"
     mode = str(store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"])
     selected = [row for row in config.rows if config.should_build(row)]
     web = any("llm_web" in effective_row_sources(row, config.candidate_sources) for row in selected)
-    images = not config.dry_run and any(row.poster and row.poster.mode in {"ai", "generate"} for row in selected)
+    images = not config.dry_run and any(row.poster and row.poster.mode == "ai" for row in selected)
     descriptors = []
     managed_search = False
 

@@ -24,7 +24,7 @@ export interface CuratorProviderInfo {
   keyHint?: string;
   needsUrl: boolean;
   /** Which setting the URL is stored under — each URL-taking provider has its own. */
-  urlKey?: "curator.ollama_url" | "curator.openai_base_url";
+  urlKey?: "curator.openai_base_url";
   /** What to call that URL field, and an example of the shape it wants. */
   urlLabel?: string;
   urlPlaceholder?: string;

@@ -562,7 +562,7 @@ class PosterSpec:
     """How a row's Plex collection poster image is produced. Purely cosmetic — a poster never affects
     privacy, promotion, or the leak-safe ordering, and failing to make one never fails a run.
 
-    ``mode`` is "upload" (use ``image`` bytes as-is on every collection of the row) or "generate"
+    ``mode`` is "upload" (use ``image`` bytes as-is on every collection of the row), or "text" or "ai"
     (compose a prompt from the text fields — which may contain the same ``{user}``/``{library_name}``/
     ``{top_seed}`` placeholders as a row name — and render it with the injected PosterArtist). An empty
     ``mode`` means "leave Plex's own artwork alone".

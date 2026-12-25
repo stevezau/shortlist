@@ -17,7 +17,7 @@ function settings(values: Record<string, string>): Settings {
 
 const LLM_WEB = SOURCES.find((s) => s.id === "llm_web")!;
 const CLAUDE = { "curator.provider": "anthropic" }; // can search natively
-const OLLAMA = { "curator.provider": "ollama" }; // cannot
+const OLLAMA = { "curator.provider": "openai_compatible" }; // cannot
 const SEARX = { "searxng.url": "http://searx.local:8080" };
 const EXA = { "exa.apikey": "key" };
 

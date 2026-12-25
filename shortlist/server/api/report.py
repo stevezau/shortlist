@@ -41,7 +41,6 @@ from shortlist.server.api.schemas_runs import (
 )
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
-    DEFAULT_SLUG,
     Collection,
     PickRow,
     SharedRowWatch,
@@ -79,10 +78,6 @@ def _orphaned_slugs(session: Session) -> set[str]:
     to purge a row that still exists by passing its slug.
     """
     live = {c.slug for c in session.query(Collection.slug).all()}
-    # A blank slug is a legacy pick from before rows were named, and it means the DEFAULT row, so it counts as
-    # live only while that row exists.
-    if DEFAULT_SLUG in live:
-        live |= {""}
     # A shared row writes no `picks`: its history is in `shared_row_watches`.
     used = {slug for (slug,) in session.query(PickRow.collection_slug).distinct().all()}
     used |= {slug for (slug,) in session.query(SharedRowWatch.collection_slug).distinct().all()}

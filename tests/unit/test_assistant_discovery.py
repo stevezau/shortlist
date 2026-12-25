@@ -203,7 +203,7 @@ def test_template_discovery_has_precise_row_input_metadata(service, principal):
     assert definitions["ai_paused"]["effects"]["true"] == "prevents recurring provider top-ups"
 
     poster = definitions["poster"]
-    assert poster["properties"]["mode"]["enum"] == ["", "ai", "generate", "text", "upload"]
+    assert poster["properties"]["mode"]["enum"] == ["", "ai", "text", "upload"]
     assert poster["properties"]["title"]["maxLength"] == 120
     assert "no AI" in poster["description"]
     anchor = definitions["hub_anchor"]["additionalProperties"]

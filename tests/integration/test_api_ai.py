@@ -49,11 +49,10 @@ def test_preview_can_try_unsaved_server_text(client: TestClient):
         ("native", "google", False),
         # A provider with no search tool of its own: native AI web search never runs (`_web_search_capable`).
         ("native", "openai_compatible", True),
-        ("native", "ollama", True),
         ("exa", "none", True),
         ("exa", "anthropic", False),
         ("exa", "openai_compatible", False),
-        ("searxng", "ollama", False),
+        ("searxng", "openai_compatible", False),
         ("searxng", "none", True),
     ],
 )

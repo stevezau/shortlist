@@ -369,7 +369,7 @@ class Collection(Base):
     # AI web search instructions for this row (#138): {} or {"mode": "add"|"own", "text": str}.
     prompt: Mapped[dict] = mapped_column(JSON, default=dict)
     # Custom collection poster for this row. {} -> Plex's own artwork. Shape:
-    # {"mode": "upload"|"generate", "title", "subtitle", "style"}. No image bytes live here — an
+    # {"mode": "upload"|"text"|"ai", "title", "subtitle", "style"}. No image bytes live here — an
     # uploaded/generated image is stored in the `poster_assets` table, keyed by collection id / prompt.
     poster: Mapped[dict] = mapped_column(JSON, default=dict)
     # The collection's Plex summary, with the row name's placeholders (issue #120). "" -> Shortlist leaves
@@ -699,8 +699,8 @@ class PickRow(Base):
     media_type: Mapped[str] = mapped_column(String(16))  # no default: a forgotten one is the bug
     rating_key: Mapped[int] = mapped_column(Integer, index=True)
     rank: Mapped[int] = mapped_column(Integer)
-    # Which row this pick belongs to (Collection.slug). Blank means the default row; the
-    # user page groups a person's picks by this so each row shows its own titles.
+    # Which row this pick belongs to (Collection.slug). The user page groups a person's picks by this so each
+    # row shows its own titles.
     collection_slug: Mapped[str] = mapped_column(String(255), default="", index=True)
     # The library this pick was delivered into: `section_key` is the stable Plex section key,
     # `library` its display name ("Movies"). A row spanning >1 library is one Plex collection PER

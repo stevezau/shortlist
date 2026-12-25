@@ -34,7 +34,6 @@ DEFAULTS: dict[str, Any] = {
     "curator.model": "",
     # The model that draws AI posters. "" = the provider's built-in one (`poster_service`).
     "curator.image_model": "",
-    "curator.ollama_url": "http://localhost:11434",  # Ollama needs a URL, not a key
     # Any server speaking the OpenAI API (llama.cpp, LM Studio, vLLM, LocalAI, OpenRouter): its
     # root, usually ending in /v1. Used only when curator.provider is openai_compatible.
     "curator.openai_base_url": "",
@@ -396,6 +395,8 @@ LEGACY_KEYS = {
     "agregarr.apikey",
     # Shelf placement lives on each row (`Collection.hub_anchor`).
     "rows.hub_anchor",
+    # Migration 0124 moved its value to `curator.openai_base_url`.
+    "curator.ollama_url",
     # Written by earlier releases' user sync and read by nothing.
     "report.users_synced_at",
 }

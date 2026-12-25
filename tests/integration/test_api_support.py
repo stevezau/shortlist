@@ -3184,7 +3184,7 @@ class TestHealthJudgesAiAndTmdb:
 
         assert (cell["ok"], cell["detail"]) == (False, "anthropic: no API key saved")
 
-    @pytest.mark.parametrize(("provider", "key"), [("anthropic", "sk-test"), ("openai_compatible", ""), ("ollama", "")])
+    @pytest.mark.parametrize(("provider", "key"), [("anthropic", "sk-test"), ("openai_compatible", "")])
     def test_a_usable_provider_is_healthy(self, client, provider, key, monkeypatch):
         curator = MagicMock()
         curator.list_models.return_value = ["a-model"]

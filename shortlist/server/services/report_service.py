@@ -490,8 +490,8 @@ class RowNamer:
         """This row's name template, or None once the row itself is gone."""
         if slug in self._templates:
             return self._templates[slug]
-        # A blank slug means the default row.
-        return self._default if slug in ("", DEFAULT_SLUG) else None
+        # The default row's title is a global setting, so it still has a name once the row is deleted.
+        return self._default if slug == DEFAULT_SLUG else None
 
     def label(self, slug: str, library: str) -> str:
         """The row's display name for THIS library: `{library_name}` becomes the library ("Movies"),
@@ -1274,7 +1274,7 @@ def effectiveness(session: Session, window: str) -> dict:
     per_row = _breakdown(
         per_row_raw,
         lambda key: {
-            "slug": key[0] or DEFAULT_SLUG,
+            "slug": key[0],
             "section_key": key[1],
             "library": key[2],
             "name": namer.label(key[0], key[2]),
