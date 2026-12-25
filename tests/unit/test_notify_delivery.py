@@ -33,7 +33,7 @@ import respx
 from shortlist.engine.clients.http_retry import redact
 from shortlist.server import notifications
 from shortlist.server.db.models import Job, Run
-from shortlist.server.services import jobs, notify
+from shortlist.server.services import job_catalog, jobs, notify
 from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
 from tests.unit.notify_support import WEBHOOK, configure
 
@@ -214,7 +214,7 @@ class TestDeliveryThroughTheQueue:
     """End to end: a failed run, the queue, and the request that leaves the box."""
 
     def test_the_queued_job_is_read_only_and_never_manual(self):
-        kind = jobs.BY_KIND["notify.send"]
+        kind = job_catalog.BY_KIND["notify.send"]
         # A writer would take the exclusive Plex lock and queue behind every run — for an HTTP POST
         # that touches nothing on Plex.
         assert kind.writes_plex is False
@@ -268,11 +268,11 @@ class TestDeliveryThroughTheQueue:
         with respx.mock:
             route = respx.post(WEBHOOK).mock(return_value=httpx.Response(500))
             job_id = notify.enqueue_run_outcome(seeded_sessions, _failed_run(seeded_sessions))
-            for _ in range(jobs.NOTIFY_ATTEMPTS + 1):
+            for _ in range(job_catalog.NOTIFY_ATTEMPTS + 1):
                 drain(state)
         job = job_row(seeded_sessions, job_id)
         assert job.status == "failed"
-        assert job.attempts == jobs.NOTIFY_ATTEMPTS == route.call_count
+        assert job.attempts == job_catalog.NOTIFY_ATTEMPTS == route.call_count
         # And the bell says so, without any help from this module.
         with seeded_sessions() as session:
             assert notifications._failed_jobs(session) is not None
@@ -287,8 +287,8 @@ class TestDeliveryThroughTheQueue:
         that reads as 4.6, with the wrong figure shipped in the Jobs page description.
         """
         schedule = jobs._backoff_for("notify.send")
-        assert schedule == jobs.NOTIFY_BACKOFF_S
-        charged = [schedule[min(n - 1, len(schedule) - 1)] for n in range(1, jobs.NOTIFY_ATTEMPTS)]
+        assert schedule == job_catalog.NOTIFY_BACKOFF_S
+        charged = [schedule[min(n - 1, len(schedule) - 1)] for n in range(1, job_catalog.NOTIFY_ATTEMPTS)]
         assert sum(charged) >= 4 * 3600, f"only {sum(charged) / 3600:.1f}h of retries"
         assert schedule[-1] in charged, "the longest wait is never reached"
         # Every other kind keeps the shared default — this must not become a global change.

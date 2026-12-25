@@ -16,15 +16,9 @@ from loguru import logger
 
 from shortlist.engine import requests as requests_mod
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext, emit
-from shortlist.engine.delivery import (
-    render_row_name,
-    resolve_row_template,
-    row_marker,
-    section_kind,
-    seed_source,
-    target_sections,
-)
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.ledger_rows import SOURCES_UNREADABLE, record_selection
 from shortlist.engine.models import (
     Candidate,
@@ -58,6 +52,8 @@ from shortlist.engine.row_pools import (
     with_resolved_rating_key,
 )
 from shortlist.engine.row_settings import is_muted
+from shortlist.engine.row_targets import target_sections
+from shortlist.engine.row_titles import render_row_name, resolve_row_template, seed_source
 from shortlist.engine.row_trace import (
     cold_origin,
     record_cold_start_trace,

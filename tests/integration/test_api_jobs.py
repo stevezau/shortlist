@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.auth import SESSION_COOKIE
 from shortlist.server.db.models import Job, User
-from shortlist.server.services import jobs
+from shortlist.server.services import job_catalog, jobs
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_support import _plex_jobs
 from tests.integration.api_plex_support import mock_plextv_reads
@@ -98,10 +98,9 @@ class TestJobsApi:
         """`user.cleanup` DELETES a person's rows and takes a slug. It is a real handler, but it must
         never be reachable from a generic 'run a job' button — hence an allow-list, not the handler
         registry."""
-        from shortlist.server.services import jobs
 
         assert "user.cleanup" in jobs._HANDLERS  # it exists...
-        assert "user.cleanup" not in jobs.KINDS  # ...but is not triggerable
+        assert "user.cleanup" not in job_catalog.KINDS  # ...but is not triggerable
         assert (
             client.post("/api/system/jobs", json={"kind": "user.cleanup", "payload": {"slug": "sarah"}}).status_code
             == 422
@@ -109,12 +108,12 @@ class TestJobsApi:
         # `user.restore` is on the same list for the opposite reason: it is the one job that makes a
         # row MORE visible. Reachable from a generic button, it would let someone be promoted onto
         # Plex outside the un-pause that is supposed to be the only way in.
-        assert "user.restore" in jobs._HANDLERS and "user.restore" not in jobs.KINDS
+        assert "user.restore" in jobs._HANDLERS and "user.restore" not in job_catalog.KINDS
         assert (
             client.post("/api/system/jobs", json={"kind": "user.restore", "payload": {"slug": "sarah"}}).status_code
             == 422
         )
-        assert "row.reconcile" in jobs._HANDLERS and "row.reconcile" not in jobs.KINDS
+        assert "row.reconcile" in jobs._HANDLERS and "row.reconcile" not in job_catalog.KINDS
 
     def test_a_failing_job_is_reported_rather_than_500ing(self, client: TestClient, monkeypatch):
         """A Plex outage during a manual job must surface as a failed job, not an API error."""
@@ -147,7 +146,7 @@ class TestDryRunIsRefusedWhereItWouldBeIgnored:
     }
 
     def test_every_manual_kind_says_whether_it_can_preview(self):
-        assert {kind: jobs.BY_KIND[kind].supports_dry_run for kind in jobs.KINDS} == self.PREVIEWABLE
+        assert {kind: job_catalog.BY_KIND[kind].supports_dry_run for kind in job_catalog.KINDS} == self.PREVIEWABLE
 
     @pytest.mark.parametrize("kind", [kind for kind, previews in PREVIEWABLE.items() if not previews])
     def test_a_dry_run_of_a_kind_that_cannot_preview_queues_nothing(self, client: TestClient, kind: str):
@@ -577,16 +576,14 @@ class TestEveryJobKindIsExplained:
     """
 
     def test_the_catalogue_names_every_registered_kind(self):
-        from shortlist.server.services import jobs
 
-        missing = sorted(set(jobs._HANDLERS) - set(jobs.BY_KIND))
+        missing = sorted(set(jobs._HANDLERS) - set(job_catalog.BY_KIND))
         assert not missing, f"job kind(s) with no catalogue entry: {missing}"
 
     def test_every_catalogue_entry_has_a_handler(self):
         """The other direction: a catalogue entry with no handler is a button that always fails."""
-        from shortlist.server.services import jobs
 
-        orphans = sorted(set(jobs.BY_KIND) - set(jobs._HANDLERS))
+        orphans = sorted(set(job_catalog.BY_KIND) - set(jobs._HANDLERS))
         assert not orphans, f"catalogue entr(ies) with no handler: {orphans}"
 
 
@@ -744,7 +741,7 @@ class TestScheduleApi:
         reports a next run, so `next_run is not None` passes whether or not the edit was applied.
         """
         from shortlist.server.schedule_defaults import DEFAULT_CRONS
-        from shortlist.server.services.jobs import CATALOG
+        from shortlist.server.services.job_catalog import CATALOG
 
         for key in DEFAULT_CRONS:
             assert client.put("/api/settings", json={"values": {key: "7 2 * * *"}}).status_code == 200
@@ -757,7 +754,7 @@ class TestScheduleApi:
 
     def test_a_cron_and_a_log_level_take_effect_while_a_run_is_in_progress(self, client: TestClient, monkeypatch):
         """Queued with the Plex steps they waited for the run to end, so a schedule just switched off still fired."""
-        from shortlist.server.services.jobs import CATALOG
+        from shortlist.server.services.job_catalog import CATALOG
 
         applied: list[str] = []
         monkeypatch.setattr("shortlist.logging_config.configure_logging", lambda level, **kw: applied.append(level))
@@ -780,7 +777,7 @@ class TestScheduleApi:
         default" on a job that writes to Plex — the exact lie the label exists to stop.
         """
         from shortlist.server.scheduler import _OFF_ABLE
-        from shortlist.server.services.jobs import CATALOG
+        from shortlist.server.services.job_catalog import CATALOG
 
         assert {e.schedule_setting for e in CATALOG if e.schedule_optional} == _OFF_ABLE
 
@@ -986,9 +983,8 @@ class TestRoutineJobsCanBeExcluded:
     def test_only_deliberately_flagged_kinds_are_routine(self):
         """A kind nobody classified must count as news. Defaulting the other way would silence a new
         job kind from the operator's feed by accident — the feed exists to say something happened."""
-        from shortlist.server.services import jobs as jobs_service
 
-        assert jobs_service.routine_kinds() == ("watch.reconcile",)
+        assert job_catalog.routine_kinds() == ("watch.reconcile",)
 
 
 class TestStepsAreNotListedAsJobs:

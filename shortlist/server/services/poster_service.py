@@ -618,8 +618,8 @@ _SAMPLE_LIBRARY = "Movies"
 
 
 def _sample_text(field_value: str) -> str:
-    from shortlist.engine.delivery import render_poster_text
     from shortlist.engine.models import UserProfile, UserType
+    from shortlist.engine.row_posters import render_poster_text
 
     who = UserProfile(username=_SAMPLE_USER, plex_account_id=0, user_type=UserType.SHARED)
     return render_poster_text(field_value, who, [], _SAMPLE_LIBRARY)

@@ -320,7 +320,7 @@ def _wants_default_artwork(state, slug: str) -> bool:
 
 def _wants_this_name(state, slug: str, template: str) -> bool:
     """False once the row is gone or was renamed again, which makes a queued rename obsolete."""
-    from shortlist.server.services.collection_reconcile import row_template
+    from shortlist.server.services.title_clashes import row_template
 
     with state.sessions() as session:
         return row_template(session, slug, state.secrets) == template

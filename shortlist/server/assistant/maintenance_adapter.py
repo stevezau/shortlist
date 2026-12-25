@@ -22,7 +22,7 @@ from shortlist.server.assistant.contracts import StrictModel
 from shortlist.server.assistant.snapshots import people_snapshot, settings_revision, snapshot, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, Server, User
-from shortlist.server.services import collection_reconcile as reconcile
+from shortlist.server.services import title_clashes
 from shortlist.server.services.convergence import cache_invalidate_step, reconcile_step
 from shortlist.server.services.setup_workflow import (
     PLEX_READ_FAILED,
@@ -144,7 +144,7 @@ class MaintenanceAdapter:
             row = session.get(Collection, body.row_id)
             if row is None:
                 raise ValueError("row not found")
-            template = reconcile.row_template(session, row.slug, getattr(self.state, "secrets", None))
+            template = title_clashes.row_template(session, row.slug, getattr(self.state, "secrets", None))
             steps = [reconcile_step(row.slug, build=row.build, scope="collection.cleanup", template=template)]
             row_ids = (row.id,)
             people = list(session.scalars(select(User).order_by(User.id)))

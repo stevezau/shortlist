@@ -14,15 +14,10 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
+from shortlist.engine import run_inputs
 from shortlist.engine.candidates import GatherStats, WebSearchRequest, gather_candidates
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    remove_row,
-    render_description,
-    render_row_name,
-    resolve_row_template,
-    row_marker,
-)
+from shortlist.engine.delivery import remove_row, render_description, row_marker
 from shortlist.engine.models import (
     CollectionDiff,
     EngineConfig,
@@ -38,6 +33,7 @@ from shortlist.engine.row_cadence import row_recipe
 from shortlist.engine.row_picking import _season_cold_picks
 from shortlist.engine.row_pools import row_named_titles
 from shortlist.engine.row_settings import effective_row_sources
+from shortlist.engine.row_titles import render_row_name, resolve_row_template
 from shortlist.engine.seasons import BUILTIN_SEASONS, SeasonTitles
 from shortlist.engine.themes import ThemePick
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
@@ -104,7 +100,7 @@ class TestOtherRowsClaimEverySeasonsTitle:
         out of season it wears the last one, which tonight's spec cannot render. Every season in the
         catalogue, not only the row's own: a season taken off the row since leaves its title on the
         collection until the next rebuild, and claiming more only ever removes less."""
-        from shortlist.engine.delivery import titles_other_rows_build
+        from shortlist.engine.row_targets import titles_other_rows_build
 
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         claimed = titles_other_rows_build(
@@ -123,7 +119,7 @@ class TestOtherRowsClaimEverySeasonsTitle:
     def test_a_config_without_a_catalogue_refuses_rather_than_claiming_nothing(self):
         """An empty default once made this claim silently empty, so a plain row's removal could take a seasonal
         row's collection (#137). A config nobody gave a catalogue says so instead."""
-        from shortlist.engine.delivery import titles_other_rows_build
+        from shortlist.engine.row_targets import titles_other_rows_build
 
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         with pytest.raises(RuntimeError, match=r"EngineConfig\.seasons was not set"):
@@ -133,7 +129,7 @@ class TestOtherRowsClaimEverySeasonsTitle:
 
     def test_a_config_without_a_catalogue_still_claims_plain_titles(self):
         """Only a name that uses the season needs the catalogue; every other caller keeps working without one."""
-        from shortlist.engine.delivery import titles_other_rows_build
+        from shortlist.engine.row_targets import titles_other_rows_build
 
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         plain = RowSpec(slug="friday", name_template="Friday", size=5, media="movie")
@@ -600,12 +596,12 @@ class TestLoadingSeasonTitles:
         ctx.config.seasons = None
         ctx.config.rows = [seasonal_spec()]
         with pytest.raises(RuntimeError, match=r"EngineConfig\.seasons was not set"):
-            pipeline_mod._load_season_titles(ctx, _people(), {})
+            run_inputs.load_season_titles(ctx, _people(), {})
 
     def test_a_run_given_no_catalogue_reads_nothing_when_no_row_is_in_season(self, ctx):
         ctx.config.seasons = None
         ctx.config.rows = [seasonal_spec(season=None)]
-        pipeline_mod._load_season_titles(ctx, _people(), {})
+        run_inputs.load_season_titles(ctx, _people(), {})
         assert ctx.season_titles == {} and ctx.season_failures == {}
 
     def test_a_custom_seasons_collection_missing_tonight_is_logged_and_the_season_still_builds(self, ctx):
@@ -630,7 +626,7 @@ class TestLoadingSeasonTitles:
         ctx.plex.collection_members.return_value = None
         ctx.tmdb.list_item.side_effect = lambda tmdb_id, media_type: {"id": tmdb_id, "title": "Brooklyn"}
         with captured_messages("INFO") as lines:
-            pipeline_mod._load_season_titles(ctx, _people(), {MediaType.MOVIE: {30: 1030}, MediaType.SHOW: {}})
+            run_inputs.load_season_titles(ctx, _people(), {MediaType.MOVIE: {30: 1030}, MediaType.SHOW: {}})
 
         ctx.plex.collection_members.assert_called_once_with("1", "St Patrick's Movies")
         assert ctx.season_failures == {}
@@ -1373,14 +1369,14 @@ class TestSeasonInTheDescriptionAndPoster:
         assert "🎄 Christmas films for sarah" in summaries
 
     def test_the_poster_text_takes_the_season(self):
-        from shortlist.engine.delivery import season_poster
         from shortlist.engine.models import PosterSpec
+        from shortlist.engine.row_posters import season_poster
 
         spec = seasonal_spec(poster=PosterSpec(mode="text", title="{season}", subtitle="{season_emoji} for {user}"))
         poster = season_poster(spec)
         assert (poster.title, poster.subtitle) == ("Christmas", "🎄 for {user}")
 
     def test_a_row_without_a_poster_has_none(self):
-        from shortlist.engine.delivery import season_poster
+        from shortlist.engine.row_posters import season_poster
 
         assert season_poster(seasonal_spec()) is None

@@ -38,7 +38,7 @@ from shortlist.server.db.models import Collection, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import next_run, rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services import jobs, log_reader
+from shortlist.server.services import job_catalog, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices, saved_plex_client
 from shortlist.server.services.uninstall import UninstallStopped, uninstall_server
@@ -704,7 +704,7 @@ async def list_jobs(
             wanted = ("queued", "running") if status == "active" else (status,)
             query = query.filter(Job.status.in_(wanted))
         if exclude_routine:
-            if noisy := jobs.routine_kinds():
+            if noisy := job_catalog.routine_kinds():
                 query = query.filter(or_(Job.kind.notin_(noisy), Job.status == "failed"))
             # A finished job that says it was quiet (a scheduled privacy sync that changed nothing).
             quiet = func.coalesce(func.json_extract(Job.result, "$.quiet"), 0) == 1
@@ -745,7 +745,7 @@ async def jobs_catalog(request: Request) -> list[dict]:
     from sqlalchemy import func
 
     from shortlist.server.db.models import Job
-    from shortlist.server.services.jobs import CATALOG
+    from shortlist.server.services.job_catalog import CATALOG
 
     with request.app.state.sessions() as session:
         # One grouped scan for the counts, rather than a query per kind per status.
@@ -821,7 +821,8 @@ async def run_job(body: RunJobRequest, request: Request) -> dict:
 
     A `payload.dry_run` sent for a kind that cannot preview is refused with 422: it would do the real work.
     """
-    from shortlist.server.services.jobs import BY_KIND, KINDS, run_now
+    from shortlist.server.services.job_catalog import BY_KIND, KINDS
+    from shortlist.server.services.jobs import run_now
 
     if body.kind not in KINDS:
         raise HTTPException(status_code=422, detail=f"unknown job kind; valid: {sorted(KINDS)}")

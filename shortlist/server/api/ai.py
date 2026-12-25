@@ -15,7 +15,7 @@ from shortlist.engine.row_settings import wide_taste_applies
 from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS, AiInstructions, resolve_guidance
 from shortlist.server.auth import require_owner
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
-from shortlist.server.services.row_editing import AiInstructionsIn
+from shortlist.server.services.row_models import AiInstructionsIn
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_owner)])

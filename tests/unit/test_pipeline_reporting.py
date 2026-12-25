@@ -11,7 +11,7 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import seasons
+from shortlist.engine import run_inputs, seasons, shelf_order
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     EngineConfig,
@@ -172,9 +172,9 @@ class TestErrorTextIsRedacted:
             min_votes=None,
         )
         ctx.config.rows = [RowSpec(slug="ai", name_template="AI", size=5, theme=theme)]
-        monkeypatch.setattr(pipeline_mod, "load_theme", _boom)
+        monkeypatch.setattr(run_inputs, "load_theme", _boom)
 
-        lines = _logged(lambda: pipeline_mod._load_theme_titles(ctx, [make_profile("sarah")], {}))
+        lines = _logged(lambda: run_inputs.load_theme_titles(ctx, [make_profile("sarah")], {}))
 
         assert ctx.theme_failures["twists"].startswith("RuntimeError: ")
         assert TOKEN not in ctx.theme_failures["twists"]
@@ -187,7 +187,7 @@ class TestErrorTextIsRedacted:
         ctx.config.seasons = dict(seasons.BUILTIN_SEASONS)
         monkeypatch.setattr(pipeline_mod.seasons_mod, "load_titles", _boom)
 
-        lines = _logged(lambda: pipeline_mod._load_season_titles(ctx, [make_profile("sarah")], {}))
+        lines = _logged(lambda: run_inputs.load_season_titles(ctx, [make_profile("sarah")], {}))
 
         assert ctx.season_failures["halloween"].startswith("RuntimeError: ")
         assert TOKEN not in ctx.season_failures["halloween"]
@@ -202,10 +202,10 @@ class TestAThemeNobodyWantsIsNotRead:
     def test_the_only_person_without_their_own_theme_has_muted_the_row(self):
         mike = make_profile("mike", account_id=200, row_overrides={"ai": RowOverride(muted=True)})
 
-        assert not pipeline_mod._someone_uses_row_theme(self._spec(), [mike])
+        assert not run_inputs._someone_uses_row_theme(self._spec(), [mike])
 
     def test_someone_without_their_own_theme_still_wants_the_row(self):
-        assert pipeline_mod._someone_uses_row_theme(self._spec(), [make_profile("mike", account_id=200)])
+        assert run_inputs._someone_uses_row_theme(self._spec(), [make_profile("mike", account_id=200)])
 
 
 class TestAHubAnchorFollowsItsPrecedence:
@@ -217,7 +217,7 @@ class TestAHubAnchorFollowsItsPrecedence:
             RowSpec(slug="tail", name_template="tail", size=5, hub_anchors={"1": anchor}),
         ]
         report = RunReport(started_at=datetime.now(UTC))
-        return pipeline_mod._shelf_sequence(specs, "1", {"head": {1}, "tail": {2}}, "Movies", {}, report)
+        return shelf_order._shelf_sequence(specs, "1", {"head": {1}, "tail": {2}}, "Movies", {}, report)
 
     def test_a_row_anchor_beats_a_title_anchor(self):
         sequence = self._sequence(HubAnchor(anchor_title="Gems", anchor_row="head"))

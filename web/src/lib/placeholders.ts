@@ -1,6 +1,6 @@
 /**
  * The placeholders a row's name, description and poster text can carry. The SPA's copy of the token list
- * in `shortlist/engine/placeholders.py`: keep the two in step. The engine fills them in `delivery._fill`,
+ * in `shortlist/engine/placeholders.py`: keep the two in step. The engine fills them in `row_titles._fill`,
  * `delivery.render_description`, `row_demand.record_demand` and the report's `_RowNamer.label`.
  *
  * One list, because the tokens were typed out by hand in the name hint, the row card's chips, the

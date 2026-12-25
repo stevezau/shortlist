@@ -10,8 +10,9 @@ import pytest
 from plexapi.exceptions import BadRequest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import render_row_name, row_marker
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig
+from shortlist.engine.row_titles import render_row_name
 from tests.conftest import make_profile
 from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
@@ -534,7 +535,7 @@ class TestRowsCanShareALibrary:
         ],
     )
     def test_the_matrix(self, a, b, expected):
-        from shortlist.engine.delivery import rows_can_share_a_library
+        from shortlist.engine.row_targets import rows_can_share_a_library
 
         assert rows_can_share_a_library(*a, *b) is expected
         assert rows_can_share_a_library(*b, *a) is expected, "the answer cannot depend on argument order"
@@ -545,8 +546,8 @@ class TestRowsCanShareALibrary:
         from hypothesis import given
         from hypothesis import strategies as st
 
-        from shortlist.engine.delivery import rows_can_share_a_library, target_sections
         from shortlist.engine.models import RowSpec
+        from shortlist.engine.row_targets import rows_can_share_a_library, target_sections
 
         keys = st.lists(st.sampled_from(["1", "2", "3", "4"]), unique=True, max_size=4)
         media = st.sampled_from(["movie", "show", "both"])

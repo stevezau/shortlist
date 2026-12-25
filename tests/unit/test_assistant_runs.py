@@ -326,7 +326,7 @@ def test_disabling_assistant_access_stops_queued_runs_before_execution(run_env, 
 @pytest.mark.parametrize(("ended", "expected"), [("error", "partially_applied"), ("aborted", "cancelled")])
 def test_an_operation_keeps_how_its_run_ended_once_history_is_cleared(run_env, ended, expected):
     from shortlist.server.db.models import Run
-    from shortlist.server.services.run_persistence import delete_runs
+    from shortlist.server.services.retention import delete_runs
 
     principal, service, receipt = _authorized_run(run_env)
     with run_env.sessions() as session:

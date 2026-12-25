@@ -26,7 +26,7 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from shortlist.engine.delivery import section_kind
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import SHARED_SLUG_PREFIX
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (

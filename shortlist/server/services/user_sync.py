@@ -89,7 +89,8 @@ async def rename_after_nickname(state: Any, was_called: dict[str, str]) -> str |
     The caller holds the Plex writer lock.
     """
     from shortlist.server.db.models import Collection
-    from shortlist.server.services.collection_reconcile import row_template, run_row_rename_from_plex
+    from shortlist.server.services.collection_reconcile import run_row_rename_from_plex
+    from shortlist.server.services.title_clashes import row_template
 
     if not was_called:
         return None

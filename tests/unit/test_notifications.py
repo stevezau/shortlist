@@ -1044,7 +1044,7 @@ class TestShelfContention:
                     level="info",
                     ts=datetime.now(UTC),
                     # Explicit `verified`, because the production writers always set it
-                    # (`run_persistence.audit_hub_orderings`) and only a landed move is
+                    # (`write_audit.audit_hub_orderings`) and only a landed move is
                     # evidence of contention. This test is about the two SCOPES being one fact.
                     message={"library": "Movies", "moved": ["Picked for You"], "verified": True},
                 )

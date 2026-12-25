@@ -19,7 +19,7 @@ from tests.integration.conftest import wait_for_drains
 # FILTERS the payload, so every model here sets `extra="allow"`; naming every key is what fails if
 # that config is ever stripped, or if a default starts inventing a key the handler never sent.
 
-#: Every key `row_editing.serialize_row` renders — `GET`, `POST` and `PATCH /api/collections` alike.
+#: Every key `row_serialize.serialize_row` renders — `GET`, `POST` and `PATCH /api/collections` alike.
 COLLECTION_KEYS = {
     "requests_early_refresh",
     "watchlist_row",

@@ -8,9 +8,7 @@ import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    strip_marker,
-)
+from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import (
     MediaType,
     Pick,

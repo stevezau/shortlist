@@ -121,7 +121,7 @@ class TestEveryTemplateDelivers:
         """The row is built from one watch and named after it — the two must agree, or the row names one
         film and fills itself from thirty others."""
         import shortlist.engine.pipeline as pipeline_mod
-        from shortlist.engine.delivery import render_row_name
+        from shortlist.engine.row_titles import render_row_name
 
         engine_ctx.config.max_seeds = 30  # the global default the template must override
         # FOUR distinct watches: uncapped this is four searches, so "one" can only mean max_seeds=1.
@@ -370,8 +370,8 @@ class TestEveryTemplateDelivers:
 
         import shortlist.engine.pipeline as pipeline_mod
         from shortlist.engine import seasons
-        from shortlist.engine.delivery import render_row_name, resolve_row_template
         from shortlist.engine.models import RowSeason
+        from shortlist.engine.row_titles import render_row_name, resolve_row_template
 
         values = TEMPLATES["seasonal"]
         assert values["seasons"] == ["valentines", "halloween", "christmas"]

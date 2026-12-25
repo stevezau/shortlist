@@ -8,7 +8,7 @@ from datetime import date, timedelta
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import row_delivery, row_pools
+from shortlist.engine import row_delivery, row_pools, run_inputs
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
@@ -202,7 +202,7 @@ class TestTheLedgerLoad:
                 rosters.append([p.plex_account_id for p in roster])
             return _ledger(10)
 
-        monkeypatch.setattr(pipeline_mod, "collect_watchlists", collect)
+        monkeypatch.setattr(run_inputs, "collect_watchlists", collect)
         return calls
 
     def test_it_is_read_once_for_the_people_in_the_run(self, ctx: EngineContext, mock_plextv, monkeypatch):
@@ -251,7 +251,7 @@ class TestTheLedgerLoad:
         assert calls == [[101]]
 
     def test_no_seerr_means_no_read_and_no_removal(self, ctx: EngineContext, mock_plextv, monkeypatch):
-        monkeypatch.setattr(pipeline_mod, "collect_watchlists", lambda *a, **kw: pytest.fail("read with no Seerr"))
+        monkeypatch.setattr(run_inputs, "collect_watchlists", lambda *a, **kw: pytest.fail("read with no Seerr"))
         monkeypatch.setattr(row_delivery, "remove_row", lambda *a, **kw: pytest.fail("removed with no Seerr"))
         ctx.config = replace(ctx.config, rows=[_spec()], rows_defined=True, request_sources=None)
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -264,7 +264,7 @@ class TestTheLedgerLoad:
     def test_a_run_scoped_to_another_row_reads_nothing_and_removes_nothing(
         self, ctx: EngineContext, mock_plextv, monkeypatch
     ):
-        monkeypatch.setattr(pipeline_mod, "collect_watchlists", lambda *a, **kw: pytest.fail("read for a row not due"))
+        monkeypatch.setattr(run_inputs, "collect_watchlists", lambda *a, **kw: pytest.fail("read for a row not due"))
         _seed_server(ctx)
         ctx.config = replace(
             ctx.config,
@@ -283,7 +283,7 @@ class TestTheLedgerLoad:
         """Sarah and Mike both read empty and complete; ``holders`` had a watchlist row on the last run."""
         _seed_server(ctx)
         monkeypatch.setattr(
-            pipeline_mod,
+            run_inputs,
             "collect_watchlists",
             lambda *a, **kw: WatchlistLedger(titles={100: [], 101: []}, read={100, 101}),
         )

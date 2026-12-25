@@ -12,7 +12,7 @@ exist — the one destructive action on the dashboard.
 
 **Everything here is windowed** (``?window=7|30|90|all``, default 30). A lifetime-cumulative ratio would
 be meaningless: a pick stops being creditable once the row drops it
-(``run_persistence.reconcile_watched``), but a lifetime denominator counts every pick ever delivered,
+(``pick_outcomes.reconcile_watched``), but a lifetime denominator counts every pick ever delivered,
 forever. Each night would add ~60 permanently-uncreditable picks per person to the bottom of the
 fraction, so the number would measure how long Shortlist had been installed rather than how good the
 picks were.

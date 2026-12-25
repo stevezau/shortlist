@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy.orm import Session, sessionmaker
 
-from shortlist.engine.delivery import section_kind
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.server.db.adapters import DbCache
 from shortlist.server.services.library_index import LibraryReader, section_index

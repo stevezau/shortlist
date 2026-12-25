@@ -23,12 +23,9 @@ from shortlist.server.db.models import (
 from shortlist.server.services.collection_reconcile import forget_user_deliveries
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.delivery_snapshots import current_pick_ids
-from shortlist.server.services.run_persistence import (
-    _decide_outcomes,
-    _persist_shared_row_report,
-    _persist_user_report,
-    prune_runs,
-)
+from shortlist.server.services.pick_outcomes import _decide_outcomes
+from shortlist.server.services.retention import prune_runs
+from shortlist.server.services.run_persistence import _persist_shared_row_report, _persist_user_report
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
@@ -242,7 +239,7 @@ def test_shared_snapshot_and_current_personal_picks_survive_run_deletion(session
 def test_the_rows_list_collage_reads_the_current_snapshots_once(sessions, monkeypatch):
     """Both halves of the collage, the personal picks and the shared rows, come from one read."""
     from shortlist.server.services import delivery_snapshots
-    from shortlist.server.services.row_editing import preview_titles
+    from shortlist.server.services.row_serialize import preview_titles
 
     deliver(sessions, [10], at=NOW - timedelta(hours=1))
     deliver(sessions, [11], at=NOW - timedelta(hours=1), shared=True)

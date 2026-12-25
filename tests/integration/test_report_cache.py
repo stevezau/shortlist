@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server import scheduler as scheduler_mod
 from shortlist.server.db.models import PickRow, Run, User
-from shortlist.server.services import jobs, report_cache, report_service, run_persistence
+from shortlist.server.services import jobs, pick_outcomes, report_cache, report_service
 from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 
@@ -151,7 +151,7 @@ class TestReportCache:
 
 class TestReconcileInvalidates:
     def test_a_credit_drops_the_cache_before_the_sse_goes_out(self, monkeypatch):
-        monkeypatch.setattr(run_persistence, "reconcile_from_events", lambda _sessions: 2)
+        monkeypatch.setattr(pick_outcomes, "reconcile_from_events", lambda _sessions: 2)
         report_cache.store_report("30", {"x": 1})
         seen: list[dict | None] = []
         bus = MagicMock()
@@ -163,7 +163,7 @@ class TestReconcileInvalidates:
         assert bus.publish.call_args.args == ("sync.finished", {"kind": "credited", "ok": True, "count": 2})
 
     def test_nothing_credited_keeps_the_cache(self, monkeypatch):
-        monkeypatch.setattr(run_persistence, "reconcile_from_events", lambda _sessions: 0)
+        monkeypatch.setattr(pick_outcomes, "reconcile_from_events", lambda _sessions: 0)
         report_cache.store_report("30", {"x": 1})
 
         jobs._watch_reconcile(SimpleNamespace(sessions=None, bus=MagicMock()), {})

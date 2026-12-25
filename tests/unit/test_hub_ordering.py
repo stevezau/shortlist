@@ -1064,7 +1064,8 @@ class TestRetryAudit:
         from types import SimpleNamespace
 
         from shortlist.engine.models import EngineConfig
-        from shortlist.engine.pipeline import RunReport, _apply_placement
+        from shortlist.engine.pipeline import RunReport
+        from shortlist.engine.shelf_order import _apply_placement
 
         # The real shape: `place_rows` names the anchors it refused, so the audit can report each one
         # by name AND still report the hubs the pass moved before it stopped.
@@ -1233,7 +1234,7 @@ class TestRowChainsOnTheShelf:
         from datetime import UTC, datetime
 
         from shortlist.engine.models import HubAnchor, RowSpec, RunReport
-        from shortlist.engine.pipeline import _shelf_sequence
+        from shortlist.engine.shelf_order import _shelf_sequence
 
         specs = [
             RowSpec(
@@ -1344,7 +1345,8 @@ class TestOneBadAnchorDoesNotBlockTheLibrary:
         from types import SimpleNamespace
 
         from shortlist.engine.models import EngineConfig
-        from shortlist.engine.pipeline import RunReport, _apply_placement
+        from shortlist.engine.pipeline import RunReport
+        from shortlist.engine.shelf_order import _apply_placement
 
         result = placement(
             anchor="Kometa Picks",

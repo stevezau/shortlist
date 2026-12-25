@@ -34,8 +34,8 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.services.context_builder import BUILT_FOR
+from shortlist.server.services.pick_outcomes import HIT_WINDOW_DAYS
 from shortlist.server.services.report_cache import current_generation, get_cached_report, store_report
-from shortlist.server.services.run_persistence import HIT_WINDOW_DAYS
 from shortlist.server.services.watch_stream import STREAM_CONNECTED_KEY, STREAM_DOWN_SINCE_KEY
 from shortlist.server.settings_store import SettingsStore
 

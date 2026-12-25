@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine import pipeline
+from shortlist.engine import indexes
 from shortlist.engine.clients.plex_pms import LibraryCollection, LibraryTitle
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import BUILTIN_SEASONS, DateRule, Season
@@ -998,7 +998,7 @@ class TestLibraryIndex:
         ctx.plex = plex
         ctx.index_cache = DbCache(sessions, kind="library_index")
         genres: Counter[str] = Counter()
-        index = pipeline._library_index(ctx, plex.SECTION, genres)
+        index = indexes._library_index(ctx, plex.SECTION, genres)
 
         assert index == {1: 101}
         assert genres == {"Drama": 1}

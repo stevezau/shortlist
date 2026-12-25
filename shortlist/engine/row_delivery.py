@@ -9,17 +9,10 @@ from contextlib import contextmanager
 
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import retry_idempotent
+from shortlist.engine.clients.plex_pms import retry_idempotent, section_kind
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.context import EngineContext, emit
-from shortlist.engine.delivery import (
-    RowDeliveryRetry,
-    deliver_rows,
-    draw_posters,
-    remove_row,
-    section_kind,
-    titles_only_others_build,
-)
+from shortlist.engine.delivery import RowDeliveryRetry, deliver_rows, remove_row
 from shortlist.engine.models import (
     CollectionDiff,
     EngineConfig,
@@ -32,7 +25,9 @@ from shortlist.engine.models import (
     plex_sort,
 )
 from shortlist.engine.row_pools import RowPolicy
+from shortlist.engine.row_posters import draw_posters
 from shortlist.engine.row_settings import effective_cold_start, is_muted, rows_as_seen_by
+from shortlist.engine.row_targets import titles_only_others_build
 from shortlist.engine.themes import ThemeSpec
 
 

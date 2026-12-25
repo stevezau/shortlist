@@ -7,12 +7,8 @@ from datetime import datetime
 
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import is_undated
+from shortlist.engine.clients.plex_pms import is_undated, section_kind
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    section_kind,
-    target_sections,
-)
 from shortlist.engine.history import (
     RatingsPolicy,
     group_watches,
@@ -31,6 +27,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.row_pools import list_titles
 from shortlist.engine.row_settings import is_muted
+from shortlist.engine.row_targets import target_sections
 from shortlist.engine.timestamps import as_utc
 
 

@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 import shortlist.server.services.context_builder as context_builder
 from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.delivery import section_kind
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import (
     PRESET_TAG_NAMES,

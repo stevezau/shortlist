@@ -33,7 +33,6 @@ from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.context import EngineContext
 from shortlist.engine.curator import make_curator
-from shortlist.engine.delivery import render_row_name
 from shortlist.engine.history import ShareTokenWatchSource, distinct_recent, ratings_are_trustworthy
 from shortlist.engine.models import (
     ArrTarget,
@@ -64,6 +63,7 @@ from shortlist.engine.models import (
 from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.engine.row_settings import row_shown_today
+from shortlist.engine.row_titles import render_row_name
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.adapters import DbCache, DbFlushDebt, DbSnapshotStore, forget_group_verification
@@ -1500,7 +1500,7 @@ class ContextBuilder:
         audience THEN, not necessarily now. It skips the render gate on purpose, because a switched
         `{top_seed}` row is the case most likely to be missed: `remove_row` matches an unrenderable title by
         its ledger key ONLY and leaves a copy the ledger does not name alone. Not a DISABLED shared row:
-        retired specs are indexed where they live (`pipeline.build_indexes`), so one would keep a library
+        retired specs are indexed where they live (`indexes.build_indexes`), so one would keep a library
         that nothing else targets in every run's index, and its watches seeding everyone's picks.
         """
         account_by_user, audience_by_collection = self.audience_maps(session)

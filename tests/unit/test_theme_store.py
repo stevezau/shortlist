@@ -8,7 +8,7 @@ import pytest
 
 from shortlist.engine.themes import theme_content_hash
 from shortlist.server.db.models import Collection, Theme
-from shortlist.server.services import theme_store
+from shortlist.server.services import theme_store, title_clashes
 from shortlist.server.services.theme_models import ThemeIn, ThemeSaveIn
 
 
@@ -133,11 +133,10 @@ class TestPersonThemeTitles:
         return explore, person_theme, user
 
     def test_a_new_row_cannot_take_the_title_a_person_theme_renders(self, session):
-        from shortlist.server.services import collection_reconcile
 
         self.seed(session)
 
-        clashes = collection_reconcile.rows_titled_from(session, "Cosy Nights", build="per_person", media="movie")
+        clashes = title_clashes.rows_titled_from(session, "Cosy Nights", build="per_person", media="movie")
 
         assert [row.slug for row in clashes] == ["explore"]
 

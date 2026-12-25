@@ -8,11 +8,9 @@ from unittest.mock import MagicMock
 import pytest
 
 import shortlist.engine.pipeline as pipeline_mod
-from shortlist.engine import row_delivery
+from shortlist.engine import row_delivery, run_inputs
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    row_marker,
-)
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     ArrTarget,
     MediaType,
@@ -252,7 +250,7 @@ class TestRequestsRow:
     ):
         calls: list[frozenset[str]] = []
         monkeypatch.setattr(
-            pipeline_mod, "collect_requests", lambda sources, people, **kw: calls.append(kw["patterns"]) or _ledger(10)
+            run_inputs, "collect_requests", lambda sources, people, **kw: calls.append(kw["patterns"]) or _ledger(10)
         )
         ctx.config = replace(
             ctx.config,
@@ -268,7 +266,7 @@ class TestRequestsRow:
         assert ctx.request_ledger is not None and [t.tmdb_id for t in ctx.request_ledger.titles] == [10]
 
     def test_no_sources_means_no_ledger_and_no_row(self, ctx: EngineContext, mock_plextv, monkeypatch):
-        monkeypatch.setattr(pipeline_mod, "collect_requests", lambda *a, **kw: pytest.fail("read with no source"))
+        monkeypatch.setattr(run_inputs, "collect_requests", lambda *a, **kw: pytest.fail("read with no source"))
         monkeypatch.setattr(row_delivery, "remove_row", lambda *a, **kw: pytest.fail("removed with no source"))
         ctx.config = replace(ctx.config, rows=[_requests_spec()], rows_defined=True, request_sources=None)
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -283,7 +281,7 @@ class TestRequestsRow:
     ):
         """A requests row that is not due tonight (another row's own cron) is neither built nor removed:
         `run_user` drops not-due rows before its requests branch, and the ledger is not even read."""
-        monkeypatch.setattr(pipeline_mod, "collect_requests", lambda *a, **kw: pytest.fail("read for a row not due"))
+        monkeypatch.setattr(run_inputs, "collect_requests", lambda *a, **kw: pytest.fail("read for a row not due"))
         self._seed_server(ctx)
         ctx.config = replace(
             ctx.config,
@@ -312,7 +310,7 @@ class TestRequestsRow:
         radarr.tags.return_value = {7: "children"}
         radarr.movies.return_value = [{"tmdbId": 10, "tags": [7], "hasFile": True, "movieFile": {}, "title": "A"}]
         monkeypatch.setattr(
-            pipeline_mod,
+            run_inputs,
             "collect_requests",
             lambda sources, people, **kw: real_collect(sources, people, radarr=radarr, **kw),
         )
@@ -339,7 +337,7 @@ class TestRequestsRow:
         """A direct engine caller passes no roster; `users` doubles as it."""
         seen: list[list[str]] = []
         monkeypatch.setattr(
-            pipeline_mod,
+            run_inputs,
             "collect_requests",
             lambda sources, people, **kw: seen.append([p.username for p in people]) or _ledger(),
         )
@@ -389,7 +387,7 @@ class TestTagAmbiguityAcrossEveryEnabledRequestsRow:
         radarr.tags.return_value = {7: "req-bob"}
         radarr.movies.return_value = [{"tmdbId": 10, "tags": [7], "hasFile": True, "movieFile": {}, "title": "A"}]
         monkeypatch.setattr(
-            pipeline_mod,
+            run_inputs,
             "collect_requests",
             lambda sources, people, **kw: real_collect(sources, people, radarr=radarr, **kw),
         )

@@ -5,18 +5,15 @@ from __future__ import annotations
 from shortlist.engine import limits as limits_mod
 from shortlist.engine import placeholders
 from shortlist.engine import requests as requests_mod
-from shortlist.engine.delivery import (
-    render_row_name,
-    resolve_row_template,
-    section_kind,
-    target_sections,
-)
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import (
     Candidate,
     MediaType,
     RequestWhy,
 )
 from shortlist.engine.row_pools import RowPolicy
+from shortlist.engine.row_targets import target_sections
+from shortlist.engine.row_titles import render_row_name, resolve_row_template
 
 
 def requestable_in_enabled_libraries(

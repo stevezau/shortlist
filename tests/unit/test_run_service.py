@@ -1736,7 +1736,7 @@ class TestTheLiveRowSnapshotIsTakenBeforeTheRebuild:
         with sessions() as session:
             watched = session.query(PickRow).filter_by(tmdb_id=1).one()
             fresh = session.query(PickRow).filter_by(tmdb_id=2).one()
-            from shortlist.server.services.run_persistence import live_pick_ids
+            from shortlist.server.services.pick_outcomes import live_pick_ids
 
             assert live_pick_ids(session)[fresh.user_id] == {fresh.id}, "the new delivery really replaced the row"
             assert watched.watched_at is not None, (

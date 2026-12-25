@@ -17,7 +17,7 @@ from shortlist.server.db.models import Collection
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import effective_cron, next_run, row_job_id
 from shortlist.server.schema_base import PassthroughModel
-from shortlist.server.services.jobs import CATALOG
+from shortlist.server.services.job_catalog import CATALOG
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/schedule", tags=["schedule"], dependencies=[Depends(require_owner)])

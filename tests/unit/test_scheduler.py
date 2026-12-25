@@ -28,12 +28,12 @@ from shortlist.server.scheduler import (
     rebuild_schedule,
     schedule_groups,
 )
-from shortlist.server.services import jobs
+from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.backup import _saved_backup_limit
 from shortlist.server.settings_store import SettingsStore
 from tests.log_support import captured_messages
 
-_SCHEDULED = [entry for entry in jobs.CATALOG if entry.schedule_job_id]
+_SCHEDULED = [entry for entry in job_catalog.CATALOG if entry.schedule_job_id]
 
 
 @pytest.fixture
