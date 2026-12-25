@@ -16,7 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { formatDate, settingBool } from "@/lib/format";
 import { dayTime } from "@/lib/when";
 import { PRIVACY_STATES } from "@/lib/privacy-states";
-import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { exposureSentence, rowsNotHidden } from "@/lib/privacy-attention";
 import { type GridCell, accountHasProblem, accountSummary, gridCell, rowColumnName } from "@/lib/privacy-grid";
 import { usePrivacyStatus, useSaveSettings, useSettings, useStartRun } from "@/lib/queries";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
@@ -336,7 +336,7 @@ function ReadAt({ at }: { at: string }) {
 }
 
 /** The status line under an account's name, in the owner's terms. The evidence is in the sentence, never a bare tick. */
-function accountNote(account: AccountPrivacy, exposed: number): { text: string; tone: string } | null {
+function accountNote(account: AccountPrivacy, data: PrivacyStatus): { text: string; tone: string } | null {
   switch (account.state) {
     case "missing":
       return {
@@ -351,7 +351,7 @@ function accountNote(account: AccountPrivacy, exposed: number): { text: string; 
     case "refused_by_plex":
       return {
         text: `${
-          exposed > 0 ? `${account.display_name} ${rowsNotTheirs(exposed)}. ` : ""
+          rowsNotHidden(account, data) > 0 ? `${exposureSentence(account.display_name, account, data)}. ` : ""
         }Plex rejects share filters for restriction profiles (${profileLabel(account.restriction_profile)}). Clear it in Plex to fix it. Shortlist never changes that profile.`,
         tone: "text-warning",
       };
@@ -389,6 +389,8 @@ function Cell({ kind }: { kind: GridCell }) {
       return <Badge variant="warning" className="font-semibold">Rule stored, not applied</Badge>;
     case "refused":
       return <span className="text-xs text-muted-foreground">Rule refused by Plex</span>;
+    case "unchecked":
+      return <Badge variant="warning" className="font-semibold">Nobody could check</Badge>;
     case "owner":
       return <span className="text-xs text-muted-foreground">Sees all</span>;
     case "left_alone":
@@ -417,6 +419,13 @@ function AccountSummaryLine({ account, data }: { account: AccountPrivacy; data: 
     return (
       <Badge variant="warning" className="font-semibold">
         {counts.stored_not_applied} {counts.stored_not_applied === 1 ? "rule" : "rules"} stored, not applied
+      </Badge>
+    );
+  }
+  if (counts.unchecked > 0) {
+    return (
+      <Badge variant="warning" className="font-semibold">
+        Nobody could check {counts.unchecked} {counts.unchecked === 1 ? "row" : "rows"}
       </Badge>
     );
   }
@@ -468,9 +477,8 @@ function AccountRow({ account, data }: { account: AccountPrivacy; data: PrivacyS
   // null = follow the default: open when this account sees something, so an exposure never hides behind a toggle.
   const [rowsToggled, setRowsToggled] = useState<boolean | null>(null);
   const counts = accountSummary(account, data);
-  const rowsOpen = rowsToggled ?? (counts.sees > 0 || counts.stored_not_applied > 0);
-  const exposed = rowsNotHidden(account, data);
-  const note = accountNote(account, exposed);
+  const rowsOpen = rowsToggled ?? (counts.sees > 0 || counts.stored_not_applied > 0 || counts.unchecked > 0);
+  const note = accountNote(account, data);
   // Where Plex refuses hide rules, the person's own page walks through the two-step fix in Plex.
   const fixLink =
     account.state === "refused_by_plex" && account.user_id !== null ? (

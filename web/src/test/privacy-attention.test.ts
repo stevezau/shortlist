@@ -10,7 +10,13 @@
 
 import { describe, expect, it } from "vitest";
 
-import { privacyGlance, privacyNeedsAttention, rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import {
+  exposureSentence,
+  privacyGlance,
+  privacyNeedsAttention,
+  rowsNotHidden,
+  rowsNotTheirs,
+} from "@/lib/privacy-attention";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
 function account(state: AccountPrivacy["state"]): AccountPrivacy {
@@ -109,7 +115,7 @@ describe("rowsNotHidden", () => {
   });
 
   it("is zero for a profiled account a run looked through and saw nobody else's rows (little_kid)", () => {
-    const lookedAndSawNone = withEnforcement({ unhideable_measured: true, unhideable: {} });
+    const lookedAndSawNone = withEnforcement({ unhideable_measured: true, unhideable: {}, unchecked: [] });
 
     expect(rowsNotHidden(kid(), lookedAndSawNone)).toBe(0);
   });
@@ -145,5 +151,46 @@ describe("privacyGlance with a run that saw Plex ignoring the rules", () => {
     s.enforcement = { measured: true, not_enforced: { sarah: [21] } } as unknown as PrivacyStatus["enforcement"];
     const glance = privacyGlance(s);
     expect(glance).toMatchObject({ kind: "counted", hiding: 0, total: 2 });
+  });
+});
+
+describe("an account Plex refuses hide rules for", () => {
+  const OTHERS = ["shortlist_mike", "shortlist_jess"];
+  const kid: AccountPrivacy = { ...account("refused_by_plex"), user: "kid", should_hide: OTHERS, missing: OTHERS };
+  const reading = (enforcement: Partial<PrivacyStatus["enforcement"]>): PrivacyStatus => ({
+    ...status("clean", []),
+    accounts: [kid],
+    rows_on_plex: OTHERS,
+    enforcement: { unhideable_measured: true, unhideable: {}, unchecked: [], ...enforcement } as PrivacyStatus["enforcement"],
+  });
+
+  it("is no warning anywhere once a run looked through it and saw nothing", () => {
+    const clean = reading({});
+
+    expect(privacyNeedsAttention(clean)).toBe(false);
+    expect(privacyGlance(clean)).toEqual({ kind: "counted", hiding: 1, total: 1, exposed: [] });
+    expect(rowsNotHidden(kid, clean)).toBe(0);
+  });
+
+  it("is a warning when the run saw rows", () => {
+    const seen = reading({ unhideable: { kid: [11] } });
+
+    expect(privacyNeedsAttention(seen)).toBe(true);
+    expect(privacyGlance(seen)).toMatchObject({ hiding: 0, exposed: [kid] });
+    expect(exposureSentence("Kid", kid, seen)).toBe("Kid can see 2 rows that aren’t theirs");
+  });
+
+  it.each([
+    ["the run could not look through it", { unchecked: ["Kid"] }],
+    ["the run did not record whom it checked", { unchecked: null }],
+    ["no run has measured", { unhideable_measured: false }],
+  ])("is a warning that claims nothing when %s", (_, enforcement) => {
+    const unchecked = reading(enforcement);
+
+    expect(privacyNeedsAttention(unchecked)).toBe(true);
+    expect(privacyGlance(unchecked)).toMatchObject({ hiding: 0, exposed: [kid] });
+    expect(exposureSentence("Kid", kid, unchecked)).toBe(
+      "Nobody could check whether Kid can see 2 rows that aren’t theirs",
+    );
   });
 });

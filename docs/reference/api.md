@@ -138,6 +138,8 @@ Rendered at /privacy. It reports what can be verified about row hiding right now
 - the rows exist on the PMS now
 - Plex was applying the excludes on Home for the accounts a run spot-checked (naming the run and when)
 
+For accounts with a Restriction Profile, `enforcement.unhideable` lists who a run saw other people's rows for, and `enforcement.unchecked` lists who that run could not look through. `unchecked` is null when the run did not record it.
+
 It claims nothing outside Home, for a parental-profile account (plex.tv refuses the write), or for the owner (no share exists). It never says "all clear" from a check that didn't run or a read that failed. Every cell is a live read or "not checked".
 
 `snapshots_kept` counts the saved pre-Shortlist sharing settings uninstall reads. It comes from the database, so it is reported even when plex.tv can't be read.

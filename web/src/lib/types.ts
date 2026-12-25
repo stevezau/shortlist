@@ -630,7 +630,11 @@ export type SyncFinishedEvent = Schemas["SyncFinishedEvent"];
 export type UserPickOutcome = Schemas["UserPickOutcomeOut"];
 
 /** GET /api/privacy/status — every account's share filter as plex.tv reports it right now. */
-export type PrivacyStatus = { accounts: AccountPrivacy[] } & Schemas["PrivacyStatusOut"];
+export type PrivacyStatus = {
+  accounts: AccountPrivacy[];
+  // Named here until the generated schema carries it.
+  enforcement: { unchecked: string[] | null };
+} & Schemas["PrivacyStatusOut"];
 
 /** One account on that screen. `state` is decided server-side so the copy lives in one place. */
 export type AccountPrivacy = {
