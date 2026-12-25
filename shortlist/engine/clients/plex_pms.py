@@ -438,6 +438,131 @@ def _surface_flags(hub) -> tuple[bool, bool, bool]:
     )
 
 
+@dataclass(frozen=True)
+class ShelfHub:
+    """One managed hub of a library's Recommended shelf, as read."""
+
+    identifier: str
+    title: str
+    #: On any surface (`is_promoted`). A hub that is not has no position anyone sees.
+    promoted: bool
+    #: Whether a row can be placed against it (`can_anchor`).
+    anchorable: bool
+    #: The ratingKey of OUR collection behind it, or None.
+    row_key: int | None
+
+
+@dataclass(frozen=True)
+class ShelfPlan:
+    """The arrangement `plan_shelf` wants."""
+
+    #: Identifiers of the hubs being arranged, top first. A hub on no shelf is not in it.
+    wanted: list[str]
+    #: Our rows being placed. Empty when there is nothing to place.
+    spliced: frozenset[str]
+    #: Names of the anchors actually placed against, and of the ones that could not be used.
+    anchors: list[str]
+    refused: list[str]
+
+
+def plan_shelf(shelf: list[ShelfHub], sequence: list[tuple[str, object]]) -> ShelfPlan:
+    """Where every hub should sit for ``sequence`` to hold. Pure: reads nothing, moves nothing.
+
+    Args:
+        shelf: The hubs in their current order.
+        sequence: As `PlexClient.place_rows` takes it.
+    """
+    ours_keys = {k for kind, v in sequence if kind == "rows" for k in v}
+    ours_here = {h.identifier for h in shelf if h.row_key in ours_keys and h.promoted}
+
+    #: Our rows, grouped as the sequence asks and each group in its CURRENT shelf order — the
+    #: order inside a row is one collection per person and nobody sees anyone else's, so
+    #: re-sorting it would be writes nobody asked for.
+    blocks: dict[int, list[str]] = {
+        n: [h.identifier for h in shelf if h.row_key in value and h.promoted]
+        for n, (kind, value) in enumerate(sequence)
+        if kind == "rows"
+    }
+
+    # Every named anchor has to actually be on the shelf. A collection promoted nowhere names
+    # no position a viewer can see, so following it buries the row (issue #106); refused here
+    # rather than silently reinterpreted. The same holds for a built-in (see `can_anchor`).
+    anchor_ident: dict[str, str] = {}
+    # Anchors we cannot use, BY NAME. Giving up on the whole library for one unusable anchor would
+    # let a single row pointed at a hub the owner had switched off in Manage Recommendations stop
+    # every other row here from being placed. So an unusable anchor costs that row its placement
+    # and nothing else, and each name is audited on its own.
+    refused: list[str] = []
+    for kind, value in sequence:
+        if kind not in ANCHOR_KINDS or value in anchor_ident or value in refused:
+            continue
+        hit = next((h for h in shelf if h.title == value and h.identifier not in ours_here and h.anchorable), None)
+        if hit is None:
+            refused.append(value)
+            continue
+        # Keyed by IDENTIFIER from here on. Splicing by title would attach the block to
+        # whichever hub shares that title first in shelf order — not necessarily the one just
+        # validated as being on a shelf.
+        anchor_ident[value] = hit.identifier
+
+    # The backbone is every hub that is not ours, in the order the shelf already has them, so
+    # a co-managing tool's rows keep their own arrangement. Our blocks are spliced in at the
+    # point the owner named; a block with no anchor before it goes to the very top.
+    after_anchor: dict[str, list[str]] = {}
+    before_anchor: dict[str, list[str]] = {}
+    seen_anchor = ""
+    seen_before = False
+    leading: list[str] = []
+    unusable = False
+    for n, (kind, value) in enumerate(sequence):
+        if kind == TOP:
+            seen_anchor, seen_before, unusable = "", False, False
+        elif kind in ANCHOR_KINDS:
+            unusable = value in refused
+            if unusable:
+                continue
+            seen_anchor = anchor_ident[value]
+            seen_before = kind == "anchor_before"
+            (before_anchor if seen_before else after_anchor).setdefault(seen_anchor, [])
+        elif unusable:
+            continue  # its landmark is on no shelf, so leave these rows exactly where they are
+        elif not seen_anchor:
+            leading += blocks[n]
+        elif seen_before:
+            before_anchor[seen_anchor] += blocks[n]
+        else:
+            after_anchor[seen_anchor] += blocks[n]
+
+    # Rows we are actually placing. A row of ours whose anchor was REFUSED is not one of
+    # them, and it falls through to the backbone below — so it keeps its position relative to
+    # the hubs we do not move, exactly like a co-managing tool's row, instead of dropping out
+    # of the arrangement altogether and stranding itself between an anchor and its row.
+    spliced = frozenset(
+        ident for block in (leading, *before_anchor.values(), *after_anchor.values()) for ident in block
+    )
+    arrangement = list(leading)
+    for hub in shelf:
+        ident = hub.identifier
+        if ident in spliced:
+            continue
+        if not hub.promoted:
+            # Promoted nowhere, so on no shelf at all. Arranging it spends a write on a hub we
+            # do not own for a position nobody can see.
+            continue
+        arrangement += before_anchor.pop(ident, [])
+        arrangement.append(ident)
+        arrangement += after_anchor.pop(ident, [])
+    # First occurrence wins. An identifier listed TWICE — two row slugs sharing one collection
+    # in the delivery ledger — can never match the comparison in `place_rows`, which sees each hub
+    # once, so the pass rebuilt the whole shelf on every attempt and still answered `verified: False`.
+    return ShelfPlan(
+        wanted=list(dict.fromkeys(arrangement)),
+        spliced=spliced,
+        anchors=list(anchor_ident),
+        refused=refused,
+    )
+
+
 def _collection_key(collection: Collection) -> int | None:
     """A collection's ratingKey as an int, or None when the listing carries none."""
     key = getattr(collection, "rating_key", None) or getattr(collection, "ratingKey", None)
@@ -1827,7 +1952,6 @@ class PlexClient:
         #: anchors that RESOLVED, because naming a refused one here put it in the "we arranged the
         #: shelf" record as well as in its own "could not place" record.
         audit_anchor = TOP
-        ours_keys = {k for kind, v in sequence if kind == "rows" for k in v}
         moved: dict[str, str] = {}
         #: EVERY hub this call repositioned, ours or not. `moved` holds only our row titles, because
         #: that is what the events feed is read for — but the skipped/verified decision has to know a
@@ -1843,81 +1967,29 @@ class PlexClient:
             key_by_ident = {h.identifier: key_of(h) for h in order if is_collection_hub(h)}
             #: Our rows named as they are NOW, for the audit — the manage listing's title can be stale.
             row_title = {ident: title_by_key.get(key) or title_of[ident] for ident, key in key_by_ident.items()}
-            ours_here = {h.identifier for h in order if key_by_ident.get(h.identifier) in ours_keys and is_promoted(h)}
 
-            #: Our rows, grouped as the sequence asks and each group in its CURRENT shelf order — the
-            #: order inside a row is one collection per person and nobody sees anyone else's, so
-            #: re-sorting it would be writes nobody asked for.
-            blocks: dict[int, list[str]] = {}
-            for n, (kind, value) in enumerate(sequence):
-                if kind == "rows":
-                    blocks[n] = [
-                        h.identifier for h in order if key_by_ident.get(h.identifier) in value and is_promoted(h)
-                    ]
-
-            # Every named anchor has to actually be on the shelf. A collection promoted nowhere names
-            # no position a viewer can see, so following it buries the row (issue #106); refused here
-            # rather than silently reinterpreted. The same holds for a built-in (see `can_anchor`).
-            anchor_ident: dict[str, str] = {}
-            # Anchors we cannot use, BY NAME. Returning for the whole
-            # library on one unusable anchor would let a single row pointed at a hub the owner had
-            # switched off in Manage Recommendations stop every other row here from being placed. So an
-            # unusable anchor costs that row its placement and nothing else, and each name is audited
-            # on its own.
-            refused: list[str] = []
-            for kind, value in sequence:
-                if kind not in ANCHOR_KINDS or value in anchor_ident or value in refused:
-                    continue
-                hit = next(
-                    (
-                        h
-                        for h in order
-                        if title_of[h.identifier] == value and h.identifier not in ours_here and can_anchor(h)
-                    ),
-                    None,
-                )
-                if hit is None:
-                    logger.info(
-                        "hub order: anchor {!r} is not on {}'s shelf — leaving those rows where they are",
-                        value,
-                        section.title,
+            plan = plan_shelf(
+                [
+                    ShelfHub(
+                        identifier=h.identifier,
+                        title=title_of[h.identifier],
+                        promoted=is_promoted(h),
+                        anchorable=can_anchor(h),
+                        row_key=key_by_ident.get(h.identifier),
                     )
-                    refused.append(value)
-                    continue
-                # Keyed by IDENTIFIER from here on. Splicing by title would attach the block to
-                # whichever hub shares that title first in shelf order — not necessarily the one just
-                # validated as being on a shelf.
-                anchor_ident[value] = hit.identifier
-            audit_anchor = ", ".join(anchor_ident) or TOP
-
-            # The backbone is every hub that is not ours, in the order the shelf already has them, so
-            # a co-managing tool's rows keep their own arrangement. Our blocks are spliced in at the
-            # point the owner named; a block with no anchor before it goes to the very top.
-            after_anchor: dict[str, list[str]] = {}
-            before_anchor: dict[str, list[str]] = {}
-            seen_anchor = ""
-            seen_before = False
-            leading: list[str] = []
-            unusable = False
-            for n, (kind, value) in enumerate(sequence):
-                if kind == TOP:
-                    seen_anchor, seen_before, unusable = "", False, False
-                elif kind in ANCHOR_KINDS:
-                    unusable = value in refused
-                    if unusable:
-                        continue
-                    seen_anchor = anchor_ident[value]
-                    seen_before = kind == "anchor_before"
-                    (before_anchor if seen_before else after_anchor).setdefault(seen_anchor, [])
-                elif unusable:
-                    continue  # its landmark is on no shelf, so leave these rows exactly where they are
-                elif not seen_anchor:
-                    leading += blocks[n]
-                elif seen_before:
-                    before_anchor[seen_anchor] += blocks[n]
-                else:
-                    after_anchor[seen_anchor] += blocks[n]
-            if not leading and not any(after_anchor.values()) and not any(before_anchor.values()):
+                    for h in order
+                ],
+                sequence,
+            )
+            wanted, spliced, refused = plan.wanted, plan.spliced, plan.refused
+            for name in refused:
+                logger.info(
+                    "hub order: anchor {!r} is not on {}'s shelf — leaving those rows where they are",
+                    name,
+                    section.title,
+                )
+            audit_anchor = ", ".join(plan.anchors) or TOP
+            if not spliced:
                 return {
                     "anchor": audit_anchor,
                     "moved": list(moved.values()),
@@ -1929,26 +2001,6 @@ class PlexClient:
                     "reason": "anchor not found" if refused else "no rows in this library",
                     "refused": refused,
                 }
-            # Rows we are actually placing. A row of ours whose anchor was REFUSED is not one of
-            # them, and it falls through to the backbone below — so it keeps its position relative to
-            # the hubs we do not move, exactly like a co-managing tool's row, instead of dropping out
-            # of the arrangement altogether and stranding itself between an anchor and its row.
-            spliced = {ident for block in (leading, *before_anchor.values(), *after_anchor.values()) for ident in block}
-            arrangement = list(leading)
-            for ident in idents:
-                if ident in spliced:
-                    continue
-                if not is_promoted(by_ident[ident]):
-                    # Promoted nowhere, so on no shelf at all. Arranging it spends a write on a hub we
-                    # do not own for a position nobody can see.
-                    continue
-                arrangement += before_anchor.pop(ident, [])
-                arrangement.append(ident)
-                arrangement += after_anchor.pop(ident, [])
-            # First occurrence wins. An identifier listed TWICE — two row slugs sharing one collection
-            # in the delivery ledger — can never match the comparison below, which sees each hub once,
-            # so the pass rebuilt the whole shelf on every attempt and still answered `verified: False`.
-            wanted = list(dict.fromkeys(arrangement))
 
             # Compare only the hubs this call is arranging. A hub left OUT — a paused person's row,
             # or anyone's hub promoted nowhere — sits on no shelf, so where it falls is not a reason
