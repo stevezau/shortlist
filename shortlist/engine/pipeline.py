@@ -85,6 +85,16 @@ _ENFORCEMENT_SPOT_CHECK_ATTEMPTS = 3
 _FILTER_APPLY_S = 30.0
 
 
+def _error_text(exc: Exception) -> str:
+    """``"Type: message"`` with credentials masked, for anything stored or logged from an exception (rule 9)."""
+    return redact(f"{type(exc).__name__}: {exc}")
+
+
+def _add_error(report: RunReport | UserRunReport, message: str) -> None:
+    """Append ``message`` to a run's or a person's error."""
+    report.error = f"{report.error} | {message}" if report.error else message
+
+
 def _group_label_step(step: Callable[..., None], *args: object) -> None:
     """Run one group-label step. A failure costs credit and never more: no code or label that was not written
     earns anything, so the run goes on to the merge, the flush and the audit. Only the exception's type is
@@ -507,31 +517,43 @@ def _load_season_titles(
         if catalogued is None:
             ctx.season_failures[slug] = "it is not a season this version knows"
             continue
-        try:
-            ctx.season_titles[slug] = seasons_mod.load_titles(ctx.tmdb, ctx.plex, catalogued, library_index)
-        except Exception as e:
-            # Redacted: it reaches the person's saved run error, and a TMDB or Plex error can carry a credential.
-            ctx.season_failures[slug] = redact(f"{type(e).__name__}: {e}")
-            logger.warning(
-                "the {} list could not be read ({}) — seasonal rows keep what they have tonight",
-                season.name,
-                type(e).__name__,
-            )
-            continue
-        titles = ctx.season_titles[slug]
-        logger.info(
-            "{} list: {} films and {} shows, {} of them in your libraries",
-            season.name,
-            len(titles.ids[MediaType.MOVIE]),
-            len(titles.ids[MediaType.SHOW]),
-            sum(len(items) for items in titles.in_library.values()),
+        titles = _load_list(
+            lambda catalogued=catalogued: seasons_mod.load_titles(ctx.tmdb, ctx.plex, catalogued, library_index),
+            slug=slug,
+            noun=f"the {season.name} list",
+            failures=ctx.season_failures,
         )
+        if titles is None:
+            continue
+        ctx.season_titles[slug] = titles
+        _log_title_counts(f"{season.name} list", titles)
         if titles.missing_collections:
             logger.info(
                 "{} list: built without {} — not in your library tonight",
                 season.name,
                 ", ".join(f"“{title}”" for title in titles.missing_collections),
             )
+
+
+def _load_list[T](load: Callable[[], T], *, slug: str, noun: str, failures: dict[str, str]) -> T | None:
+    """One season's or theme's titles, or None with the reason recorded in ``failures`` when they cannot be read."""
+    try:
+        return load()
+    except Exception as e:
+        # Redacted: it reaches the person's saved run error, and a TMDB or Plex error can carry a credential.
+        failures[slug] = _error_text(e)
+        logger.warning("{} could not be read ({}) — its rows keep what they have tonight", noun, type(e).__name__)
+        return None
+
+
+def _log_title_counts(name: str, titles: seasons_mod.SeasonTitles) -> None:
+    logger.info(
+        "{}: {} films and {} shows, {} of them in your libraries",
+        name,
+        len(titles.ids[MediaType.MOVIE]),
+        len(titles.ids[MediaType.SHOW]),
+        sum(len(items) for items in titles.in_library.values()),
+    )
 
 
 _MAX_PERSON_THEMES = 100  # distinct person themes read from TMDB in one run
@@ -543,7 +565,7 @@ def _someone_uses_row_theme(spec: RowSpec, users: list[UserProfile]) -> bool:
     if not spec.person_themes:
         return True
     own = {slug for slug, _ in spec.person_themes}
-    return any(u.slug not in own and (spec.audience is None or u.plex_account_id in spec.audience) for u in users)
+    return any(u.slug not in own and rows.wants_row(u, spec) for u in users)
 
 
 def _scope_person_themes(ctx: EngineContext, users: list[UserProfile], wanted: dict[str, ThemeSpec]) -> None:
@@ -603,25 +625,16 @@ def _load_theme_titles(
     _scope_person_themes(ctx, users, wanted)
     wanted.update(_person_themes_to_read(ctx))
     for slug, theme in wanted.items():
-        try:
-            ctx.theme_titles[slug] = load_theme(ctx.tmdb, ctx.plex, theme, library_index)
-        except Exception as e:
-            # Redacted: it reaches the person's saved run error, and a TMDB or Plex error can carry a credential.
-            ctx.theme_failures[slug] = redact(f"{type(e).__name__}: {e}")
-            logger.warning(
-                "the {} theme could not be read ({}) — its rows keep what they have tonight",
-                theme.name,
-                type(e).__name__,
-            )
-            continue
-        titles = ctx.theme_titles[slug].titles
-        logger.info(
-            "{} theme: {} films and {} shows, {} of them in your libraries",
-            theme.name,
-            len(titles.ids[MediaType.MOVIE]),
-            len(titles.ids[MediaType.SHOW]),
-            sum(len(items) for items in titles.in_library.values()),
+        loaded = _load_list(
+            lambda theme=theme: load_theme(ctx.tmdb, ctx.plex, theme, library_index),
+            slug=slug,
+            noun=f"the {theme.name} theme",
+            failures=ctx.theme_failures,
         )
+        if loaded is None:
+            continue
+        ctx.theme_titles[slug] = loaded
+        _log_title_counts(f"{theme.name} theme", loaded.titles)
 
 
 def _load_request_ledger(ctx: EngineContext, users: list[UserProfile]) -> None:
@@ -701,7 +714,7 @@ def _sweep_phase(ctx: EngineContext, report: RunReport) -> bool:
         _sweep(ctx, report.swept_rows)
     except Exception as e:
         # Fail closed. We cannot prove the server has no unhidable rows, so we do not write more.
-        report.error = f"unhidable-row sweep failed: {type(e).__name__}: {e}"
+        report.error = f"unhidable-row sweep failed: {_error_text(e)}"
         report.finished_at = datetime.now(UTC)
         logger.exception("could not sweep unhidable rows — refusing to write anything this run")
         return False
@@ -867,7 +880,7 @@ def _deliver_phase(
             )
         except Exception as e:
             user_report.status = "error"
-            user_report.error = f"{type(e).__name__}: {e}"
+            user_report.error = _error_text(e)
             logger.exception("{}: pipeline failed", user.username)
         finally:
             if swept_titles:
@@ -1169,7 +1182,9 @@ def _leave_sharing_alone(ctx: EngineContext, user: UserProfile, remote: PlexTvUs
         # will try again tonight" is a lie — the account keeps our excludes until somebody clears the
         # profile in Plex. Recorded rather than only logged, because the owner has flipped a switch
         # whose UI promises the excludes come out, and nothing else would tell them it didn't.
-        report.left_alone_failures[user.plex_account_id] = f"{user.username}: plex.tv refused the write ({e})"
+        report.left_alone_failures[user.plex_account_id] = (
+            f"{user.username}: plex.tv refused the write ({redact(str(e))})"
+        )
         logger.warning(
             "{}: plex.tv will not accept a filter write for this account, so Shortlist's excludes "
             "STAY on it — clear its Plex restriction profile if you want them gone",
@@ -1177,7 +1192,7 @@ def _leave_sharing_alone(ctx: EngineContext, user: UserProfile, remote: PlexTvUs
         )
         return
     except Exception as e:
-        report.left_alone_failures[user.plex_account_id] = f"{user.username}: {type(e).__name__}: {e}"
+        report.left_alone_failures[user.plex_account_id] = f"{user.username}: {_error_text(e)}"
         logger.warning(
             "{}: could not remove Shortlist's excludes from this left-alone account ({}) — retried next run",
             user.username,
@@ -1369,7 +1384,7 @@ def _privacy_sync_phase(
         # Sync with what we know, but promote nothing: an unpromoted row is not on anyone's
         # Home screen, and the next run will put this right.
         sync_failed = True
-        report.error = f"could not re-read collections before the privacy sync: {type(e).__name__}: {e}"
+        report.error = f"could not re-read collections before the privacy sync: {_error_text(e)}"
         logger.exception("could not re-read collections before the privacy sync — nothing will be promoted")
 
     # Sync EVERY account that shares this server — not the users we happened to process.
@@ -1388,7 +1403,7 @@ def _privacy_sync_phase(
     except Exception as e:
         # The sweep above has already DELETED rows. Returning (rather than letting this escape) is
         # what keeps those deletions in the audit trail (rule 10).
-        report.error = f"could not read the plex.tv user list: {type(e).__name__}: {e}"
+        report.error = f"could not read the plex.tv user list: {_error_text(e)}"
         report.finished_at = datetime.now(UTC)
         # Any restriction the early merge reported as working again is unconfirmed without this read.
         report.restrictions_restored.clear()
@@ -1558,7 +1573,9 @@ def _privacy_sync_phase(
                         report.privacy_unchecked.append(user.username)
                 else:
                     sync_failed = True
-                    report.promotion_blockers.append(f"{user.username} (plex account {user.plex_account_id}): {e}")
+                    report.promotion_blockers.append(
+                        f"{user.username} (plex account {user.plex_account_id}): {redact(str(e))}"
+                    )
                     report.privacy_write_failed.append(user.username)
                     logger.error(
                         "{}: plex.tv 422 on an account with NO parental profile — blocking promotion, "
@@ -1569,16 +1586,18 @@ def _privacy_sync_phase(
                 # One user's filter not being written means the rows are not private. Nothing gets
                 # promoted this run — including for users whose own sync succeeded.
                 sync_failed = True
-                message = f"privacy sync for {user.username}: {type(e).__name__}: {e}"
+                message = f"privacy sync for {user.username}: {_error_text(e)}"
                 # Named, not just counted: this is the reason nothing gets promoted, so it has to reach
                 # the operator's screen rather than only the container log.
-                report.promotion_blockers.append(f"{user.username} (plex account {user.plex_account_id}): {e}")
+                report.promotion_blockers.append(
+                    f"{user.username} (plex account {user.plex_account_id}): {redact(str(e))}"
+                )
                 report.privacy_write_failed.append(user.username)
                 if user_report is not None:
                     user_report.status = "error"
-                    user_report.error = f"{user_report.error} | {message}" if user_report.error else message
+                    _add_error(user_report, message)
                 else:
-                    report.error = f"{report.error} | {message}" if report.error else message
+                    _add_error(report, message)
                 logger.exception("{}: privacy sync failed", user.username)
 
         # Verify every filter write persisted — ONCE, with a single fresh roster read, strictly before any
@@ -1595,8 +1614,7 @@ def _privacy_sync_phase(
                 # Nothing written this pass is confirmed, so no restriction may be reported as working again.
                 for account_id in to_verify:
                     report.restrictions_restored.pop(account_id, None)
-                note = f"could not verify filters: {type(e).__name__}"
-                report.error = f"{report.error} | {note}" if report.error else note
+                _add_error(report, f"could not verify filters: {type(e).__name__}")
                 logger.exception("could not read the plex.tv roster to verify filter writes — nothing promoted")
             else:
                 for account_id, expected_fields in to_verify.items():
@@ -1619,9 +1637,9 @@ def _privacy_sync_phase(
                             stamp = reports.get(own_slugs.get(account_id, ""))
                             if stamp is not None:
                                 stamp.status = "error"
-                                stamp.error = f"{stamp.error} | {msg}" if stamp.error else msg
+                                _add_error(stamp, msg)
                             else:
-                                report.error = f"{report.error} | {msg}" if report.error else msg
+                                _add_error(report, msg)
                             logger.error("privacy verify: {}", msg)
     finally:
         # Plex applies a filter write only when plex.tv pushes it a notice, and a write soon after the previous one gets
@@ -1828,7 +1846,7 @@ def _promote_phase(
         except Exception as e:
             if user_report is not None:
                 user_report.status = "error"
-                user_report.error = (user_report.error or "") + f" | promote: {type(e).__name__}: {e}"
+                _add_error(user_report, f"promote: {_error_text(e)}")
             logger.exception("{}: promote failed", user.username)
 
     # Promote the shared rows too — public, so everyone with library access sees them.
@@ -1839,7 +1857,7 @@ def _promote_phase(
         except Exception as e:
             if shared_report is not None:
                 shared_report.status = "error"
-                shared_report.error = (shared_report.error or "") + f" | promote: {type(e).__name__}: {e}"
+                _add_error(shared_report, f"promote: {_error_text(e)}")
             logger.exception("shared row '{}': promote failed", spec.slug)
 
     return promoted
@@ -2320,7 +2338,7 @@ def _slow_smart_collection_phase(ctx: EngineContext, report: RunReport) -> None:
     try:
         found = ctx.plex.slow_smart_collections()
     except Exception as exc:
-        logger.warning("smart collection check skipped: {}", exc)
+        logger.warning("smart collection check skipped: {}", redact(str(exc)))
         return
     if isinstance(found, list):
         targeted = {str(section.key) for section in ctx.delivery_sections}
@@ -2353,12 +2371,7 @@ def _collection_order_phase(ctx: EngineContext, order_work: list[tuple]) -> None
             total += ctx.plex.order_collection(collection, wanted_keys)
         except Exception as e:  # cosmetic — a stall here must never fail an already-delivered run
             title = getattr(collection, "title", "?")
-            logger.warning(
-                "ordering '{}' failed ({}: {}) — left in delivery order",
-                title,
-                type(e).__name__,
-                redact(str(e)),  # plexapi error text can carry the token — `redact` masks it
-            )
+            logger.warning("ordering '{}' failed ({}) — left in delivery order", title, _error_text(e))
     logger.info("ordered {} collection(s), {} move(s) total", len(deduped), total)
 
 
@@ -2645,12 +2658,7 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
         if not result.get("skipped") and (result.get("moved") or result.get("repositioned")):
             report.hub_orderings.append({"library": section.title, **result})
     except Exception as e:
-        logger.warning(
-            "{}: hub ordering failed ({}: {}) — left Plex's order",
-            section.title,
-            type(e).__name__,
-            redact(str(e)),
-        )
+        logger.warning("{}: hub ordering failed ({}) — left Plex's order", section.title, _error_text(e))
         # A raise can land MID-SEQUENCE: some hubs moved, the rest not. Recorded, because the events
         # feed otherwise says the run touched no shelf at all (plex-safety rule 10).
         report.hub_orderings.append(
@@ -2711,7 +2719,7 @@ def _request_phase(ctx: EngineContext, requests_on: bool, demand: requests_mod.R
             # failure — every Plex write already completed above.
             logger.exception("request pass failed — rows are unaffected")
             report.requests = RequestReport(
-                outcomes=[RequestOutcome(0, "request pass", MediaType.MOVIE, "error", f"{type(e).__name__}: {e}")]
+                outcomes=[RequestOutcome(0, "request pass", MediaType.MOVIE, "error", _error_text(e))]
             )
 
 
