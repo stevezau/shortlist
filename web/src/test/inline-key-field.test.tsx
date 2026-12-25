@@ -76,10 +76,11 @@ describe("InlineKeyField", () => {
     expect(screen.getByRole("button", { name: /test/i })).not.toBeDisabled();
   });
 
-  it("Test probes the service's connection", async () => {
+  it("Test probes the service's connection and shows what it answered", async () => {
     renderField({ "exa.apikey": "•••••" });
     fireEvent.click(screen.getByRole("button", { name: /test/i }));
     await waitFor(() => expect(testConnection).toHaveBeenCalledWith("exa"));
+    expect(await screen.findByText("works")).toBeInTheDocument();
   });
 
   it("shows a 'Get a key' link to the provider when helpUrl is given", () => {

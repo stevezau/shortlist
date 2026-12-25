@@ -14,6 +14,11 @@ describe("IdleHoldField no-effect line", () => {
     ).toBeInTheDocument();
   });
 
+  it("says a row that never refreshes gets nothing from a hold", () => {
+    render(<IdleHoldField id="hold" value={7} cadence={0} onChange={() => {}} />);
+    expect(screen.getByText("No effect: this row never refreshes.")).toBeInTheDocument();
+  });
+
   it("reads correctly for the global default", () => {
     render(<IdleHoldField id="hold" value={7} cadence={7} scope="global" onChange={() => {}} />);
     expect(screen.getByText(/^No effect: rows on this cadence already refresh every 7 days, before a 7-day hold can apply/)).toBeInTheDocument();

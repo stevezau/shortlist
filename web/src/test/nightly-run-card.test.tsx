@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { NightlyRunCard } from "@/components/jobs/nightly-run-card";
+import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 
 const { getSchedule, getUsers, getRuns, startRun } = vi.hoisted(() => ({
@@ -77,4 +78,27 @@ it("names the last run's warnings the same way the dashboard and Runs list do", 
   renderCard();
 
   expect(await screen.findByText("OK · 1 warning")).toBeInTheDocument();
+});
+
+it("says when no row has a schedule", async () => {
+  getSchedule.mockResolvedValue({ jobs: [], rows: [] });
+  renderCard();
+
+  expect(await screen.findByText("No row has a schedule")).toBeInTheDocument();
+});
+
+it("says the schedule could not be read", async () => {
+  getSchedule.mockRejectedValue(new ApiError(500, "boom"));
+  renderCard();
+
+  expect(await screen.findByText("Couldn’t read the schedule")).toBeInTheDocument();
+});
+
+it("says why a run did not start", async () => {
+  startRun.mockRejectedValue(new ApiError(503, "Plex is unreachable."));
+  renderCard();
+
+  await userEvent.click(await screen.findByRole("button", { name: "Run now" }));
+
+  expect(await screen.findByRole("alert")).toHaveTextContent("Plex is unreachable.");
 });
