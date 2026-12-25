@@ -19,7 +19,7 @@ from contextlib import contextmanager
 from loguru import logger
 
 from shortlist.engine.clients import http_retry
-from shortlist.engine.clients.keyed_api import KeyedApiClient, NotSentError, RefusedError
+from shortlist.engine.clients.keyed_api import AppError, KeyedApiClient, NotSentError, RefusedError
 from shortlist.engine.models import SONARR_MONITOR_MODES, ArrTarget
 from shortlist.engine.show_seasons import aired_sonarr_seasons, describe_seasons, pick_season_numbers
 
@@ -52,7 +52,7 @@ def _status_for(*, has_all: bool, has_some: bool, in_queue: bool, monitored: boo
     return "queued" if monitored else "unmonitored"
 
 
-class ArrError(RuntimeError):
+class ArrError(AppError):
     """A Sonarr/Radarr call failed — connection, auth, or a rejected add.
 
     Never carries the URL or api key: the message is surfaced in the UI and written to events, and
