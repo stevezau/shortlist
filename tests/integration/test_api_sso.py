@@ -474,7 +474,8 @@ class TestRefusals:
     def test_a_connect_past_the_cap_says_so_on_the_settings_page(self, client: TestClient, provider: FakeOidc):
         _configure(client, provider)
         callback = _visit_provider(client.post(CONNECT))
-        sso._REDEEMED.extend([time.monotonic()] * sso._REDEEM_MAX_PER_MINUTE)
+        for _ in range(sso._REDEEM_MAX_PER_MINUTE):
+            sso._REDEEMED.record()
 
         assert _follow(client, callback).headers["location"] == NOT_CONNECTED
 
