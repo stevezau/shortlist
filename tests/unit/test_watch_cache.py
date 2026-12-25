@@ -509,8 +509,8 @@ class TestTheEpochNeverOverwritesARealDate:
     does the reader honestly degrades to 1970.
 
     Writing that through would rewrite a correct cached date back to "finished 20697d ago" (the
-    reported symptom of #108) until some later sync happened to succeed. Worse, the date is what
-    the cursor uses to decide what an incremental read covers.
+    reported symptom of #108) until some later sync happened to succeed. The date also weighs the
+    title as a seed, and an epoch date weighs nothing.
     """
 
     def test_a_failed_date_repair_does_not_reset_a_date_already_cached(self, seeded_sessions, user_id):

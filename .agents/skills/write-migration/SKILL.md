@@ -19,7 +19,8 @@ editing it later changes fresh installs only. The rules are in the docstring of
 3. `env.py` runs each revision in one transaction with its version stamp, so a revision must not commit, `VACUUM`
    or use `autocommit_block`. Keep `upgrade()` idempotent all the same: databases from older versions can hold a
    revision's changes with no stamp. Inspect before you add or drop (the `_columns` helper in
-   `0116_requests_early_refresh.py`), guard every step on its own, and never return early on `has_table`.
+   `0116_requests_early_refresh.py`), guard every step on its own, and never return early on `has_table`. A backfill selects the rows that still need
+   it, so it also runs when the column it fills is already there.
    `tests/integration/test_migration_recovery.py` stops each revision just before its stamp, and re-runs each one
    over its own schema.
 4. Update the ORM model in the same change. `tests/unit/test_migrations.py::TestTheMigratedSchemaMatchesTheORM`

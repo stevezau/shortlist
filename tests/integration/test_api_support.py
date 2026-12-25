@@ -2413,9 +2413,8 @@ class TestTheDownloadCarriesTheLogsToo:
 class TestWhatTheReportDiscloses:
     """The report is destined for a PUBLIC issue tracker. What is in it is a privacy decision.
 
-    Found by auditing an actual report rather than trusting the copy beside the button: it named every
-    person on the server by their Plex username and printed the server's address verbatim. "No
-    passwords or tokens" was true, and misleading — it sat next to a button that posts publicly.
+    "No passwords or tokens" is not enough beside a button that posts publicly: a Plex username or the
+    server's address must not be in the report either.
     """
 
     def test_the_server_address_is_reduced_to_a_shape(self, client):
@@ -2450,12 +2449,10 @@ class TestWhatTheReportDiscloses:
         assert "sarah" in text
 
     def test_the_zip_does_not_carry_this_servers_machine_id_in_its_logs(self, client):
-        """Found by a positive-control audit of a real 88 MB report: the machine id was still in two of
-        the zipped log files, URL-encoded as `uri=server%3A%2F%2F<id>%2F…`.
+        """A log can carry the machine id URL-encoded, as `uri=server%3A%2F%2F<id>%2F…`.
 
-        `report_zip` shaped hosts itself instead of letting `build_zip` do all of the redaction, and
-        that private copy lacked the known-literal pass — so the only thing standing between the id and
-        the zip was a `\\b` pattern that cannot match after the `F` of a `%2F`.
+        A `\\b` pattern cannot match after the `F` of a `%2F`, so the zip needs `build_zip`'s
+        known-literal pass over every log file.
         """
         import io
         import zipfile
@@ -2645,13 +2642,11 @@ class TestAddressesAndAccountNamesInTheReport:
 
 
 class TestKnownIdentifiersAreRedactedAsLiterals:
-    """Pattern-matching missed this server's machine id three times.
+    """Pattern matching alone misses this server's machine id.
 
-    The last miss was a URL-encoded log line — `uri=server%3A%2F%2F<id>%2F…` — where `\\b` cannot match
-    because the `F` of `%2F` is itself a hex character. Found by a positive-control audit against the
-    real server: enumerate every secret that exists, then assert none appears. The exact values are
-    not a guess, so they are redacted as literals; the regexes are only the net for ids belonging to
-    something else.
+    In a URL-encoded log line (`uri=server%3A%2F%2F<id>%2F…`) `\\b` cannot match, because the `F` of
+    `%2F` is itself a hex character. The server's own values are known, so they are redacted as literals;
+    the regexes are only the net for ids belonging to something else.
     """
 
     MACHINE = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0"
