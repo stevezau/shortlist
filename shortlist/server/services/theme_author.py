@@ -224,7 +224,11 @@ def _draft_from_reply(
     proposal, truncated = _parse(raw)
     picks, titles, named, asked_kinds = _resolve_titles(proposal, medias, tmdb)
     tags = _resolve_tags(proposal, tmdb)
-    genres = tuple(g for g in _strings(proposal.get("genres")) if g.strip().lower() in GENRE_IDS_BY_NAME)[:_MAX_GENRES]
+    proposed = _strings(proposal.get("genres"))
+    genres = tuple(g for g in proposed if g.strip().lower() in GENRE_IDS_BY_NAME)[:_MAX_GENRES]
+    if unknown := [g for g in proposed if g.strip().lower() not in GENRE_IDS_BY_NAME]:
+        # TV-only genres (Reality, Sci-Fi & Fantasy) land here: shows are never genre-queried.
+        logger.info("theme author: dropped genre(s) that are not TMDB film genres: {}", ", ".join(unknown))
     if current is not None:
         tags, genres = _carry_over(proposal, current, tags, genres, tag_names)
     name = _clean(str(proposal.get("name") or ""))[:_MAX_NAME].strip() or _clean(brief)[:40] or "Themed row"
