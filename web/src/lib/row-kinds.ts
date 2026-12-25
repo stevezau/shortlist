@@ -143,7 +143,7 @@ export const CONNECTIONS_SETTINGS = "/settings#connections";
 
 /** The one sentence, in the gallery and the editor, for a server with no request source at all. */
 export const NO_REQUEST_SOURCE =
-  "Needs Overseerr or Jellyseerr, or Radarr/Sonarr with request tags.";
+  "Needs Overseerr, or Radarr/Sonarr with request tags.";
 
 /**
  * Whether nothing on the server can say who asked for what, from the setup check's own states —

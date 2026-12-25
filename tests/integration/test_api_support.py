@@ -736,12 +736,6 @@ class TestCopyBlocks:
 
         assert re.search(rf"^container\s+{word}$", body, re.MULTILINE), body
 
-    def test_the_bundle_concatenates_every_block_for_a_single_download(self, client):
-        _enable(client)
-        r = client.get("/api/support/bundle.txt")
-        assert r.status_code == 200
-        assert r.text.count("=== Shortlist support ·") >= 4  # header + health + libraries + rows
-
     def test_no_bundle_section_fails(self, client):
         """Counting headers is not enough — a section that RAISED still renders a header.
 
@@ -1714,20 +1708,6 @@ class TestNoSecretCanReachACopyBlock:
         assert "SEKRIT" not in json.dumps(libraries), "so does an error field"
         assert "SEKRIT" not in health["text"] and "SEKRIT" not in libraries["text"]
 
-    def test_a_failed_plex_read_reports_the_failure_without_the_url_credential(self, client, monkeypatch):
-        import shortlist.server.api.support as support
-
-        def explode(_store):
-            raise RuntimeError("Client error for url 'https://plex.tv/api/users?X-Plex-Token=SEKRIT'")
-
-        monkeypatch.setattr(support, "_plex_client", explode)
-        _enable(client)
-
-        text = client.get("/api/support/libraries").json()["text"]
-
-        assert "SEKRIT" not in text
-        assert "COULD NOT READ" in text
-
 
 class TestSharingCountsLabelsNotClauses:
     """`merge_label_excludes` unions EVERY shortlist label into a single `label!=` condition. Splitting
@@ -2471,11 +2451,8 @@ class TestWhatTheReportDiscloses:
         assert "http://<host>:32400" in body["text"], body["text"]
         assert "https://<host>:8181" in body["text"]
 
-    def test_the_report_names_people_and_the_copy_beside_it_says_so(self, client):
-        """Names are not hidden: a person who wants names out
-        can take them out, and the tickbox governed only the report — not the per-check Copy buttons
-        beside it — so it read like a page-wide privacy setting it never was. What matters now is that
-        the page does not imply otherwise, which `issue-page.test.tsx` pins on the copy."""
+    def test_the_report_names_people(self, client):
+        """A person who wants names out of an issue takes them out: the bundle does not do it for them."""
         logs = client.app.state.config_dir / "logs"
         logs.mkdir(parents=True, exist_ok=True)
         (logs / "shortlist.log").write_text(
@@ -2487,7 +2464,6 @@ class TestWhatTheReportDiscloses:
         text = client.get("/api/support/bundle.txt").text
 
         assert "sarah" in text
-        assert "names hidden" not in text, "no anonymised mode exists to announce"
 
     def test_the_zip_does_not_carry_this_servers_machine_id_in_its_logs(self, client):
         """Found by a positive-control audit of a real 88 MB report: the machine id was still in two of

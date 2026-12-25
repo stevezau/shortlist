@@ -6,8 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import DEFAULT_SLUG, User
-from shortlist.server.services.season_catalogue import load_catalogue
-from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_collections_context_support import engine_config, row_spec
 from tests.integration.api_collections_support import _plex_jobs
 from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex
 
@@ -564,18 +563,6 @@ class TestPreviewTitles:
 class TestAiInstructions:
     """A row's instructions for AI web search (#138), kept in the formerly dead `Collection.prompt` column."""
 
-    @staticmethod
-    def _spec(client: TestClient, slug: str):
-        from shortlist.server.services.context_builder import ContextBuilder
-        from shortlist.server.services.sse import EventBus
-
-        builder = ContextBuilder(client.app.state.sessions, client.app.state.secrets, EventBus())
-        with client.app.state.sessions() as session:
-            store = SettingsStore(session, client.app.state.secrets)
-            specs = builder._build_rows(session, store, catalogue=load_catalogue(session))
-            config = builder.engine_config(session, store)
-        return next(s for s in specs if s.slug == slug), config
-
     def test_ai_instructions_round_trip_and_reach_the_spec(self, client: TestClient):
         from shortlist.engine.web_guidance import AiInstructions
 
@@ -589,7 +576,7 @@ class TestAiInstructions:
             json={"name": "Guided Row", "ai_instructions": {"mode": "own", "text": "Any decade."}},
         )
         assert patched.json()["ai_instructions"] == {"mode": "own", "text": "Any decade."}
-        spec, _ = self._spec(client, "guided_row")
+        spec = row_spec(client, "guided_row")
         assert spec.ai_instructions == AiInstructions("own", "Any decade.")
 
     def test_the_server_text_reaches_the_engine_config(self, client: TestClient):
@@ -598,9 +585,8 @@ class TestAiInstructions:
             client.put("/api/settings", json={"values": {"llm_web.instructions": "Favour classics."}}).status_code
             == 200
         )
-        spec, config = self._spec(client, "plain_row")
-        assert config.web_instructions == "Favour classics."
-        assert spec.ai_instructions is None
+        assert engine_config(client).web_instructions == "Favour classics."
+        assert row_spec(client, "plain_row").ai_instructions is None
 
     def test_ai_instructions_need_words_unless_they_use_the_default(self, client: TestClient):
         def post(instructions: dict):

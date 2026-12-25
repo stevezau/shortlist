@@ -1,7 +1,7 @@
 """Full engine pipeline against the in-process fake PMS/plex.tv/TMDB.
 
 Real plexapi and real httpx over real (loopback) HTTP — the only stand-ins are the servers
-themselves (tests/fakes/fake_plex.py plus a tiny TMDB app below). No mocks on the engine side.
+themselves (tests/fakes/fake_plex.py and fake_tmdb.py). No mocks on the engine side.
 The per-user row hiding is asserted directly (each account's own Home shows only its own rows).
 
 Every roster built here filters out accounts with a parental restriction profile, because
@@ -20,8 +20,6 @@ from dataclasses import replace
 
 import httpx
 import pytest
-from fastapi import FastAPI
-from fastapi.responses import JSONResponse, Response
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
@@ -55,6 +53,7 @@ from tests.fakes.fake_plex import (
     show_title,
     tag_name,
 )
+from tests.fakes.fake_tmdb import make_fake_tmdb
 from tests.integration.engine_vs_fake_support import EngineConfig, clients, engine_ctx, roster
 from tests.uvicorn_thread import UvicornThread
 
@@ -68,58 +67,6 @@ def collection_id_from_hub(hub: dict) -> int | None:
     return int(match.group(1)) if match else None
 
 
-def _make_fake_tmdb(state: FakePlexState) -> FastAPI:
-    """Suggestions = the next 10 catalog titles after the seed — deterministic, always in-library.
-
-    Movie seeds suggest movies, TV seeds suggest shows — so a run produces picks of both types
-    and delivery has to get each into the right library.
-    """
-    app = FastAPI()
-    # How TV lookups fail, if they do. TMDB has two very different failure modes and they take
-    # different code paths: "empty" is a polite 200/404 that yields no candidates, while 429/500
-    # RAISE out of TmdbClient. A fake that can only express the polite one hides every bug that
-    # lives on the raised path — which is exactly what happened here.
-    app.state.tv_status = "ok"  # "ok" | "empty" | 429 | 500
-
-    def _suggest(items, tmdb_id: int, key: str) -> dict:
-        catalog = sorted(items.values(), key=lambda m: m.tmdb_id)
-        index = {item.tmdb_id: i for i, item in enumerate(catalog)}
-        base = index.get(tmdb_id, 0)
-        results = []
-        for offset in range(1, 11):
-            item = catalog[(base + offset) % len(catalog)]
-            results.append(
-                {
-                    "id": item.tmdb_id,
-                    key: item.title,
-                    "vote_average": item.audience_rating,
-                    "genre_ids": [1],
-                    ("release_date" if key == "title" else "first_air_date"): f"{item.year}-06-01",
-                }
-            )
-        return {"results": results}
-
-    @app.get("/genre/movie/list")
-    @app.get("/genre/tv/list")
-    def genres() -> dict:
-        return {"genres": [{"id": 1, "name": "Drama"}]}
-
-    @app.get("/movie/{tmdb_id}/{endpoint}")
-    def movie_suggestions(tmdb_id: int, endpoint: str) -> dict:
-        return _suggest(state.movies, tmdb_id, "title")
-
-    @app.get("/tv/{tmdb_id}/{endpoint}")
-    def tv_suggestions(tmdb_id: int, endpoint: str) -> Response:
-        status = app.state.tv_status
-        if status == "ok":
-            return JSONResponse(_suggest(state.shows, tmdb_id, "name"))
-        if status == "empty":
-            return JSONResponse({"results": []})
-        return JSONResponse({"status_message": "the api is unhappy"}, status_code=int(status))
-
-    return app
-
-
 @pytest.fixture(scope="module")
 def _fake_servers():
     """Three live fake servers for the whole module, with the engine's absolute URLs pointed at them.
@@ -128,7 +75,7 @@ def _fake_servers():
     three server start-ups and shutdowns per test.
     """
     state = seed_state()
-    tmdb_app = _make_fake_tmdb(state)
+    tmdb_app = make_fake_tmdb(state)
     servers = [
         UvicornThread(make_fake_plex(state)).start(),
         UvicornThread(make_fake_plextv(state)).start(),
@@ -195,7 +142,7 @@ def test_engine_run_end_to_end(fakes):
     by_slug = {u.slug: u for u in report.users}
     assert by_slug["sarah"].status == "ok"
     assert by_slug["mike"].status == "ok"
-    assert by_slug["jess"].status == "cold_start"  # no watch history seeded for the jess
+    assert by_slug["jess"].status == "cold_start"  # no watch history seeded for jess
 
     # Every user's rows, found by title-cased label. A user gets one collection per library they
     # have picks in — never one collection holding both types, which no share filter can hide.
@@ -270,7 +217,7 @@ def test_engine_run_end_to_end(fakes):
     jess_hub_ids = {collection_id_from_hub(h) for h in plex.user_hubs(jess_token)}
     assert set(owned["jess"].rating_keys) <= jess_hub_ids
     foreign = set(owned["sarah"].rating_keys) | set(owned["mike"].rating_keys)
-    assert not (foreign & jess_hub_ids), "another user's row is visible to the jess"
+    assert not (foreign & jess_hub_ids), "another user's row is visible to jess"
 
     # Second run is a steady-state no-op: same rows, zero filter writes, update path exercised
     # (sortUpdate + moveItem run against the existing collections instead of createCollection).
@@ -409,7 +356,7 @@ def test_a_row_builds_in_every_movie_library_with_that_librarys_own_rating_keys(
         )
         assert state.filterable(row)
 
-    # And the excludes hide every one of them from everyone else — through the jess's own eyes.
+    # And the excludes hide every one of them from everyone else — through jess's own eyes.
     for account_id in (202, 203):
         assert "Shortlist_sarah" in state.users[account_id].filters["filterMovies"]
         visible = {collection_id_from_hub(h) for h in plex.user_hubs(f"server-{account_id}")}
@@ -858,7 +805,7 @@ def test_a_run_heals_the_leaking_rows_a_previous_version_left_behind(fakes):
         user.filters["filterMovies"] = f"label!={excludes}"
         user.filters["filterTelevision"] = f"label!={excludes}"
 
-    # Sanity: these really are leaks today — the jess sees both rows despite excluding both labels.
+    # Sanity: these really are leaks today — jess sees both rows despite excluding both labels.
     for collection in broken.values():
         assert not state.filterable(collection)
     before = {collection_id_from_hub(h) for h in plex.user_hubs("server-203")}
@@ -1354,7 +1301,7 @@ def test_every_account_that_shares_the_server_gets_the_excludes_not_just_the_man
         EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
 
-    # Only sarah is processed. mike and the jess share the server but are not in this run.
+    # Only sarah is processed. mike and jess share the server but are not in this run.
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
     report = engine_run(ctx, [sarah])
 
@@ -2130,8 +2077,8 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
     # It looked — and that fact is recorded separately from the findings, so a run that never got
     # here cannot publish an empty result and clear a live alert.
     assert report.unhideable_measured is True
-    assert kid.plex_account_id in report.unhideable_rows, "the profiled account's exposure was not reported"
-    assert report.unhideable_rows[kid.plex_account_id]["found"], "reported the account but named no rows"
+    assert kid.id in report.unhideable_rows, "the profiled account's exposure was not reported"
+    assert report.unhideable_rows[kid.id]["found"], "reported the account but named no rows"
     # Not a blocker: one account nothing can hide must not stop everyone else being served.
     assert report.ok
     assert not report.promotion_blockers
@@ -2742,7 +2689,7 @@ def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, monkeypa
 
     # Both account KINDS must be represented: the check samples one per type, and the managed
     # (Plex Home) arm is the exact shape #88 reported. Asserting only "something was reported" would
-    # stay green if the jess/managed path broke entirely.
+    # stay green if jess/managed path broke entirely.
     assert sorted(f["username"] for f in report.filters_not_enforced.values()) == ["jess", "sarah"]
     assert report.filters_enforcement_measured is True, "a filter that is stored but ignored has to be reported"
     exposed = next(iter(report.filters_not_enforced.values()))["found"]

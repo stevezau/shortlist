@@ -92,6 +92,19 @@ class TestLastRunProblem:
         plural = notif._last_run_problem(session)
         assert "2 people failed" in plural["title"]
 
+    def test_a_failed_shared_row_is_named_as_a_row_and_not_as_a_person(self, session):
+        stats = {"users_ok": 3, "users_error": 0, "shared_error": 1}
+        session.add(Run(trigger="manual", status="error", stats=stats))
+        session.commit()
+
+        alert = notif._last_run_problem(session)
+
+        assert alert["title"] == "1 shared row failed in the last run"
+
+    def test_a_run_where_only_a_shared_row_succeeded_did_not_fail_outright(self):
+        assert notif.run_outcome("error", {"users_error": 1, "shared_ok": 1}) == "partial"
+        assert notif.run_outcome("error", {"shared_error": 1}) == "failed"
+
     def test_no_completed_runs_at_all_reports_nothing(self, session):
         assert notif._last_run_problem(session) is None
 

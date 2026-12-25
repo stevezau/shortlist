@@ -5,9 +5,11 @@ or pick does not establish that Plex received it.
 """
 
 from datetime import UTC
+from types import SimpleNamespace
 
 from sqlalchemy import select
 
+from shortlist.engine.models import EngineConfig
 from shortlist.server.db.models import Collection, Delivery, PickRow, RowDeliverySnapshot, Run, RunSharedRow, User
 
 
@@ -117,3 +119,15 @@ def _delivery(session, source, owner, slug, library, rating_key, when, picks, **
     for position, snapshot in enumerate(timeline):
         snapshot.ended_at = timeline[position + 1].delivered_at if position + 1 < len(timeline) else None
     return previous
+
+
+def watch_context(plex=None, history_source=None, *, config=None, concurrency=1, **extra):
+    """The fields of an `EngineContext` the watch sync reads. The default config gives everyone the default row."""
+    return SimpleNamespace(
+        plex=plex,
+        history_source=history_source,
+        config=config or EngineConfig(),
+        progress=None,
+        concurrency=concurrency,
+        **extra,
+    )

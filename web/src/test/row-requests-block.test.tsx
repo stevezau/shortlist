@@ -218,7 +218,7 @@ describe("YourRequestsBlock", () => {
     expect(await screen.findAllByText("Off")).toHaveLength(3);
     expect(
       screen.getByText(
-        /Needs Overseerr or Jellyseerr, or Radarr\/Sonarr with request tags\./,
+        /Needs Overseerr, or Radarr\/Sonarr with request tags\./,
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Settings/ })).toHaveAttribute("href", "/settings#connections");

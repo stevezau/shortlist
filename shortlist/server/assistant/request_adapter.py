@@ -90,7 +90,7 @@ class RequestAdapter:
             effects = (EffectIntent("assistant.request_send", payload, "request-send", max_attempts=1),)
             capabilities = (Capability.REQUESTS_SEND.value,)
             summary = {
-                "description": f"Send {payload['count']} explicit pending title(s) for acquisition.",
+                "description": f"Send {payload['count']} waiting title(s) to be requested.",
                 "configuration_diff": {},
                 "candidate_ids": list(body.candidate_ids),
                 "destinations": payload["destinations"],
@@ -113,9 +113,7 @@ class RequestAdapter:
             capabilities = (Capability.REQUESTS_MANAGE.value,)
             outcomes = {row.id: outcome for row in rows if (outcome := inbox_outcome(body.action, row)) is not None}
             summary = {
-                "description": (
-                    f"{body.action.title()} {len(outcomes)} of the {len(rows)} request candidate(s) named."
-                ),
+                "description": (f"{body.action.title()} {len(outcomes)} of the {len(rows)} named request(s)."),
                 "configuration_diff": {
                     str(row.id): {"before": row.status, "after": _OUTCOME_TEXT[outcomes[row.id]]}
                     for row in rows
