@@ -387,7 +387,10 @@ export function ConnectionCard({
                   size="icon"
                   aria-label={`Remove ${title} connection`}
                   className="text-muted-foreground hover:text-destructive-text"
-                  onClick={() => setConfirmRemove(true)}
+                  onClick={() => {
+                    save.reset();
+                    setConfirmRemove(true);
+                  }}
                 >
                   <Trash2 aria-hidden="true" />
                 </Button>
@@ -425,7 +428,12 @@ export function ConnectionCard({
               return (
                 <div key={field.key} className="space-y-1.5">
                   <div className="flex items-center justify-between gap-2">
-                    <Label htmlFor={id}>{field.label}</Label>
+                    {/* A choice is a group of buttons, which names itself: no one control to point at. */}
+                    {field.kind === "select" ? (
+                      <span className="text-sm font-medium leading-none">{field.label}</span>
+                    ) : (
+                      <Label htmlFor={id}>{field.label}</Label>
+                    )}
                     {helpUrl && (
                       <a
                         href={helpUrl}
@@ -525,7 +533,10 @@ export function ConnectionCard({
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={() => setEditing(false)}
+                onClick={() => {
+                  setEditing(false);
+                  save.reset();
+                }}
               >
                 Cancel
               </Button>

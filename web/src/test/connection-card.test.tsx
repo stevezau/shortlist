@@ -614,6 +614,30 @@ describe("ConnectionCard when the service or the server fails", () => {
     expect(screen.getByLabelText("API key")).toHaveValue("made-up-key");
   });
 
+  it("does not show a failed save's error under the Remove confirm later", async () => {
+    putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderCard(saved, key);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove TMDB connection" }));
+
+    expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(screen.queryByText("The database is locked.")).not.toBeInTheDocument();
+  });
+
+  it("names a choice with a caption, never a label pointing at no control", async () => {
+    renderCard({}, [
+      { key: "curator.provider", label: "Provider", kind: "select", options: [{ value: "none", label: "None" }] },
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: "Set up" }));
+
+    expect(screen.getByText("Provider", { selector: "span" })).toBeInTheDocument();
+    expect(document.querySelector("label")).toBeNull();
+  });
+
   it("says why a removal failed", async () => {
     putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
     renderCard(saved, key);
