@@ -194,9 +194,8 @@ when rated** (8.0 by default). A 7.9 wanted by twenty people still waits. Other 
   Nothing was sent, so the next run tries again.
 - Already in Radarr/Sonarr: the card shows a **Downloaded / Downloading / Searching / Not monitored**
   badge if either app already tracks it, which normally means someone added it by hand after it
-  landed here. A show added under **Add unmonitored** reads as Not monitored. Films drop off the list on the next
-  run. Shows drop off only on Sonarr v4, because matching them back needs Sonarr's own TMDB id, which
-  v3 doesn't report. On v3 the badge appears and the entry stays until you clear it.
+  landed here. A show added under **Add unmonitored** reads as Not monitored. Titles drop off the list on the next
+  run.
 
 ### Nothing is being requested at all
 
