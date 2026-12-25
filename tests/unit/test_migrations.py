@@ -56,7 +56,8 @@ def _diffs(config_dir: Path) -> list:
     engine = make_engine(config_dir)
     try:
         with engine.connect() as conn:
-            return compare_metadata(MigrationContext.configure(conn), Base.metadata)
+            context = MigrationContext.configure(conn, opts={"compare_server_default": True})
+            return compare_metadata(context, Base.metadata)
     finally:
         engine.dispose()
 
