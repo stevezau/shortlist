@@ -180,6 +180,77 @@ describe("usePlexPin", () => {
     expect(result.current.phase).toBe("linked");
   });
 
+  it("polls only the newest PIN when the window is reopened before the first PIN arrives", async () => {
+    let answerFirst: (pin: typeof PIN) => void = () => {};
+    createPin
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          answerFirst = resolve;
+        }),
+      )
+      .mockResolvedValue({ ...PIN, id: 43 });
+    getPin.mockResolvedValue({ linked: false });
+
+    const { result } = renderHook(() => usePlexPin());
+    act(() => result.current.start());
+    act(() => result.current.start());
+    answerFirst(PIN);
+    await tick(POLL_MS * 2);
+
+    expect(new Set(getPin.mock.calls.map(([id]) => id))).toEqual(new Set([43]));
+
+    // A third attempt is not cut off by the clock of an earlier one.
+    await tick(TIMEOUT_MS - POLL_MS * 4);
+    act(() => result.current.start());
+    await tick(POLL_MS * 5);
+    expect(result.current.phase).toBe("waiting");
+  });
+
+  it("ignores a failed createPin from an attempt that was replaced", async () => {
+    let failFirst: (error: Error) => void = () => {};
+    createPin
+      .mockReturnValueOnce(
+        new Promise((_, reject) => {
+          failFirst = reject;
+        }),
+      )
+      .mockResolvedValue(PIN);
+    getPin.mockResolvedValue({ linked: false });
+
+    const { result } = renderHook(() => usePlexPin());
+    act(() => result.current.start());
+    act(() => result.current.start());
+    failFirst(new ApiError(500, "Plex is down"));
+    await tick(0);
+
+    expect(result.current.phase).toBe("waiting");
+  });
+
+  it("does not link from the old PIN's answer after the Plex window is reopened", async () => {
+    createPin.mockResolvedValueOnce(PIN).mockResolvedValue({ ...PIN, id: 43 });
+    let linkOldPin: (status: { linked: boolean }) => void = () => {};
+    getPin
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          linkOldPin = resolve;
+        }),
+      )
+      .mockResolvedValue({ linked: false });
+    const onLinked = vi.fn();
+
+    const { result } = renderHook(() => usePlexPin(onLinked));
+    act(() => result.current.start());
+    await tick(0);
+    await tick(POLL_MS);
+    act(() => result.current.start());
+    await tick(0);
+    linkOldPin({ linked: true });
+    await tick(0);
+
+    expect(result.current.phase).toBe("waiting");
+    expect(onLinked).not.toHaveBeenCalled();
+  });
+
   // 0 is what the API client reports for a dropped connection.
   it.each([0, 404, 429, 502, 503])("keeps polling after a passing %i and still links", async (status) => {
     createPin.mockResolvedValue(PIN);

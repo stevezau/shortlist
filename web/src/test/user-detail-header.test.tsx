@@ -63,3 +63,10 @@ describe("UserDetailHeader pause hint", () => {
     expect(screen.getByText(/rows are off Home/)).toBeInTheDocument();
   });
 });
+
+describe("UserDetailHeader pause switch", () => {
+  it("is named by the person's name shown in the heading, not their Plex username", () => {
+    renderHeader({ ...SARAH, display_name: "Sally" });
+    expect(screen.getByRole("switch", { name: "Pause or resume Sally" })).toBeInTheDocument();
+  });
+});

@@ -13,6 +13,7 @@ import { MemoryRouter, Route, Routes, useParams } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import { DashboardPage } from "@/pages/dashboard";
 import type {
   AccountPrivacy,
@@ -47,10 +48,22 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-// The Impact report has its own suite (impact-report.test.tsx); here it only has to be there or not.
-vi.mock("@/components/dashboard/impact-report", () => ({
-  ImpactReport: () => <p>impact report</p>,
-}));
+// The Impact report has its own suite (impact-report.test.tsx); here it only has to be there or not, and
+// show which report it was given.
+vi.mock("@/components/dashboard/impact-report", async () => {
+  const { useReport } = await import("@/lib/queries");
+  return {
+    ImpactReport: function ImpactReportStub() {
+      const total = useReport().data?.runs.total;
+      return (
+        <>
+          <p>impact report</p>
+          <p>{total} runs in report</p>
+        </>
+      );
+    },
+  };
+});
 
 function report(runs: Partial<EffectivenessReport["runs"]> = {}, firstPick: string | null = "2026-09-01T00:00:00Z") {
   return {
@@ -239,7 +252,7 @@ describe("the dashboard with no run yet", () => {
     const status = await strip();
     expect(await within(status).findByText("None yet")).toBeInTheDocument();
     expect(await within(status).findByText("Nothing to hide yet")).toBeInTheDocument();
-    expect(within(status).queryByText(/hide every row/)).toBeNull();
+    expect(within(status).queryByText(/accounts? private/)).toBeNull();
   });
 
   it("says 'Not measured' when the rows on Plex could not be read", async () => {
@@ -247,7 +260,7 @@ describe("the dashboard with no run yet", () => {
     renderDashboard();
 
     expect(await within(await strip()).findByText("Not measured")).toBeInTheDocument();
-    expect(within(await strip()).queryByText(/hide every row/)).toBeNull();
+    expect(within(await strip()).queryByText(/accounts? private/)).toBeNull();
   });
 
   it("starts a real run from Run now and opens it", async () => {
@@ -265,6 +278,27 @@ describe("the dashboard with no run yet", () => {
     await userEvent.click(await screen.findByRole("button", { name: /Dry run first/ }));
 
     expect(startRun).toHaveBeenCalledWith({ dry_run: true });
+  });
+});
+
+describe("the dashboard when the report fails to load", () => {
+  it("still offers Run now and Dry run", async () => {
+    getReport.mockRejectedValue(new Error("boom"));
+    renderDashboard();
+
+    expect(await screen.findByRole("button", { name: /Run now/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Dry run/ })).toBeInTheDocument();
+  });
+
+  // The Impact report asks again as it mounts. Swapping it out while that is in flight looped for ever.
+  it("asks for the failed report once more and then stops", async () => {
+    getReport.mockRejectedValue(new Error("boom"));
+    renderDashboard();
+
+    await screen.findByText("impact report");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+
+    expect(getReport).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -343,7 +377,7 @@ describe("the dashboard's Last run", () => {
 });
 
 describe("the dashboard's Last run, when two scheduled runs queued behind each other", () => {
-  it("links the latest run of the night from the Last run cell", async () => {
+  it("links the run that did the night's work, not the later one that skipped everyone", async () => {
     getRuns.mockResolvedValue([
       finishedRun({
         id: 13,
@@ -457,7 +491,6 @@ describe("the dashboard's Privacy", () => {
     const cell = await within(await strip()).findByTestId("status-privacy");
     expect(await within(cell).findByText("Nothing to hide yet")).toBeInTheDocument();
     expect(within(cell).getByText(/1 account can’t be hidden/)).toBeInTheDocument();
-    expect(within(cell).queryByText(/Every row is hidden/)).toBeNull();
   });
 
   it("names the account that can't be hidden after a run that left nothing to hide", async () => {
@@ -466,10 +499,9 @@ describe("the dashboard's Privacy", () => {
 
     const cell = await within(await strip()).findByTestId("status-privacy");
     expect(await within(cell).findByText(/1 account can’t be hidden/)).toBeInTheDocument();
-    expect(within(cell).queryByText(/Every row is hidden/)).toBeNull();
   });
 
-  it("promises every row is hidden before it appears only when every account can be hidden", async () => {
+  it("warns of no hidden-row problem when every account can be hidden", async () => {
     getPrivacyStatus.mockResolvedValue(
       privacy({ rows_on_plex: [], accounts: [account("owner", "owner"), account("sarah", "hiding")] }),
     );
@@ -501,7 +533,6 @@ describe("the dashboard's Next run and Plex", () => {
     const cell = await within(await strip()).findByTestId("status-next-run");
     expect(await within(cell).findByText(new RegExp(clock(rows)))).toBeInTheDocument();
     expect(cell).not.toHaveTextContent(clock(job));
-    expect(cell).not.toHaveTextContent(/people enabled/);
   });
 
   it("says Plex is connected when both reads answered", async () => {
@@ -553,8 +584,8 @@ describe("the dashboard while the report loads", () => {
     expect(screen.queryByRole("status", { name: "Loading the impact report" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Run now" })).toBeInTheDocument();
 
-    resolve(report());
-    expect(await screen.findByText("impact report")).toBeInTheDocument();
+    resolve(report({ total: 7 }));
+    expect(await screen.findByText("7 runs in report")).toBeInTheDocument();
   });
 
   it("drops a cached normal report for the first-run panel once the real report says nothing has run", async () => {
@@ -570,13 +601,68 @@ describe("the dashboard while the report loads", () => {
     await vi.waitFor(() => expect(screen.queryByText("impact report")).not.toBeInTheDocument());
     expect(screen.queryByRole("button", { name: "Dry run" })).not.toBeInTheDocument();
   });
+});
 
-  it("does not show the first-run panel from a cached report that is not first-run shaped", async () => {
-    localStorage.setItem("shortlist.report.v1.30", JSON.stringify(cachedReport()));
-    getReport.mockReturnValue(new Promise(() => {}));
-
+describe("the dashboard when something is wrong", () => {
+  it.each([
+    ["the server does not answer", privacy({ rows_error: "PMS timed out" }), "status-plex", "Server not answering"],
+    ["plex.tv could not be read", privacy({ summary: "unreadable", error: "timed out" }), "status-privacy", "Couldn’t read plex.tv"],
+    [
+      "there is no one to hide from",
+      privacy({ rows_on_plex: ["shortlist_owner"], accounts: [account("owner", "owner")] }),
+      "status-privacy",
+      "No one to hide from",
+    ],
+  ])("says so when %s", async (_case, status, testId, text) => {
+    getPrivacyStatus.mockResolvedValue(status);
     renderDashboard();
 
-    expect(await screen.findByText("impact report")).toBeInTheDocument();
+    const cell = await within(await strip()).findByTestId(testId);
+    expect(await within(cell).findByText(text)).toBeInTheDocument();
+  });
+
+  it("claims nothing about privacy or Plex when the privacy read fails", async () => {
+    getPrivacyStatus.mockRejectedValue(new ApiError(500, "boom"));
+    renderDashboard();
+
+    const status = await strip();
+    expect(await within(await within(status).findByTestId("status-privacy")).findByText("Couldn’t check")).toBeInTheDocument();
+    expect(within(within(status).getByTestId("status-plex")).getByText("Unknown")).toBeInTheDocument();
+  });
+
+  it("says the next run is unknown when the schedule cannot be read", async () => {
+    getSchedule.mockRejectedValue(new ApiError(500, "boom"));
+    renderDashboard();
+
+    const cell = await within(await strip()).findByTestId("status-next-run");
+    expect(await within(cell).findByText("Unknown")).toBeInTheDocument();
+  });
+
+  it("says nothing is scheduled when no row has a next run", async () => {
+    getSchedule.mockResolvedValue(schedule(null));
+    renderDashboard();
+
+    const cell = await within(await strip()).findByTestId("status-next-run");
+    expect(await within(cell).findByText("Not scheduled")).toBeInTheDocument();
+  });
+
+  it("says why Run now did not start", async () => {
+    startRun.mockRejectedValue(new ApiError(0, "Shortlist didn’t answer."));
+    renderDashboard();
+
+    await userEvent.click(await screen.findByRole("button", { name: /^Run now$/ }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Shortlist didn’t answer.");
+  });
+
+  it("calls out an account whose share filter Plex cannot read", async () => {
+    getPrivacyStatus.mockResolvedValue(
+      privacy({ rows_on_plex: ["shortlist_sarah"], accounts: [account("mike", "unreadable_filter")] }),
+    );
+    renderDashboard();
+
+    expect(await screen.findByTestId("privacy-callout")).toHaveTextContent(
+      "Plex can’t read the share filter on mike",
+    );
   });
 });

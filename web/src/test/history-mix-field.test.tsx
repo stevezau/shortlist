@@ -84,4 +84,12 @@ describe("HistoryMixField", () => {
     render(<HistoryMixField value={{ favourites: 0, older: 0 }} onChange={() => {}} modeLine="Each one is one more Exa search, cached a week." />);
     expect(screen.getByText(/one more Exa search/)).toBeInTheDocument();
   });
+
+  it("names the group by its caption, and by the standard name when the caller draws its own", () => {
+    const value = { favourites: 6, older: 6 };
+    const { rerender } = render(<HistoryMixField value={value} onChange={() => {}} label="This person’s history" />);
+    expect(screen.getByRole("radiogroup", { name: "This person’s history" })).toBeInTheDocument();
+    rerender(<HistoryMixField value={value} onChange={() => {}} label="" />);
+    expect(screen.getByRole("radiogroup", { name: "History for AI web search" })).toBeInTheDocument();
+  });
 });

@@ -69,7 +69,7 @@ export function UserDetailHeader({ user }: { user: User }) {
                     patch: { prefs: { paused: !active } },
                   })
                 }
-                aria-label={`Pause or resume ${user.username}`}
+                aria-label={`Pause or resume ${name}`}
               />
               {paused && (
                 <span className="text-muted-foreground">

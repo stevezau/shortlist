@@ -158,7 +158,7 @@ export function UserDetailBody({ user }: { user: User }) {
           <section className="space-y-3">
             <SectionHeading>Everything they&rsquo;ve watched</SectionHeading>
             <p className="text-sm text-muted-foreground">
-              Their full Plex watch history. Recommendations exclude these titles.
+              Their full Plex watch history.
             </p>
             <Card>
               <CardContent className="pt-6">

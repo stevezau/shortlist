@@ -7,24 +7,30 @@ import {
   ConnectionCard,
   type ConnectionField,
 } from "@/components/connection-card";
+import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type { Settings } from "@/lib/types";
 
 const { putSettings, testConnection, getCuratorModels } = vi.hoisted(() => ({
   putSettings: vi.fn((values: Settings) => Promise.resolve(values)),
-  testConnection: vi.fn(() => Promise.resolve({ ok: true, message: "ok" })),
-  getCuratorModels: vi.fn(() =>
+  testConnection: vi.fn((_service: string) => Promise.resolve({ ok: true, message: "ok" })),
+  getCuratorModels: vi.fn((_params: object) =>
     Promise.resolve({ provider: "anthropic", models: [] as string[] }),
   ),
 }));
 
-vi.mock("@/lib/api", () => {
-  class ApiError extends Error {}
+vi.mock("@/lib/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof ApiModule>();
   return {
-    ApiError,
+    ...actual,
     api: {
       putSettings: (values: Settings) => putSettings(values),
-      testConnection: () => testConnection(),
-      getCuratorModels: () => getCuratorModels(),
+      testConnection: (service: string) => testConnection(service),
+      getCuratorModels: (params: object) => getCuratorModels(params),
+      getSettingDefaults: () =>
+        Promise.resolve({
+          "curator.provider": "none",
+        }),
     },
   };
 });
@@ -429,5 +435,216 @@ describe("ConnectionCard", () => {
     expect(
       screen.queryByRole("button", { name: /Remove TMDB connection/i }),
     ).not.toBeInTheDocument();
+  });
+});
+
+const providerFields: ConnectionField[] = [
+  {
+    key: "curator.provider",
+    label: "Provider",
+    kind: "select",
+    options: [
+      { value: "anthropic", label: "Claude" },
+      { value: "openai_compatible", label: "My server" },
+    ],
+    resets: ["curator.model", "curator.api_key"],
+  },
+  { key: "curator.model", label: "Model", kind: "model" },
+  { key: "curator.api_key", label: "API key", kind: "password" },
+  { key: "curator.openai_base_url", label: "Server URL", kind: "text" },
+];
+
+function providerCard(settings: Settings, service: "llm" | "exa" = "llm", client = new QueryClient()) {
+  return (
+    <QueryClientProvider client={client}>
+      <ConnectionCard
+        service={service}
+        title="AI"
+        purpose="Picks titles."
+        glyph={<span>logo</span>}
+        settings={settings}
+        summary="Claude"
+        fields={providerFields}
+      />
+    </QueryClientProvider>
+  );
+}
+
+const claudeWithKey = { "curator.provider": "anthropic", "curator.api_key": "•••••" };
+
+describe("a saved key when the provider changes", () => {
+  beforeEach(() => {
+    putSettings.mockClear();
+    testConnection.mockClear();
+    getCuratorModels.mockClear();
+  });
+
+  const edit = async () => userEvent.click(screen.getByRole("button", { name: "Edit" }));
+
+  it("is removed on Save when no new key is typed, so the new provider never receives it", async () => {
+    render(providerCard(claudeWithKey));
+    await edit();
+    await userEvent.click(screen.getByRole("button", { name: "My server" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(putSettings.mock.calls[0]?.[0]).toMatchObject({
+      "curator.provider": "openai_compatible",
+      "curator.api_key": "",
+    });
+  });
+
+  it("does not show its dots for the new provider", async () => {
+    render(providerCard(claudeWithKey));
+    await edit();
+    await userEvent.click(screen.getByRole("button", { name: "My server" }));
+    await userEvent.click(screen.getByLabelText("API key"));
+    await userEvent.tab();
+
+    expect(screen.getByLabelText("API key")).toHaveValue("");
+  });
+
+  it("is kept when the owner switches back before saving", async () => {
+    render(providerCard(claudeWithKey));
+    await edit();
+    await userEvent.click(screen.getByRole("button", { name: "My server" }));
+    await userEvent.click(screen.getByRole("button", { name: "Claude" }));
+    expect(screen.getByLabelText("API key")).toHaveValue("•••••");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(putSettings.mock.calls[0]?.[0]).not.toHaveProperty("curator.api_key");
+  });
+
+  it("is not sent to a newly typed server URL to list its models", async () => {
+    render(providerCard(claudeWithKey));
+    await edit();
+    await userEvent.click(screen.getByRole("button", { name: "My server" }));
+    await userEvent.type(screen.getByLabelText("Server URL"), "http://model-box:8080");
+    // Past the card's debounce, so a lookup that was going to happen has happened.
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 700));
+    });
+
+    expect(getCuratorModels).not.toHaveBeenCalledWith(
+      expect.objectContaining({ provider: "openai_compatible" }),
+    );
+  });
+});
+
+describe("removing a connection that has choices", () => {
+  beforeEach(() => putSettings.mockClear());
+
+  it("puts choices back to their defaults and blanks what was typed", async () => {
+    render(providerCard({ ...claudeWithKey, "curator.openai_base_url": "http://model-box:8080" }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove AI connection" }));
+    const remove = screen.getByRole("button", { name: "Remove" });
+    await waitFor(() => expect(remove).toBeEnabled());
+    await userEvent.click(remove);
+
+    expect(putSettings.mock.calls[0]?.[0]).toEqual({
+      "curator.provider": "none",
+      "curator.model": "",
+      "curator.api_key": "",
+      "curator.openai_base_url": "",
+    });
+  });
+});
+
+describe("testing after a save that changes the service", () => {
+  beforeEach(() => testConnection.mockClear());
+
+  it("tests the newly saved backend once the settings show it, never the old one again", async () => {
+    const client = new QueryClient();
+    const view = render(providerCard(claudeWithKey, "llm", client));
+    await waitFor(() => expect(testConnection).toHaveBeenCalledTimes(1));
+
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.click(screen.getByRole("button", { name: "My server" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    // The editor closes before the settings have refreshed.
+    await screen.findByRole("button", { name: "Edit" });
+    expect(testConnection).toHaveBeenCalledTimes(1);
+
+    view.rerender(
+      providerCard({ "curator.provider": "openai_compatible", "curator.api_key": "" }, "exa", client),
+    );
+
+    await waitFor(() => expect(testConnection).toHaveBeenCalledTimes(2));
+    expect(testConnection).toHaveBeenLastCalledWith("exa");
+  });
+});
+
+describe("ConnectionCard when the service or the server fails", () => {
+  const key: ConnectionField[] = [{ key: "tmdb.apikey", label: "API key", kind: "password" }];
+  const saved = { "tmdb.apikey": "•••••" };
+
+  beforeEach(() => {
+    testConnection.mockReset();
+    testConnection.mockResolvedValue({ ok: true, message: "ok" });
+    putSettings.mockReset();
+    putSettings.mockImplementation((values: Settings) => Promise.resolve(values));
+  });
+
+  it("says the connection failed, and why in plain English, when the service does not answer", async () => {
+    testConnection.mockResolvedValue({ ok: false, message: "ConnectError: All connection attempts failed" });
+    renderCard(saved, key);
+
+    expect(await screen.findByText("Connection failed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t reach TMDB. Check the address and press Test.");
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+  });
+
+  it("says the connection failed when the test request itself is rejected", async () => {
+    testConnection.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderCard(saved, key);
+
+    expect(await screen.findByText("Connection failed")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("The database is locked.");
+    expect(screen.queryByText("Connected")).not.toBeInTheDocument();
+  });
+
+  it("keeps the editor open with what was typed when the save fails", async () => {
+    putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderCard(saved, key);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.type(screen.getByLabelText("API key"), "made-up-key");
+
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
+    expect(screen.getByLabelText("API key")).toHaveValue("made-up-key");
+  });
+
+  it("does not show a failed save's error under the Remove confirm later", async () => {
+    putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderCard(saved, key);
+    await userEvent.click(screen.getByRole("button", { name: "Edit" }));
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove TMDB connection" }));
+
+    expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+    expect(screen.queryByText("The database is locked.")).not.toBeInTheDocument();
+  });
+
+  it("names a choice with a caption, never a label pointing at no control", async () => {
+    renderCard({}, [
+      { key: "curator.provider", label: "Provider", kind: "select", options: [{ value: "none", label: "None" }] },
+    ]);
+    await userEvent.click(screen.getByRole("button", { name: "Set up" }));
+
+    expect(screen.getByText("Provider", { selector: "span" })).toBeInTheDocument();
+    expect(document.querySelector("label")).toBeNull();
+  });
+
+  it("says why a removal failed", async () => {
+    putSettings.mockRejectedValue(new ApiError(500, "The database is locked."));
+    renderCard(saved, key);
+    await userEvent.click(screen.getByRole("button", { name: "Remove TMDB connection" }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Remove" }));
+
+    expect(await screen.findByText("The database is locked.")).toBeInTheDocument();
   });
 });

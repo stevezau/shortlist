@@ -79,7 +79,7 @@ export function HistoryMixField({
   return (
     <div className="space-y-2">
       {label ? <p className="text-sm font-medium">{label}</p> : null}
-      <div role="radiogroup" aria-label={HISTORY_MIX_LABEL} className="flex flex-wrap gap-2">
+      <div role="radiogroup" aria-label={label || HISTORY_MIX_LABEL} className="flex flex-wrap gap-2">
         {options.map((option) => (
           <Button
             key={option.id}

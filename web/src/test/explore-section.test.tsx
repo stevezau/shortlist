@@ -265,6 +265,73 @@ describe("ExploreSection", () => {
     expect(api.updateTheme.mock.invocationCallOrder[0] ?? 0).toBeLessThan(api.setUpNext.mock.invocationCallOrder[0] ?? 0);
   });
 
+  const previewAChange = async () => {
+    api.getThemeRotation.mockResolvedValue(rotation());
+    api.previewTheme.mockResolvedValue(preview());
+    api.updateTheme.mockResolvedValue({ ...preview().draft, id: 2 });
+    renderSection(savedRow(), { ...blankInput(), theme_mode: "explore" });
+    await userEvent.click(await screen.findByRole("button", { name: "Change it" }));
+    await userEvent.type(screen.getByLabelText("What should change?"), "shorter films");
+    await userEvent.click(screen.getByRole("button", { name: "Preview the change" }));
+    return screen.findByRole("button", { name: "Use this theme" });
+  };
+
+  it("holds Preview the change in 'add' mode until the default instructions load, then sends both", async () => {
+    let loaded: (prompts: unknown) => void = () => undefined;
+    api.getThemePrompts.mockReturnValue(new Promise((resolve) => (loaded = resolve)));
+    api.getThemeRotation.mockResolvedValue(rotation());
+    api.previewTheme.mockResolvedValue(preview());
+    renderSection(savedRow(), {
+      ...blankInput(),
+      theme_mode: "explore",
+      ai_instructions: { mode: "add", text: "Nothing gory." },
+    });
+    await userEvent.click(await screen.findByRole("button", { name: "Change it" }));
+    await userEvent.type(screen.getByLabelText("What should change?"), "shorter films");
+    const change = screen.getByRole("button", { name: "Preview the change" });
+
+    expect(change).toBeDisabled();
+
+    loaded({ guidance: "default guidance", mechanics: "m" });
+    await waitFor(() => expect(change).toBeEnabled());
+    await userEvent.click(change);
+
+    await waitFor(() =>
+      expect(api.previewTheme).toHaveBeenCalledWith(
+        expect.objectContaining({ guidance: "default guidance Nothing gory." }),
+      ),
+    );
+  });
+
+  it("saves once however fast Use this theme is pressed, so its tokens are counted once", async () => {
+    api.setUpNext.mockResolvedValue(ref(2, "Slow-burn mysteries, shorter"));
+    const keep = await previewAChange();
+    let finish: (saved: unknown) => void = () => undefined;
+    api.updateTheme.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+
+    await userEvent.click(keep);
+    await userEvent.click(keep);
+    finish({ ...preview().draft, id: 2 });
+
+    await waitFor(() => expect(api.setUpNext).toHaveBeenCalled());
+    expect(api.updateTheme).toHaveBeenCalledTimes(1);
+    expect(api.setUpNext).toHaveBeenCalledTimes(1);
+  });
+
+  it("only queues it again after queuing failed: the theme is already saved", async () => {
+    api.setUpNext.mockRejectedValueOnce(new ApiError(503, "Couldn’t queue it."));
+    api.setUpNext.mockResolvedValue(ref(2, "Slow-burn mysteries, shorter"));
+    const keep = await previewAChange();
+    await userEvent.click(keep);
+    await screen.findByText("Couldn’t queue it.");
+
+    await userEvent.click(keep);
+
+    await waitFor(() => expect(api.setUpNext).toHaveBeenCalledTimes(2));
+    expect(api.setUpNext).toHaveBeenLastCalledWith(9, 3, 2);
+    expect(api.updateTheme).toHaveBeenCalledTimes(1);
+  });
+
   it("doesn't point Up next anywhere when the theme save fails", async () => {
     api.getThemeRotation.mockResolvedValue(rotation());
     api.previewTheme.mockResolvedValue(preview());

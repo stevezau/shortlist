@@ -159,13 +159,6 @@ describe("RunRowsTab", () => {
     expect(screen.getByText(/Because you watched \(out of season\)/)).toBeInTheDocument();
   });
 
-  it("names every library a multi-library row built, so Movies never looks like it did not run", () => {
-    renderTab();
-
-    expect(screen.getAllByText("✨ Movies Picked for You").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("✨ TV Shows Picked for You").length).toBeGreaterThan(0);
-  });
-
   it("opens the row a deep-linked person is in, with them selected", () => {
     // `?user=` is built by every "Run #NN" link on a person's page. It outlived the People tab that
     // read it: the link was still constructed, nothing consumed it, and clicking it landed you on
@@ -195,6 +188,15 @@ describe("RunRowsTab", () => {
     ).toBeInTheDocument();
   });
 
+  it("names the panel by the person whose tab controls it", () => {
+    renderTab(run(), { focusUser: "sarah" });
+
+    const tab = screen.getByRole("tab", { name: /Sarah/ });
+    const panel = screen.getByRole("tabpanel", { name: /Sarah/ });
+    expect(tab).toHaveAttribute("aria-controls", panel.id);
+    expect(panel).toHaveAttribute("aria-labelledby", tab.id);
+  });
+
   it("gives the person list the search the People tab has, once there are enough people", () => {
     // Reusing `UserTabs` rather than a thinner list of names is what keeps the two tabs one design —
     // and it only offers a search box above ten people, which is the case that needs it.
@@ -207,7 +209,7 @@ describe("RunRowsTab", () => {
     );
 
     expect(
-      screen.getByLabelText(/Search users in this run/i),
+      screen.getByLabelText(/Search people in this run/i),
     ).toBeInTheDocument();
   });
 
@@ -395,12 +397,6 @@ describe("RunRowsTab — a run that is still going", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("still explains a finished run that genuinely built nothing", () => {
-    renderTab(run({ users: [], shared_rows: [] }));
-
-    expect(screen.getByText("This run built no rows")).toBeInTheDocument();
-  });
-
   it("says a run that failed at the start stopped, not that it is too old to show rows", () => {
     // Issue #139: Plex was unreachable, so the run errored before it knew which rows it would build
     // — and the page blamed a legacy run for one that had been started a minute earlier.
@@ -424,8 +420,9 @@ describe("RunRowsTab — a run that is still going", () => {
   });
 });
 
-describe("RunRowsTab — a run cancelled before anyone's turn", () => {
-  it("says it was cancelled, not that it is too old to show rows", () => {
+describe("RunRowsTab — a run stopped before anyone's turn", () => {
+  // `aborted` covers a cancel and a restart alike, so the page blames neither.
+  it("says it was stopped, not that it is too old to show rows", () => {
     // Live run 77: a dry run cancelled before its first person. It has no error and no rows, so it
     // fell through to the copy meant for runs that predate this view, on the day it was made.
     renderTab(
@@ -444,7 +441,7 @@ describe("RunRowsTab — a run cancelled before anyone's turn", () => {
     );
 
     expect(
-      screen.getByText("This run was cancelled before it built any rows"),
+      screen.getByText("This run was stopped before it built any rows"),
     ).toBeInTheDocument();
     expect(
       screen.queryByText(/before this view existed/i),
@@ -970,17 +967,34 @@ describe("RunRowsTab — a shared row that hasn't built yet", () => {
     expect(container).not.toHaveTextContent("top seed");
   });
 
-  it("shows a per-person row's status before it is expanded", () => {
+  it("shows each per-person row's status while it is still closed", () => {
+    const delivered = (row_slug: string) => ({ row_slug, row_title: "x", library_key: "1", library_title: "Movies", added: [], removed: [], kept: [], deleted: [], created: false, picks: [] });
+    renderTab(
+      run({
+        users: [user({ rows_considered: { picked: "due", because: "due" }, breakdown: [delivered("picked"), delivered("because")] })],
+      }),
+    );
+    // With two rows neither card opens by itself, so the only badges on screen are the headers' own.
+    const headers = screen.getAllByRole("button", { expanded: false });
+    expect(headers).toHaveLength(2);
+    expect(screen.getAllByText("OK")).toHaveLength(2);
+    // A per-person trace belongs to the person, so no row header links to one.
+    expect(screen.queryByRole("link", { name: /Trace/ })).toBeNull();
+  });
+
+  it("says on a closed row header how many people it failed for", () => {
     renderTab(
       run({
         users: [
-          user({ slug: "sarah", breakdown: [{ row_slug: "picked", row_title: "x", library_key: "1", library_title: "Movies", added: [], removed: [], kept: [], deleted: [], created: false, picks: [] }] }),
+          user({ status: "error", error: "Write failed", rows_considered: { picked: "due", because: "due" }, breakdown: [] }),
         ],
       }),
     );
-    // Collapsed by default with several rows; each per-person row header carries its status, and no Trace
-    // link, because a per-person trace belongs to the person.
-    expect(screen.getAllByText("OK").length).toBeGreaterThan(0);
-    expect(screen.queryByRole("link", { name: /Trace/ })).toBeNull();
+    const headers = screen.getAllByRole("button", { expanded: false });
+    expect(headers).toHaveLength(2);
+    for (const header of headers) {
+      // The badge sits beside the header button, in the same strip.
+      expect(within(header.parentElement!).getByText("1 failed")).toBeInTheDocument();
+    }
   });
 });

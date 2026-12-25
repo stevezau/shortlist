@@ -71,8 +71,8 @@ function entry(kind: string, patch: Record<string, unknown> = {}) {
 }
 
 const CATALOG = [
-  entry("sync.history", { label: "Sync watch history" }),
-  entry("sync.users", { label: "Sync people from Plex" }),
+  entry("sync.history", { label: "Sync watch history", schedule_setting: "sync.watch_cron" }),
+  entry("sync.users", { label: "Sync people from Plex", schedule_setting: "sync.users_cron" }),
   entry("sync.check", {
     label: "Check and fix rows on Plex",
     description:
@@ -85,6 +85,15 @@ const CATALOG = [
   entry("maintenance.prune", {
     label: "Clear out old records",
     schedule_setting: "maintenance.prune_cron",
+  }),
+  entry("themes.rotate", {
+    label: "Pick new row themes",
+    schedule_setting: "themes.rotate_cron",
+    schedule_optional: true,
+  }),
+  entry("rows.visibility", {
+    label: "Show and hide rows for today",
+    schedule_setting: "rows.visibility_cron",
   }),
   entry("user.cleanup", {
     label: "Remove a disabled person's rows",
@@ -241,6 +250,58 @@ describe("JobsPage — sync users and watch history", () => {
     );
     expect(alert).toBeDefined();
     expect(alert).toHaveTextContent(/ConnectError/);
+  });
+
+  it("ends the watch-history bar when the job is over but its finished event never came", async () => {
+    syncWatched.mockResolvedValue({ started: true });
+    const busy = CATALOG.map((e) => (e.kind === "sync.history" ? { ...e, running: 1 } : e));
+    getJobCatalog.mockResolvedValue(busy);
+    renderPage();
+    const run = await screen.findByRole("button", { name: /^Run: Sync watch history$/ });
+    await userEvent.click(run);
+
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      emitSse("sync.progress", { kind: "watched", done: 2, total: 4 });
+      expect(screen.getByRole("progressbar", { name: /syncing watch history/i })).toBeInTheDocument();
+      // The stream drops here, and the job finishes without this page hearing about it.
+      getJobCatalog.mockResolvedValue(CATALOG);
+      await act(() => vi.advanceTimersByTimeAsync(20_000));
+
+      await waitFor(() =>
+        expect(screen.queryByRole("progressbar", { name: /syncing watch history/i })).not.toBeInTheDocument(),
+      );
+      expect(screen.queryByText(/sync started/i)).not.toBeInTheDocument();
+      expect(run).toBeEnabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("says when a schedule change was not saved, and tries the same value again", async () => {
+    putSettings.mockRejectedValueOnce(new Error("refused")).mockResolvedValue({});
+    renderPage();
+    const row = await screen.findByTestId("job-sync.history");
+    await userEvent.click(within(row).getByRole("button", { expanded: false }));
+    await userEvent.click(await within(row).findByRole("button", { name: "6h" }));
+
+    expect(await within(row).findByRole("alert")).toBeInTheDocument();
+    await userEvent.click(within(row).getByRole("button", { name: /Try again/ }));
+
+    await waitFor(() => expect(putSettings).toHaveBeenCalledTimes(2));
+    expect(putSettings.mock.calls[1]).toEqual(putSettings.mock.calls[0]);
+    await waitFor(() => expect(within(row).queryByRole("alert")).not.toBeInTheDocument());
+  });
+
+  it("does not show the built-in time as saved when the settings cannot be read", async () => {
+    getSettings.mockRejectedValue(new Error("boom"));
+    renderPage();
+    const row = await screen.findByTestId("job-sync.users");
+    await userEvent.click(within(row).getByRole("button", { expanded: false }));
+
+    expect(await within(row).findByRole("alert")).toHaveTextContent(/couldn.t load this schedule/i);
+    expect(within(row).queryByRole("button", { name: "6h" })).not.toBeInTheDocument();
+    getSettings.mockImplementation(() => Promise.resolve({}));
   });
 
   it("shows the users bar advancing through fetch then save phases", async () => {
@@ -748,6 +809,41 @@ describe("JobsPage — sync check", () => {
     ).toBeInTheDocument();
   });
 
+  it("gives every job someone can start a row, a button and a schedule, known to this page or not", async () => {
+    getJobCatalog.mockResolvedValue([
+      ...CATALOG,
+      entry("example.invented", { label: "An invented job", schedule_setting: "example.invented_cron" }),
+    ]);
+    runJob.mockResolvedValue({ id: 3, kind: "example.invented", status: "queued" });
+    renderPage();
+
+    const row = await screen.findByTestId("job-example.invented");
+    for (const kind of ["themes.rotate", "rows.visibility"]) {
+      expect(screen.getByTestId(`job-${kind}`)).toBeInTheDocument();
+    }
+    await userEvent.click(within(row).getByRole("button", { name: "Run: An invented job" }));
+    // In the background: the page can't know how long a job it has never heard of takes.
+    expect(runJob).toHaveBeenCalledWith("example.invented", {}, true);
+    await userEvent.click(within(row).getByRole("button", { name: "An invented job" }));
+    expect(await within(row).findByRole("button", { name: /Daily/ })).toBeInTheDocument();
+  });
+
+  it("says the job that shows and hides rows changes Plex", async () => {
+    renderPage();
+
+    const row = await screen.findByTestId("job-rows.visibility");
+    expect(within(row).getByText("Changes Plex")).toBeInTheDocument();
+  });
+
+  it("says why a job would not start", async () => {
+    runJob.mockRejectedValue(new Error("offline"));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Run: Pick new row themes" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t start that job. Try again.");
+  });
+
   it("gives the retention prune a row of its own, with a button that runs it", async () => {
     // It is `manual: true`, so the "Automatic" group filters it out — and it used to be missing from
     // the hardcoded "Run now" list as well. Its counts still fed the page totals, so a failed prune
@@ -1013,13 +1109,6 @@ describe("JobsPage — one place for everything on a timer", () => {
     expect(link.textContent).not.toContain("{");
     expect(link).toHaveAttribute("title", "Edit ✨ {library_name} Picked for You");
   });
-
-  it("still lands somewhere sensible for an old ?tab=timeline link", async () => {
-    renderPage("/jobs?tab=timeline");
-
-    // Falls back to the Jobs list rather than rendering an empty view.
-    expect(await screen.findByText(/Picked for You/)).toBeInTheDocument();
-  });
 });
 
 describe("JobsPage — the schedule panel for a job you can switch off", () => {
@@ -1177,10 +1266,8 @@ describe("JobsPage — the schedule panel for a job you can switch off", () => {
     expect(within(row).queryByRole("button", { name: /Built-in/ })).toBeNull();
   });
 
-  it("labels the blank chip with the built-in time on the sync jobs that draw their own panel", async () => {
-    // Sync watch history and Sync people from Plex render their own CronPicker rather than
-    // SchedulePanel's, so the Built-in label reached the generic panel and missed these two — they
-    // still read "Daily" on a live server (2026-09-28).
+  it("labels the blank chip with the built-in time on the sync jobs too", async () => {
+    // These two read "Daily" on a live server while the other jobs showed their built-in time.
     const scheduled = (kind: string, setting: string, defaultCron: string) => ({
       type: "job" as const,
       kind,

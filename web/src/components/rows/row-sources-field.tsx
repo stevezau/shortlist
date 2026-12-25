@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router";
 
+import { ErrorState } from "@/components/query-boundary";
 import { Segmented } from "@/components/segmented";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
@@ -61,8 +62,8 @@ export function RowSourcesField({
   );
   const custom = mode === "custom";
 
-  // Until the settings land we can't tell which sources are runnable, so the switches stay locked to
-  // keep the dependency notes accurate. The owner's CHOICE persists regardless (intent) — a source
+  // Until the settings land we can't tell which sources are runnable or what the global set is, so
+  // the switches stay locked and a row can't be moved off the global set. The owner's CHOICE persists regardless (intent) — a source
   // whose global key/curator isn't set yet no-ops in the engine and the row card badges it "Needs
   // setup", so it's never silently on-but-dead (matching the global Recommendations picker).
   const loaded = settings.data !== undefined;
@@ -93,15 +94,10 @@ export function RowSourcesField({
         onChange={chooseMode}
         options={[
           { value: "global", label: "Use global default" },
-          { value: "custom", label: "Choose for this row" },
+          { value: "custom", label: "Choose for this row", disabled: !loaded },
         ]}
       />
-      {settings.isError && (
-        <p role="alert" className="text-sm text-warning">
-          Couldn&rsquo;t check which sources your connections allow, so they
-          stay locked. Reload the page.
-        </p>
-      )}
+      {settings.isError && <ErrorState error={settings.error} onRetry={() => void settings.refetch()} />}
       {!custom ? (
         <p className="text-sm text-muted-foreground">
           This row uses the sources you enabled in{" "}

@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
@@ -6,9 +7,17 @@ import react from "@vitejs/plugin-react";
 // version that accepts it, which keeps test config colocated with the build config.
 import { defineConfig } from "vitest/config";
 
+import { devProxy } from "./dev-proxy";
+import { fontLicenses } from "./font-licenses";
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    fontLicenses((name) => readFileSync(new URL(`./node_modules/${name}/LICENSE`, import.meta.url), "utf-8")),
+  ],
   build: {
+    // The image ships these libraries minified, and their licences ask for the notice to go along.
+    license: { fileName: "third-party-licenses.md" },
     rolldownOptions: {
       output: {
         // Vendors that change rarely get their own long-cached chunks; every page is already its own
@@ -46,16 +55,11 @@ export default defineConfig({
     },
   },
   server: {
-    proxy: {
-      // Defaults to the port a deployed container uses, which is the common case: hack on the UI
-      // against a real backend with real data. Point it somewhere else when the backend is also
-      // changing, or when you don't want clicks landing on a live server:
-      //   SHORTLIST_API_PROXY=http://localhost:5960 pnpm dev   (see scripts/devrun.sh)
-      "/api": {
-        target: process.env.SHORTLIST_API_PROXY ?? "http://localhost:5959",
-        changeOrigin: true,
-      },
-    },
+    // Defaults to the port a deployed container uses, which is the common case: hack on the UI
+    // against a real backend with real data. Point it somewhere else when the backend is also
+    // changing, or when you don't want clicks landing on a live server:
+    //   SHORTLIST_API_PROXY=http://localhost:5960 pnpm dev   (see scripts/devrun.sh)
+    proxy: devProxy(process.env.SHORTLIST_API_PROXY ?? "http://localhost:5959"),
   },
   test: {
     environment: "jsdom",

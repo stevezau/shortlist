@@ -115,20 +115,25 @@ async function renderIndicator(first: Job[] = []) {
   };
 }
 
+beforeEach(() => {
+  getJobs.mockReset();
+  getJobs.mockResolvedValue([]);
+  getJobCatalog.mockReset();
+  getJobCatalog.mockResolvedValue([]);
+  getRuns.mockReset();
+  getRuns.mockResolvedValue([]);
+  getSchedule.mockReset();
+  getSchedule.mockResolvedValue({ jobs: [], rows: [] });
+  toastLoading.mockClear();
+  toastSuccess.mockClear();
+  toastError.mockClear();
+});
+
 describe("ActivityIndicator toasts", () => {
   beforeEach(() => {
-    getJobs.mockReset();
-    getJobCatalog.mockReset();
     getJobCatalog.mockResolvedValue([
-      { kind: "backup.take", label: "Remove someone's rows" },
+      { kind: "backup.take", label: "Back up the database" },
     ]);
-    getRuns.mockReset();
-    getRuns.mockResolvedValue([]);
-    getSchedule.mockReset();
-    getSchedule.mockResolvedValue({ jobs: [], rows: [] });
-    toastLoading.mockClear();
-    toastSuccess.mockClear();
-    toastError.mockClear();
   });
 
   it("shows no button while nothing is running or queued, and keeps observing the queue", async () => {
@@ -182,7 +187,7 @@ describe("ActivityIndicator toasts", () => {
     await poll([job({ id: 7, status: "done", detail: "Removed 2 rows" })]);
 
     await waitFor(() =>
-      expect(toastSuccess).toHaveBeenCalledWith("Remove someone's rows", {
+      expect(toastSuccess).toHaveBeenCalledWith("Back up the database", {
         id: "job-7",
         description: "Removed 2 rows",
       }),
@@ -195,7 +200,7 @@ describe("ActivityIndicator toasts", () => {
     await poll([job({ id: 8, status: "failed", error: "Plex is down" })]);
 
     await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith("Remove someone's rows", {
+      expect(toastError).toHaveBeenCalledWith("Back up the database", {
         id: "job-8",
         description: "Plex is down",
       }),
@@ -232,19 +237,9 @@ describe("ActivityIndicator toasts", () => {
 
 describe("ActivityIndicator — not announcing the same decision twice", () => {
   beforeEach(() => {
-    getJobs.mockReset();
-    getJobs.mockResolvedValue([]);
-    getJobCatalog.mockReset();
     getJobCatalog.mockResolvedValue([
       { kind: "user.cleanup", label: "Remove a disabled person's rows" },
     ]);
-    getRuns.mockReset();
-    getRuns.mockResolvedValue([]);
-    getSchedule.mockReset();
-    getSchedule.mockResolvedValue({ jobs: [], rows: [] });
-    toastLoading.mockClear();
-    toastSuccess.mockClear();
-    toastError.mockClear();
   });
 
   it("stays quiet when a per-user job SUCCEEDS — the page already said so by name", async () => {
@@ -263,6 +258,18 @@ describe("ActivityIndicator — not announcing the same decision twice", () => {
     ]);
 
     expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("puts up no spinner toast for a per-user job, since nothing would ever take it down", async () => {
+    const { poll } = await renderIndicator();
+
+    await poll([job({ id: 7, kind: "user.cleanup", status: "queued" })]);
+    await poll([job({ id: 7, kind: "user.cleanup", status: "running" })]);
+    await poll([job({ id: 7, kind: "user.cleanup", status: "done" })]);
+    await act(async () => {});
+
+    expect(screen.queryByRole("button", { name: /Background work/ })).toBeNull();
+    expect(toastLoading).not.toHaveBeenCalled();
   });
 
   it("still announces a per-user job that FAILS", async () => {
@@ -284,14 +291,10 @@ describe("ActivityIndicator — not announcing the same decision twice", () => {
 
 describe("ActivityIndicator — queued vs running", () => {
   beforeEach(() => {
-    getJobs.mockReset();
-    getJobCatalog.mockReset();
     getJobCatalog.mockResolvedValue([
       { kind: "privacy.sync", label: "Privacy sync" },
       { kind: "backup.take", label: "Back up the database" },
     ]);
-    getRuns.mockReset();
-    getSchedule.mockReset();
     getSchedule.mockResolvedValue({
       jobs: [
         {
@@ -311,9 +314,6 @@ describe("ActivityIndicator — queued vs running", () => {
       ],
       rows: [],
     });
-    toastLoading.mockClear();
-    toastSuccess.mockClear();
-    toastError.mockClear();
   });
 
   async function open() {
@@ -396,6 +396,27 @@ describe("ActivityIndicator — queued vs running", () => {
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
     );
+  });
+
+  it("stays closed for the next job when the last one finished with the panel open", async () => {
+    const { poll } = await renderIndicator([job({ id: 1, status: "running" })]);
+    await open();
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    await poll([job({ id: 1, status: "done" })]);
+    await poll([job({ id: 2, status: "running" })]);
+
+    expect(await screen.findByRole("button", { name: /Background work/ })).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("does not paint the in-progress count red for a job that failed earlier", async () => {
+    await renderIndicator([
+      job({ id: 1, status: "running" }),
+      job({ id: 2, status: "failed", error: "Plex is down" }),
+    ]);
+
+    expect(await screen.findByText("1")).not.toHaveClass("bg-destructive");
   });
 
   it("closes on Escape", async () => {

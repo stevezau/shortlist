@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { UserRowsSection } from "@/components/user-detail/user-row-card";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import type { RowOverridePatch, User, UserRow } from "@/lib/types";
+import type { RowOverridePatch, User } from "@/lib/types";
+import { userRow as row } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
 const { getUserRows, setUserRowOverride, getHistoryMix, blockSeed, unblockSeed, getSettings } = vi.hoisted(() => ({
@@ -39,31 +40,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
 });
 
 const USER: User = makeUser({ id: 7, history_depth: 40 });
-
-function row(patch: Partial<UserRow> = {}): UserRow {
-  return {
-    collection_id: 3,
-    slug: "picked",
-    name: "Picked for You",
-    media: "both",
-    library: "",
-    section_key: "",
-    size: 15,
-    recent_count: 10,
-    favourite_count: 0,
-    older_count: 0,
-    is_default: true,
-    muted: false,
-    override: {
-      row_size: null,
-      recent_count: null,
-      favourite_count: null,
-      older_count: null,
-    },
-    picks: [],
-    ...patch,
-  };
-}
 
 function renderSection() {
   const client = new QueryClient({
@@ -252,6 +228,38 @@ describe("UserRowCard", () => {
 
   // "15 titles" sat directly above a list offering "Show all 10 (+5)" — the configured ceiling
   // beside the delivered count, reading as one number disagreeing with itself (audit, Sep 2026).
+  it("keeps the other library's saved size when this library's card is edited", async () => {
+    // One movies-and-shows row delivers to two libraries: two cards, one override on the server.
+    let override = row().override;
+    getUserRows.mockImplementation(async () => [
+      row({ library: "Movies", section_key: "1", override }),
+      row({ library: "TV Shows", section_key: "2", override }),
+    ]);
+    setUserRowOverride.mockImplementation(async (_id: number, _collection: number, patch: RowOverridePatch) => {
+      override = { ...override, ...patch };
+      return {};
+    });
+    renderSection();
+    const [movies, shows] = await screen.findAllByRole("button", { name: /Customize for this person/i });
+    await userEvent.click(movies!);
+    await userEvent.click(shows!);
+    const [moviesSize] = screen.getAllByRole("switch", { name: /Custom row size for this person/i });
+
+    await userEvent.click(moviesSize!);
+    await waitFor(() => expect(setUserRowOverride).toHaveBeenCalledWith(7, 3, { row_size: 15 }), { timeout: 3000 });
+    // The second card shows what the first saved, without being reloaded.
+    await waitFor(() => {
+      for (const sizeSwitch of screen.getAllByRole("switch", { name: /Custom row size for this person/i })) {
+        expect(sizeSwitch).toBeChecked();
+      }
+    });
+    const depthSwitches = screen.getAllByRole("switch", { name: /Custom watch-history depth for this person/i });
+    await userEvent.click(depthSwitches[1]!);
+
+    await waitFor(() => expect(setUserRowOverride).toHaveBeenCalledTimes(2), { timeout: 3000 });
+    expect(setUserRowOverride).toHaveBeenLastCalledWith(7, 3, { recent_count: 10 });
+  });
+
   it("says what was delivered out of what the row allows, not just the ceiling", async () => {
     getUserRows.mockResolvedValue([
       row({

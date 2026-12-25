@@ -100,11 +100,14 @@ function okTrace(
 
 describe("TraceView", () => {
   it("uses real library names as tabs, never a hardcoded 'Movies'/'TV Shows' when a name exists", () => {
-    render(<TraceView data={okTrace()} />);
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((t) => t.textContent)).toContainEqual(
-      expect.stringContaining("Movies"),
-    );
+    // A library called something the fallback labels never say.
+    const data = okTrace();
+    data.trace.seeds = data.trace.seeds?.map((seed) => ({ ...seed, library: "Kids Films" }));
+    data.breakdown = data.breakdown?.map((entry) => ({ ...entry, library_title: "Kids Films" }));
+    render(<TraceView data={data} />);
+
+    expect(screen.getByRole("tab", { name: /Kids Films/ })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: /Movies/ })).toBeNull();
   });
 
   it("says a tab's count is every row's titles in that library, not one row's", () => {
@@ -410,7 +413,7 @@ describe("TraceView", () => {
     // Grounded: 1 pick from 1 source and 1 watched title.
     expect(within(ordered).getByText(/1 source/)).toBeTruthy();
     expect(
-      within(ordered).getByText(/1 different title you watched/),
+      within(ordered).getByText(/1 different title they watched/),
     ).toBeTruthy();
   });
 
@@ -595,20 +598,26 @@ describe("TraceView", () => {
     expect(within(searched).getByText(/queued for your approval/)).toBeTruthy();
   });
 
-  it("a skipped person sees the reason, not a 'predates tracing' excuse", () => {
-    // A cold-start person whose rows are set to skip has a reason and no per-library stages. The
-    // EmptyState below the banner blamed a legacy run for what was a deliberate skip — two
-    // explanations for one absence, one of them wrong.
-    const data = okTrace({
-      status: "cold_start",
-      reason: "Not enough watch history yet — 0 of 10 titles.",
-      trace: {},
-    }) as RunUserTraceResponse;
+  /** A person whose run got as far as reading history and found nothing to place in any library. */
+  const noLibraries = (reason: string | null) =>
+    okTrace({
+      status: reason ? "cold_start" : "ok",
+      reason,
+      trace: { history: { total: 0, recent: [], watched_movies: 0, watched_shows: 0 } },
+      breakdown: [],
+    });
 
-    render(<TraceView data={data} />);
+  it("gives a skipped person the reason alone, not a second 'no detail' explanation", () => {
+    render(<TraceView data={noLibraries("Not enough watch history yet — 0 of 10 titles.")} />);
 
-    expect(screen.getByText(/not enough watch history yet/i)).toBeTruthy();
-    expect(screen.queryByText(/predates library-level tracing/i)).toBeNull();
+    expect(screen.getByText(/not enough watch history yet/i)).toBeInTheDocument();
+    expect(screen.queryByText("No per-library detail for this run")).toBeNull();
+  });
+
+  it("says there is no per-library detail when nothing explains the gap", () => {
+    render(<TraceView data={noLibraries(null)} />);
+
+    expect(screen.getByText("No per-library detail for this run")).toBeInTheDocument();
   });
 
   it("does not call a delivered person 'skipped' just because they carry a reason", () => {
@@ -630,14 +639,12 @@ describe("TraceView", () => {
     expect(screen.getByText(/Where Shortlist searched/)).toBeTruthy();
   });
 
-  it("still renders the library tabs when a reason coexists with stages", () => {
-    // The other half of the same ternary: suppressing the EmptyState must not suppress the tabs.
-    const data = okTrace({ reason: "Heads up about this run" });
+  it("shows a cold-start person both why they were skipped and their libraries", () => {
+    render(<TraceView data={okTrace({ status: "cold_start", reason: "Heads up about this run" })} />);
 
-    render(<TraceView data={data} />);
-
-    expect(screen.getByText(/heads up about this run/i)).toBeTruthy();
-    expect(screen.getByText(/Where Shortlist searched/)).toBeTruthy();
+    expect(screen.getByText(/skipped this person/i)).toBeInTheDocument();
+    expect(screen.getByText(/heads up about this run/i)).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /Movies/ })).toBeInTheDocument();
   });
 });
 
@@ -1095,29 +1102,70 @@ describe("TraceView — why a title won or lost", () => {
 });
 
 describe("TraceView for a shared row", () => {
-  // A shared row belongs to nobody, so every "they / their" in this view is wrong for it — and it
-  // records no per-person history stage at all, by design.
-  const sharedData = {
-    username: "👥 Popular Movies on Home Server",
-    display_name: "👥 Popular Movies on Home Server",
-    status: "ok",
-    error: null,
-    reason: null,
-    requests: {},
-    trace: { gathers: [{ library: "Movies", media: "movie", sources: [] }] },
-    breakdown: [],
-  } as unknown as RunUserTraceResponse;
+  /** What the engine records for a shared row (`rows._shared_row`): a `history` tally of how many
+   *  people watched each title, with no library on any entry, and a breakdown whose picks name no
+   *  source and no watched title. No seeds and no gathers: nothing is searched for. */
+  function sharedTrace(
+    recent: TraceWatch[] = [
+      {
+        title: "Toy Story: 3 people watched it",
+        media: "movie",
+        library: "",
+        year: 1995,
+        watched_at: null,
+        rating: null,
+        rating_blocked: false,
+      },
+    ],
+  ): RunUserTraceResponse {
+    return okTrace({
+      username: "Shared · popular",
+      display_name: "👥 Popular Movies on Home Server",
+      trace: {
+        history: {
+          total: recent.length,
+          recent,
+          watched_movies: recent.length,
+          watched_shows: 0,
+          watched_by_library: {},
+        },
+      },
+      breakdown: okTrace().breakdown?.map((entry) => ({
+        ...entry,
+        row_slug: "popular",
+        row_title: "👥 Popular Movies on Home Server",
+        picks: entry.picks.map((pick) => ({ ...pick, reason: "3 people watched it" })),
+      })),
+    });
+  }
+
+  const renderShared = (data: RunUserTraceResponse) =>
+    render(<TraceView data={data} rowName="👥 Popular {library_name} on Home Server" sharedRow />);
 
   it("drops the person framing and names the row as the run page does", () => {
-    render(
-      <TraceView data={sharedData} rowName="👥 Popular {library_name} on Home Server" sharedRow />,
-    );
+    renderShared(sharedTrace());
 
     expect(
       screen.getByRole("heading", { name: /How Shortlist picked for 👥 Popular on Home Server/ }),
     ).toBeInTheDocument();
     expect(screen.getByText(/what the server watched through to what went in the row/i)).toBeInTheDocument();
     expect(screen.queryByText(/what they watched through/i)).not.toBeInTheDocument();
+  });
+
+  it("describes what the server watched, with each title's watcher count", () => {
+    renderShared(sharedTrace());
+
+    expect(screen.getByText("What the server watched in Movies")).toBeInTheDocument();
+    expect(screen.getByText(/it records no single person's history/)).toBeInTheDocument();
+    expect(screen.getByText("Toy Story: 3 people watched it (1995)")).toBeInTheDocument();
+    expect(screen.queryByText(/What they watched recently in/)).toBeNull();
+    expect(screen.getByText("What went in Movies, and why")).toBeInTheDocument();
+  });
+
+  it("says the titles are pooled across the audience when the tally holds none to list", () => {
+    renderShared(sharedTrace([]));
+
+    expect(screen.getByText(/Pooled across everyone in this row's audience/)).toBeInTheDocument();
   });
 });
 
@@ -1343,7 +1391,7 @@ describe("Trace step navigation", () => {
     vi.stubGlobal("matchMedia", vi.fn().mockReturnValue({ matches: true }));
     render(<TraceView data={okTrace()} />);
     fireEvent.change(screen.getByRole("combobox", { name: "Trace step" }), { target: { value: "Movies-searched" } });
-    expect(scroll).toHaveBeenLastCalledWith({ top: 734, behavior: "instant" });
+    expect(scroll).toHaveBeenLastCalledWith({ top: 734, behavior: "auto" });
   });
   it("tracks the heading below the measured picker when scrolling between steps", () => {
     const { setSearchedTop } = layout();
@@ -1512,5 +1560,246 @@ describe("TraceView — the stage counts", () => {
     expect(screen.getByText("today")).toBeInTheDocument();
     expect(screen.getByText("yesterday")).toBeInTheDocument();
     expect(screen.queryByText("5000 days ago")).not.toBeInTheDocument();
+  });
+});
+
+describe("Trace wording", () => {
+  const orderedStep = () =>
+    screen.getByText(/How the shortlist was ordered/).closest("section") as HTMLElement;
+
+  it("talks about the person in the third person, and counts one of each in the singular", () => {
+    const data = okTrace();
+    const pick = data.breakdown?.[0]?.picks?.[0];
+    const source = data.trace.gathers?.[0]?.sources?.[0];
+    if (!pick || !source) throw new Error("fixture must have a delivered pick and a source");
+    pick.sources = ["tmdb_similar"];
+    pick.seed_title = "Toy Story";
+    source.source = "tmdb_discover";
+    render(<TraceView data={data} />);
+
+    expect(within(orderedStep()).getByText(/how recently they watched/)).toBeTruthy();
+    expect(within(orderedStep()).getByText(/The order it produced for Picked for Sarah \(1 pick\)/)).toBeTruthy();
+    expect(within(orderedStep()).getByText(/This pick came from/)).toBeTruthy();
+    expect(screen.getByText("In their genres")).toBeTruthy();
+  });
+
+  it("says a shared row is ordered by how many people watched, and counts no sources", () => {
+    render(<TraceView data={okTrace()} sharedRow />);
+
+    expect(within(orderedStep()).getByText(/ordered by how many people watched them/)).toBeTruthy();
+    expect(within(orderedStep()).queryByText(/how recently/)).toBeNull();
+    expect(within(orderedStep()).queryByText(/came from/)).toBeNull();
+  });
+
+  it("says a failed shared row failed for this row", () => {
+    render(<TraceView data={okTrace({ status: "error", error: "boom" })} sharedRow />);
+
+    expect(screen.getByText("This run failed for this row")).toBeTruthy();
+  });
+
+  it("names both types in words when one library name holds movies and TV", () => {
+    const data = okTrace();
+    const seed = data.trace.seeds?.[0];
+    if (!seed) throw new Error("fixture must have a seed");
+    data.breakdown = [];
+    data.trace.seeds = [
+      { ...seed, library: "Kids" },
+      { ...seed, library: "Kids", media: "show", tmdb_id: 1 },
+      { ...seed, library: "Movies", tmdb_id: 2 },
+    ];
+    render(<TraceView data={data} />);
+
+    expect(
+      screen.getByText(
+        "Searched in every source for movies and TV shows, and shared across your movie and TV libraries.",
+      ),
+    ).toBeTruthy();
+  });
+});
+
+describe("TraceView — a watchlist row", () => {
+  /** `engine/watchlist_row.py`: one `selection` entry per library, carrying every saved title. */
+  const watchlistEntry: TraceSelection & {
+    watchlist: { tmdb_id: number; media_type: "movie"; title: string; result: string }[];
+  } = {
+    row: "from-your-watchlist",
+    library: "Movies",
+    decision: "watchlist",
+    size: 15,
+    delivered: 1,
+    candidates: 2,
+    pick_order: "watchlist",
+    watchlist: [
+      { tmdb_id: 863, media_type: "movie", title: "Toy Story 2", result: "in_row" },
+      { tmdb_id: 920, media_type: "movie", title: "Cars", result: "watched" },
+    ],
+  };
+  const history = {
+    total: 1,
+    recent: [],
+    watched_movies: 1,
+    watched_shows: 0,
+    watched_by_library: { Movies: { movie: 1, show: 0 } },
+  };
+  const watchlistRow = okTrace().breakdown.map((b) => ({
+    ...b,
+    row_slug: "from-your-watchlist",
+    row_title: "From your watchlist",
+  }));
+  const watchlistOnly = () =>
+    okTrace({ trace: { history, seeds: [], gathers: [], selection: [watchlistEntry] }, breakdown: watchlistRow });
+
+  it("lists each saved title and what became of it, and narrates no search or ranking", () => {
+    render(<TraceView data={watchlistOnly()} />);
+
+    expect(screen.getByText("What was on their watchlist")).toBeInTheDocument();
+    expect(screen.getByText("2 saved titles looked at")).toBeInTheDocument();
+    const cars = screen.getByRole("row", { name: /Cars/ });
+    expect(within(cars).getByText("Already watched")).toBeInTheDocument();
+    expect(screen.queryByText(/What they watched recently/)).toBeNull();
+    expect(screen.queryByText(/Where Shortlist searched/)).toBeNull();
+    expect(screen.queryByText(/What survived/)).toBeNull();
+    expect(screen.queryByText(/How the shortlist was ordered/)).toBeNull();
+  });
+
+  it("leaves the watchlist out of the shortlist count and the ranked rows of a mixed library", () => {
+    const data = okTrace();
+    data.trace.selection = [
+      { row: "picked-for-you", library: "Movies", decision: "rebuilt", size: 10, delivered: 2, candidates: 7 },
+      watchlistEntry,
+    ];
+    data.breakdown = [...data.breakdown, ...watchlistRow];
+    render(<TraceView data={data} />);
+
+    const shortlisted = screen.getByRole("heading", { name: /What survived/ });
+    expect(shortlisted).toHaveTextContent("7 titles");
+    const ordered = screen.getByRole("heading", { name: /How the shortlist was ordered/ }).closest("section");
+    expect(within(ordered!).getByText(/The order it produced for Picked for Sarah/)).toBeInTheDocument();
+    expect(within(ordered!).queryByText(/From your watchlist/)).toBeNull();
+    expect(screen.getByText("What was on their watchlist")).toBeInTheDocument();
+  });
+
+  it("gives requests and watchlist rows alone their two list steps and nothing else", () => {
+    const data = watchlistOnly();
+    data.trace.selection = [
+      { row: "your-requests", library: "Movies", decision: "requests", size: 15, delivered: 0, requests: [] },
+      watchlistEntry,
+    ];
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText("What they asked for")).toBeInTheDocument();
+    expect(screen.getByText("What was on their watchlist")).toBeInTheDocument();
+    expect(screen.queryByText(/Where Shortlist searched/)).toBeNull();
+    expect(screen.queryByText(/How the shortlist was ordered/)).toBeNull();
+  });
+});
+
+describe("TraceView — a shared row is a tally", () => {
+  const tally = () =>
+    okTrace({
+      trace: {
+        history: { total: 0, recent: [], watched_movies: 3, watched_shows: 0, watched_by_library: {} },
+      },
+    });
+
+  it("says how the titles were counted, and narrates no search or scoring", () => {
+    render(<TraceView data={tally()} sharedRow />);
+
+    const chosen = screen.getByRole("heading", { name: "How these titles were chosen" }).closest("section");
+    expect(within(chosen!).getByText(/ordered by how many people watched them/)).toBeInTheDocument();
+    expect(screen.queryByText(/Where Shortlist searched/)).toBeNull();
+    expect(screen.queryByText(/No candidate sources ran/)).toBeNull();
+    expect(screen.queryByText(/Scored and ordered by code/)).toBeNull();
+  });
+});
+
+describe("TraceView — what went wrong with a source, and what the searches returned", () => {
+  /** The returned-titles list sits in the shortlist step, which needs the row's own record. */
+  const shortlisted = () => {
+    const data = okTrace();
+    data.trace.selection = [
+      { row: "picked-for-you", library: "Movies", decision: "rebuilt", size: 10, delivered: 2, candidates: 2 },
+    ];
+    return data;
+  };
+
+  /** The fixture's one search source, to change in place. */
+  const firstSource = (data: RunUserTraceResponse) => {
+    const source = data.trace?.gathers?.[0]?.sources?.[0];
+    if (!source) throw new Error("the fixture has no source");
+    return source;
+  };
+
+  it("says why a source could not be reached", () => {
+    const data = okTrace();
+    const source = firstSource(data);
+    source.status = "failed";
+    source.detail = "TMDB answered 503";
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText(/Couldn’t reach it/)).toHaveTextContent("TMDB answered 503");
+  });
+
+  it("says why the AI web search failed", () => {
+    const data = okTrace();
+    data.trace?.gathers?.[0]?.sources?.push({
+      source: "llm_web",
+      status: "failed",
+      contributed: 0,
+      detail: "the model ran out of time",
+    });
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText(/Couldn’t reach it/)).toHaveTextContent("the model ran out of time");
+  });
+
+  it("claims the complete list only when every return was recorded", () => {
+    render(<TraceView data={shortlisted()} />);
+    expect(screen.getByText("What happened to all 2 titles the searches returned")).toBeInTheDocument();
+  });
+
+  it("says when the list is only the recorded part of what was returned", () => {
+    const data = shortlisted();
+    const query = firstSource(data).queries?.[0];
+    if (!query) throw new Error("the fixture has no search");
+    query.total = 40;
+    render(<TraceView data={data} />);
+
+    expect(screen.getByText("What happened to the 2 returned titles the run recorded")).toBeInTheDocument();
+  });
+});
+
+describe("TraceView — the library tabs", () => {
+  const twoLibraries = () => {
+    const data = okTrace();
+    data.breakdown = [
+      ...data.breakdown,
+      { ...data.breakdown[0]!, library_key: "2", library_title: "4K Movies" },
+    ];
+    return data;
+  };
+
+  it("moves between libraries with the arrow, Home and End keys", async () => {
+    render(<TraceView data={twoLibraries()} />);
+    const [first, second] = screen.getAllByRole("tab");
+    first!.focus();
+
+    await userEvent.keyboard("{ArrowRight}");
+    expect(second).toHaveFocus();
+    expect(second).toHaveAttribute("aria-selected", "true");
+    await userEvent.keyboard("{ArrowRight}");
+    expect(first).toHaveFocus();
+    await userEvent.keyboard("{End}");
+    expect(second).toHaveFocus();
+    await userEvent.keyboard("{Home}");
+    expect(first).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("names the open library's panel by its tab", async () => {
+    render(<TraceView data={twoLibraries()} />);
+    await userEvent.click(screen.getByRole("tab", { name: /4K Movies/ }));
+
+    const panel = screen.getByRole("tabpanel", { name: /4K Movies/ });
+    expect(screen.getByRole("tab", { name: /4K Movies/ })).toHaveAttribute("aria-controls", panel.id);
   });
 });

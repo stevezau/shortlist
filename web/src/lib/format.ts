@@ -89,15 +89,14 @@ export function formatSize(bytes: number): string {
  *  `duration_ms: null`, which must not render as the literal "nullms". */
 export function formatDuration(ms: number | null): string {
   if (ms === null) return "—";
-  if (ms < 1000) return `${ms}ms`;
-  const seconds = ms / 1000;
-  if (seconds < 60) return `${seconds.toFixed(1)}s`;
-  const minutes = Math.floor(seconds / 60);
-  if (minutes >= 60) {
-    const total = Math.round(seconds / 60);
-    return `${Math.floor(total / 60)}h ${total % 60}m`;
-  }
-  return `${minutes}m ${Math.round(seconds % 60)}s`;
+  // Each unit is chosen from the value rounded the way that unit shows it, so a part never reads 60.
+  if (Math.round(ms) < 1000) return `${Math.round(ms)}ms`;
+  const tenths = Math.round(ms / 100);
+  if (tenths < 600) return `${(tenths / 10).toFixed(1)}s`;
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
+  const minutes = Math.round(ms / 60_000);
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
 }
 
 /** Wall-clock a run took: finished − started in ms, or null while it's still running / unparseable. */
@@ -132,6 +131,7 @@ const RUN_STATUS_LABELS: Record<string, string> = {
   skipped: "Skipped",
   pending: "Pending",
   running: "Running",
+  queued: "Queued",
 };
 
 /** Keyed on the server's own trigger words (`Run.trigger`). */

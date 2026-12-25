@@ -62,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  window.history.replaceState(null, "", window.location.pathname);
 });
 
 describe("Row section jump list", () => {
@@ -112,6 +113,29 @@ describe("Row section jump list", () => {
     expect(scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" });
     expect(screen.getByRole("heading", { name: "Who gets it" })).toHaveFocus();
     expect(link).toHaveAttribute("aria-current", "location");
+    // The address follows the jump, so the section can be linked to.
+    expect(window.location.hash).toBe("#who-gets-it");
+  });
+
+  /** A page 2000px tall in an 800px window, scrolled to `scrollY`; 1200 is the very bottom. */
+  function scrollTo(scrollY: number) {
+    vi.spyOn(document.documentElement, "scrollHeight", "get").mockReturnValue(2000);
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(800);
+    vi.spyOn(window, "scrollY", "get").mockReturnValue(scrollY);
+    act(() => void window.dispatchEvent(new Event("scroll")));
+  }
+
+  it("makes the last section current at the bottom of the page, even if it never reaches the top", () => {
+    render(<Example />);
+    scrollTo(1200);
+    expect(screen.getByRole("link", { name: "Danger zone" })).toHaveAttribute("aria-current", "location");
+  });
+
+  it("leaves the current section alone while the page can still scroll", () => {
+    render(<Example />);
+    inView("schedule");
+    scrollTo(900);
+    expect(screen.getByRole("link", { name: "Schedule" })).toHaveAttribute("aria-current", "location");
   });
 
   it("jumps without animation when reduced motion is asked for", async () => {

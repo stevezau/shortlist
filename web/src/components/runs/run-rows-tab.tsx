@@ -5,7 +5,7 @@ import {
   Layers,
   Telescope,
 } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Link } from "react-router";
 
 import { PickList } from "@/components/pick-list";
@@ -228,6 +228,8 @@ function RowCard({
     : false;
   const [open, setOpen] = useState(defaultOpen || inThisRow);
   const [picked, setPicked] = useState(inThisRow ? (focusUser ?? "") : "");
+  // Per card: several rows can be open at once, each with the same people in it.
+  const panelId = useId();
   const shared = group.shared;
   const libraries = libraryLabel(group);
   const time = rowTimeMs(group);
@@ -369,15 +371,19 @@ function RowCard({
               results={results}
               selected={chosen?.slug ?? ""}
               onSelect={setPicked}
-              // The card header two lines above already says "10 of 46 people done".
-              showSummary={false}
+              panelId={panelId}
               costBySlug={costBySlug}
               builtBySlug={builtBySlug}
               newBySlug={newBySlug}
               notPrivate={notPrivate}
               liveBySlug={liveBySlug}
             />
-            <div className="min-w-0">
+            <div
+              role="tabpanel"
+              id={panelId}
+              aria-labelledby={chosen ? `${panelId}-${chosen.slug}` : undefined}
+              className="min-w-0"
+            >
               {decision && decision !== "due" && (
                 <p className="mb-3 text-sm text-muted-foreground">
                   This row was {DECISION_LABEL[decision] ?? decision} on this
@@ -448,7 +454,7 @@ export function RunRowsTab({
               : run.error
                 ? "This run stopped before it built any rows"
                 : run.status === "aborted"
-                  ? "This run was cancelled before it built any rows"
+                  ? "This run was stopped before it built any rows"
                   : "This run built no rows"}
           </p>
           <p className="text-muted-foreground">

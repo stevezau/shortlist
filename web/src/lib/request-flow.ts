@@ -53,12 +53,20 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
   const { viaSeerr, autoSend, everythingAutoSends, seerrApproves, maxPerRun } =
     input;
 
+  // What goes without asking, ending at the per-run cap: the overflow waits whatever the bars say.
+  const sentWithoutAsking = (destination: string) =>
+    `Titles that clear the higher bars below ${destination} as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes, with everything else that clears your guardrails.`;
+
   if (!viaSeerr) {
     // The Arr route has only ever had one gate, so there is nothing to disentangle.
+    if (!autoSend)
+      return {
+        summary: `Every title that clears your guardrails ${HERE}. Nothing is sent to Radarr or Sonarr without you.`,
+      };
     return {
-      summary: autoSend
-        ? `Titles that clear the higher bars below go to Radarr or Sonarr as soon as a run finds them. Everything else that clears your guardrails ${HERE}.`
-        : `Every title that clears your guardrails ${HERE}. Nothing is sent to Radarr or Sonarr without you.`,
+      summary: everythingAutoSends
+        ? `Your bars match your guardrails, so titles that clear them go to Radarr or Sonarr as soon as a run finds them, up to ${maxPerRun} per run. The rest wait here for your yes.`
+        : sentWithoutAsking("go to Radarr or Sonarr"),
     };
   }
 
@@ -109,7 +117,7 @@ export function describeRequestFlow(input: RequestFlowInput): RequestFlow {
     };
   }
 
-  const summary = `Titles that clear the higher bars below ${landsInPlural} as soon as a run finds them. Everything else that clears your guardrails ${HERE}.`;
+  const summary = sentWithoutAsking(landsInPlural);
   return seerrApproves === "none"
     ? {
         summary,

@@ -91,6 +91,25 @@ describe("describeRequestFlow", () => {
     });
   });
 
+  describe("the per-run cap on automatic sending", () => {
+    it.each([
+      ["Radarr/Sonarr, higher bars", { viaSeerr: false, everythingAutoSends: false }],
+      ["Radarr/Sonarr, bars at the guardrails", { viaSeerr: false, everythingAutoSends: true }],
+      ["Overseerr, higher bars", { viaSeerr: true, everythingAutoSends: false }],
+    ])("is stated for %s, with the overflow left waiting", (_case, over) => {
+      const { summary } = seerr({ ...over, maxPerRun: 3 });
+
+      expect(summary).toMatch(/up to 3 per run\. The rest wait here/);
+    });
+
+    it("never speaks of higher bars on Radarr/Sonarr when the bars match the guardrails", () => {
+      const { summary } = seerr({ viaSeerr: false, everythingAutoSends: true });
+
+      expect(summary).toMatch(/Your bars match your guardrails/);
+      expect(summary).not.toMatch(/higher bars/);
+    });
+  });
+
   describe("approving the same title twice", () => {
     it("names it when auto-send is off and the account cannot approve", () => {
       const flow = seerr({ autoSend: false, seerrApproves: "none" });

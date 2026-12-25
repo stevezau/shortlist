@@ -51,7 +51,7 @@ export function DefaultsSection({ settings }: { settings: Settings }) {
       id="row-defaults"
       modifiedCount={countModified([mName, mSize])}
       title="Row defaults"
-      description="Default name and size for new rows."
+      description="The name and size of the Picked for You row. A new name is applied on Plex for everyone straight away."
     >
       {!inSaveBar && (
         <SaveStatus
