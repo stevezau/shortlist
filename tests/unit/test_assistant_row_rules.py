@@ -46,3 +46,59 @@ def test_clearing_the_theme_of_a_row_with_an_explore_setting_resets_it(sessions)
         update_row_in_session(session, None, row.id, {"theme_id": None})
 
         assert (row.theme_id, row.theme_mode, row.theme_days) == (None, "fixed", None)
+
+
+def _rows(session, *rows: Collection) -> list[int]:
+    _default_row(session)
+    session.add_all(rows)
+    session.commit()
+    return [row.id for row in rows]
+
+
+@pytest.mark.parametrize("edit", [{"size": 12}, {"name": "Twins", "size": 12}, {"media": "movie"}])
+def test_a_row_whose_title_already_clashes_can_still_be_edited(sessions, edit):
+    """The web app allows these: only a clash the edit ADDS is refused."""
+    with sessions() as session:
+        first, _ = _rows(session, Collection(slug="one", name="Twins"), Collection(slug="two", name="Twins"))
+
+        update_row_in_session(session, None, first, edit, library_sections=[])
+
+        assert session.get(Collection, first).name == "Twins"
+
+
+def test_renaming_onto_another_rows_title_is_still_refused(sessions):
+    with sessions() as session:
+        first, _ = _rows(session, Collection(slug="one", name="Mine"), Collection(slug="two", name="Twins"))
+
+        with pytest.raises(HTTPException) as refused:
+            update_row_in_session(session, None, first, {"name": "Twins"})
+
+        assert refused.value.status_code == 422
+
+
+def test_an_edit_is_judged_only_on_what_it_touches(sessions):
+    """A stored combination that is no longer allowed must not make the rest of the row unsavable."""
+    with sessions() as session:
+        (row,) = _rows(session, Collection(slug="odd", name="{season} picks"))
+
+        update_row_in_session(session, None, row, {"size": 12})
+
+        assert session.get(Collection, row).size == 12
+
+
+def test_taking_on_a_theme_that_titles_the_row_like_another_is_refused(sessions):
+    """Refused even for a row nobody receives yet, where there is no person for the per-person check to find."""
+    with sessions() as session:
+        theme = Theme(slug="heists", name="Heists")
+        session.add(theme)
+        session.flush()
+        row, _ = _rows(
+            session,
+            Collection(slug="one", name="{theme}", audience="subset"),
+            Collection(slug="two", name="Heists"),
+        )
+
+        with pytest.raises(HTTPException) as refused:
+            update_row_in_session(session, None, row, {"theme_id": theme.id})
+
+        assert refused.value.status_code == 422
