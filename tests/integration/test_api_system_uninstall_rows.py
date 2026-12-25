@@ -154,6 +154,16 @@ class TestARowStillOnTheServer:
             summary = session.query(Event).filter_by(scope="system.uninstall").one()
         assert "still on Plex" in summary.message["stopped_by"]
 
+    def test_a_surviving_row_with_no_label_stops_the_restore_too(self, client, server):
+        library, plextv = server
+        library.add("Picked for You" + row_marker(SARAH_ID), survives_delete=True)
+
+        response = uninstall(client)
+
+        assert response.status_code == 500
+        assert "still on Plex" in response.json()["detail"]
+        plextv.update_user_filters.assert_not_called()
+
 
 class TestADeleteThatFails:
     def test_only_the_rows_plex_deleted_are_recorded_as_deleted(self, client, server):
