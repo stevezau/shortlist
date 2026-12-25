@@ -181,6 +181,15 @@ describe("small formatters", () => {
     expect(formatDuration(3600 * 1000)).toBe("1h 0m");
   });
 
+  it.each([
+    [999.6, "1.0s"],
+    [59_960, "1m 0s"],
+    [119_700, "2m 0s"],
+    [3_599_800, "1h 0m"],
+  ])("formatDuration carries %d ms over to %s", (ms, shown) => {
+    expect(formatDuration(ms)).toBe(shown);
+  });
+
   it("renderRowName fills the season placeholders with a sample season", () => {
     expect(renderRowName("{season_emoji} {season} picks")).toBe("🎄 Christmas picks");
   });
