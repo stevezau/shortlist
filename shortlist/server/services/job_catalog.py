@@ -21,6 +21,12 @@ NOTIFY_BACKOFF_S = (60, 300, 1800, 3600, 10800)
 NOTIFY_ATTEMPTS = len(NOTIFY_BACKOFF_S) + 1
 
 
+# `run.promote` is queued at boot, and after a host reboot Plex can be many minutes behind Shortlist. Until it
+# succeeds the rows stay hidden, so it keeps trying for about two hours. Attempts are sized as for notify.
+RUN_PROMOTE_BACKOFF_S = (30, 60, 120, 300, 600, *([900] * 7))
+RUN_PROMOTE_ATTEMPTS = len(RUN_PROMOTE_BACKOFF_S) + 1
+
+
 @dataclass(frozen=True)
 class JobKind:
     """What a job kind IS, for the Jobs page — the catalogue an operator browses.
@@ -323,9 +329,11 @@ CATALOG: tuple[JobKind, ...] = (
         description=(
             "Puts rows on Home that a run had built when Shortlist restarted. Everybody's share filters are "
             "updated first. If that fails, nothing is shown."
+            "\n\nIt keeps trying for about two hours, in case Plex is still starting."
         ),
         manual=False,
         trigger="Queued when Shortlist starts after a run that was cut short before its rows were shown.",
+        backoff_s=RUN_PROMOTE_BACKOFF_S,
     ),
     JobKind(
         kind="watching_account.transfer",

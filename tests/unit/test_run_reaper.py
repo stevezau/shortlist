@@ -271,6 +271,22 @@ class TestAScheduledRunCutShortIsFinishedOnce:
             queued = [j.payload for j in session.query(Job).filter_by(kind="run.promote")]
         assert queued == ([] if promoted_for is None else [{"slugs": promoted_for}])
 
+    def test_showing_rows_is_retried_for_about_two_hours_while_plex_is_slow_to_come_back(
+        self, tmp_path: Path, started, boot: Callable[[Path], TestClient]
+    ):
+        """A host reboot can leave Plex unreachable far longer than the shared six minutes of retries."""
+        from shortlist.server.db.models import Job
+        from shortlist.server.services import jobs
+
+        self._seed(boot(tmp_path))
+        second = boot(tmp_path)
+
+        with second.app.state.sessions() as session:
+            job = session.query(Job).filter_by(kind="run.promote").one()
+        schedule = jobs._backoff_for("run.promote")
+        waited = sum(schedule[min(n, len(schedule) - 1)] for n in range(job.max_attempts - 1))
+        assert 110 * 60 <= waited <= 130 * 60
+
     @pytest.mark.parametrize(
         "seed",
         [
