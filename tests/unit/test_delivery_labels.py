@@ -70,7 +70,7 @@ class TestTheConstantLabel:
         # was never reached, and deleting it would not have failed anything.
         labelling = plex.stored_label.side_effect
 
-        def boom(collection, label, *, extra=None):
+        def boom(collection, label, *, extra=None, required=()):
             if label == LABEL_PREFIX:
                 raise RuntimeError("PMS said no")
             # The create write lands the OWNER label but NOT the constant one — what the real client
@@ -381,4 +381,4 @@ class TestGroupLabelsOnNewRows:
         deliver_rows(plex, make_profile(), picks(), engine_config)
         deliver_rows(plex, make_profile(username="Everyone", account_id=0), picks(), engine_config)
 
-        assert all("required" not in c.kwargs for c in plex.stored_label.call_args_list)
+        assert not any(c.kwargs.get("required") for c in plex.stored_label.call_args_list)

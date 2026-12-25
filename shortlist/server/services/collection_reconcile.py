@@ -179,12 +179,10 @@ def _claimed_titles(ctx, udata: dict, other_rows: _OtherRows) -> set[tuple[str, 
     return claimed
 
 
-#: A library name no real library has, for `title_key`. NOT the empty string: `render_row_name`
-#: collapses a `{library_name}` template to the bare default when there is no library, so an empty
-#: probe would report "✨ {library_name} Picked for You" — the DEFAULT row's own template — as
-#: occupying DEFAULT_ROW_NAME, and every `{top_seed}` row would then be refused against it. They do
-#: not collide: the default row renders "✨ Movies Picked for You" in a real library, the `{top_seed}`
-#: row renders the bare default. A non-empty sentinel keeps the two apart.
+#: A library name no real library has, for `title_key`. NOT the empty string: an empty library would key
+#: "✨ {library_name} Picked for You" (the DEFAULT row's own template) the same as a row literally named
+#: "✨ Picked for You", which it never matches in a real library. `_library_pattern` also needs the marker
+#: to build its wildcard.
 _PROBE_LIBRARY = "\x00library\x00"
 
 #: Stub whose only job is to let `render_row_name` resolve `{user}`. A non-empty username stops a
@@ -202,15 +200,13 @@ def title_key(template: str) -> str:
     Rendering rather than comparing the raw template, because `render_row_name` maps several distinct
     templates onto ONE title and each of those pairs is a real collision the raw comparison missed:
 
-    * a ``{top_seed}`` template with no seed renders to "" (issue #84 — no name is invented), so two
-      such rows — or one of them and a row literally named "✨ Picked for You" — are one collection
-      for everyone who has too little history to seed them;
-    * a blank or whitespace-only template does the same, and nothing refused a blank
-      ``row.name_template`` (now `validate_values` does);
+    * a ``{top_seed}`` template has no seed here, and a blank or whitespace-only one nothing to say, so
+      both render to "" (issue #84 — no name is invented): a title that cannot be rendered, which clashes
+      with nothing;
     * whitespace is collapsed for a ``{library_name}`` template, so "{library_name}  Picks" and
       "{library_name} Picks" render identically.
 
-    All three are template-local — no Plex read, no library list. What it still cannot see is two
+    Both are template-local — no Plex read, no library list. What it still cannot see is two
     templates that differ only OUTSIDE the placeholder and happen to agree in one library
     ("{library_name} Picks" vs "Movies Picks"), which would need the real library names.
     """
@@ -698,9 +694,8 @@ def _rendered_titles(ctx, udata: dict, template: str, slug: str) -> set[str]:
     title is the only discriminator — and computing it from the template works whatever the run history
     says, which is the whole point.
 
-    Empty for a `{top_seed}` (or blank) template: with no picks to render from, both collapse to the
-    bare default title, which would match EVERY row rather than this one. Those fall back to the
-    recorded titles — the same split `_promote_phase` makes for the same reason.
+    Empty for a `{top_seed}` (or blank) template: with no picks to render from there is no title to
+    render. Those fall back to the recorded titles — the same split `_promote_phase` makes for the same reason.
     """
     # A seasonal name is the same case: it renders tonight's season, and the collection may still wear the
     # last one it was built for (discussion #124).

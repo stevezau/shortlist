@@ -21,6 +21,7 @@ from shortlist.engine.clients.plex_pms import (
     create_or_remove_stray,
     failure_summary,
     is_smart,
+    plex_status,
     section_kind,
     smart_row_sort,
 )
@@ -50,9 +51,6 @@ from shortlist.engine.placeholders import (
     uses_theme,
 )
 from shortlist.engine.privacy import row_group_labels
-
-DEFAULT_ROW_NAME = "✨ Picked for You"
-
 
 #: What `rename_or_keep` did: the row has its new name, it kept its old one, or it has to be rebuilt to
 #: get the new one.
@@ -113,13 +111,8 @@ def rename_or_keep(
         collection.editTitle(title)
         collection.title = title  # plexapi leaves the object's title as it was; the run's cache keeps it
         return RENAMED
-    except Exception as exc:  # plexapi raises BadRequest; the status is only in the message
-        # `startswith`, NOT `"409" in`. plexapi formats the message as
-        # `f'({status}) {codename}; {url} {errtext}'` (`plexapi/server.py:752`), and for `editTitle`
-        # that url carries `id=<ratingKey>` — so a substring test matches the COLLECTION'S OWN KEY.
-        # Measured: a 500 on ratingKey 40953, a 401 on ratingKey 1409 and a 503 on ratingKey 24091
-        # were all swallowed, each logged as a title collision. The status is always the leading token.
-        if not str(exc).startswith("(409)"):
+    except Exception as exc:
+        if plex_status(exc) != 409:
             raise
     # Best-effort: a failed lookup must never turn a survivable rename into a lost row.
     try:
@@ -164,12 +157,6 @@ def _required_group_labels(profile: UserProfile) -> tuple[str, ...]:
     return () if profile.group_code is None else row_group_labels(profile.group_code)
 
 
-def _group_label_kwargs(profile: UserProfile) -> dict[str, tuple[str, ...]]:
-    """`_required_group_labels` as a new row's label-write kwargs: no `required` at all when there are none."""
-    required = _required_group_labels(profile)
-    return {"required": required} if required else {}
-
-
 def _reclaim_orphaned_name(
     plex: PlexClient, collection, title: str, profile: UserProfile, section, *, label: str, marker: str, spare_item
 ) -> bool:
@@ -207,7 +194,7 @@ def _reclaim_orphaned_name(
         # plexapi leaves the object's title as it was, and `delete_owned_collection` proves ownership by the
         # marker on it: a shared row's unmarked name would leave a helper whose label failed undeletable.
         helper.title = freed
-        plex.stored_label(helper, label, extra=LABEL_PREFIX, **_group_label_kwargs(profile))
+        plex.stored_label(helper, label, extra=LABEL_PREFIX, required=_required_group_labels(profile))
         labelled = True
         collection.editTitle(title)
         collection.title = title  # plexapi leaves the object's title as it was; the run's cache keeps it
@@ -297,7 +284,7 @@ def _rebuild_under_name(
     `row.plex_sort` is the sort of the NEW row: set, it is created as a smart row Plex sorts. `removed` names what
     the old row held that the new one does not, for the diff. A failed create is logged by the caller, which
     knows why it was rebuilding;
-    `on_failure` hands it the failure's type and message to put in that warning.
+    `on_failure` hands it the failure's type and HTTP status to put in that warning.
     """
     try:
         stored, collection, vanished = _create_labelled_collection(row)
@@ -579,7 +566,7 @@ def _field_change(wanted: str, current: str | None, written: str | None) -> tupl
 
 def apply_row_details(
     plex: PlexClient,
-    collection: Collection,
+    collection: Collection | None,
     spec: RowSpec,
     profile: UserProfile,
     picks: list[Pick],
@@ -628,7 +615,7 @@ def apply_row_details(
         )
         # A clear compares against what Plex holds NOW. The cached listing was read at the top of the
         # run, possibly hours ago, and a value somebody set since then is theirs to keep.
-        current = plex.reread_collection(collection) if clearing else collection
+        current = plex.reread_collection(collection) if clearing and collection is not None else collection
         summary_change, summary_after = _field_change(
             wanted["summary"], getattr(current, "summary", None), written.summary
         )
@@ -656,6 +643,8 @@ def apply_row_details(
                 library_name,
             )
             return written, changes
+        if collection is None:  # only a dry run has no collection yet
+            return written, {}
         plex.edit_collection_fields(collection, fields)
     except Exception as exc:  # cosmetic: a description must never break delivery
         logger.warning(
@@ -1470,7 +1459,7 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
         # and this row is brand new — it has no labels, so the replace-semantics hazard that
         # `_apply_shortlist_label` guards against cannot apply here (nothing to drop). That guard
         # still stands for EXISTING rows, which is where the hazard lives.
-        stored = plex.stored_label(collection, label, extra=LABEL_PREFIX, **_group_label_kwargs(profile))
+        stored = plex.stored_label(collection, label, extra=LABEL_PREFIX, required=_required_group_labels(profile))
     except Exception as error:
         # An unlabelled row must not be allowed to outlive this call.
         logger.error(
@@ -1924,7 +1913,7 @@ def _deliver_one(
     on_write: Callable[[dict], None] | None = None,
     plex_sort: str | None = None,
 ) -> tuple[CollectionDiff, str, object | None]:
-    """Upsert one library's collection to exactly `picks`, in order. Returns (diff, stored_label).
+    """Upsert one library's collection to exactly `picks`, in order. Returns (diff, stored label, collection).
 
     `plex_sort` set means Plex sorts this row: it is a smart collection over a fixed id list, and an update
     rewrites that list and sort with one PUT instead of adding, removing and moving items. A row of the other

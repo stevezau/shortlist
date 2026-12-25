@@ -191,7 +191,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         # killed there would leave a labelled collection the next run takes for the row itself.
         assert steps == ["row_rename", "helper_rename", "label", "row_rename", "delete"], steps
         # Labelled with this person's label, as a new row is: hidden from everyone the row is hidden from.
-        assert plex.stored_label.call_args == call(helper, "Shortlist_sarah", extra=LABEL_PREFIX)
+        assert plex.stored_label.call_args == call(helper, "Shortlist_sarah", extra=LABEL_PREFIX, required=())
         assert collection.title == target, "the cached object must carry the name Plex now has"
         freed = helper.editTitle.call_args.args[0]
         assert freed != target and freed.endswith(marker), "the helper must move away under a name that is ours"
