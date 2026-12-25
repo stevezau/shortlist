@@ -1344,11 +1344,29 @@ class TestADeleteIsReadAgainBeforeItIsSentAgain:
         doomed.delete.assert_called_once_with()
         assert any("something else" in message for message in warnings)
 
+    def test_our_own_collection_that_no_longer_passes_the_ownership_test_is_reported_as_not_deleted(
+        self, mock_plex: PlexClient
+    ):
+        """Same guid, so it is still there: a re-read without its label or marker is not a deletion."""
+
+        def unconfirmed(doomed):
+            return MagicMock(title="Friday", labels=[], type="collection", guid=doomed.guid)
+
+        doomed = self._timed_out_once(mock_plex, unconfirmed)
+        mock_plex._server.fetchItem.side_effect = lambda _key: unconfirmed(doomed)
+
+        with pytest.raises(BadRequest):
+            mock_plex.delete_owned_collection(doomed)
+
+        doomed.delete.assert_called_once_with()
+
     def test_without_a_guid_the_ownership_test_still_has_to_pass(self, mock_plex: PlexClient):
         foreign = MagicMock(title="Kometa Trending", labels=[], type="collection", guid=None)
         doomed = self._timed_out_once(mock_plex, lambda _doomed_one: foreign)
+        mock_plex._server.fetchItem.side_effect = lambda _key: foreign
 
-        mock_plex.delete_owned_collection(doomed)
+        with pytest.raises(BadRequest):
+            mock_plex.delete_owned_collection(doomed)
 
         doomed.delete.assert_called_once_with()
 
@@ -1384,9 +1402,10 @@ class TestADeleteIsReadAgainBeforeItIsSentAgain:
         )
         sentinel.delete.side_effect = [_overloaded(), None]
         foreign = MagicMock(title="Kometa Trending", labels=[], type="collection", guid=None)
-        mock_plex._server.fetchItem.side_effect = [foreign]
+        mock_plex._server.fetchItem.side_effect = lambda _key: foreign
 
-        mock_plex.delete_privacy_sentinel(sentinel)
+        with pytest.raises(BadRequest):
+            mock_plex.delete_privacy_sentinel(sentinel)
 
         sentinel.delete.assert_called_once_with()
 

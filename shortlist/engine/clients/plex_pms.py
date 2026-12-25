@@ -1886,24 +1886,31 @@ class PlexClient:
 
         Plex reuses a freed ratingKey, so a DELETE that landed must not be sent again by key alone: before each
         re-send the key is read again, and only the same collection, still passing `still_ours`, is deleted. A read
-        that fails sends nothing.
+        that fails sends nothing. The same collection failing `still_ours` is still there, so the failed DELETE
+        is raised rather than reported as done.
         """
         label = log_title(collection.title)
         # Read before the delete: plexapi reloads an object to fill a missing attribute, which a deleted one 404s.
         section_key = getattr(collection, "librarySectionID", None)
         guid = getattr(collection, "guid", None)
-        sent = False
+        failure: Exception | None = None
 
         def delete() -> None:
-            nonlocal sent
-            if sent:
+            nonlocal failure
+            if failure is not None:
                 holder = self.reread_collection(collection)  # NotFound: already deleted
                 reused = guid and holder.guid and holder.guid != guid
-                if holder.type != "collection" or reused or not still_ours(holder):
+                if holder.type != "collection" or reused:
                     logger.warning("{}: ratingKey now holds something else, so ours is gone; not deleting it", label)
                     return
-            sent = True
-            collection.delete()
+                if not still_ours(holder):
+                    logger.warning("{}: could not confirm it is still ours; not deleting it", label)
+                    raise failure
+            try:
+                collection.delete()
+            except Exception as error:
+                failure = error
+                raise
 
         def hide() -> None:
             collection.visibility().updateVisibility(recommended=False, home=False, shared=False)
