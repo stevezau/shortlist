@@ -102,7 +102,7 @@ export function SharingPage() {
 
 /**
  * Server-wide rules for who sees what. The switch saves the moment it is flipped (the same key and
- * the same save it had under Settings › Advanced), and applies on the next run.
+ * the same save it had under Settings → Advanced); saving updates everyone's share filters straight away.
  */
 function PolicyPanel() {
   const settings = useSettings();
@@ -130,7 +130,7 @@ function PolicyPanel() {
               </p>
               <p className="max-w-prose text-sm text-muted-foreground">
                 On: a disabled account also loses &ldquo;Popular on this server&rdquo;. Off: it still sees
-                shared rows. Applies on the next run.
+                shared rows. Changing it updates everyone&rsquo;s share filters straight away.
               </p>
             </div>
             {settings.isPending ? (

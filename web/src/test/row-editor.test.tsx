@@ -40,6 +40,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       updateCollection: (id: number, body: unknown) =>
         updateCollection(id, body),
+      posterImageUrl: actual.api.posterImageUrl,
       getSettings: () => (settingsPending.current ? new Promise(() => {}) : Promise.resolve(settingsData.current)),
       getLibraries: () => Promise.resolve(librariesData.current),
       getSeasons: () => Promise.resolve(BUILTINS),
@@ -629,10 +630,10 @@ describe("RowEditor — placement", () => {
     renderEditor(row({ build: "shared", placement: "both" }));
 
     const owner = screen.getByRole("switch", {
-      name: /Owner Library Recommended/i,
+      name: /Just me, Recommended shelf/i,
     });
     const friends = screen.getByRole("switch", {
-      name: /Friends Library Recommended/i,
+      name: /Everyone else, Recommended shelf/i,
     });
 
     // Marked unavailable via aria-disabled, NOT the native `disabled` attribute — a truly disabled
@@ -655,16 +656,16 @@ describe("RowEditor — placement", () => {
     );
 
     // Home stays split and fully editable, because Home visibility really is per-share.
-    expect(screen.getByRole("switch", { name: /Owner Home/i })).toBeEnabled();
+    expect(screen.getByRole("switch", { name: /Just me, Home screen/i })).toBeEnabled();
     expect(
-      screen.getByRole("switch", { name: /Friends' Home/i }),
+      screen.getByRole("switch", { name: /Everyone else, Home screen/i }),
     ).toBeEnabled();
   });
 
   it("keeps a disabled cell reachable by keyboard, and its toggle a no-op", async () => {
     renderEditor(row({ build: "shared", placement: "both" }));
     const owner = screen.getByRole("switch", {
-      name: /Owner Library Recommended/i,
+      name: /Just me, Recommended shelf/i,
     });
 
     // Reachable: a native `disabled` button is skipped entirely by Tab.
@@ -680,10 +681,10 @@ describe("RowEditor — placement", () => {
     renderEditor(row({ build: "per_person" }));
 
     for (const name of [
-      /Owner Library Recommended/i,
-      /Friends Library Recommended/i,
-      /Owner Home/i,
-      /Friends' Home/i,
+      /Just me, Recommended shelf/i,
+      /Everyone else, Recommended shelf/i,
+      /Just me, Home screen/i,
+      /Everyone else, Home screen/i,
     ]) {
       expect(screen.getByRole("switch", { name })).toBeEnabled();
     }
@@ -692,16 +693,16 @@ describe("RowEditor — placement", () => {
   it("reflects the saved placement as switch states", () => {
     renderEditor(row({ placement: "library", placement_friends: "library" }));
     expect(
-      screen.getByRole("switch", { name: /Owner Library Recommended/i }),
+      screen.getByRole("switch", { name: /Just me, Recommended shelf/i }),
     ).toBeChecked();
     expect(
-      screen.getByRole("switch", { name: /Owner Home/i }),
+      screen.getByRole("switch", { name: /Just me, Home screen/i }),
     ).not.toBeChecked();
     expect(
-      screen.getByRole("switch", { name: /Friends Library Recommended/i }),
+      screen.getByRole("switch", { name: /Everyone else, Recommended shelf/i }),
     ).toBeChecked();
     expect(
-      screen.getByRole("switch", { name: /Friends' Home/i }),
+      screen.getByRole("switch", { name: /Everyone else, Home screen/i }),
     ).not.toBeChecked();
   });
 
@@ -709,7 +710,7 @@ describe("RowEditor — placement", () => {
     renderEditor(row({ placement: "both", placement_friends: "both" }));
 
     // Turn off Home (owner) — leaves owner library + friends unchanged
-    await userEvent.click(screen.getByRole("switch", { name: /Owner Home/i }));
+    await userEvent.click(screen.getByRole("switch", { name: /Just me, Home screen/i }));
     await userEvent.click(
       screen.getByRole("button", { name: /Save changes/i }),
     );
@@ -725,13 +726,13 @@ describe("RowEditor — placement", () => {
   it("keeps both switches off when the last one in a pair is turned off", async () => {
     renderEditor(row({ placement: "home", placement_friends: "both" }));
 
-    await userEvent.click(screen.getByRole("switch", { name: /Owner Home/i }));
+    await userEvent.click(screen.getByRole("switch", { name: /Just me, Home screen/i }));
 
     expect(
-      screen.getByRole("switch", { name: /Owner Home/i }),
+      screen.getByRole("switch", { name: /Just me, Home screen/i }),
     ).not.toBeChecked();
     expect(
-      screen.getByRole("switch", { name: /Owner Library Recommended/i }),
+      screen.getByRole("switch", { name: /Just me, Recommended shelf/i }),
     ).not.toBeChecked();
   });
 
@@ -739,10 +740,10 @@ describe("RowEditor — placement", () => {
     renderEditor(row({ placement: "both", placement_friends: "both" }));
 
     for (const name of [
-      /Owner Library Recommended/i,
-      /Owner Home/i,
-      /Friends Library Recommended/i,
-      /Friends' Home/i,
+      /Just me, Recommended shelf/i,
+      /Just me, Home screen/i,
+      /Everyone else, Recommended shelf/i,
+      /Everyone else, Home screen/i,
     ]) {
       await userEvent.click(screen.getByRole("switch", { name }));
     }
@@ -761,7 +762,7 @@ describe("RowEditor — placement", () => {
 
     // The owner keeps their own row on the shelf; friends' rows come off it.
     await userEvent.click(
-      screen.getByRole("switch", { name: /Friends Library Recommended/i }),
+      screen.getByRole("switch", { name: /Everyone else, Recommended shelf/i }),
     );
     await userEvent.click(
       screen.getByRole("button", { name: /Save changes/i }),
@@ -780,7 +781,7 @@ describe("RowEditor — placement", () => {
     ).toBeInTheDocument();
 
     await userEvent.click(
-      screen.getByRole("switch", { name: /Friends Library Recommended/i }),
+      screen.getByRole("switch", { name: /Everyone else, Recommended shelf/i }),
     );
     expect(
       screen.queryByText(
@@ -856,7 +857,7 @@ describe("RowEditor — placement", () => {
   it("updates the outcome line as a surface is turned off", async () => {
     renderEditor(row({ placement: "both", placement_friends: "both" }));
 
-    await userEvent.click(screen.getByRole("switch", { name: /Owner Home/i }));
+    await userEvent.click(screen.getByRole("switch", { name: /Just me, Home screen/i }));
 
     expect(
       screen.getByText(/Your row shows on your Recommended shelf\./i),
@@ -888,17 +889,17 @@ describe("RowEditor — placement on a shared row", () => {
     renderEditor(sharedRow({ placement: "both", placement_friends: "both" }));
 
     const owner = screen.getByRole("switch", {
-      name: /Owner Library Recommended/i,
+      name: /Just me, Recommended shelf/i,
     });
     expect(owner).toHaveAttribute("aria-disabled", "true");
     expect(owner).toBeChecked(); // disabled, but still telling the truth about the shelf
     expect(
-      screen.getByRole("switch", { name: /Friends Library Recommended/i }),
+      screen.getByRole("switch", { name: /Everyone else, Recommended shelf/i }),
     ).toBeEnabled();
     // Home still splits by audience — those are two real Plex flags on the one collection.
-    expect(screen.getByRole("switch", { name: /Owner Home/i })).toBeChecked();
+    expect(screen.getByRole("switch", { name: /Just me, Home screen/i })).toBeChecked();
     expect(
-      screen.getByRole("switch", { name: /Friends' Home/i }),
+      screen.getByRole("switch", { name: /Everyone else, Home screen/i }),
     ).toBeChecked();
   });
 
@@ -906,7 +907,7 @@ describe("RowEditor — placement on a shared row", () => {
     renderEditor(sharedRow({ placement: "both", placement_friends: "both" }));
 
     await userEvent.click(
-      screen.getByRole("switch", { name: /Friends Library Recommended/i }),
+      screen.getByRole("switch", { name: /Everyone else, Recommended shelf/i }),
     );
     await userEvent.click(
       screen.getByRole("button", { name: /Save changes/i }),
@@ -2124,7 +2125,7 @@ describe("RowEditor — a shared row hides the dials that do not apply to it", (
   });
 
   it("hides them on a shared row, rather than promising what the engine ignores", () => {
-    // `_shared_row` never calls `_apply_watched_cap`, `_prefer_watched` or `_is_refresh_night`, and
+    // `_shared_row` never calls `_apply_watched_cap`, `_prefer_watched` or `is_refresh_night`, and
     // cold-start is meaningless for a row built from aggregate history. Showing a control the
     // engine drops is worse than showing none — it states a behaviour.
     renderEditor(row({ build: "shared", min_watchers: 2 }));
@@ -2512,5 +2513,60 @@ describe("RowEditor — renaming over unsaved settings", () => {
     expect(
       within(screen.getByRole("region", { name: "Who gets it" })).getByRole("status"),
     ).toHaveTextContent("Loading people…");
+  });
+});
+
+describe("RowEditor — the previews and fields that read the saved row", () => {
+  const poster = (mode: "text" | "upload") =>
+    ({ mode, title: "Tonight", subtitle: "", style: "", has_image: true }) as Collection["poster"];
+
+  it("describes a shared row as one row in the panel of who sees what", () => {
+    renderEditor(row({ build: "shared", placement: "both", placement_friends: "both" }));
+    const placement = screen.getByRole("region", { name: "Placement" });
+
+    expect(within(placement).getAllByText("The shared row on the Home screen and the Recommended shelf.")).toHaveLength(2);
+    expect(within(placement).queryByText(/every person’s row/)).toBeNull();
+  });
+
+  it("shows the saved AI row's theme in the sort title example, as on the Plex card", () => {
+    renderEditor(
+      row({ name: "{theme} picks", name_template: "{theme} picks", theme_id: 4, theme_name: "Heist nights", theme_emoji: "💎", sort_title_prefix: "!010_" }),
+    );
+
+    expect(screen.getByText("“Heist nights picks”")).toBeInTheDocument();
+    expect(screen.getByText("!010_Heist nights picks")).toBeInTheDocument();
+  });
+
+  it("does not show a text poster's cached picture as an upload when the draft switches to Upload", async () => {
+    renderEditor(row({ poster: poster("text") }));
+
+    await userEvent.click(screen.getByRole("button", { name: "Upload" }));
+
+    expect(screen.queryByRole("img", { name: /poster/i })).toBeNull();
+  });
+
+  it("shows the picture of a row saved with an upload", () => {
+    renderEditor(row({ poster: poster("upload") }));
+
+    expect(screen.getAllByRole("img", { name: /poster/i }).length).toBeGreaterThan(0);
+  });
+
+  it("stops the name at the 255 characters the server takes", () => {
+    renderEditor(null);
+
+    expect(screen.getByLabelText("Name")).toHaveAttribute("maxLength", "255");
+  });
+
+  it("says in the audience table that a stored share filter is not being applied", async () => {
+    privacyData.current = {
+      accounts: [
+        { user_id: 4, user: "sarah", state: "hiding", user_type: "shared", slug: "sarah", hides: ["shortlist_mike"], missing: [], should_hide: ["shortlist_mike"], restriction_profile: "" },
+      ],
+      rows_on_plex: ["shortlist_mike"],
+      enforcement: { measured: true, not_enforced: { sarah: ["1"] } },
+    };
+    renderEditor(row(), [makeUser({ id: 4, username: "sarah" })]);
+
+    expect(await screen.findByRole("link", { name: /No: rules stored, not applied/ })).toBeInTheDocument();
   });
 });

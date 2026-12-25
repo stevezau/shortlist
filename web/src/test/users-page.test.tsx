@@ -463,7 +463,7 @@ describe("UsersPage — pulling the roster again", () => {
   });
 
   it("says a sync is queued when a run is holding Plex, rather than looking like nothing happened", async () => {
-    // Sync from Plex is a WRITER (it renames collections when a nickname drifts), so it defers to an
+    // Add people is a WRITER (it renames collections when a nickname drifts), so it defers to an
     // in-flight run. The page shows no counts, so without this the button would simply stop spinning
     // and the roster would be unchanged — indistinguishable from a broken button.
     getUsers.mockResolvedValue([SARAH]);

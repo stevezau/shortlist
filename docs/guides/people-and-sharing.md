@@ -28,7 +28,7 @@ Open a person for **Rows**, **Runs**, **Settings** and **Watched**.
 
 ## Keeping the list current
 
-**Sync from Plex** pulls the roster again after you invite someone new. If it finds somebody who no
+**Add people** pulls the roster again after you invite someone new. If it finds somebody who no
 longer has access to the server, Shortlist turns them off and cleans up their rows. Their history is
 kept, so you can switch them back on if they return.
 

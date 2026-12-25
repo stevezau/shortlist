@@ -35,6 +35,7 @@ from loguru import logger
 from shortlist.engine.clients import http_retry
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
 
+#: What a connection grant and a provider call name Exa by.
 EXA_DESTINATION = "https://api.exa.ai"
 EXA_SEARCH_URL = f"{EXA_DESTINATION}/search"
 KEENABLE_DESTINATION = "https://api.keenable.ai"
@@ -133,6 +134,7 @@ class WebSearchProvider(Protocol):
     results_per_query: int
 
     #: What its results are cached under: the name, plus any setting that changes what a search returns.
+    #: No colons, which separate the parts of a cache key.
     @property
     def cache_identity(self) -> str: ...
 
@@ -273,8 +275,8 @@ class ExaClient:
         return self.search_detailed(query, num_results=num_results)[0]
 
     def _post(self, query: str, num_results: int) -> dict:
-        """One raw search response. Raises for status; a non-JSON body raises too and is caught by
-        the source's own guard — Exa answered 200 with an unparseable body once during testing."""
+        """One raw search response. Raises for status, and `SearchAnswerUnreadable` for a 200 whose body is
+        not a JSON object (Exa answered 200 with an unparseable body once during testing)."""
         with provider_call(
             self._provider_controls,
             ProviderCall(
@@ -311,7 +313,10 @@ class ExaClient:
             timeout=self._timeout,
         )
         response.raise_for_status()
-        return response.json()
+        payload = http_retry.json_body(response, app="Exa", error=SearchAnswerUnreadable)
+        if not isinstance(payload, dict):
+            raise SearchAnswerUnreadable("Exa answered with JSON that is not an object")
+        return payload
 
     def ping(self) -> str:
         """A cheap probe for the Settings 'test connection' button. Raises on an unusable key.
@@ -370,6 +375,10 @@ class SearchServerError(RuntimeError):
 
 class SearchUnavailable(RuntimeError):
     """Every engine behind a search failed, so its empty page says nothing about the query."""
+
+
+class SearchAnswerUnreadable(RuntimeError):
+    """The backend answered 200 with a body that cannot be read. The request was served, so it is billed."""
 
 
 class SearxngClient:

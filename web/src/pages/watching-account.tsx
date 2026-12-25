@@ -6,6 +6,7 @@ import { Link, useSearchParams } from "react-router";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
+import { SafeModeNotice } from "@/components/safe-mode-notice";
 import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -13,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { encode, hasHome, hasLibrary } from "@/lib/placement";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
   queryKeys,
   useCollections,
@@ -179,11 +181,8 @@ export function WatchingAccountPage() {
       <Step title="Choose how you want to watch">
         <OptionCard
           title="Take the rows off the library shelf"
-          // `collectionsQuery.data ?? []` cannot tell "no row is on the shelf" from "nobody has
-          // told us yet": both are an empty list. So a still-loading or FAILED query rendered
-          // "Already done" — the strongest claim on the page, made without having checked, and
-          // permanently, because a failed query never resolves. On the one screen whose whole job is
-          // explaining a privacy limitation honestly, an unverified all-clear is the worst default.
+          // `collectionsQuery.data ?? []` cannot tell "no row is on the shelf" from "nobody has told
+          // us yet": both are an empty list, so "Already done" waits for an answer.
           body={
             collectionsQuery.isPending
               ? "Checking which rows are on the Recommended shelf…"
@@ -296,30 +295,24 @@ function UndoOutcome({ failure }: { failure: UndoFailure }) {
   );
 }
 
-/** Step 3: pick the account, then move the history onto it.
+/** Pick the account, then move the history onto it.
  *
  *  Creating the Plex Home user is left to Plex on purpose — it is two taps in the Plex app, and
  *  doing it there means Shortlist never has to create an account that briefly exists with no
- *  library filters on it. "I've made it" simply re-reads the Home roster.
- */
-/** Exported so the SETUP WIZARD can mount the very same flow.
+ *  library filters on it.
  *
- *  Not copied into the wizard: this is the only place that knows how a transfer works (which Home
- *  accounts are candidates, that the target must have been synced first, dry-run before commit), and
- *  a second copy would drift from it the first time any of that changed. The wizard cannot link here
- *  instead — until setup completes, every route redirects to /setup — so the component travels to the
- *  wizard rather than the owner travelling to the page. */
+ *  Exported so the setup wizard can mount the very same flow: until setup completes, every route
+ *  redirects to /setup, so the wizard cannot link here, and a second copy of the transfer rules
+ *  would drift from this one.
+ */
 export function TransferSteps() {
   // "Set it up" mounts this section below the fold, so without moving the viewport the button reads
   // as having done nothing. Scrolled on mount rather than in the click handler: the section does not
-  // exist yet at click time. `prefers-reduced-motion` gets a jump instead of a glide.
+  // exist yet at click time.
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const reduced = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
     ref.current?.scrollIntoView({
-      behavior: reduced ? "auto" : "smooth",
+      behavior: scrollBehavior(),
       block: "start",
     });
   }, []);
@@ -440,14 +433,11 @@ export function TransferSteps() {
       {
         onSuccess: (result) => {
           // Safe mode forces `dry_run` on server-side even when the real button was pressed, so a
-          // "real" run can come back having written nothing. Keying the reset on the LOCAL `dryRun`
-          // then wiped the preview, re-disabled the button and restored "Press Preview first" — with
-          // no mention anywhere that safe mode was the reason. The undo half got that sentence in an
-          // earlier round; this half never did.
+          // "real" run can come back having written nothing. The preview is reset only on a real
+          // write, never on the button pressed.
           const reallyWrote = !dryRun && !result.dry_run;
           setReportedFrom(sourceName);
-          // Asked for a real run and got a dry one back: safe mode. Without this the page simply
-          // reset itself and said nothing at all had happened.
+          // Asked for a real run and got a dry one back: safe mode.
           setSafeModeBlocked(!dryRun && result.dry_run);
           setPreview(reallyWrote ? null : result);
           setPreviewOf(reallyWrote ? null : target);
@@ -464,12 +454,9 @@ export function TransferSteps() {
   };
 
   const removals = preview ? preview.unmarks + preview.offsets_cleared : 0;
-  // Blocked until a preview FOR THIS ACCOUNT has been seen, and its removals accepted.
-  //
-  // Keying only on `removals > 0` meant no preview at all read as "nothing to remove": pressing the
-  // real button first un-ticked a Home user's watch history with no listing, no count and no
-  // tick-box. And `previewOf` is compared to the current target because an acknowledgement given for
-  // one account must not authorise a real run against another.
+  // Blocked until a preview FOR THIS ACCOUNT has been seen, and its removals accepted. No preview
+  // must not read as "nothing to remove", and an acknowledgement given for one account must not
+  // authorise a real run against another.
   const staleTarget =
     preview !== null &&
     (previewOf !== target || previewSource !== effectiveSource);
@@ -676,12 +663,9 @@ export function TransferSteps() {
           />
         )}
 
-        {/* Hidden only when the success panel's OWN inline undo has taken over — which needs a
-            snapshot to exist. A converged re-run, the very thing this page tells you to do ("Run it
-            again — it only writes what's still missing"), writes nothing, takes no snapshot and
-            returns `snapshot_id: null`, so the panel renders no Undo. Hiding the list on top of that
-            left no route back to the earlier copy at all, which is the exact failure the list was
-            added to fix. */}
+        {/* Hidden only when the success panel's own inline undo has taken over, which needs a
+            snapshot to exist. A converged re-run writes nothing, takes no snapshot and returns
+            `snapshot_id: null`, so this list stays as the route back to the earlier copy. */}
         {(snapshots.data ?? []).length > 0 &&
           !(
             transfer.isSuccess &&
@@ -705,22 +689,22 @@ export function TransferSteps() {
                     </Button>
                     <span className="text-xs text-muted-foreground">
                       {snapshot.complete
-                        ? `Would put back ${snapshot.entries} title${snapshot.entries === 1 ? "" : "s"} as they were.`
+                        ? `Would put back ${plural(snapshot.entries, "title")} as they were.`
                         : "Can't be undone: a library wasn't readable when that copy ran, so the saved state is incomplete."}
                     </span>
                   </div>
                   {undo.failure?.id === snapshot.id && <UndoOutcome failure={undo.failure} />}
                   {undo.preview?.id === snapshot.id && (
                     <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm">
-                      {/* Undo is a mirror in the other direction, so it REMOVES anything watched on
-                        that account since the copy. It used to be one unguarded click. */}
+                      {/* Undo is a mirror in the other direction, so it removes anything watched on
+                          that account since the copy: say so before it runs. */}
                       <p>
                         Restoring makes {snapshot.username} match the saved
                         state again. That un-ticks{" "}
                         <strong>
-                          {undo.preview.report.unmarks + undo.preview.report.offsets_cleared}
+                          {plural(undo.preview.report.unmarks + undo.preview.report.offsets_cleared, "title")}
                         </strong>{" "}
-                        thing(s) watched on it since, including anything watched there after the copy.
+                        watched on it since, including anything watched there after the copy.
                       </p>
                       <RemovalsList
                         titles={undo.preview.report.removals_preview}
@@ -780,12 +764,7 @@ export function TransferSteps() {
           </p>
         )}
 
-        {safeModeBlocked && (
-          <p className="rounded-md border border-dashed p-3 text-sm">
-            <strong>Safe mode is on, so nothing was written.</strong> Turn it
-            off in Settings to let this run for real.
-          </p>
-        )}
+        {safeModeBlocked && <SafeModeNotice />}
 
         {preview && !nothingToCopy && (
           <div className="space-y-2 rounded-md border border-dashed bg-muted/30 p-3 text-sm">
@@ -814,8 +793,7 @@ export function TransferSteps() {
               <div className="space-y-2 rounded-md border border-destructive/40 bg-destructive/5 p-3">
                 <p>
                   <strong>
-                    This also un-ticks {removals}{" "}
-                    {removals === 1 ? "thing" : "things"}
+                    This also un-ticks {plural(removals, "title")}
                   </strong>{" "}
                   that account has watched and the source account hasn&rsquo;t.
                 </p>
@@ -869,14 +847,10 @@ export function TransferSteps() {
               </span>
             </p>
             {/* Re-read afterwards rather than trusting the writes: Plex accepting a write is not
-                the same as the write taking effect, and the old version reported counts it had
-                never checked. */}
+                the same as the write taking effect. */}
             {undoneThisOne ? (
-              /* The verify lines below are present-tense claims about the account's CURRENT state,
-                 and a landed undo reverses exactly that state — so they went on asserting "that
-                 account now matches yours" beside "Put back exactly as it was.", two contradictory
-                 claims about one account. The mismatch branch was worse: "Run it again" told the
-                 owner to redo the copy they had just reversed. */
+              /* The verify lines below are present-tense claims about the account's current state,
+                 and a landed undo reverses exactly that state. */
               <p className="text-xs text-muted-foreground">
                 That account is back to how it was before the copy.
               </p>
@@ -887,7 +861,7 @@ export function TransferSteps() {
               </p>
             ) : transfer.data.failed > 0 ? (
               <p className="text-xs text-destructive-text">
-                {transfer.data.failed} {transfer.data.failed === 1 ? "change" : "changes"} failed to write.
+                {plural(transfer.data.failed, "change")} failed to write.
                 Run it again to write what&rsquo;s still missing.
               </p>
             ) : (
@@ -903,11 +877,8 @@ export function TransferSteps() {
                 can&rsquo;t see and were skipped.
               </p>
             )}
-            {/* A partial target read makes the snapshot incomplete, and `undo_transfer` refuses it —
-                returning 200 with the reason in `errors`. Offering the button anyway meant the
-                refusal fired `onSuccess` and the panel flipped to "Put back exactly as it was."
-                about a Plex write that never happened. The snapshot LIST already got this right;
-                this was the un-fixed half. */}
+            {/* A partial target read makes the snapshot incomplete, and `undo_transfer` refuses it,
+                answering 200 with the reason in `errors`. Offer no button for it. */}
             {transfer.data.target_unreadable.length > 0 && (
               <p className="text-xs text-muted-foreground">
                 {transfer.data.target_unreadable.length === 1

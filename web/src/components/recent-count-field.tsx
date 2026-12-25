@@ -1,7 +1,5 @@
 import { NumberField } from "@/components/number-field";
-
-const RECENT_COUNT_MIN = 1;
-const RECENT_COUNT_MAX = 25;
+import { MAX_RECENT_COUNT, MIN_RECENT_COUNT } from "@/lib/constants";
 
 /** The one name this setting goes by, everywhere it appears (Settings → Finding titles and the row
  *  editor). It names the single source it affects, because it is only a slice of the list
@@ -11,8 +9,8 @@ const RECENT_COUNT_MAX = 25;
 export const RECENT_COUNT_LABEL = "Recent watches for AI web search";
 
 /**
- * Picker for how many recent watches the AI web-search source searches ({@link RECENT_COUNT_MIN}..
- * {@link RECENT_COUNT_MAX}). Used by both the row editor (per-row default) and a person's row card
+ * Picker for how many recent watches the AI web-search source searches ({@link MIN_RECENT_COUNT}..
+ * {@link MAX_RECENT_COUNT}). Used by both the row editor (per-row default) and a person's row card
  * (their per-row override).
  */
 export function RecentCountField({
@@ -29,8 +27,8 @@ export function RecentCountField({
     <NumberField
       value={value}
       onChange={onChange}
-      min={RECENT_COUNT_MIN}
-      max={RECENT_COUNT_MAX}
+      min={MIN_RECENT_COUNT}
+      max={MAX_RECENT_COUNT}
       unit="watches"
       label={label}
       fallbackLabel={RECENT_COUNT_LABEL}

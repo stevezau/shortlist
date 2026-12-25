@@ -223,7 +223,7 @@ describe("LogsPage", () => {
   });
 
   // NOTE: no error-state case here. The failing-query path is `QueryBoundary`'s, covered by
-  // library-picker.test.tsx; asserting it through THIS page kept surfacing the rejection as an
+  // query-boundary.test.tsx; asserting it through THIS page kept surfacing the rejection as an
   // unowned one and failing the file regardless of how the mock was shaped.
 
   it("says when the view is capped, so nobody mistakes it for the whole story", async () => {

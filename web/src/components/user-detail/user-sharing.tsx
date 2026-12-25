@@ -76,7 +76,6 @@ export function UserSharing({ user }: { user: User }) {
             checked={user.manage_sharing}
             onCheckedChange={save}
             disabled={patchUser.isPending}
-            aria-label={`Manage Plex sharing settings for ${user.username}`}
           />
         </div>
         {!user.manage_sharing && (
@@ -87,7 +86,12 @@ export function UserSharing({ user }: { user: User }) {
           </p>
         )}
         {patchUser.isError && (
-          <MutationAlert error={patchUser.error} fallback="Couldn’t save. Their Plex sharing is unchanged." />
+          <MutationAlert
+            error={patchUser.error}
+            fallback="Couldn’t save. Their Plex sharing is unchanged."
+            // Through `save`, so a retry that works still shows "Saved".
+            onRetry={() => save(patchUser.variables.patch.manage_sharing === true)}
+          />
         )}
       </CardContent>
     </Card>

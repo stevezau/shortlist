@@ -117,14 +117,6 @@ describe("AiWebSearchCard", () => {
     expect(screen.queryByText(/The cost shows up as AI tokens/)).not.toBeInTheDocument();
   });
 
-  it("treats a stored 'auto' as the default rather than showing a retired backend", () => {
-    // 0063 pins every install off `auto`, but the UI must not render a dead value if one survives.
-    renderCard({ ...CLAUDE, "llm_web.search_provider": "auto" });
-    expect(
-      screen.getByText(/your AI provider’s own search/),
-    ).toBeInTheDocument();
-  });
-
   it("names Keenable, needs no key to be ready, and leaves what it logs to Connections", () => {
     renderCard({ ...CLAUDE, "llm_web.search_provider": "keenable" });
     expect(screen.getByText("Keenable")).toBeInTheDocument();

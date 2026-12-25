@@ -30,10 +30,13 @@ from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
+from shortlist.engine.clients.poster import PosterArtist
+from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
     RowDeliveryRetry,
     deliver_rows,
+    draw_posters,
     named_seed_pick,
     remove_row,
     render_row_name,
@@ -65,6 +68,7 @@ from shortlist.engine.models import (
     RowLimits,
     RowSpec,
     Seed,
+    SkipReason,
     TitleKey,
     UserProfile,
     UserRunReport,
@@ -266,7 +270,7 @@ def seed_cycle_offset(row_slug: str, owner_slug: str, run_day: int) -> int:
     """Which step of the cycle a row is on tonight.
 
     A STABLE crc32 phase, never Python's per-process-salted ``hash`` — the same reasoning as
-    ``_is_refresh_night``: a phase that moved every restart would re-pick the seed on every run and
+    ``is_refresh_night``: a phase that moved every restart would re-pick the seed on every run and
     rebuild the row each time. Adding the phase to the day staggers people, so a server does not
     re-derive every cycling row on the same night.
     """
@@ -394,13 +398,19 @@ def _apply_watched_cap(
     watched: set[tuple[int, MediaType]],
     k: int,
     pct: float,
+    *,
+    then: list[Candidate] | None = None,
+    theme_name: str | None = None,
+    theme_reasons: dict[TitleKey, str] | None = None,
+    theme_named: frozenset[TitleKey] = frozenset(),
 ) -> list[Pick]:
     """Keep at most ``floor(k * pct)`` already-finished picks; backfill freed slots with fresh ones.
 
     The row shows unwatched titles first, however high a finished one ranked, and lets at most ``pct`` of it
     be things the person has already finished. Only used when ``pct`` > 0 — at 0 the pool already excludes
     finished titles. Backfill prefers candidates not already in the row; it re-admits finished ones only
-    if the row still can't reach ``k`` and the cap has room.
+    if the row still can't reach ``k`` and the cap has room. ``then`` is used only once ``candidates``
+    runs out, under the same rule.
     """
     max_watched = int(k * pct)  # floor: 20% of a 15-row is 3
     kept: list[Pick] = []
@@ -411,11 +421,20 @@ def _apply_watched_cap(
                 continue  # over the cap — drop, backfill below
             watched_kept += 1
         kept.append(pick)
-    if len(kept) < k:
-        fresh = [c for c in candidates if (c.tmdb_id, c.media_type) not in watched]
-        room = max_watched - watched_kept
-        spare_watched = [c for c in candidates if (c.tmdb_id, c.media_type) in watched][: max(0, room)]
-        kept = _pad_picks(kept, [*fresh, *spare_watched], k)
+    for pool in (candidates, then or []):
+        if len(kept) >= k:
+            break
+        room = max_watched - sum((p.tmdb_id, p.media_type) in watched for p in kept)
+        fresh = [c for c in pool if (c.tmdb_id, c.media_type) not in watched]
+        spare_watched = [c for c in pool if (c.tmdb_id, c.media_type) in watched][: max(0, room)]
+        kept = _pad_picks(
+            kept,
+            [*fresh, *spare_watched],
+            k,
+            theme_name=theme_name,
+            theme_reasons=theme_reasons,
+            theme_named=theme_named,
+        )
     kept.sort(key=lambda p: (p.tmdb_id, p.media_type) in watched)  # stable: ranking order within each half
     return [replace(p, rank=i + 1) for i, p in enumerate(kept)]
 
@@ -473,6 +492,25 @@ def _prefer_watched(
     return [replace(p, rank=i + 1) for i, p in enumerate(kept)]
 
 
+#: The share of a series' episodes someone must have watched before a rewatch row calls it finished. Far
+#: stricter than the engaged bar (`watched_titles`), which only says "don't recommend this as new".
+REWATCH_FINISHED_FRACTION = 0.8
+
+
+def rewatchable_titles(
+    watched_movies: set[int], watched_shows: Mapping[int, tuple[int, int | None]]
+) -> set[tuple[int, MediaType]]:
+    """The titles a rewatch row may offer: every watched movie, and each show watched to
+    ``REWATCH_FINISHED_FRACTION``. A show with no known episode total is left out, since nothing shows they
+    finished it (`WatchedItem.is_finished` reads it the same way).
+    """
+    return {(tid, MediaType.MOVIE) for tid in watched_movies} | {
+        (tid, MediaType.SHOW)
+        for tid, (viewed, total) in watched_shows.items()
+        if total and viewed / total >= REWATCH_FINISHED_FRACTION
+    }
+
+
 #: How many finished titles a rewatch row carries per library slot: the row itself, the spares a
 #: refresh night swaps in (it may not reuse what it carried), and room for a carried pick to leave.
 _REWATCH_SPARES_PER_SLOT = 3
@@ -492,7 +530,7 @@ class _Finished:
 def _finished_titles(policy: RowPolicy) -> dict[tuple[int, MediaType], _Finished]:
     """Every title this person has finished, with the latest watch and what they thought of it.
 
-    "Finished" is `watched_titles`, the same line the watched cap draws. A title held in two libraries
+    "Finished" is `rewatchable_titles`, not the engaged bar the watched cap draws. A title held in two libraries
     arrives twice, so the newest watch wins, and a low rating on EITHER copy counts as a dislike.
 
     Ratings count only when the owner has Plex ratings switched on (`ratings.enabled`) and the account
@@ -503,9 +541,10 @@ def _finished_titles(policy: RowPolicy) -> dict[tuple[int, MediaType], _Finished
     ratings = policy.ratings
     use_ratings = ratings.enabled and ratings.trusted
     out: dict[tuple[int, MediaType], _Finished] = {}
+    finished = rewatchable_titles(policy.watched_movies, policy.watched_shows)
     for item in policy.user.history:
         tid = item.tmdb_id if item.tmdb_id is not None else policy.resolve(item)
-        if tid is None or (tid, item.media_type) not in policy.watched_titles:
+        if tid is None or (tid, item.media_type) not in finished:
             continue
         rating = item.user_rating if use_ratings and item.is_human_rating else None
         disliked = rating is not None and ratings.threshold is not None and rating <= ratings.threshold
@@ -530,11 +569,12 @@ def _recently_finished(
     return {key for key, f in finished.items() if (now - f.last_watched).days < cooldown_days}
 
 
-def _in_excluded_genre(policy: RowPolicy, tmdb_id: int, kind: MediaType) -> bool:
-    """Whether a finished title falls in a genre this person excluded.
+def _in_excluded_genre(policy: RowPolicy, tmdb_id: int, kind: MediaType, genre_ids: list[int] | None = None) -> bool:
+    """Whether a title that never passed through the candidate pool falls in a genre this person excluded.
 
-    Pool candidates carry their genres from the search that found them; a title from history has
-    none, so it is looked up (one cached TMDB detail call). Only paid when they excluded something.
+    Pool candidates carry their genres from the search that found them; a title from history or a
+    top-rated list has none, so it is looked up (one cached TMDB detail call) unless ``genre_ids`` gives
+    them. Only paid when they excluded something.
 
     A lookup that fails keeps the title OUT, and so does every later one this run without asking:
     an exclusion is often a parent's, so "we couldn't check" is not a reason to show a child the horror
@@ -547,11 +587,13 @@ def _in_excluded_genre(policy: RowPolicy, tmdb_id: int, kind: MediaType) -> bool
         return True
     try:
         names = policy.ctx.tmdb.genre_names(kind)
-        genres = {names.get(gid, "").lower() for gid in policy.ctx.tmdb.genre_ids_for(tmdb_id, kind)}
+        if genre_ids is None:
+            genre_ids = policy.ctx.tmdb.genre_ids_for(tmdb_id, kind)
+        genres = {names.get(gid, "").lower() for gid in genre_ids}
     except Exception as e:
         policy.genres_unreadable = True
         logger.warning(
-            "{}: couldn't read genres from TMDB ({}) — leaving finished titles out of their rewatch rows "
+            "{}: couldn't read genres from TMDB ({}) — leaving titles it can't check out of their rows "
             "tonight rather than risk an excluded genre",
             policy.user.username,
             type(e).__name__,
@@ -668,7 +710,7 @@ def started_shows(watched_shows: Mapping[int, tuple[int, int | None]]) -> set[tu
     return {(tid, MediaType.SHOW) for tid, (viewed, _total) in watched_shows.items() if viewed and viewed > 0}
 
 
-def _is_refresh_night(row_slug: str, owner_slug: str, run_day: int, refresh_days: int) -> bool:
+def is_refresh_night(row_slug: str, owner_slug: str, run_day: int, refresh_days: int) -> bool:
     """Whether this row rebuilds today, vs redelivering last run's picks unchanged.
 
     ``refresh_days`` IS the cadence, in days: 0 = never refresh once built (a frozen, pinned row),
@@ -719,7 +761,7 @@ def _held_for_idle(
     * ``hold_days <= 0`` — the setting is off, which is the default on every install.
     * no ``prior`` — a first build has nothing to hold, and holding would deliver an empty row.
     * no ``run_at`` — direct engine calls and tests pass none, exactly as they pass no ``run_day``,
-      and ``_is_refresh_night`` treats that as "always refresh". The two have to agree.
+      and ``is_refresh_night`` treats that as "always refresh". The two have to agree.
     * no ``built_at`` on any prior pick — picks written before the stamp existed. Same convention as
       ``recipe``: unknown never forces a decision. Holding on unknown would silently freeze every
       row on every server for the ceiling's length the moment this shipped.
@@ -742,7 +784,7 @@ def _held_for_idle(
     built = max((as_utc(p.built_at) for p in prior if p.built_at is not None), default=None)
     if built is None:
         return False
-    # CALENDAR days, the unit `_is_refresh_night` counts in (`date.toordinal()`). An exact 24-hour
+    # CALENDAR days, the unit `is_refresh_night` counts in (`date.toordinal()`). An exact 24-hour
     # multiple would make the two halves of one decision disagree about what a day is: a run starting
     # even two minutes earlier in UTC than the one that stamped the row would not expire the ceiling
     # that night, and a local-time cron springing forward does that to every row at once, once a year.
@@ -778,10 +820,11 @@ def _reusable_prior(
     ran, and it re-wrote to Plex on nights nothing had changed.
 
     ``started`` drops shows the person has begun, and is checked at EVERY `pct`, unlike the rule
-    above. An "only series they haven't started" row above 0% took no filter at all here — and above
-    0% is exactly the configuration the row editor recommends for it ("this only changes anything if
-    you've allowed already-watched titles above"). So the row went on showing a series they had since
-    started, for up to a fortnight, in its documented setup.
+    above. A rewatch row passes the shows begun and not finished (`rewatchable_titles`), so a carried
+    pick that no longer qualifies leaves. An "only series they haven't started" row above 0% took no
+    filter at all here — and above 0% is exactly the configuration the row editor recommends for it
+    ("this only changes anything if you've allowed already-watched titles above"). So the row went on
+    showing a series they had since started, for up to a fortnight, in its documented setup.
 
     ``recently_finished`` is a rewatch row's cooldown, also checked at every `pct`. A pick they have
     just watched again leaves the row tonight rather than at its next rebuild: the cooldown promises
@@ -1019,6 +1062,10 @@ _RECIPE_THEME = "theme="
 _RECIPE_OVER_TIME = "over_time="
 
 
+def _digest(data: bytes) -> str:
+    return hashlib.blake2b(data, digest_size=8).hexdigest()
+
+
 def _blocked_repr(blocked: set[BlockedSeed]) -> bytes:
     """One stable spelling of a block set. A set of bare ids spells as a sorted list of ints, the form stored
     recipes already hold, so it does not rebuild their rows."""
@@ -1049,12 +1096,15 @@ def row_recipe(policy: RowPolicy, spec: RowSpec) -> str:
     nothing carries no component for it. An unconditional component would mismatch every stored recipe
     and rebuild every row at once, the churn the cadence exists to prevent.
 
+    Their EXCLUDED GENRES are in it for the same reason, and on the same terms: only when they have some.
+
     HASHED, not listed: `picks.recipe` is `String(128)` and a bare list passes that at about nine
     blocked seeds (60 of them measured 472 chars). SQLite doesn't truncate, so a list is harmless
     today — but on a backend that does, two different block sets would collide into one fingerprint,
     which is a settings change that silently never rebuilds. A fixed-width digest cannot.
     """
     blocked = policy.user.blocked_seeds
+    excluded_genres = sorted({g.lower() for g in policy.user.excluded_genres})
     return "|".join(
         str(part)
         for part in (
@@ -1068,7 +1118,8 @@ def row_recipe(policy: RowPolicy, spec: RowSpec) -> str:
             effective_max_seeds(spec, policy.cfg.max_seeds),
             effective_seed_window(spec),
             effective_cold_start(spec, policy.cfg),
-            *((hashlib.blake2b(_blocked_repr(blocked), digest_size=8).hexdigest(),) if blocked else ()),
+            *((_digest(_blocked_repr(blocked)),) if blocked else ()),
+            *((f"nogenre={_digest(repr(excluded_genres).encode())}",) if excluded_genres else ()),
             # Rewatch rows only, for the same reason the blocked seeds are conditional: an unconditional
             # part would mismatch every other row's stored recipe and rebuild the server on the night
             # this shipped. Rewatch rows DO rebuild once, which is what they need — they were broken.
@@ -1203,7 +1254,8 @@ def _stamp_disposition(
     things are written onto ``gather_stats.trace``:
 
     * a per-source ``disposition`` tally: ``{kept, already_watched, not_in_your_libraries,
-      excluded_genre, hidden_by_their_restrictions, lost_ranking_cutoff}`` counts, and
+      excluded_genre, hidden_by_their_restrictions, not_in_season, outside_row_limits, lost_ranking_cutoff,
+      not_returned}`` counts, and
     * a ``fate`` on each already-recorded per-seed return, keyed by tmdb_id, and
     * the numbers that DECIDED that fate — the title's year, its rating, and the release-date weight
       applied to it. Without them the trace could say a title lost the cut but never why, so "it
@@ -1878,25 +1930,6 @@ def _record_history_trace(
     ]
 
 
-def _kept_and_fresh(
-    policy: RowPolicy,
-    spec: RowSpec,
-    user: UserProfile,
-    prior_valid: list[Pick],
-    prior_ids: set,
-    sub: list[Candidate],
-    keep_n: int,
-) -> tuple[list[Pick], list[Candidate]]:
-    """A refresh night's split: the strongest ``keep_n`` of last night's picks, and the candidates not already
-    in the row that may replace the rest."""
-    kept = prior_valid[:keep_n]
-    if _names_a_seed(spec, user, policy.cfg):
-        kept = _reseed_survivors(kept, sub, policy.seeds_for(spec))
-    fresh_pool = [c for c in sub if (c.tmdb_id, c.media_type) not in prior_ids]
-    fresh_pool = _without_excluded(policy, spec, fresh_pool, spare={(p.media_type, p.tmdb_id) for p in kept})
-    return kept, fresh_pool
-
-
 def _rows_as_seen_by(cfg: EngineConfig, user: UserProfile) -> list[RowSpec]:
     """Every per-person row with this person's own theme, so a sibling row claims the title it really wears (#121)."""
     return [spec.for_person(user.slug) for spec in cfg.per_person_rows()]
@@ -2200,7 +2233,7 @@ def _drop_cold_skipped_rows(
     """Drop the rows this cold-start user's config says not to build, removing any copy already on Plex.
 
     "Skip" has to mean GONE, not merely "not refreshed". Someone warm last month already has this row
-    on their Home, and a history that thins out (or a Tautulli outage) would otherwise strand it there
+    on their Home, and a history that thins out (or a failed Plex or plex.tv read) would otherwise strand it there
     for ever, going stale, with nothing that ever cleans it up — the row would outlive the taste it was
     built from. Removal only ever makes the server more private, so it is safe wherever it lands.
 
@@ -2441,7 +2474,7 @@ class RowPolicy:
         """
         # Played-earlier shows (#173) included: a rating is the person's own whatever became of the
         # episodes, and the user page judges trust over every cached rating, so the two must agree.
-        return ratings_policy([*self.user.history, *self.user.played_earlier], self.cfg.dislike_threshold)
+        return ratings_policy(self.user.rated_history, self.cfg.dislike_threshold)
 
     @property
     def disliked(self) -> set[tuple[int, MediaType]]:
@@ -2453,7 +2486,7 @@ class RowPolicy:
 
         Must run before any pool is built — `pool_exclusions` reads all three.
         """
-        for item in [*self.user.history, *self.user.played_earlier]:
+        for item in self.user.rated_history:
             tid = item.tmdb_id if item.tmdb_id is not None else self.resolve(item)
             if tid is None:
                 continue
@@ -3368,7 +3401,7 @@ def _season_cold_picks(
             ),
             media_type=kind,
             rating=float(item.get("vote_average") or 0.0),
-            year=seasons_mod.release_year(item),
+            year=release_year(item),
             sources=(
                 ["theme", *(["theme_named"] if (kind, int(item["id"])) in theme_named else [])]
                 if theme_name
@@ -3501,12 +3534,18 @@ def _cold_section_picks(
         cands = _season_cold_picks(
             season, kind, ctx.section_index.get(str(section.key), {}), **_theme_reason_args(ctx, spec)
         )
+        genre_ids = {int(item["id"]): item.get("genre_ids") for item in season.in_library.get(kind, [])}
     else:
-        # Three times the row when this person's restrictions can be checked, so the titles
-        # they cannot see (#115) are replaced rather than leaving the row short. The same when the
-        # row has limits: they thin the list the same way.
-        wanted = k * 3 if policy.can_check_visibility or spec.limits().active else k
+        # Three times the row when something will thin the list, so what goes is replaced rather than
+        # leaving the row short: titles their restrictions hide (#115), the row's limits, what they have
+        # already watched or started, and their excluded genres. A fixed multiple, because `top_rated`
+        # is memoised per library and limit, so a per-person number would cost a Plex read each.
+        thinned = (
+            policy.can_check_visibility or spec.limits().active or policy.pool_exclusions(spec) or user.excluded_genres
+        )
+        wanted = k * 3 if thinned else k
         cands = _popular_picks(policy, section, kind, wanted)
+        genre_ids = {}
     # A library with nothing rated borrows the popular titles of its type, those it holds itself. Never
     # for a seasonal row, whose fallback would be the server's top-rated films, not its season.
     if not cands and spec.season is None and spec.theme is None:
@@ -3514,7 +3553,13 @@ def _cold_section_picks(
         if representative is not None and representative.key != section.key:
             held = ctx.section_index.get(str(section.key), {})
             cands = [p for p in _popular_picks(policy, representative, kind, wanted) if p.tmdb_id in held]
+    # The rules a warm row's pool enforces, applied here because a cold list never passes through it.
+    refused = policy.pool_exclusions(spec)
+    if refused:
+        cands = [p for p in cands if (p.tmdb_id, p.media_type) not in refused]
     cands = _within_limits(policy, spec, cands)
+    if user.excluded_genres:
+        cands = [p for p in cands if not _in_excluded_genre(policy, p.tmdb_id, kind, genre_ids.get(p.tmdb_id))]
     # Checked on THIS library's copy: borrowed titles carry another library's keys, and a
     # person not shared that one would read every title as hidden.
     cold_copy = ctx.section_index.get(str(section.key), {})
@@ -3558,10 +3603,22 @@ def _cold_section_picks(
         led_seen = policy.visible([p.rating_key for p in led])
         if led_seen is not None:
             led = [p for p in led if p.rating_key in led_seen]
-        seen = policy.zero_pct_exclusions()
-        cands = [*led, *(p for p in cands if (p.tmdb_id, p.media_type) not in seen)][:k]
+        # `cands` holds nothing they have watched: a rewatch row always excludes it (`pool_exclusions`).
+        cands = [*led, *cands][:k]
         rewatches = len(history)
-    ranked_cold = [replace(p, rank=i + 1) for i, p in enumerate(cands)]
+    if not cands and user.excluded_genres and policy.genres_unreadable:
+        # Nothing could be checked, so leave the row as it is rather than record an empty build.
+        logger.warning(
+            "{}: row '{}' in '{}' not built tonight — its genres could not be checked",
+            user.username,
+            spec.slug,
+            getattr(section, "title", section.key),
+        )
+        return None
+    # Stamped like a warm row's, so a later settings change (their excluded genres among them) rebuilds
+    # these picks if they are still carried once this person has history.
+    recipe = row_recipe(policy, policy.row_of(spec))
+    ranked_cold = [replace(p, rank=i + 1, recipe=recipe) for i, p in enumerate(cands)]
     # Ordered like any other row: a cold-start user who set their row to Shuffled expects it
     # to shuffle, and "their history is thin" is no reason to hand back a different feature.
     # No `ratings` override — a cold row is drawn from the library's top-rated, and spending
@@ -3667,6 +3724,15 @@ def _warm_section_picks(
     sub = [c for c in sub if not _too_loose(c, named_titles)]
     # str(section.key): previous_picks is keyed by the PickRow.section_key STRING column, so the
     # live section key (which may not be a str) must be coerced or carry-forward silently misses.
+    # A rewatch row refuses a show they began and never finished, carried or not.
+    finished_keys = rewatchable_titles(policy.watched_movies, policy.watched_shows)
+    refused_started: frozenset[tuple[int, MediaType]] = frozenset()
+    if spec.rewatch:
+        refused_started = frozenset(policy.zero_pct_exclusions() - finished_keys)
+    elif spec.unstarted_only and spec.media != "movie":
+        # Movies are exempt because a movie with any view is already finished, so "started" is not a
+        # distinct state there.
+        refused_started = frozenset(policy.started())
     prior_valid = _reusable_prior(
         ctx.previous_picks.get((user.slug, spec.slug, str(section.key)), []),
         kind,
@@ -3677,9 +3743,8 @@ def _warm_section_picks(
         policy.zero_pct_exclusions(),
         pct,
         keep_watched=spec.rewatch,
-        # Independent of `pct`: see `_reusable_prior`. Movies are exempt because a movie with any
-        # view is already finished, so "started" is not a distinct state there.
-        started=(frozenset(policy.started()) if spec.unstarted_only and spec.media != "movie" else frozenset()),
+        # Independent of `pct`: see `_reusable_prior`.
+        started=refused_started,
         recently_finished=cooling,
         season=policy.season_titles(spec),
     )
@@ -3697,7 +3762,7 @@ def _warm_section_picks(
     # `due` is what the CADENCE says; `refresh` is what we actually do. They differ only when the
     # idle hold intervenes, and both are reported — the trace has to be able to say "it was due
     # tonight and we held it", which a single flag cannot distinguish from "it was not due".
-    due = _is_refresh_night(spec.slug, user.slug, ctx.run_day, refresh_days)
+    due = is_refresh_night(spec.slug, user.slug, ctx.run_day, refresh_days)
     # Two things outrank the hold, both for the reason they outrank the cadence. A deliberate
     # settings edit: making the owner wait out the ceiling to see it reads as the setting being
     # broken. And a MOVED SEED: an un-watch is the one thing that can change what a `{top_seed}`
@@ -3769,6 +3834,15 @@ def _warm_section_picks(
         prior_valid = []
         prior_ids = set()
 
+    def eligible_newcomers() -> list[Candidate]:
+        """What may come into the row as a new pick: not in last night's, and not ruled out by its controls."""
+        unseen = [c for c in sub if (c.tmdb_id, c.media_type) not in prior_ids]
+        return _without_excluded(policy, spec, unseen, spare=set())
+
+    # Every fill below draws from `fill_from`, and from `held_over` (last night's picks that are no longer
+    # in the row) only once that runs out: a title shown recently, kept out or just rotated out must not
+    # come straight back as a new pick.
+    held_over = [c for c in sub if (c.tmdb_id, c.media_type) in prior_ids]
     if prior_valid and not refresh:
         # Not this row's refresh night: redeliver last run's picks unchanged, so delivery's
         # unchanged-skip avoids the Plex write. Pad only if a title has since left the library,
@@ -3782,9 +3856,14 @@ def _warm_section_picks(
         # Not on a genre-hold night, here or in `_prefer_watched`'s top-up: `sub` holds no finished
         # title then, so a gap would take an unseen one and keep it until the next refresh. Short for
         # a night; tomorrow's fill closes it.
-        spares, reselect = ([] if genre_hold else sub), False
-        if len(sec_picks) < k and sub and not genre_hold:
-            sec_picks = _pad_picks(sec_picks, sub, k, **theme_reasons)
+        reselect = False
+        fill_from: list[Candidate] = []
+        if genre_hold:
+            held_over = []
+        elif len(sec_picks) < k or pct > 0:
+            fill_from = eligible_newcomers()
+            sec_picks = _pad_picks(sec_picks, fill_from, k, then=held_over, **theme_reasons)
+        spares = fill_from
     elif prior_valid and not seed_moved:
         # Refresh night: keep the strongest ~two-thirds by RANK (match quality — `prior_valid` is
         # ordered by the persisted rank column, not by how the row was displayed), and swap the
@@ -3795,12 +3874,13 @@ def _warm_section_picks(
         if spec.over_time.refresh_share is not None and spec.over_time.keep_fraction() < 1 and k > 1:
             keep_n = min(keep_n, k - 1)  # a share above zero always swaps at least one pick
 
-        kept, fresh_pool = _kept_and_fresh(policy, spec, user, prior_valid, prior_ids, sub, keep_n)
-        if spec.over_time.refresh_share is not None and keep_n < min(len(prior_valid), k - len(fresh_pool)):
-            # A high share on a small pool: the new titles cannot fill the room the swap makes, so keep as
-            # many of last night's as the row needs rather than deliver it short. Only with the share set.
-            keep_n = min(len(prior_valid), k - len(fresh_pool))
-            kept, fresh_pool = _kept_and_fresh(policy, spec, user, prior_valid, prior_ids, sub, keep_n)
+        fresh_pool = eligible_newcomers()
+        # On a small pool the new titles cannot fill the room the swap makes, so keep as many of last
+        # night's as the row needs rather than deliver it short.
+        keep_n = max(keep_n, min(len(prior_valid), k - len(fresh_pool)))
+        kept = prior_valid[:keep_n]
+        if _names_a_seed(spec, user, policy.cfg):
+            kept = _reseed_survivors(kept, sub, policy.seeds_for(spec))
         new_picks = picker.build_picks(fresh_pool, k, **theme_reasons)
         newcomers = [p for p in new_picks if (p.tmdb_id, p.media_type) not in prior_ids]
         # Take only what there is ROOM for, before ordering. Handing the whole merged list to
@@ -3812,6 +3892,7 @@ def _warm_section_picks(
         # and stayed there — the collapsed row is what carries forward to the next one.
         sec_picks = _rank_against_pool(kept + newcomers[: max(0, k - len(kept))], sub)
         spares, reselect = fresh_pool, True
+        fill_from = fresh_pool
         # `_seed_moved` above asked whether the POOL still leads with the seed this row is named
         # after; the name renders from the best-matching DELIVERED pick. Re-ranking can put a
         # differently-seeded pick first while the pool's top seed never moved, and the title then
@@ -3840,18 +3921,22 @@ def _warm_section_picks(
         fresh_pool = _without_excluded(policy, spec, sub, spare=set())
         sec_picks = picker.build_picks(fresh_pool, k, **theme_reasons)
         spares, reselect = fresh_pool, True
+        # Nothing of last night's is being carried, so there is nothing to fall back to.
+        fill_from, held_over = fresh_pool, []
 
     if spec.rewatch:
         # A rewatch row wants the opposite of the cap: finished titles FIRST. Checked before
         # `pct` because a rewatch row left at the default 0% would otherwise skip both branches
         # and deliver whatever order the ranking happened to produce. Spares on a refresh night
         # are the titles NOT in last run's row, so a rotated-out rewatch can't bounce straight back.
-        sec_picks = _prefer_watched(sec_picks, spares, policy.watched_titles, k, reselect=reselect)
+        sec_picks = _prefer_watched(sec_picks, spares, finished_keys, k, reselect=reselect)
         sec_picks = [replace(p, reason=rewatch_reasons.get((p.tmdb_id, p.media_type), p.reason)) for p in sec_picks]
     elif pct > 0:
         # Let at most `pct` of this library's row be already-finished titles; backfill the
         # rest from its fresh candidates. (At pct == 0 the pool already dropped finished ones.)
-        sec_picks = _apply_watched_cap(sec_picks, sub, policy.watched_titles, k, pct)
+        sec_picks = _apply_watched_cap(
+            sec_picks, fill_from, policy.watched_titles, k, pct, then=held_over, **theme_reasons
+        )
     # `rank` is stamped from the SELECTION order and the display order is applied after it, so the
     # two never collapse into one another. Everything that asks "which pick is this row's best
     # match" reads rank — `render_row_name`, which the `{top_seed}` title comes from, and
@@ -3981,6 +4066,7 @@ def _deliver_row(
 ) -> bool:
     """Write one person's row to Plex (`_deliver_with_retry`). False when a cancel stopped the write."""
     ctx, user, cfg, user_report = policy.ctx, policy.user, policy.cfg, policy.report
+    artist = _drawn_posters(ctx, user, picks, cfg, spec, section_picks)
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         claimed_this_run = _claimed_this_run(user_report)
@@ -4010,7 +4096,7 @@ def _deliver_row(
             section_index=ctx.section_index,
             section_picks=section_picks,
             breakdown=user_report.breakdown,
-            poster_artist=ctx.poster_artist,
+            poster_artist=artist,
             order_work=order_work,
             on_write=lambda counts: emit(ctx, user.slug, "delivering", counts),
             # Inside this lock hold, before the row's next library is written.
@@ -4027,6 +4113,29 @@ def _deliver_row(
         row_slug=spec.slug,
         libraries=len(section_picks),
         deliver=deliver,
+    )
+
+
+def _drawn_posters(
+    ctx: EngineContext,
+    profile: UserProfile,
+    picks: list[Pick],
+    cfg: EngineConfig,
+    spec: RowSpec,
+    section_picks: dict[str, list[Pick]],
+) -> PosterArtist | None:
+    """`draw_posters` for one row of this run, before it queues for the write-lock; nothing once cancelled."""
+    if ctx.cancelled():
+        return None
+    return draw_posters(
+        profile,
+        picks,
+        cfg,
+        spec,
+        sections=ctx.delivery_sections,
+        section_index=ctx.section_index,
+        section_picks=section_picks,
+        artist=ctx.poster_artist,
     )
 
 
@@ -4684,12 +4793,14 @@ def _shared_row(
         logger.warning("shared row '{}' has a theme, which only a per-person row can follow; skipped", spec.slug)
         user_report.status = "skipped"
         user_report.reason = SHARED_AI_ROW_REASON
+        user_report.reason_code = SkipReason.INCOMPATIBLE_SHARED_TEMPLATE
         return None
     cfg = ctx.config
     audience = [u for u in users if spec.is_for(u.plex_account_id)]
     if not audience:
         user_report.status = "skipped"
         user_report.reason = "Nobody in this row's audience is enabled, so there was no history to build it from."
+        user_report.reason_code = SkipReason.NO_ENABLED_AUDIENCE
         return None
 
     base_resolve = _rating_key_resolver(seed_index)
@@ -4745,6 +4856,11 @@ def _shared_row(
             f"{'is' if len(audience) == 1 else 'are'} in this row's audience and active in runs (enabled, "
             f"not paused), so it can never build. Add more people to the audience, or make this a "
             f"per-person row so each of them gets their own."
+        )
+        user_report.reason_code = (
+            SkipReason.INSUFFICIENT_COMMON_HISTORY
+            if len(audience) >= threshold
+            else SkipReason.INSUFFICIENT_ACTIVE_AUDIENCE
         )
         logger.info("shared row '{}': no title watched by >= {} people yet", spec.slug, threshold)
         return None
@@ -4860,6 +4976,7 @@ def _shared_row(
         )
     user_report.diff = CollectionDiff()
     emit(ctx, slug, "delivering", {"picks": len(picks)})
+    artist = _drawn_posters(ctx, agg, picks, cfg, spec, section_picks)
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         deliver_rows(
@@ -4876,7 +4993,7 @@ def _shared_row(
             section_index=ctx.section_index,
             section_picks=section_picks,
             breakdown=user_report.breakdown,
-            poster_artist=ctx.poster_artist,
+            poster_artist=artist,
             order_work=order_work,
             on_write=lambda counts: emit(ctx, slug, "delivering", counts),
             on_label_stored=on_first_row,
@@ -4971,20 +5088,22 @@ def _pad_picks(
     ranked: list[Candidate],
     k: int,
     *,
+    then: list[Candidate] | None = None,
     theme_name: str | None = None,
     theme_reasons: dict[TitleKey, str] | None = None,
     theme_named: frozenset[TitleKey] = frozenset(),
 ) -> list[Pick]:
-    """Top up a short row from the ranked pool (never invents titles)."""
-    have = {(p.tmdb_id, p.media_type) for p in picks}  # movie 1399 and TV 1399 are different titles
-    fillers = picker.build_picks(
-        [c for c in ranked if (c.tmdb_id, c.media_type) not in have],
-        k - len(picks),
-        theme_name=theme_name,
-        theme_reasons=theme_reasons,
-        theme_named=theme_named,
-    )
+    """Top up a short row from the ranked pool (never invents titles), and from ``then`` once it runs out."""
     out = list(picks)
-    for f in fillers:
-        out.append(replace(f, rank=len(out) + 1))
+    for pool in (ranked, then or []):
+        have = {(p.tmdb_id, p.media_type) for p in out}  # movie 1399 and TV 1399 are different titles
+        fillers = picker.build_picks(
+            [c for c in pool if (c.tmdb_id, c.media_type) not in have],
+            k - len(out),
+            theme_name=theme_name,
+            theme_reasons=theme_reasons,
+            theme_named=theme_named,
+        )
+        for f in fillers:
+            out.append(replace(f, rank=len(out) + 1))
     return out

@@ -26,6 +26,7 @@ from shortlist.engine.models import HoldFilter, MediaType
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.request_holds import held_by, is_story_film, match_exception, match_hold
 from shortlist.engine.requests import RequestBatch, request_titles_by_row
+from shortlist.engine.threads import map_in_context
 from shortlist.server.api.offload import MIN_SEARCH_CHARS, off_loop, tmdb_or_503
 from shortlist.server.auth import BrowserOwnerDep, require_owner
 from shortlist.server.db.models import Collection, RequestCandidate, User, iso_utc
@@ -41,6 +42,7 @@ from shortlist.server.services.request_actions import (
     reject_candidates,
     restore_candidates,
 )
+from shortlist.server.services.row_views import row_display_name
 
 router = APIRouter(prefix="/requests", tags=["requests"], dependencies=[Depends(require_owner)])
 
@@ -265,7 +267,9 @@ def _facet_counts(session: Session, conditions: dict[str, ColumnElement], column
     return session.execute(query).all()
 
 
-def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
+def _candidate_out(r: RequestCandidate, row_names: dict[str, str]) -> RequestCandidateOut:
+    """``row_names`` is what each row is called now, by slug. The stored name is the fallback for a row that has
+    since been deleted, or a title queued before its row's slug was stored."""
     return RequestCandidateOut(
         id=r.id,
         tmdb_id=r.tmdb_id,
@@ -281,7 +285,7 @@ def _candidate_out(r: RequestCandidate) -> RequestCandidateOut:
         demand=r.demand,
         tags=list(r.tags or []),
         wanters=list(r.wanters or []),
-        why=[RequestWhyOut(**w) for w in (r.why or [])],
+        why=[RequestWhyOut(**{**w, "row": row_names.get(w.get("row_slug", ""), w["row"])}) for w in (r.why or [])],
         status=r.status,
         detail=r.detail,
         held_by=held_by(r.detail or ""),
@@ -327,8 +331,9 @@ def list_requests(
             .where(_matching(conditions, "wanted_by"))
             .group_by(entries.c.value)
         ).all()
+        row_names = {row.slug: row_display_name(session, row) for row in session.scalars(select(Collection))}
     return RequestPageOut(
-        items=[_candidate_out(r) for r in page],
+        items=[_candidate_out(r, row_names) for r in page],
         total=total or 0,
         counts=StatusCounts(
             pending=by_status.get("pending", 0), sent=by_status.get("sent", 0), rejected=by_status.get("rejected", 0)
@@ -745,7 +750,7 @@ async def hold_preview(body: HoldPreviewIn, request: Request) -> dict:
 
     def judge_all() -> list[tuple[str, bool, str, list[dict]] | None]:
         with ThreadPoolExecutor(max_workers=_HOLD_PREVIEW_WORKERS, thread_name_prefix="hold-preview") as pool:
-            return list(pool.map(judge, rows))
+            return map_in_context(pool, judge, rows)
 
     verdicts = await asyncio.to_thread(judge_all)
     held, excepted = [], []
@@ -927,8 +932,9 @@ async def send_requests(body: RequestAction, request: Request, auth: Annotated[d
     A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
     sent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes
     keep a claim on the row until the owner checks the destination and releases it.
+
+    Safe mode (``SHORTLIST_DRY_RUN``) makes every send a dry run, and ``sent`` is then 0.
     """
-    # Safe mode makes every send a dry run, and `sent` is then 0.
     state = request.app.state
     svc = state.run_service
     actor = actor_of(auth, request)

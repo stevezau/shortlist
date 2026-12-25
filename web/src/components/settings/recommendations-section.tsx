@@ -1,4 +1,4 @@
-import { type UseQueryResult, useQuery } from "@tanstack/react-query";
+import type { UseQueryResult } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 
@@ -13,7 +13,7 @@ import { RecencySlider } from "@/components/settings/recency-slider";
 import { WatchedSlider } from "@/components/settings/watched-slider";
 import { SettingDisclosure } from "@/components/settings/setting-disclosure";
 import { NumberInput } from "@/components/number-input";
-import { countModified, useModifiedMarks, useReportModifiedCount } from "@/components/settings/modified-marks";
+import { countModified, useModifiedMarks } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import { useSaveBarReport } from "@/components/settings/save-bar-context";
 import {
@@ -34,13 +34,12 @@ import {
   COLD_START_LABELS,
   COLD_STARTS,
 } from "@/lib/cold-start";
-import { queryKeys } from "@/lib/queries";
+import { useBuiltinWebPrompt } from "@/lib/queries";
 import {
   asRatingSource,
   RATING_LABELS,
   RATING_SOURCES,
 } from "@/lib/rating-sources";
-import { api } from "@/lib/api";
 import { useSettingsForm } from "@/lib/autosave";
 import { plural } from "@/lib/format";
 import { recencySeed } from "@/lib/row-globals";
@@ -49,22 +48,21 @@ import {
   REFRESH_DAYS_DEFAULT,
   RECENCY_DEFAULT,
   WATCHED_PCT_DEFAULT,
+  MAX_MAX_SEEDS,
+  MAX_MIN_HISTORY,
+  MAX_RECENT_COUNT,
+  MIN_GLOBAL_MAX_SEEDS,
+  MIN_MIN_HISTORY,
+  MIN_RECENT_COUNT,
 } from "@/lib/constants";
 import { mixModeLine } from "@/lib/history-mix";
 import { useSettingDefaults } from "@/lib/queries";
-import { hasTrakt, SOURCES } from "@/lib/sources";
+import { globalSources, hasTrakt, SOURCES } from "@/lib/sources";
 import type { Settings, WebPromptPreview } from "@/lib/types";
 
 // Every source except AI web search — that one gets its own card (its toggle plus what it costs;
 // the backend it searches with lives on the Connections card).
 const SIMPLE_SOURCES = SOURCES.filter((s) => s.id !== "llm_web");
-
-function readSources(settings: Settings): string[] {
-  const value = settings["candidates.sources"];
-  return Array.isArray(value)
-    ? value.filter((x): x is string => typeof x === "string")
-    : ["tmdb_similar", "tmdb_discover"];
-}
 
 /** The look-back for "older watches", by the years the server stores (0 = any time). */
 const LOOKBACK_LABELS: Record<number, string> = {
@@ -117,7 +115,6 @@ function InlineFix({
     return (
       <InlineKeyField
         settingKey="trakt.client_id"
-        service="trakt"
         label="Trakt API key"
         placeholder="Trakt app client id"
         hint="Paste your Trakt app client ID to turn this source on."
@@ -135,7 +132,7 @@ function readForm(settings: Settings) {
   const minHistory = Number(settings["recommendations.min_history"]);
   const dislikeThreshold = Number(settings["recommendations.dislike_threshold"]);
   return {
-    enabled: readSources(settings),
+    enabled: globalSources(settings),
     watchedPct: readPercent(settings, "recommendations.watched_pct", WATCHED_PCT_DEFAULT),
     refreshDays: readWholeNumber(settings, "recommendations.refresh_days", REFRESH_DAYS_DEFAULT),
     idleHoldDays: readWholeNumber(settings, "recommendations.idle_hold_days", IDLE_HOLD_DAYS_DEFAULT),
@@ -221,14 +218,12 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   const webSearchOn = enabled.includes("llm_web");
   // Shortlist's built-in guidance: shown until the owner writes their own, and the template (placeholders
   // unfilled) that "Write your own" starts from and that saving compares against.
-  const builtin = useQuery({
-    queryKey: queryKeys.webPromptPreviewBuiltin(
-      String(settings["llm_web.search_provider"] || "native"),
-      recencySeed(settings),
-    ),
-    queryFn: () => api.previewWebPrompt({}),
-    enabled: webSearchOn,
-  });
+  const builtin = useBuiltinWebPrompt(
+    String(settings["llm_web.search_provider"] || "native"),
+    recencySeed(settings),
+    {},
+    webSearchOn,
+  );
   useEffect(() => {
     builtinTemplate.current = builtin.data?.builtin_template ?? "";
   }, [builtin.data]);
@@ -261,7 +256,7 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
   });
   const mIdle = mark("recommendations.idle_hold_days", idleHoldDays, {
     fromDefault: Number,
-    label: (days) => (days === 0 ? "off" : `${days} days`),
+    label: (days) => (days === 0 ? "off" : plural(days, "day")),
     reset: setIdleHoldDays,
   });
   const mMaxSeeds = mark("recommendations.max_seeds", maxSeeds, {
@@ -317,7 +312,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     label: (source) => RATING_LABELS[source],
     reset: setRatingSource,
   });
-  // Each count is shown twice, on the section's heading and in the jump list.
   const sourcesModified = countModified([mSources]);
   const refreshModified = countModified([
     mRefresh,
@@ -334,8 +328,6 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
     mColdStart,
     mRatingSource,
   ]);
-  useReportModifiedCount("sources", sourcesModified);
-  useReportModifiedCount("refresh", refreshModified);
 
   return (
     <>
@@ -418,8 +410,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               <div className="flex items-center gap-2">
                 <NumberInput
                   id="max-seeds"
-                  min={5}
-                  max={100}
+                  min={MIN_GLOBAL_MAX_SEEDS}
+                  max={MAX_MAX_SEEDS}
                   value={maxSeeds}
                   onCommit={setMaxSeeds}
                   className="w-24"
@@ -441,8 +433,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <div className="flex items-center gap-2">
                   <NumberInput
                     id="recent-count"
-                    min={1}
-                    max={25}
+                    min={MIN_RECENT_COUNT}
+                    max={MAX_RECENT_COUNT}
                     value={recentCount}
                     onCommit={setRecentCount}
                     className="w-24"
@@ -568,8 +560,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <NumberInput
                   id="min-history"
 
-                  min={1}
-                  max={100}
+                  min={MIN_MIN_HISTORY}
+                  max={MAX_MIN_HISTORY}
                   value={minHistory}
                   onCommit={setMinHistory}
                   className="w-24"

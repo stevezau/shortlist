@@ -350,10 +350,10 @@ def test_the_default_rows_menu_offers_the_way_out(page: Page, app: ShortlistApp)
 
 
 PLACEMENT_SWITCHES = (
-    "Owner Library Recommended",
-    "Owner Home",
-    "Friends Library Recommended",
-    "Friends' Home",
+    "Just me, Recommended shelf",
+    "Just me, Home screen",
+    "Everyone else, Recommended shelf",
+    "Everyone else, Home screen",
 )
 
 
@@ -397,7 +397,7 @@ def test_placement_and_pick_order_chosen_in_the_editor_reach_the_api(page: Page,
     _add_a_row(page)
     page.get_by_label("Name", exact=True).fill("Split Row")
     _open_placement(page)
-    page.get_by_role("switch", name="Friends Library Recommended").click()
+    page.get_by_role("switch", name="Everyone else, Recommended shelf").click()
     page.get_by_role("button", name="Add row").click()
     expect(_saved_row(page, "Split Row")).to_be_visible(timeout=LOAD)
 

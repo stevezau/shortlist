@@ -12,8 +12,8 @@ from pathlib import Path
 import pytest
 
 from shortlist.engine.seasons import MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS
-from shortlist.server.api.offload import _NO_PLEX, _NO_TMDB
 from shortlist.server.api.seasons import SeasonIn
+from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
 
 SEASON_DRAFT_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "season-draft.ts"
 
@@ -50,7 +50,7 @@ def test_the_season_form_limit_is_the_servers(ts_source: str, ts_name: str, pyth
     assert int(_ts_constant(ts_source, r"(\d+)", ts_name)) == python_value
 
 
-@pytest.mark.parametrize(("ts_name", "sentence"), [("NO_TMDB_KEY", _NO_TMDB), ("NO_PLEX", _NO_PLEX)])
+@pytest.mark.parametrize(("ts_name", "sentence"), [("NO_TMDB_KEY", NO_TMDB), ("NO_PLEX", NO_PLEX)])
 def test_the_form_recognises_the_servers_setup_error(ts_source: str, ts_name: str, sentence: str) -> None:
     pattern = _ts_constant(ts_source, r"/(.+)/", ts_name)
 

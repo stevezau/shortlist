@@ -127,7 +127,7 @@ GUIDES = {
             "A ChatGPT or Claude subscription does not provide a server API credential for scheduled generation.",
             (
                 "After an owner saves a provider, use get_choices with curator_models before setting its model. "
-                "A disabled, unsupported or unavailable provider has no safe model choice to infer."
+                "A disabled or unavailable provider has no safe model choice to infer."
             ),
             (
                 "Direct provider theme generation is unavailable through assistant tools. "

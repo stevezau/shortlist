@@ -210,7 +210,7 @@ export function draftProblems(
   return problems;
 }
 
-/** The server's 503s for a missing setup step (`api/seasons.py` `_NO_TMDB` / `_NO_PLEX`). */
+/** The server's 503s for a missing setup step (`services/setup_messages.py` `NO_TMDB` / `NO_PLEX`). */
 export const NO_TMDB_KEY = /TMDB API key/;
 const NO_PLEX = /Plex isn't connected/;
 

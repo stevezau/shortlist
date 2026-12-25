@@ -1,11 +1,12 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, expect, it, vi } from "vitest";
 
 import { DefaultsSection } from "@/components/settings/defaults-section";
 import { RecommendationsSection } from "@/components/settings/recommendations-section";
+import { SectionsWithJumps } from "@/components/settings/section-layout";
 import type { Settings } from "@/lib/types";
 
 const { putSettings, getSettingDefaults } = vi.hoisted(() => ({
@@ -67,4 +68,15 @@ it("resets a modified setting through its own state, so the normal auto-save wri
 
   await waitFor(() => expect(putSettings).toHaveBeenCalledWith(expect.objectContaining({ "row.size": 15 })));
   expect(screen.queryByText("Modified")).not.toBeInTheDocument();
+});
+
+it("says the same count on a section's heading and in the jump list", async () => {
+  renderWith(
+    <SectionsWithJumps tab="defaults" label="Sections" sections={[{ id: "row-defaults", label: "Row defaults" }]}>
+      <DefaultsSection settings={{ ...DEFAULTS, "row.size": 25, "row.name_template": "Mine" }} />
+    </SectionsWithJumps>,
+  );
+
+  expect(await screen.findByText("· 2 modified")).toBeInTheDocument();
+  expect(within(screen.getByRole("navigation", { name: "Sections" })).getByText("2 modified")).toBeInTheDocument();
 });

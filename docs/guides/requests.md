@@ -423,7 +423,7 @@ account's requests and appear in its own Your requests row. Choose a dedicated O
 
 **Show titles that landed in the last** (default 90 days) drops older
 arrivals. 0 keeps every title until they've watched it. The row also uses the same **Libraries**,
-**Row size** and schedule settings as any other row. A show counts as ready when the season they asked
+**How many titles** and schedule settings as any other row. A show counts as ready when the season they asked
 for has landed (from Overseerr) or when it has episodes they haven't watched (from a tag). A title
 their Plex restrictions hide from them stays out. A run's **How we picked** page has a **What they
 asked for** step listing every request and where it ended up: in the row, not on Plex yet, that season
