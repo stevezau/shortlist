@@ -388,7 +388,7 @@ async def owned_collections_audit(request: Request) -> dict:
     # Per-person rows share one label per user, so orphaning is user-level. Shared collections are 1:1 with their
     # slug (rule 10).
     from shortlist.engine.clients.plex_pms import PlexClient
-    from shortlist.engine.delivery import strip_marker
+    from shortlist.engine.marker import strip_marker
     from shortlist.engine.models import SHARED_LABEL_PREFIX
 
     state = request.app.state
@@ -600,7 +600,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
 
     def do_uninstall() -> tuple[dict, list[dict], Exception | None]:
         from shortlist.engine import filter_flush
-        from shortlist.engine.delivery import has_marker, marker_account
+        from shortlist.engine.marker import has_marker, marker_account
         from shortlist.engine.models import SHARED_LABEL_PREFIX, FilterSnapshot, RunReport, UserProfile, UserType
         from shortlist.engine.privacy import (
             RESTRICTED_FILTER_FIELDS,

@@ -21,12 +21,11 @@ from shortlist.engine.clients.plex_pms import (
     CollectionRejectedItems,
     LibraryTitle,
     PlexClient,
-    log_title,
     parse_pms_version,
     plex_status,
     sentinel_title,
 )
-from shortlist.engine.delivery import row_marker
+from shortlist.engine.marker import log_title, row_marker
 from shortlist.engine.models import MediaType, OwnedRow
 from tests.conftest import fake_media_item
 from tests.unit.clients_support import FIXTURES
@@ -229,21 +228,6 @@ class TestPlexClient:
         mock_plex.delete_owned_collection(orphan, "shortlist")
         # Demote off every shelf BEFORE deleting, exactly as the labelled path does.
         assert orphan.mock_calls == _DEMOTE_THEN_DELETE
-
-    def test_the_marker_predicate_matches_delivery_verbatim(self):
-        # The orphan-ownership check is duplicated in plex_pms (to avoid an import cycle); if the two
-        # marker definitions ever drift, the sweep would find an orphan but delete_owned_collection
-        # would refuse it and abort the run. Pin them together so drift can't ship silently.
-        from shortlist.engine.clients.plex_pms import has_shortlist_marker
-        from shortlist.engine.delivery import has_marker, row_marker
-
-        for title in (
-            "✨ Movies Picked for You" + row_marker(202),  # marked → ours
-            "Kometa: Best of the 90s",  # foreign → not ours
-            "x" + "​" * 63,  # 63 trailing marker chars — one short of a marker
-            "x" + "‌" * 65,  # 65 — a valid 64 marker preceded by another zero-width char
-        ):
-            assert has_shortlist_marker(title) == has_marker(title), title
 
     def test_delete_demotes_then_deletes_owned(self, mock_plex: PlexClient):
         owned = MagicMock(title="Picked for You")

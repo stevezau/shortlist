@@ -26,7 +26,7 @@ from shortlist.engine import filter_flush, group_labels
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.clients.plex_pms import TOP, log_title
+from shortlist.engine.clients.plex_pms import TOP, section_kind
 from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvUser
 from shortlist.engine.context import EngineContext, _emit
 from shortlist.engine.delivery import (
@@ -38,6 +38,7 @@ from shortlist.engine.delivery import (
     target_sections,
 )
 from shortlist.engine.discover_watched import DiscoverWatched, read_discover_watched
+from shortlist.engine.marker import log_title
 from shortlist.engine.models import (
     LABEL_PREFIX,
     SHARED_LABEL_PREFIX,
@@ -466,7 +467,7 @@ def build_indexes(
     # genre avoidance on pays nothing — not even the dict churn.
     want_genres = ctx.config.genre_avoidance > 0
     for section in index_sections:
-        kind = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
+        kind = section_kind(section)
         index = _library_index(ctx, section, ctx.library_genre_counts if want_genres else None)
         seed_index.update({rating_key: tmdb_id for tmdb_id, rating_key in index.items()})
         # Every library of a deliverable type is both a recommendation source (union) and a possible
