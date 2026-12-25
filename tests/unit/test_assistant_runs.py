@@ -6,6 +6,7 @@ import pytest
 
 from shortlist.server.assistant.changes import ChangeError
 from shortlist.server.assistant.run_adapter import RunAdapter, RunIntent
+from shortlist.server.assistant_auth.policy import AuthorizationDenied
 from shortlist.server.db.models import Collection, Theme
 
 
@@ -198,7 +199,7 @@ def test_revocation_rejects_before_context_construction(run_env, monkeypatch):
         session.commit()
     calls = []
     monkeypatch.setattr(run_env.run_service, "build_context", lambda **kwargs: calls.append(kwargs))
-    with pytest.raises((ChangeError, PermissionError)):
+    with pytest.raises(AuthorizationDenied, match="revoked"):
         run_env.run_service._build_assistant_context(
             receipt["result"]["run_id"], dry_run=True, loop=None, log_sink=None
         )
