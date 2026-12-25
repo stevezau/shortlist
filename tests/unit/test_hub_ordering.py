@@ -20,7 +20,8 @@ import pytest
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from shortlist.engine.clients.plex_pms import PlexClient, ShelfWriteError
+from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plex_shelf import ShelfWriteError
 from tests.plex_doubles import placement, plex_client
 from tests.unit.plex_fakes import FakeColl
 
@@ -138,7 +139,7 @@ def test_the_guard_against_the_real_manage_endpoint_capture():
     from pathlib import Path
     from types import SimpleNamespace
 
-    from shortlist.engine.clients.plex_pms import can_anchor, is_collection_hub, is_promoted
+    from shortlist.engine.clients.plex_shelf import can_anchor, is_collection_hub, is_promoted
 
     fixture = Path(__file__).resolve().parents[1] / "fixtures" / "pms_managed_hubs.xml.txt"
     hubs = [
@@ -192,7 +193,7 @@ def test_is_collection_hub_accepts_every_identifier_shape_a_real_pms_has_produce
     import xml.etree.ElementTree as ET
     from pathlib import Path
 
-    from shortlist.engine.clients.plex_pms import is_collection_hub
+    from shortlist.engine.clients.plex_shelf import is_collection_hub
 
     fixtures = Path(__file__).resolve().parents[1] / "fixtures"
     recorded = {
@@ -230,7 +231,7 @@ def test_is_collection_hub_accepts_every_identifier_shape_a_real_pms_has_produce
 def test_hub_rating_key_reads_every_recorded_identifier_shape(identifier, expected):
     from types import SimpleNamespace
 
-    from shortlist.engine.clients.plex_pms import hub_rating_key
+    from shortlist.engine.clients.plex_shelf import hub_rating_key
 
     assert hub_rating_key(SimpleNamespace(identifier=identifier)) == expected
 
@@ -775,7 +776,7 @@ def _nearest_foreign_above(order: list[str], ours: set[str]) -> dict[str, str | 
 def test_displaced_rows_names_a_row_that_kept_its_place_among_ours_but_moved_against_the_foreign_hubs():
     """The silent shape the property below meets in ~1 shelf in 170: the order among our rows is
     unchanged, yet a row's nearest foreign hub above differs."""
-    from shortlist.engine.clients.plex_pms import displaced_rows
+    from shortlist.engine.clients.plex_shelf import displaced_rows
 
     assert displaced_rows(["f0", "f1", "o0"], ["f0", "o0", "f1"], {"o0"}) == ["o0"]
     assert "o0" in displaced_rows(["f0", "o0", "f1", "o1"], ["f0", "f1", "o0", "o1"], {"o0", "o1"})
@@ -786,7 +787,7 @@ def test_displaced_rows_names_a_row_that_kept_its_place_among_ours_but_moved_aga
 def test_displaced_rows_names_a_row_whenever_the_shelf_moved_one_against_the_arrangement(data):
     """`current` keeps the foreign hubs in the order `wanted` has them, which `place_rows` guarantees:
     its backbone IS the current order. Within that, our rows can be anywhere on either side."""
-    from shortlist.engine.clients.plex_pms import displaced_rows
+    from shortlist.engine.clients.plex_shelf import displaced_rows
 
     foreign = [f"f{i}" for i in range(data.draw(st.integers(1, 5)))]
     ours_list = [f"o{i}" for i in range(data.draw(st.integers(1, 5)))]

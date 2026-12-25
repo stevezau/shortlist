@@ -9,7 +9,8 @@ from contextlib import contextmanager
 
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import retry_idempotent, section_kind
+from shortlist.engine.clients.plex_http import retry_idempotent
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.clients.poster import PosterArtist
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import RowDeliveryRetry, deliver_rows, remove_row

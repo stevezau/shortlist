@@ -69,6 +69,7 @@ Engine, `shortlist/engine/`:
 - `privacy.py`: parse, merge and apply share filters; snapshots and diffs.
 - `group_labels.py`: the group labels on private rows that keep share filters short.
 - `filter_flush.py`: makes the PMS apply the share-filter writes of a pass.
+- `clients/plex_http.py`, `clients/plex_shelf.py`: how PMS calls behave, and planning the recommended shelf.
 - `curator/`: LLM providers behind one interface (`anthropic.py`, `openai.py`, `openai_compatible.py`,
   `google.py`, `null.py`).
 - `clients/`: thin wrappers for the PMS, plex.tv, TMDB, Tautulli, Radarr and Sonarr, Seerr, Trakt, MDBList and search.

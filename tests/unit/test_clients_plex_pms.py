@@ -16,13 +16,14 @@ import respx
 from loguru import logger
 from plexapi.exceptions import BadRequest, NotFound
 
+from shortlist.engine.clients import plex_http
+from shortlist.engine.clients.plex_http import plex_status
 from shortlist.engine.clients.plex_pms import (
     MIN_PMS_VERSION,
     CollectionRejectedItems,
     LibraryTitle,
     PlexClient,
     parse_pms_version,
-    plex_status,
     sentinel_title,
 )
 from shortlist.engine.marker import log_title, row_marker
@@ -949,7 +950,7 @@ class TestPmsPromoteRetry:
             if calls["n"] < 3:
                 raise requests.exceptions.ReadTimeout("slow PMS")
 
-        plex_pms.retry_idempotent(flaky, label="row")
+        plex_http.retry_idempotent(flaky, label="row")
         assert calls["n"] == 3  # failed twice, third try landed
 
     def test_gives_up_after_the_last_attempt(self, monkeypatch):
@@ -965,7 +966,7 @@ class TestPmsPromoteRetry:
             raise requests.exceptions.ConnectTimeout("dead PMS")
 
         with pytest.raises(requests.exceptions.ConnectTimeout):
-            plex_pms.retry_idempotent(always_times_out, label="row", attempts=4)
+            plex_http.retry_idempotent(always_times_out, label="row", attempts=4)
         assert calls["n"] == 4  # tried the full budget, then re-raised
 
     def test_a_non_timeout_error_is_not_retried(self, monkeypatch):
@@ -979,7 +980,7 @@ class TestPmsPromoteRetry:
             raise ValueError("a real bug, not a timeout")
 
         with pytest.raises(ValueError):
-            plex_pms.retry_idempotent(boom, label="row")
+            plex_http.retry_idempotent(boom, label="row")
         assert calls["n"] == 1  # surfaced immediately, no retry
 
 
@@ -1002,10 +1003,8 @@ class TestTimingHTTPAdapter:
     def test_logs_the_path_and_status_without_leaking_the_token(self, monkeypatch):
         from requests.adapters import HTTPAdapter
 
-        from shortlist.engine.clients import plex_pms
-
         monkeypatch.setattr(HTTPAdapter, "send", lambda self, request, **kw: SimpleNamespace(status_code=200))
-        adapter = plex_pms._TimingHTTPAdapter()
+        adapter = plex_http._TimingHTTPAdapter()
         with captured_messages("DEBUG") as lines:
             resp = adapter.send(self._real_request("DELETE"))
 
@@ -1021,9 +1020,9 @@ class TestTimingHTTPAdapter:
         from shortlist.engine.clients import plex_pms
 
         monkeypatch.setattr(HTTPAdapter, "send", lambda self, request, **kw: SimpleNamespace(status_code=200))
-        ticks = iter([100.0, 100.0 + plex_pms._SLOW_PMS_S + 2.0])  # elapsed > the slow threshold
+        ticks = iter([100.0, 100.0 + plex_http._SLOW_PMS_S + 2.0])  # elapsed > the slow threshold
         monkeypatch.setattr(plex_pms.time, "monotonic", lambda: next(ticks))
-        adapter = plex_pms._TimingHTTPAdapter()
+        adapter = plex_http._TimingHTTPAdapter()
         with captured_messages("DEBUG", format="{level}|{message}") as lines:
             adapter.send(self._real_request("PUT"))
 
@@ -1037,13 +1036,11 @@ class TestTimingHTTPAdapter:
         import requests
         from requests.adapters import HTTPAdapter
 
-        from shortlist.engine.clients import plex_pms
-
         def boom(self, request, **kw):
             raise requests.exceptions.ConnectionError("dead PMS")
 
         monkeypatch.setattr(HTTPAdapter, "send", boom)
-        adapter = plex_pms._TimingHTTPAdapter()
+        adapter = plex_http._TimingHTTPAdapter()
         with captured_messages("DEBUG") as lines, pytest.raises(requests.exceptions.ConnectionError):
             adapter.send(self._real_request("GET"))
 

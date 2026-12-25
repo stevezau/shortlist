@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from fastapi import HTTPException
 from loguru import logger
 
-from shortlist.engine.clients.plex_pms import can_anchor
+from shortlist.engine.clients.plex_shelf import can_anchor
 from shortlist.engine.curator import provider_configured
 from shortlist.engine.marker import has_marker
 from shortlist.engine.models import ArrTarget

@@ -19,7 +19,7 @@ import pytest
 import requests
 import respx
 
-from shortlist.engine.clients import http_retry
+from shortlist.engine.clients import http_retry, plex_http
 from shortlist.engine.clients.search import EXA_SEARCH_URL, ExaClient, SearxngClient
 from tests.log_support import captured_messages
 
@@ -222,14 +222,13 @@ class TestEveryBackoffIsJittered:
                 # in those terms — an httpx error would sail straight past the retry.
                 raise requests.exceptions.ReadTimeout("slow")
 
-        pms.retry_idempotent(flaky, label="test")
+        plex_http.retry_idempotent(flaky, label="test")
         assert seen, "the delivery retry computed a delay without passing it through jittered()"
 
     def test_the_pms_session_sets_a_backoff_jitter(self):
         """urllib3 defaults `backoff_jitter` to 0.0 — the PMS session must not accept that."""
-        import shortlist.engine.clients.plex_pms as pms
 
-        session = pms._retrying_session()
+        session = plex_http.retrying_session()
         retry = session.get_adapter("http://x").max_retries
         assert getattr(retry, "backoff_jitter", 0.0) > 0.0
 

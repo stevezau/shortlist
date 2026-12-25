@@ -11,7 +11,7 @@ from hypothesis import strategies as st
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import indexes
-from shortlist.engine.clients.plex_pms import ShelfWriteError
+from shortlist.engine.clients.plex_shelf import ShelfWriteError
 from shortlist.engine.clients.tmdb import NullCache
 from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import row_marker
@@ -747,7 +747,7 @@ class TestShelfSequenceIsTotal:
     )
     def test_every_row_is_placed_exactly_once_behind_exactly_one_marker(self, rows):
 
-        from shortlist.engine.clients.plex_pms import ANCHOR_KINDS, TOP
+        from shortlist.engine.clients.plex_shelf import ANCHOR_KINDS, TOP
         from shortlist.engine.models import HubAnchor
         from shortlist.engine.shelf_order import _shelf_sequence
 

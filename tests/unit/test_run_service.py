@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy.orm import sessionmaker
 
 import shortlist.server.services.run_service as run_service_mod
+from shortlist.engine.clients import plex_http
 from shortlist.engine.models import (
     CollectionDiff,
     FilterSnapshot,
@@ -1513,13 +1514,11 @@ class TestTheRunLogCarriesTheEnginesWarnings:
         from loguru import logger
         from requests.adapters import HTTPAdapter
 
-        from shortlist.engine.clients import plex_pms
-
         monkeypatch.setattr(HTTPAdapter, "send", lambda self, request, **kw: SimpleNamespace(status_code=200))
-        monkeypatch.setattr(plex_pms, "_SLOW_PMS_S", 0.0)  # every call is "slow"
+        monkeypatch.setattr(plex_http, "_SLOW_PMS_S", 0.0)  # every call is "slow"
 
         def engine(ctx, profiles, **_):
-            plex_pms._TimingHTTPAdapter().send(requests.Request("GET", "http://pms:32400/library/sections").prepare())
+            plex_http._TimingHTTPAdapter().send(requests.Request("GET", "http://pms:32400/library/sections").prepare())
             logger.warning("tmdb gave up on 3 titles")
             return fake_report()
 

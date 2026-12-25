@@ -4,9 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from shortlist.engine.clients.plex_pms import (
-    section_kind,
-)
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import (
     EngineConfig,
     MediaType,

@@ -5,7 +5,7 @@ from __future__ import annotations
 from loguru import logger
 
 from shortlist.engine.clients.http_retry import describe_error
-from shortlist.engine.clients.plex_pms import TOP, ShelfWriteError
+from shortlist.engine.clients.plex_shelf import TOP, ShelfWriteError
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import (
     HubAnchor,
