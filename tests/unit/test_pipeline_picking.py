@@ -1332,6 +1332,45 @@ class TestLimitsAndRequestDemand:
         assert self._demand(ctx, mock_plextv, monkeypatch, max_year=2000) == {(31, MediaType.MOVIE)}
 
 
+class TestTheInboxNamesTheRowThatWanted:
+    """A missing title with no watch behind it (discover, web search) leaves a `{top_seed}` row nothing to
+    name, and the row's own fallback name is what it is then called."""
+
+    def test_a_seedless_title_is_credited_to_the_rows_fallback_name(self, ctx, mock_plextv, monkeypatch):
+        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
+
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        ctx.tmdb.genre_ids_for.return_value = [18]
+        ctx.tmdb.discover.side_effect = lambda media_type, genre_ids, **kw: [
+            {"id": 30, "title": "Wanted", "genre_ids": [18], "vote_average": 8.4, "vote_count": 800}
+        ]
+        ctx.config.rows = [
+            RowSpec(
+                slug="picked",
+                name_template="Because you watched {top_seed}",
+                fallback_name="Tonight's picks",
+                size=5,
+                media="movie",
+                candidate_sources=["tmdb_discover"],
+            )
+        ]
+        ctx.config.requests = RequestConfig(
+            enabled=True,
+            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
+        )
+        captured = {}
+
+        def spy(cfg, tmdb, demand, **kw):
+            captured["demand"] = demand
+            return RequestReport()
+
+        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", spy)
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        (row,) = captured["demand"]
+        assert [why.row for why in row.demand[(30, MediaType.MOVIE)].why] == ["Tonight's picks"]
+
+
 class TestRowsDifferingOnlyByLimitsShareOneGather:
     """Native AI web search has no cache, so a limited row that gathered on its own cost an extra search."""
 

@@ -3145,8 +3145,7 @@ def _record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
             if spec.request_overrides
             else frozenset()
         )
-        # The row's own name (the same one the user sees), so the inbox can say WHICH row a
-        # request came from. Fill the placeholders the template may carry.
+        # The row's own name, so the inbox can say WHICH row a request came from.
         row_template = resolve_row_template(spec, user, cfg)
         # None -> inherit the global switch; True/False is this row's own answer.
         row_auto = global_auto if spec.auto_user_tag is None else spec.auto_user_tag
@@ -3184,14 +3183,17 @@ def _record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
             # Provenance for the inbox: this row surfaced it for this user, seeded by the
             # strongest history title behind the candidate ("because you watched …").
             seed_title = c.top_seed.title if c.top_seed else ""
-            row_name = row_template.replace(placeholders.USER, user.display_name).replace(
-                placeholders.TOP_SEED, seed_title or "your favourites"
-            )
-            # {library_name} renders as the library this title's media type lands in; blank (an
-            # unknown media type) collapses the gap ("✨  Picked for You" -> "✨ Picked for You").
-            if placeholders.LIBRARY_NAME in row_name:
-                library_name = media_library.get(c.media_type, "")
-                row_name = " ".join(row_name.replace(placeholders.LIBRARY_NAME, library_name).split())
+            # {library_name} renders as the library this title's media type lands in.
+            library_name = media_library.get(c.media_type, "")
+            # Delivery's renderer, so a `{top_seed}` row with no watch to name here is called by its own
+            # fallback name. With neither, the delivered name is not knowable yet.
+            row_name = render_row_name(
+                row_template.replace(placeholders.TOP_SEED, seed_title) if seed_title else row_template,
+                user,
+                [],
+                library_name,
+                spec.fallback_name,
+            ) or render_row_name(row_template.replace(placeholders.TOP_SEED, "your favourites"), user, [], library_name)
             entry = RequestWhy(
                 user=user.username,
                 row=row_name,
