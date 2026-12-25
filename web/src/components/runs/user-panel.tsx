@@ -1,7 +1,8 @@
-import { Check, CircleSlash, Clock3, Copy, Telescope } from "lucide-react";
+import { CircleSlash, Clock3, Telescope } from "lucide-react";
 import { Fragment, useState } from "react";
 import { Link } from "react-router";
 
+import { CopyButton } from "@/components/copy-button";
 import { PickList } from "@/components/pick-list";
 import { LiveStateBadge } from "@/components/runs/person-status-icon";
 import { PersonSteps } from "@/components/runs/person-steps";
@@ -21,7 +22,6 @@ import { formatDuration, runStatusLabel, runStatusVariant } from "@/lib/format";
 import { Badge } from "@/components/ui/badge";
 import { githubIssueSnippet } from "@/lib/github";
 import { RATING_LABELS, type RatingSource } from "@/lib/rating-sources";
-import { useCopy } from "@/lib/use-copy";
 import { cn } from "@/lib/utils";
 import type {
   Pick,
@@ -33,35 +33,6 @@ import type {
   RunUserResult,
 } from "@/lib/types";
 import { personName } from "@/lib/user-names";
-
-function CopyForGitHubButton({
-  run,
-  result,
-}: {
-  run: RunDetail;
-  result: RunUserResult;
-}) {
-  const { state, copy } = useCopy();
-
-  return (
-    <Button
-      variant="outline"
-      size="sm"
-      onClick={() => copy(githubIssueSnippet(run, result))}
-    >
-      {state === "copied" ? (
-        <Check aria-hidden="true" />
-      ) : (
-        <Copy aria-hidden="true" />
-      )}
-      {state === "copied"
-        ? "Copied"
-        : state === "error"
-          ? "Couldn’t copy. Try again."
-          : "Copy for GitHub issue"}
-    </Button>
-  );
-}
 
 /** The score shown for a pick, e.g. "IMDb 7.7" or "TMDB 7.4".
  *
@@ -494,7 +465,11 @@ function UserPanelBody({
         <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-all rounded bg-background/60 p-2.5 font-mono text-xs text-destructive-text">
           {result.error}
         </pre>
-        <CopyForGitHubButton run={run} result={result} />
+        <CopyButton
+          text={() => githubIssueSnippet(run, result)}
+          label="Copy for GitHub issue"
+          failedLabel="Couldn’t copy. Try again."
+        />
       </div>
     );
   }
