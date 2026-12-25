@@ -8,7 +8,7 @@
  *  until setup finishes every route redirects back to /setup — so the fix has to be offered here.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -25,6 +25,7 @@ const {
   undoWatchTransfer,
   listWatchSnapshots,
   runJob,
+  syncUsers,
 } = vi.hoisted(() => ({
   getUsers: vi.fn(),
   listHomeUsers: vi.fn(),
@@ -32,6 +33,7 @@ const {
   undoWatchTransfer: vi.fn(),
   listWatchSnapshots: vi.fn(),
   runJob: vi.fn(),
+  syncUsers: vi.fn(),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => {
@@ -41,6 +43,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       getUsers: () => getUsers(),
       listHomeUsers: () => listHomeUsers(),
+      syncUsers: () => syncUsers(),
       transferWatchHistory: (body: unknown) => transferWatchHistory(body),
       undoWatchTransfer: (body: unknown) => undoWatchTransfer(body),
       listWatchSnapshots: () => listWatchSnapshots(),
@@ -1282,5 +1285,116 @@ describe("TransferSteps explains a large removal count", () => {
     expect(
       screen.queryAllByText(/unusually many titles will be un-ticked/i),
     ).toHaveLength(0);
+  });
+});
+
+describe("TransferSteps account list", () => {
+  const unsynced = { plex_account_id: 301, title: "Kids TV", protected: false, already_a_shortlist_user: false };
+  const kids = makeUser({ id: 8, username: "kids-tv", slug: "kids-tv", plex_account_id: 301, user_type: "managed", prefs: {} });
+
+  it("waits for the people before saying which accounts are missing", async () => {
+    getUsers.mockReturnValue(new Promise(() => {}));
+    renderSteps();
+    await screen.findByRole("button", { name: /look again/i });
+    await waitFor(() => expect(listHomeUsers).toHaveBeenCalled());
+
+    expect(screen.queryByText(/hasn.t picked this account up/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  });
+
+  it("shows the error and a retry when the people cannot be read", async () => {
+    getUsers.mockRejectedValue(new Error("boom"));
+    renderSteps();
+
+    expect(await screen.findByRole("button", { name: /try again/i })).toBeInTheDocument();
+    expect(screen.queryByText(/hasn.t picked this account up/i)).not.toBeInTheDocument();
+  });
+
+  it("disables a PIN-protected account and says why", async () => {
+    listHomeUsers.mockResolvedValue([
+      { plex_account_id: 300, title: "Steve TV", protected: true, already_a_shortlist_user: false },
+    ]);
+    renderSteps();
+
+    expect(await screen.findByRole("radio", { name: /steve tv/i })).toBeDisabled();
+    expect(screen.getByText(/PIN-protected/)).toBeInTheDocument();
+  });
+
+  it("syncs people in place so a new account can be picked", async () => {
+    listHomeUsers.mockResolvedValue([unsynced]);
+    getUsers.mockResolvedValueOnce([]).mockResolvedValue([kids]);
+    syncUsers.mockResolvedValue({ added: 1, updated: 0, total: 1, queued: false });
+    renderSteps();
+    expect(await screen.findByRole("radio", { name: /kids tv/i })).toBeDisabled();
+
+    await userEvent.click(screen.getByRole("button", { name: "Sync people from Plex" }));
+
+    await waitFor(() => expect(screen.getByRole("radio", { name: /kids tv/i })).toBeEnabled());
+    expect(screen.queryByRole("button", { name: "Sync people from Plex" })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [{ queued: true }, /people will sync when it finishes/i],
+    [{ queued: false }, /still isn.t there/i],
+  ])("says what happened when the sync did not bring the account in (%o)", async (answer, said) => {
+    listHomeUsers.mockResolvedValue([unsynced]);
+    getUsers.mockResolvedValue([]);
+    syncUsers.mockResolvedValue({ added: 0, updated: 0, total: 0, ...answer });
+    renderSteps();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Sync people from Plex" }));
+
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+
+  it("says when the sync itself failed", async () => {
+    listHomeUsers.mockResolvedValue([unsynced]);
+    getUsers.mockResolvedValue([]);
+    syncUsers.mockRejectedValue(new Error("boom"));
+    renderSteps();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Sync people from Plex" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t sync people. Try again.");
+  });
+});
+
+describe("TransferSteps failure wording", () => {
+  it("points the blocked copy at the tick-box below it", async () => {
+    transferWatchHistory.mockResolvedValue(result({ dry_run: true, unmarks: 1, removals_preview: ["Fargo"] }));
+    renderSteps();
+    await previewOnto(/steve tv/i);
+
+    expect(screen.getByText("Tick the box below to continue.")).toBeInTheDocument();
+  });
+
+  it("says how many more titles an undo would un-tick than it lists", async () => {
+    listWatchSnapshots.mockResolvedValue([
+      { id: 4, user_id: 7, username: "steve-tv", entries: 9, complete: true },
+    ]);
+    undoWatchTransfer.mockResolvedValue(result({ dry_run: true, unmarks: 3, removals_preview: ["Fargo"] }));
+    renderSteps();
+
+    await userEvent.click(await screen.findByRole("button", { name: /preview undoing/i }));
+
+    expect(await screen.findByText(/and 2 more\./)).toBeInTheDocument();
+  });
+
+  it("counts failed writes in words and never prints an exception name", async () => {
+    transferWatchHistory.mockImplementation((body: { dry_run: boolean }) =>
+      Promise.resolve(
+        result(
+          body.dry_run
+            ? { dry_run: true, marks: 2 }
+            : { applied: 2, failed: 1, errors: ["show 12: ReadTimeout"] },
+        ),
+      ),
+    );
+    renderSteps();
+    await transferOnto(/steve tv/i);
+
+    expect(await screen.findByText(/1 change failed/i)).toBeInTheDocument();
+    expect(screen.queryByText(/ReadTimeout/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/now matches yours/i)).not.toBeInTheDocument();
   });
 });

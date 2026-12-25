@@ -220,6 +220,18 @@ describe("WatchingAccountPage", () => {
   });
 });
 
+describe("WatchingAccountPage when dismissing fails", () => {
+  it("says so instead of looking as if the button was never pressed", async () => {
+    dismissNotification.mockResolvedValueOnce({ ok: true }).mockRejectedValueOnce(new Error("boom"));
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: /^dismiss$/i }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t save that. Try again.");
+    expect(screen.getByRole("button", { name: /^dismiss$/i })).toBeEnabled();
+  });
+});
+
 describe("WatchingAccountPage when the collections query has not answered", () => {
   it("does not claim the shelf is already clear while it is still loading", async () => {
     // `data ?? []` made an unanswered query indistinguishable from a genuinely clean server, so the

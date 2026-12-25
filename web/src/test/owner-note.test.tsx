@@ -4,14 +4,12 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  OWNER_SHELF_ALERT_ID,
-  OWNER_SHELF_NOTE_ID,
-  OwnerNote,
-} from "@/components/owner-note";
+import { OwnerNote } from "@/components/owner-note";
 import { WatchingAccountLink } from "@/components/watching-account-link";
 import type * as ApiModule from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { NotificationsPage } from "@/lib/types";
+import { OWNER_SHELF_ALERT_ID, OWNER_SHELF_NOTE_ID } from "@/lib/use-retire-owner-notices";
 
 const { getNotifications, dismissNotification } = vi.hoisted(() => ({
   getNotifications: vi.fn(() =>
@@ -35,11 +33,14 @@ function renderIn(node: React.ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter>{node}</MemoryRouter>
-    </QueryClientProvider>,
-  );
+  return {
+    ...render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>{node}</MemoryRouter>
+      </QueryClientProvider>,
+    ),
+    client,
+  };
 }
 
 beforeEach(() => {
@@ -116,7 +117,7 @@ describe("OwnerNote", () => {
 
     // BOTH waited for. Only the alert was, and the bare assertion on the note raced the click's own
     // dispatch — invisible in the suite's usual order, reproducible under `--sequence.shuffle`.
-    // Two dismissals fired by one gesture arrive independently; neither is guaranteed first.
+    // The second dismissal is sent only after the first is saved.
     await waitFor(() =>
       expect(dismissNotification).toHaveBeenCalledWith(OWNER_SHELF_NOTE_ID),
     );
@@ -135,11 +136,11 @@ describe("OwnerNote", () => {
       notifications: [],
       dismissed: [OWNER_SHELF_ALERT_ID],
     } as NotificationsPage);
-    renderIn(<OwnerNote />);
+    const { client } = renderIn(<OwnerNote />);
 
-    expect(
-      await screen.findByText(/you.ll see every person.s row/i),
-    ).toBeInTheDocument();
+    // The note is also up while the answer is loading, so wait for the answer before looking.
+    await waitFor(() => expect(client.getQueryState(queryKeys.notifications)?.status).toBe("success"));
+    expect(screen.getByText(/you.ll see every person.s row/i)).toBeInTheDocument();
   });
 
   it("stays hidden once the server confirms its own id was dismissed", async () => {
@@ -167,6 +168,8 @@ describe("OwnerNote", () => {
     );
 
     expect(await screen.findByText(/Couldn.t save that/i)).toBeInTheDocument();
+    // One write at a time: sent together, the failed first save would not have stopped the second.
+    expect(dismissNotification).toHaveBeenCalledTimes(1);
     expect(
       screen.getByText(/you.ll see every person.s row/i),
     ).toBeInTheDocument();
