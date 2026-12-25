@@ -534,6 +534,7 @@ export function SentSection({
               radarrUrl={radarrUrl}
               sonarrUrl={sonarrUrl}
               overseerrUrl={overseerrUrl}
+              viaSeerr={viaSeerr}
               onClear={(id) => clear.mutate([id])}
               clearing={clear.isPending}
               onRequestAgain={(id) => again.mutate(id)}

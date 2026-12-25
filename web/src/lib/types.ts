@@ -414,8 +414,9 @@ export type RunUserTraceResponse = {
 
 /** GET /api/requests — one wanted-but-missing title in the Sonarr/Radarr approval inbox. */
 export type RequestCandidate = {
-  // Named here until the generated schema carries it.
+  // Named here until the generated schema carries them.
   held_by: string;
+  sent_via: "radarr" | "sonarr" | "overseerr" | null;
 } & Schemas["RequestCandidateOut"];
 
 /** GET /api/requests: one page of one tab, plus the counts the filter controls need. */

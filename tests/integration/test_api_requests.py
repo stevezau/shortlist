@@ -12,6 +12,7 @@ import pytest
 import respx
 from fastapi.testclient import TestClient
 
+from shortlist.server.assistant.operation_models import AssistantRequestDispatch
 from shortlist.server.db.models import Collection, RequestCandidate, User
 from shortlist.server.settings_store import SettingsStore
 
@@ -681,3 +682,32 @@ class TestRowSourcesSetupCheck:
         out = r.json()
         assert (out["overseerr"], out["complete"]) == ("unreachable", False)
         assert any(p.startswith("Overseerr could not be read") for p in out["problems"])
+
+
+class TestWhereASentTitleWent:
+    """The Sent log is a record: it names the app a title was sent to, whatever the route is today."""
+
+    @staticmethod
+    def _dispatch(client: TestClient, tmdb_id: int, service: str, status: str, *, minutes: int) -> None:
+        with client.app.state.sessions() as session:
+            session.add(
+                AssistantRequestDispatch(
+                    origin="manual",
+                    destination=f"http://{service}.test",
+                    request_body={"title": {"tmdb_id": tmdb_id, "media_type": "movie"}, "target": {"service": service}},
+                    status=status,
+                    finished_at=_EPOCH + timedelta(minutes=minutes),
+                )
+            )
+            session.commit()
+
+    def test_the_newest_succeeded_send_names_the_app_and_an_unrecorded_title_names_none(self, client: TestClient):
+        _seed(client, [{"tmdb_id": 1, "status": "sent"}, {"tmdb_id": 2, "status": "sent"}])
+        self._dispatch(client, 1, "radarr", "succeeded", minutes=1)
+        self._dispatch(client, 1, "overseerr", "succeeded", minutes=2)
+        self._dispatch(client, 1, "radarr", "refused", minutes=3)
+        self._dispatch(client, 2, "radarr", "outcome_unknown", minutes=4)
+
+        items = client.get("/api/requests", params={"status": "sent"}).json()["items"]
+
+        assert {item["tmdb_id"]: item["sent_via"] for item in items} == {1: "overseerr", 2: None}
