@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { queryKeys } from "@/lib/queries";
 import type {
   AiInstructions,
+  CollectionInput,
   Theme,
   ThemePreview,
   ThemePreviewInput,
@@ -176,6 +177,18 @@ export function themeGuidance(instructions: AiInstructions, defaultGuidance: str
 /** The system prompt "Write the list" sends, joined the way the server joins it. */
 export function buildPrompt(guidance: string, defaultGuidance: string, mechanics: string): string {
   return `${guidance.trim() || defaultGuidance.trim()} ${mechanics}`;
+}
+
+/** A hand-written list covers what its row covers, so a row moved to shows takes its list along. A list the
+ *  AI wrote is left as written. */
+export function followRow(pending: PendingTheme, media: CollectionInput["media"]): PendingTheme {
+  if (pending.origin !== "manual") return pending;
+  return { ...pending, draft: { ...pending.draft, media: themeMedia(media) } };
+}
+
+/** A row's "movie", "show" or "both" as a theme lists it. */
+export function themeMedia(media: CollectionInput["media"]): string[] {
+  return media === "movie" || media === "show" ? [media] : ["movie", "show"];
 }
 
 /** Whether a theme would select nothing: the server refuses it, so the editor says so first. */

@@ -34,7 +34,7 @@ from shortlist.server.services.watching_account import (
     transfer_watch_history,
     undo_transfer,
 )
-from tests.unit.watching_account_support import FakePlex, _factory_for, leaf, replicate, session, sessions  # noqa: F401
+from tests.unit.watching_account_support import FakePlex, _factory_for, leaf, replicate, session  # noqa: F401
 
 OLD = datetime(2024, 3, 1, tzinfo=UTC)
 NEWER = datetime(2026, 1, 1, tzinfo=UTC)

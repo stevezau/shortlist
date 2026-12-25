@@ -20,6 +20,7 @@ from shortlist.server.settings_store import SettingsStore
 
 if TYPE_CHECKING:
     from shortlist.engine.clients.plex_pms import PlexClient
+    from shortlist.engine.clients.plextv import PlexTvClient
 
 PLEX_READ_TTL_S = 120.0
 INTERACTIVE_TIMEOUT_S = 8
@@ -86,7 +87,8 @@ def cached_plex_read[T](state: Any, key: str, read: Callable[[], T]) -> T:
 def saved_plex_client(store: SettingsStore, timeout: int = INTERACTIVE_TIMEOUT_S) -> PlexClient | None:
     """A client for the saved Plex server, or None when Plex isn't connected.
 
-    The short default timeout is for a request someone is waiting on.
+    The short default timeout is for a request someone is waiting on. Building the client connects to the
+    server, so this raises when Plex does not answer.
     """
     from shortlist.engine.clients.plex_pms import PlexClient
 
@@ -94,6 +96,16 @@ def saved_plex_client(store: SettingsStore, timeout: int = INTERACTIVE_TIMEOUT_S
     if not url or not token:
         return None
     return PlexClient(url, token, timeout=timeout)
+
+
+def saved_plextv_client(store: SettingsStore, machine_id: str) -> PlexTvClient | None:
+    """A plex.tv client for the saved token, or None when Plex isn't linked. Building it makes no request."""
+    from shortlist.engine.clients.plextv import PlexTvClient
+
+    token = store.get("plex.token")
+    if not token or not machine_id:
+        return None
+    return PlexTvClient(str(token), machine_id)
 
 
 def read_libraries(state: Any) -> list[dict[str, str]]:

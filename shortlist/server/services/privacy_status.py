@@ -22,10 +22,10 @@ from urllib.parse import unquote
 from sqlalchemy.orm import Session
 
 from shortlist.engine import privacy
-from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import LABEL_PREFIX, is_shared_label
 from shortlist.server.db.models import User
-from shortlist.server.services.redaction import known_identifiers, redact_all
+from shortlist.server.services import connection_choices
+from shortlist.server.services.redaction import describe_failure, known_identifiers
 from shortlist.server.settings_store import SettingsStore
 
 #: The label prefix every Shortlist PER-PERSON exclusion carries, lowercased. Plex title-cases new
@@ -36,11 +36,6 @@ from shortlist.server.settings_store import SettingsStore
 #: `shortlist` label; matching on that would resolve an empty slug, which is in no roster — so every
 #: row on the server would classify as an orphan.
 PER_PERSON_LABEL_PREFIX = f"{LABEL_PREFIX}_".lower()
-
-#: A short PMS timeout: every caller, Support's tools included, is a screen someone is waiting in front of,
-#: not a run. Past a few seconds the tab reads as broken and the person retries, which is the worst thing to
-#: do to an already-slow server.
-PROBE_TIMEOUT_S = 8
 
 
 @dataclass
@@ -108,7 +103,6 @@ _EVERY_LIBRARY_TYPE = frozenset(_FILTER_LIBRARY_TYPE.values())
 def existing_row_labels(
     store: SettingsStore,
     fail: Callable[[BaseException], str],
-    plex_factory: Callable[[SettingsStore], object] | None = None,
     library_types: dict[str, set[str]] | None = None,
     row_groups: dict[str, list[frozenset[str]]] | None = None,
 ) -> tuple[set[str], str | None]:
@@ -133,7 +127,6 @@ def existing_row_labels(
         fail: Turns an exception into a string safe to hand a client — scrubbed of credentials and of
             this install's own identity (rule 9). Passed in because the support report scrubs with the
             per-request literals its own `ContextVar` carries.
-        plex_factory: Optional PMS client factory; defaults to this module's.
         library_types: When given, filled with each returned label's library types ("movie", "show").
         row_groups: When given, filled with each returned label's rows' group labels, one set per collection.
 
@@ -143,7 +136,7 @@ def existing_row_labels(
         enumeration (see ``collections_known`` in ``pipeline._privacy_sync_phase``).
     """
     try:
-        plex = (plex_factory or _plex_client)(store)
+        plex = connection_choices.saved_plex_client(store)
         if plex is None:
             return set(), "Plex isn't connected."
         owned = plex.owned_collections()
@@ -162,9 +155,8 @@ def existing_row_labels(
             if marked:
                 return set(), f"{marked} collection(s) are ours by title but carry no label"
     except Exception as e:
-        # Building the client is inside the guard too. It is documented never to raise, but this is
-        # the fail-safe path for the read that reports leaks — one that raises here would take out
-        # the whole section instead of reporting "unknown".
+        # Building the client connects to Plex, so it is inside the guard: this is the fail-safe path for the
+        # read that reports leaks, and it has to say "unknown" rather than take out the whole section.
         return set(), fail(e)
     return labels, None
 
@@ -174,8 +166,6 @@ def read_sharing_status(
     store: SettingsStore,
     machine_id: str,
     fail: Callable[[BaseException], str] | None = None,
-    plex_factory: Callable[[SettingsStore], object] | None = None,
-    plextv_factory: Callable[[SettingsStore, str], object] | None = None,
 ) -> SharingStatus:
     """Read every account's live share filters and separate OUR exclusions from everything else.
 
@@ -189,16 +179,11 @@ def read_sharing_status(
         fail: Optional exception-to-string conversion. The support report passes its own, which
             scrubs with the per-request literals its `ContextVar` carries; everyone else gets the
             equivalent built from this session.
-        plex_factory: Optional PMS client factory, so a caller that already builds one its own way
-            (and whose tests already stub it) keeps a single seam.
-        plextv_factory: Optional plex.tv client factory, same reason.
 
     Returns:
         The whole server's sharing state as of now.
     """
     fail = fail or _failure_scrubber(session, store)
-    plex_factory = plex_factory or _plex_client
-    plextv_factory = plextv_factory or _plextv_client
     status = SharingStatus(read_at=datetime.now(UTC).isoformat(timespec="seconds"))
 
     # Which labels need hiding: the per-person rows that EXIST ON PLEX, read from the server.
@@ -221,7 +206,7 @@ def read_sharing_status(
     labelled = {u.plex_account_id: f"{PER_PERSON_LABEL_PREFIX}{u.slug}".lower() for u in all_users}
     library_types: dict[str, set[str]] = {}
     row_groups: dict[str, list[frozenset[str]]] = {}
-    all_labels, status.rows_error = existing_row_labels(store, fail, plex_factory, library_types, row_groups)
+    all_labels, status.rows_error = existing_row_labels(store, fail, library_types, row_groups)
     status.rows_on_plex = sorted(all_labels)
     # plex.tv gives us a USERNAME; `person()` and every other tool key on a SLUG, and `slugify`
     # lowercases and replaces punctuation — so they differ for essentially every real account
@@ -237,7 +222,7 @@ def read_sharing_status(
     group_code_of = {u.plex_account_id: u.group_code for u in all_users}
     verified_code_of = {u.plex_account_id: u.group_verified_code for u in all_users}
 
-    client = plextv_factory(store, machine_id)
+    client = connection_choices.saved_plextv_client(store, machine_id)
     if client is None:
         status.error = "Plex isn't linked."
         return status
@@ -356,38 +341,10 @@ def read_sharing_status(
 
 
 def _failure_scrubber(session: Session, store: SettingsStore):
-    """An exception-to-string conversion with this install's identity and credentials stripped.
+    """`describe_failure` over this install's identifiers.
 
     Built once per call rather than per failure: `known_identifiers` is a query, and a roster read
     that fails fails once.
     """
     literals = known_identifiers(session, store.secret_box)
-
-    def fail(e: BaseException) -> str:
-        return redact_all(redact(f"{type(e).__name__}: {e}"), literals)
-
-    return fail
-
-
-def _plex_client(store: SettingsStore):
-    """A short-timeout PlexClient, or None when Plex isn't connected.
-
-    The constructor connects to the server, so this raises when Plex is unreachable. Call it inside a `try`:
-    every caller is a read that has to report that failure rather than become it.
-    """
-    from shortlist.engine.clients.plex_pms import PlexClient
-
-    url, token = store.get("plex.url"), store.get("plex.token")
-    if not url or not token:
-        return None
-    return PlexClient(str(url), str(token), timeout=PROBE_TIMEOUT_S)
-
-
-def _plextv_client(store: SettingsStore, machine_id: str):
-    """A plex.tv client, or None when Plex isn't linked. Building it makes no request."""
-    from shortlist.engine.clients.plextv import PlexTvClient
-
-    token = store.get("plex.token")
-    if not token or not machine_id:
-        return None
-    return PlexTvClient(str(token), machine_id)
+    return lambda e: describe_failure(e, literals)

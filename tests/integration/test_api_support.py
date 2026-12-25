@@ -43,6 +43,7 @@ from shortlist.server.db.models import (
     WatchedTitle,
     WatchSyncState,
 )
+from shortlist.server.services import connection_choices
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.settings_store import ENV_SEEDS, SettingsStore
 from tests.plex_doubles import plex_client
@@ -151,15 +152,14 @@ def _rows_on_plex(monkeypatch, slugs) -> None:
     read as leaking (issue #76).
     """
 
-    import shortlist.server.api.support as support
     from shortlist.engine.models import OwnedRow
 
     # In a movie library, as `owned_row_surfaces` below says: a share filter is per library type, so which
     # filter has a row to hide depends on where the row is.
     owned = {slug: OwnedRow(label=f"shortlist_{slug}", section_types={"movie"}) for slug in slugs}
     monkeypatch.setattr(
-        support,
-        "_plex_client",
+        connection_choices,
+        "saved_plex_client",
         lambda _store: _fake(
             PlexClient,
             owned_collections=lambda: owned,
@@ -650,11 +650,9 @@ class TestPerson:
         PLEX.
         """
 
-        import shortlist.server.api.support as support
-
         monkeypatch.setattr(
-            support,
-            "_plex_client",
+            connection_choices,
+            "saved_plex_client",
             lambda _store: _fake(
                 PlexClient,
                 sections=lambda: [
@@ -1272,8 +1270,10 @@ def _plex_stubs(
         if isinstance(sections, Exception)
         else [SimpleNamespace(key=k, title=k, type="movie") for k in sections]
     )
-    monkeypatch.setattr(support_api, "_plextv_client", lambda *_a: plextv)
-    monkeypatch.setattr(support_api, "_plex_client", lambda _store: _fake(PlexClient, sections=answer(listed)))
+    monkeypatch.setattr(connection_choices, "saved_plextv_client", lambda *_a: plextv)
+    monkeypatch.setattr(
+        connection_choices, "saved_plex_client", lambda _store: _fake(PlexClient, sections=answer(listed))
+    )
 
 
 class TestLivePlexTools:
@@ -1356,13 +1356,13 @@ class TestLivePlexTools:
 
         monkeypatch.setattr(httpx, "get", get)
         monkeypatch.setattr(
-            support_api,
-            "_plextv_client",
+            connection_choices,
+            "saved_plextv_client",
             lambda _store, _mid: _fake(PlexTvClient, shared_server_tokens=lambda: {555000100: "sarah-token"}),
         )
         monkeypatch.setattr(
-            support_api,
-            "_plex_client",
+            connection_choices,
+            "saved_plex_client",
             lambda _store: _fake(PlexClient, sections=lambda: [SimpleNamespace(key="1", title="Movies", type="movie")]),
         )
         with client.app.state.sessions() as session:
@@ -1418,11 +1418,10 @@ class TestLivePlexTools:
 
     def test_drift_reports_a_delivered_row_that_is_not_on_the_server(self, client, monkeypatch):
         """The bug class this targets: the database records a change that never reached Plex."""
-        import shortlist.server.api.support as support
 
         monkeypatch.setattr(
-            support,
-            "_plex_client",
+            connection_choices,
+            "saved_plex_client",
             lambda _store: _fake(
                 PlexClient,
                 list_owned_collections=lambda: [{"rating_key": 999, "title": "Other", "label": "shortlist_x"}],
@@ -1457,11 +1456,9 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
     @staticmethod
     def _surfaces(monkeypatch, rows):
 
-        import shortlist.server.api.support as support
-
         monkeypatch.setattr(
-            support,
-            "_plex_client",
+            connection_choices,
+            "saved_plex_client",
             lambda _store: _fake(
                 PlexClient,
                 owned_row_surfaces=lambda *_a, **_k: rows,
@@ -1558,11 +1555,9 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
         """Both used to report `on plex: 0`. A reporter read that as "my rows were deleted" when the
         rows were there and only their labels were invisible (issue #76)."""
 
-        import shortlist.server.api.support as support
-
         monkeypatch.setattr(
-            support,
-            "_plex_client",
+            connection_choices,
+            "saved_plex_client",
             lambda _store: _fake(
                 PlexClient,
                 # Ours by marker alone, which the client lists with an empty label.
@@ -1690,12 +1685,11 @@ class TestNoSecretCanReachACopyBlock:
         field is just as exposed as one in the block — and the block-only guard read as if it covered
         everything.
         """
-        import shortlist.server.api.support as support
 
         def explode(_store):
             raise RuntimeError("Client error for url 'https://plex.tv/x?X-Plex-Token=SEKRIT'")
 
-        monkeypatch.setattr(support, "_plex_client", explode)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", explode)
         _enable(client)
 
         health = client.get("/api/support/health").json()
@@ -1724,7 +1718,9 @@ class TestSharingCountsLabelsNotClauses:
             for i, (name, filters) in enumerate(filters_by_user.items())
         ]
         monkeypatch.setattr(
-            support, "_plextv_client", lambda _store, _mid: _fake(PlexTvClient, list_users=lambda: users)
+            connection_choices,
+            "saved_plextv_client",
+            lambda _store, _mid: _fake(PlexTvClient, list_users=lambda: users),
         )
         monkeypatch.setattr(support, "_machine_id", lambda _session: "m1")
 
@@ -1781,7 +1777,6 @@ class TestSharingCountsLabelsNotClauses:
         self, client, monkeypatch
     ):
 
-        import shortlist.server.api.support as support
         from shortlist.engine.models import OwnedRow
         from shortlist.engine.privacy import group_excludes, row_group_labels
         from shortlist.server.db.models import User
@@ -1798,8 +1793,8 @@ class TestSharingCountsLabelsNotClauses:
             )
         }
         monkeypatch.setattr(
-            support,
-            "_plex_client",
+            connection_choices,
+            "saved_plex_client",
             lambda _store: _fake(
                 PlexClient, owned_collections=lambda: owned, owned_row_surfaces=lambda flags=False: []
             ),
@@ -2018,13 +2013,12 @@ class TestSharingCountsLabelsNotClauses:
         """The fail-safe half: with no list of rows, every account trivially hides all zero of them.
         Printing `N of N accounts hide every row` off a failed read is the most reassuring possible
         lie, on the tool whose whole job is catching a leak."""
-        import shortlist.server.api.support as support
 
         def boom(_store):
             raise RuntimeError("PMS unreachable")
 
         self._accounts(monkeypatch, {"sarah": {"filterMovies": "label!=shortlist_mike"}})
-        monkeypatch.setattr(support, "_plex_client", boom)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", boom)
         _enable(client)
 
         body = client.get("/api/support/sharing").json()
@@ -2042,11 +2036,9 @@ class TestSharingCountsLabelsNotClauses:
         independent of the label, so the two disagreeing says which of the two is true.
         """
 
-        import shortlist.server.api.support as support
-
         monkeypatch.setattr(
-            support,
-            "_plex_client",
+            connection_choices,
+            "saved_plex_client",
             lambda _store: _fake(
                 PlexClient,
                 owned_collections=lambda: {},  # no LABELS came back...
@@ -2078,14 +2070,15 @@ class TestSharingCountsLabelsNotClauses:
         """Shared rows are public (or audience-scoped) by design and are deliberately NOT excluded
         from everyone, so counting them here would report every account as leaking one."""
 
-        import shortlist.server.api.support as support
         from shortlist.engine.models import SHARED_LABEL_PREFIX, OwnedRow
 
         owned = {
             "mike": OwnedRow(label="shortlist_mike", section_types={"movie"}),
             "_shared_popular": OwnedRow(label=f"{SHARED_LABEL_PREFIX}popular"),
         }
-        monkeypatch.setattr(support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda: owned))
+        monkeypatch.setattr(
+            connection_choices, "saved_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda: owned)
+        )
         with client.app.state.sessions() as session:
             mike = session.query(User).filter(User.slug == "mike").one()
             mike.plex_account_id, mike.enabled = 1001, True
@@ -2200,12 +2193,11 @@ class TestSuggestions:
 
     def test_it_needs_no_plex_connection(self, client, monkeypatch):
         """It populates the inputs of the checks used WHEN PLEX IS DOWN, so it must not need Plex."""
-        import shortlist.server.api.support as support
 
         def explode(_store):
             raise RuntimeError("PMS unreachable")
 
-        monkeypatch.setattr(support, "_plex_client", explode)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", explode)
         _enable(client)
 
         assert client.get("/api/support/suggestions").status_code == 200
@@ -2565,7 +2557,6 @@ class TestAddressesAndAccountNamesInTheReport:
         same address arrives in every quoted exception. "My Plex is unreachable" is the single most
         likely line in a support report, and it printed `host='192.168.1.10', port=32400` verbatim.
         """
-        import shortlist.server.api.support as support
 
         def explode(_store):
             raise RuntimeError(
@@ -2573,7 +2564,7 @@ class TestAddressesAndAccountNamesInTheReport:
                 "Max retries exceeded with url: https://192-168-1-5.abc123def456abc123def456abc12345.plex.direct:32400/x"
             )
 
-        monkeypatch.setattr(support, "_plex_client", explode)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", explode)
         _enable(client)
 
         text = client.get("/api/support/bundle.txt").text
@@ -2605,7 +2596,9 @@ class TestAddressesAndAccountNamesInTheReport:
         import shortlist.server.api.support as support
 
         roster = [SimpleNamespace(username="NewFriendBob", id=987654, filters={"filterMovies": ""})]
-        monkeypatch.setattr(support, "_plextv_client", lambda _s, _m: _fake(PlexTvClient, list_users=lambda: roster))
+        monkeypatch.setattr(
+            connection_choices, "saved_plextv_client", lambda _s, _m: _fake(PlexTvClient, list_users=lambda: roster)
+        )
         monkeypatch.setattr(support, "_machine_id", lambda _s: "m1")
         # A row has to EXIST for the new share to be leaking one — that is what flags them.
         _rows_on_plex(monkeypatch, ["mike"])
@@ -2631,7 +2624,9 @@ class TestAddressesAndAccountNamesInTheReport:
             session.commit()
 
         roster = [SimpleNamespace(username="Sarah_Plex", id=4242, filters={"filterMovies": ""})]
-        monkeypatch.setattr(support, "_plextv_client", lambda _s, _m: _fake(PlexTvClient, list_users=lambda: roster))
+        monkeypatch.setattr(
+            connection_choices, "saved_plextv_client", lambda _s, _m: _fake(PlexTvClient, list_users=lambda: roster)
+        )
         monkeypatch.setattr(support, "_machine_id", lambda _s: "m1")
         # `other`'s row exists on the server, so Sarah_Plex's empty filter really is a fault.
         _rows_on_plex(monkeypatch, ["other"])
@@ -3020,7 +3015,6 @@ class TestSettingsHistoryJudgesAChangeByWhatItAffects:
 class TestReadAsAsksWhatARunAsks:
     def test_the_watched_shows_request_matches_the_engines(self, client, monkeypatch):
 
-        import shortlist.server.api.support as support
         from shortlist.engine.clients import http_retry
         from shortlist.engine.clients.plex_pms import PlexClient
 
@@ -3039,7 +3033,7 @@ class TestReadAsAsksWhatARunAsks:
         engine._read_watched_page("2", 2, "tok-en", 0)
 
         plex = _fake(PlexClient, sections=lambda: [SimpleNamespace(key="2", title="TV", type="show")])
-        monkeypatch.setattr(support, "_plex_client", lambda _store: plex)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", lambda _store: plex)
         monkeypatch.setattr(httpx, "get", tool_get)
         with client.app.state.sessions() as session:
             store = SettingsStore(session, client.app.state.secrets)
@@ -3101,11 +3095,11 @@ class TestEveryStringIsScrubbed:
 
     def test_an_error_plex_returns_per_row(self, client, monkeypatch):
 
-        import shortlist.server.api.support as support
-
         surfaces = [{"title": "Row", "library": "Movies", "error": self._secret()}]
         monkeypatch.setattr(
-            support, "_plex_client", lambda _s: _fake(PlexClient, owned_row_surfaces=lambda **_k: surfaces)
+            connection_choices,
+            "saved_plex_client",
+            lambda _s: _fake(PlexClient, owned_row_surfaces=lambda **_k: surfaces),
         )
         _enable(client)
 
@@ -3129,8 +3123,6 @@ class TestToolsRunOffTheEventLoop:
         import io
         import zipfile
 
-        import shortlist.server.api.support as support
-
         on_loop: list[bool] = []
 
         def plex(_store):
@@ -3142,7 +3134,7 @@ class TestToolsRunOffTheEventLoop:
             # `pms` is the linked server's host, which no pattern matches: only the known literals do.
             raise RuntimeError("cannot reach pms today")
 
-        monkeypatch.setattr(support, "_plex_client", plex)
+        monkeypatch.setattr(connection_choices, "saved_plex_client", plex)
         _enable(client)
 
         response = client.get(path)
@@ -3453,7 +3445,7 @@ class TestSurfacesWithNoOwnerOnRecord:
 
     def _surfaces(self, client, monkeypatch, rows: list[dict]) -> dict:
         monkeypatch.setattr(
-            support_api, "_plex_client", lambda _store: _fake(PlexClient, owned_row_surfaces=lambda: rows)
+            connection_choices, "saved_plex_client", lambda _store: _fake(PlexClient, owned_row_surfaces=lambda: rows)
         )
         _enable(client)
         return client.get("/api/support/surfaces").json()
@@ -3572,7 +3564,9 @@ class TestReadAsRefusesALibraryOfTheWrongKind:
             SimpleNamespace(key="1", title="Movies", type="movie"),
             SimpleNamespace(key="2", title="TV", type="show"),
         ]
-        monkeypatch.setattr(support_api, "_plex_client", lambda _store: _fake(PlexClient, sections=lambda: sections))
+        monkeypatch.setattr(
+            connection_choices, "saved_plex_client", lambda _store: _fake(PlexClient, sections=lambda: sections)
+        )
 
         r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": endpoint, "section": section})
 

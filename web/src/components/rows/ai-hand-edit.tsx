@@ -10,14 +10,14 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { TMDB_MOVIE_GENRES } from "@/lib/season-draft";
 import { CONNECTIONS_SETTINGS } from "@/lib/row-kinds";
-import { selectsNothing, type PendingTheme } from "@/lib/themes";
+import { selectsNothing, themeMedia, type PendingTheme } from "@/lib/themes";
 import type { CollectionInput, Theme, ThemeRules } from "@/lib/types";
 
 /** The API's limits on a theme's name and emoji (`ThemeIn`). */
 const MAX_NAME = 60;
 const MAX_EMOJI = 8;
 
-function blankTheme(media: CollectionInput["media"]): Theme {
+function blankTheme(): Theme {
   return {
     id: null,
     slug: "",
@@ -25,7 +25,7 @@ function blankTheme(media: CollectionInput["media"]): Theme {
     emoji: null,
     brief: "",
     origin: "manual",
-    media: media === "both" ? ["movie", "show"] : [media],
+    media: [],
     tags: [],
     genres: [],
     excluded_genres: [],
@@ -74,7 +74,7 @@ export function AiHandEdit({
   const nameId = useId();
   const emojiId = useId();
   const genreId = useId();
-  const draft = pending?.draft ?? saved ?? blankTheme(input.media);
+  const draft = { ...(pending?.draft ?? saved ?? blankTheme()), media: themeMedia(input.media) };
   // A genre is only ever looked up for films, so on a TV row it can add nothing.
   const showsOnly = input.media === "show";
   const update = (patch: Partial<Theme>) =>
@@ -202,7 +202,7 @@ export function AiHandEdit({
         }
       />
 
-      {selectsNothing(showsOnly ? { ...draft, media: ["show"] } : draft) && (
+      {selectsNothing(draft) && (
         <p className="text-sm text-muted-foreground">
           {showsOnly ? "Add a tag or title." : "Add a tag, genre or title."}
         </p>
