@@ -21,7 +21,7 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
 )
-from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose
+from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _too_loose, row_recipe
 from tests.conftest import fake_media_item, make_profile, make_watched, plextv_user
 from tests.unit.pipeline_support import (
     _ranked,
@@ -1312,6 +1312,79 @@ class TestLimitsReachRewatchAndColdStart:
         assert len(delivered) == 2
         assert 101 not in delivered
         assert (101, MediaType.MOVIE) in {c.args for c in ctx.tmdb.details.call_args_list}
+
+
+class TestAColdStartRowKeepsThePersonsRules:
+    """A cold-start list is built outside the candidate pool, so the pool's rules never reached it: a finished
+    film in a "0% watched" row, and a horror film in the row of someone whose exclusion keeps horror out."""
+
+    RUN_DAY = date(2026, 6, 15).toordinal()
+    TOP: ClassVar = [100, 101, 102, 103, 104, 105]
+    HORROR = 27
+
+    def _cold(self, ctx: EngineContext, mock_plextv, *, watched=(), excluded=(), **spec_kw) -> list[Pick]:
+        movies = MagicMock(type="movie", key="1", title="Movies")
+        _serve_libraries(ctx, movies)
+        ctx.delivery_sections = [movies]
+        ctx.plex.build_library_index.return_value = {tid: 9000 + tid for tid in self.TOP}
+        ctx.plex.top_rated.side_effect = lambda section, n: [
+            (tid, fake_media_item(9000 + tid, f"Top{tid}", tmdb_id=tid)) for tid in self.TOP[:n]
+        ]
+        ctx.tmdb.genre_names.return_value = {18: "Drama", self.HORROR: "Horror"}
+        ctx.history_source.fetch.return_value = [make_watched(f"Top{t}", days_ago=90, tmdb_id=t) for t in watched]
+        ctx.config.min_history = 5
+        ctx.config.rows = [RowSpec(slug="picked", name_template="Picked", size=3, media="movie", **spec_kw)]
+        ctx.run_day = self.RUN_DAY
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        profile = make_profile("sarah", account_id=100, excluded_genres=set(excluded))
+        return pipeline_mod.run(ctx, [profile]).users[0].picks
+
+    def test_a_watched_title_is_replaced_and_the_row_stays_full(self, ctx, mock_plextv):
+        picks = self._cold(ctx, mock_plextv, watched=[100])
+
+        assert [p.tmdb_id for p in picks] == [101, 102, 103]
+
+    def test_a_row_that_allows_watched_titles_keeps_them(self, ctx, mock_plextv):
+        picks = self._cold(ctx, mock_plextv, watched=[100], watched_pct=1.0)
+
+        assert [p.tmdb_id for p in picks] == [100, 101, 102]
+
+    def test_a_rewatch_row_leads_with_what_they_finished_and_fills_the_rest(self, ctx, mock_plextv):
+        picks = self._cold(ctx, mock_plextv, watched=[100], rewatch=True)
+
+        assert [p.tmdb_id for p in picks] == [100, 101, 102]
+
+    def test_an_excluded_genre_is_left_out(self, ctx, mock_plextv):
+        ctx.tmdb.genre_ids_for.side_effect = lambda tid, mt: [self.HORROR] if tid == 100 else [18]
+
+        picks = self._cold(ctx, mock_plextv, excluded=["horror"])
+
+        assert [p.tmdb_id for p in picks] == [101, 102, 103]
+
+    def test_titles_whose_genres_cannot_be_read_are_not_delivered(self, ctx, mock_plextv):
+        ctx.tmdb.genre_ids_for.side_effect = RuntimeError("TMDB down")
+
+        assert self._cold(ctx, mock_plextv, excluded=["horror"]) == []
+
+    def test_cold_picks_record_what_they_were_built_under(self, ctx, mock_plextv):
+        picks = self._cold(ctx, mock_plextv)
+
+        assert picks and all(p.recipe for p in picks)
+
+
+class TestExcludedGenresRebuildARow:
+    """A genre excluded after a row was built must not wait for the row's refresh night."""
+
+    def _recipe(self, ctx: EngineContext, *excluded: str) -> str:
+        user = make_profile("sarah", account_id=100, excluded_genres=set(excluded))
+        return row_recipe(_policy(ctx, user), RowSpec(slug="picked", name_template="Picked"))
+
+    def test_excluding_a_genre_changes_the_recipe_whatever_its_case(self, ctx: EngineContext):
+        assert self._recipe(ctx, "Horror") != self._recipe(ctx)
+        assert self._recipe(ctx, "Horror") == self._recipe(ctx, "horror")
+
+    def test_nobody_else_gets_a_new_recipe_part(self, ctx: EngineContext):
+        assert "nogenre" not in self._recipe(ctx)
 
 
 class TestLimitsAndRequestDemand:

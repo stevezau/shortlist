@@ -41,7 +41,8 @@ For the cap, a show is finished when its watched episodes reach 80% of its episo
 a 200-episode run don't count as finished. If a row at 0% is too strict, set the cap above 0.
 
 To lead a row with rewatches, turn on **Watch it again** on the row. That row is built from the
-person's own finished titles, not from the similar-titles search, and skips anything they finished
+person's own finished titles, not from the similar-titles search. A series counts as finished there once
+80% of its episodes are watched. The row skips anything they finished
 within its cooldown (30 days by default). **Only series they haven't started** matters only on a row
 whose cap is above 0%, since a 0% row already drops started series.
 
@@ -53,12 +54,13 @@ episode watched. A series counts as watched from its first episode, so a TV row 
 row on Watched alone. Read Watched together with Finished. Lists sort by Watched, because ranking on Finished would
 bury every TV row under every movie row.
 
-Shortlist uses three thresholds for a series:
+Shortlist uses four thresholds for a series:
 
 | Where | Bar for a series | Question it answers |
 | --- | --- | --- |
 | Dashboard `watched` | 1 episode (Plex's own) | Did they start it? |
 | Recommendation engine | `min(80%, max(3, 15%))` episodes | Are they engaged enough not to re-recommend it? |
+| Watch it again row | 80% of its episodes | May it be shown to them again? |
 | Dashboard `finished` | every episode | Did they see it out? |
 
 Plex has no show-level finished flag, so Finished is Shortlist's own: every episode watched.

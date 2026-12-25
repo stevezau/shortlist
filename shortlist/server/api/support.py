@@ -386,7 +386,8 @@ def _counts_as_watched(
 
     * cap 0 (and not a rewatch row) — `zero_pct_exclusions`: anything TOUCHED, started included;
     * cap above 0 — `watched_titles`: only FINISHED, because a percentage of the row needs a
-      definite line to mean anything.
+      definite line to mean anything;
+    * a rewatch row — `rewatchable_titles`: the stricter bar for offering a series again.
 
     Answering with the finished rule at cap 0 was the pre-1.2 answer, and got the diagnosis exactly
     backwards: someone reports "I'm two episodes into Teacup and it's still in my row", the tool says
@@ -395,7 +396,7 @@ def _counts_as_watched(
     change took effect for a person, so it reporting the old rule made it useless for that too.
     """
     from shortlist.engine.models import MediaType
-    from shortlist.engine.rows import started_shows, watched_titles
+    from shortlist.engine.rows import rewatchable_titles, started_shows, watched_titles
 
     if media_type == "movie":
         return True  # a watched movie is finished by definition — there is no fraction to apply
@@ -404,8 +405,10 @@ def _counts_as_watched(
         # (`WatchedItem.only_played_earlier`, #173). Started, never finished — `RowPolicy.started`.
         return cap == 0 and not rewatch
     shows = {1: (viewed or 0, total)}
+    if rewatch:
+        return (1, MediaType.SHOW) in rewatchable_titles(set(), shows)
     finished = watched_titles(set(), shows, show_pct)
-    if cap == 0 and not rewatch:
+    if cap == 0:
         finished = finished | started_shows(shows)
     return (1, MediaType.SHOW) in finished
 
