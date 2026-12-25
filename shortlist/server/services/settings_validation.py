@@ -11,6 +11,7 @@ import httpx
 from fastapi import HTTPException
 
 from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES
+from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.engine.models import (
@@ -25,7 +26,7 @@ from shortlist.engine.models import (
 from shortlist.engine.placeholders import refusal
 from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS
 from shortlist.logging_config import LOG_LEVELS
-from shortlist.server.net_guard import BlockedUrl, check_url, without_url_credentials
+from shortlist.server.net_guard import BlockedUrl, check_url
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.services.backup import MAX_BACKUPS_CEILING

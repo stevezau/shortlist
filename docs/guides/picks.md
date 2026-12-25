@@ -19,6 +19,8 @@ feeds one pool. Shortlist keeps only titles in your library and ranks them.
   Settings → Connections → AI web search: your provider's own search, Exa, SearXNG or Keenable. See
   [AI and cost](ai.md).
 
+If none of a row's sources is set up, the row is left as it is and the run says what is missing.
+
 Each row also chooses **which libraries** it builds in, using the row editor's Libraries picker. A
 row builds one Plex collection per library you tick. All are ticked by default, or point a row at one
 library such as "4K Movies". See

@@ -1133,6 +1133,16 @@ class TestAFailedBlocklistReadIsSaid:
         (line,) = self._warnings(403)
         assert "View Blocklist" in line
 
+    def test_the_client_keeps_the_failure_for_the_run_to_report(self):
+        client = _client()
+        with respx.mock:
+            respx.get(f"{BASE}/blocklist").mock(return_value=httpx.Response(403))
+            respx.get(f"{BASE}/blacklist").mock(return_value=httpx.Response(403))
+            client.blocklisted()
+
+        assert client.blocklist_error is not None
+        assert "View Blocklist" in client.blocklist_error
+
     def test_a_build_with_no_blocklist_stays_quiet(self):
         assert self._warnings(404) == []
 

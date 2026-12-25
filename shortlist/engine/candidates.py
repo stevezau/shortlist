@@ -172,6 +172,8 @@ class GatherStats:
     # never reads it back. Shape: {"sources": [{source, status, contributed, sample, detail}],
     # "web": {mode, searches, rag_system, rag_user, proposed, resolved}}.
     trace: dict = field(default_factory=dict)
+    # Why nothing could be asked: every source of this gather is missing its setup. Empty when one ran.
+    nothing_to_ask: str = ""
 
     def add_tokens(self, source: str, n: int, output: int = 0) -> None:
         """Add a source's token spend, `output` of it being output (a no-op for 0, e.g. NullCurator or a
@@ -1625,6 +1627,17 @@ def gather_candidates(
         if season_skipped and not any(season_source in candidate.sources for candidate in pool.values()):
             failures[season_source] = season_skipped
 
+    # An enabled source that could not run for want of setup. Not in `attempted`: it is no failure, but the run
+    # has to say why it added nothing.
+    unavailable: dict[str, str] = {}
+    if "trakt" in enabled and trakt is None:
+        unavailable["trakt"] = "Trakt is not set up. Add its API key in Connections."
+    if "llm_web" in enabled and "llm_web" not in attempted:
+        unavailable["llm_web"] = "AI web search is not set up. Check its search and AI provider in Connections."
+    # A season's titles are a source of their own, so a seasonal row is not left without one.
+    if season_items is None and not attempted:
+        stats.nothing_to_ask = " ".join(unavailable.values())
+
     # One source down is a degradation the other sources absorb. EVERY source down is not: we know
     # nothing about this person tonight, and returning an empty pool would report a cheerful "ok"
     # while quietly leaving yesterday's row in place. Fail loudly instead — the caller isolates it
@@ -1644,9 +1657,9 @@ def gather_candidates(
     stats.trace["sources"] = [
         {
             "source": source,
-            "status": "failed" if source in failures else "ok",
+            "status": "failed" if source in failures else "unavailable" if source in unavailable else "ok",
             "contributed": by_source.get(source, 0),
-            "detail": failures.get(source) or notes.get(source, ""),
+            "detail": failures.get(source) or unavailable.get(source) or notes.get(source, ""),
             # Per-seed "searched for X → got these back" sample; only the seeded TMDB/Trakt sources
             # have one (discover queries by genre, llm_web records its own queries under `web`).
             "queries": seed_queries.get(source, []),
@@ -1654,7 +1667,7 @@ def gather_candidates(
             # display sample, so the UI must not count it and call that the answer.
             "searched": {media: n for (src, media), n in searched.items() if src == source},
         }
-        for source in sorted(attempted)
+        for source in sorted(attempted | unavailable.keys())
     ]
     mark_shared_genres(tmdb, list(pool.values()), genres_for)
     return discount_web_only(list(pool.values()))

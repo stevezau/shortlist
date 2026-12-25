@@ -24,6 +24,7 @@ from shortlist.engine.taste import RECENT_TITLES_MAX
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemePick, ThemeSpec, load_theme
 from shortlist.server.services.theme_models import (
     BRIEF_MAX,
+    EMOJI_MAX,
     GENRES_MAX,
     NAME_MAX,
     PICKS_MAX,
@@ -65,8 +66,9 @@ BUILD_SYSTEM_MECHANICS = (
     'year and whether it is a "movie" or a "show"; never invent a title. Each reason is at most 12 words. '
     "Set a rule only when the brief asks for that limit, otherwise null. min_rating is on TMDB's 0 to 10 "
     "scale (7.5 is a good film, never 75). max_runtime is in minutes. tags are short TMDB keyword phrases; "
-    "genres are TMDB genre names. drop_tags and drop_genres are for changing an existing theme only: list "
-    "the names from the current theme that no longer fit, otherwise leave them empty."
+    "genres are TMDB film genre names, and genres only match films: give none when Media is shows. "
+    "drop_tags and drop_genres are for changing an existing theme only: list the names from the current "
+    "theme that no longer fit, otherwise leave them empty."
 )
 
 # Room for ~60 titles with reasons; the provider default (2048 on Anthropic) cuts the list off mid-object.
@@ -105,7 +107,6 @@ class ThemeStats:
     resolved: int
     in_library: int
     after_rules: int
-    unwatched_median: int | None
     #: The AI's reply was cut off at the token cap and only the titles before the cut were kept.
     truncated: bool = False
     #: Titles that needed a running-time check, and how many got one. Fewer checked than total means a
@@ -123,7 +124,6 @@ class ThemeDraft:
     brief: str
     stats: ThemeStats
     tokens: int
-    ai_reasons: dict[tuple[MediaType, int], str]
     titles: dict[tuple[MediaType, int], str] = field(default_factory=dict)
 
 
@@ -245,15 +245,18 @@ def _draft_from_reply(
     owned = {(p.media, p.tmdb_id) for p in kept}
     added = [p for p in picks if (p.media, p.tmdb_id) not in owned][: max(PICKS_MAX - len(kept), 0)]
     kept_collections = current.collections if current else ()
-    if not (picks or tags or genres or kept or kept_collections):
-        raise ThemeAuthorError(
-            "The AI didn't suggest anything Shortlist could find. Try describing the row differently."
-        )
     # A kind the AI named nothing for stays out: tag and genre matches alone would fill that library with filler.
     # A kind it NAMED stays in even when matching rejected or failed every title: only a kind the AI truly left
     # out is dropped, and a library holding none of the theme's own titles is skipped later instead.
     named_kinds = {p.media for p in picks} | {p.media for p in kept} | asked_kinds
     covered = tuple(m for m in medias if m in named_kinds) or medias
+    if MediaType.MOVIE not in covered:
+        # Genres only ever add films, so on a shows-only theme they select nothing and are not stored.
+        genres = ()
+    if not (picks or tags or genres or kept or kept_collections):
+        raise ThemeAuthorError(
+            "The AI didn't suggest anything Shortlist could find. Try describing the row differently."
+        )
     spec = ThemeSpec(
         slug=current.slug if current else (slugify(name) or "theme"),
         name=current.name if current else name,
@@ -270,8 +273,6 @@ def _draft_from_reply(
     loaded = load_theme(tmdb, plex, spec, library_index, max_details=max_details)
     after_rules = sum(len(found) for found in loaded.titles.ids.values())
     held = loaded.held
-    # Rules come from TMDB, so a pick the rules drop must not be offered as the AI's reason for a row.
-    kept_reasons = {(p.media, p.tmdb_id): p.reason for p in picks if (p.media, p.tmdb_id) in loaded.reasons}
     in_spec = {(p.media, p.tmdb_id) for p in spec.picks}
     ai_kept = sum(1 for p in picks if (p.media, p.tmdb_id) in in_spec and p.tmdb_id in loaded.titles.ids[p.media])
     stats = ThemeStats(
@@ -279,7 +280,6 @@ def _draft_from_reply(
         resolved=len(picks),
         in_library=held,
         after_rules=after_rules,
-        unwatched_median=None,
         truncated=truncated,
         runtime_total=loaded.runtime_total,
         runtime_checked=loaded.runtime_checked,
@@ -291,7 +291,6 @@ def _draft_from_reply(
         brief=brief,
         stats=stats,
         tokens=tokens,
-        ai_reasons={key: reason for key, reason in kept_reasons.items() if reason},
         titles=titles,
     )
 
@@ -514,7 +513,7 @@ def _clean(text: str) -> str:
 
 
 def _emoji(value: object) -> str | None:
-    return value.strip()[:8] if isinstance(value, str) and value.strip() else None
+    return value.strip()[:EMOJI_MAX] if isinstance(value, str) and value.strip() else None
 
 
 def _number(value: object, kind: type) -> int | float | None:
