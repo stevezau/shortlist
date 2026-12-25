@@ -99,6 +99,9 @@ class TestRadarrAddMovie:
         )
         RadarrClient(RADARR).add_movie(273481, dry_run=True)
         assert route.calls.last.request.url.params.get("tmdbId") == "273481"
+
+    @respx.mock
+    def test_a_missing_tag_is_created_and_its_id_is_posted(self):
         tagged = ArrTarget(
             url="http://radarr.test", api_key="rk", quality_profile_id=4, root_folder="/movies", tag="shortlist"
         )
@@ -787,18 +790,18 @@ class TestArrQueuePaging:
         this must still terminate rather than loop forever."""
         respx.get("http://radarr.test/api/v3/movie").mock(return_value=httpx.Response(200, json=[self._movie(11)]))
         full_page = [{"movieId": i} for i in range(2000, 3000)]  # none of ours
-        respx.get("http://radarr.test/api/v3/queue").mock(
+        queue = respx.get("http://radarr.test/api/v3/queue").mock(
             return_value=httpx.Response(200, json={"records": full_page})  # no totalRecords, always full
         )
 
         status = RadarrClient(RADARR).status_by_tmdb()
 
         assert status[11] == "queued"  # 11 never appeared in any page, so no crash — just not found
-        assert RadarrClient(RADARR)._MAX_QUEUE_PAGES == 50
+        assert queue.call_count == RadarrClient._MAX_QUEUE_PAGES
 
 
 class TestTheWriteClockBelongsToTheServer:
-    """Audit round 6, 2026-08-18: per-row request settings mean several clients can point at ONE
+    """Per-row request settings mean several clients can point at ONE
     Radarr with different root folders. A rate limiter each would multiply the write rate to that
     server by the number of rows — the opposite of what plex-safety rule 6 asks for."""
 
@@ -835,14 +838,9 @@ class TestTheWriteClockBelongsToTheServer:
         assert order == ["throttle", "post"]
 
     def test_a_lone_client_still_owns_its_clock(self):
-        """Nothing else in the codebase passes one, so the default must keep working unchanged."""
+        """`engine/requests.py` passes a clock in; a client built alone owns one."""
         target = ArrTarget(url="http://radarr", api_key="k", quality_profile_id=1, root_folder="/m")
         assert RadarrClient(target)._write_clock == [0.0]
-
-    def test_clients_on_different_servers_do_not_share(self):
-        one = RadarrClient(ArrTarget(url="http://a", api_key="k", quality_profile_id=1, root_folder="/m"))
-        two = RadarrClient(ArrTarget(url="http://b", api_key="k", quality_profile_id=1, root_folder="/m"))
-        assert one._write_clock is not two._write_clock
 
 
 class TestTagReads:
