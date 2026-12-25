@@ -16,8 +16,8 @@ import { useRuns } from "@/lib/queries";
 import { hasExa, hasExternalSearch, hasKeenable, hasSearxng } from "@/lib/sources";
 import type { Run, Settings, TestableService } from "@/lib/types";
 
-/** The one "Search with" choice, matching the picker on the AI web search card so the two can never
- *  disagree — they are the same setting, shown where each is useful. */
+/** What "Where to search" offers. This card is the only place the backend is chosen; the AI web search
+ *  card on Defaults names it and links here. */
 const SEARCH_BACKENDS = [
   { value: "exa", label: "Exa" },
   { value: "native", label: "AI Search" },
