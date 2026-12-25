@@ -922,6 +922,23 @@ _CLAIMED_DETAIL = {
 }
 
 
+def _settle_unfinished_claims(session: Session, claim_ids: list[int]) -> None:
+    """Close the claims a send reserved and did not finish, so they stop blocking their titles.
+
+    A claim never started was not sent. One that started may have been, so only the owner can clear it.
+    """
+    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+
+    unfinished = session.query(AssistantRequestDispatch).filter(
+        AssistantRequestDispatch.id.in_(claim_ids),
+        AssistantRequestDispatch.status.in_(("reserved", "external_started")),
+    )
+    for claim in unfinished:
+        claim.status = "outcome_unknown" if claim.status == "external_started" else "refused"
+        claim.finished_at = datetime.now(UTC)
+        claim.result = {"detail": "The send stopped before a final outcome was recorded."}
+
+
 class SendOut(PassthroughModel):
     sent: int  # counts "would_request" too, so a dry run still reports what it would have done
     dry_run: bool
@@ -998,58 +1015,65 @@ async def send_requests(body: RequestAction, request: Request) -> dict:
         # No database transaction remains open during metadata reads or acquisition calls.
         batch = RequestBatch()
         outcomes = list(skipped)
-        for entry in entries:
-            dispatch_id = dispatch_ids.get(entry["candidate_id"])
-            if dispatch_id is not None:
-                with state.sessions() as session:
-                    session.execute(text("BEGIN IMMEDIATE"))
-                    current = start_manual_request_dispatch(session, dispatch_id)
-                    session.commit()
-                if current is None:
-                    outcomes.append(
-                        {
-                            "id": entry["candidate_id"],
-                            "title": entry["title"]["title"],
-                            "status": "skipped_changed",
-                            "detail": "The selected candidate is no longer pending.",
-                        }
-                    )
-                    continue
-            slug = entry["row_slug"] if entry["row_slug"] in cfg_by_row else ""
-            try:
-                report = request_titles_by_row(
-                    cfg_by_row, tmdb, [(slug, missing_title(entry["title"]))], dry_run=body.dry_run, batch=batch
-                )
-                outcome = report.outcomes[0] if report.outcomes else None
-                if outcome is None:
-                    raise RuntimeError("The acquisition service returned no outcome")
-            except Exception:
-                outcome = SimpleNamespace(
-                    status="error",
-                    detail="The acquisition outcome is uncertain; check the destination before retrying.",
-                    arr_slug=None,
-                )
-            with state.sessions() as session:
+        try:
+            for entry in entries:
+                title = {"id": entry["candidate_id"], "title": entry["title"]["title"]}
+                dispatch_id = dispatch_ids.get(entry["candidate_id"])
                 if dispatch_id is not None:
-                    finish_request_dispatch(session, dispatch_id, outcome)
-                else:
-                    row = session.get(RequestCandidate, entry["candidate_id"])
-                    if row is not None:
-                        row.detail = outcome.detail
-                        if outcome.arr_slug:
-                            row.arr_slug = outcome.arr_slug
+                    with state.sessions() as session:
+                        session.execute(text("BEGIN IMMEDIATE"))
+                        current = start_manual_request_dispatch(session, dispatch_id)
+                        session.commit()
+                    if current is None:
+                        detail = "The selected candidate is no longer pending."
+                        outcomes.append({**title, "status": "skipped_changed", "detail": detail})
+                        continue
+                slug = entry["row_slug"] if entry["row_slug"] in cfg_by_row else ""
+                try:
+                    report = request_titles_by_row(
+                        cfg_by_row,
+                        tmdb,
+                        [(slug, missing_title(entry["title"]))],
+                        dry_run=body.dry_run,
+                        batch=batch,
+                    )
+                    outcome = report.outcomes[0] if report.outcomes else None
+                    if outcome is None:
+                        raise RuntimeError("The acquisition service returned no outcome")
+                except Exception as e:
+                    logger.warning(
+                        "request send: title {} (TMDB {}) failed ({}: {})",
+                        entry["candidate_id"],
+                        entry["title"]["tmdb_id"],
+                        type(e).__name__,
+                        redact(str(e)),
+                    )
+                    outcome = SimpleNamespace(
+                        status="error",
+                        detail="The preview failed; nothing was sent."
+                        if body.dry_run
+                        else "The acquisition outcome is uncertain; check the destination before retrying.",
+                        arr_slug=None,
+                    )
+                # Listed before the claim is settled, so the audit keeps what the app answered even if that fails.
+                outcomes.append({**title, "status": outcome.status, "detail": outcome.detail})
+                # A dry run has no claim, and writes nothing to the inbox row.
+                if dispatch_id is not None:
+                    with state.sessions() as session:
+                        finish_request_dispatch(session, dispatch_id, outcome)
+                        session.commit()
+        finally:
+            failed = any(outcome["status"] == "error" for outcome in outcomes)
+            with state.sessions() as session:
+                _settle_unfinished_claims(session, list(dispatch_ids.values()))
+                add_audit(
+                    session,
+                    "requests.send",
+                    "warning" if failed else "info",
+                    dry_run=body.dry_run,
+                    outcomes=outcomes,
+                )
                 session.commit()
-            outcomes.append(
-                {
-                    "id": entry["candidate_id"],
-                    "title": entry["title"]["title"],
-                    "status": outcome.status,
-                    "detail": outcome.detail,
-                }
-            )
-        with state.sessions() as session:
-            add_audit(session, "requests.send", "info", dry_run=body.dry_run, outcomes=outcomes)
-            session.commit()
         sent = sum(1 for outcome in outcomes if outcome["status"] in ("requested", "would_request"))
         return {"sent": sent, "dry_run": body.dry_run, "outcomes": outcomes}
 
