@@ -75,15 +75,16 @@ def world(sessions):
     return sessions
 
 
-def a_pick_so_the_rating_key_resolves(sessions, *, tmdb_id=550, rating_key=9001):
+def a_pick_so_the_rating_key_resolves(sessions, *, tmdb_id=550, rating_key=9001, slug="other"):
     """A session's rating key becomes a tmdb id only if `tmdb_by_rating_key` knows it, from a pick row or a
-    delivery snapshot. This pick belongs to the OTHER person, on no row the test is about."""
+    delivery snapshot. This pick belongs to the OTHER person, on no row the test is about. A second one needs its
+    own `slug`: a run delivers a row once."""
     with sessions() as s:
         s.add(
             PickRow(
                 run_id=1,
                 user_id=2,
-                collection_slug="other",
+                collection_slug=slug,
                 section_key="1",
                 library="Movies",
                 tmdb_id=tmdb_id,
@@ -93,7 +94,7 @@ def a_pick_so_the_rating_key_resolves(sessions, *, tmdb_id=550, rating_key=9001)
                 created_at=NOW - timedelta(days=1),
             )
         )
-        personal_delivery(s, 1, user_id=2, slug="other", library="1")
+        personal_delivery(s, 1, user_id=2, slug=slug, library="1")
         s.commit()
 
 
@@ -523,7 +524,7 @@ class TestTheExpensiveMapsAreBuiltOnce:
     def test_a_stop_reads_the_delivery_snapshots_once_and_looks_up_only_what_was_played(self, world):
         """The pick and snapshot tables grow every night and this pass runs on every start and stop."""
         a_pick_so_the_rating_key_resolves(world)
-        a_pick_so_the_rating_key_resolves(world, tmdb_id=600, rating_key=9002)
+        a_pick_so_the_rating_key_resolves(world, tmdb_id=600, rating_key=9002, slug="another")
         watch_session(world, 99, started=NOW - timedelta(hours=3), offset=1_800_000)
         statements: list[str] = []
         engine = world.kw["bind"]
