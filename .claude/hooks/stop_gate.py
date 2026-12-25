@@ -156,8 +156,8 @@ def test_python(repo: Path) -> str:
 
 def pytest_command(python: str, tests: list[Path]) -> list[str]:
     extra = shlex.split(os.environ.get("SHORTLIST_STOP_GATE_PYTEST_ARGS", ""))
-    # --no-cov: pyproject measures coverage on every run and fails one under 80%, which a scoped run never
-    # reaches, so every stop was blocked with all of its tests passing.
+    # --no-cov: a branch whose addopts still measure coverage fails a run under 80%, which a scoped run never
+    # reaches, so every stop would be blocked with all of its tests passing.
     command = [python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--no-cov", "-m", "not e2e"]
     return [*command, *extra, *map(str, tests)]
 

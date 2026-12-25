@@ -34,7 +34,6 @@ paths:
 
 ```python
 @pytest.mark.integration  # Crosses module boundaries
-@pytest.mark.plex         # Requires a real Plex server (skipped in CI)
 @pytest.mark.slow         # Long-running
 @pytest.mark.real_migrations  # Needs an empty config dir, not the pre-seeded schema template
 @pytest.mark.background_services  # The test app starts its scheduler, job worker and playback listener
