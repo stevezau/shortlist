@@ -3,11 +3,13 @@
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
+import pytest
+
 from shortlist.engine.candidates import GatherStats, _drop_watched_proposals, _watched_titles, gather_candidates
 from shortlist.engine.clients.search import TitleCandidate
 from shortlist.engine.curator.base import _title_lines, taste_summary
 from shortlist.engine.models import MediaType, Seed, WatchedItem
-from shortlist.engine.title_match import TitleSet, normalise_title
+from shortlist.engine.title_match import TitleSet, normalise_title, title_words
 from tests.unit.candidates_support import DictCache, FakeExtractingSearch, TextCurator, make_result, seed
 
 
@@ -193,3 +195,16 @@ class TestSearchedSeedsAreFilteredToo:
         assert "Silo" in offered
         assert "Severance" not in offered and "Bluey" not in offered
         assert stats.trace["web"]["watched_before_prompt"] == 2
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Amélie", "amelie"),
+        ("Mission: Impossible - Dead  Reckoning", "mission impossible dead reckoning"),
+        ("ガンダム", "ガンダム"),  # the voicing marks are part of the kana, not accents
+        ("\uff26\uff35\uff2c\uff2c\uff0dwidth", "full width"),  # full-width forms
+    ],
+)
+def test_title_words_folds_case_accents_and_punctuation_only(text, expected):
+    assert title_words(text) == expected

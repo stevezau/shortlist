@@ -19,6 +19,9 @@ _DEMAND = ([1, 1000], [0, 1001])
 _ARR_ID = ([0, 1_000_000], [-1, 1_000_001])
 _RATING_SOURCE = (["tmdb", "imdb", "trakt", "tomatoes", "metacritic"], ["letterboxd", ""])
 _NAMED = ([{}, {"41077": "A name"}], [["41077"], {"0": "A name"}, {"41077": " "}])
+_TEXT = (["", "a value"], [7, ["a"], True])
+_CRON = (["", None, "0 4 * * *"], ["0 4 * *", "nightly", 4])
+_BOOL = ([True, False], _NOT_BOOL)
 _HOLD_RATING = ([None, 0.1, 10], [0, 10.1])
 _APP_URL = (["", "http://radarr:7878", "http://user:pw@radarr:7878"], ["http://radarr/?a=1", "http://radarr/#x"])
 
@@ -95,6 +98,65 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "requests.sonarr.monitor": (["all", "none"], ["missing"]),
     "requests.season_count": ([1, 99], [0, 100, 2.5, True]),
     "row.name_template": (["Picks for {library_name}"], ["", "   "]),
+    **dict.fromkeys(
+        (
+            "api.token",
+            "curator.api_key",
+            "curator.model",
+            "curator.ollama_url",
+            "curator.openai_base_url",
+            "exa.apikey",
+            "keenable.apikey",
+            "notify.webhook.url",
+            "plex.token",
+            "plex.url",
+            "requests.mdblist.apikey",
+            "requests.overseerr.apikey",
+            "requests.overseerr.url",
+            "requests.radarr.apikey",
+            "requests.radarr.root_folder",
+            "requests.radarr.url",
+            "requests.sonarr.apikey",
+            "requests.sonarr.root_folder",
+            "requests.sonarr.url",
+            "requests.tag",
+            "searxng.password",
+            "searxng.username",
+            "sso.client_secret",
+            "tautulli.apikey",
+            "tautulli.url",
+            "tmdb.apikey",
+            "trakt.client_id",
+        ),
+        _TEXT,
+    ),
+    **dict.fromkeys(
+        (
+            "backup.cron",
+            "maintenance.prune_cron",
+            "privacy.sync_cron",
+            "rows.visibility_cron",
+            "sync.check_cron",
+            "sync.users_cron",
+            "sync.watch_cron",
+            "themes.rotate_cron",
+        ),
+        _CRON,
+    ),
+    **dict.fromkeys(
+        (
+            "notify.webhook.enabled",
+            "privacy.hide_shared_from_disabled",
+            "requests.auto_user_tag",
+            "rows.manage_shelf_order",
+            "setup.completed",
+        ),
+        _BOOL,
+    ),
+    "backup.max_keep": ([1, 100], [0, 101, "10"]),
+    "notifications.dismissed": ([[], ["a"]], ["a", [1]]),
+    "setup.state": ([{}, {"a": 1}], [[], "a"]),
+    "setup.step": ([0, 100], [-1, 101]),
 }
 
 

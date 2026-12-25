@@ -14,8 +14,9 @@ from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import request_titles_by_row
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
-from shortlist.server.db.models import Collection, Event, Job, RequestCandidate, Server
+from shortlist.server.db.models import Collection, Job, RequestCandidate, Server
 from shortlist.server.services import jobs
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import ContextBuilder, row_request_overrides
 from shortlist.server.services.request_actions import (
     MAX_ASSISTANT_REQUESTS,
@@ -260,16 +261,13 @@ def _finish_dispatch(state, dispatch_id: int, outcome) -> str:
             dispatch.status = "outcome_unknown"
             dispatch.result = {"detail": "The acquisition may have completed. No retry is authorized."}
             dispatch.finished_at = datetime.now(UTC)
-        session.add(
-            Event(
-                scope="assistant.requests.send",
-                level="warning" if dispatch.status == "outcome_unknown" else "info",
-                message={
-                    "operation_id": dispatch.operation_id,
-                    "candidate_id": dispatch.candidate_id,
-                    "status": dispatch.status,
-                },
-            )
+        add_audit(
+            session,
+            "assistant.requests.send",
+            "warning" if dispatch.status == "outcome_unknown" else "info",
+            operation_id=dispatch.operation_id,
+            candidate_id=dispatch.candidate_id,
+            status=dispatch.status,
         )
         session.commit()
         return dispatch.status

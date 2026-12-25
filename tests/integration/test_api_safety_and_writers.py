@@ -207,7 +207,7 @@ class TestTheRenameStreamIsTheOneWriter:
         )
 
         assert r.status_code == 200 and '"done": true' in r.text
-        assert [(c["locked"], c["holds_writer_lock"]) for c in rename_calls] == [(True, True)]
+        assert [c["locked"] for c in rename_calls] == [True]
         assert not any(lock.locked() for lock in jobs._WRITER_LOCKS.values())
 
     def test_a_preview_takes_no_lock(self, client: TestClient, rename_calls):

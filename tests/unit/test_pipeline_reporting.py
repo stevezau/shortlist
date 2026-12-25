@@ -107,11 +107,11 @@ class TestErrorTextIsRedacted:
     """Anything taken from an exception is masked before it is stored or logged (plex-safety rule 9)."""
 
     def test_the_token_shape_used_here_is_one_the_redactor_knows(self):
-        assert TOKEN not in pipeline_mod._error_text(RuntimeError(LEAKY))
+        assert TOKEN not in pipeline_mod.describe_error(RuntimeError(LEAKY))
 
     def test_a_persons_failure(self, ctx: EngineContext, mock_plextv, monkeypatch):
         mock_plextv.users = [plextv_user(100, "sarah")]
-        monkeypatch.setattr(pipeline_mod.rows, "_run_user", _boom)
+        monkeypatch.setattr(pipeline_mod.rows, "run_user", _boom)
 
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 

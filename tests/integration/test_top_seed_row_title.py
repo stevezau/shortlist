@@ -95,7 +95,7 @@ class _History:
     def __init__(self) -> None:
         self.items: list[WatchedItem] = []
 
-    def fetch(self, user, *, min_completion: float = 0.0, since=None) -> list[WatchedItem]:
+    def fetch(self, user) -> list[WatchedItem]:
         return list(self.items)
 
 

@@ -14,6 +14,7 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import deliver_rows, render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType
 from tests.conftest import make_profile
+from tests.plex_doubles import plex_client
 from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
 
 
@@ -112,30 +113,6 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
 
         assert outcome == RENAMED
         plex.collections_titled.assert_not_called()
-        plex.create_collection.assert_not_called()
-
-    def test_freeing_a_name_waits_when_a_caller_says_plex_is_busy(self, movies):
-        """A rename from the row editor runs beside the nightly run: its helper holding a name the run is
-        about to deliver would move that row's tag away from its title."""
-        from shortlist.engine.delivery import DEFERRED, rename_or_keep
-
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        profile = make_profile()
-        plex.collections_titled.return_value = []
-
-        outcome = rename_or_keep(
-            plex,
-            self._refused_row(profile),
-            "New",
-            profile,
-            movies,
-            label="Shortlist_sarah",
-            marker=row_marker(profile.plex_account_id),
-            spare_item="item",
-            may_free_name=lambda: False,
-        )
-
-        assert outcome == DEFERRED
         plex.create_collection.assert_not_called()
 
     def test_the_conflict_warning_names_what_is_holding_the_title(self, movies):
@@ -291,8 +268,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         row's unmarked shared name with no label, which `delete_owned_collection` cannot prove ours."""
         from shortlist.engine.delivery import rename_or_keep
 
-        real = PlexClient.__new__(PlexClient)
-        real._collections_cache = {}
+        real = plex_client()
         plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
         plex.collections_titled.return_value = []
         plex.delete_owned_collection.side_effect = lambda c, prefix: PlexClient.delete_owned_collection(real, c, prefix)
@@ -690,7 +666,7 @@ class TestRetiringASharedRowsPersonalCopies:
         from shortlist.engine.delivery import remove_row
         from shortlist.engine.models import CollectionDiff, RowSpec
 
-        client = PlexClient.__new__(PlexClient)
+        client = plex_client()
         client._section_collections = lambda section: by_section[section.key]
         deleted: list[int] = []
         client.delete_owned_collection = lambda collection, prefix: deleted.append(collection.ratingKey)

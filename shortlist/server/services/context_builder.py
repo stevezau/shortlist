@@ -63,6 +63,7 @@ from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.engine.rows import row_shown_today
 from shortlist.engine.themes import ThemeSpec
+from shortlist.engine.timestamps import as_utc
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.adapters import DbCache, DbSnapshotStore
 from shortlist.server.db.models import (
@@ -83,7 +84,7 @@ from shortlist.server.db.models import (
     utcnow,
 )
 from shortlist.server.prefs import blocked_ids
-from shortlist.server.services.delivery_snapshots import current_pick_ids, utc
+from shortlist.server.services.delivery_snapshots import current_pick_ids
 from shortlist.server.services.group_codes import claim_group_code
 from shortlist.server.services.pick_history import DbPickHistory
 from shortlist.server.services.plex_reachability import explained
@@ -206,7 +207,7 @@ def local_now() -> datetime:
     return datetime.now()
 
 
-def _dislike_threshold(store: SettingsStore) -> float:
+def dislike_threshold(store: SettingsStore) -> float:
     """The 0..10 rating at or below which a title stops seeding.
 
     An `or` fallback would be wrong here and was: 0.0 is a legal, documented, validator-accepted value — it
@@ -529,7 +530,7 @@ class ContextBuilder:
             render_modes = {"text", "ai", "generate"}
             wants_studio = any((c.poster or {}).get("mode") in render_modes for c in session.query(Collection).all())
             poster_artist = make_studio(store, self._sessions, **provider_kwargs) if wants_studio else None
-            config = self._engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
+            config = self.engine_config(session, store, dry_run=dry_run, collection_ids=collection_ids)
             previous = self._previous_picks(session)
             previous_recipes = self._previous_recipes(previous)
             delivered_keys = self._delivered_keys(session)
@@ -765,7 +766,7 @@ class ContextBuilder:
         connection = self._connect(session, SettingsStore(session, self._secrets))
         profile = self._profile(user, {})
         history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
-        profile.take_history(history.fetch(profile, min_completion=EngineConfig().min_completion))
+        profile.take_history(history.fetch(profile))
         return profile
 
     def user_history(self, user_id: int, *, limit: int = 25) -> list[dict] | None:
@@ -786,11 +787,10 @@ class ContextBuilder:
             )
             connection = self._connect(session, store)
             history = ShareTokenWatchSource(connection.plex, connection.plextv, owner_token=connection.token)
-        # A lower completion bar than a run uses: this is "what they've been watching", not seeds.
         # Distinct titles, newest first: a show's episodes collapse to the one show (keeping its most
         # recent episode's detail), so a binge shows as one entry and the list reflects real variety —
         # looking back through the whole history to fill `limit` distinct titles.
-        items = history.fetch(profile, min_completion=0.5)
+        items = history.fetch(profile)
         return [
             {
                 "title": w.title,
@@ -916,7 +916,7 @@ class ContextBuilder:
         page-sized sample would flip the verdict as the user paged around.
         """
         store = SettingsStore(session)
-        threshold = _dislike_threshold(store)
+        threshold = dislike_threshold(store)
         enabled = bool(store.get("recommendations.use_plex_ratings"))
         ratings = [
             r
@@ -1033,7 +1033,7 @@ class ContextBuilder:
                     # Dropped here and the engine sees every carried row as unstamped, which reads as
                     # "unknown" and silently falls back to the plain cadence: the feature goes inert
                     # on a live server with nothing failing.
-                    built_at=utc(r.built_at),
+                    built_at=as_utc(r.built_at),
                     # The watch a `{top_seed}` row was built from. `_seed_moved` compares it with tonight's
                     # for a row whose picks carried no seed; dropped here, such a row never sees its watch
                     # move on and carries the old watch's picks forward under the new name (issue #133).
@@ -1189,7 +1189,7 @@ class ContextBuilder:
         live). A real run never builds a disabled row, and an unscoped run names none."""
         return frozenset(collection_ids) if dry_run and collection_ids else frozenset()
 
-    def _engine_config(
+    def engine_config(
         self,
         session: Session,
         store: SettingsStore,
@@ -1245,7 +1245,7 @@ class ContextBuilder:
             # engine's one question is "at or below what?", and None answers "never". Two fields
             # would let the config express "off, but with a threshold of 2", which is not a state
             # and would only ever be a bug waiting for someone to read the wrong one.
-            dislike_threshold=(_dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
+            dislike_threshold=(dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
             hide_shared_from_disabled=bool(store.get("privacy.hide_shared_from_disabled")),
             group_labels=store.get("privacy.group_labels") == "auto",
             dry_run=dry_run,

@@ -56,13 +56,10 @@ def test_the_plex_address_can_be_changed(client: TestClient, tmp_path: Path):
     assert r.status_code == 200, r.text
 
 
-def test_the_api_token_card_and_diagnostics_still_answer(client: TestClient, tmp_path: Path):
-    _lose_the_key(client, tmp_path, api__token="shl_old", tmdb__apikey="old-key")
+def test_the_api_token_card_still_answers(client: TestClient, tmp_path: Path):
+    _lose_the_key(client, tmp_path, api__token="shl_old")
 
     token = client.get("/api/system/api-token")
-    diagnostics = client.get("/api/system/debug")
 
     assert token.status_code == 200, token.text
     assert token.json()["enabled"] is False and token.json()["token"] is None
-    assert diagnostics.status_code == 200, diagnostics.text
-    assert "tmdb=True" in diagnostics.text

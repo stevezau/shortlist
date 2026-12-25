@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
+from tests.plex_doubles import plex_client
 
 
 class _Unreadable:
@@ -22,7 +23,7 @@ def test_a_collection_without_the_sentinel_title_costs_no_label_read():
         title=f"{SENTINEL_TITLE_PREFIX}abc",
         labels=[SimpleNamespace(tag="Shortlistgroup_0_0"), SimpleNamespace(tag="Shortlistgroup_0_1")],
     )
-    client = PlexClient.__new__(PlexClient)
+    client = plex_client()
     client.sections = lambda: [SimpleNamespace(key="1")]
     client._section_collections = lambda _section: [_Unreadable(), ours]
 
@@ -30,7 +31,7 @@ def test_a_collection_without_the_sentinel_title_costs_no_label_read():
 
 
 def _client_with(*collections) -> PlexClient:
-    client = PlexClient.__new__(PlexClient)
+    client = plex_client()
     client.sections = lambda: [SimpleNamespace(key="1")]
     client._section_collections = lambda _section: list(collections)
     return client
@@ -105,9 +106,9 @@ def test_a_check_carrying_a_foreign_label_is_not_ours():
 
 
 def test_the_sentinel_title_carries_no_person_row_marker():
-    from shortlist.engine.clients.plex_pms import has_shortlist_marker
+    from shortlist.engine.marker import has_marker
 
-    assert not has_shortlist_marker(f"{SENTINEL_TITLE_PREFIX}abc")
+    assert not has_marker(f"{SENTINEL_TITLE_PREFIX}abc")
 
 
 def test_a_marked_collection_carrying_a_person_label_is_not_a_sentinel():

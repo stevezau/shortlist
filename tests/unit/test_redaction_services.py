@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import pytest
-
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services.redaction import known_identifiers, redact_all, scrub_secrets
+from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
 
@@ -43,25 +41,3 @@ class TestConfiguredServiceAddresses:
         found = _identifiers(tmp_path, {"plex.url": "https://media.example.test:32400"})
 
         assert redact_all("could not reach media.example.test", found) == "could not reach <host>"
-
-
-class TestScrubSecrets:
-    @pytest.mark.parametrize(
-        "secret_text",
-        [
-            "Authorization: Bearer abcdefgh12345678",
-            "Authorization: Basic dXNlcjpwYXNzd29yZA==",
-            "failed with sk-proj-abcdefghij1234567890abcd",
-            "failed with AIzaabcdefghij1234567890abcd",
-            "http://someone:hunter2hunter2@search.example.test",
-        ],
-    )
-    def test_shapes_the_log_scrubber_knows_are_removed_here_too(self, secret_text: str):
-        cleaned = scrub_secrets(secret_text)
-
-        for secret in ("abcdefgh12345678", "dXNlcjpwYXNzd29yZA", "abcdefghij1234567890abcd", "hunter2hunter2"):
-            assert secret not in cleaned
-
-    @pytest.mark.parametrize("text", ["?token=deadbeef", "api-key=deadbeef", "secret=deadbeef"])
-    def test_labelled_values_are_still_removed(self, text: str):
-        assert "deadbeef" not in scrub_secrets(text)

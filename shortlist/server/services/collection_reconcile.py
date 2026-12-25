@@ -17,10 +17,10 @@ from dataclasses import dataclass, replace
 from datetime import date
 
 from loguru import logger
+from sqlalchemy import select
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import (
-    DEFERRED,
     HELD,
     KEPT,
     REBUILD,
@@ -58,39 +58,33 @@ from shortlist.engine.placeholders import (
 )
 from shortlist.engine.seasons import Catalogue, Season
 from shortlist.engine.themes import ThemeSpec
-from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, Run, Theme, ThemeHistory, User
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, Theme, ThemeHistory, User
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.services import jobs
 from shortlist.server.services.audit import write_audit
 from shortlist.server.services.context_builder import ContextBuilder
+from shortlist.server.services.pick_history import latest_delivered
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.theme_store import spec_from_row
 from shortlist.server.settings_store import SettingsStore
 
 
-def _delivered_titles_by_user(session, slug: str) -> dict[int, dict[str, str]]:
-    """{user_id → {delivered Plex title → the library it was delivered in}} for THIS row, from the
-    persisted breakdown of the latest completed run.
+def _delivered_titles_by_user(session, slug: str) -> dict[int, set[str]]:
+    """{user_id -> the Plex titles THIS row was last delivered under}, from real runs' breakdowns
+    (`latest_delivered`): one entry per library, however many runs ago that library was last built.
 
-    A SECONDARY source of candidate titles, never the only one. Two things make it unreliable on its
-    own, and relying on it was the root of a whole family of "the config changed and Plex did not"
-    bugs: rows have their own crons, so the latest run is routinely scoped to one row (delete row B the
-    morning after row A ran and this returns nothing at all), and `DELETE /api/runs` empties it
-    outright while claiming to change nothing on Plex.
-
-    It is still worth reading because it covers the one case rendering cannot: a `{top_seed}` template
-    renders a different title every run, so the recorded title is the only way to recognise it.
+    A SECONDARY source of candidate titles, never the only one: `DELETE /api/runs` empties it while claiming
+    to change nothing on Plex. It is still worth reading because it covers the one case rendering cannot: a
+    `{top_seed}` template renders a different title every run.
     """
-    latest = session.query(Run).filter(Run.status.in_(("ok", "error"))).order_by(Run.id.desc()).first()
-    result: dict[int, dict[str, str]] = {}
-    for ru in latest.users if latest else []:
+    result: dict[int, set[str]] = {}
+    for user_id in session.scalars(select(User.id)):
         titles = {
-            e["row_title"]: e.get("library_title", "")
-            for e in (ru.breakdown or [])
-            if e.get("row_slug") == slug and e.get("row_title")
+            entry["row_title"]
+            for entry in latest_delivered(session, user_id)
+            if entry.get("row_slug") == slug and entry.get("row_title")
         }
         if titles:
-            result[ru.user_id] = titles
+            result[user_id] = titles
     return result
 
 
@@ -511,7 +505,7 @@ def rows_titled_from(
     # An unrenderable template has no title to collide on. That includes every
     # `{top_seed}` template, which renders to "" without picks: rendering the same substitute name
     # would refuse them against each other and against any row genuinely titled that. A `{top_seed}` row's real
-    # collision is between two PEOPLE-less renders at delivery time, which `_run_user` logs when it happens.
+    # collision is between two PEOPLE-less renders at delivery time, which `run_user` logs when it happens.
     if not wanted_keys:
         return []
     clashes: list[Collection] = []
@@ -1010,12 +1004,11 @@ def reconcile_row_rename_iter(
     old_display_names: dict[str, str] | None = None,
     build: str = "per_person",
     dry_run: bool = False,
-    holds_writer_lock: bool = False,
 ):
     """Rename a row's collections on Plex, yielding one event per user renamed (for SSE streaming).
 
-    ``holds_writer_lock`` is for a caller already inside the Plex writer lock (the roster sync). Everyone
-    else renames outside it, so freeing a refused name waits while a run or writer job is writing.
+    A caller that is not a preview holds the Plex writer lock (`jobs.plex_writer_lock`): a refused name is
+    freed with a helper collection, which a run delivering at the same moment could take for a row.
 
     Finds collections directly from Plex (by label), not from run history — so it works even after
     runs are cleared. For each user: finds their collections by label on Plex, identifies this row's
@@ -1036,11 +1029,11 @@ def reconcile_row_rename_iter(
     Yields: {"user": slug, "display_name": str, "old": old_title, "new": new_title, "libraries": [...]}
     — with ``"next_run": True`` when nothing was renamed now and the next run gives it the name, in which
     case ``new`` may be the raw template (a ``{top_seed}`` name has no title until a run picks the seed) —
-    and {"user", "library", "error"} for a per-collection PMS failure.
+    and {"user", "library", "error"} for a per-collection PMS failure, with ``"refused": True`` when Plex
+    refused the name itself, which asking again would not change.
     At the end yields {"done": True, "total": n, "dry_run": effective}, where the flag is the one the
     renames actually ran under (the chokepoint may have forced a preview).
     """
-    may_free_name = None if holds_writer_lock else (lambda: not jobs.plex_writer_busy(state))
     with state.sessions() as session:
         users_data = _users_data(session)
         other_rows = _other_rows(session, state.secrets, slug)
@@ -1054,9 +1047,7 @@ def reconcile_row_rename_iter(
     dry_run = ctx.config.dry_run or dry_run  # the chokepoint may force a preview ON, never off
 
     if build == "shared":
-        total = yield from _rename_shared_row(
-            ctx, slug, new_template, old_template, other_rows, may_free_name=may_free_name, dry_run=dry_run
-        )
+        total = yield from _rename_shared_row(ctx, slug, new_template, old_template, other_rows, dry_run=dry_run)
     else:
         total = yield from _rename_per_person_rows(
             ctx,
@@ -1068,7 +1059,6 @@ def reconcile_row_rename_iter(
             other_rows,
             ledger_titles,
             ledger_keys,
-            may_free_name=may_free_name,
             dry_run=dry_run,
         )
     yield {"done": True, "total": total, "dry_run": dry_run}
@@ -1085,7 +1075,6 @@ def _rename_one(
     section,
     label: str,
     marker: str,
-    may_free_name,
     dry_run: bool,
 ):
     """Give one collection its new name; yields what happened, returns 1 when it counts as renamed."""
@@ -1103,7 +1092,6 @@ def _rename_one(
                 # Names a helper only: ours by marker even if its label write fails.
                 marker=marker,
                 read_spare_item=lambda: next(iter(collection.items()), None),
-                may_free_name=may_free_name,
             )
             if not dry_run
             else None
@@ -1114,6 +1102,7 @@ def _rename_one(
                 "display_name": display_name,
                 "library": lib_name,
                 "error": _refusal(outcome, new_display, lib_name),
+                "refused": True,
             }
             return 0
         event = {
@@ -1123,10 +1112,9 @@ def _rename_one(
             "new": new_display,
             "libraries": [lib_name],
         }
-        if outcome in (REBUILD, DEFERRED):
+        if outcome == REBUILD:
             # Plex lets only a new collection share a name their row in another library has, and a rename has
-            # no titles to build one from; or freeing the name waits for a run that is writing. Either way
-            # the next run gives the row this name.
+            # no titles to build one from. The next run gives the row this name.
             event["next_run"] = True
         yield event
         return 0 if "next_run" in event else 1
@@ -1148,7 +1136,6 @@ def _rename_shared_row(
     old_template: str | None,
     other_rows,
     *,
-    may_free_name,
     dry_run: bool,
 ):
     """Rename a shared row's one collection in each library; yields the events, returns the count renamed."""
@@ -1201,7 +1188,6 @@ def _rename_shared_row(
                 section=section,
                 label=label,
                 marker=row_marker(0),
-                may_free_name=may_free_name,
                 dry_run=dry_run,
             )
     return total
@@ -1218,7 +1204,6 @@ def _rename_per_person_rows(
     ledger_titles: dict,
     ledger_keys: dict,
     *,
-    may_free_name,
     dry_run: bool,
 ):
     """Rename this row's collection for each person in each library; yields the events, returns the count renamed."""
@@ -1308,7 +1293,6 @@ def _rename_per_person_rows(
                     section=section,
                     label=label,
                     marker=marker,
-                    may_free_name=may_free_name,
                     dry_run=dry_run,
                 )
     return total
@@ -1370,6 +1354,17 @@ def _refusal(outcome: str, name: str, library: str) -> str:
     )
 
 
+@dataclass(frozen=True)
+class RenameResult:
+    """What a whole-row rename did."""
+
+    renames: list[dict]
+    #: Every failure, or None.
+    error: str | None = None
+    #: The failures asking again may cure (Plex unreachable, a server error), without the refused names.
+    passing_error: str | None = None
+
+
 async def run_row_rename_from_plex(
     state,
     *,
@@ -1378,18 +1373,18 @@ async def run_row_rename_from_plex(
     old_template: str,
     scope: str,
     old_display_names: dict[str, str] | None = None,
-    holds_writer_lock: bool = False,
-) -> tuple[list[dict], str | None]:
+) -> RenameResult:
     """Rename a row's collections by reading Plex, not run history. Audited (rule 10), best-effort.
 
     ``reconcile_row_rename_iter`` enumerates each user's collections from the server by label and
     identifies this row's by the title the OLD template renders to, so it does not care whether a run
     happened recently, was scoped to a different row, or has since been cleared from history. Used
     wherever the caller knows the previous template — which every rename door does, since it has to
-    compare to know a rename happened at all.
+    compare to know a rename happened at all. The caller holds the Plex writer lock.
     """
     entries: list[dict] = []
     failures: list[str] = []
+    passing: list[str] = []
     error: str | None = None
     # Floor of safe mode: if the iterator never reached its done event, assume the preview was forced.
     effective_dry_run = force_dry_run()
@@ -1402,10 +1397,11 @@ async def run_row_rename_from_plex(
             new_template=new_template,
             old_template=old_template,
             old_display_names=old_display_names,
-            holds_writer_lock=holds_writer_lock,
         ):
             if event.get("error"):
                 failures.append(f"{event.get('user', '?')}: {event['error']}")
+                if not event.get("refused"):
+                    passing.append(failures[-1])
             elif event.get("done"):
                 effective_dry_run = bool(event.get("dry_run", effective_dry_run))
             else:
@@ -1415,6 +1411,7 @@ async def run_row_rename_from_plex(
         await asyncio.get_running_loop().run_in_executor(None, _collect)
     except Exception as e:
         error = redact(f"{type(e).__name__}: {e}")  # a PMS error can carry a tokened URL (rule 9)
+        passing.append(error)
     # A per-user PMS failure is still a failure. Reported alongside whatever DID get renamed, so the
     # audit distinguishes "nothing needed doing" from "some of it could not be done".
     if failures and error is None:
@@ -1436,4 +1433,4 @@ async def run_row_rename_from_plex(
         sum(1 for entry in entries if not entry.get("next_run")),
         f" then FAILED: {error}" if error else "",
     )
-    return entries, error
+    return RenameResult(entries, error, "; ".join(passing) or None)

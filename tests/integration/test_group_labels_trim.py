@@ -217,6 +217,25 @@ class TestVerify:
         assert report.trim_skipped["jess"] == "no_token"
         assert 203 not in report.group_verifications
 
+    @pytest.mark.parametrize("opens_before_it_stops", [1, 2], ids=["listing-libraries", "listing-collections"])
+    def test_a_token_lost_part_way_through_the_check_counts_as_a_failed_read(self, world, opens_before_it_stops):
+        ctx, report = world.ctx(), _report()
+        opened: list[int] = []
+
+        def pms_for_user(user):
+            if user.plex_account_id == 203:
+                opened.append(203)
+                if len(opened) > opens_before_it_stops:
+                    return None
+            return PlexClient(world.url, f"server-{user.plex_account_id}")
+
+        ctx.pms_for_user = pms_for_user
+
+        _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert report.trim_skipped["jess"] == "read_failed"
+        assert 203 not in report.group_verifications
+
     def test_the_sentinel_is_gone_afterwards_and_carries_no_person_label(self, world, monkeypatch):
         ctx, report = world.ctx(), _report()
         seen: list[set[str]] = []
@@ -244,6 +263,21 @@ class TestVerify:
         monkeypatch.setattr(PlexClient, "visible_collection_keys", boom)
 
         with pytest.raises(RuntimeError):
+            _run_step(world, ctx, [world.profile(a) for a in CODES], report)
+
+        assert not [t for t in world.titles() if t.startswith(SENTINEL_TITLE_PREFIX)]
+
+    def test_a_check_plex_made_and_then_answered_with_an_error_is_removed(self, world, monkeypatch):
+        ctx, report = world.ctx(), _report()
+        real = PlexClient.create_collection
+
+        def applies_then_times_out(pms, section, title, items):
+            real(pms, section, title, items)
+            raise TimeoutError("read timed out")
+
+        monkeypatch.setattr(PlexClient, "create_collection", applies_then_times_out)
+
+        with pytest.raises(TimeoutError):
             _run_step(world, ctx, [world.profile(a) for a in CODES], report)
 
         assert not [t for t in world.titles() if t.startswith(SENTINEL_TITLE_PREFIX)]

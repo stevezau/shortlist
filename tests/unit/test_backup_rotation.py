@@ -138,7 +138,7 @@ class TestAWaitingRestoreKeepsItsBackup:
         chosen = _install(tmp_path)
         os.utime(chosen, (1, 1))  # the oldest of all
         _make_backups(tmp_path / "backups", 4)
-        assert backup_mod.request_restore(tmp_path, chosen.name, max_keep=3)
+        assert backup_mod.request_restore(tmp_path, chosen.name)
 
         backup_mod._rotate(tmp_path / "backups", max_keep=3)
 
@@ -149,7 +149,7 @@ class TestAWaitingRestoreKeepsItsBackup:
         chosen = _install(tmp_path)
         os.utime(chosen, (1, 1))
         _make_backups(tmp_path / "backups", 4)
-        backup_mod.request_restore(tmp_path, chosen.name, max_keep=3)
+        backup_mod.request_restore(tmp_path, chosen.name)
         backup_mod.cancel_restore(tmp_path)
 
         backup_mod._rotate(tmp_path / "backups", max_keep=3)

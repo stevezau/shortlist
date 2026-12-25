@@ -47,10 +47,11 @@ from shortlist.server.api import (
 )
 from shortlist.server.api import settings as settings_api
 from shortlist.server.base_path import BasePathMiddleware, base_path_from_env, render_shell
-from shortlist.server.db.models import Event, Job, Run, Server
+from shortlist.server.db.models import Job, Run, Server
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.scheduler import build_scheduler
 from shortlist.server.services import backup as backups
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.run_service import RunService, missed_by_restart
 from shortlist.server.services.secrets import SecretBox, write_secret_file
 from shortlist.server.services.sse import EventBus, close_on_stop_signals
@@ -270,13 +271,7 @@ def _seed_settings_and_configure_logging(
             whats_new.keep_closed(store, closed_notes)
         # Audited in the database the boot ended up on: the restored one, or the one it kept (rule 10).
         scope, level = _RESTORE_AUDIT[restore["status"]]
-        session.add(
-            Event(
-                scope=scope,
-                level=level,
-                message={"backup": restore["backup"], "at": datetime.now(UTC).isoformat()},
-            )
-        )
+        add_audit(session, scope, level, backup=restore["backup"])
         session.commit()
     # Before the wizard can finish, so a fresh install starts with nothing to announce.
     whats_new.initialise(store, shortlist.__version__)

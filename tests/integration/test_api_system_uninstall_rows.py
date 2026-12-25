@@ -10,10 +10,10 @@ from unittest.mock import MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
-from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import row_marker
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Event, RestrictionSnapshotRow, Server, User
+from tests.plex_doubles import plex_client
 from tests.shared_app import app_for
 
 OWNER_ID = 555000001
@@ -81,8 +81,7 @@ class Library:
 @pytest.fixture
 def server(client: TestClient, monkeypatch) -> tuple[Library, MagicMock]:
     library = Library()
-    plex = PlexClient.__new__(PlexClient)
-    plex._collections_cache = {}
+    plex = plex_client()
     plex.sections = lambda types=("movie", "show"): [library.section]
 
     live = {"filterMovies": "contentRating!=R|label!=Shortlist_mike", "filterTelevision": ""}

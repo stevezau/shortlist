@@ -148,7 +148,7 @@ class RunAdapter:
             raise ChangeError("invalid_selection", "Every selected person must currently be eligible for a run.")
         if shared and {p.slug for p in profiles} != {p.slug for p in service.enabled_profiles(session)}:
             raise ChangeError("invalid_selection", "Shared runs require the complete resolved eligible roster.")
-        config = service._ctx._engine_config(
+        config = service.engine_config(
             session, SettingsStore(session, self.state.secrets), dry_run=effective_dry, collection_ids=body.row_ids
         )
         from .run_effects import paid_effect_contract

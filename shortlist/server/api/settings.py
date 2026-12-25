@@ -315,7 +315,7 @@ def _origin_of(url: str) -> str:
     return f"{parsed.scheme}://{host}{port}" if host and parsed.scheme else "the address you entered"
 
 
-def _service_error_detail(app: str, url: str, error: Exception) -> str:
+def service_error_detail(app: str, url: str, error: Exception) -> str:
     """Plain-English reason a Sonarr/Radarr/Overseerr call failed, safe to show in the UI.
 
     The clients' own messages ("Radarr rejected the API key") already read well and carry no secret,
@@ -344,7 +344,7 @@ async def arr_options(service: str, request: Request) -> dict:
     try:
         return await asyncio.get_running_loop().run_in_executor(None, read_arr_choices, service, connection)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=_service_error_detail(service.title(), connection.url, e)) from e
+        raise HTTPException(status_code=502, detail=service_error_detail(service.title(), connection.url, e)) from e
 
 
 class SeerrUserOut(PassthroughModel):
@@ -394,7 +394,7 @@ async def overseerr_options(request: Request) -> dict:
     try:
         return await asyncio.get_running_loop().run_in_executor(None, fetch)
     except Exception as e:
-        raise HTTPException(status_code=502, detail=_service_error_detail("Overseerr", url, e)) from e
+        raise HTTPException(status_code=502, detail=service_error_detail("Overseerr", url, e)) from e
 
 
 class CuratorModelsOut(PassthroughModel):

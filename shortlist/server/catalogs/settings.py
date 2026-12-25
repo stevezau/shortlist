@@ -1212,7 +1212,8 @@ _CRON_DETAILS: dict[str, tuple[str, str, tuple[EffectReference, ...], tuple[Capa
     ),
     "themes.rotate_cron": (
         "Explore theme rotation schedule",
-        "Cron schedule for rotating due Explore rows to their next saved or newly authored theme.",
+        "Cron schedule for rotating due Explore rows to their next saved or newly authored theme; "
+        "a stored blank switches this job off.",
         (
             LOCAL,
             _effect(

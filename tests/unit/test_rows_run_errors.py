@@ -72,7 +72,7 @@ class TestSavedErrorsCarryNoCredential:
         report = SimpleNamespace(users=[])
         spec = RowSpec(slug="popular", name_template="Popular", size=5, shared=True)
 
-        user, agg = rows_mod._run_shared(ctx, spec, [], {}, {}, {}, report)
+        user, agg = rows_mod.run_shared(ctx, spec, [], {}, {}, {}, report)
 
         assert agg is None
         assert user.error.startswith("ConnectionError: GET ")
@@ -93,7 +93,7 @@ class TestRowsReadTheRunsClock:
         monkeypatch.setattr(rows_mod, "build_requests_picks", build)
         spec = RowSpec(slug="asked", name_template="Asked", size=5, requests_row=True)
         ctx.config = replace(ctx.config, rows=[spec], rows_defined=True)
-        ctx.request_ledger = RequestLedger(titles=[], complete=False)
+        ctx.request_ledger = RequestLedger(titles=[], complete=True)
         ctx.run_at = run_at
 
         _run_sarah(ctx, mock_plextv)

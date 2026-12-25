@@ -19,12 +19,12 @@ from sqlalchemy.orm import Session, defer
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
 from shortlist.engine.placeholders import refusal
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     CollectionAudience,
     CollectionUserOverride,
-    Event,
     PickRow,
     RequestCandidate,
     RestrictionSnapshotRow,
@@ -45,7 +45,7 @@ from shortlist.server.db.models import (
 from shortlist.server.prefs import blocked_entries
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs, report_service
-from shortlist.server.services.delivery_snapshots import utc
+from shortlist.server.services.audit import add_audit
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
 from shortlist.server.settings_store import SettingsStore
 
@@ -472,7 +472,7 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
     """
     from shortlist.engine.clients.seerr import SeerrClient
     from shortlist.engine.models import SeerrTarget
-    from shortlist.server.api.settings import _service_error_detail
+    from shortlist.server.api.settings import service_error_detail
 
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
@@ -486,7 +486,7 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
         identities = SeerrClient(SeerrTarget(url=url, api_key=api_key)).user_identities()
     except Exception as e:
         raise HTTPException(
-            status_code=502, detail=f"{_service_error_detail('Overseerr', url, e)} The choice was not saved."
+            status_code=502, detail=f"{service_error_detail('Overseerr', url, e)} The choice was not saved."
         ) from e
     if account_id not in identities:
         raise HTTPException(
@@ -649,7 +649,7 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
         # reversed it sorted to the very top: an untimestamped row from any era announced as the most
         # recent thing they watched.
         floor = datetime.min.replace(tzinfo=UTC)
-        mine.sort(key=lambda kv: utc(kv[1]["watched_at"] or kv[1]["finished_at"] or floor), reverse=True)
+        mine.sort(key=lambda kv: as_utc(kv[1]["watched_at"] or kv[1]["finished_at"] or floor), reverse=True)
         return [
             {
                 "tmdb_id": key[1],
@@ -922,18 +922,14 @@ async def remove_departed_user(user_id: int, request: Request) -> dict:
         picks, runs = deleted[PickRow], deleted[RunUser]
         user.removed_at = datetime.now(UTC)
         user.enabled = False
-        session.add(
-            Event(
-                scope="user.removed",
-                level="warning",
-                message={
-                    "user": user.username,
-                    "slug": user.slug,
-                    "picks_deleted": picks,
-                    "runs_deleted": runs,
-                    "at": datetime.now(UTC).isoformat(),
-                },
-            )
+        add_audit(
+            session,
+            "user.removed",
+            "warning",
+            user=user.username,
+            slug=user.slug,
+            picks_deleted=picks,
+            runs_deleted=runs,
         )
         session.commit()
         logger.warning("{} removed by the owner — {} picks and {} run rows dropped", user.username, picks, runs)

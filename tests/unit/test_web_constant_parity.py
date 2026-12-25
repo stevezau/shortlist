@@ -102,13 +102,13 @@ def _strings(file: str, name: str, key: str | None = None) -> list[str]:
             'settings_store.DEFAULTS["recommendations.recency"]',
         ),
         (
-            "lib/row-globals.ts",
+            "lib/constants.ts",
             "RECENT_COUNT_DEFAULT",
             DEFAULTS["recommendations.recent_count"],
             'settings_store.DEFAULTS["recommendations.recent_count"]',
         ),
         (
-            "lib/row-globals.ts",
+            "lib/constants.ts",
             "MAX_SEEDS_DEFAULT",
             DEFAULTS["recommendations.max_seeds"],
             'settings_store.DEFAULTS["recommendations.max_seeds"]',

@@ -28,7 +28,8 @@ from authlib.oauth2.rfc7636 import CodeChallenge
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from .credentials import as_utc
+from shortlist.engine.timestamps import as_utc
+
 from .models import AssistantOAuthClient, AssistantOAuthCode, AssistantOAuthToken
 from .oauth import OAuthService, opaque_family_id
 from .repository import OAuthTokenIssuanceDenied

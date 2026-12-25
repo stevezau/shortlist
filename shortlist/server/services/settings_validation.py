@@ -434,7 +434,7 @@ VALIDATORS = {
     **dict.fromkeys(SECRET_KEYS, _is_text),
     **dict.fromkeys(_TEXT_KEYS, _is_text),
     **dict.fromkeys(DEFAULT_CRONS, _cron),
-    # A stored value outside this range is ignored and the default kept (`backup.backup_limit`).
+    # A stored value outside this range is ignored and the default kept (`services/backup.py`).
     "backup.max_keep": _bounded_int(1, MAX_BACKUPS_CEILING),
     "notifications.dismissed": _text_list,
     "notify.webhook.enabled": _is_bool,

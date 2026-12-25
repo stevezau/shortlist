@@ -14,8 +14,10 @@ from sqlalchemy.orm import Session
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal
-from shortlist.server.db.models import Collection, Event, RequestCandidate, User
+from shortlist.engine.timestamps import as_utc
+from shortlist.server.db.models import Collection, RequestCandidate, User
 from shortlist.server.net_guard import without_url_credentials
+from shortlist.server.services.audit import add_audit
 
 MAX_ASSISTANT_REQUESTS = 25
 
@@ -115,7 +117,7 @@ def apply_request_action_in_session(session: Session, action: str, ids: list[int
         changed = clear_candidates(rows) + delete_candidates(session, rows)
     else:
         raise ValueError(f"unknown request action {action!r}")
-    session.add(Event(scope=f"requests.{action}", level="info", message={"ids": list(ids), "count": changed}))
+    add_audit(session, f"requests.{action}", "info", ids=list(ids), count=changed)
     session.flush()
     return {"action": action, "changed": changed, "candidate_ids": list(ids)}
 
@@ -509,18 +511,17 @@ def recently_refused_requests(session: Session) -> dict[tuple[int, str], Refusal
     out auto-send until a week has passed, and stay in the inbox for the owner to send by hand.
     """
     from shortlist.server.assistant.operation_models import AssistantRequestDispatch
-    from shortlist.server.services.delivery_snapshots import utc
 
     cutoff = datetime.now(UTC) - REFUSAL_HOLD
     claims = session.scalars(
         select(AssistantRequestDispatch)
-        # A day of slack in SQL covers a stored time with no zone; `utc()` below makes the exact cut.
+        # A day of slack in SQL covers a stored time with no zone; `as_utc()` below makes the exact cut.
         .where(AssistantRequestDispatch.finished_at >= cutoff - timedelta(days=1))
         .order_by(AssistantRequestDispatch.finished_at)
     )
     latest: dict[tuple[int, str], AssistantRequestDispatch] = {}
     for claim in claims:
-        if utc(claim.finished_at) >= cutoff:
+        if as_utc(claim.finished_at) >= cutoff:
             title = claim.request_body["title"]
             latest[(title["tmdb_id"], title["media_type"])] = claim
     return {

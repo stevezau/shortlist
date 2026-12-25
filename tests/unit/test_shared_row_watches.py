@@ -15,6 +15,7 @@ from types import SimpleNamespace
 import pytest
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     Collection,
     CollectionAudience,
@@ -33,7 +34,7 @@ from shortlist.server.services.run_persistence import (
     FINISHED_PERCENT,
     reconcile_watched,
 )
-from shortlist.server.services.watch_events import RowMembership, _as_utc, shared_credits
+from shortlist.server.services.watch_events import RowMembership, shared_credits
 from tests.conftest import freeze_clock
 from tests.watch_fixtures import live_row, personal_delivery, shared_delivery
 
@@ -1523,7 +1524,7 @@ class TestTheSharedPathHasTheSameGuardsAsThePersonalOne:
         with world() as s:
             row = s.query(SharedRowWatch).one()
             assert row.watched_at is not None and row.finished_at is not None
-            assert _as_utc(row.finished_at) >= _as_utc(row.watched_at), (
+            assert as_utc(row.finished_at) >= as_utc(row.watched_at), (
                 "finished before it was started — a completion predating its own credit"
             )
 
@@ -1538,7 +1539,7 @@ class TestTheSharedPathHasTheSameGuardsAsThePersonalOne:
         self._watched_to(world, 100)
         reconcile_watched(world, [profile()])
         with world() as s:
-            first_credit = _as_utc(s.query(SharedRowWatch).one().watched_at)
+            first_credit = as_utc(s.query(SharedRowWatch).one().watched_at)
 
         # Retention prunes the old session; a NEWER play of the same title is all that is left.
         with world() as s:
@@ -1549,6 +1550,6 @@ class TestTheSharedPathHasTheSameGuardsAsThePersonalOne:
         reconcile_watched(world, [profile()])
 
         with world() as s:
-            assert _as_utc(s.query(SharedRowWatch).one().watched_at) == first_credit, (
+            assert as_utc(s.query(SharedRowWatch).one().watched_at) == first_credit, (
                 "the credit moved to a later play after retention pruned the earlier one"
             )
