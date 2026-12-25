@@ -67,7 +67,7 @@ Read before pushing to `master`, cutting a release, or touching branch protectio
 Only the owner decides to release. The checklist, in order:
 
 1. On `dev`: add a dated `## [X.Y.Z]` section to `CHANGELOG.md`. The `release` CI job extracts it for the
-   GitHub Release notes and fails the tag build if it is missing.
+   GitHub Release notes. A missing or blank section fails the tag build, but only after the image is published.
 2. Bump `__version__` in `shortlist/__init__.py` (`pyproject.toml` reads it).
 3. Regenerate `web/openapi.snapshot.json` (command in `tests/unit/test_openapi_snapshot.py`) and the two
    generated website files, `python scripts/build_feed.py` and `python scripts/build_llms_full.py`.
