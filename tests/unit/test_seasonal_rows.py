@@ -824,6 +824,10 @@ class TestColdStartOnASeasonalRow:
         assert sarah.status == "cold_start"
         assert _picks(report, "sarah", "plain") != []
         assert _picks(report, "sarah", "seasonal") == []
+        # The run page words the cold start from what each row was drawn from.
+        sources = [g["sources"][0] for g in sarah.trace["gathers"]]
+        assert [s["drawn_from"] for s in sources] == [["popular", "season"]]
+        assert {tuple(e["drawn_from"]) for e in sarah.trace["selection"]} == {("popular",)}
 
 
 class TestARewatchSeasonalRow:

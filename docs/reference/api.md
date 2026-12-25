@@ -366,7 +366,7 @@ DELETE /api/runs
 - `users/{user_id}/trace` -> `{username, display_name, status, error, reason, trace, breakdown}`. The full per-person pipeline trace, fetched on demand. `trace` is `{}` on runs that predate it.
   - It holds history (true distinct-title watched totals per library, split by media type), seeds with each seed's weight ingredients, each source's queries and returns tagged with their fate (`kept`, `already_watched`, `not_in_your_libraries`, `excluded_genre`, `lost_ranking_cutoff`), the web-search and RAG prompts, and resolved versus hallucinated titles. The AI's resolved proposals carry the same fate, so the UI marks each kept or dropped.
   - `error` and `reason` cover a failed or skipped person. `breakdown` is the delivered picks per library.
-  - A cold-start user carries a trace too (their thin history plus a synthetic `cold_start` source), so `has_trace` is set and the "How we picked" page renders for them.
+  - A cold-start user carries a trace too (their thin history plus a synthetic `cold_start` source, whose `drawn_from` lists `popular`, `season` and/or `theme`), so `has_trace` is set and the "How we picked" page renders for them.
 - `rows/{slug}/trace` is the same pipeline trace for one shared row, with the row's title served as `username` and `display_name`. `{}` on a run recorded before shared rows were persisted.
 - `log` is the run's activity feed, kept in `run_log_lines` so an older run still has one. `after_seq` returns only what is new. `format=text` is the download.
 - `DELETE /api/runs` permanently clears the run list and step-by-step logs. It keeps Plex rows, saved picks, watched-pick counts and the delivery records needed for future watch tracking and row cleanup. 409 while any run is queued or running.
