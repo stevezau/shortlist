@@ -55,6 +55,13 @@ def _schema(engine) -> set[tuple[str, str, str]]:
     return schema
 
 
+def _rows(engine) -> dict[str, list[tuple]]:
+    """Every row of every table, so a backfill a re-run skipped shows up."""
+    with engine.connect() as conn:
+        tables = sa.inspect(conn).get_table_names()
+        return {t: sorted(map(tuple, conn.exec_driver_sql(f'SELECT * FROM "{t}"').all()), key=repr) for t in tables}
+
+
 def _rewind(engine, parent: str | None) -> None:
     with engine.begin() as conn:
         if parent is None:
@@ -180,15 +187,17 @@ def test_an_interrupted_backfill_still_runs_on_the_next_boot(
 
 @pytest.mark.real_migrations
 def test_a_crash_before_any_statement_of_the_newest_revision_recovers(tmp_path: Path):
-    """Stops the newest revision before each of its writes in turn, boots again, and compares the schema
-    with a clean upgrade. Only the newest, to bound the cost: every revision is the newest when it is added.
+    """Stops the newest revision before each of its writes in turn, boots again, and compares the schema and
+    rows with a clean upgrade of the same database. Only the newest, to bound the cost: every revision is the
+    newest when it is added.
     """
     head, parent = REVISIONS[-1]
     clean = tmp_path / "clean"
     clean.mkdir()
-    (clean / "shortlist.db").write_bytes(database_at("head"))
+    (clean / "shortlist.db").write_bytes(database_at(parent))
+    db_session.run_migrations(clean)
     with disposing_engine(db_session.make_engine(clean)) as engine:
-        expected = _schema(engine)
+        expected, expected_rows = _schema(engine), _rows(engine)
 
     crash_at = 0
     while True:
@@ -217,6 +226,7 @@ def test_a_crash_before_any_statement_of_the_newest_revision_recovers(tmp_path: 
         with disposing_engine(db_session.make_engine(config_dir)) as engine:
             assert _version(engine) == head
             assert _schema(engine) == expected, f"crash before write {crash_at} of {head} left the schema short"
+            assert _rows(engine) == expected_rows, f"crash before write {crash_at} of {head} lost a backfill"
         crash_at += 1
 
     assert crash_at, "no write statement was intercepted"

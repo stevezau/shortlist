@@ -383,3 +383,8 @@ def _constrained_wire(wire, app, *, capabilities=ASSISTANT_CAPABILITIES):
         ),
     )
     return McpWire(wire.url, repository.issue_local_credential(grant.grant_id).take())
+
+
+def _call(wire, name: str, body: dict) -> dict:
+    """One tool call over the wire, returning its data."""
+    return wire.exercise([(name, body)])[name]["data"]

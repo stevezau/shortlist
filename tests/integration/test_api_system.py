@@ -6,7 +6,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import shutil
-from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
@@ -19,6 +18,7 @@ from shortlist.server.main import create_app
 from shortlist.server.settings_store import REDACTED_PLACEHOLDER, SettingsStore
 from tests.conftest import plextv_user
 from tests.integration.api_events_support import assert_declared
+from tests.integration.api_plex_support import stand_in_plex_client
 
 _HUB_IDS = iter(range(500, 999))
 
@@ -74,29 +74,6 @@ def _connect_plex(client: TestClient) -> None:
         store.set("plex.url", "http://pms:32400")
         store.set("plex.token", "tok")
         session.commit()
-
-
-def _fake_plex(monkeypatch, *sections, read: Callable[[], list] | None = None) -> list[dict]:
-    """Replace `PlexClient` with one serving `sections`; returns the arguments of each construction.
-
-    `read`, when given, answers every read instead, so a test can count reads or fail them.
-    """
-    built: list[dict] = []
-
-    class FakePlex:
-        machine_id = "m1"  # the linked server's, so re-pointing the connection is not refused
-
-        def __init__(self, url, token, **kwargs):
-            built.append({"url": url, "token": token, **kwargs})
-
-        def sections(self):
-            return read() if read else list(sections)
-
-        def list_owned_collections(self):
-            return read() if read else []
-
-    monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
-    return built
 
 
 class TestLogsApi:
@@ -529,7 +506,7 @@ class TestSystemResponseShapes:
         from shortlist.server.services.connection_choices import INTERACTIVE_TIMEOUT_S
 
         _connect_plex(client)
-        built = _fake_plex(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
+        built = stand_in_plex_client(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
 
         body = client.get("/api/system/libraries").json()
 
@@ -561,7 +538,7 @@ class TestSystemResponseShapes:
             ],
         )
 
-        _fake_plex(monkeypatch, section)
+        stand_in_plex_client(monkeypatch, section)
 
         body = client.get("/api/system/libraries/1/collections").json()
 
@@ -612,7 +589,7 @@ class TestSystemResponseShapes:
             ],
         )
 
-        _fake_plex(monkeypatch, section)
+        stand_in_plex_client(monkeypatch, section)
 
         assert client.get("/api/system/libraries/1/collections").json() == [
             {"title": "Recently Added", "on_shelf": True},
@@ -640,7 +617,7 @@ class TestSystemResponseShapes:
             reads["n"] += 1
             return [SimpleNamespace(key=1, title="Movies", type="movie")]
 
-        built = _fake_plex(monkeypatch, read=read)
+        built = stand_in_plex_client(monkeypatch, read=read)
 
         first = client.get("/api/system/libraries").json()
         again = client.get("/api/system/libraries").json()
@@ -665,7 +642,7 @@ class TestSystemResponseShapes:
                 raise TimeoutError("PMS is busy")
             return [SimpleNamespace(key=1, title="Movies", type="movie")]
 
-        _fake_plex(monkeypatch, read=read)
+        stand_in_plex_client(monkeypatch, read=read)
         good = client.get("/api/system/libraries").json()
 
         # Expire the entry so the next call really does go back to Plex, and make Plex fail.
@@ -682,7 +659,7 @@ class TestSystemResponseShapes:
 
         _connect_plex(client)
 
-        _fake_plex(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
+        stand_in_plex_client(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
 
         for bogus in ("999", "998", "997"):
             assert client.get(f"/api/system/libraries/{bogus}/collections").status_code == 404
@@ -703,7 +680,7 @@ class TestSystemResponseShapes:
         _connect_plex(client)
         library = SimpleNamespace(key=1, title="Movies", type="movie")
 
-        _fake_plex(monkeypatch, library)
+        stand_in_plex_client(monkeypatch, library)
         assert client.get("/api/system/libraries").json()[0]["title"] == "Movies"
 
         library.title = "Films"
@@ -746,7 +723,7 @@ class TestSystemResponseShapes:
 
         _connect_plex(client)
 
-        _fake_plex(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
+        stand_in_plex_client(monkeypatch, SimpleNamespace(key=1, title="Movies", type="movie"))
 
         seen: dict[str, object] = {}
         real = choices_module.invalidate_plex_reads
@@ -775,7 +752,7 @@ class TestSystemResponseShapes:
         def busy():
             raise TimeoutError("PMS is busy")
 
-        _fake_plex(monkeypatch, read=busy)
+        stand_in_plex_client(monkeypatch, read=busy)
 
         response = client.get(path)
 
@@ -797,7 +774,7 @@ class TestClosedSetFieldsMatchWhatTheCodeWrites:
         from types import SimpleNamespace
 
         _connect_plex(client)
-        _fake_plex(
+        stand_in_plex_client(
             monkeypatch,
             SimpleNamespace(key=1, title="Movies", type="movie"),
             SimpleNamespace(key=2, title="TV Shows", type="show"),

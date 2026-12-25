@@ -303,12 +303,19 @@ class TestUsers:
 
 
 class TestAForbiddenUserReadNamesItsPermission:
-    @pytest.mark.parametrize("method", ["users", "user_identities"])
-    def test_listing_accounts_needs_manage_users(self, method):
+    @pytest.mark.parametrize(
+        ("method", "args", "path", "permission"),
+        [
+            ("users", (), "/user", "Manage Users"),
+            ("user_identities", (), "/user", "Manage Users"),
+            ("user_watchlist", (7,), "/user/7/watchlist", "Manage Requests"),
+        ],
+    )
+    def test_a_403_names_the_permission_the_read_needs(self, method, args, path, permission):
         with respx.mock:
-            respx.get(f"{BASE}/user").mock(return_value=httpx.Response(403, json={"message": "no"}))
-            with pytest.raises(SeerrError, match="Manage Users permission"):
-                getattr(_client(), method)()
+            respx.get(f"{BASE}{path}").mock(return_value=httpx.Response(403, json={"message": "no"}))
+            with pytest.raises(SeerrError, match=f"{permission} permission"):
+                getattr(_client(), method)(*args)
 
 
 class TestRequestTitle:

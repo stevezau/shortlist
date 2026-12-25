@@ -15,11 +15,12 @@ from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, CollectionAudience, Theme, ThemeHistory, User
 from shortlist.server.services.theme_rotation import queue_next
 from tests.assistant_grants import find_grant_for_client, replace_grant_authority
-from tests.integration.assistant_wire_support import _apply, _approve_owner_change, _wire_app
-
-
-def _call(wire, name, body):
-    return wire.exercise([(name, body)])[name]["data"]
+from tests.integration.assistant_wire_support import (
+    _apply,
+    _approve_owner_change,
+    _call,
+    _wire_app,
+)
 
 
 def _explore(app):

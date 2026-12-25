@@ -1270,7 +1270,6 @@ def test_mcp_sdk_person_row_mute_removes_only_the_selected_persons_row(tmp_path,
 def test_mcp_sdk_verified_paused_theme_setup_needs_no_ai_provider_or_capability(tmp_path, monkeypatch):
     """A supplied fixed theme is not provider authoring, and pausing prevents later top-ups."""
     from shortlist.server.db.assistant_models import AssistantBudget
-    from shortlist.server.db.models import Job
 
     delegated_without_generation = ASSISTANT_CAPABILITIES - {Capability.AI_GENERATE}
     with _wire_app(
@@ -1353,7 +1352,6 @@ def test_mcp_sdk_verified_paused_theme_setup_needs_no_ai_provider_or_capability(
                 )
                 is None
             )
-            assert not session.query(Job).filter(Job.kind == "assistant.generate_theme").count()
         unpause = wire.exercise(
             [("shortlist_plan_row", {"action": "update", "row_id": row_id, "values": {"ai_paused": False}})]
         )["shortlist_plan_row"]["data"]

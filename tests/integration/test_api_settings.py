@@ -16,6 +16,7 @@ from shortlist.server.api.settings import _TESTED_SERVICE
 from shortlist.server.db.models import Setting, User
 from shortlist.server.services.connection_checks import TESTABLE_SERVICES
 from shortlist.server.settings_store import PRIVATE_KEYS, REDACTED_PLACEHOLDER, SECRET_KEYS, SettingsStore
+from tests.integration.api_plex_support import stand_in_plex_client
 from tests.log_support import captured_messages
 
 
@@ -1220,13 +1221,7 @@ class TestRepointingPlexAtAnotherServer:
             SettingsStore(session, client.app.state.secrets).set("plex.token", "owner-token")
             session.commit()
 
-        class Fake:
-            def __init__(self, url, token, **kw):
-                if machine_id is None:
-                    raise RuntimeError("connection refused")
-                self.machine_id = machine_id
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
+        stand_in_plex_client(monkeypatch, machine_id=machine_id)
 
     def test_a_different_machine_id_is_refused_with_an_explanation(self, client: TestClient, monkeypatch):
         self._machine(client, monkeypatch, "some-other-server")
@@ -1267,32 +1262,18 @@ class TestRepointingPlexAtAnotherServer:
     def test_a_redacted_token_sent_with_a_new_address_probes_with_the_stored_one(self, client: TestClient, monkeypatch):
         """Probed with the placeholder, the read fails, a failed read is allowed, and another server saves."""
         self._machine(client, monkeypatch, "m1")
-        probed: list[str] = []
-
-        class Fake:
-            def __init__(self, url, token, **kw):
-                probed.append(token)
-                self.machine_id = "m1"
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
+        built = stand_in_plex_client(monkeypatch)
 
         response = client.put(
             "/api/settings", json={"values": {"plex.url": "http://pms:32400", "plex.token": REDACTED_PLACEHOLDER}}
         )
 
         assert response.status_code == 200, response.text
-        assert probed == ["owner-token"]
+        assert [c["token"] for c in built] == ["owner-token"]
 
     def test_settings_unrelated_to_plex_never_probe(self, client: TestClient, monkeypatch):
         """The check costs a PMS round-trip. Every other save on the page must not pay it."""
-        probed: list[str] = []
-
-        class Fake:
-            def __init__(self, url, token, **kw):
-                probed.append(url)
-                self.machine_id = "m1"
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
+        built = stand_in_plex_client(monkeypatch)
         # Stored directly: a PUT would probe, and with neither stored the check stops short of a client anyway.
         with client.app.state.sessions() as session:
             store = SettingsStore(session, client.app.state.secrets)
@@ -1300,7 +1281,7 @@ class TestRepointingPlexAtAnotherServer:
             store.set("plex.token", "owner-token")
 
         assert client.put("/api/settings", json={"values": {"row.size": 25}}).status_code == 200
-        assert probed == []
+        assert built == []
 
 
 def test_ai_instructions_setting_accepts_text_up_to_2000_characters(client: TestClient):
