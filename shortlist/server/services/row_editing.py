@@ -761,7 +761,8 @@ def preview_titles(session: Session, slugs: list[str]) -> dict[str, list[dict]]:
     """
     from shortlist.server.services.delivery_snapshots import current_pick_ids, current_snapshots
 
-    ids = {pick_id for picks in current_pick_ids(session).values() for pick_id in picks}
+    snapshots = current_snapshots(session)
+    ids = {pick_id for picks in current_pick_ids(session, snapshots=snapshots).values() for pick_id in picks}
     best_rank = func.min(PickRow.rank)
     per_person = (
         session.query(PickRow.collection_slug, PickRow.rating_key, func.min(PickRow.title), best_rank)
@@ -776,7 +777,7 @@ def preview_titles(session: Session, slugs: list[str]) -> dict[str, list[dict]]:
         if len(titles) < PREVIEW_TITLE_COUNT:
             titles.append({"rating_key": rating_key, "title": title})
 
-    for snapshot in current_snapshots(session):
+    for snapshot in snapshots:
         if not snapshot.shared or snapshot.collection_slug not in slugs:
             continue
         titles = previews.setdefault(snapshot.collection_slug, [])
