@@ -1,10 +1,9 @@
 """What every Plex account's share filter says RIGHT NOW — one computation, two consumers.
 
-This is a MOVE out of `api/support.py`, not a reimplementation, and that is deliberate. The logic
-below is hard-won: the `existing_row_labels` fail-safe, counting LABELS rather than clauses, the
-`manage_sharing` split, and the username-vs-slug bug were each a real reported failure. A second copy
-would relearn every one of them. `GET /api/support/sharing` renders it as a copy-for-support text
-block; `GET /api/privacy/status` renders it as a screen.
+The logic below is hard-won, so there is one copy of it: the `existing_row_labels` fail-safe, counting LABELS
+rather than clauses, the `manage_sharing` split, and matching on slug rather than username each answer a real
+reported failure. `GET /api/support/sharing` renders it as a copy-for-support text block;
+`GET /api/privacy/status` renders it as a screen.
 
 **Every value here is a LIVE READ.** Nothing in this module may be sourced from
 `report.filter_writes`, from `run.privacy_sync` events, or from anything else recording what
@@ -251,12 +250,11 @@ def read_sharing_status(
     for account in accounts:
         ours: dict[str, list[str]] = {}
         theirs: list[str] = []
-        # Our labels Plex actually APPLIES, not merely stores (#116): one behind a `|` is ORed away.
-        # Our labels Plex applies, per restricted field. A row is hidden only when EVERY field for a library
-        # it is in applies its label: one enforced in TV must not vouch for the Movies filter that ORs the
-        # same label away (#116's own shape), and a TV filter holding none of our labels (cleared, or never
-        # reached) shows every TV row whatever the Movies filter says. A field Plex cannot read applies
-        # nothing at all.
+        # Our labels Plex actually APPLIES, not merely stores (#116: one behind a `|` is ORed away), per restricted
+        # field. A row is hidden only when EVERY field for a library it is in applies its label: one enforced in TV
+        # must not vouch for the Movies filter that ORs the same label away (#116's own shape), and a TV filter
+        # holding none of our labels (cleared, or never reached) shows every TV row whatever the Movies filter says.
+        # A field Plex cannot read applies nothing at all.
         enforced_by_field: dict[str, set[str]] = {}
         # The group excludes among those, per field: a person's rows are hidden by them when every row carries one.
         enforced_groups_by_field: dict[str, set[str]] = {}
