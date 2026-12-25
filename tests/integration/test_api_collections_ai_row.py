@@ -16,8 +16,6 @@ from shortlist.server.services import theme_rotation
 from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 CONTROLS = {
     "theme_mode": "explore",
     "explore_brief": "cosy nights in",
@@ -324,6 +322,21 @@ class TestUpNext:
         assert r.status_code == 422 and "Fresh" in r.text
         with client.app.state.sessions() as session:
             assert session.query(ThemeHistory).filter_by(state="next").count() == 0
+
+    def test_a_person_who_muted_the_row_is_listed_as_muted_and_cannot_be_queued(self, client: TestClient, explore):
+        row, ann, bob = explore["row"], explore["ann"], explore["bob"]
+        assert client.put(f"/api/users/{bob}/rows/{row['id']}", json={"muted": True}).status_code == 200
+
+        targets = client.get(f"/api/collections/{row['id']}/theme-rotation").json()["targets"]
+        r = client.put(
+            f"/api/collections/{row['id']}/up-next", json={"user_id": bob, "theme_id": make_theme(client, "Fresh")}
+        )
+
+        muted = {t["user_id"]: t["muted"] for t in targets}
+        assert (muted[ann], muted[bob]) == (False, True)
+        assert r.status_code == 422 and "muted this row" in r.text
+        with client.app.state.sessions() as session:
+            assert session.query(ThemeHistory).filter_by(user_id=bob, state="next").count() == 0
 
     def test_a_missing_theme_is_a_404(self, client: TestClient, explore):
         r = client.put(

@@ -20,14 +20,13 @@ import httpx
 import pytest
 import respx
 
-from shortlist.server.db.models import Job, RequestCandidate, Run
+from shortlist.engine.models import RunReport, UserRunReport
+from shortlist.server.db.models import Job, RequestCandidate, Run, User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import jobs, notify
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import PRIVATE_KEYS, SECRET_KEYS, SettingsStore
 from tests.db_helpers import disposing_engine
-
-pytestmark = pytest.mark.integration
 
 WEBHOOK = "https://hooks.example.com/shortlist/AbCdEf0123456789"
 ALL_EVENTS = list(notify.EVENTS)
@@ -110,12 +109,13 @@ def assert_names_nobody(item: dict) -> None:
 
 
 class TestChoosingEvents:
-    def test_the_defaults_are_the_run_failure_and_the_privacy_alert(self, sessions, secrets):
+    def test_the_defaults_are_a_run_with_failures_and_the_privacy_alert(self, sessions, secrets):
         with sessions() as session:
-            assert SettingsStore(session, secrets).get("notify.webhook.events") == ["run.failed", "privacy.exposure"]
+            chosen = SettingsStore(session, secrets).get("notify.webhook.events")
+            assert chosen == ["run.partial", "run.failed", "privacy.exposure"]
 
     def test_an_event_the_owner_did_not_choose_queues_nothing(self, sessions, secrets):
-        configure(sessions, secrets)  # defaults: run.failed + privacy.exposure
+        configure(sessions, secrets)  # defaults: run.partial + run.failed + privacy.exposure
         notify.enqueue_run_outcome(sessions, make_run(sessions, status="ok"))
         assert queued(sessions) == []
 
@@ -151,6 +151,49 @@ class TestRunEvents:
         notify.enqueue_run_outcome(sessions, make_run(sessions, status=status, stats=stats))
         assert events_queued(sessions) == [event]
         assert_names_nobody(queued(sessions)[0])
+
+    @pytest.mark.parametrize(
+        ("people", "run_error", "event", "bell_id"),
+        [
+            (["ok", "ok"], None, "run.finished", None),
+            (["ok", "error"], None, "run.partial", "run-partial"),
+            (["error", "error"], None, "run.failed", "run-failed"),
+            (["ok", "error"], "the sweep could not run", "run.failed", "run-failed"),
+        ],
+        ids=["clean", "one person failed", "nobody succeeded", "the run itself failed"],
+    )
+    def test_a_saved_run_is_announced_for_what_happened_to_it(
+        self, sessions, secrets, people, run_error, event, bell_id
+    ):
+        from shortlist.server import notifications
+        from shortlist.server.services.run_persistence import persist_report
+
+        configure(sessions, secrets, events=ALL_EVENTS)
+        with sessions() as session:
+            session.add_all(
+                [User(plex_account_id=i, username=s, slug=s, enabled=True) for i, s in enumerate(("sarah", "mike"), 1)]
+            )
+            session.commit()
+        run_id = make_run(sessions, status="running")
+        users = [
+            UserRunReport(username=s, slug=s, status=status)
+            for s, status in zip(("sarah", "mike"), people, strict=True)
+        ]
+        persist_report(sessions, run_id, RunReport(started_at=datetime.now(UTC), users=users, error=run_error))
+
+        notify.enqueue_run_outcome(sessions, run_id)
+
+        assert events_queued(sessions) == [event]
+        with sessions() as session:
+            bell = notifications._last_run_problem(session)
+        assert (bell and bell["id"]) == (bell_id and f"{bell_id}-{run_id}")
+
+    def test_a_run_whose_failure_could_not_be_saved_is_still_announced_as_failed(self, sessions, secrets):
+        configure(sessions, secrets)
+
+        notify.enqueue_run_outcome(sessions, make_run(sessions, status="running"), status="error")
+
+        assert events_queued(sessions) == ["run.failed"]
 
     def test_a_run_stopped_before_it_began_says_nothing(self, sessions, secrets):
         """Cancelled while queued, or queued when the server restarted: it never started."""

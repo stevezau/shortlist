@@ -12,8 +12,6 @@ from tests.fakes.fake_plex import FakeCollection, FakePlexState, FakeUser, make_
 from tests.unit.clients_support import FIXTURES
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 GROUP = "shortlistgroup_3_1"
 
 

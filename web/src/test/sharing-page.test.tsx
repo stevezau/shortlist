@@ -65,6 +65,7 @@ function status(overrides: Partial<PrivacyStatus> = {}): PrivacyStatus {
       unhideable: {},
       unhideable_measured: false,
       unhideable_run_id: null,
+      unchecked: null,
       unhideable_measured_at: null,
     },
     ...overrides,
@@ -100,6 +101,7 @@ const UNMEASURED = {
   unhideable: {},
   unhideable_measured: false,
   unhideable_run_id: null,
+  unchecked: null,
   unhideable_measured_at: null,
 };
 
@@ -316,7 +318,7 @@ describe("what the page refuses to claim", () => {
           }),
         ],
         // Two libraries per row: the run counts 6 collections for the same 3 rows.
-        enforcement: { ...UNMEASURED, unhideable: { kid: [1, 2, 3, 4, 5, 6] }, unhideable_measured: true, unhideable_run_id: 420 },
+        enforcement: { ...UNMEASURED, unhideable: { kid: [1, 2, 3, 4, 5, 6] }, unhideable_measured: true, unchecked: [], unhideable_run_id: 420 },
       }),
     );
 

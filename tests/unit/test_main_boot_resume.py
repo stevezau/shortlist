@@ -19,8 +19,6 @@ from shortlist.server.services import jobs
 from shortlist.server.services.run_service import RunService
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 
 def _interrupted_scheduled_run(client: TestClient) -> None:
     with client.app.state.sessions() as session:

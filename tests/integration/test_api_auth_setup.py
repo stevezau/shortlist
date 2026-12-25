@@ -23,8 +23,6 @@ from shortlist.server.db.models import Server, Setting, User
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
 
-pytestmark = pytest.mark.integration
-
 
 def _start_sign_in(browser: TestClient, pin_id: int = 42) -> httpx.Response:
     """Create a PIN from this browser, which is what lets it poll that PIN."""

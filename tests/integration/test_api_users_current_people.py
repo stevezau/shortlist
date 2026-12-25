@@ -5,14 +5,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import PickRow, Run, RunUser, User
 from shortlist.server.services.user_sync import PlexNotConnected
 from tests.integration.conftest import sync_users
-
-pytestmark = pytest.mark.integration
 
 
 def _add_gone_people(client: TestClient, *, enabled: bool) -> None:

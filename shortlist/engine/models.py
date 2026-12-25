@@ -1391,7 +1391,7 @@ class MissingTitle:
     # Why this title is not on the server yet — either a real send failure ("Sonarr GET …/lookup
     # returned HTTP 503"), so a FAILED auto-send is queued back to the inbox with the reason visible
     # instead of vanishing and silently retrying every night, OR the threshold that kept it waiting
-    # ("rating below auto_min_rating (7.5)"). Both answer the inbox's one question; a failure detail
+    # ("rated below 7.5, your minimum for automatic sending"). Both answer the inbox's one question; a failure detail
     # outranks a threshold one when merging (`run_persistence._is_failure_detail`).
     detail: str = ""
     # A show's resolved TheTVDB id, cached once (Sonarr keys on TVDB) so the arr-presence check and
@@ -1982,6 +1982,8 @@ class ShelfRecord:
     repositioned: int | None
     #: False when a configured placement could not be applied.
     placed: bool = True
+    #: Not placed only because the row has no collection in this library yet, which is no failure.
+    nothing_built: bool = False
     #: The row that could not be placed, when the record is about one.
     row: str = ""
     anchor: str = ""
@@ -2082,7 +2084,7 @@ class RunReport:
     # Plex will not accept a hide-list for. Not a blocker: nothing we do can hide these, so stopping
     # the run would punish everyone for one account. It is reported instead, because an exposure the
     # owner is not told about is the actual failure (see privacy.unhidden_rows_visible_to).
-    unhideable_rows: dict[str, list[int]] = field(default_factory=dict)
+    unhideable_rows: dict[int, dict] = field(default_factory=dict)
     # {plex account id: why} — accounts the owner asked us to LEAVE ALONE whose excludes we could not
     # actually take back off. Not a blocker (failing to remove an exclude leaves them more private
     # than asked, never less), but it is a state change the owner made that did not reach Plex, so it is
@@ -2099,7 +2101,7 @@ class RunReport:
     # ours can be written into it and verified. Not a blocker, by owner decision: one label name must not
     # take every other person's rows off Home. Read beside `unhideable_measured`, which says the privacy
     # loop ran — an empty dict clears the alert only on a run that looked.
-    unreadable_filters: dict[str, str] = field(default_factory=dict)
+    unreadable_filters: dict[int, dict] = field(default_factory=dict)
     # Smart collections in a big show library that make every Plex collection change slow. None = not
     # measured (privacy sync, or the check failed); [] = measured and clean, which clears the notification.
     slow_smart_collections: list[SlowSmartCollection] | None = None
@@ -2111,7 +2113,7 @@ class RunReport:
     # the "Plex is ignoring the privacy filter" notification and `GET /api/privacy/status`. Read it
     # beside `filters_enforcement_measured`, never alone: empty means "nothing exposed" ONLY when
     # that flag says a check actually ran.
-    filters_not_enforced: dict[str, list[int]] = field(default_factory=dict)
+    filters_not_enforced: dict[int, dict] = field(default_factory=dict)
     # Whether the enforcement spot-check actually RAN. Without it an empty result is ambiguous — "we
     # looked and every account was clean" and "we never got that far" are the same empty dict — so the
     # alert could never clear itself: written only when non-empty, one bad night pinned an

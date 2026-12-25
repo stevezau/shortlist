@@ -338,7 +338,7 @@ async def curator_models(request: Request, body: CuratorModelsRequest | None = N
         def get(key: str) -> object:
             return None if key == "curator.api_key" and key_moved else typed_or_saved(key)
 
-        provider = (get("curator.provider") or "none").lower()
+        provider = (get("curator.provider") or DEFAULTS["curator.provider"]).lower()
         kwargs = curator_kwargs(get)
     choices = await asyncio.get_running_loop().run_in_executor(None, read_curator_models, provider, kwargs)
     return {"provider": provider, "models": choices.models}

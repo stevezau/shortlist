@@ -1172,7 +1172,7 @@ def _record_unhideable(
     if not exposed:
         logger.debug("{}: '{}' account, and it sees none of our rows", user.username, remote.restriction_profile)
         return
-    report.unhideable_rows[user.username] = exposed
+    report.unhideable_rows[user.plex_account_id] = {"username": user.username, "found": exposed}
     logger.warning(
         "{}: Plex refuses a hide-list for this '{}' account AND it can see {} row(s) that are not "
         "its own — set its Restriction Profile to None (disabling the account in Shortlist does NOT "
@@ -1338,7 +1338,7 @@ def _verify_filters_enforced(
             continue
         seen_types.add(kind)  # only a check that actually RAN counts as covering this type
         if exposed:
-            report.filters_not_enforced[user.username] = exposed
+            report.filters_not_enforced[user.plex_account_id] = {"username": user.username, "found": exposed}
             logger.error(
                 "{}: this account's share filter carries Shortlist's exclusions and Plex is showing "
                 "it {} row(s) belonging to other people anyway — the exclusions are stored but not "
@@ -1553,11 +1553,12 @@ def _privacy_sync_phase(
                     # A field Plex itself cannot read (a literal `&` in one of the owner's labels). Reported, NOT
                     # a blocker (owner decision 2026-09-13): the other field was still written if it could be,
                     # and blocking would take everyone else's rows off Home every night for one label name.
-                    report.unreadable_filters[user.username] = "; ".join(
+                    reason = "; ".join(
                         f"{'Movies' if field == 'filterMovies' else 'TV'}: {refused[field]}"
                         for field in sorted(refused)
                     )
-                    logger.error("{}: {}", user.username, report.unreadable_filters[user.username])
+                    report.unreadable_filters[user.plex_account_id] = {"username": user.username, "found": reason}
+                    logger.error("{}: {}", user.username, reason)
                 if written:
                     # Every share we touch, audited by account id — most of these accounts have no
                     # UserRunReport to record it on (rule 10).
@@ -2551,6 +2552,8 @@ def _shelf_sequence(
                     placed=False,
                     row=names.get(spec.slug, spec.slug),
                     reason="row not in the delivery ledger, so it was not placed this run",
+                    # Expected for a row nobody qualifies for yet, so it is recorded without a warning.
+                    nothing_built=True,
                 )
             )
             continue

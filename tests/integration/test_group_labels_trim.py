@@ -34,8 +34,6 @@ from tests.fakes.fake_plex import (
 from tests.fakes.file_stores import FileSnapshotStore
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 FIELDS = ("filterMovies", "filterTelevision")
 CODES = {201: 1, 202: 2, 203: 3}
 NAMES = {201: "sarah", 202: "mike", 203: "jess"}

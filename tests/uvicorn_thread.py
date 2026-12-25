@@ -48,7 +48,7 @@ class UvicornThread(threading.Thread):
     def run(self) -> None:
         self.server.run(sockets=[self._sock])
 
-    def start(self, timeout_s: float = 15) -> UvicornThread:  # type: ignore[override]
+    def start(self, timeout_s: float = 15) -> UvicornThread:
         """Start serving and block until uvicorn reports it is accepting connections.
 
         Raises:

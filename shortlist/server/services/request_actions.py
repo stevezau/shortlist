@@ -51,6 +51,7 @@ __all__ = [
     "request_entry_claim_statuses",
     "request_send_entry",
     "reserve_request_dispatches",
+    "sent_services",
     "service_destination",
     "settle_unfinished_claims",
     "start_manual_request_dispatch",
@@ -499,6 +500,30 @@ class AutomaticRequestGuard:
                         session.commit()
 
         return claim()
+
+
+def sent_services(session: Session, titles: list[TitleKey]) -> dict[TitleKey, str]:
+    """The service ("radarr", "sonarr" or "overseerr") the newest succeeded send of each title went to.
+
+    A title with no recorded send has no entry. Keyed on the title, not the candidate id, which SQLite reuses.
+    """
+    from shortlist.server.assistant.operation_models import AssistantRequestDispatch
+
+    if not titles:
+        return {}
+    body = AssistantRequestDispatch.request_body
+    tmdb_id = body["title"]["tmdb_id"].as_integer()
+    sends = session.execute(
+        select(tmdb_id, body["title"]["media_type"].as_string(), body["target"]["service"].as_string())
+        .where(AssistantRequestDispatch.status == "succeeded", tmdb_id.in_([title.tmdb_id for title in titles]))
+        .order_by(AssistantRequestDispatch.finished_at, AssistantRequestDispatch.id)
+    )
+    wanted = set(titles)
+    return {
+        key: service
+        for found_id, media_type, service in sends
+        if service and (key := TitleKey(found_id, MediaType(media_type))) in wanted
+    }
 
 
 def durable_handled_requests(session: Session) -> set[TitleKey]:
