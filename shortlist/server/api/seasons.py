@@ -22,7 +22,6 @@ from shortlist.engine.seasons import (
     PRESET_TAG_NAMES,
     PRESETS,
     CollectionRef,
-    DateRule,
     Preset,
     Season,
 )
@@ -33,7 +32,7 @@ from shortlist.server.db.models import SeasonDef
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import jobs
 from shortlist.server.services.library_index import library_index, row_sections
-from shortlist.server.services.season_catalogue import load_catalogue
+from shortlist.server.services.season_catalogue import load_catalogue, rule_from_body
 from shortlist.server.services.season_rules import (
     month_windows,
     rows_by_season,
@@ -280,7 +279,7 @@ async def next_date(body: DateRuleIO) -> dict:
     Depends on the rule alone, so a failed count (no TMDB key, Plex down) does not stop the date from
     showing. Uses only the server's clock.
     """
-    rule = _rule_from_body(body)
+    rule = rule_from_body(body)
     try:
         rule.validate()
     except ValueError as e:
@@ -347,12 +346,6 @@ async def library_search(request: Request, q: str = Query("", max_length=MAX_SEA
     return [{"tmdb_id": t.tmdb_id, "media_type": t.media_type.value, "title": t.title, "year": t.year} for t in titles]
 
 
-def _rule_from_body(rule: DateRuleIO) -> DateRule:
-    return DateRule(
-        kind=rule.kind, month=rule.month, day=rule.day, nth=rule.nth, weekday=rule.weekday, offset=rule.offset
-    )
-
-
 def _draft(body: SeasonPreviewIn) -> Season:
     """The engine's view of a draft. Built field by field, never from an unsaved `SeasonDef`, whose int columns
     are None until the database fills its defaults."""
@@ -360,7 +353,7 @@ def _draft(body: SeasonPreviewIn) -> Season:
         slug="draft",
         name="Draft",
         emoji="",
-        rule=_rule_from_body(body.rule),
+        rule=rule_from_body(body.rule),
         description="",
         keywords=tuple(dict.fromkeys(tag.id for tag in body.tags)),
         movie_genres=(body.genre,) if body.genre is not None else (),

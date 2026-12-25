@@ -1,6 +1,6 @@
-import { blankInput } from "@/lib/collections";
 import type { RowKindContext } from "@/lib/row-kinds";
 import type { Collection } from "@/lib/types";
+import { fullCollection } from "@/test/collection-builders";
 
 /**
  * Every shape of row the owner's server could hold, one per kind and one per edge.
@@ -20,18 +20,8 @@ export const CTX: RowKindContext = {
 
 export const BYW_NAME = "🎯 Because you watched {top_seed}";
 
-export function row(patch: Partial<Collection> = {}): Collection {
-  return {
-    ...(blankInput() as unknown as Collection),
-    id: 1,
-    slug: "hidden-gems",
-    name: "Hidden Gems",
-    shown_today: true,
-    season_status: null,
-    poster: { mode: "", title: "", subtitle: "", style: "", has_image: false },
-    ...patch,
-  };
-}
+/** A saved row: `fullCollection` under the name these tables read by. */
+export const row = fullCollection;
 
 export function named(name: string): Partial<Collection> {
   return { name, name_template: name };
@@ -46,6 +36,12 @@ export const EVERY_OVERRIDE: Partial<Collection> = {
   recency: 0.4,
   recent_count: 6,
   max_seeds: 12,
+  favourite_count: 4,
+  older_count: 5,
+  max_runtime: 120,
+  min_year: 1980,
+  max_year: 2015,
+  min_rating: 6,
   cold_start: "skip",
   candidate_sources: ["tmdb_similar", "llm_web"],
   pick_order: "rating",
@@ -54,8 +50,8 @@ export const EVERY_OVERRIDE: Partial<Collection> = {
   show_days: [1, 3],
   placement: "library",
   placement_friends: "home",
-  // What the API returns for a library pinned to the top; the editor keeps it as it is.
-  hub_anchor: { "1": { top: true } } as unknown as Collection["hub_anchor"],
+  // What the API returns for a library pinned to the top: every field. The editor saves it trimmed.
+  hub_anchor: { "1": { anchor: "", row: "", before: false, top: true, enabled: true } },
   request_tag: "family",
   req_min_rating: 6.5,
   req_min_votes: 200,

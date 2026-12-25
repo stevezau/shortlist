@@ -54,7 +54,7 @@ def web_prompt_preview(body: WebPromptPreviewIn, request: Request) -> dict:
     """The system prompt AI web search sends with these instructions. Reads settings; writes nothing."""
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
-        backend = store.get("llm_web.search_provider") or "native"
+        backend = store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"]
         saved_text = store.get("llm_web.instructions") or ""
         provider = store.get("curator.provider")
         saved_recency = float(store.get("recommendations.recency") or 0.0)

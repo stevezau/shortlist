@@ -5,8 +5,8 @@ while the paid-call ledger, the queued requests, the change log, jobs and assist
 old ones: a new run could be charged an old run's calls. `runs` takes AUTOINCREMENT, with its sequence seeded
 above every id still on record.
 
-Revision ID: 0124
-Revises: 0123
+Revision ID: 0126
+Revises: 0125
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from __future__ import annotations
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0124"
-down_revision = "0123"
+revision = "0126"
+down_revision = "0125"
 branch_labels = None
 depends_on = None
 

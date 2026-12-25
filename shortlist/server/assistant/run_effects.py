@@ -16,6 +16,7 @@ from shortlist.engine.rows import effective_row_sources
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.services.request_actions import service_destination, target_snapshot
+from shortlist.server.settings_store import DEFAULTS
 
 
 def paid_effect_contract(config, store, intent, *, config_hash, configured: bool = False):
@@ -24,10 +25,10 @@ def paid_effect_contract(config, store, intent, *, config_hash, configured: bool
     ``configured`` is supplied only by the trusted configured-run adapter. It omits
     legacy assistant budget demands while retaining the exact effect projection.
     """
-    provider = str(store.get("curator.provider") or "none")
+    provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
     if provider == "ollama":
         provider = "openai_compatible"
-    mode = str(store.get("llm_web.search_provider") or "native")
+    mode = str(store.get("llm_web.search_provider") or DEFAULTS["llm_web.search_provider"])
     selected = [row for row in config.rows if config.should_build(row)]
     web = any("llm_web" in effective_row_sources(row, config.candidate_sources) for row in selected)
     images = not config.dry_run and any(row.poster and row.poster.mode in {"ai", "generate"} for row in selected)

@@ -243,6 +243,27 @@ def test_shared_snapshot_and_current_personal_picks_survive_run_deletion(session
         assert RowMembership(session).visible_shared_rows(session.get(User, 1), {(11, "movie")}, NOW)
 
 
+def test_the_rows_list_collage_reads_the_current_snapshots_once(sessions, monkeypatch):
+    """Both halves of the collage, the personal picks and the shared rows, come from one read."""
+    from shortlist.server.services import delivery_snapshots
+    from shortlist.server.services.row_editing import preview_titles
+
+    deliver(sessions, [10], at=NOW - timedelta(hours=1))
+    deliver(sessions, [11], at=NOW - timedelta(hours=1), shared=True)
+    reads = []
+    real = delivery_snapshots.current_snapshots
+    monkeypatch.setattr(
+        delivery_snapshots, "current_snapshots", lambda session, **kw: reads.append(kw) or real(session, **kw)
+    )
+
+    with sessions() as session:
+        slugs = [slug for (slug,) in session.query(RowDeliverySnapshot.collection_slug).distinct()]
+        previews = preview_titles(session, slugs)
+
+    assert len(reads) == 1
+    assert sorted(title["rating_key"] for titles in previews.values() for title in titles)
+
+
 def test_removal_and_recreation_do_not_bridge_the_gap(sessions, monkeypatch):
     from shortlist.server.services import delivery_snapshots
     from tests.conftest import freeze_clock

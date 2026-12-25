@@ -624,13 +624,21 @@ export function PendingRow({
   );
 }
 
-/** The send log: a title that went to Sonarr or Radarr — which app, when it went, the app's answer,
+/** How each app a title can be sent to is named and drawn. */
+const SENT_APPS = {
+  radarr: { name: "Radarr", Glyph: RadarrGlyph },
+  sonarr: { name: "Sonarr", Glyph: SonarrGlyph },
+  overseerr: { name: "Overseerr", Glyph: Inbox },
+} as const;
+
+/** The send log: a title that was sent — which app it went to, when, the app's answer,
  *  a link straight into that app, and why it was wanted. */
 export function SentRow({
   item,
   radarrUrl,
   sonarrUrl,
   overseerrUrl,
+  viaSeerr,
   onClear,
   clearing,
   onRequestAgain,
@@ -641,8 +649,9 @@ export function SentRow({
   item: RequestCandidate;
   radarrUrl: string;
   sonarrUrl: string;
-  /** Set only when requests route through Overseerr — which then answers for films AND shows. */
   overseerrUrl: string;
+  /** Today's route: where "Request again" would send it next. */
+  viaSeerr: boolean;
   onClear: (id: number) => void;
   clearing: boolean;
   onRequestAgain: (id: number) => void;
@@ -652,37 +661,38 @@ export function SentRow({
 }) {
   const [confirmingAgain, setConfirmingAgain] = useState(false);
   const isMovie = item.media_type === "movie";
-  // Naming the app is not cosmetic: the badge is a record of where this title actually went, and
-  // on the Overseerr route it read "Sent to Radarr" for every film — an app that was never asked.
-  const viaSeerr = Boolean(overseerrUrl);
-  const app = viaSeerr ? "Overseerr" : isMovie ? "Radarr" : "Sonarr";
-  const ArrGlyph = viaSeerr ? Inbox : isMovie ? RadarrGlyph : SonarrGlyph;
-  const base = (
-    viaSeerr ? overseerrUrl : isMovie ? radarrUrl : sonarrUrl
-  ).replace(/\/+$/, "");
+  // The badge and link are a record of where this title went, so they come from the send itself. A title
+  // with no recorded send names no app: today's route may not be the one it took.
+  const sentTo = item.sent_via ? SENT_APPS[item.sent_via] : null;
+  const nextApp = SENT_APPS[viaSeerr ? "overseerr" : isMovie ? "radarr" : "sonarr"].name;
+  const base = item.sent_via
+    ? { radarr: radarrUrl, sonarr: sonarrUrl, overseerr: overseerrUrl }[item.sent_via].replace(/\/+$/, "")
+    : "";
   // Deep-link straight to the title's page. Overseerr needs no slug at all — its own UI addresses
   // both types by TMDB id — which is why a *seerr send records none. Radarr accepts its TMDB id;
   // Sonarr has NO id URL, only /series/<titleSlug>, so it needs the slug captured at send time.
   // Without a slug (a title sent before we recorded it) fall back to the app's home page rather
   // than a dead link.
-  const arrPath = viaSeerr
-    ? `${isMovie ? "movie" : "tv"}/${item.tmdb_id}`
-    : isMovie
-      ? `movie/${item.arr_slug ?? item.tmdb_id}`
-      : item.arr_slug
-        ? `series/${item.arr_slug}`
-        : "";
+  const arrPath =
+    item.sent_via === "overseerr"
+      ? `${isMovie ? "movie" : "tv"}/${item.tmdb_id}`
+      : isMovie
+        ? `movie/${item.arr_slug ?? item.tmdb_id}`
+        : item.arr_slug
+          ? `series/${item.arr_slug}`
+          : "";
   const arrLink = base ? `${base}/${arrPath}` : "";
-  const lead = arrLink
-    ? [
-        {
-          label: `Open in ${app}`,
-          icon: <ArrGlyph className="h-3.5 w-3.5 rounded-[2px]" />,
-          href: arrLink,
-          strong: true,
-        },
-      ]
-    : [];
+  const lead =
+    sentTo && arrLink
+      ? [
+          {
+            label: `Open in ${sentTo.name}`,
+            icon: <sentTo.Glyph className="h-3.5 w-3.5 rounded-[2px]" />,
+            href: arrLink,
+            strong: true,
+          },
+        ]
+      : [];
   return (
     <div className="flex items-start gap-3 rounded-lg border p-3">
       <TitlePoster posterPath={item.poster_path} />
@@ -694,8 +704,8 @@ export function SentRow({
               column (measured: 111px wide, 312px tall at 320px). */}
           <div className="flex min-w-0 flex-wrap items-center gap-2">
             <Badge variant="success" className="gap-1">
-              <ArrGlyph className="h-3.5 w-3.5 rounded-[2px]" />
-              Sent to {app}
+              {sentTo && <sentTo.Glyph className="h-3.5 w-3.5 rounded-[2px]" />}
+              {sentTo ? `Sent to ${sentTo.name}` : "Sent"}
             </Badge>
             <ArrStatusBadge view={arrView} />
             <Button
@@ -712,7 +722,7 @@ export function SentRow({
               size="sm"
               disabled={clearing}
               onClick={() => onClear(item.id)}
-              title={`Removes this from the send log. ${item.title} stays in ${app} and won't be re-requested.`}
+              title={`Removes this from the send log. ${item.title} stays in ${sentTo?.name ?? "the app it was sent to"} and won't be re-requested.`}
             >
               <X aria-hidden="true" />
               Clear
@@ -736,7 +746,7 @@ export function SentRow({
           <DialogHeader>
             <DialogTitle>Request {item.title} again?</DialogTitle>
             <DialogDescription>
-              {item.title} goes back to Waiting so you can send it to {app}{" "}
+              {item.title} goes back to Waiting so you can send it to {nextApp}{" "}
               again. If auto-send is on, the next run may send it.
             </DialogDescription>
           </DialogHeader>

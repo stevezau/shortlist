@@ -4,13 +4,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
-import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
 from tests.integration.api_runs_support import add_run, pick_row
-
-pytestmark = pytest.mark.integration
 
 
 class TestRunRetention:

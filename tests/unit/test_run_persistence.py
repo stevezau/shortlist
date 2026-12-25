@@ -823,7 +823,7 @@ class TestFinalizeKeepsTheRunScope:
             status="running",
             stats={"scope": scope, "expected_users": [{"slug": "u0"}], "expected_rows": [{"slug": "reqs"}]},
         )
-        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", None, ok=1, errors=0)
+        _finalize_run(run, RunReport(started_at=datetime.now(UTC)), "ok", ok=1, errors=0)
         assert run.stats["scope"] == scope
         assert "expected_users" not in run.stats and "expected_rows" not in run.stats
 
@@ -833,7 +833,7 @@ class TestSlowSmartCollectionsAreStored:
         report = RunReport(started_at=datetime.now(UTC))
         report.slow_smart_collections = found
         run = Run(trigger="schedule", status="running")
-        _finalize_run(run, report, None, None, ok=1, errors=0)
+        _finalize_run(run, report, None, ok=1, errors=0)
         return run.stats
 
     def test_slow_smart_collections_are_stored_when_measured(self):
@@ -862,16 +862,16 @@ class TestPrivacyFindingsKeepARunOk:
             run_id = run.id
         report = RunReport(started_at=datetime.now(UTC), dry_run=False)
         report.unhideable_measured = True
-        report.unhideable_rows = {"kid": [1]}
-        report.unreadable_filters = {"lisa": "label contains &"}
+        report.unhideable_rows = {5: {"username": "kid", "found": [1]}}
+        report.unreadable_filters = {6: {"username": "lisa", "found": "label contains &"}}
         report.filters_enforcement_measured = True
-        report.filters_not_enforced = {"mike": [5]}
+        report.filters_not_enforced = {7: {"username": "mike", "found": [5]}}
 
         persist_report(sessions, run_id, report)
 
         with sessions() as session:
             stored = session.get(Run, run_id)
             assert stored.status == "ok"
-            assert stored.stats["unhideable_rows"] == {"kid": [1]}
-            assert stored.stats["unreadable_filters"] == {"lisa": "label contains &"}
-            assert stored.stats["filters_not_enforced"] == {"mike": [5]}
+            assert stored.stats["unhideable_rows"] == {"5": {"username": "kid", "found": [1]}}
+            assert stored.stats["unreadable_filters"] == {"6": {"username": "lisa", "found": "label contains &"}}
+            assert stored.stats["filters_not_enforced"] == {"7": {"username": "mike", "found": [5]}}

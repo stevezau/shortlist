@@ -15,8 +15,6 @@ from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_context_support import build_rows, engine_config, retired_rows, row_spec
 from tests.integration.api_collections_support import POSTER_KEYS, _plex_jobs
 
-pytestmark = pytest.mark.integration
-
 
 class TestCollectionsSeed:
     def test_migration_seeds_the_default_picked_row(self, client: TestClient):

@@ -10,8 +10,6 @@ from fastapi.testclient import TestClient
 from shortlist.engine.models import MediaType
 from shortlist.server.db.models import RequestCandidate
 
-pytestmark = pytest.mark.integration
-
 DOCUMENTARY, MUSIC, DRAMA, ROMANCE = 99, 10402, 18, 10749
 CONCERT, CONCERT_FILM = 6029, 156205
 REALITY, TALK, ANIMATION, ANIME = 10764, 10767, 16, 210024

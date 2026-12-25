@@ -352,28 +352,15 @@ async def dispatch_assistant_run(state, payload: dict) -> dict:
     return await state.run_service.dispatch_queued_assistant_run(payload["run_id"])
 
 
-def cancel_assistant_run(state, principal, run_id: int) -> dict:
-    """Cancel only this connection's bounded run; committed privacy work still settles."""
-    settled = record_assistant_cancellation(state, principal, run_id)
-    return settled or signal_assistant_cancellation(state, run_id)
-
-
-def signal_assistant_cancellation(state, run_id: int) -> dict:
-    """Stop the run if it is executing here. Publishes on the event bus, so call it on the loop's thread."""
-    # After the commit; the run service checks persisted cancellation again before it starts.
-    signalled = state.run_service.cancel_run(run_id)
-    return {"run_id": run_id, "status": "stopping" if signalled else "cancelled", "cancel_requested": True}
-
-
-def record_assistant_cancellation(state, principal, run_id: int) -> dict | None:
-    """Authorize and save a cancellation.
+def authorize_assistant_cancellation(state, principal, run_id: int) -> tuple[str, dict | None]:
+    """Check that this connection may cancel this run.
 
     Returns:
-        The finished run's state when there is nothing to stop, or None when the run still has to be signalled.
+        The connection's grant id, and the finished run's state when there is nothing to stop, or None when
+        the run still has to be cancelled.
     """
     policy = AuthGrantPolicy()
     with state.sessions() as session:
-        session.connection().exec_driver_sql("BEGIN IMMEDIATE")
         grant = policy.current_grant(session, principal, datetime.now(UTC))
         run = session.get(Run, run_id)
         actor = (run.stats or {}).get("assistant_actor") if run else None
@@ -381,17 +368,30 @@ def record_assistant_cancellation(state, principal, run_id: int) -> dict | None:
             raise ChangeError("invalid_selection", "The run is not available to this connection.")
         original = AccessRequirements(**actor["requirements"])
         policy.authorize(grant, dataclasses.replace(original, capabilities=("jobs.cancel",), requires_approval=False))
+        finished = None
         if run.status not in {"queued", "running"}:
-            return {"run_id": run_id, "status": run.status, "cancel_requested": False}
-        if run.began_at is None:
-            run.status = "aborted"
-            run.finished_at = datetime.now(UTC)
-        run.stats = {**run.stats, "cancel_requested": True}
-        from shortlist.server.services.audit import add_audit
+            finished = {"run_id": run_id, "status": run.status, "cancel_requested": False}
+        return grant.grant_id, finished
 
-        add_audit(session, "assistant.run_cancelled", "info", grant_id=grant.grant_id, run_id=run_id)
+
+def stop_assistant_run(state, run_id: int) -> dict:
+    """Cancel an authorized run; committed privacy work still settles. Publishes on the event bus, so call it
+    on the loop's thread."""
+    accepted = state.run_service.cancel_run(run_id)
+    with state.sessions() as session:
+        status = session.get(Run, run_id).status
+    if status == "aborted":
+        return {"run_id": run_id, "status": "cancelled", "cancel_requested": True}
+    # Not accepted: the run finished between the check and here.
+    return {"run_id": run_id, "status": "stopping" if accepted else status, "cancel_requested": accepted}
+
+
+def audit_assistant_cancellation(state, grant_id: str, run_id: int) -> None:
+    from shortlist.server.services.audit import add_audit
+
+    with state.sessions() as session:
+        add_audit(session, "assistant.run_cancelled", "info", grant_id=grant_id, run_id=run_id)
         session.commit()
-    return None
 
 
 def get_assistant_run_report(state, principal, run_id: int) -> dict:

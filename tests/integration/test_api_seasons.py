@@ -23,8 +23,6 @@ from shortlist.server.db.models import CacheRow
 from shortlist.server.services import library_index as library_index_mod
 from shortlist.server.services import season_rules
 
-pytestmark = pytest.mark.integration
-
 
 def _body(**overrides) -> dict:
     body = {

@@ -19,12 +19,10 @@ from shortlist.server.services import jobs
 from shortlist.server.services.run_service import RunService
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 
 def _interrupted_scheduled_run(client: TestClient) -> None:
     with client.app.state.sessions() as session:
-        session.add(Server(machine_id="m1", name="Server", url="http://plex", token_enc="x", owner_account_id=1))
+        session.add(Server(machine_id="m1", url="http://plex", owner_account_id=1))
         session.add(User(plex_account_id=2, username="robin", slug="robin", enabled=True))
         session.add(Collection(slug="night", name="Night", enabled=True))
         session.add(

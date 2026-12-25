@@ -34,7 +34,7 @@ def world(threaded_sessions, tmp_path, monkeypatch):
     secrets = SecretBox(tmp_path)
     with threaded_sessions() as session:
         SettingsStore(session, secrets).set("plex.token", "owner-token")
-        session.add(Server(machine_id="m1", url="http://plex:32400", token_enc="x", owner_account_id=OWNER_ID))
+        session.add(Server(machine_id="m1", url="http://plex:32400", owner_account_id=OWNER_ID))
         session.commit()
     roster: list[PlexTvUser] = []
 

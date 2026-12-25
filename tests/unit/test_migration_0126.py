@@ -1,4 +1,4 @@
-"""0124 stops a run id being issued twice, including ids only the ledgers still remember."""
+"""0126 stops a run id being issued twice, including ids only the ledgers still remember."""
 
 from __future__ import annotations
 
@@ -31,9 +31,9 @@ def _insert(conn: sqlite3.Connection, table: str, **given: object) -> int:
         ("events", {"message": '{"run_id": 7}'}),
     ],
 )
-def test_0124_issues_ids_above_every_one_still_on_record(tmp_path, table, values):
+def test_0126_issues_ids_above_every_one_still_on_record(tmp_path, table, values):
     cfg = alembic_config(tmp_path)
-    command.upgrade(cfg, "0123")
+    command.upgrade(cfg, "0125")
     db = tmp_path / "shortlist.db"
     with closing(sqlite3.connect(db)) as conn:
         kept = _insert(conn, "runs")
@@ -41,7 +41,7 @@ def test_0124_issues_ids_above_every_one_still_on_record(tmp_path, table, values
         _insert(conn, table, **values)
         conn.commit()
 
-    command.upgrade(cfg, "0124")
+    command.upgrade(cfg, "0126")
 
     with closing(sqlite3.connect(db)) as conn:
         assert conn.execute("select count(*) from run_log_lines where run_id = ?", (kept,)).fetchone() == (1,)
@@ -50,17 +50,17 @@ def test_0124_issues_ids_above_every_one_still_on_record(tmp_path, table, values
         assert _insert(conn, "runs") == 8
 
 
-def test_0124_keeps_ids_unique_across_a_downgrade_and_a_second_upgrade(tmp_path):
+def test_0126_keeps_ids_unique_across_a_downgrade_and_a_second_upgrade(tmp_path):
     cfg = alembic_config(tmp_path)
-    command.upgrade(cfg, "0124")
+    command.upgrade(cfg, "0126")
     db = tmp_path / "shortlist.db"
     with closing(sqlite3.connect(db)) as conn:
         first = _insert(conn, "runs")
         conn.execute("delete from runs")
         conn.commit()
 
-    command.downgrade(cfg, "0123")
-    command.upgrade(cfg, "0124")
+    command.downgrade(cfg, "0125")
+    command.upgrade(cfg, "0126")
 
     with closing(sqlite3.connect(db)) as conn:
         assert _insert(conn, "runs") == first + 1

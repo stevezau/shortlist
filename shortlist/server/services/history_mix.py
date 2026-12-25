@@ -13,7 +13,12 @@ from shortlist.engine.rows import effective_max_seeds, media_filter, seed_cycle_
 from shortlist.engine.taste import HistoryMix, history_mix
 from shortlist.server.db.models import Collection, CollectionUserOverride, User
 from shortlist.server.services.context_builder import ContextBuilder, dislike_threshold
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.services.person_row_overrides import (
+    base_row_values,
+    effective_row_values,
+    stored_override_values,
+)
+from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 
 class NotFoundError(LookupError):
@@ -27,15 +32,6 @@ def _item(seed: Seed, years: dict[WatchKey, int | None]) -> dict:
         "media_type": seed.media_type.value,
         "tmdb_id": seed.tmdb_id,
     }
-
-
-def _count(override: CollectionUserOverride | None, row: Collection, store: SettingsStore, name: str) -> int:
-    """A count the way a run resolves it: this person's override, then the row's own, then the server's."""
-    for source in (override, row):
-        value = getattr(source, name, None) if source is not None else None
-        if value is not None:
-            return int(value)
-    return int(store.get(f"recommendations.{name}"))
 
 
 def row_history_mix(
@@ -67,9 +63,10 @@ def row_history_mix(
         raise NotFoundError("user not found")
     store = SettingsStore(session, secrets)
     override = session.get(CollectionUserOverride, (collection_id, user_id))
-    recent_count = _count(override, row, store, "recent_count") or int(store.get("recommendations.recent_count") or 10)
-    favourites = _count(override, row, store, "favourite_count")
-    older = _count(override, row, store, "older_count")
+    counts = effective_row_values(base_row_values(row, store), stored_override_values(override))
+    recent_count = counts["recent_count"] or DEFAULTS["recommendations.recent_count"]
+    favourites = counts["favourite_count"]
+    older = counts["older_count"]
 
     spec = RowSpec(
         slug=row.slug,
@@ -82,8 +79,8 @@ def row_history_mix(
         seasons=list(row.seasons or []),
         theme=ContextBuilder.theme_spec(session, row),
     )
-    default_sources = list(store.get("candidates.sources") or ["tmdb_similar", "tmdb_discover"])
-    default_max_seeds = int(store.get("recommendations.max_seeds") or 30)
+    default_sources = list(store.get("candidates.sources") or DEFAULTS["candidates.sources"])
+    default_max_seeds = int(store.get("recommendations.max_seeds") or DEFAULTS["recommendations.max_seeds"])
     wide = not spec.shared and wide_taste_applies(
         spec,
         favourite_count=favourites,

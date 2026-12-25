@@ -331,3 +331,11 @@ class TestTheErrorCountSaysWhatTheNewestErrorWas:
 
     def test_an_error_with_no_sentence_still_points_at_the_log(self, session):
         assert self._body(session, "requests.send", {}) == "Open the log to see them."
+
+
+def test_two_exposed_accounts_sharing_a_name_count_as_two(session):
+    exposed = {"11": {"username": "avery", "found": [1]}, "12": {"username": "avery", "found": [2]}}
+    session.add(Run(trigger="manual", status="ok", finished_at=datetime.now(UTC), stats={"unhideable_rows": exposed}))
+    session.commit()
+
+    assert notif.exposed_accounts(session) == {11, 12}

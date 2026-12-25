@@ -14,9 +14,6 @@ from shortlist.server.services import jobs
 from tests.integration.api_collections_support import POSTER_KEYS, _plex_jobs
 from tests.integration.api_plex_support import MOVIES, TV, fake_collection_plex, wait_for_drains
 
-pytestmark = pytest.mark.integration
-
-
 # Response KEY SETS, spelled out — see the same note in test_api_users.py. A Pydantic response model
 # FILTERS the payload, so every model here sets `extra="allow"`; naming every key is what fails if
 # that config is ever stripped, or if a default starts inventing a key the handler never sent.
