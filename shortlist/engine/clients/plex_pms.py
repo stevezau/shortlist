@@ -2406,7 +2406,7 @@ class PlexClient:
         def delete() -> None:
             nonlocal sent
             if sent:
-                holder = self._server.fetchItem(collection.key)  # NotFound: already deleted
+                holder = self.reread_collection(collection)  # NotFound: already deleted
                 reused = guid and holder.guid and holder.guid != guid
                 if holder.type != "collection" or reused or not still_ours(holder):
                     logger.warning("{}: ratingKey now holds something else, so ours is gone; not deleting it", label)
