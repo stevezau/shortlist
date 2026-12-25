@@ -19,6 +19,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 
@@ -36,6 +37,7 @@ from shortlist.engine.requests import AcquisitionGuard
 from shortlist.server.db.models import Collection, Run, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, run_persistence
+from shortlist.server.services.collection_reconcile import row_template
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import error_text
 from shortlist.server.services.report_cache import invalidate_report_cache
@@ -47,6 +49,10 @@ from shortlist.server.services.watch_sync import WatchSync
 #: How long after it started a scheduled run cut short by a restart is still worth finishing. Past this a
 #: daily row's next scheduled run is closer than the rebuild would be.
 RESUME_WITHIN = timedelta(hours=20)
+
+#: Waits between attempts to record a failed run. What fails a run is often a locked database, which also
+#: refuses this write, and a run left "running" blocks clearing history and early request runs.
+_ERROR_WRITE_WAITS_S = (1.0, 5.0)
 
 
 def _scope_of(stats: dict) -> dict:
@@ -93,6 +99,11 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
         row_id for (row_id,) in session.query(Collection.id).filter(Collection.slug.in_(row_slugs), Collection.enabled)
     )
     return (users, rows) if users and rows else None
+
+
+def _expected_users(profiles: list[UserProfile]) -> list[dict]:
+    """The people a run is for, as its stats list them before anybody is built."""
+    return [{"slug": p.slug, "username": p.username, "display_name": p.nickname or p.username} for p in profiles]
 
 
 def _engine_run_logged(run_id: int, log_sink: Callable[[dict], None], ctx: EngineContext, profiles: list) -> RunReport:
@@ -283,6 +294,10 @@ class RunService:
 
     # -- execution -----------------------------------------------------------------------
 
+    def _expected_row(self, session: Session, slug: str, build: str) -> dict:
+        """One row as a run's stats list it before building it, titled by the template delivery uses."""
+        return {"slug": slug, "title": row_template(session, slug, self._secrets), "build": build}
+
     def queue_run_in_session(
         self,
         session: Session,
@@ -302,12 +317,9 @@ class RunService:
         if collection_ids:
             wanted = wanted.filter(Collection.id.in_(collection_ids))
         stats = {
-            "expected_users": [
-                {"slug": p.slug, "username": p.username, "display_name": p.nickname or p.username}
-                for p in self.enabled_profiles(session, user_ids)
-            ],
+            "expected_users": _expected_users(self.enabled_profiles(session, user_ids)),
             "expected_rows": [
-                {"slug": row.slug, "title": row.name_template or row.name, "build": row.build}
+                self._expected_row(session, row.slug, row.build)
                 for row in wanted.order_by(Collection.sort_order, Collection.id)
             ],
         }
@@ -486,23 +498,16 @@ class RunService:
     ) -> None:
         async with self._lock:
             cancel = self._cancels.get(run_id)
-            # Cancelled while it sat in the QUEUE, behind another run holding this lock. The flag is
-            # only ever read between users, which this run has not reached — so pressing Cancel on a
-            # queued run did nothing visible until the run ahead of it finished, which on a real
-            # server is half an hour of "Stopping…". Nothing has been built yet, so there is nothing
-            # to unwind: mark it aborted and give the lock straight back.
+            # Cancelled while it sat in the queue. `cancel_run` finishes such a run itself; this is the
+            # backstop for when that write failed. Nothing has been built, so there is nothing to
+            # unwind: finish it and give the lock straight back.
             if cancel is not None and cancel.is_set():
                 try:
                     with self._sessions() as session:
                         run = session.get(Run, run_id)
-                        if run is not None:
-                            run.status = "aborted"
-                            run.finished_at = datetime.now(UTC)
-                            session.commit()
-                            invalidate_report_cache()
-                    logger.info("run {} was cancelled before it started — nothing was built", run_id)
-                    self._bus.publish("run.progress", {"run_id": run_id, "status": "aborted"})
-                    self._bus.publish("run.finished", {"run_id": run_id, "status": "aborted"})
+                        if run is not None and run.status != "aborted":
+                            self._abort_unstarted(session, run)
+                            logger.info("run {} was cancelled before it started — nothing was built", run_id)
                 finally:
                     # The SAME cleanup the main path's `finally` does, and it is not optional here.
                     # `is_running()` is `bool(self._cancels)`, and the job worker reads it to decide
@@ -536,13 +541,7 @@ class RunService:
                 with self._sessions() as session:
                     run = session.get(Run, run_id)
                     profiles = self.enabled_profiles(session, user_ids)
-                    run.stats = {
-                        **(run.stats or {}),
-                        "expected_users": [
-                            {"slug": p.slug, "username": p.username, "display_name": p.nickname or p.username}
-                            for p in profiles
-                        ],
-                    }
+                    run.stats = {**(run.stats or {}), "expected_users": _expected_users(profiles)}
                     run.stats = {**run.stats, "scope": _scope_of(run.stats)}
                     session.commit()
                 log_sink = self._new_run_log(run_id)
@@ -581,11 +580,7 @@ class RunService:
                     run.stats = {
                         **(run.stats or {}),
                         "expected_rows": [
-                            {
-                                "slug": spec.slug,
-                                "title": spec.name_template,
-                                "build": "shared" if spec.shared else "per_person",
-                            }
+                            self._expected_row(session, spec.slug, "shared" if spec.shared else "per_person")
                             for spec in (*ctx.config.per_person_rows(), *ctx.config.shared_rows())
                             if ctx.config.should_build(spec)
                         ],
@@ -665,7 +660,9 @@ class RunService:
                 # (or one it raised rather than logged) would leave the run's Log tab with no reason.
                 if log_sink is not None:
                     log_sink(problem_line(run_id, "error", f"The run failed: {error}"))
-                self._mark_run_error(run_id, {"error": error})
+                # Settling, as on the success path: a Cancel from here on must not write `Run.stats`.
+                self._settling.add(run_id)
+                await loop.run_in_executor(None, self._record_run_error, run_id, {"error": error})
                 # Both ways a run reaches `error` get the alert, and they are genuinely two paths: the
                 # engine returning a not-ok report, and it raising. Hooking only the tidy one would
                 # stay silent for exactly the failures worth waking up for.
@@ -777,14 +774,9 @@ class RunService:
                     # "Stopping…" until the FIRST one finished. The
                     # flag is still set below, so if it is already mid-start it bails there too.
                     if run.status == "queued":
-                        run.status = "aborted"
-                        run.finished_at = datetime.now(UTC)
                         run.stats = {**(run.stats or {}), "cancel_requested": True}
-                        session.commit()
-                        invalidate_report_cache()
+                        self._abort_unstarted(session, run)
                         logger.info("run {} cancelled while queued — it never started", run_id)
-                        self._bus.publish("run.progress", {"run_id": run_id, "status": "aborted"})
-                        self._bus.publish("run.finished", {"run_id": run_id, "status": "aborted"})
                         return True
                     run.stats = {**(run.stats or {}), "cancel_requested": True}
                     session.commit()
@@ -793,6 +785,30 @@ class RunService:
         self._bus.publish("run.progress", {"run_id": run_id, "status": "cancelling"})
         logger.info("run {} cancel requested", run_id)
         return True
+
+    def _abort_unstarted(self, session: Session, run: Run) -> None:
+        """Finish a run that was cancelled before anything was built, and announce it."""
+        run.status = "aborted"
+        run.finished_at = datetime.now(UTC)
+        session.commit()
+        invalidate_report_cache()
+        self._bus.publish("run.finished", {"run_id": run.id, "status": "aborted"})
+
+    def _record_run_error(self, run_id: int, stats: dict) -> None:
+        """`_mark_run_error`, retried. Never raises, so a failed run is still announced.
+
+        Blocks between attempts, so call it off the event loop.
+        """
+        for wait in (*_ERROR_WRITE_WAITS_S, None):
+            try:
+                self._mark_run_error(run_id, stats)
+                return
+            except Exception as e:
+                if wait is None:
+                    logger.error("run {}: could not record that it failed ({})", run_id, type(e).__name__)
+                    return
+                logger.warning("run {}: recording the failure failed, retrying ({})", run_id, type(e).__name__)
+                time.sleep(wait)
 
     def _mark_run_error(self, run_id: int, stats: dict) -> None:
         """Force a run to a finished error state with the given stats (a build failure)."""
