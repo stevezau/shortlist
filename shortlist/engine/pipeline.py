@@ -684,7 +684,7 @@ def _read_server(
         ctx.discover_watched = DiscoverWatched()
     # What the delivery libraries now hold — so the server can drop inbox candidates that have since
     # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
-    report.library_present = {(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx}
+    report.library_present = {(media_type, tmdb_id) for media_type, idx in library_index.items() for tmdb_id in idx}
     return seed_index, library_index, ctx.plex.owned_collections(LABEL_PREFIX)
 
 

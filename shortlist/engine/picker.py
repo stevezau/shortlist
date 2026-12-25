@@ -14,7 +14,7 @@ from __future__ import annotations
 import re
 
 from shortlist.engine import ranking
-from shortlist.engine.models import Candidate, MediaType, Pick, Seed
+from shortlist.engine.models import Candidate, Pick, Seed, TitleKey
 
 # Why a seedless pick is here, by the source that produced it. A seedless candidate has no "because
 # you watched X" to point at, but the reason must still be TRUE to its source — a blanket
@@ -154,8 +154,8 @@ def build_picks(
     k: int,
     *,
     theme_name: str | None = None,
-    theme_reasons: dict[tuple[MediaType, int], str] | None = None,
-    theme_named: frozenset[tuple[MediaType, int]] = frozenset(),
+    theme_reasons: dict[TitleKey, str] | None = None,
+    theme_named: frozenset[TitleKey] = frozenset(),
 ) -> list[Pick]:
     """The top ``k`` picks for a row: spread across the tastes that seeded them, each with a reason.
 
@@ -172,10 +172,10 @@ def build_picks(
     theme_reasons = theme_reasons or {}
     chosen: list[Candidate] = []
     if k > 0 and theme_named:
-        named = [c for c in candidates if (c.media_type, c.tmdb_id) in theme_named]
+        named = [c for c in candidates if c.key in theme_named]
         chosen = ranking.diversify_by_seed(named, k)
         if len(chosen) < k:
-            rest = [c for c in candidates if (c.media_type, c.tmdb_id) not in theme_named]
+            rest = [c for c in candidates if c.key not in theme_named]
             chosen = [*chosen, *ranking.diversify_by_seed(rest, k - len(chosen))]
     elif k > 0:
         chosen = ranking.diversify_by_seed(candidates, k)
@@ -194,8 +194,8 @@ def build_picks(
                     theme_reason(
                         c,
                         theme_name,
-                        theme_reasons.get((c.media_type, c.tmdb_id)),
-                        named=(c.media_type, c.tmdb_id) in theme_named,
+                        theme_reasons.get(c.key),
+                        named=c.key in theme_named,
                     )
                     if theme_name and "theme" in c.sources
                     else reason_for(c)
@@ -203,7 +203,7 @@ def build_picks(
                 media_type=c.media_type,
                 seed_tmdb_id=seed.tmdb_id if seed else None,
                 seed_title=seed.title if seed else None,
-                sources=sorted(c.sources | {"theme_named"} if (c.media_type, c.tmdb_id) in theme_named else c.sources),
+                sources=sorted(c.sources | {"theme_named"} if c.key in theme_named else c.sources),
                 affinity=c.affinity,
                 rating=c.rating,
                 year=c.year,

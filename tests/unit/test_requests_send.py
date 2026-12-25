@@ -29,7 +29,7 @@ from tests.unit.test_requests import (
 def _movies(*ids: int) -> dict:
     """Movies ranked in the order given: the first is the most wanted."""
     return {
-        (i, MediaType.MOVIE): MissingTitle(
+        (MediaType.MOVIE, i): MissingTitle(
             i, f"film {i}", MediaType.MOVIE, 2020, rating=8.0, vote_count=900, demand=len(ids) - n
         )
         for n, i in enumerate(ids)
@@ -45,7 +45,7 @@ class TestAccumulateRating:
         demand: requests_mod.DemandMap = {}
         for candidate in [unrated, rated] if unrated_first else [rated, unrated]:
             requests_mod.accumulate(demand, [candidate])
-        title = demand[(2, MediaType.MOVIE)]
+        title = demand[(MediaType.MOVIE, 2)]
         assert (title.rating, title.vote_count) == (8.0, 500)
 
 
@@ -165,7 +165,7 @@ def test_a_send_refused_by_the_real_guard_holds_that_title_on_the_next_run(reque
     monkeypatch.setattr(requests_mod, "SonarrClient", lambda *a, **k: fake)
     cfg = _cfg(sonarr=replace(SONARR, url="http://sonarr.test/"), sonarr_monitor="lastSeason", season_count=2)
     show = MissingTitle(1399, "a show", MediaType.SHOW, 2011, rating=9.0, vote_count=900, demand=2)
-    demand = {(1399, MediaType.SHOW): show}
+    demand = {(MediaType.SHOW, 1399): show}
     guard = AutomaticRequestGuard(request_env.state.sessions)
     _request_missing(cfg, FakeTmdb({1399: 81189}), demand, dry_run=False, acquisition_guard=guard)
     with request_env.state.sessions() as session:

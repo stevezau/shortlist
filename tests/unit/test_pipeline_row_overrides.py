@@ -1421,7 +1421,7 @@ class TestRequestsWiring:
                 RowSpec(slug="picked", name_template="Picked", size=5, media="both", request_overrides=overrides)
             ]
             pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
-            return {row.slug: {k[0] for k in row.demand} for row in captured["demand"]}.get("picked", set())
+            return {row.slug: {k[1] for k in row.demand} for row in captured["demand"]}.get("picked", set())
 
         assert demand_with(None) == {30, 40, 50}
         assert demand_with(RequestOverrides(skip_library_keys=("2",))) == {30, 50}

@@ -327,6 +327,10 @@ class Candidate:
     attributions: list[Attribution] = field(default_factory=list)
 
     @property
+    def key(self) -> TitleKey:
+        return (self.media_type, self.tmdb_id)
+
+    @property
     def seed_frequency(self) -> int:
         return len(self.seeds)
 
@@ -1325,6 +1329,10 @@ class MissingTitle:
     # surfaced for the owner but never auto-sent, since the Arr would refuse it until un-excluded.
     excluded: bool = False
 
+    @property
+    def key(self) -> TitleKey:
+        return (self.media_type, self.tmdb_id)
+
 
 @dataclass
 class RequestOutcome:
@@ -1341,6 +1349,10 @@ class RequestOutcome:
     # straight to the series/movie page: Sonarr has no id-based URL, only `/series/<slug>`. None when
     # the arr didn't resolve it (error) or for a source that doesn't report one.
     arr_slug: str | None = None
+
+    @property
+    def key(self) -> TitleKey:
+        return (self.media_type, self.tmdb_id)
 
 
 @dataclass
@@ -1394,7 +1406,7 @@ class RequestReport:
     # in Plex while it downloads — or ever, if unaired — so the Plex-presence prune never catches
     # it and the row would sit pending forever. Best-effort: empty when the reconcile skipped a
     # media type (none in this run's pool) or an Arr fetch failed (fail-open) — no drops that run.
-    arr_present: set[tuple[int, str]] = field(default_factory=set)
+    arr_present: set[TitleKey] = field(default_factory=set)
     # True when MDBList hit its daily request cap mid-run: the rating gate fell back to TMDB for the
     # rest, and the server raises a notification so the owner knows some ratings weren't the chosen
     # source tonight.
@@ -1915,7 +1927,7 @@ class RunReport:
     requests: RequestReport | None = None
     # (tmdb_id, media_type) the delivery libraries now hold. Lets the server prune inbox candidates
     # that have since arrived on the server (bought/grabbed elsewhere) so they stop lingering.
-    library_present: set[tuple[int, MediaType]] = field(default_factory=set)
+    library_present: set[TitleKey] = field(default_factory=set)
     error: str | None = None  # a run-level failure (e.g. the sweep itself could not run)
     # Why promotion was blocked this run, one entry per account whose share filter could not be
     # written — the accounts a row would otherwise be visible to. Without these the operator sees

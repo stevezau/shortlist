@@ -204,13 +204,13 @@ class EngineContext:
     # every user Shortlist has. Deleting on a partial picture would wipe live rows, so the default is
     # False and every other caller (direct engine runs, tests) only ever demotes.
     may_delete_orphans: bool = False
-    # (tmdb_id, media_type) the owner has already actioned in the Requests inbox — sent or rejected.
+    # Titles the owner has already actioned in the Requests inbox — sent or rejected.
     # Keeps a slow download from re-winning a request slot every night, and a "no" from being undone
     # by a later auto-send. Empty for direct engine runs, which have no inbox.
-    handled_requests: set[tuple[int, str]] = field(default_factory=set)
+    handled_requests: set[TitleKey] = field(default_factory=set)
     # Titles a send was refused for lately in a way that will repeat, each with why: they sit out
     # auto-send for a while instead of taking a slot every night (`requests.STANDING_REFUSALS`).
-    refused_requests: dict[tuple[int, str], Refusal] = field(default_factory=dict)
+    refused_requests: dict[TitleKey, Refusal] = field(default_factory=dict)
     acquisition_guard: AcquisitionGuard | None = None
     # MDBList client (cache-backed) for the chosen non-TMDB rating source; None when neither the
     # request gate nor row ordering asks for one, or no MDBList key is set. Built by the server

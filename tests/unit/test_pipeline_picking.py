@@ -1399,7 +1399,7 @@ class TestTheInboxNamesTheRowThatWanted:
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(30, MediaType.MOVIE)].why] == ["Tonight's picks"]
+        assert [why.row for why in row.demand[(MediaType.MOVIE, 30)].why] == ["Tonight's picks"]
 
 
 class TestRowsDifferingOnlyByLimitsShareOneGather:
