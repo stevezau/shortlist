@@ -1,6 +1,5 @@
 """Per-row overrides (mute, size, seeds, sources, libraries), shared rows, cancellation, and settings changes."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from datetime import date, timedelta
@@ -14,7 +13,6 @@ from shortlist.engine.delivery import (
 )
 from shortlist.engine.models import (
     MediaType,
-    Pick,
     PosterSpec,
     RowOverride,
     RowSpec,
@@ -23,10 +21,13 @@ from tests.conftest import NOW, fake_media_item, make_profile, make_watched, ple
 from tests.unit.candidates_support import FakeCurator
 from tests.unit.pipeline_support import (
     _ranked,
-    ctx,  # noqa: F401,
+    _serve_libraries,
+    capture_demand,
     label_collections,
+    radarr_requests,
     spy_build_picks,
 )
+from tests.unit.row_overrides_support import RowCtxHelpers
 
 
 class TestPerRowOverrides:
@@ -239,8 +240,7 @@ class TestPerRowOverrides:
         show_section.type = "show"
         show_section.title = "TV Shows"
         show_section.collections.return_value = []
-        ctx.plex.sections.return_value = [show_section]
-        ctx.plex.sections_by_type.return_value = {MediaType.SHOW: show_section}
+        _serve_libraries(ctx, show_section)
         ctx.plex.build_library_index.return_value = {900: 999, 30: 1030, 40: 1040}
         ctx.tmdb.suggestions.return_value = _ranked(
             [
@@ -297,8 +297,7 @@ class TestPerRowOverrides:
         show_section.type = "show"
         show_section.title = "TV Shows"
         show_section.collections.return_value = []
-        ctx.plex.sections.return_value = [show_section]
-        ctx.plex.sections_by_type.return_value = {MediaType.SHOW: show_section}
+        _serve_libraries(ctx, show_section)
         ctx.plex.build_library_index.return_value = {900: 999, 30: 1030, 40: 1040}
         ctx.tmdb.suggestions.return_value = _ranked(
             [
@@ -364,8 +363,7 @@ class TestPerRowOverrides:
         show_section.type = "show"
         show_section.title = "TV Shows"
         show_section.collections.return_value = []
-        ctx.plex.sections.return_value = [show_section]
-        ctx.plex.sections_by_type.return_value = {MediaType.SHOW: show_section}
+        _serve_libraries(ctx, show_section)
         ctx.plex.build_library_index.return_value = {900: 999, 30: 1030}
         ctx.config.max_seeds = 1
         ctx.config.watched_pct = 0.0
@@ -391,8 +389,7 @@ class TestPerRowOverrides:
         show_section.type = "show"
         show_section.title = "TV Shows"
         show_section.collections.return_value = []
-        ctx.plex.sections.return_value = [show_section]
-        ctx.plex.sections_by_type.return_value = {MediaType.SHOW: show_section}
+        _serve_libraries(ctx, show_section)
         ctx.plex.build_library_index.return_value = {900: 999, 30: 1030, 40: 1040}
         ctx.tmdb.suggestions.return_value = _ranked(
             [
@@ -441,11 +438,7 @@ class TestPerRowOverrides:
         movie_section.type, movie_section.title = "movie", "Movies"
         for sec in (show_section, movie_section):
             sec.collections.return_value = []
-        ctx.plex.sections.return_value = [movie_section, show_section]
-        ctx.plex.sections_by_type.return_value = {
-            MediaType.MOVIE: movie_section,
-            MediaType.SHOW: show_section,
-        }
+        _serve_libraries(ctx, movie_section, show_section)
         ctx.plex.build_library_index.return_value = {900: 999, 30: 1030, 40: 1040}
         ctx.tmdb.suggestions.return_value = _ranked(
             [
@@ -554,8 +547,7 @@ class TestPerRowOverrides:
         lib2.type = "movie"
         lib2.key = "2"  # the SECOND movie library — never returned by sections_by_type()
         lib2.title = "4K Movies"
-        ctx.plex.sections.return_value = [lib1, lib2]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: lib1}  # lowest-key only
+        _serve_libraries(ctx, lib1, lib2)
         ctx.plex.build_library_index.side_effect = lambda s: (
             {900: 999, 10: 1010, 20: 1020} if s is lib1 else {900: 999, 10: 2010, 20: 2020}
         )
@@ -596,8 +588,7 @@ class TestPerRowOverrides:
         lib2.type = "movie"
         lib2.key = "2"
         lib2.title = "4K Movies"
-        ctx.plex.sections.return_value = [lib1, lib2]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: lib1}
+        _serve_libraries(ctx, lib1, lib2)
         # Candidate 10 is in BOTH libraries; candidate 20 lives only in lib1.
         ctx.plex.build_library_index.side_effect = lambda s: (
             {900: 999, 10: 1010, 20: 1020} if s is lib1 else {900: 999, 10: 2010}
@@ -625,8 +616,7 @@ class TestPerRowOverrides:
         show_section.type = "show"
         show_section.key = "2"
         show_section.title = "TV Shows"
-        ctx.plex.sections.return_value = [movie_section, show_section]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movie_section, MediaType.SHOW: show_section}
+        _serve_libraries(ctx, movie_section, show_section)
         ctx.config.candidates_pre_rank = 5  # a tiny cut, so crowding-out is easy to trigger
         movies = {900: 999, **{i: 1000 + i for i in range(1, 60)}}
         shows = {5000: 5999, 5001: 5001}
@@ -733,8 +723,7 @@ class TestPerRowOverrides:
         show_section.type = "show"
         show_section.key = "2"
         show_section.title = "TV Shows"
-        ctx.plex.sections.return_value = [movie_section, show_section]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movie_section, MediaType.SHOW: show_section}
+        _serve_libraries(ctx, movie_section, show_section)
         movies = {900: 999, **{i: 1000 + i for i in range(1, 40)}}
         shows = {5000: 5999, **{5000 + i: 6000 + i for i in range(1, 40)}}
         ctx.plex.build_library_index.side_effect = lambda sec: movies if sec is movie_section else shows
@@ -774,8 +763,7 @@ class TestPerRowOverrides:
         """
         movies = MagicMock(type="movie", key="1", title="Movies")
         movies_4k = MagicMock(type="movie", key="2", title="4K Movies")
-        ctx.plex.sections.return_value = [movies, movies_4k]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies, movies_4k)
         # Disjoint catalogues: Movies holds tmdb 10-15, 4K holds tmdb 50-55 (seed 900 in both).
         idx_std = {900: 999, **{i: 1000 + i for i in range(10, 16)}}
         idx_4k = {900: 999, **{i: 2000 + i for i in range(50, 56)}}
@@ -805,8 +793,7 @@ class TestPerRowOverrides:
         Movies, Y to TV' with each library's own picks — not one merged list."""
         movies = MagicMock(type="movie", key="1", title="Movies")
         movies_4k = MagicMock(type="movie", key="2", title="4K Movies")
-        ctx.plex.sections.return_value = [movies, movies_4k]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies, movies_4k)
         idx_std = {900: 999, **{i: 1000 + i for i in range(10, 16)}}
         idx_4k = {900: 999, **{i: 2000 + i for i in range(50, 56)}}
         ctx.plex.build_library_index.side_effect = lambda sec: idx_std if sec is movies else idx_4k
@@ -836,8 +823,7 @@ class TestPerRowOverrides:
         in-place update on a big library runs for minutes, and "writing the row to Plex" alone could
         not say whether it was creating a row or swapping titles in one."""
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, **{i: 1000 + i for i in range(10, 16)}}
         pool = [{"id": i, "title": f"T{i}", "genre_ids": [], "vote_average": 8.0} for i in range(10, 16)]
         ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(pool)
@@ -1245,15 +1231,11 @@ class TestRequestsWiring:
         assert report.requests is None
 
     def test_a_pass_that_raises_reports_why_and_no_title(self, ctx: EngineContext, mock_plextv, monkeypatch):
-        from shortlist.engine.models import ArrTarget, RequestConfig
 
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
         self._suggest_a_missing_title(ctx)
-        ctx.config.requests = RequestConfig(
-            enabled=True,
-            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
-        )
+        ctx.config.requests = radarr_requests()
 
         def boom(*args, **kwargs):
             raise RuntimeError("no client")
@@ -1269,26 +1251,15 @@ class TestRequestsWiring:
         assert report.ok
 
     def test_enabled_run_feeds_missing_titles_to_the_request_pass(self, ctx: EngineContext, mock_plextv, monkeypatch):
-        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
+        from shortlist.engine.models import RequestReport
 
         sarah = make_profile("sarah", account_id=100)
         mock_plextv.users = [plextv_user(100, "sarah")]
         self._suggest_a_missing_title(ctx)
-        ctx.config.requests = RequestConfig(
-            enabled=True,
-            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
-        )
+        ctx.config.requests = radarr_requests()
 
-        captured = {}
         sentinel = RequestReport(considered=1)
-
-        def spy(cfg, tmdb, demand, *, dry_run, already_handled=None, **kw):
-            captured["demand"] = demand
-            captured["dry_run"] = dry_run
-            captured["already_handled"] = already_handled
-            return sentinel
-
-        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", spy)
+        captured = capture_demand(monkeypatch, sentinel)
 
         report = pipeline_mod.run(ctx, [sarah])
 
@@ -1312,7 +1283,6 @@ class TestRequestsWiring:
     def test_per_row_pool_attributes_tags_to_the_row_that_surfaced_the_title(
         self, ctx: EngineContext, mock_plextv, monkeypatch
     ):
-        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
         # Two rows for one user: a default one on tmdb_similar (all in-library, nothing missing) and
         # a "Hidden Gems" row on tmdb_discover that surfaces a MISSING title (id 30). The missing
@@ -1333,16 +1303,8 @@ class TestRequestsWiring:
         ctx.tmdb.discover.side_effect = lambda mt, gids, **kw: [
             {"id": 30, "title": "Missing Gem", "genre_ids": [], "vote_average": 8.4}
         ]
-        ctx.config.requests = RequestConfig(
-            enabled=True,
-            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
-        )
-        captured = {}
-        monkeypatch.setattr(
-            pipeline_mod.requests_mod,
-            "request_missing",
-            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) and RequestReport(),
-        )
+        ctx.config.requests = radarr_requests()
+        captured = capture_demand(monkeypatch)
 
         report = pipeline_mod.run(ctx, [sarah])
 
@@ -1357,14 +1319,12 @@ class TestRequestsWiring:
 
     def _demand_of_a_both_row(self, ctx: EngineContext, mock_plextv, monkeypatch, overrides) -> set:
         """Run one movies-and-TV row whose pool surfaces a missing film (30) and a missing show (40)."""
-        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
         movies = MagicMock(type="movie", key="1", title="Movies")
         shows = MagicMock(type="show", key="2", title="TV Shows")
         for section in (movies, shows):
             section.collections.return_value = []
-        ctx.plex.sections.return_value = [movies, shows]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
+        _serve_libraries(ctx, movies, shows)
         ctx.delivery_sections = [movies, shows]
         ctx.plex.build_library_index.return_value = {900: 999, 901: 998}
         ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(
@@ -1379,17 +1339,8 @@ class TestRequestsWiring:
         ctx.config.rows = [
             RowSpec(slug="picked", name_template="Picked", size=5, media="both", request_overrides=overrides)
         ]
-        ctx.config.requests = RequestConfig(
-            enabled=True,
-            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
-        )
-        captured = {}
-
-        def spy(cfg, tmdb, demand, **kw):
-            captured["demand"] = demand
-            return RequestReport()
-
-        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", spy)
+        ctx.config.requests = radarr_requests()
+        captured = capture_demand(monkeypatch)
         mock_plextv.users = [plextv_user(100, "sarah")]
 
         pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
@@ -1418,15 +1369,14 @@ class TestRequestsWiring:
         """TV Shows and Anime share a type, so #162 splits them off; the row's own group keeps the unchanged
         spec (every library's seeds) over Movies alone. With TV Shows off, a show only a TV watch led to must
         not be requested through that group just because Anime is still on."""
-        from shortlist.engine.models import ArrTarget, RequestConfig, RequestOverrides, RequestReport
+        from shortlist.engine.models import RequestOverrides
 
         movies = MagicMock(type="movie", key="1", title="Movies")
         tv = MagicMock(type="show", key="2", title="TV Shows")
         anime = MagicMock(type="show", key="3", title="Anime")
         for section in (movies, tv, anime):
             section.collections.return_value = []
-        ctx.plex.sections.return_value = [movies, tv, anime]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: tv}
+        _serve_libraries(ctx, movies, tv, anime)
         ctx.delivery_sections = [movies, tv, anime]
         indexes = {id(movies): {600: 9600}, id(tv): {800: 9800}, id(anime): {700: 9700}}
         ctx.plex.build_library_index.side_effect = lambda sec: indexes[id(sec)]
@@ -1443,18 +1393,9 @@ class TestRequestsWiring:
             make_watched("Anime Watch", days_ago=3, rating_key=9700, media_type=MediaType.SHOW),
         ]
         ctx.config.min_history = 1
-        ctx.config.requests = RequestConfig(
-            enabled=True,
-            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
-        )
+        ctx.config.requests = radarr_requests()
         mock_plextv.users = [plextv_user(100, "sarah")]
-        captured = {}
-
-        def spy(cfg, tmdb, demand, **kw):
-            captured["demand"] = demand
-            return RequestReport()
-
-        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", spy)
+        captured = capture_demand(monkeypatch)
 
         def demand_with(overrides):
             ctx.config.rows = [
@@ -1488,7 +1429,6 @@ class TestAutoUserTag:
         user_tag: str = "",
     ) -> set[str]:
         """Tags on the one missing title, for a single "gems" row that surfaced it."""
-        from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
         ctx.config.rows = [
             RowSpec(
@@ -1506,17 +1446,8 @@ class TestAutoUserTag:
         ctx.tmdb.discover.side_effect = lambda mt, gids, **kw: [
             {"id": 30, "title": "Missing Gem", "genre_ids": [], "vote_average": 8.4}
         ]
-        ctx.config.requests = RequestConfig(
-            enabled=True,
-            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
-            auto_user_tag=global_on,
-        )
-        captured = {}
-        monkeypatch.setattr(
-            pipeline_mod.requests_mod,
-            "request_missing",
-            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) and RequestReport(),
-        )
+        ctx.config.requests = radarr_requests(auto_user_tag=global_on)
+        captured = capture_demand(monkeypatch)
 
         pipeline_mod.run(ctx, [sarah])
 
@@ -1552,7 +1483,6 @@ class TestAutoUserTag:
         at the other, and every test either side of this stops at `MissingTitle.tags`. Runs the REAL
         request pass so a break anywhere in between shows up here."""
         from shortlist.engine import requests as requests_mod
-        from shortlist.engine.models import ArrTarget, RequestConfig
         from tests.unit.requests_support import FakeArr
 
         radarr = FakeArr()
@@ -1570,12 +1500,7 @@ class TestAutoUserTag:
         ctx.tmdb.discover.side_effect = lambda mt, gids, **kw: [
             {"id": 30, "title": "Missing Gem", "genre_ids": [], "vote_average": 9.0, "vote_count": 900}
         ]
-        ctx.config.requests = RequestConfig(
-            enabled=True,
-            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
-            auto_user_tag=True,
-            auto_min_demand=1,  # one person is enough, or nothing is SENT and there is no call to assert
-        )
+        ctx.config.requests = radarr_requests(auto_user_tag=True, auto_min_demand=1)
 
         pipeline_mod.run(ctx, [guest])
 
@@ -1608,7 +1533,7 @@ class TestEffectiveRowSources:
         assert srcs == ("tmdb_discover",)
 
 
-class TestASettingsChangeRebuildsTheRow:
+class TestASettingsChangeRebuildsTheRow(RowCtxHelpers):
     """Changing a setting that decides row contents must take effect on the next run.
 
     Freshness suppresses churn when nothing changed. It was also delaying changes made on purpose:
@@ -1621,8 +1546,7 @@ class TestASettingsChangeRebuildsTheRow:
 
     def _ctx(self, ctx: EngineContext, *, recency: float) -> None:
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, **{i: 2000 + i for i in range(10, 20)}}
         pool = [
             {
@@ -1643,23 +1567,6 @@ class TestASettingsChangeRebuildsTheRow:
         ctx.config.min_history = 1
         ctx.config.candidates_pre_rank = 50
         ctx.run_day = self.RUN_DAY
-
-    def _prior(self, recipe: str):
-        return [
-            Pick(
-                tmdb_id=t,
-                rating_key=2000 + t,
-                title=f"T{t}",
-                rank=i + 1,
-                reason="kept",
-                media_type=MediaType.MOVIE,
-                collection_slug="picked",
-                section_key="1",
-                library="Movies",
-                recipe=recipe,
-            )
-            for i, t in enumerate([10, 11, 12, 13])
-        ]
 
     def _run(self, ctx, mock_plextv):
         mock_plextv.users = [plextv_user(100, "sarah")]
@@ -1682,7 +1589,7 @@ class TestASettingsChangeRebuildsTheRow:
             resolve=_rating_key_resolver({}),
         )
         same = row_recipe(policy, ctx.config.rows[0])
-        ctx.previous_picks = {self.KEY: self._prior(same)}
+        ctx.previous_picks = {self.KEY: self._prior_movies([10, 11, 12, 13], recipe=same, key_base=2000)}
         ctx.previous_recipes = {self.KEY: same}
 
         assert self._run(ctx, mock_plextv) == [10, 11, 12, 13]
@@ -1691,7 +1598,9 @@ class TestASettingsChangeRebuildsTheRow:
         """The fix. The stored row was built at recency 0; tonight the row is at 1.0, so it must
         rebuild now rather than wait — and a frozen row would otherwise wait for ever."""
         self._ctx(ctx, recency=1.0)
-        ctx.previous_picks = {self.KEY: self._prior("media=movie|recency=0.0|stale")}
+        ctx.previous_picks = {
+            self.KEY: self._prior_movies([10, 11, 12, 13], recipe="media=movie|recency=0.0|stale", key_base=2000)
+        }
         ctx.previous_recipes = {self.KEY: "media=movie|recency=0.0|stale"}
 
         delivered = self._run(ctx, mock_plextv)
@@ -1704,7 +1613,7 @@ class TestASettingsChangeRebuildsTheRow:
         rebuild every row on every server the first night after an upgrade — the exact churn
         the cadence exists to prevent."""
         self._ctx(ctx, recency=1.0)
-        ctx.previous_picks = {self.KEY: self._prior("")}
+        ctx.previous_picks = {self.KEY: self._prior_movies([10, 11, 12, 13], recipe="", key_base=2000)}
         ctx.previous_recipes = {}
 
         assert self._run(ctx, mock_plextv) == [10, 11, 12, 13]
@@ -1713,7 +1622,7 @@ class TestASettingsChangeRebuildsTheRow:
         """Without this the row rebuilds on every run for ever, because the stored recipe never
         catches up with the settings."""
         self._ctx(ctx, recency=1.0)
-        ctx.previous_picks = {self.KEY: self._prior("stale")}
+        ctx.previous_picks = {self.KEY: self._prior_movies([10, 11, 12, 13], recipe="stale", key_base=2000)}
         ctx.previous_recipes = {self.KEY: "stale"}
         mock_plextv.users = [plextv_user(100, "sarah")]
 
@@ -1724,7 +1633,7 @@ class TestASettingsChangeRebuildsTheRow:
         assert len(recipes) == 1, f"one row delivered two recipes: {recipes}"
 
 
-class TestBuiltAtStamping:
+class TestBuiltAtStamping(RowCtxHelpers):
     """`built_at` says when a row's CONTENTS were last chosen — the clock the idle hold measures.
 
     Deliberately not "when were these picks last written": a carried-forward row is re-persisted
@@ -1736,8 +1645,7 @@ class TestBuiltAtStamping:
 
     def _ctx(self, ctx: EngineContext, *, refresh_days: int) -> None:
         movies = MagicMock(type="movie", key="1", title="Movies")
-        ctx.plex.sections.return_value = [movies]
-        ctx.plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
+        _serve_libraries(ctx, movies)
         ctx.plex.build_library_index.return_value = {900: 999, **{i: 2000 + i for i in range(10, 20)}}
         pool = [{"id": i, "title": f"T{i}", "genre_ids": [], "vote_average": 8.0} for i in range(10, 20)]
         ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(pool)
@@ -1773,23 +1681,7 @@ class TestBuiltAtStamping:
         the ceiling could never expire and nothing would ever look watched-since."""
         built = NOW - timedelta(days=9)
         self._ctx(ctx, refresh_days=0)  # frozen: always a reuse night
-        ctx.previous_picks = {
-            self.KEY: [
-                Pick(
-                    tmdb_id=t,
-                    rating_key=2000 + t,
-                    title=f"T{t}",
-                    rank=i + 1,
-                    reason="kept",
-                    media_type=MediaType.MOVIE,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    built_at=built,
-                )
-                for i, t in enumerate([17, 18, 19])
-            ]
-        }
+        ctx.previous_picks = {self.KEY: self._prior_movies([17, 18, 19], built_at=built, key_base=2000)}
         ctx.previous_recipes = {}
 
         assert {p.built_at for p in self._run(ctx, mock_plextv)} == {built}
@@ -1804,22 +1696,7 @@ class TestBuiltAtStamping:
         start (the cold branch stamps nothing either).
         """
         self._ctx(ctx, refresh_days=0)  # frozen: always a reuse night
-        ctx.previous_picks = {
-            self.KEY: [
-                Pick(
-                    tmdb_id=t,
-                    rating_key=2000 + t,
-                    title=f"T{t}",
-                    rank=i + 1,
-                    reason="kept",
-                    media_type=MediaType.MOVIE,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                )  # no built_at — a pre-0086 or cold-start row
-                for i, t in enumerate([17, 18, 19])
-            ]
-        }
+        ctx.previous_picks = {self.KEY: self._prior_movies([17, 18, 19], key_base=2000)}
         ctx.previous_recipes = {}
 
         assert {p.built_at for p in self._run(ctx, mock_plextv)} == {None}
@@ -1830,21 +1707,7 @@ class TestBuiltAtStamping:
         older than its contents and expire the ceiling early."""
         self._ctx(ctx, refresh_days=1)
         ctx.previous_picks = {
-            self.KEY: [
-                Pick(
-                    tmdb_id=t,
-                    rating_key=2000 + t,
-                    title=f"T{t}",
-                    rank=i + 1,
-                    reason="kept",
-                    media_type=MediaType.MOVIE,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    built_at=NOW - timedelta(days=9),
-                )
-                for i, t in enumerate([10, 11, 12])
-            ]
+            self.KEY: self._prior_movies([10, 11, 12], built_at=NOW - timedelta(days=9), key_base=2000)
         }
         ctx.previous_recipes = {}
 

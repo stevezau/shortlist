@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 from shortlist.engine.context import EngineContext
+from shortlist.engine.history import RatingsPolicy
 from shortlist.engine.models import EngineConfig, MediaType, RowSpec, WatchedItem
 from shortlist.engine.rows import RowPolicy, _rating_key_resolver
 from tests.conftest import MemorySnapshotStore, make_profile
@@ -74,26 +75,6 @@ def make_policy(*, sources: list[str], cfg_overrides: dict | None = None, curato
     )
 
 
-class _NativeCurator:
-    """A curator with its own web search, recording the guidance each call was handed."""
-
-    name = "native"
-    supports_native_web_search = True
-    can_complete = True
-    last_tokens = 0
-    last_output_tokens = 0
-
-    def __init__(self):
-        self.guidance_seen: list = []
-
-    def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
-        self.guidance_seen.append(guidance)
-        return []
-
-    def complete(self, system, user):
-        raise AssertionError("native search never asks for a plain completion")
-
-
 def _history() -> list[WatchedItem]:
     return [
         WatchedItem(
@@ -124,3 +105,6 @@ def _policy(*, sources=("llm_web",), favourite_count=4, older_count=0, **cfg):
 
 def _row(**kw) -> RowSpec:
     return RowSpec(slug="r", name_template="R", size=5, **kw)
+
+
+TRUSTED = RatingsPolicy(threshold=2, trusted=True)

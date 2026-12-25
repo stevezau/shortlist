@@ -128,7 +128,7 @@ describe("NeedsALook", () => {
   it("flags requested titles that nobody watched", async () => {
     renderPanel(
       report({
-        requests: { sent: 34, pending: 53, watched_after_sent: 0 },
+        requests: { sent: 40, pending: 53, watched_after_sent: 0, old_unwatched: 34 },
       }),
     );
 
@@ -141,7 +141,7 @@ describe("NeedsALook", () => {
   it("stays quiet about requests once one has been watched", async () => {
     renderPanel(
       report({
-        requests: { sent: 34, pending: 0, watched_after_sent: 1 },
+        requests: { sent: 34, pending: 0, watched_after_sent: 1, old_unwatched: 33 },
       }),
     );
 
@@ -152,7 +152,7 @@ describe("NeedsALook", () => {
   it("ignores a handful of requests, which prove nothing either way", async () => {
     renderPanel(
       report({
-        requests: { sent: 2, pending: 0, watched_after_sent: 0 },
+        requests: { sent: 2, pending: 0, watched_after_sent: 0, old_unwatched: 2 },
       }),
     );
 
@@ -253,13 +253,20 @@ describe("NeedsALook — the thresholds it acts on", () => {
     expect(await screen.findByText(/people who got picks watched none/)).toBeTruthy();
   });
 
+  it("says nothing about requests sent too recently to judge", async () => {
+    renderPanel(report({ requests: { sent: 34, pending: 0, watched_after_sent: 0, old_unwatched: 0 } }));
+
+    await screen.findByText(/people who got picks watched none/);
+    expect(screen.queryByText(/requested titles/)).toBeNull();
+  });
+
   it("needs five sent requests before calling them unwatched", async () => {
-    const requests = { sent: 5, pending: 0, watched_after_sent: 0 };
+    const requests = { sent: 5, pending: 0, watched_after_sent: 0, old_unwatched: 5 };
     renderPanel(report({ requests }));
     expect(await screen.findByText(/requested titles/)).toBeTruthy();
 
     cleanup();
-    renderPanel(report({ coverage: coverage({ users_idle: 0 }), requests: { ...requests, sent: 4 } }));
+    renderPanel(report({ coverage: coverage({ users_idle: 0 }), requests: { ...requests, old_unwatched: 4 } }));
     panelGone();
     expect(screen.queryByText(/requested titles/)).toBeNull();
   });

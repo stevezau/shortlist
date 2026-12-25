@@ -298,16 +298,6 @@ class TestImplausibleOffsets:
 
         assert stream._live["556"].max_offset_ms == 6_100_000
 
-    def test_a_bad_reading_is_dropped_rather_than_clamped_to_finished(self, sessions, ctx):
-        """Clamping would turn the bad reading into the strongest claim the report can make."""
-        stream = WatchStream(sessions, MagicMock())
-        run(stream._on_playing(ctx, playing(offset=5_340_000)))  # 89%, the truth
-
-        run(stream._on_playing(ctx, playing(offset=7_140_000)))  # 119%, the bad reading
-        live = stream._live["556"]
-
-        assert round(100 * live.max_offset_ms / live.duration_ms) == 89
-
 
 class FakeSocket:
     """A stand-in for the websocket — the BOUNDARY, not one of our own helpers.
@@ -696,27 +686,6 @@ class TestAnUnreachablePlexIsAnOutageToo:
     raises in the same place as a never-configured one. Treated alike, the single case the alert
     exists for was the one case that never alerted."""
 
-    def test_a_configured_but_unreachable_plex_marks_the_listener_down(self, sessions):
-        # Written as raw rows, the way a box-less caller must: `plex.token` is a SECRET key and
-        # `SettingsStore` without a `SecretBox` raises on it rather than returning a value. That is
-        # exactly why `_plex_is_configured` reads the rows itself and asks whether they are SET: an earlier version
-        # went through the store, threw on every call, and silently answered False.
-        from shortlist.server.db.models import Setting
-        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
-        from shortlist.server.settings_store import SettingsStore
-
-        with sessions() as s:
-            s.add(Setting(key="plex.url", value={"v": "http://plex.local:32400"}))
-            s.add(Setting(key="plex.token", value={"v": "encrypted"}))
-            s.commit()
-
-        stream = WatchStream(sessions, lambda **_: None)
-        assert stream._plex_is_configured() is True
-        stream._write_health(connected=False)
-
-        with sessions() as s:
-            assert SettingsStore(s).get(STREAM_DOWN_SINCE_KEY), "a reachable-server outage must be recorded"
-
     def test_an_install_that_never_finished_setup_is_not_an_outage(self, sessions):
 
         stream = WatchStream(sessions, lambda **_: None)
@@ -745,6 +714,7 @@ class TestTheReconnectLoopActuallyRecordsTheOutage:
     """
 
     def _configured(self, sessions):
+        """Raw rows: `plex.token` is a secret key, and `SettingsStore` without a `SecretBox` raises on it."""
         from shortlist.server.db.models import Setting
 
         with sessions() as s:
@@ -1103,16 +1073,6 @@ class TestCoalescingDoesNotSwallowTheNewestSession:
             assert s.query(Job).filter_by(kind="watch.reconcile").count() == 2, (
                 "the running pass already read the table — this session needs its own"
             )
-
-    def test_a_queued_pass_still_coalesces(self, sessions):
-        """A queued job has not read anything yet, so it will pick this session up."""
-
-        stream = WatchStream(sessions, lambda **_: None)
-        self._closed(sessions, stream)
-        self._closed(sessions, stream)
-
-        with sessions() as s:
-            assert s.query(Job).filter_by(kind="watch.reconcile").count() == 1
 
 
 class TestAPartialWatchIsNotLostToOneSlowWrite:

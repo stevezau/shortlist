@@ -141,7 +141,7 @@ export type WebPromptPreviewInput = Schemas["WebPromptPreviewIn"] & {
 /** The system prompt AI web search would send, the built-in wording, and whether instructions apply. */
 export type WebPromptPreview = { wide?: boolean } & Schemas["WebPromptPreviewOut"];
 /** A season a row can follow (GET /api/seasons): a built-in, or one of the owner's own (#137). */
-export type Season = Schemas["SeasonOut"];
+export type Season = Schemas["SeasonOut"] & { today: string };
 /** Where a seasonal row is today. */
 export type SeasonStatus = Schemas["SeasonStatusOut"];
 /** A ready-made season not added yet (GET /api/seasons/presets). */
@@ -355,6 +355,8 @@ export type RunUserResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
   cost: RunUserCost | null;
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunUserOut"];
 
 /** One SHARED row's slice of GET /api/runs/{id}.
@@ -364,6 +366,8 @@ export type RunUserResult = {
 export type RunSharedRowResult = {
   diff: RunDiff;
   breakdown: RunLibraryBreakdown[];
+  // Named here until the generated schema carries it.
+  shareable_error: string | null;
 } & Schemas["RunSharedRowOut"];
 
 /** GET /api/runs/{id} — the run, its per-user results, and every shared row it built. */
@@ -527,7 +531,10 @@ export type AssistantCredentialCreated = Schemas["CredentialOut"];
 
 export type AssistantConsentFlow = Schemas["ConsentFlowOut"] & { manage_scopes: Schemas["Capability"][] };
 
-export type AssistantChangeReview = Schemas["ChangeReviewOut"];
+export type AssistantChangeReview = Schemas["ChangeReviewOut"] & {
+  // Named here until the generated schema carries it.
+  lines: { change: string[]; access: string[]; after: string[] };
+};
 
 export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
 
@@ -557,7 +564,10 @@ export type ReportWindow = Schemas["EffectivenessReportOut"]["window"];
  * denominator describe the same picks. `per_user` carries counts and no rate — at these sample sizes
  * a percentage is noise dressed as precision, and sorting by it put 1/31 above 3/103.
  */
-export type EffectivenessReport = Schemas["EffectivenessReportOut"];
+export type EffectivenessReport = Schemas["EffectivenessReportOut"] & {
+  // Named here until the generated schema carries it.
+  requests: { old_unwatched: number };
+};
 
 /** GET /api/report/deleted-rows — pick history left behind by a row that no longer exists. */
 export type DeletedRowHistory = Schemas["DeletedRowOut"];
@@ -660,10 +670,16 @@ export type AuditEvent = Schemas["EventOut"];
  *  web search ran) and by AGE (legacy runs predate the token totals), so a model would either
  *  invent the absent ones or go stale. */
 export interface RunStats {
+  /** What the run was asked to cover, null meaning everything. Absent on older and assistant runs. */
+  requested?: { user_ids: number[] | null; collection_ids: number[] | null; dry_run: boolean };
   users_ok: number;
   users_error: number;
   /** Built nothing, but nothing went wrong (no row was due for them). Absent on legacy runs. */
   users_skipped?: number;
+  /** Shared rows, which the three counts of people leave out. Absent on legacy runs. */
+  shared_ok?: number;
+  shared_error?: number;
+  shared_skipped?: number;
   /** Titles added to rows across all users this run. */
   titles_added?: number;
   /** Titles rotated out of rows across all users this run. */

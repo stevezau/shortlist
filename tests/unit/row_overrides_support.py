@@ -30,11 +30,13 @@ class RowCtxHelpers:
         ctx.config.candidates_pre_rank = 50
         ctx.run_day = run_day  # a real day; 0 is the tests/direct "always refresh" sentinel
 
-    def _prior_movies(self, tmdb_ids):
+    def _prior_movies(self, tmdb_ids, *, recipe: str = "", built_at=None, key_base: int | None = None):
+        """The "picked" row a previous run stored in Movies. Each pick's ratingKey is ``key_base`` plus its
+        TMDB id, or 0 (no item on the server) without one."""
         return [
             Pick(
                 tmdb_id=t,
-                rating_key=0,
+                rating_key=0 if key_base is None else key_base + t,
                 title=f"T{t}",
                 rank=i + 1,
                 reason="kept",
@@ -42,6 +44,8 @@ class RowCtxHelpers:
                 collection_slug="picked",
                 section_key="1",
                 library="Movies",
+                recipe=recipe,
+                built_at=built_at,
             )
             for i, t in enumerate(tmdb_ids)
         ]
@@ -101,3 +105,24 @@ class RowCtxHelpers:
         ctx.previous_recipes = {("sarah", "picked", "1"): picks[0].recipe}
         titles = [strip_marker(t) for _library, t in user.placement_titles]
         return titles, picks, (user.trace.get("selection") or [{}])[0].get("decision")
+
+    def _ordered_row_ctx(self, ctx, pick_order: str, *, run_day: int = 5):
+        """`_movie_row_ctx`, but the pool carries DISTINCT ratings and years so an order is visible.
+
+        tmdb 10..19 get descending ratings (10 is best) and ascending years (19 is newest), so
+        "rating" and "newest" produce opposite orders. The ranking follows the ratings, so only "newest"
+        can be told apart from it here; rating order is tested on the two-seed row.
+        """
+        self._movie_row_ctx(ctx, refresh_days=1, run_day=run_day)
+        pool = [
+            {
+                "id": i,
+                "title": f"T{i}",
+                "genre_ids": [],
+                "vote_average": 9.5 - (i - 10) * 0.5,
+                "release_date": f"{2000 + i}-01-01",
+            }
+            for i in range(10, 20)
+        ]
+        ctx.tmdb.suggestions.side_effect = lambda tid, mt: _ranked(pool)
+        ctx.config.rows = [RowSpec(slug="picked", name_template="", size=5, media="movie", pick_order=pick_order)]

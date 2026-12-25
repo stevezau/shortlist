@@ -6,6 +6,7 @@ from loguru import logger
 
 import shortlist.logging_config as lc
 from shortlist.logging_config import LOG_LEVELS, configure_logging, normalize_level
+from tests.log_support import captured_messages
 
 
 class TestNormalizeLevel:
@@ -82,16 +83,14 @@ def test_apscheduler_per_firing_chatter_is_silenced():
 
 def test_a_live_level_change_leaves_other_sinks_in_place():
     # A run captures its warnings through a sink of its own, and the level can change while it is going.
-    captured: list[str] = []
-    other = logger.add(lambda message: captured.append(message.record["message"]), level="WARNING")
     try:
-        configure_logging("INFO")
-        configure_logging("DEBUG")
-        logger.warning("after two level changes")
+        with captured_messages() as captured:
+            configure_logging("INFO")
+            configure_logging("DEBUG")
+            logger.warning("after two level changes")
 
-        assert captured == ["after two level changes"]
+            assert captured == ["after two level changes"]
     finally:
-        logger.remove(other)
         configure_logging("INFO")
 
 

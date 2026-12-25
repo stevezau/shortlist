@@ -927,8 +927,10 @@ def poster_view(session: Session, collection: Collection) -> dict:
     """
     cfg = collection.poster or {}
     mode = (cfg.get("mode") or "").strip()
+    image_version = None
     if mode == "upload":
-        has_image = poster_service.has_upload(session, collection.id)
+        image_version = poster_service.upload_version(session, collection.id)
+        has_image = image_version is not None
     elif mode == "text":
         has_image = True
     elif mode in ("ai", "generate"):
@@ -943,6 +945,7 @@ def poster_view(session: Session, collection: Collection) -> dict:
         "subtitle": cfg.get("subtitle") or "",
         "style": cfg.get("style") or "",
         "has_image": has_image,
+        "image_version": image_version,
     }
 
 
@@ -1063,14 +1066,10 @@ def serialize_row(
         if collection.theme_id is not None and (collection.theme_mode or "fixed") == "fixed"
         else None
     )
-    # The most recent run that delivered picks for THIS row — so the Rows UI can link straight to what
-    # happened (the run detail groups its results by row). None until the row has ever built.
-    last_run_id = session.query(func.max(PickRow.run_id)).filter(PickRow.collection_slug == collection.slug).scalar()
     return {
         "id": collection.id,
         "slug": collection.slug,
         "name": name,
-        "last_run_id": last_run_id,
         "preview_titles": previews.get(collection.slug, []),
         "last_delivered_at": None if last_built is None else iso_utc(last_built),
         "build": collection.build,

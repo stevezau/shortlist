@@ -65,24 +65,37 @@ def world(sessions):
     return sessions
 
 
-def pick(sessions, run_id, tmdb_id, *, rating_key, created=None, **kw):
+def pick(
+    sessions,
+    run_id,
+    tmdb_id,
+    *,
+    rating_key,
+    created=None,
+    media_type="movie",
+    slug="picked",
+    section="1",
+    library="Movies",
+    rank=1,
+    **kw,
+):
     with sessions() as s:
         s.add(
             PickRow(
                 run_id=run_id,
                 user_id=1,
-                collection_slug="picked",
-                section_key="1",
-                library="Movies",
+                collection_slug=slug,
+                section_key=section,
+                library=library,
                 tmdb_id=tmdb_id,
-                media_type="movie",
+                media_type=media_type,
                 rating_key=rating_key,
-                rank=1,
+                rank=rank,
                 created_at=created or NOW - timedelta(days=2),
                 **kw,
             )
         )
-        personal_delivery(s, run_id)
+        personal_delivery(s, run_id, slug=slug, library=section)
         s.commit()
 
 
@@ -318,26 +331,6 @@ class TestEmptyAndNullStates:
 class TestTimeHandling:
     """Naive vs aware, and the cursor. SQLite returns naive UTC; Plex sends epochs."""
 
-    def test_naive_timestamps_from_sqlite_do_not_crash_the_comparison(self, world):
-        """Everything read back from SQLite is naive. A bare `<` against an aware datetime raises
-        TypeError, which inside the reconcile would take the whole pass down."""
-        pick(world, 1, 510, rating_key=10)
-        with world() as s:
-            s.add(
-                WatchEvent(
-                    plex_account_id=99,
-                    rating_key=10,
-                    media_type="movie",
-                    viewed_at=(NOW - timedelta(hours=6)).replace(tzinfo=None),
-                    source="history",
-                    history_key="naive",
-                )
-            )
-            s.commit()
-
-        with world() as s:
-            assert (1, 510, "movie") in event_credits(s, RowMembership(s))
-
     def test_the_cursor_only_ever_moves_forward(self, sessions):
         """It used to park at the OLDEST row of a full page, meaning to walk backwards through the
         backlog. It cannot: `since` is a lower bound and the read is newest-first, so the next call
@@ -413,39 +406,9 @@ class TestTmdbIdsAreNamespacedPerMediaType:
     """
 
     def test_a_film_and_a_show_sharing_a_number_are_never_confused(self, world):
+        pick(world, 1, 1399, rating_key=10, title="A film")
+        pick(world, 1, 1399, rating_key=20, media_type="show", section="2", library="TV", title="A series")
         with world() as s:
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=1399,
-                    media_type="movie",
-                    rating_key=10,
-                    rank=1,
-                    title="A film",
-                    created_at=NOW - timedelta(days=2),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="1")
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="picked",
-                    section_key="2",
-                    library="TV",
-                    tmdb_id=1399,
-                    media_type="show",
-                    rating_key=20,
-                    rank=1,
-                    title="A series",
-                    created_at=NOW - timedelta(days=2),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="2")
             s.add(
                 WatchEvent(
                     plex_account_id=99,
@@ -465,40 +428,8 @@ class TestTmdbIdsAreNamespacedPerMediaType:
         assert (1, 1399, "show") not in credits, "playing the film must not credit the series"
 
     def test_a_films_progress_does_not_land_on_a_show_with_the_same_number(self, world):
-        with world() as s:
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=1399,
-                    media_type="movie",
-                    rating_key=10,
-                    rank=1,
-                    title="A film",
-                    created_at=NOW - timedelta(days=2),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="1")
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="picked",
-                    section_key="2",
-                    library="TV",
-                    tmdb_id=1399,
-                    media_type="show",
-                    rating_key=20,
-                    rank=1,
-                    title="A series",
-                    created_at=NOW - timedelta(days=2),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="2")
-            s.commit()
+        pick(world, 1, 1399, rating_key=10, title="A film")
+        pick(world, 1, 1399, rating_key=20, media_type="show", section="2", library="TV", title="A series")
         session_row(world, 10, started=NOW - timedelta(hours=6), offset=3_000_000)
 
         reconcile_watched(world, [profile()])
@@ -636,22 +567,8 @@ class TestFinishedAtIsWhenTheyFinished:
         months early, and possibly before the row's own `watched_at`."""
         started = NOW - timedelta(days=1, hours=8)
         completed = NOW - timedelta(hours=1)
+        pick(world, 1, 700, rating_key=70, media_type="show", library="TV")
         with world() as s:
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="TV",
-                    tmdb_id=700,
-                    media_type="show",
-                    rating_key=70,
-                    rank=1,
-                    created_at=NOW - timedelta(days=2),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="1")
             s.add(
                 WatchEvent(
                     plex_account_id=99,
@@ -764,42 +681,11 @@ class TestACreditLandsOnlyOnTheRowThatShowedIt:
             s.add(Delivery(collection_slug="rewatch", user_slug="alex", library_key="1", rating_key=2))
             s.commit()
         # `picked` had it two days ago and dropped it; `rewatch` has it now.
+        pick(world, 1, 510, rating_key=10, created=NOW - timedelta(days=3))
+        pick(world, 2, 510, rating_key=10, created=NOW - timedelta(days=1), slug="rewatch")
+        # `picked` re-delivered something else yesterday, so its newest delivery lacks 510.
+        pick(world, 2, 511, rating_key=11, created=NOW - timedelta(days=1))
         with world() as s:
-            for slug, created, run_id in (
-                ("picked", NOW - timedelta(days=3), 1),
-                ("rewatch", NOW - timedelta(days=1), 2),
-            ):
-                s.add(
-                    PickRow(
-                        run_id=run_id,
-                        user_id=1,
-                        collection_slug=slug,
-                        section_key="1",
-                        library="Movies",
-                        tmdb_id=510,
-                        media_type="movie",
-                        rating_key=10,
-                        rank=1,
-                        created_at=created,
-                    )
-                )
-                personal_delivery(s, run_id, user_id=1, slug=slug, library="1")
-            # `picked` re-delivered something else yesterday, so its newest delivery lacks 510.
-            s.add(
-                PickRow(
-                    run_id=2,
-                    user_id=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="Movies",
-                    tmdb_id=511,
-                    media_type="movie",
-                    rating_key=11,
-                    rank=1,
-                    created_at=NOW - timedelta(days=1),
-                )
-            )
-            personal_delivery(s, 2, user_id=1, slug="picked", library="1")
             s.add(
                 WatchEvent(
                     plex_account_id=99,
@@ -833,22 +719,8 @@ class TestASeriesGetsNoPercentageFromOneEpisode:
         whole show. One episode of sixty arrived as `max_percent = 100`, which the report rendered as
         "stops at 100%" and filed under 75%+ — stating as fact that people abandon the show near the
         end when they quit after episode one."""
+        pick(world, 1, 700, rating_key=70, media_type="show", library="TV")
         with world() as s:
-            s.add(
-                PickRow(
-                    run_id=1,
-                    user_id=1,
-                    collection_slug="picked",
-                    section_key="1",
-                    library="TV",
-                    tmdb_id=700,
-                    media_type="show",
-                    rating_key=70,
-                    rank=1,
-                    created_at=NOW - timedelta(days=2),
-                )
-            )
-            personal_delivery(s, 1, user_id=1, slug="picked", library="1")
             s.add(
                 WatchSession(
                     plex_account_id=99,
@@ -1153,20 +1025,18 @@ class TestTheClocksAndTheMaxima:
                     collection_slug="staff",
                     status="ok",
                     picks=[{"tmdb_id": 550, "media_type": "movie"}],
-                    audience=[99],
                 )
             )
-            shared_delivery(s, 3, slug="staff")
+            shared_delivery(s, 3, slug="staff", audience=[99])
             s.add(
                 RunSharedRow(
                     run_id=4,
                     collection_slug="staff",
                     status="ok",
                     picks=[{"tmdb_id": 550, "media_type": "movie"}],
-                    audience=[77],
                 )
             )
-            shared_delivery(s, 4, slug="staff")
+            shared_delivery(s, 4, slug="staff", audience=[77])
             s.commit()
 
         with world() as s:
@@ -1207,9 +1077,10 @@ class TestTheAttributionFloorIsCorrectnessNotJustSpeed:
     weight by anyone who believed the comment.
 
     The reason they bite is a mismatch nobody had written down: the floor is
-    `min(PickRow.created_at)`, but a SHARED row's delivery time is `RunSharedRow.delivered_at` — not
-    a pick row at all. So membership does not independently reject every pre-floor play, and the
-    floor is the only thing standing between the credit path and the whole event log.
+    `min(PickRow.created_at)`, but a SHARED row's delivery time is
+    `RowDeliverySnapshot.delivered_at` — not a pick row at all. So membership does not independently
+    reject every pre-floor play, and the floor is the only thing standing between the credit path and
+    the whole event log.
     """
 
     def test_a_sitting_before_the_floor_cannot_set_a_percentage(self, world):

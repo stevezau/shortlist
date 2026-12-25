@@ -3,18 +3,16 @@
 Nothing hides an unlabelled collection, so it is deleted there and then rather than left for the sweep.
 """
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from unittest.mock import MagicMock
 
 import pytest
 
-from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import row_marker
-from shortlist.engine.models import EngineConfig, MediaType, RowSpec
+from shortlist.engine.models import EngineConfig, RowSpec
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import deliver_rows, picks, plex_mock
 
 
 def _collection(title: str, rating_key: int) -> MagicMock:
@@ -27,13 +25,8 @@ def _plex(movies: MagicMock, *, existing: list, applies: bool, smart: bool = Fal
     """A PMS whose create fails with a timeout, after making the collection when `applies`."""
     on_server = list(existing)
     movies.collections.side_effect = lambda: list(on_server)
-    plex = MagicMock(spec=PlexClient)
-    plex.sections.return_value = [movies]
-    plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
-    plex.find_owned_collections.return_value = []
-    plex.matches_section.return_value = True
+    plex = plex_mock(movies)
     plex.confirm_unlabelled.return_value = True
-    _labelling_plex_mock(plex)
     plex.fetch_items.return_value = ([MagicMock(ratingKey=1001)], [])
 
     def create(section, title, *_args):

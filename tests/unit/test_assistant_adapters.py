@@ -1,13 +1,10 @@
 """The assistant's adapters: each turns an intent into a prepared, approved, atomic change."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
-
 import time
 from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
-from loguru import logger
 from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
@@ -42,10 +39,8 @@ from shortlist.server.services.settings_mutations import apply_settings_in_sessi
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.services.setup_workflow import SetupReadiness
 from tests.db_helpers import create_schema, disposing_engine
-from tests.unit.assistant_fixtures import (
-    candidate,
-    setup_env,  # noqa: F401
-)
+from tests.log_support import captured_messages
+from tests.unit.assistant_fixtures import candidate
 
 
 @pytest.mark.parametrize(
@@ -119,6 +114,20 @@ def test_a_change_names_every_host_that_starts_receiving_prompts_or_queries(valu
         plan = SettingsAdapter(None).prepare(session, {"values": values})
 
     assert plan.requirements.destination_ids == destinations
+
+
+def test_planning_a_settings_change_looks_nothing_up(app_sessions, monkeypatch):
+    """The plan is made under SQLite's write lock, which a slow resolver must not hold."""
+
+    def lookup(*args, **kwargs):
+        raise AssertionError("a host was resolved inside the transaction")
+
+    monkeypatch.setattr("socket.getaddrinfo", lookup)
+
+    with app_sessions() as session:
+        mutation = prepare_settings_in_session(session, None, {"searxng.url": "http://searx.test:8080"})
+
+    assert mutation.values == {"searxng.url": "http://searx.test:8080"}
 
 
 @pytest.mark.parametrize("key", sorted(FETCHED_URL_KEYS))
@@ -465,13 +474,8 @@ def test_a_failed_setup_check_is_logged_by_type_only(setup_env, monkeypatch, ste
         raise RuntimeError("PRIVATE_DETAIL")
 
     monkeypatch.setattr(f"shortlist.server.assistant.maintenance_adapter.{target}", broken)
-    lines = []
-    sink = logger.add(lines.append, level="WARNING")
-    try:
-        with setup_env.sessions() as session, pytest.raises(ChangeError):
-            getattr(MaintenanceAdapter(SimpleNamespace(secrets=None)), step)(session, {"task": "setup.complete"})
-    finally:
-        logger.remove(sink)
+    with captured_messages() as lines, setup_env.sessions() as session, pytest.raises(ChangeError):
+        getattr(MaintenanceAdapter(SimpleNamespace(secrets=None)), step)(session, {"task": "setup.complete"})
 
     assert any("RuntimeError" in line for line in lines)
     assert not any("PRIVATE_DETAIL" in line for line in lines)

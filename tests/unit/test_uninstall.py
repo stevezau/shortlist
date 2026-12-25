@@ -103,6 +103,17 @@ class TestUninstall:
 
         assert r.status_code == 200
         body = r.json()
+        assert set(body) == {
+            "filters_restored",
+            "filters_skipped",  # left Plex for good — named, never silently dropped (#96)
+            "filters_unreachable",  # roster disagreed with our records — retryable, and NOT the same
+            "filters_failed",
+            "collections_deleted",
+            "collections_detail",  # the same collections by library and person, for the preview
+            "rows_disabled",
+            "dry_run",
+            "message",
+        }
         assert body["dry_run"] is True
         assert body["collections_deleted"] == ["✨ Picked for You"]  # ours only — Kometa untouched
         assert body["filters_restored"] == 1

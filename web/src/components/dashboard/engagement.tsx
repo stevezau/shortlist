@@ -93,12 +93,13 @@ function deadRows(rows: EffectivenessReport["per_row"]): Problem[] {
 function unwatchedRequests(
   requests: EffectivenessReport["requests"],
 ): Problem | null {
-  if (requests.sent < MIN_SENT_REQUESTS || requests.watched_after_sent > 0) return null;
+  // Only titles sent long enough ago to have been watched: one sent this morning says nothing yet.
+  if (requests.old_unwatched < MIN_SENT_REQUESTS || requests.watched_after_sent > 0) return null;
   return {
     key: "requests",
     text: (
       <>
-        <strong className="font-medium text-foreground">{requests.sent}</strong>{" "}
+        <strong className="font-medium text-foreground">{requests.old_unwatched}</strong>{" "}
         requested titles haven’t been watched
       </>
     ),

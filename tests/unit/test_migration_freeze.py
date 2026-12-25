@@ -458,6 +458,6 @@ def test_every_data_migration_is_named_in_a_test():
     assert missing <= UNTESTED_DML, (
         f"migration(s) {sorted(missing - UNTESTED_DML)} rewrite rows but no test builds their parent revision. "
         "upgrade_to(cfg, '<parent>'), seed the pre-state, upgrade and assert the post-state — use "
-        "test_migrations.py::_write_setting for settings, so the fixture cannot be an easier shape than "
+        "tests/migration_helpers.py::write_setting for settings, so the fixture cannot be an easier shape than "
         "the product writes."
     )

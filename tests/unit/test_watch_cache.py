@@ -6,105 +6,21 @@ makes the common night cheap. The danger is the opposite of a slow sync: a cache
 the WRONG set, which no user-visible symptom would announce.
 """
 
+# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
+
 from __future__ import annotations
 
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.clients.plex_pms import WatchedRead
 from shortlist.engine.models import MediaType, WatchedItem
-from shortlist.server.db.models import User, WatchedTitle, WatchSyncState
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
-from shortlist.server.services.on_server import OnServer
+from shortlist.server.db.models import WatchedTitle, WatchSyncState
 from shortlist.server.services.watch_cache import WatchCache
-from tests.db_helpers import disposing_engine
-
-SECTION = "1"
-
-
-@pytest.fixture
-def sessions(tmp_path: Path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        yield make_session_factory(engine)
-
-
-@pytest.fixture
-def user_id(sessions):
-    with sessions() as session:
-        user = User(username="sarah", slug="sarah", plex_account_id=1, user_type="shared", enabled=True)
-        session.add(user)
-        session.commit()
-        return user.id
-
-
-def profile():
-    return SimpleNamespace(username="sarah", slug="sarah")
-
-
-_SAME_AS_TMDB = object()
-
-
-def watched(title: str, *, tmdb_id: int, days_ago: float = 1, rating_key=_SAME_AS_TMDB) -> WatchedItem:
-    """A watched title. `rating_key=None` really means none — the default mirrors tmdb_id."""
-    return WatchedItem(
-        title=title,
-        media_type=MediaType.MOVIE,
-        watched_at=datetime.now(UTC) - timedelta(days=days_ago),
-        tmdb_id=tmdb_id,
-        rating_key=tmdb_id if rating_key is _SAME_AS_TMDB else rating_key,
-    )
-
-
-def sync(
-    cache,
-    sessions,
-    user_id,
-    items,
-    *,
-    reconcile=False,
-    section=SECTION,
-    covers_window=True,
-    library="",
-    on_server=None,
-    capture=None,
-):
-    """Run one section sync against a reader that returns `items`.
-
-    `capture` collects one entry per read made, so a test can count them.
-
-    `covers_window` is the reader's claim that it saw the whole library. The cache deletes only after a
-    read that makes it; pass False to model a truncated walk.
-
-    A healthy PMS is this with its defaults: an un-watched title is simply absent from the next call. Whether
-    the real `PlexClient.watched_titles` claims coverage only when it has it is covered against real HTTP in
-    `test_clients_watched.py::TestWatchedWindowCoverage`.
-    """
-
-    def read():
-        if capture is not None:
-            capture.append("read")
-        return WatchedRead(items=list(items), covers_window=covers_window)
-
-    with sessions() as session:
-        outcome = cache.sync_section(
-            session,
-            profile(),
-            user_id,
-            section,
-            MediaType.MOVIE,
-            read,
-            library=library,
-            reconcile=reconcile,
-            on_server=on_server,
-        )
-        session.commit()
-    return outcome
+from tests.log_support import captured_messages
+from tests.unit.watch_cache_support import SECTION, profile, server_with, sessions, sync, user_id, watched  # noqa: F401
 
 
 class TestCorrectness:
@@ -148,18 +64,14 @@ class TestCorrectness:
         sync(cache, sessions, user_id, full)
 
         answers = [[], full]  # the truncated answer first, the truth on the confirming read
-        with sessions() as session:
-            cache.sync_section(
-                session,
-                profile(),
-                user_id,
-                SECTION,
-                MediaType.MOVIE,
-                lambda: WatchedRead(items=list(answers.pop(0)), covers_window=True),
-                reconcile=True,
-                on_server=server_with(1, 2, 3),
-            )
-            session.commit()
+        sync(
+            cache,
+            sessions,
+            user_id,
+            reader=lambda: WatchedRead(items=list(answers.pop(0)), covers_window=True),
+            reconcile=True,
+            on_server=server_with(1, 2, 3),
+        )
 
         with sessions() as session:
             assert {r.title for r in session.query(WatchedTitle).all()} == {"Heat", "Dune", "Alien"}
@@ -231,18 +143,14 @@ class TestCorrectness:
                 raise TimeoutError("PMS went away")
             return WatchedRead(items=[], covers_window=True)
 
-        with sessions() as session:
-            cache.sync_section(
-                session,
-                profile(),
-                user_id,
-                SECTION,
-                MediaType.MOVIE,
-                read,
-                reconcile=True,
-                on_server=server_with(1, 2, 3),
-            )
-            session.commit()
+        sync(
+            cache,
+            sessions,
+            user_id,
+            reader=read,
+            reconcile=True,
+            on_server=server_with(1, 2, 3),
+        )
 
         assert len(calls) == 2
         with sessions() as session:
@@ -257,18 +165,14 @@ class TestCorrectness:
 
         answers = [WatchedRead(items=[], covers_window=True), []]
 
-        with sessions() as session:
-            cache.sync_section(
-                session,
-                profile(),
-                user_id,
-                SECTION,
-                MediaType.MOVIE,
-                lambda: answers.pop(0),
-                reconcile=True,
-                on_server=server_with(1, 2, 3),
-            )
-            session.commit()
+        sync(
+            cache,
+            sessions,
+            user_id,
+            reader=lambda: answers.pop(0),
+            reconcile=True,
+            on_server=server_with(1, 2, 3),
+        )
 
         with sessions() as session:
             assert session.query(WatchedTitle).count() == 3
@@ -287,18 +191,14 @@ class TestCorrectness:
             reads.append("read")
             return WatchedRead(items=full[:2], covers_window=True)
 
-        with sessions() as session:
-            cache.sync_section(
-                session,
-                profile(),
-                user_id,
-                SECTION,
-                MediaType.MOVIE,
-                read,
-                reconcile=True,
-                on_server=server_with(1, 2, 3, 4),
-            )
-            session.commit()
+        sync(
+            cache,
+            sessions,
+            user_id,
+            reader=read,
+            reconcile=True,
+            on_server=server_with(1, 2, 3, 4),
+        )
 
         assert len(reads) == 1, "an exact halving triggered a confirming read"
         with sessions() as session:
@@ -316,18 +216,14 @@ class TestCorrectness:
             reads.append("read")
             return WatchedRead(items=full[:2], covers_window=True)
 
-        with sessions() as session:
-            cache.sync_section(
-                session,
-                profile(),
-                user_id,
-                SECTION,
-                MediaType.MOVIE,
-                read,
-                reconcile=True,
-                on_server=server_with(1, 2, 3, 4),
-            )
-            session.commit()
+        sync(
+            cache,
+            sessions,
+            user_id,
+            reader=read,
+            reconcile=True,
+            on_server=server_with(1, 2, 3, 4),
+        )
 
         assert len(reads) == 1, "a routine un-watch triggered a confirming read"
         with sessions() as session:
@@ -356,8 +252,8 @@ class TestCorrectness:
         def boom():
             raise RuntimeError("PMS is down")
 
-        with sessions() as session, pytest.raises(RuntimeError):
-            cache.sync_section(session, profile(), user_id, SECTION, MediaType.MOVIE, boom)
+        with pytest.raises(RuntimeError):
+            sync(cache, sessions, user_id, reader=boom)
 
         with sessions() as session:
             state = session.query(WatchSyncState).one()
@@ -411,18 +307,14 @@ class TestUnwatching:
         cache = WatchCache()
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1, days_ago=2), watched("Dune", tmdb_id=2, days_ago=2)])
 
-        with sessions() as session:
-            cache.sync_section(
-                session,
-                profile(),
-                user_id,
-                SECTION,
-                MediaType.MOVIE,
-                lambda: [watched("Heat", tmdb_id=1, days_ago=1)],
-                reconcile=True,
-                on_server=server_with(1, 2),
-            )
-            session.commit()
+        sync(
+            cache,
+            sessions,
+            user_id,
+            reader=lambda: [watched("Heat", tmdb_id=1, days_ago=1)],
+            reconcile=True,
+            on_server=server_with(1, 2),
+        )
 
         with sessions() as session:
             assert {row.title for row in session.query(WatchedTitle).all()} == {"Heat", "Dune"}
@@ -707,18 +599,15 @@ class TestAMarkedWatchedShowGetsItsRealDate:
     """
 
     def _sync(self, cache, sessions, user_id, items, repair=None):
-        with sessions() as session:
-            cache.sync_section(
-                session,
-                profile(),
-                user_id,
-                SECTION,
-                MediaType.SHOW,
-                lambda: WatchedRead(items=list(items), covers_window=True),
-                repair_dates=repair,
-                reconcile=True,
-            )
-            session.commit()
+        sync(
+            cache,
+            sessions,
+            user_id,
+            reader=lambda: WatchedRead(items=list(items), covers_window=True),
+            media_type=MediaType.SHOW,
+            repair_dates=repair,
+            reconcile=True,
+        )
 
     def test_the_count_rising_with_a_frozen_date_takes_the_episode_date(self, sessions, user_id):
         cache = WatchCache()
@@ -909,17 +798,14 @@ class TestAFutureDateIsNeverKept:
     _FUTURE = datetime.now(UTC) + timedelta(days=3750)
 
     def _sync(self, cache, sessions, user_id, items):
-        with sessions() as session:
-            cache.sync_section(
-                session,
-                profile(),
-                user_id,
-                SECTION,
-                MediaType.SHOW,
-                lambda: WatchedRead(items=list(items), covers_window=True),
-                reconcile=True,
-            )
-            session.commit()
+        sync(
+            cache,
+            sessions,
+            user_id,
+            reader=lambda: WatchedRead(items=list(items), covers_window=True),
+            media_type=MediaType.SHOW,
+            reconcile=True,
+        )
 
     def _viewed_at(self, sessions, user_id, rating_key):
         with sessions() as session:
@@ -958,18 +844,15 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
 
         def sync_show(viewed: int) -> None:
             item = replace(show("Removed", rating_key=8, viewed=viewed, leaf=30, watched_at=watched_at), watch_count=1)
-            with sessions() as session:
-                cache.sync_section(
-                    session,
-                    profile(),
-                    user_id,
-                    SECTION,
-                    MediaType.SHOW,
-                    lambda: WatchedRead(items=[item], covers_window=True),
-                    repair_dates=lambda keys: asked.append(set(keys)) or {},
-                    reconcile=True,
-                )
-                session.commit()
+            sync(
+                cache,
+                sessions,
+                user_id,
+                reader=lambda: WatchedRead(items=[item], covers_window=True),
+                media_type=MediaType.SHOW,
+                repair_dates=lambda keys: asked.append(set(keys)) or {},
+                reconcile=True,
+            )
 
         sync_show(5)  # five episodes watched
         sync_show(0)  # then those five deleted: Plex keeps the show's date, the count falls to 0
@@ -979,11 +862,6 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
         assert (item.viewed_leaf_count, item.leaf_count, item.watch_count) == (0, 30, 1)
         assert abs((item.watched_at - watched_at).total_seconds()) < 1, "a falling count must not re-date it"
         assert asked == [], "a falling count is not a newly marked series"
-
-
-def server_with(*tmdb_ids: int, placeholders: tuple[int, ...] = ()) -> OnServer:
-    """What the server holds: these titles as real items, and these rating keys as Agregarr placeholders."""
-    return OnServer(titles=frozenset(tmdb_ids), placeholders=frozenset(placeholders))
 
 
 class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
@@ -1021,8 +899,6 @@ class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
 
     def test_a_transferred_row_is_kept_and_a_plex_recorded_one_is_dropped(self, sessions, user_id):
         """Copied history has no Plex record, so the normal sync cannot read it back from the live copy."""
-        from datetime import UTC, datetime
-
         cache = WatchCache()
         self._two_in_a_dead_library(cache, sessions, user_id)
         with sessions() as session:
@@ -1054,16 +930,14 @@ class TestADeadLibraryKeepsWatchesOfTitlesGoneFromTheServer:
     def test_a_show_is_judged_against_the_shows_not_the_films(self, sessions, user_id):
         cache = WatchCache()
         sync(cache, sessions, user_id, [watched("Heat", tmdb_id=1)], section="1")
-        with sessions() as session:
-            cache.sync_section(
-                session,
-                profile(),
-                user_id,
-                "2",
-                MediaType.SHOW,
-                lambda: WatchedRead(items=[watched("Dune", tmdb_id=2)], covers_window=True),
-            )
-            session.commit()
+        sync(
+            cache,
+            sessions,
+            user_id,
+            reader=lambda: WatchedRead(items=[watched("Dune", tmdb_id=2)], covers_window=True),
+            section="2",
+            media_type=MediaType.SHOW,
+        )
 
         dropped, titles = self._sweep(
             cache, sessions, user_id, {MediaType.MOVIE: server_with(2), MediaType.SHOW: server_with(9)}
@@ -1248,9 +1122,7 @@ class TestAWatchSurvivesTheTitleLeaving:
         sync(cache, sessions, user_id, cached)
         now_watched = [cached[3], *[watched(f"New{n}", tmdb_id=100 + n) for n in range(10)]]
         reads: list = []
-        messages: list[str] = []
-        sink = logger.add(lambda m: messages.append(str(m)), level="WARNING")
-        try:
+        with captured_messages() as messages:
             sync(
                 cache,
                 sessions,
@@ -1260,8 +1132,6 @@ class TestAWatchSurvivesTheTitleLeaving:
                 capture=reads,
                 on_server=server_with(1, 2, 3, 4),
             )
-        finally:
-            logger.remove(sink)
 
         assert len(reads) <= 2
         assert not [m for m in messages if "keeping them" in m]

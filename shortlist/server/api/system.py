@@ -126,7 +126,7 @@ class ApiTokenCreatedOut(PassthroughModel):
 
 
 @_authed.post("/api-token", response_model=ApiTokenCreatedOut)
-async def create_api_token(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
+def create_api_token(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Generate (or replace) the owner API token. Stored encrypted at rest; regenerating invalidates
     the previous token immediately."""
     token = API_TOKEN_PREFIX + pysecrets.token_urlsafe(32)
@@ -148,7 +148,7 @@ class ApiTokenRevokedOut(PassthroughModel):
 
 
 @_authed.delete("/api-token", response_model=ApiTokenRevokedOut)
-async def revoke_api_token(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
+def revoke_api_token(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Revoke the API token. Any script still using it gets 401 on its next call."""
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
@@ -553,14 +553,17 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
     # the Plex phases leaves `rows_disabled == 0` with the schedule still armed, so the nightly run
     # rebuilds the collections and re-merges the excludes the operator just paid to remove. The 500
     # says "run it again to finish the rest"; the scheduler could get there first.
-    with state.sessions() as session:
-        enabled_rows = session.query(Collection).filter_by(enabled=True).all()
-        rows_disabled = len(enabled_rows)
-        if not body.dry_run:
-            for row in enabled_rows:
-                row.enabled = False
-            SettingsStore(session).set(UNINSTALLED_AT_KEY, datetime.now(UTC).isoformat())
-            session.commit()
+    def switch_rows_off() -> int:
+        with state.sessions() as session:
+            enabled_rows = session.query(Collection).filter_by(enabled=True).all()
+            if not body.dry_run:
+                for row in enabled_rows:
+                    row.enabled = False
+                SettingsStore(session).set(UNINSTALLED_AT_KEY, datetime.now(UTC).isoformat())
+                session.commit()
+            return len(enabled_rows)
+
+    rows_disabled = await asyncio.to_thread(switch_rows_off)
     if not body.dry_run:
         rebuild_schedule(request.app)
         emit(f"Switched off {rows_disabled} row{'' if rows_disabled == 1 else 's'} and cleared their schedules")
@@ -834,15 +837,19 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
     async with writer:
         result, per_user, fatal = await asyncio.get_running_loop().run_in_executor(None, do_uninstall)
     actor = actor_of(auth, request)
-    with state.sessions() as session:
-        for entry in per_user:
-            add_audit(session, "uninstall.user", "warning", **entry, actor=actor)
-        summary = dict(result)
-        if fatal is not None:
-            # Without this the audit row asserts a clean uninstall that actually died partway.
-            summary["stopped_by"] = redact(f"{type(fatal).__name__}: {fatal}")
-        add_audit(session, "system.uninstall", "warning", **summary, actor=actor)
-        session.commit()
+
+    def record() -> None:
+        with state.sessions() as session:
+            for entry in per_user:
+                add_audit(session, "uninstall.user", "warning", **entry, actor=actor)
+            summary = dict(result)
+            if fatal is not None:
+                # Without this the audit row asserts a clean uninstall that actually died partway.
+                summary["stopped_by"] = redact(f"{type(fatal).__name__}: {fatal}")
+            add_audit(session, "system.uninstall", "warning", **summary, actor=actor)
+            session.commit()
+
+    await asyncio.to_thread(record)
     if fatal is not None:
         detail = redact(f"{type(fatal).__name__}: {fatal}")
         logger.error("UNINSTALL stopped partway: {} — partial result {}", detail, result)
@@ -930,8 +937,17 @@ async def restore_backup_endpoint(
     from shortlist.server.services.backup import BackupFromNewerVersion, request_restore
 
     state = request.app.state
+
+    def request_and_record() -> bool:
+        if not request_restore(state.config_dir, body.name):
+            return False
+        with state.sessions() as session:
+            add_audit(session, "backup.restore_requested", "warning", backup=body.name, actor=actor_of(auth, request))
+            session.commit()
+        return True
+
     try:
-        ok = await asyncio.get_running_loop().run_in_executor(None, request_restore, state.config_dir, body.name)
+        ok = await asyncio.to_thread(request_and_record)
     except BackupFromNewerVersion:
         raise HTTPException(
             status_code=409,
@@ -939,9 +955,6 @@ async def restore_backup_endpoint(
         ) from None
     if not ok:
         raise HTTPException(status_code=404, detail="backup not found")
-    with state.sessions() as session:
-        add_audit(session, "backup.restore_requested", "warning", backup=body.name, actor=actor_of(auth, request))
-        session.commit()
     return {
         "restored": body.name,
         "message": (
@@ -977,7 +990,7 @@ async def pending_restore_endpoint(request: Request) -> dict:
 
 
 @_authed.delete("/backups/restore", response_model=PendingRestoreOut)
-async def cancel_restore_endpoint(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
+def cancel_restore_endpoint(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> dict:
     """Cancel the restore waiting for the next start. Nothing has been changed yet, so nothing is undone."""
     from shortlist.server.services.backup import cancel_restore
 

@@ -537,6 +537,8 @@ RunTrigger = Literal["schedule", "manual", "wizard", "resume", "assistant", "req
 
 class Run(Base):
     __tablename__ = "runs"
+    #: A cleared run's id still names it in the paid-call ledger and the change log, so it is never reissued.
+    __table_args__: ClassVar[dict[str, bool]] = {"sqlite_autoincrement": True}
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     trigger: Mapped[str] = mapped_column(String(16))  # a `RunTrigger`
@@ -645,19 +647,6 @@ class RunSharedRow(Base):
     trace: Mapped[dict] = mapped_column(JSON, default=dict, deferred=True, server_default="{}")
     #: The delivered picks, same field set the API renders for a user's picks.
     picks: Mapped[list] = mapped_column(JSON, default=list, server_default="[]")
-    #: Which plex account ids could SEE this row when it was delivered; NULL = everyone, and also what
-    #: every pre-0076 row carries. `collection_audience` is current state with no history, so without
-    #: this snapshot, adding someone to a subset row today would retroactively credit their older
-    #: watches to a row they could not see at the time.
-    audience: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
-    #: Who had this row switched OFF at delivery — a deny-list, kept separate from `audience`.
-    #:
-    #: Folding mutes into `audience` forced a PUBLIC row to stop saying "everyone" the moment one
-    #: person muted it: the snapshot became a concrete list of whoever existed that night, so anyone
-    #: invited afterwards was permanently outside it and could never be credited for that row. The
-    #: miss is silent and unrecoverable, because credit is decided from the past and a watched title
-    #: is never re-delivered.
-    muted: Mapped[list | None] = mapped_column(JSON, nullable=True, default=None)
     #: When this row's contents actually landed on Plex — NOT `Run.started_at`.
     #:
     #: The per-person path learned this the hard way and wrote it down: a run persists each row as it
@@ -692,7 +681,7 @@ class PickRow(Base):
     # identifies a title — the staleness guard reads these back and would otherwise let a movie
     # suppress the show that shares its number.
     media_type: Mapped[str] = mapped_column(String(16))  # no default: a forgotten one is the bug
-    rating_key: Mapped[int] = mapped_column(Integer)
+    rating_key: Mapped[int] = mapped_column(Integer, index=True)
     rank: Mapped[int] = mapped_column(Integer)
     # Which row this pick belongs to (Collection.slug). Blank means the default row; the
     # user page groups a person's picks by this so each row shows its own titles.

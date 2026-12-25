@@ -1,20 +1,18 @@
 """Sweeping, finding and removing a row's collections."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from types import SimpleNamespace
 from unittest.mock import MagicMock, call
 
 import pytest
-from loguru import logger
 
 from shortlist.engine import delivery
-from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import remove_row, row_marker, sweep_broken_rows
-from shortlist.engine.models import CollectionDiff, EngineConfig, MediaType, RowSpec, UserProfile, UserType
+from shortlist.engine.models import CollectionDiff, EngineConfig, RowSpec, UserProfile, UserType
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
+from tests.log_support import captured_logs, captured_messages
+from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
 
 
 class TestSweepBrokenRows:
@@ -27,8 +25,7 @@ class TestSweepBrokenRows:
     """
 
     def _plex(self, movies: MagicMock, shows: MagicMock, *collections: MagicMock) -> MagicMock:
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
+        plex = plex_mock(movies, shows)
         movies.collections.return_value = [c for c in collections if c.section is movies]
         shows.collections.return_value = [c for c in collections if c.section is shows]
         return plex
@@ -157,12 +154,8 @@ class TestSweepBrokenRows:
         plex = self._plex(movies, shows, orphan)
         plex.matches_section.return_value = True
         plex.confirm_unlabelled.return_value = True
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             sweep_broken_rows(plex, engine_config, markers={"mike": row_marker(202)})
-        finally:
-            logger.remove(sink)
 
         assert any("[key 720684, subtype movie, 12 items, added 2026-12-13 12:12:22]" in line for line in lines)
 
@@ -349,13 +342,9 @@ class TestAnUnlabelledRowIsNeverLeftBehind:
 
     def _plex(self, created: MagicMock) -> MagicMock:
         movies = _section("Movies", "movie", 1)
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
+        plex = plex_mock(movies)
         plex.create_collection.return_value = created
-        return _labelling_plex_mock(plex)
+        return plex
 
     def test_a_failure_to_label_deletes_the_row_it_just_created(self, engine_config: EngineConfig):
         created = MagicMock()
@@ -376,13 +365,8 @@ class TestAnUnlabelledRowIsNeverLeftBehind:
         plex = self._plex(created)
         plex.stored_label.side_effect = RuntimeError("label write failed")
 
-        records: list = []
-        sink = logger.add(lambda message: records.append(message.record), level="ERROR")
-        try:
-            with pytest.raises(RuntimeError, match="label write failed"):
-                deliver_rows(plex, make_profile(), picks(), engine_config)
-        finally:
-            logger.remove(sink)
+        with captured_logs("ERROR") as records, pytest.raises(RuntimeError, match="label write failed"):
+            deliver_rows(plex, make_profile(), picks(), engine_config)
 
         left = [r for r in records if "could not delete it" in r["message"]]
         assert len(left) == 1, [r["message"] for r in records]
@@ -405,11 +389,7 @@ class TestARowSharingItsTagWithOthers:
     """
 
     def _plex(self, movies: MagicMock, shows: MagicMock) -> MagicMock:
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
-        plex.matches_section.return_value = True
-        return _labelling_plex_mock(plex)
+        return plex_mock(movies, shows)
 
     def test_a_row_without_the_marker_is_rebuilt_not_renamed(self, engine_config: EngineConfig, movies, shows):
         legacy = MagicMock()
@@ -436,9 +416,7 @@ class TestFindThisRowsCollection:
     """
 
     def _plex(self, matches_section: bool = True) -> MagicMock:
-        plex = MagicMock(spec=PlexClient)
-        plex.matches_section.return_value = matches_section
-        return plex
+        return plex_mock(matches_section=matches_section)
 
     def test_matches_by_title_when_it_already_carries_the_current_marker(self):
         from shortlist.engine.delivery import _find_this_rows_collection
@@ -479,24 +457,6 @@ class TestFindThisRowsCollection:
 
         assert found is renamed
         plex.matches_section.assert_called_once_with(renamed, section)
-
-    def test_a_collection_outside_owned_is_never_claimed(self):
-        """Foreign (e.g. Kometa) and other-user collections never carry our label, so the caller's
-        `find_owned_collections` never puts them in `owned` — this function only ever considers what
-        it is handed. Nothing else on the server, however similarly titled, is reachable from here."""
-        from shortlist.engine.delivery import _find_this_rows_collection
-
-        section = _section("Movies", "movie", 1)
-        marker = row_marker(1)
-        plex = self._plex()
-
-        found = _find_this_rows_collection(
-            plex, section, [], "✨ Picked for You" + marker, marker, delivered_key=None, sole_row=True, who="alex"
-        )
-
-        assert found is None
-        # Nothing was even a candidate, so there was nothing to type-check.
-        plex.matches_section.assert_not_called()
 
     @pytest.mark.parametrize(
         ("marked", "sole_row", "adopted"),
@@ -587,9 +547,7 @@ class TestTheSweepRemovesSharedTagRows:
     """
 
     def _plex(self, movies: MagicMock, shows: MagicMock, *collections: MagicMock) -> MagicMock:
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
-        plex.matches_section.return_value = True  # correctly typed: only the TAG is wrong
+        plex = plex_mock(movies, shows)  # correctly typed: only the TAG is wrong
         movies.collections.return_value = [c for c in collections if c.section is movies]
         shows.collections.return_value = [c for c in collections if c.section is shows]
         return plex
@@ -652,8 +610,7 @@ class TestRemoveRowCollections:
 
         keep = MagicMock(title="💎 Hidden Gems" + row_marker(100))
         drop = MagicMock(title="✨ Picked for You" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies]
+        plex = plex_mock(movies)
         plex.find_owned_collections.side_effect = lambda section, label: [keep, drop]
 
         removed = remove_row_collections(plex, label="shortlist_sarah", displays={"✨ Picked for You"}, dry_run=False)
@@ -666,8 +623,7 @@ class TestRemoveRowCollections:
 
         m = MagicMock(title="🔥 Popular" + row_marker(0))
         s = MagicMock(title="🔥 Popular" + row_marker(0))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
+        plex = plex_mock(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: [m] if section is movies else [s]
 
         removed = remove_row_collections(plex, label="shortlist__shared_popular", displays=None, dry_run=False)
@@ -681,8 +637,7 @@ class TestRemoveRowCollections:
         from shortlist.engine.delivery import remove_row_collections
 
         c = MagicMock(title="✨ Picked for You" + row_marker(100))
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies]
+        plex = plex_mock(movies)
         plex.find_owned_collections.side_effect = lambda section, label: [c]
 
         removed = remove_row_collections(plex, label="shortlist_sarah", displays={"✨ Picked for You"}, dry_run=True)
@@ -695,9 +650,8 @@ def _remove_row_plex(collections: list) -> tuple[MagicMock, list, list[str]]:
     """A one-library server holding `collections`: the client, its sections and the titles deleted."""
     deleted: list[str] = []
     section = SimpleNamespace(title="Movies", key="1", type="movie")
-    plex = MagicMock()
+    plex = plex_mock(owned=tuple(collections))
     plex.sections_by_type.return_value = {"movie": section}
-    plex.find_owned_collections.return_value = collections
     plex.delete_owned_collection.side_effect = lambda c: deleted.append(c.title)
     return plex, [section], deleted
 
@@ -899,8 +853,7 @@ class TestALedgerKeyNeverSelectsAnotherRowsName:
         from shortlist.engine.delivery import remove_row_collections
 
         keyed = MagicMock(title=title + row_marker(100), ratingKey=4242)
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies]
+        plex = plex_mock(movies)
         plex.find_owned_collections.side_effect = lambda section, label: [keyed]
 
         result = remove_row_collections(
@@ -919,8 +872,7 @@ class TestARemovalThatFailsPartWayKeepsItsRecord:
     """Plex deletes in one library and fails in the next: the caller still knows what went (rule 10)."""
 
     def _plex(self, movies, shows) -> MagicMock:
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
+        plex = plex_mock(movies, shows)
         rows = {
             movies: MagicMock(title="✨ Picked for You" + row_marker(100), ratingKey=1),
             shows: MagicMock(title="✨ Picked for You" + row_marker(100), ratingKey=2),

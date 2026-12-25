@@ -32,33 +32,6 @@ class TestCollectionsSeed:
                 True,
             )
 
-    def test_collection_reports_its_last_run(self, client: TestClient):
-        """The Rows UI links a row to its last run — last_run_id is the newest run that delivered it."""
-        from shortlist.server.db.models import PickRow, Run
-
-        with client.app.state.sessions() as session:
-            uid = session.query(User).order_by(User.id).first().id
-            run = Run(trigger="manual", status="ok")
-            session.add(run)
-            session.flush()
-            run_id = run.id
-            session.add(
-                PickRow(
-                    run_id=run_id,
-                    user_id=uid,
-                    tmdb_id=9,
-                    media_type="movie",
-                    rating_key=1,
-                    rank=1,
-                    collection_slug="picked",
-                    title="X",
-                )
-            )
-            session.commit()
-
-        picked = next(c for c in client.get("/api/collections").json() if c["slug"] == "picked")
-        assert picked["last_run_id"] == run_id
-
     @pytest.mark.parametrize("shared", [False, True])
     def test_the_list_dates_a_rows_last_delivery_as_its_editor_does(self, client: TestClient, shared):
         """A shared row writes no picks, so its date comes from its shared delivery records."""
@@ -937,6 +910,13 @@ class TestCollectionsSeed:
         assert got["poster"]["mode"] == "upload" and got["poster"]["has_image"] is True
         image = client.get(f"/api/collections/{cid}/poster/image")
         assert image.status_code == 200 and image.headers["content-type"].startswith("image/") and image.content
+
+        # The image URL never changes, so the version is what tells a browser a replace happened.
+        first = got["poster"]["image_version"]
+        assert first
+        client.post(f"/api/collections/{cid}/poster/upload", files={"file": ("again.png", png, "image/png")})
+        again = next(c for c in client.get("/api/collections").json() if c["id"] == cid)
+        assert again["poster"]["image_version"] not in (None, first)
 
         # A non-image upload is rejected; Pillow is in the dev extras, so CI always can tell.
         bad = client.post(

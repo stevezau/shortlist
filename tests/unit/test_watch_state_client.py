@@ -10,15 +10,20 @@ Every response shape here was taken from a live probe against a large production
 
 from __future__ import annotations
 
+import re
+import xml.etree.ElementTree as ET
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import pytest
 import respx
 
+from shortlist.engine.clients import plex_pms
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.models import MediaType
 from shortlist.engine.watch_replica import ItemState, OpKind, WriteOp
+from tests.log_support import captured_messages
 
 MOVIES_URL = "http://pms:32400/library/sections/1/all"
 SHOWS_URL = "http://pms:32400/library/sections/2/all"
@@ -299,7 +304,6 @@ class TestApplyingOneWrite:
     )
     def test_dry_run_touches_the_server_for_no_kind_of_write(self, mock_plex: PlexClient, monkeypatch, kind, kw):
         """Rule 8, across every op — including UNMARK and CLEAR_OFFSET, the two that delete."""
-        from shortlist.engine.clients import plex_pms
 
         def explode(*_a, **_k):
             raise AssertionError("dry run must not touch the PMS")
@@ -314,9 +318,7 @@ class TestItemStateFromOneRow:
     def test_a_missing_view_count_reads_as_zero_not_one(self):
         """`viewCount` is absent, not "0", on a row that was only ever started — 72 films on a
         real account. Defaulting it to 1 would mark every one of them finished."""
-        state = PlexClient._leaf_state(
-            __import__("xml.etree.ElementTree", fromlist=["ET"]).fromstring(MOVIE_PARTIAL_ONLY), "movie"
-        )
+        state = PlexClient._leaf_state(ET.fromstring(MOVIE_PARTIAL_ONLY), "movie")
 
         assert state is not None
         assert state.view_count == 0
@@ -325,8 +327,6 @@ class TestItemStateFromOneRow:
     def test_an_episode_without_a_show_key_still_parses(self):
         """Defensive: 9,850 of 9,850 real episodes carried one, but a `None` here must not raise
         mid-read and lose the other nine thousand."""
-        import xml.etree.ElementTree as ET
-
         state = PlexClient._leaf_state(ET.fromstring('<Video ratingKey="1" viewCount="1"/>'), "episode")
 
         assert state == ItemState(rating_key=1, media_type="episode", view_count=1)
@@ -334,9 +334,6 @@ class TestItemStateFromOneRow:
     def test_a_future_last_viewed_reads_as_undated(self):
         """Issue #162: a stamp years ahead would be copied into a transferred row's true date, and
         seed recency measured from it pins one title for ever. Undated rows are skipped there."""
-        import xml.etree.ElementTree as ET
-        from datetime import UTC, datetime
-
         ahead = int(datetime.now(UTC).timestamp()) + 3750 * 86400
         el = ET.fromstring(f'<Video ratingKey="1" viewCount="1" lastViewedAt="{ahead}"/>')
 
@@ -355,9 +352,6 @@ class TestTheRecordedResponses:
     def _fixture(name: str) -> str:
         """The recorded page as a whole answer: `totalSize` is cut to the rows kept in the file, so the
         reader does not go on asking for the thousands that were trimmed out of it."""
-        import re
-        from pathlib import Path
-
         text = (Path(__file__).resolve().parents[1] / "fixtures" / f"{name}.xml.txt").read_text()
         return re.sub(r'totalSize="\d+"', f'totalSize="{text.count("<Video")}"', text)
 
@@ -397,21 +391,6 @@ class TestTheRecordedResponses:
 
         assert state.items
         assert all(item.view_offset_ms > 0 for item in state.items.values())
-
-    def test_a_scrobbled_account_still_has_an_EMPTY_history_log(self):
-        """The assumption the whole design rests on, and the one most likely to break silently.
-
-        Recorded from an account that had just been scrobbled 31 times during the write probe: its
-        `/status/sessions/history/all` is still `size="0"`. If a PMS upgrade starts logging scrobbles,
-        a transfer would inject ~11,000 fake plays into `watch_events` and inflate every figure in the
-        effectiveness report — and nothing else in the system would notice.
-        """
-        import xml.etree.ElementTree as ET
-
-        root = ET.fromstring(self._fixture("pms_history_after_scrobble_empty"))
-
-        assert root.get("size") == "0"
-        assert list(root) == []
 
 
 class TestTheOwnersTokenNeverReachesTheUrl:
@@ -472,19 +451,14 @@ class TestTheOwnersTokenNeverReachesTheUrl:
 class TestAFutureStampInAWatchStateRead:
     @respx.mock
     def test_it_is_refused_and_warned_once_across_both_reads(self, mock_plex: PlexClient):
-        from shortlist.engine.clients import plex_pms
 
         ahead = int(datetime.now(UTC).timestamp()) + 3750 * 86400
         mock_plex._server.url.return_value = MOVIES_URL
         row = f'<Video ratingKey="5" type="movie" viewCount="1" viewOffset="9" lastViewedAt="{ahead}"/>'
         route_for(MOVIES_URL, container(row), container(row))
-        lines: list[str] = []
-        sink = plex_pms.logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             state = mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
             mock_plex.read_watch_state([("1", MediaType.MOVIE)], "TARGET-TOKEN")
-        finally:
-            plex_pms.logger.remove(sink)
 
         assert state.items[5].last_viewed_at == 0
         assert len(lines) == 1

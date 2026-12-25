@@ -43,6 +43,7 @@ from shortlist.server.db.models import (
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.library_index import library_index
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.setup_messages import NO_PLEX, NO_TMDB
 from shortlist.server.services.theme_author import (
     BUILD_SYSTEM_GUIDANCE,
@@ -227,8 +228,7 @@ def authoring_tools(state) -> AuthoringTools:
         try:
             curator = make_curator(provider, **curator_kwargs(store.get))
         except Exception as e:
-            # Class name only: an SDK's message can carry a fragment of the key.
-            logger.warning("theme authoring: could not set up the AI provider ({})", type(e).__name__)
+            log_failure("theme authoring: could not set up the AI provider", e, "WARNING", with_message=False)
             return AuthoringTools(
                 unavailable="The AI provider settings are invalid. Check them in Settings.", status=422
             )
@@ -383,22 +383,28 @@ def author_for_person(
     if tools.unavailable:
         raise ThemeAuthorError(tools.unavailable)
     media = row_media(collection)
+    brief = explore_brief_for(session, collection, user_id)
+    # The library, their history and the AI each take up to a minute. Nothing is staged yet, so ending the
+    # transaction before each gives the database connection back.
+    session.commit()
     index = library_index(
         tools.plex,
         sessions,
         media=collection.media or "both",
         library_keys=[str(k) for k in collection.library_keys or []],
     )
+    profile = profile_for(session, user_id)
+    session.commit()
     names = TagNames(tools.tmdb)
     try:
         draft = author(
-            brief=explore_brief_for(session, collection, user_id),
+            brief=brief,
             media=media,
             curator=tools.curator,
             tmdb=names,
             plex=tools.plex,
             library_index=index,
-            profile=profile_for(session, user_id),
+            profile=profile,
             guidance=theme_guidance(AiInstructions.from_stored(collection.prompt)),
             max_details=max_details,
         )
@@ -756,7 +762,7 @@ def _collection_members(theme: Theme, tools: Callable[[], AuthoringTools]) -> se
                 return None
             members |= {(int(t.tmdb_id), t.media_type.value) for t in found}
     except Exception as e:
-        logger.warning("theme top-up: theme {} collections unreadable ({})", theme.id, type(e).__name__)
+        log_failure(f"theme top-up: theme {theme.id} collections unreadable", e, "WARNING")
         return None
     return members
 
@@ -835,7 +841,7 @@ def top_up_themes(
                     done += _top_up_one(session, collection_id, theme_id, moment, deps)
             except Exception as e:
                 # Not marked: the failure came before any AI call was made.
-                logger.warning("theme top-up: theme {} not topped up ({})", theme_id, type(e).__name__)
+                log_failure(f"theme top-up: theme {theme_id} not topped up", e, "WARNING", with_message=False)
     return done
 
 
@@ -852,6 +858,7 @@ def _top_up_one(session, collection_id: int, theme_id: int, moment: datetime, de
     if deps.breaker.open:
         logger.info("theme top-up: theme {} waits (the AI provider isn't answering)", theme_id)
         return 0
+    session.commit()  # only read so far: give the connection back while Plex answers
     tool = deps.tools()
     if tool.unavailable:
         logger.info("theme top-up: theme {} waits ({})", theme_id, tool.unavailable)
@@ -891,7 +898,7 @@ def _top_up_one(session, collection_id: int, theme_id: int, moment: datetime, de
         session.rollback()
         tokens = tokens or int(getattr(e, "tokens", 0) or 0)
         answered = drafted or tokens > 0 or bool(getattr(e, "answered", False))
-        logger.warning("theme top-up: theme {} kept its list ({})", theme_id, type(e).__name__)
+        log_failure(f"theme top-up: theme {theme_id} kept its list", e, "WARNING", with_message=False)
         theme = session.get(Theme, theme_id, populate_existing=True)
         before = len(theme.picks or [])
         if not answered:

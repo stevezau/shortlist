@@ -535,14 +535,12 @@ class TestBackupRestoreSaysWhatItChanges:
         note = r.json()["privacy_note"]
         # Separate from `message` so the UI can render it as a warning rather than a receipt.
         assert "see" in note.lower() and "row" in note.lower()
-        # These three endpoints declared no response content at all before, so the key sets are
-        # These three endpoints declared no response content at all before, so the key sets are spelled out: a
-        # handler that stopped returning `privacy_note` would turn the one warning the owner gets about a
-        # visibility change back into a silent restore.
+        # The key sets are spelled out: a handler that stopped returning `privacy_note` would turn the one warning
+        # the owner gets about a visibility change back into a silent restore.
         assert set(r.json()) == {"restored", "message", "privacy_note"}
         # Queued, and audited when it is APPLIED at the next start, in the database it produced: written now,
         # the audit would go into the database the restore is about to replace. The audit is pinned where a
-        # real restart happens: test_api_system.py::TestARestoreIsAppliedByTheRestartItAsksFor.
+        # real restart happens: test_api_backups.py::TestARestoreIsAppliedByTheRestartItAsksFor.
         import json
 
         queued = json.loads((client.app.state.config_dir / "restore-pending.json").read_text())
@@ -629,7 +627,7 @@ class TestScheduleApi:
     def test_every_job_reports_the_built_in_cron_it_falls_back_to(self, client: TestClient):
         """The SPA has no copy of `DEFAULT_CRONS` and must not grow one, so the only way it can offer
         "put this back on its built-in schedule" is for the server to say what that schedule is."""
-        from shortlist.server.scheduler import DEFAULT_CRONS
+        from shortlist.server.schedule_defaults import DEFAULT_CRONS
 
         jobs = {entry["kind"]: entry for entry in client.get("/api/schedule").json()["jobs"]}
         assert {entry["setting"]: entry["default_cron"] for entry in jobs.values()} == DEFAULT_CRONS
@@ -745,7 +743,7 @@ class TestScheduleApi:
         Asserts the LIVE trigger, not that a next_run exists: a job left on its boot-time cron still
         reports a next run, so `next_run is not None` passes whether or not the edit was applied.
         """
-        from shortlist.server.scheduler import DEFAULT_CRONS
+        from shortlist.server.schedule_defaults import DEFAULT_CRONS
         from shortlist.server.services.jobs import CATALOG
 
         for key in DEFAULT_CRONS:

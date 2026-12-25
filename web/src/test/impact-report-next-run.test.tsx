@@ -22,7 +22,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
           overall: { delivered: 10, watched: 0, finished: 0, bounced: 0, dropped: 0, landing: { rate: null, matured_days: 30 } },
           coverage: { users_enabled: 3, users_total: 3, users_with_picks: 3, users_watched: 0, users_idle: 3 },
           runs: { total: 1, in_window: 1, errors_last: 0 },
-          requests: { sent: 0, pending: 0, watched_after_sent: 0 },
+          requests: { sent: 0, pending: 0, watched_after_sent: 0, old_unwatched: 0 },
           watch_sync: { last: null, next: null, live_since: null, live_down_since: null },
           trend: [],
           recent: [],

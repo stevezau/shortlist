@@ -18,10 +18,11 @@ from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError
 from shortlist.server.assistant.snapshots import settings_revision, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
-from shortlist.server.db.models import Job, RequestCandidate, Server
+from shortlist.server.db.models import Job, RequestCandidate
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import ContextBuilder
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.services.request_actions import (
     MAX_ASSISTANT_REQUESTS,
     apply_request_action_in_session,
@@ -89,7 +90,7 @@ class RequestAdapter:
             effects = (EffectIntent("assistant.request_send", payload, "request-send", max_attempts=1),)
             capabilities = (Capability.REQUESTS_SEND.value,)
             summary = {
-                "description": f"Send {payload['count']} explicit pending title(s) for acquisition.",
+                "description": f"Send {payload['count']} waiting title(s) to be requested.",
                 "configuration_diff": {},
                 "candidate_ids": list(body.candidate_ids),
                 "destinations": payload["destinations"],
@@ -112,9 +113,7 @@ class RequestAdapter:
             capabilities = (Capability.REQUESTS_MANAGE.value,)
             outcomes = {row.id: outcome for row in rows if (outcome := inbox_outcome(body.action, row)) is not None}
             summary = {
-                "description": (
-                    f"{body.action.title()} {len(outcomes)} of the {len(rows)} request candidate(s) named."
-                ),
+                "description": (f"{body.action.title()} {len(outcomes)} of the {len(rows)} named request(s)."),
                 "configuration_diff": {
                     str(row.id): {"before": row.status, "after": _OUTCOME_TEXT[outcomes[row.id]]}
                     for row in rows
@@ -171,7 +170,8 @@ def _authorized_operation(session, job_id: int) -> tuple[Job, AssistantOperation
     change = session.get(AssistantChange, operation.change_id) if operation else None
     if operation is None or change is None or change.kind != "requests":
         raise RuntimeError("Request dispatch has no saved request plan.")
-    owner = session.scalar(select(Server.owner_account_id).limit(1))
+    server = linked_server(session)
+    owner = server.owner_account_id if server else None
     if owner is None:
         raise PermissionError("The verified owner is no longer available.")
     identity = StoredGrantIdentity(

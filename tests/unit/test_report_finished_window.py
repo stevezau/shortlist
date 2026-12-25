@@ -160,8 +160,7 @@ class TestFinishedNeverExceedsWatchedInAWindow:
 
         Delivered 50 days ago, NOT 10: `landing` and the row panel's `matured` cohort only contain
         picks older than the hit window, so a recent pick leaves both counting 0 for a reason that
-        has nothing to do with the guard — the first version of this test passed with the guard
-        deleted.
+        has nothing to do with the guard, and the test would pass with the guard deleted.
         """
         seed(sessions, tmdb_id=1, delivered_ago=50, watched_ago=None, finished_ago=2)
 
@@ -291,13 +290,10 @@ class TestTheRecentFeedSaysWhichKindOfWatchItWas:
 
 
 class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
-    """A "+53 vs previous" that compares against a month when Shortlist was not installed.
+    """A previous period from before Shortlist was installed is no comparison.
 
-    Found on a real server 2026-08-24: the 30-day window read `watched: 53, watched_prev: 0,
-    watched_delta: 53` because the previous 30 days ended the day after the first pick ever existed.
-    The dashboard rendered it as growth. The same response carried `avg_days_to_watch_delta: null`
-    for the identical reason — an average over nothing is already None — so one fact was being shown
-    two different ways depending on which aggregate happened to be null-safe.
+    Its counts are zero, so the dashboard would show the whole current count as growth, while the averages, being
+    over nothing, are already None.
     """
 
     def test_no_delta_when_the_previous_period_predates_the_first_pick(self, sessions):
@@ -310,10 +306,7 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
         overall = report["overall"]
 
         assert overall["watched"] == 1
-        # EVERY previous-period figure, not just the headline one. Asserting `watched_prev` alone is
-        # how `runs.in_window_delta` was missed the first time, and a mutation audit of this very fix
-        # then found `watchers_prev` and `avg_prev` unpinned as well. The guard is one decision; the
-        # test covers all of what it decides.
+        # The guard is one decision, so every previous-period figure it decides is checked, not just the headline one.
         assert overall["watched_prev"] is None, "there was no previous period to count"
         assert overall["watched_delta"] is None, "a comparison against an uninstalled app is not growth"
         assert overall["avg_days_to_watch_delta"] is None, "already None; the pair must agree"
@@ -359,9 +352,8 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
         """`<=`, not `<`, tested at the exact instant.
 
         Through `effectiveness` this boundary is unreachable: it reads its own clock, so a fixture
-        can never land a timestamp exactly on `prev_since` and the flip to `<` survived a full
-        mutation audit. `_period_is_comparable` exists as a named function so the rule can be asked
-        directly.
+        can never land a timestamp exactly on `prev_since`. `_period_is_comparable` exists as a named function so the
+        rule can be asked directly.
         """
         opens = datetime(2026, 8, 10, 17, 30, tzinfo=UTC)
 
@@ -379,9 +371,8 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
         assert _period_is_comparable(None, None) is False
 
     def test_the_runs_delta_is_guarded_too(self, sessions):
-        """The site the first version of this guard missed. `runs.in_window_delta` is the same
-        misleading arrow — "15 runs, +15 vs previous" against a fortnight with no app in it — and it
-        was still reading `if since`."""
+        """`runs.in_window_delta` is the same misleading arrow as the watch counts: "15 runs, +15 vs previous" against
+        a month with no app in it."""
         seed(sessions, tmdb_id=1, delivered_ago=3, watched_ago=3, finished_ago=3)
 
         with sessions() as session:
@@ -417,12 +408,9 @@ class TestADeltaNeedsAPreviousPeriodToCompareAgainst:
 
 class TestTheRowLabelIsStable:
     """A title delivered on TWO rows is credited on both with the identical `watched_at` — that is
-    what `_apply_outcomes` does — so a tie is the normal case, not an edge. Nothing decided which row
-    won it, and the query has no ORDER BY, so the label on "Worth a look" and the recent-watches feed
-    was whichever row the database happened to return first.
-
-    Both `<` → `<=` flips survived the mutation audit of 2026-08-24 for exactly that reason: the
-    answer was arbitrary in both directions, so neither direction could be wrong.
+    what `_apply_outcomes` does — so a tie is the normal case, not an edge. The query has no ORDER BY, so without a
+    stated tie-break the label on "Worth a look" and the recent-watches feed is whichever row the database
+    returns first.
     """
 
     def _two_rows_showing_one_title(self, sessions, order=("because", "picked")):
@@ -549,12 +537,10 @@ class TestTheRowPanelReportsFirstDeliveryNotLatest:
 
 
 class TestAWatchIsNotJudgedTheMomentItStarts:
-    """An outcome used to be decided on percentage alone, with no notion of time.
+    """An outcome decided on percentage alone says "gave up after 1%" while the person is still watching.
 
-    Reported live 2026-08-24: Guest pressed play on Moxie, and the dashboard said "gave up on
-    Moxie after 1%" while the session was still open — they were watching it as it said so. Anyone
-    who starts something and is a minute in was written off immediately, and "gave up" is the
-    loudest thing this report says about a pick.
+    Anyone a minute into something would be written off at once, and "gave up" is the loudest thing this report says
+    about a pick.
     """
 
     def _started(self, sessions, *, watched_ago_hours: float, percent: int, tmdb_id: int = 550):
@@ -572,11 +558,11 @@ class TestAWatchIsNotJudgedTheMomentItStarts:
             return resolve_outcomes(session, None)[(1, 550, "movie")]["outcome"]
 
     def test_a_watch_still_in_progress_is_not_an_abandonment(self, sessions):
-        """The reported case: playback OPEN, and the report calling it a failure.
+        """Playback still OPEN must not be called a failure.
 
         Deliberately dated OUTSIDE the settling window. With a fresh timestamp the time branch
         answers this on its own, and the still-open check could be deleted with every test here
-        green — which is exactly what happened to the first version of this test. Someone who paused
+        green. Someone who paused
         a film yesterday and left the client open is past the window and still has not given up.
         """
         self._started(sessions, watched_ago_hours=SETTLING_HOURS + 6, percent=1)
@@ -660,12 +646,10 @@ class TestAWatchIsNotJudgedTheMomentItStarts:
 
 
 class TestRowNamerLabel:
-    """`RowNamer.label` is read daily in four places and had no test at all.
-
-    It renders `{library_name}` into the library and every other placeholder into an ellipsis — the
+    """`RowNamer.label` renders `{library_name}` into the library and every other placeholder into an ellipsis — the
     per-person ones (`{top_seed}`) have no single value at an aggregate level, and dropping them
-    outright rendered `🎯 Because you watched {top_seed}` as "🎯 Because you watched", a sentence
-    stopping mid-clause that read as a truncation bug.
+    outright would render `🎯 Because you watched {top_seed}` as "🎯 Because you watched", a sentence
+    stopping mid-clause that reads as a truncation bug.
     """
 
     def label(self, sessions, template: str, library: str = "Movies") -> str:
@@ -747,11 +731,8 @@ class TestEngagementPerPersonTruncation:
 
 
 class TestADisabledPersonIsNotCountedAmongThoseWatching:
-    """The card reads "N of users_enabled"; `users_watched` used to count people disabled since.
-
-    Found on a live server: "34 of 46" beside a list totalling 48, because `per_user` and
-    `users_watched` both kept people the owner had since disabled.
-    """
+    """The card reads "N of users_enabled", so `per_user` and `users_watched` must leave out people the owner has
+    since disabled, or N and the list beside it can exceed it."""
 
     def _two_watchers(self, sessions, *, second_enabled: bool) -> None:
         seed(sessions, tmdb_id=1, delivered_ago=3, watched_ago=2, finished_ago=2)

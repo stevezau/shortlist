@@ -1,4 +1,3 @@
-# ruff: noqa: F811
 """All server acquisition paths share durable title claims without holding SQLite over I/O."""
 
 from types import SimpleNamespace
@@ -20,7 +19,6 @@ from shortlist.server.services.request_actions import (
     request_send_entry,
     reserve_request_dispatches,
 )
-from tests.unit.assistant_fixtures import request_env  # noqa: F401
 
 
 def automatic_title():
@@ -214,7 +212,7 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
             return outcome, claim.status, durable_handled_requests(session)
 
     def test_an_unreachable_tmdb_during_the_tvdb_lookup(self, request_env):
-        from tests.unit.test_requests import FakeTmdb
+        from tests.unit.requests_support import FakeTmdb
 
         outcome, claim_status, handled = self._send(request_env, FakeTmdb(raise_on=202))
 
@@ -225,7 +223,7 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
 
     def test_sonarr_failing_its_lookup_before_the_add(self, request_env, monkeypatch):
         from shortlist.engine.clients.arr import ArrError, SonarrClient
-        from tests.unit.test_requests import FakeTmdb
+        from tests.unit.requests_support import FakeTmdb
 
         class LookupDown(SonarrClient):
             def __init__(self):
@@ -248,7 +246,7 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
         """The other side of the line: once the add itself was attempted, Sonarr may have taken it, so
         the claim stays uncertain and the title is not sent twice."""
         from shortlist.engine.clients.arr import ArrError, SonarrClient
-        from tests.unit.test_requests import FakeTmdb
+        from tests.unit.requests_support import FakeTmdb
 
         class AddTimesOut(SonarrClient):
             def __init__(self):
@@ -270,8 +268,8 @@ class TestAFailureBeforeSendingNeverBlocksTheTitle:
 
 
 class TestARefusalThatWillRepeatSitsOutAWhile:
-    """Release review 2026-10-12: a title refused with a standing reason won an auto-send slot every
-    night. The server hands such titles back so the next runs hold them in the inbox instead."""
+    """A title refused with a standing reason would win an auto-send slot every night, so the server hands such titles
+    back and the next runs hold them in the inbox instead."""
 
     def _refuse(self, env, status: str, detail: str, *, days_ago: float = 0):
         from datetime import UTC, datetime, timedelta
@@ -408,7 +406,7 @@ class TestWhatAFailedWriteLeavesBehind:
 
     def _send(self, env, cfg: RequestConfig):
         from shortlist.engine import requests as requests_mod
-        from tests.unit.test_requests import FakeTmdb
+        from tests.unit.requests_support import FakeTmdb
 
         [outcome] = requests_mod._send_claims(
             [("movies", self.MOVIE)],

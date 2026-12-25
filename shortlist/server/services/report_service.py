@@ -542,11 +542,14 @@ def _breakdown(raw: dict, label) -> list[dict]:
     )
 
 
-def _requests_summary(session: Session, since: datetime | None) -> dict:
+def _requests_summary(session: Session, now: datetime, days: int | None) -> dict:
     """Requests that paid off: titles asked of Sonarr/Radarr that were LATER watched by someone.
 
     "Later" is the point: a title watched, then deleted from the library, then requested again has not paid
     off. So the watch is compared against `sent_at`, stamped once when the status flips to "sent".
+
+    ``old_unwatched`` counts the titles nobody watched among those sent at least HIT_WINDOW_DAYS ago, over the
+    same shifted window as :func:`_landing`: a title sent today has had no chance to arrive.
 
     `updated_at` is the fallback for rows sent before that column existed. It is a poor proxy — it has
     `onupdate`, so clearing an old title from the Sent log bumps it — but it is what those rows have,
@@ -556,12 +559,23 @@ def _requests_summary(session: Session, since: datetime | None) -> dict:
     def sent_time(row) -> datetime | None:
         return as_utc(row.sent_at or row.updated_at) if (row.sent_at or row.updated_at) else None
 
-    sent_rows = [
-        row
+    all_sent = [
+        (row.tmdb_id, row.media_type, when)
         for row in session.query(RequestCandidate).filter(RequestCandidate.status == "sent").all()
-        if (when := sent_time(row)) is not None and (since is None or when >= since)
+        if (when := sent_time(row)) is not None
     ]
-    sent = {(row.tmdb_id, row.media_type): sent_time(row) for row in sent_rows}
+
+    def sent_between(start: datetime | None, end: datetime | None = None) -> dict[tuple[int, str], datetime]:
+        return {
+            (tmdb_id, media): when
+            for tmdb_id, media, when in all_sent
+            if (start is None or when >= start) and (end is None or when < end)
+        }
+
+    span = timedelta(days=days) if days is not None else None
+    matured_until = now - timedelta(days=HIT_WINDOW_DAYS)
+    sent = sent_between(now - span if span else None)
+    matured = sent_between(matured_until - span if span else None, matured_until)
     # SHARED rows count, like everywhere else that counts a WATCH. The question here is "did asking
     # for this title lead to someone watching it", and a shared row is how a title reaches most of
     # the server — a request that landed on the shared row and was watched off it paid off exactly as
@@ -582,15 +596,19 @@ def _requests_summary(session: Session, since: datetime | None) -> dict:
             # both a personal and a shared row is one thing that person watched.
             if key not in watched_at_by_title or as_utc(watched) > as_utc(watched_at_by_title[key]):
                 watched_at_by_title[key] = watched
-    paid_off = sum(
-        1
-        for key, sent_at in sent.items()
-        if (watched := watched_at_by_title.get(key)) is not None and as_utc(watched) >= sent_at
-    )
+
+    def paid_off(titles: dict[tuple[int, str], datetime]) -> int:
+        return sum(
+            1
+            for key, sent_at in titles.items()
+            if (watched := watched_at_by_title.get(key)) is not None and as_utc(watched) >= sent_at
+        )
+
     return {
         "sent": len(sent),
         "pending": session.query(func.count(RequestCandidate.id)).filter_by(status="pending").scalar() or 0,
-        "watched_after_sent": paid_off,
+        "watched_after_sent": paid_off(sent),
+        "old_unwatched": len(matured) - paid_off(matured),
     }
 
 
@@ -623,7 +641,6 @@ def _playback_state(
     """
     from shortlist.server.services.watch_events import title_keys, tmdb_by_rating_key
 
-    by_account = {u.plex_account_id: u.id for u in session.query(User).all() if user_id is None or u.id == user_id}
     query = session.query(
         WatchSession.plex_account_id,
         WatchSession.rating_key,
@@ -631,10 +648,11 @@ def _playback_state(
         WatchSession.ended_at,
         WatchSession.last_seen_at,
     )
+    by_account = {u.plex_account_id: u.id for u in session.query(User).all() if user_id is None or u.id == user_id}
     if user_id is not None:
         query = query.filter(WatchSession.plex_account_id.in_(list(by_account)))
     sittings = query.all()
-    tmdb_of = tmdb_by_rating_key(session, among={k for s in sittings for k in (s.rating_key, s.show_rating_key) if k})
+    tmdb_of = tmdb_by_rating_key(session, {k for s in sittings for k in (s.rating_key, s.show_rating_key) if k})
     live: set[tuple[int, int, str]] = set()
     last_seen: dict[tuple[int, int, str], datetime] = {}
     for sitting in sittings:
@@ -1171,7 +1189,7 @@ def effectiveness(session: Session, window: str) -> dict:
         else 0
     )
 
-    requests = _requests_summary(session, since)
+    requests = _requests_summary(session, now, days)
 
     # The titles landing best: most distinct watchers among titles watched in the window. Shared rows
     # count — a title everyone found through the shared row is exactly what "landing best" means.
@@ -1359,7 +1377,7 @@ def effectiveness(session: Session, window: str) -> dict:
     }
 
 
-def _shared_delivery_filters(slugs: list[str]) -> tuple:
+def shared_delivery_filters_for(slugs: list[str]) -> tuple:
     """The `RunSharedRow` records that prove a shared row reached Plex: its own successful, real deliveries.
 
     The parent run may later report an error for a different row, so the shared row's own outcome is decisive.
@@ -1379,7 +1397,7 @@ def runs_that_built(slug: str):
     """
     with_picks = select(PickRow.run_id).where(PickRow.collection_slug == slug)
     shared = select(RunSharedRow.run_id).join(Run, Run.id == RunSharedRow.run_id)
-    return with_picks.union(shared.where(*_shared_delivery_filters([slug])))
+    return with_picks.union(shared.where(*shared_delivery_filters_for([slug])))
 
 
 def _delivery_span(session: Session, slugs: list[str]) -> dict[str, tuple[datetime, datetime]]:
@@ -1400,7 +1418,7 @@ def _delivery_span(session: Session, slugs: list[str]) -> dict[str, tuple[dateti
             func.max(RunSharedRow.delivered_at),
         )
         .join(Run, Run.id == RunSharedRow.run_id)
-        .filter(*_shared_delivery_filters(slugs))
+        .filter(*shared_delivery_filters_for(slugs))
         .group_by(RunSharedRow.collection_slug),
         session.query(
             RowDeliverySnapshot.collection_slug,
@@ -1503,7 +1521,7 @@ def row_effectiveness(session: Session, slug: str, now: datetime | None = None) 
         _SHARED_PERSON_TITLE,
         [SharedRowWatch.finished_at.isnot(None), *shared_watch],
     )
-    shared_delivery_filters = _shared_delivery_filters([slug])
+    shared_delivery_filters = shared_delivery_filters_for([slug])
     # How many titles the shared copy holds right now: the newest real delivery's picks, which span every
     # library the row builds. None when no shared delivery is on record (a per-person row, or one never built).
     latest_picks = (

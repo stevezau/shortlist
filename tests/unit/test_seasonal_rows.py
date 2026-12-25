@@ -38,7 +38,8 @@ from shortlist.engine.rows import _named_titles, _season_cold_picks, effective_r
 from shortlist.engine.seasons import BUILTIN_SEASONS, SeasonTitles
 from shortlist.engine.themes import ThemePick
 from tests.conftest import MemorySnapshotStore, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.test_themes_rows import theme_row, theme_spec
+from tests.log_support import captured_messages
+from tests.unit.themes_support import theme_row, theme_spec
 
 CHRISTMAS = RowSeason(slug="christmas", name="Christmas", emoji="🎄", anchor=date(2026, 12, 25))
 HALLOWEEN = RowSeason(slug="halloween", name="Halloween", emoji="🎃", anchor=date(2026, 10, 31))
@@ -606,7 +607,6 @@ class TestLoadingSeasonTitles:
     def test_a_custom_seasons_collection_missing_tonight_is_logged_and_the_season_still_builds(self, ctx):
         """Kometa deletes its seasonal collections out of season (#137 D5). The run reads the collection from
         the server's own Plex, says it was missing, and builds the season from its picks."""
-        from loguru import logger
 
         from shortlist.engine.seasons import CollectionRef, DateRule, Season
 
@@ -625,12 +625,8 @@ class TestLoadingSeasonTitles:
         ]
         ctx.plex.collection_members.return_value = None
         ctx.tmdb.list_item.side_effect = lambda tmdb_id, media_type: {"id": tmdb_id, "title": "Brooklyn"}
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="INFO", format="{message}")
-        try:
+        with captured_messages("INFO") as lines:
             pipeline_mod._load_season_titles(ctx, _people(), {MediaType.MOVIE: {30: 1030}, MediaType.SHOW: {}})
-        finally:
-            logger.remove(sink)
 
         ctx.plex.collection_members.assert_called_once_with("1", "St Patrick's Movies")
         assert ctx.season_failures == {}

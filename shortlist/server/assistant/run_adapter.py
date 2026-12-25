@@ -28,6 +28,7 @@ from shortlist.server.assistant.snapshots import configuration_dependencies, sna
 from shortlist.server.assistant_auth import Capability, StoredGrantIdentity, require_authorized
 from shortlist.server.db.models import Collection, Run, Server, Theme, User
 from shortlist.server.safe_mode import force_dry_run
+from shortlist.server.services.linked_server import linked_server
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -214,7 +215,7 @@ class RunAdapter:
             requirements=requirements,
             effects=(EffectIntent("assistant.run", {"run_id": {"$ref": "run_id"}}, "run", max_attempts=1),),
             summary={
-                "description": "Queue one bounded run; validate its saved scope again before network access.",
+                "description": "Queue one run with limits. What it covers is checked again before it starts.",
                 "row_ids": body.row_ids,
                 "person_ids": body.person_ids,
                 "dry_run": contract["effective_dry_run"],
@@ -311,7 +312,8 @@ def validate_execution_in_session(session, state, run: Run):
     )
     from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 
-    owner_id = session.scalar(select(Server.owner_account_id).limit(1))
+    server = linked_server(session)
+    owner_id = server.owner_account_id if server else None
     if owner_id is None:
         raise ChangeError("missing_permission", "The installation has no verified owner.")
     # Standing authority is rechecked against the exact saved effects. An exact

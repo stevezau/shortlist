@@ -41,7 +41,7 @@ from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services import jobs, notify, run_persistence
 from shortlist.server.services.collection_reconcile import row_template
 from shortlist.server.services.context_builder import ContextBuilder
-from shortlist.server.services.plex_reachability import error_text
+from shortlist.server.services.plex_reachability import error_text, log_failure
 from shortlist.server.services.poster_service import PosterStudio
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, problem_line
@@ -373,7 +373,11 @@ class RunService:
             ],
         }
         stats["scope"] = _scope_of(stats)
-        if assistant_contract is not None:
+        if assistant_contract is None:
+            # What was asked for, null meaning everything, so the run page's "Run again" can send it back
+            # unchanged. `scope` cannot stand in: naming everyone would stop shared rows being built.
+            stats["requested"] = {"user_ids": user_ids, "collection_ids": collection_ids, "dry_run": dry_run}
+        else:
             stats["assistant_contract"] = assistant_contract
         run = Run(trigger=trigger, dry_run=dry_run, status="queued", stats=stats)
         session.add(run)
@@ -652,10 +656,8 @@ class RunService:
                     try:
                         await loop.run_in_executor(None, self._reconcile_watched, profiles, live_picks)
                     except Exception as e:
-                        logger.warning(
-                            "run {}: crediting watches failed ({}) — the run itself is unaffected",
-                            run_id,
-                            type(e).__name__,
+                        log_failure(
+                            f"run {run_id}: crediting watches failed; the run itself is unaffected", e, "WARNING"
                         )
                 status = "aborted" if aborted else ("ok" if report.ok else "error")
                 await loop.run_in_executor(None, notify.enqueue_run_outcome, self._sessions, run_id)
@@ -805,7 +807,7 @@ class RunService:
         try:
             await jobs.drain_now(self.state, f"run {run_id} finished")
         except Exception as e:  # defensive: drain_now already swallows, this is the belt
-            logger.warning("run {}: could not drain the job queue ({})", run_id, type(e).__name__)
+            log_failure(f"run {run_id}: could not drain the job queue", e, "WARNING")
 
     def is_running(self) -> bool:
         """Is an engine run executing in THIS process right now?
@@ -903,7 +905,7 @@ class RunService:
                     run.stats = {**(run.stats or {}), "cancel_requested": True}
                     session.commit()
         except Exception as e:
-            logger.warning("run {}: cancel accepted but not recorded ({})", run_id, type(e).__name__)
+            log_failure(f"run {run_id}: cancel accepted but not recorded", e, "WARNING")
         self._bus.publish("run.progress", {"run_id": run_id, "status": "cancelling"})
         logger.info("run {} cancel requested", run_id)
         return True
@@ -957,9 +959,9 @@ class RunService:
                 return
             except Exception as e:
                 if wait is None:
-                    logger.error("run {}: could not record {} ({})", run_id, what, type(e).__name__)
+                    log_failure(f"run {run_id}: could not record {what}", e, "ERROR")
                     return
-                logger.warning("run {}: recording {} failed, retrying ({})", run_id, what, type(e).__name__)
+                log_failure(f"run {run_id}: recording {what} failed, retrying", e, "WARNING")
                 time.sleep(wait)
 
     def close_unrecorded_runs(self) -> list[int]:
@@ -1004,7 +1006,7 @@ class RunService:
                 return
             record_seerr_identities(self._sessions, ledger.seerr_identity_seen)
         except Exception as e:
-            logger.warning("run {}: recording Overseerr account identities failed ({})", run_id, type(e).__name__)
+            log_failure(f"run {run_id}: recording Overseerr account identities failed", e, "WARNING")
 
     def _reconcile_watched(self, profiles, live_picks: dict[int, set[int]] | None = None) -> None:
         run_persistence.reconcile_watched(self._sessions, profiles, live_picks)

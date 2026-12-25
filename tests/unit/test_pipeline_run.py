@@ -1,6 +1,5 @@
 """Pipeline orchestration: per-user isolation, cold start, dry-run, parallel runs, cancel and cost accounting."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import threading
@@ -19,6 +18,7 @@ from shortlist.engine.delivery import (
 )
 from shortlist.engine.models import (
     MediaType,
+    MissingTitle,
     OwnedRow,
     Pick,
     RowOverride,
@@ -26,17 +26,12 @@ from shortlist.engine.models import (
     UserRunReport,
     UserType,
 )
+from shortlist.engine.requests import wanted_count
 from shortlist.engine.rows import RowPolicy
 from shortlist.server.settings_store import DEFAULTS
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import (
-    _ranked,
-    ctx,  # noqa: F401
-    label_collections,
-    own_one_row,
-    refuse_writes_for,
-    spy_build_picks,
-)
+from tests.log_support import captured_logs, captured_messages
+from tests.unit.pipeline_support import _ranked, label_collections, own_one_row, refuse_writes_for, spy_build_picks
 
 
 def _run_two_row_user(ctx: EngineContext, mock_plextv) -> UserRunReport:
@@ -890,28 +885,54 @@ class TestTheRunSummaryLine:
     under `shared_<slug>`), so a night of 46 people and one shared row read "47 ok"."""
 
     def test_people_and_shared_rows_are_counted_apart(self, ctx: EngineContext, mock_plextv):
-        from loguru import logger
 
         ctx.config.rows = [
             RowSpec(slug="picked", name_template="Picked for You", size=5),
             RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2),
         ]
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
-        lines: list[str] = []
-        handler = logger.add(
-            lines.append, level="INFO", format="{message}", filter=lambda r: r["message"].startswith("run complete")
-        )
-        try:
+        with captured_messages("INFO", filter=lambda r: r["message"].startswith("run complete")) as lines:
             report = pipeline_mod.run(
                 ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)]
             )
-        finally:
-            logger.remove(handler)
 
         assert [u.status for u in report.users if u.slug == "shared_popular"] == ["ok"], "no shared row to count"
         assert [line.split(": ", 1)[1].strip() for line in lines] == [
             "people 2 ok, 0 failed, 0 skipped; shared rows 1 ok, 0 failed, 0 skipped (dry_run=False)"
         ]
+
+
+class TestTheLiveWantedCountMatchesTheRecordedOne:
+    """The progress line and the finished run both count DISTINCT titles (`requests.wanted_count`). A sum over rows
+    on the progress line would count a title two rows want twice, and the number would drop as the run ended.
+    The run-level check is in `test_pipeline_picking.py`.
+    """
+
+    def _demand_two_rows_sharing_a_title(self):
+        def t(tmdb_id: int, title: str):
+            return MissingTitle(tmdb_id, title, MediaType.MOVIE, 2021, 0.0, 0, demand=1)
+
+        shared = t(1, "Both rows want this")
+        return {
+            "row-a": {(1, MediaType.MOVIE): shared, (2, MediaType.MOVIE): t(2, "only a")},
+            "row-b": {(1, MediaType.MOVIE): shared, (3, MediaType.MOVIE): t(3, "only b")},
+        }
+
+    def test_it_counts_a_shared_title_once(self):
+        demand = self._demand_two_rows_sharing_a_title()
+
+        assert wanted_count(demand.values(), set()) == 3, "three distinct titles are missing across the two rows"
+        assert sum(len(m) for m in demand.values()) == 4, (
+            "precondition: the naive sum double-counts the title both rows want, so this case can tell the two apart"
+        )
+
+    def test_a_handled_title_is_not_wanted(self):
+        demand = self._demand_two_rows_sharing_a_title()
+
+        assert wanted_count(demand.values(), {(1, "movie")}) == 2
+
+    def test_no_rows_is_zero_not_an_error(self):
+        assert wanted_count([], set()) == 0
 
 
 class TestParallelRuns:
@@ -958,7 +979,6 @@ class TestParallelRuns:
         ctx.concurrency = 3
         history = ctx.history_source.fetch.return_value
         threads: set[int] = set()
-        tagged: list[object] = []
 
         def fetch(user, **kwargs):
             threads.add(threading.get_ident())
@@ -966,16 +986,9 @@ class TestParallelRuns:
             return history
 
         ctx.history_source.fetch.side_effect = fetch
-        handler = logger.add(
-            lambda message: tagged.append(message.record["extra"].get("probe_run")),
-            level="WARNING",
-            filter=lambda record: record["message"].startswith("probe from"),
-        )
-        try:
-            with logger.contextualize(probe_run=7):
-                pipeline_mod.run(ctx, users)
-        finally:
-            logger.remove(handler)
+        with captured_logs("WARNING") as records, logger.contextualize(probe_run=7):
+            pipeline_mod.run(ctx, users)
+        tagged = [r["extra"].get("probe_run") for r in records if r["message"].startswith("probe from")]
 
         assert threads and threading.get_ident() not in threads, "the reads never ran on the pool"
         assert tagged and set(tagged) == {7}

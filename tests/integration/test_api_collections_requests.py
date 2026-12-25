@@ -9,8 +9,7 @@ from fastapi.testclient import TestClient
 
 from shortlist.server.db.models import User
 from tests.integration.api_collections_context_support import row_spec
-from tests.integration.api_collections_support import _plex_jobs
-from tests.integration.test_api_collections_ai_row import make_theme
+from tests.integration.api_collections_support import _plex_jobs, make_theme
 
 
 class TestRowEffectiveness:

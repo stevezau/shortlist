@@ -52,6 +52,7 @@ import { DEFAULT_ROW_SLUG, ROW_NAME_MAX } from "@/lib/constants";
 import { LIBRARY_NAME } from "@/lib/placeholders";
 import { showDaysSummary } from "@/lib/show-days";
 import { hasHome, hasLibrary } from "@/lib/placement";
+import { posterImageVersion } from "@/lib/poster-version";
 import { settingString } from "@/lib/format";
 import {
   queryKeys,
@@ -885,6 +886,7 @@ export function RowEditor({
                   onChange={(poster) => set({ poster })}
                   collectionId={collection?.id ?? null}
                   hasImage={hasUpload}
+                  storedVersion={posterImageVersion(collection?.poster)}
                   seasonal={isSeasonal}
                   themed={aiRow}
                 />
@@ -894,6 +896,7 @@ export function RowEditor({
                   input={previewed}
                   collectionId={collection?.id ?? null}
                   hasImage={hasUpload}
+                  imageVersion={posterImageVersion(collection?.poster)}
                   sampleSeason={previewSeason}
                   sampleTheme={previewTheme}
                 />

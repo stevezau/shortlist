@@ -53,7 +53,7 @@ export const KIND_META: Readonly<Record<RowKind, KindMeta>> = {
   },
   requests: {
     title: "Your requests",
-    description: "Titles they requested in Overseerr that are now on Plex.",
+    description: "Titles they requested that are now on Plex.",
   },
   watchlist: {
     title: "From your watchlist",

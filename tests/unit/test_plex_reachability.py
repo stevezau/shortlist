@@ -17,6 +17,7 @@ from shortlist.server.services.plex_reachability import (
     explained,
     failure_reason,
 )
+from tests.log_support import captured_messages
 
 MACHINE = "a" * 32
 INTERNET = f"https://8-8-8-8.{MACHINE}.plex.direct:32400"
@@ -219,20 +220,36 @@ class TestErrorText:
 
 
 def test_a_swallowed_failure_is_logged_with_its_masked_message_and_where_it_was_raised():
+
+    from shortlist.server.services.plex_reachability import log_failure
+
+    with captured_messages("DEBUG", format="{level} {message}") as lines:
+        try:
+            raise KeyError("http://plex.invalid?X-Plex-Token=madeuptoken123")
+        except KeyError as e:
+            log_failure("could not do it", e, "WARNING")
+
+    [line] = lines
+    assert line.startswith("WARNING could not do it (KeyError: ")
+    assert "test_plex_reachability.py:" in line and "REDACTED" in line and "madeuptoken123" not in line
+
+
+def test_a_provider_failure_is_logged_without_its_message():
+    """An AI SDK's message can carry a fragment of the key in a shape no redaction pattern knows."""
     from loguru import logger
 
     from shortlist.server.services.plex_reachability import log_failure
 
     lines: list[str] = []
-    sink = logger.add(lines.append, level="DEBUG", format="{level} {message}")
+    sink = logger.add(lines.append, level="DEBUG", format="{message}")
     try:
         try:
-            raise KeyError("http://plex.invalid?X-Plex-Token=madeuptoken123")
-        except KeyError as e:
-            log_failure("could not do it", e, "WARNING")
+            raise RuntimeError("bad key: made-up-fragment")
+        except RuntimeError as e:
+            log_failure("could not ask", e, "WARNING", with_message=False)
     finally:
         logger.remove(sink)
 
     [line] = lines
-    assert line.startswith("WARNING could not do it (KeyError: ")
-    assert "test_plex_reachability.py:" in line and "REDACTED" in line and "madeuptoken123" not in line
+    assert line.startswith("could not ask (RuntimeError at test_plex_reachability.py:")
+    assert "made-up-fragment" not in line

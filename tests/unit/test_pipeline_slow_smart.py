@@ -1,6 +1,5 @@
 """The end-of-run slow-smart-collection check: recorded on the report, never fatal, skipped for a privacy sync."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from unittest.mock import MagicMock
@@ -9,7 +8,6 @@ import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from shortlist.engine.models import SlowSmartCollection
 from tests.conftest import make_profile, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 FLAGGED = SlowSmartCollection(section_key="2", section_title="TV Shows", rating_key="577250", title="New Shows")
 ELSEWHERE = SlowSmartCollection(section_key="7", section_title="Sports", rating_key="88", title="Unwatched Games")

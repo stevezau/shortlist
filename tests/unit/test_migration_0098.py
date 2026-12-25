@@ -9,16 +9,11 @@ from pathlib import Path
 import pytest
 from alembic import command
 
-from tests.migration_helpers import alembic_config, run_migrations, upgrade_to
+from tests.migration_helpers import alembic_config, columns, run_migrations, upgrade_to
 
 pytestmark = pytest.mark.real_migrations
 
 _NEW = frozenset({"theme_id", "ai_paused", "ai_tokens"})
-
-
-def _collection_columns(config_dir: Path) -> dict[str, tuple[bool, str | None]]:
-    with closing(sqlite3.connect(config_dir / "shortlist.db")) as con:
-        return {r[1]: (bool(r[3]), r[4]) for r in con.execute("PRAGMA table_info(collections)")}
 
 
 def _tables(config_dir: Path) -> set[str]:
@@ -29,9 +24,7 @@ def _tables(config_dir: Path) -> set[str]:
 class TestAiRowThemes0098:
     def test_upgrade_creates_the_themes_table(self, tmp_path: Path):
         run_migrations(tmp_path)
-        with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
-            columns = {r[1] for r in con.execute("PRAGMA table_info(themes)")}
-        assert columns >= {
+        assert set(columns(tmp_path, "themes")) >= {
             "id",
             "slug",
             "name",
@@ -56,10 +49,11 @@ class TestAiRowThemes0098:
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             before = con.execute("SELECT id, slug, name FROM collections").fetchall()
         assert before
+        assert not set(columns(tmp_path, "collections")) & _NEW
 
         run_migrations(tmp_path)
 
-        assert set(_collection_columns(tmp_path)) >= _NEW
+        assert set(columns(tmp_path, "collections")) >= _NEW
         with closing(sqlite3.connect(tmp_path / "shortlist.db")) as con:
             after = con.execute("SELECT id, slug, name, theme_id, ai_paused, ai_tokens FROM collections").fetchall()
         assert [r[:3] for r in after] == before
@@ -78,6 +72,6 @@ class TestAiRowThemes0098:
         run_migrations(tmp_path)
         command.downgrade(alembic_config(tmp_path), "0097")
         assert "themes" not in _tables(tmp_path)
-        assert not (_NEW & set(_collection_columns(tmp_path)))
+        assert not (_NEW & set(columns(tmp_path, "collections")))
         run_migrations(tmp_path)
         assert "themes" in _tables(tmp_path)

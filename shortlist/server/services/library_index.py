@@ -30,6 +30,7 @@ from shortlist.engine.pipeline import (
     index_cache_key,
 )
 from shortlist.server.db.adapters import DbCache
+from shortlist.server.services.plex_reachability import log_failure
 
 if TYPE_CHECKING:
     from plexapi.library import LibrarySection
@@ -114,7 +115,7 @@ def section_index(plex: LibraryReader, cache: DbCache, section: LibrarySection) 
                 cache.set(cache_key, encode_index_entry(index, genres, tallied=True), INDEX_CACHE_TTL_S)
             except Exception as e:
                 # The scan is finished and costs seconds; a locked database must not throw it away.
-                logger.warning("library index: could not cache library '{}' ({})", section.title, type(e).__name__)
+                log_failure(f"library index: could not cache library '{section.title}'", e, "WARNING")
         logger.debug("season editor: scanned library '{}' ({} titles with a TMDB id)", section.title, len(index))
         now = time.monotonic()
         with _memo_lock:

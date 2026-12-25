@@ -17,6 +17,7 @@ from shortlist.engine import seasons
 from shortlist.engine.clients.plex_pms import LibraryTitle
 from shortlist.engine.models import MediaType
 from shortlist.engine.rows import row_shown_today
+from tests.log_support import captured_messages
 
 ALL = ["halloween", "christmas", "valentines"]
 
@@ -884,19 +885,14 @@ class TestPreview:
     def test_a_missing_collection_is_logged_quietly_by_a_preview_and_loudly_by_a_run(self) -> None:
         """Kometa removes its seasonal collections out of season, so an owner editing one sees "not found" in the
         editor; a WARNING per preview would bury the nightly ones, which owners audit."""
-        from loguru import logger
 
         tmdb, plex, season = self._sources()
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="DEBUG", format="{level} {message}")
-        try:
+        with captured_messages("DEBUG", format="{level} {message}") as lines:
             seasons.preview(tmdb, plex, season, self.LIB, today=self.TODAY)
             previewed = [line for line in lines if "“Gone”" in line]
             lines.clear()
             seasons.load_titles(tmdb, plex, season, self.LIB)
             nightly = [line for line in lines if "“Gone”" in line]
-        finally:
-            logger.remove(sink)
         assert len(previewed) == 1 and previewed[0].startswith("DEBUG"), previewed
         assert len(nightly) == 1 and nightly[0].startswith("WARNING"), nightly
 

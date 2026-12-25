@@ -67,7 +67,7 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.db.session import title_contains
-from shortlist.server.notifications import unresolved_run_problem
+from shortlist.server.notifications import failed_summary, unresolved_run_problem
 from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import PassthroughModel
@@ -758,9 +758,8 @@ def _probe_last_run(session) -> tuple[bool, str]:
     detail = f"#{run.id} {run.status}"
     if run.finished_at:
         detail += f" at {run.finished_at:%d %b %H:%M}"
-    failed = (run.stats or {}).get("users_error")
-    if failed:
-        detail += f", {failed} people failed"
+    if failed := failed_summary(run.stats):
+        detail += f", {failed}"
     return problem is None, detail
 
 

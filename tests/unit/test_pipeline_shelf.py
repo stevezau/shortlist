@@ -1,6 +1,5 @@
 """Shelf placement and sequencing, and library scoping of a run."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from collections import Counter
@@ -25,15 +24,10 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.pipeline import _promote_phase
 from tests.conftest import make_profile, make_watched, plextv_user
+from tests.log_support import captured_messages
 from tests.plex_doubles import placement
-from tests.unit.pipeline_support import (
-    _ranked,
-    ctx,  # noqa: F401
-    placement_ctx,
-    run_report,
-    sarah_run_report,
-    shared_sarah,
-)
+from tests.unit.candidates_support import DictCache
+from tests.unit.pipeline_support import _ranked, placement_ctx, run_report, sarah_run_report, shared_sarah
 
 
 class TestPlacement:
@@ -516,17 +510,6 @@ class TestPlacement:
         assert all(slug == "picked" for slug in report.users[0].placement_titles.values())
 
 
-class _DictCache:
-    def __init__(self):
-        self.store: dict[str, str] = {}
-
-    def get(self, key):
-        return self.store.get(key)
-
-    def set(self, key, value, ttl_s):
-        self.store[key] = value
-
-
 class TestLibraryScoping:
     """Only the libraries a row targets are read — an unselected/off-type library is never scanned."""
 
@@ -665,7 +648,7 @@ class TestLibraryIndexCache:
         `library_genre_counts` empty, so genre avoidance silently does nothing for up to the whole
         TTL — or for ever on a library whose signature never moves.
         """
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache), section)  # dial off
 
@@ -677,7 +660,7 @@ class TestLibraryIndexCache:
         assert ctx_on.plex.build_library_index.call_count == 1, "it should have re-scanned"
 
     def test_a_cached_tally_is_served_without_re_scanning(self):
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
 
@@ -695,7 +678,7 @@ class TestLibraryIndexCache:
         Inferring "no tally" from "empty tally" would make such a section re-scan on every run for
         ever — a complete section walk per run, which is the cost this cache exists to avoid.
         """
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache, genres={}), section, Counter())
 
@@ -705,7 +688,7 @@ class TestLibraryIndexCache:
         assert ctx_second.plex.build_library_index.call_count == 0, "an empty tally re-scanned for ever"
 
     def test_a_tallied_entry_still_serves_a_run_that_does_not_want_genres(self):
-        cache = _DictCache()
+        cache = DictCache()
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(self._ctx_with_genres(cache), section, Counter())
 
@@ -714,7 +697,7 @@ class TestLibraryIndexCache:
         assert ctx_second.plex.build_library_index.call_count == 0
 
     def test_unchanged_library_serves_the_cached_index_without_re_scanning(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
         first = pipeline_mod._library_index(ctx, section)
         second = pipeline_mod._library_index(ctx, section)
@@ -722,7 +705,7 @@ class TestLibraryIndexCache:
         assert ctx.plex.build_library_index.call_count == 1  # second run served from cache
 
     def test_a_changed_signature_re_scans(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(ctx, section)
         ctx.plex.section_signature.return_value = "101:200"  # a title was added/removed/edited
@@ -737,7 +720,7 @@ class TestLibraryIndexCache:
         assert ctx.plex.build_library_index.call_count == 2
 
     def test_a_missing_signature_disables_the_cache(self):
-        ctx = self._ctx(_DictCache())
+        ctx = self._ctx(DictCache())
         ctx.plex.section_signature.return_value = None  # neither totalSize nor updatedAt available
         section = MagicMock(key="1", title="Movies")
         pipeline_mod._library_index(ctx, section)
@@ -975,21 +958,16 @@ class TestShelfSequence:
         they were told to follow. The editor allows this (it offers every other row as a candidate and
         only refuses self-reference and true cycles), so it is reachable.
         """
-        from loguru import logger as loguru_logger
 
         from shortlist.engine.models import HubAnchor
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lines.append, level="WARNING")
-        try:
+        with captured_messages() as lines:
             specs = [
                 self._spec("second", {"1": HubAnchor(anchor_row="head")}),
                 self._spec("third", {"1": HubAnchor(anchor_row="head")}),
                 self._spec("head", {"1": HubAnchor(anchor_title="Gems")}),
             ]
             seq, _ = self._seq(specs, {"head": {11}, "second": {21}, "third": {31}})
-        finally:
-            loguru_logger.remove(sink)
 
         assert seq == [
             ("anchor", "Gems"),
@@ -1048,20 +1026,15 @@ class TestShelfSequence:
         the stdlib handler `caplog` reads, so an absence assertion against `caplog.text` passes on
         broken code as readily as on fixed code.
         """
-        from loguru import logger as loguru_logger
 
         from shortlist.engine.models import HubAnchor
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lines.append, level="WARNING")
-        try:
+        with captured_messages() as lines:
             specs = [
                 self._spec("picked", {"1": HubAnchor(to_top=True)}),
                 self._spec("because", {"1": HubAnchor(anchor_row="picked", before=True)}),
             ]
             self._seq(specs, {"picked": {11}, "because": {21}})
-        finally:
-            loguru_logger.remove(sink)
 
         assert not [line for line in lines if "loop" in line.lower()], lines
 
@@ -1184,14 +1157,9 @@ class TestAFailedOrderingNeverLogsTheToken:
     LEAKY = f"HTTP 500 for http://pms.local:32400/library/collections/1/items?X-Plex-Token={TOKEN}"
 
     def _warnings_from(self, call) -> list[str]:
-        from loguru import logger as loguru_logger
 
-        lines: list[str] = []
-        sink = loguru_logger.add(lines.append, level="WARNING")
-        try:
+        with captured_messages() as lines:
             call()
-        finally:
-            loguru_logger.remove(sink)
         return lines
 
     def test_the_redactor_recognises_this_token_shape(self):

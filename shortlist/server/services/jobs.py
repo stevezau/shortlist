@@ -43,8 +43,9 @@ from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Job, WatchStateSnapshot
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
+from shortlist.server.services.plex_reachability import log_failure
 from shortlist.server.services.task_drain import finish_tasks
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import DetachedSettings, SettingsStore
 
 # A job still marked `running` this long after it started is presumed dead — its process is gone.
 # Generous on purpose: a real sync check on a large server legitimately takes minutes, and requeuing
@@ -166,8 +167,9 @@ CATALOG: tuple[JobKind, ...] = (
             "dashboard's numbers are built from it. Nothing on Plex changes and nobody's rows move."
             "\n\nRuns at 04:17 by default and reads every watched title each time, because reading "
             "only recent changes misses series you marked as watched by hand. If Plex returns only "
-            "part of a library, Shortlist adds what it found and removes nothing. Un-watched titles "
-            "are cleared on a slower schedule."
+            "part of a library, Shortlist adds what it found and removes nothing. A title you un-mark in "
+            "Plex is cleared on the next sync. A library you remove from the server is cleared later, weekly "
+            "by default."
         ),
         manual=True,
         writes_plex=False,  # "Nothing on Plex changes", as the description says
@@ -644,8 +646,8 @@ async def run_now(state, kind: str, payload: dict | None = None, *, background: 
     Returns:
         The job's row. Its `error` is already redacted.
     """
-    job_id = enqueue(state.sessions, kind, payload)
-    reason = f"{kind} was asked for"
+    job_id = await asyncio.to_thread(enqueue, state.sessions, kind, payload)
+    reason = f"{kind} was started by hand"
     if background:
         drain_in_background(state, reason)
     else:
@@ -974,7 +976,8 @@ def _max_parallel_readonly(state) -> int:
         with state.sessions() as session:
             value = SettingsStore(session).get("jobs.max_parallel_readonly")
     except Exception as e:
-        logger.debug("jobs.max_parallel_readonly unreadable ({}); using the default", type(e).__name__)
+        # A warning: this is a read of our own database, so a failure here is a fault to see.
+        log_failure("jobs.max_parallel_readonly unreadable; using the default", e, "WARNING")
         return DEFAULT_MAX_PARALLEL_READONLY
     if isinstance(value, int) and value >= 1:
         return value
@@ -1544,7 +1547,7 @@ async def _sync_history(state, payload: dict) -> dict:
     `sync.users` is.
 
     The owner is included whether or not they have a row: `user_sync` creates them `enabled=False`,
-    and their watched set is what the watching-account transfer copies FROM (#88).
+    and their page in the app shows their watched set.
 
     Watch history drives every recommendation, so a silent failure here degrades picks server-wide
     while everything still looks healthy: `sync_watched` raises on anything but an unconnected Plex, and
@@ -2453,18 +2456,16 @@ def _notify_send(state, payload: dict) -> dict:
     """
     from shortlist.server.services import notify
 
-    with state.sessions() as session:
-        store = SettingsStore(session, state.secrets)
-        try:
-            detail = notify.deliver(store, payload.get("item") or {})
-        except notify.NotifyNotConfigured as e:
-            # NOT a failure. A failed job dead-letters and raises the in-app "jobs have failed" alert,
-            # which would be Shortlist reporting a fault because the owner switched something off
-            # between the run failing and this job running. That is a change of mind, not a problem.
-            logger.info("notify.send skipped — {}", e)
-            # The exception already says WHICH of the two reasons it was — switched off, or no address
-            # saved — so naming one here produced two contradictory sentences on the Jobs page.
-            return {"sent": False, "detail": f"Not sent: {e}"}
+    try:
+        detail = notify.deliver(DetachedSettings(state.sessions, state.secrets), payload.get("item") or {})
+    except notify.NotifyNotConfigured as e:
+        # NOT a failure. A failed job dead-letters and raises the in-app "jobs have failed" alert,
+        # which would be Shortlist reporting a fault because the owner switched something off
+        # between the run failing and this job running. That is a change of mind, not a problem.
+        logger.info("notify.send skipped — {}", e)
+        # The exception already says WHICH of the two reasons it was — switched off, or no address
+        # saved — so naming one here produced two contradictory sentences on the Jobs page.
+        return {"sent": False, "detail": f"Not sent: {e}"}
     return {"sent": True, "detail": detail}
 
 

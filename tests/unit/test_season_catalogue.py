@@ -3,12 +3,12 @@
 from __future__ import annotations
 
 import pytest
-from loguru import logger
 
 from shortlist.engine.models import MediaType
 from shortlist.engine.seasons import CollectionRef, DateRule, season_content_hash
 from shortlist.server.db.models import SeasonDef
 from shortlist.server.services.season_catalogue import load_catalogue, make_slug, season_from_row
+from tests.log_support import captured_messages
 
 
 def _row(**overrides) -> SeasonDef:
@@ -144,12 +144,8 @@ class TestACorruptRowIsSkipped:
         seeded_session.add(SeasonDef(slug="broken", **fields))
         seeded_session.add(SeasonDef(slug="fine", name="Fine", emoji="🙂", rule_kind="fixed", month=3, day=18))
         seeded_session.commit()
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             catalogue = load_catalogue(seeded_session)
-        finally:
-            logger.remove(sink)
 
         assert "broken" not in catalogue and "fine" in catalogue
         assert any("broken" in line for line in lines), lines
@@ -157,12 +153,8 @@ class TestACorruptRowIsSkipped:
     def test_a_stored_row_cannot_replace_a_built_in(self, seeded_session) -> None:
         seeded_session.add(SeasonDef(slug="christmas", name="Xmas", emoji="🎅", rule_kind="fixed", month=7, day=25))
         seeded_session.commit()
-        lines: list[str] = []
-        sink = logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with captured_messages() as lines:
             christmas = load_catalogue(seeded_session)["christmas"]
-        finally:
-            logger.remove(sink)
 
         assert christmas.builtin and christmas.rule == DateRule("fixed", month=12, day=25)
         assert any("christmas" in line for line in lines), lines
@@ -178,22 +170,13 @@ class TestACorruptRowIsSkipped:
         ("St Patrick's Day", set(), "st-patricks-day"),
         ("Christmas", {"christmas"}, "christmas-2"),
         ("🎆", set(), "season"),
-    ],
-)
-def test_make_slug(name, taken, slug) -> None:
-    assert make_slug(name, taken) == slug
-
-
-@pytest.mark.parametrize(
-    ("name", "taken", "slug"),
-    [
         ("St Patrick\N{RIGHT SINGLE QUOTATION MARK}s Day", set(), "st-patricks-day"),
         ("  Día de Muertos!! ", set(), "dia-de-muertos"),
         ("Christmas", {"christmas", "christmas-2"}, "christmas-3"),
         ("🎆", {"season"}, "season-2"),
     ],
 )
-def test_make_slug_edge_cases(name, taken, slug) -> None:
+def test_make_slug(name, taken, slug) -> None:
     assert make_slug(name, taken) == slug
 
 

@@ -564,12 +564,13 @@ describe("ConnectionCard when the service or the server fails", () => {
     putSettings.mockImplementation((values: Settings) => Promise.resolve(values));
   });
 
-  it("says the connection failed, and why in plain English, when the service does not answer", async () => {
-    testConnection.mockResolvedValue({ ok: false, message: "ConnectError: All connection attempts failed" });
+  it("says the connection failed, and why in the server's own words, when the service does not answer", async () => {
+    const message = "TMDB didn't answer. Check the connection and press Test.";
+    testConnection.mockResolvedValue({ ok: false, message });
     renderCard(saved, key);
 
     expect(await screen.findByText("Connection failed")).toBeInTheDocument();
-    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t reach TMDB. Check the address and press Test.");
+    expect(screen.getByRole("alert")).toHaveTextContent(message);
     expect(screen.queryByText("Connected")).not.toBeInTheDocument();
   });
 

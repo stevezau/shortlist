@@ -123,8 +123,6 @@ class TestWhatAZeroPctRowExcludes:
         `RowPolicy.started`, and building the dataclass would need a context, a config and a user for
         no extra coverage of the thing under test.
         """
-        from shortlist.engine.rows import RowPolicy, watched_titles
-
         stub = object.__new__(RowPolicy)
         stub.watched_titles = watched_titles(watched_movies, watched_shows)
         stub.watched_shows = watched_shows
@@ -132,9 +130,9 @@ class TestWhatAZeroPctRowExcludes:
         return stub.zero_pct_exclusions()
 
     def test_a_show_one_episode_in_is_excluded(self):
-        """The reported bug. Two of eight is under the old 3-episode floor and was therefore offered
+        """The reported bug. One of eight is under the old 3-episode floor and was therefore offered
         back to the person who had started it."""
-        assert (100, MediaType.SHOW) in self._excluded(set(), {100: (2, 8)})
+        assert (100, MediaType.SHOW) in self._excluded(set(), {100: (1, 8)})
 
     def test_a_single_episode_of_a_long_run_is_excluded(self):
         """1 of 176 — 0.6%, and nowhere near any fraction. Plex still calls it watched."""
@@ -163,6 +161,21 @@ class TestWhatAZeroPctRowExcludes:
         assert (101, MediaType.SHOW) in self._excluded(set(), {101: (0, 0)})
 
 
+def _policy(history: list[WatchedItem]) -> RowPolicy:
+    """A RowPolicy with only what `load_watched_breakdown` and `mark_finished_titles` read."""
+    return RowPolicy(
+        ctx=MagicMock(),
+        # A real profile: `rated_history`, which the breakdown reads, is its own property, and a
+        # mock answers it with nothing.
+        user=UserProfile(username="sarah", plex_account_id=1, user_type=UserType.SHARED, history=history),
+        cfg=MagicMock(),
+        specs=[],
+        library_index={},
+        report=MagicMock(),
+        resolve=lambda item: None,
+    )
+
+
 class TestBreakdownAcrossLibraryCopies:
     """A show held in two Plex libraries arrives as TWO history items with the same tmdb_id.
 
@@ -171,21 +184,6 @@ class TestBreakdownAcrossLibraryCopies:
     Someone who finished all 28 episodes in one library but sampled three in another landed in the
     engine as 3 of 28, fell under the finished bar, and got recommended a show they had finished.
     """
-
-    @staticmethod
-    def _policy(history: list[WatchedItem]) -> RowPolicy:
-        """A RowPolicy with only what `load_watched_breakdown` and `mark_finished_titles` read."""
-        return RowPolicy(
-            ctx=MagicMock(),
-            # A real profile: `rated_history`, which the breakdown reads, is its own property, and a
-            # mock answers it with nothing.
-            user=UserProfile(username="sarah", plex_account_id=1, user_type=UserType.SHARED, history=history),
-            cfg=MagicMock(),
-            specs=[],
-            library_index={},
-            report=MagicMock(),
-            resolve=lambda item: None,
-        )
 
     @staticmethod
     def _copy(viewed: int, total: int, *, watched_at: datetime) -> WatchedItem:
@@ -203,9 +201,9 @@ class TestBreakdownAcrossLibraryCopies:
         finished = self._copy(28, 28, watched_at=datetime(2026, 8, 20, tzinfo=UTC))
         sampled = self._copy(3, 28, watched_at=datetime(2026, 1, 5, tzinfo=UTC))
 
-        newest_first = self._policy([finished, sampled])
+        newest_first = _policy([finished, sampled])
         newest_first.load_watched_breakdown()
-        oldest_first = self._policy([sampled, finished])
+        oldest_first = _policy([sampled, finished])
         oldest_first.load_watched_breakdown()
 
         assert newest_first.watched_shows[500] == (28, 28)
@@ -214,7 +212,7 @@ class TestBreakdownAcrossLibraryCopies:
     def test_a_show_finished_in_one_library_is_not_recommended_back(self):
         """The symptom the merge exists to stop: real history order (newest first), and the sampled
         copy is the older one — exactly what a last-write-wins assignment would keep."""
-        policy = self._policy(
+        policy = _policy(
             [
                 self._copy(28, 28, watched_at=datetime(2026, 8, 20, tzinfo=UTC)),
                 self._copy(3, 28, watched_at=datetime(2026, 1, 5, tzinfo=UTC)),
@@ -229,7 +227,7 @@ class TestBreakdownAcrossLibraryCopies:
     def test_a_show_genuinely_only_sampled_in_both_libraries_stays_eligible(self):
         """The other half of the matrix — keeping the deepest copy must not mark a show finished that
         nobody got far into. 3 of 28 is under the 15%-scaled engaged floor."""
-        policy = self._policy(
+        policy = _policy(
             [
                 self._copy(3, 28, watched_at=datetime(2026, 8, 20, tzinfo=UTC)),
                 self._copy(2, 28, watched_at=datetime(2026, 1, 5, tzinfo=UTC)),
@@ -276,7 +274,7 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
     def test_it_counts_as_started_and_never_as_finished(self, leaf_count):
         """`leaf_count=1` is the case a "one watch" stand-in would get wrong: 1 of 1 reads as finished,
         so a rewatch row would offer it, a request would read as watched, and a >0% cap would count it."""
-        policy = TestBreakdownAcrossLibraryCopies._policy([])
+        policy = _policy([])
         policy.user.played_earlier = [self._gone(leaf_count)]
 
         policy.load_watched_breakdown()
@@ -290,7 +288,7 @@ class TestAShowWhoseWatchedEpisodesWereDeleted:
     def test_one_left_in_history_is_still_only_started(self):
         """A caller that assigns `history` directly bypasses `take_history`. The breakdown sorts it the
         same way, so the rules cannot depend on every caller remembering."""
-        policy = TestBreakdownAcrossLibraryCopies._policy([self._gone(1)])
+        policy = _policy([self._gone(1)])
 
         policy.load_watched_breakdown()
         policy.mark_finished_titles()

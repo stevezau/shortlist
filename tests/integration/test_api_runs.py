@@ -38,6 +38,7 @@ RUN_USER_KEYS = {
     "slug",
     "status",
     "error",
+    "shareable_error",
     "reason",
     "duration_ms",
     "llm_tokens",
@@ -120,6 +121,32 @@ class TestRunsApi:
         assert result["status"] == "skipped"
         assert result["reason"] == "There are no per-person rows to build."
         assert result["error"] is None
+
+    def test_a_failure_also_comes_with_its_addresses_masked_for_a_public_report(self, client: TestClient):
+        """The run page copies an error into a public GitHub issue; Plex errors carry the request URL."""
+        from shortlist.server.db.models import RunSharedRow, RunUser
+
+        error = (
+            "BadRequest: (400) http://192.168.1.50:32400/library/sections?X-Plex-Token=abc123def "
+            "HTTPConnectionPool(host='pms.example.lan', port=32400) "
+            "https://192-168-1-50.0123456789abcdef0123456789abcdef.plex.direct:32400"
+        )
+        with client.app.state.sessions() as session:
+            user_id = session.query(User).first().id
+            run = add_run(session)
+            session.add(RunUser(run_id=run.id, user_id=user_id, status="error", error=error))
+            session.add(RunSharedRow(run_id=run.id, collection_slug="popular", status="error", error=error))
+            session.commit()
+            run_id = run.id
+
+        body = client.get(f"/api/runs/{run_id}").json()
+
+        for result in (body["users"][0], body["shared_rows"][0]):
+            assert result["error"] == error, "the owner's own screen keeps the whole message"
+            masked = result["shareable_error"]
+            for private in ("192.168.1.50", "192-168-1-50", "pms.example.lan", "0123456789abcdef", "abc123def"):
+                assert private not in masked
+            assert masked.startswith("BadRequest: (400) ")
 
     def _run_with_a_shared_row(self, client: TestClient, **overrides) -> int:
         """A finished run whose only work was a shared row — the exact shape of live run #37."""

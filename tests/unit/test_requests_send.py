@@ -13,17 +13,7 @@ from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.arr import RadarrClient
 from shortlist.engine.models import ArrTarget, MediaType, MissingTitle
 from shortlist.server.services.request_actions import AutomaticRequestGuard, recently_refused_requests
-from tests.unit.assistant_fixtures import request_env  # noqa: F401
-from tests.unit.test_requests import (
-    RADARR,
-    SONARR,
-    FakeArr,
-    FakeMdbList,
-    FakeTmdb,
-    _cand,
-    _cfg,
-    _request_missing,
-)
+from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeMdbList, FakeTmdb, _cand, _cfg, _request_missing
 
 
 def _movies(*ids: int) -> dict:
@@ -152,7 +142,7 @@ class TestArrPresenceCheckFailures:
         assert [m.tmdb_id for m in kept] == [1] and dropped == 0
 
 
-def test_a_send_refused_by_the_real_guard_holds_that_title_on_the_next_run(request_env, monkeypatch):  # noqa: F811
+def test_a_send_refused_by_the_real_guard_holds_that_title_on_the_next_run(request_env, monkeypatch):
     """The stored claim is read back by key, so both ends are run for real: a renamed key would stop
     the hold from applying."""
 
