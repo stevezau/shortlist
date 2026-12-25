@@ -27,6 +27,7 @@ _MARGIN_DAYS = 1
 
 
 def upgrade() -> None:
+    # MATERIALIZED: SQLite would otherwise work out the last write again for every title it checks.
     op.execute(
         f"""
         WITH writes(user_id, at) AS (
@@ -42,7 +43,7 @@ def upgrade() -> None:
              WHERE scope IN ('watching_account.transfer', 'watching_account.undo')
                AND json_extract(message, '$.dry_run') IS NOT 1
         ),
-        last_write(user_id, day) AS (SELECT user_id, MAX(julianday(at)) FROM writes GROUP BY user_id)
+        last_write(user_id, day) AS MATERIALIZED (SELECT user_id, MAX(julianday(at)) FROM writes GROUP BY user_id)
         UPDATE watched_titles SET source_viewed_at = NULL
          WHERE julianday(viewed_at) > julianday(source_viewed_at)
            AND julianday(viewed_at) > (

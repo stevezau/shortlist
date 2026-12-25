@@ -20,7 +20,8 @@ import asyncio
 import functools
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import get_args
 
@@ -749,8 +750,7 @@ class RunService:
             The context, the people the run was for, the engine's report, what was in each person's rows
             before it (`_live_pick_ids`), and the slugs of the people whose turn came.
         """
-        with self._sessions() as session:
-            run = session.get(Run, run_id)
+        with self._run_for_update(run_id) as (session, run):
             profiles = self.enabled_profiles(session, user_ids)
             run.stats = {**(run.stats or {}), "expected_users": _expected_users(profiles)}
             run.stats = {**run.stats, "scope": _scope_of(run.stats)}
@@ -785,8 +785,7 @@ class RunService:
         # first person finishes, because scope only exists in `rows_considered`, which is
         # written per user as each completes. A running run therefore had nothing to draw
         # and said so, which is no way to watch a run that takes half an hour.
-        with self._sessions() as session:
-            run = session.get(Run, run_id)
+        with self._run_for_update(run_id) as (session, run):
             run.stats = {
                 **(run.stats or {}),
                 "expected_rows": [
@@ -1031,9 +1030,16 @@ class RunService:
             run.finished_at = None
             session.commit()
 
-    def _mark_promoted(self, run_id: int) -> None:
+    @contextmanager
+    def _run_for_update(self, run_id: int) -> Iterator[tuple[Session, Run]]:
+        """The run's row, read under the write lock: `stats` is changed and written back whole, so a cancel
+        recorded from another thread in between would be dropped. The caller commits."""
         with self._sessions() as session:
-            run = session.get(Run, run_id)
+            session.connection().exec_driver_sql("BEGIN IMMEDIATE")
+            yield session, session.get(Run, run_id)
+
+    def _mark_promoted(self, run_id: int) -> None:
+        with self._run_for_update(run_id) as (session, run):
             run.stats = {**(run.stats or {}), _PROMOTED: True}
             session.commit()
 

@@ -306,3 +306,48 @@ def test_a_run_saved_while_the_app_began_closing_is_left_queued(
     assert not service.is_running()
     with service._sessions() as session:
         assert session.get(Run, run_id).status == "queued"
+
+
+def test_a_cancel_while_the_run_saves_who_it_is_for_is_kept(service: RunService, monkeypatch) -> None:
+    """The cancel writes from another thread. Without the write lock the run's own save, read before the cancel
+    and written after it, dropped the mark, and a restart then resumed a run the owner had cancelled."""
+    run_id = _queued_run(service)
+    with service._sessions() as session:
+        session.get(Run, run_id).status = "running"
+        session.commit()
+    service._cancels[run_id] = threading.Event()
+    cancel = threading.Thread(target=service._record_cancel, args=(run_id, True))
+    expected_users = run_service_mod._expected_users
+
+    def cancelled_meanwhile(profiles):
+        cancel.start()
+        cancel.join(0.5)  # finishes here only when nothing holds the write lock
+        return expected_users(profiles)
+
+    def stop_here(**kwargs):
+        raise RuntimeError("the save under test is done")
+
+    monkeypatch.setattr(run_service_mod, "_expected_users", cancelled_meanwhile)
+    monkeypatch.setattr(service, "build_context", stop_here)
+
+    async def scenario() -> None:
+        await service._build_and_deliver(
+            run_id,
+            assistant_run=False,
+            dry_run=True,
+            user_ids=None,
+            collection_ids=None,
+            loop=asyncio.get_running_loop(),
+            log_sink=lambda line: None,
+            cancel=None,
+            report=None,
+        )
+
+    with pytest.raises(RuntimeError, match="the save under test is done"):
+        asyncio.run(scenario())
+    cancel.join(10)
+
+    with service._sessions() as session:
+        stats = session.get(Run, run_id).stats
+    assert stats["cancel_requested"] is True
+    assert [u["slug"] for u in stats["expected_users"]] == ["sarah"]
