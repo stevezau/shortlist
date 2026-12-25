@@ -1229,6 +1229,30 @@ class TestRequestsWiring:
         assert called == []  # requests is None on the config -> no bookkeeping, no pass
         assert report.requests is None
 
+    def test_a_pass_that_raises_reports_why_and_no_title(self, ctx: EngineContext, mock_plextv, monkeypatch):
+        from shortlist.engine.models import ArrTarget, RequestConfig
+
+        sarah = make_profile("sarah", account_id=100)
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        self._suggest_a_missing_title(ctx)
+        ctx.config.requests = RequestConfig(
+            enabled=True,
+            radarr=ArrTarget(url="http://radarr.test", api_key="k", quality_profile_id=1, root_folder="/m"),
+        )
+
+        def boom(*args, **kwargs):
+            raise RuntimeError("no client")
+
+        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", boom)
+        ctx.mdblist_quota_spent = True
+
+        report = pipeline_mod.run(ctx, [sarah])
+
+        assert "no client" in report.requests.error
+        assert report.requests.outcomes == []
+        assert report.mdblist_rate_limited, "rows that spent the quota are reported whatever the requests pass did"
+        assert report.ok
+
     def test_enabled_run_feeds_missing_titles_to_the_request_pass(self, ctx: EngineContext, mock_plextv, monkeypatch):
         from shortlist.engine.models import ArrTarget, RequestConfig, RequestReport
 
@@ -1302,7 +1326,7 @@ class TestRequestsWiring:
         monkeypatch.setattr(
             pipeline_mod.requests_mod,
             "request_missing",
-            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) or RequestReport(),
+            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) and RequestReport(),
         )
 
         report = pipeline_mod.run(ctx, [sarah])
@@ -1476,7 +1500,7 @@ class TestAutoUserTag:
         monkeypatch.setattr(
             pipeline_mod.requests_mod,
             "request_missing",
-            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) or RequestReport(),
+            lambda cfg, tmdb, demand, **kw: captured.setdefault("demand", demand) and RequestReport(),
         )
 
         pipeline_mod.run(ctx, [sarah])

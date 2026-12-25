@@ -1168,8 +1168,7 @@ class TestNoTwoRowsShareATitle:
         assert ok.status_code < 300, ok.text
 
     def test_a_blank_global_template_is_refused(self, client: TestClient):
-        """A blank one renders to DEFAULT_ROW_NAME, silently retitling the default row onto any row
-        literally named that — the reported bug, reachable in two ordinary requests."""
+        """A blank one renders to no title at all, so the default row would be built for nobody."""
         blank = client.put("/api/settings", json={"values": {"row.name_template": "   "}})
 
         assert blank.status_code == 422

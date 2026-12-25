@@ -11,6 +11,7 @@ import type * as ApiModule from "@/lib/api";
 import { blankInput } from "@/lib/collections";
 import type { PendingTheme } from "@/lib/themes";
 import type { Collection, CollectionInput, Theme, ThemePreview } from "@/lib/types";
+import { themeStats } from "@/test/theme-fixtures";
 
 const api = vi.hoisted(() => ({
   getThemeCapabilities: vi.fn(),
@@ -56,7 +57,7 @@ function theme(patch: Partial<Theme> = {}): Theme {
 function preview(patch: Partial<ThemePreview> = {}): ThemePreview {
   return {
     draft: theme({ id: null, ai_tokens: 0, stats: {} }),
-    stats: { named: 60, resolved: 40, in_library: 30, after_rules: 25, truncated: false, runtime_total: 0, runtime_checked: 0, ai_kept: 12 },
+    stats: themeStats(),
     diff: null,
     tokens: 321,
     ...patch,
@@ -209,7 +210,7 @@ describe("AiRowSection building", () => {
 
   it("says the AI's list was cut short, and how many titles were kept, only when it was", async () => {
     api.previewTheme.mockResolvedValueOnce(
-      preview({ stats: { named: 31, resolved: 20, in_library: 15, after_rules: 12, truncated: true, runtime_total: 0, runtime_checked: 0, ai_kept: 12 } }),
+      preview({ stats: themeStats({ named: 31, resolved: 20, in_library: 15, after_rules: 12, truncated: true }) }),
     );
     renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: "movie" } });
     await userEvent.type(await screen.findByLabelText("What should this row be?"), "films with a twist ending");
@@ -275,7 +276,7 @@ describe("AiRowSection building", () => {
   it("says how many running times a preview checked, only when it checked fewer than all", async () => {
     api.previewTheme.mockResolvedValueOnce(
       preview({
-        stats: { named: 31, resolved: 20, in_library: 15, after_rules: 12, truncated: false, runtime_total: 900, runtime_checked: 400, ai_kept: 6 },
+        stats: themeStats({ named: 31, resolved: 20, in_library: 15, after_rules: 12, runtime_total: 900, runtime_checked: 400, ai_kept: 6 }),
       }),
     );
     renderSection({ collection: savedRow({ theme_id: null }), input: { ...blankInput(), media: "movie" } });
@@ -352,7 +353,7 @@ describe("AiRowSection changing a list", () => {
         { tmdb_id: 3, media: "movie", origin: "ai", reason: "Quiet horror", title: "Hereditary", year: 2018 },
       ],
     }),
-    stats: { named: 55, resolved: 38, in_library: 31, after_rules: 22, truncated: false, runtime_total: 0, runtime_checked: 0, ai_kept: 12 },
+    stats: themeStats({ named: 55, resolved: 38, in_library: 31, after_rules: 22 }),
     diff: {
       rules_changed: true,
       added: ["Hereditary"],
@@ -649,7 +650,7 @@ describe("AiRowSection counts", () => {
 
   it("leaves out the tag line when every title in the row is the AI's", async () => {
     api.previewTheme.mockResolvedValueOnce(
-      preview({ stats: { named: 5, resolved: 5, in_library: 4, after_rules: 4, truncated: false, runtime_total: 0, runtime_checked: 0, ai_kept: 4 } }),
+      preview({ stats: themeStats({ named: 5, resolved: 5, in_library: 4, after_rules: 4, ai_kept: 4 }) }),
     );
     renderSection();
     await userEvent.type(await screen.findByLabelText("What should this row be?"), "twists");

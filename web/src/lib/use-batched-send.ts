@@ -11,7 +11,7 @@ export type BatchSendProgress = {
   total: number;
   /** Titles the server asked Radarr or Sonarr for, which can be fewer than `done`. */
   sent: number;
-  /** One line for each title the server skipped, with the reason. */
+  /** What the server skipped so far, with the reasons (`skippedLines`). */
   skipped: string[];
   running: boolean;
   stopped: boolean;
@@ -42,13 +42,14 @@ export function useBatchedSend() {
     stopRequested.current = false;
     let done = 0;
     let sent = 0;
-    const skipped: string[] = [];
+    // Kept whole, so a reason shared across batches is counted once.
+    const outcomes: Parameters<typeof skippedLines>[0] = [];
     let error: unknown = null;
     const snapshot = (running: boolean): BatchSendProgress => ({
       done,
       total: ids.length,
       sent,
-      skipped: [...skipped],
+      skipped: skippedLines(outcomes),
       running,
       stopped: stopRequested.current,
       error,
@@ -63,7 +64,7 @@ export function useBatchedSend() {
         const result = await api.sendRequests(batch);
         done += batch.length;
         sent += result.sent;
-        skipped.push(...skippedLines(result.outcomes));
+        outcomes.push(...(result.outcomes ?? []));
         show(true);
       }
     } catch (caught) {

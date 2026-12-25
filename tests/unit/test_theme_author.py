@@ -6,6 +6,7 @@ import json
 
 import pytest
 
+from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.models import MediaType, RowLimits, UserProfile, UserType, WatchedItem
 from shortlist.engine.themes import ThemePick, ThemeSpec
 from shortlist.server.services.theme_author import (
@@ -27,7 +28,9 @@ CATALOGUE = {
 class _Curator:
     name = "anthropic"
     can_complete = True
-    last_tokens = 321
+    last_tokens = 0
+    #: What each call costs.
+    cost = 321
 
     def __init__(self, answer: str):
         self.answer = answer
@@ -36,6 +39,7 @@ class _Curator:
     def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
         self.calls.append((system, user))
         self.max_tokens = max_tokens
+        self.last_tokens = self.cost
         return self.answer
 
 
@@ -51,7 +55,7 @@ class _Tmdb:
         hit = self.search(title, media)
         return [hit] if hit else []
 
-    def search_keywords(self, query, limit=10):
+    def match_keywords(self, query, limit=10):
         return [{"id": 900, "name": "other"}, {"id": 901, "name": "twist ending"}] if query == "twist ending" else []
 
     def discover_all(self, media, params):
@@ -102,7 +106,7 @@ def _author(answer: str, **kwargs):
 
 def _assert_paid_for(error: pytest.ExceptionInfo[ThemeAuthorError]) -> None:
     """The top-up reads these to avoid paying every night for the same unusable reply."""
-    assert (error.value.answered, error.value.tokens) == (True, _Curator.last_tokens)
+    assert (error.value.answered, error.value.tokens) == (True, _Curator.cost)
 
 
 def _profile() -> UserProfile:
@@ -245,11 +249,23 @@ class TestAuthorTheme:
         _assert_paid_for(error)
 
     def test_an_empty_reply_that_cost_nothing_is_not_an_answer(self):
-        """The real adapters answer a failed call with an empty string and do not raise."""
         curator = _Curator("")
-        curator.last_tokens = 0
+        curator.cost = 0
 
         with pytest.raises(ThemeAuthorError) as error:
+            _author("", curator=curator)
+
+        assert (error.value.answered, error.value.tokens) == (False, 0)
+
+    def test_a_failed_call_is_not_billed_an_earlier_calls_tokens(self):
+        class _Down(_Curator):
+            def complete(self, system: str, user: str, *, max_tokens: int | None = None) -> str:
+                raise CuratorError("APIConnectionError")
+
+        curator = _Down("")
+        curator.last_tokens = 321  # left by this thread's previous call
+
+        with pytest.raises(ThemeAuthorError, match="didn't respond") as error:
             _author("", curator=curator)
 
         assert (error.value.answered, error.value.tokens) == (False, 0)
@@ -305,9 +321,9 @@ class _CountingTmdb(_Tmdb):
         self.searches += 1
         return super().search(title, media, year=year)
 
-    def search_keywords(self, query, limit=10):
+    def match_keywords(self, query, limit=10):
         self.keyword_searches += 1
-        return super().search_keywords(query, limit)
+        return super().match_keywords(query, limit)
 
 
 def _run(answer: str, tmdb=None, **kwargs):
@@ -361,7 +377,7 @@ class TestCaps:
                 seen.append(title)
                 return super().search(title, media, year=year)
 
-            def search_keywords(self, query, limit=10):
+            def match_keywords(self, query, limit=10):
                 seen.append(query)
                 return []
 

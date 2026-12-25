@@ -87,7 +87,7 @@ def author(client: TestClient, monkeypatch) -> _Author:
     """A configured AI provider, TMDB and Plex, with `author_theme` replaced by a recorder."""
     recorder = _Author()
     service = client.app.state.run_service
-    monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(search_keywords=lambda q, limit=10: []))
+    monkeypatch.setattr(service, "build_tmdb_only", lambda: SimpleNamespace(match_keywords=lambda q, limit=10: []))
     monkeypatch.setattr(service, "build_plex_reader", lambda: object())
     monkeypatch.setattr(themes_api, "library_index", lambda plex, sessions, **kw: recorder.index_calls.append(kw) or {})
     monkeypatch.setattr("shortlist.engine.curator.make_curator", lambda provider, **kw: SimpleNamespace(name=provider))

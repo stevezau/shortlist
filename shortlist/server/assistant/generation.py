@@ -7,9 +7,10 @@ from datetime import UTC, datetime
 
 from sqlalchemy import text
 
-from shortlist.engine.clients.search import KEENABLE_DESTINATION
+from shortlist.engine.clients.search import EXA_DESTINATION, KEENABLE_DESTINATION
+from shortlist.engine.curator import provider_configured
 from shortlist.server.assistant_auth import Capability
-from shortlist.server.assistant_auth.destinations import EXA_DESTINATION, provider_destination
+from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.db.models import Job
 
 from .operation_models import AssistantChange, AssistantOperation
@@ -37,7 +38,7 @@ def destinations_in_use(settings) -> set[str]:
         The AI provider's address, when one is usable, and the chosen search service's.
     """
     destinations = {_search_destination(settings)} - {None}
-    if settings.get("curator.provider") not in (None, "", "none"):
+    if provider_configured(settings.get("curator.provider")):
         with suppress(ValueError):  # a provider missing its address sends nothing anywhere yet
             destinations.add(provider_destination(settings))
     return destinations
@@ -56,7 +57,7 @@ def paid_generation_access(settings, *, web_search: bool, reads_history: bool = 
     """
     capabilities = {Capability.AI_GENERATE.value}
     destinations: set[str] = set()
-    if settings.get("curator.provider") not in (None, "", "none"):
+    if provider_configured(settings.get("curator.provider")):
         destinations.add(provider_destination(settings))
     if web_search or reads_history:
         capabilities.update({Capability.HISTORY_USE.value, Capability.HISTORY_PROVIDERS.value})

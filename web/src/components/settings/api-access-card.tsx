@@ -8,7 +8,7 @@ import {
 import { useRef, useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
-import { CopyButton } from "@/components/settings/copy-button";
+import { CopyButton } from "@/components/copy-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
@@ -39,7 +39,7 @@ function TokenField({ token }: { token: string }) {
         {shown ? <EyeOff aria-hidden="true" /> : <Eye aria-hidden="true" />}
         {shown ? "Hide" : "Show"}
       </Button>
-      <CopyButton value={token} />
+      <CopyButton text={token} />
     </div>
   );
 }
@@ -186,7 +186,7 @@ export function ApiAccessCard() {
                 curl -H "Authorization: Bearer &lt;token&gt;" {exampleUrl}
               </code>
               <CopyButton
-                value={`curl -H "Authorization: Bearer <token>" ${exampleUrl}`}
+                text={`curl -H "Authorization: Bearer <token>" ${exampleUrl}`}
               />
             </div>
           </div>

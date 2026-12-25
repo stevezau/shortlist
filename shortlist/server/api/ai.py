@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import Field
 
 from shortlist.engine.candidates import EXTERNAL_SEARCH_MODES, LLM_WEB_K
+from shortlist.engine.curator import provider_configured, supports_native_web_search
 from shortlist.engine.curator.base import builtin_guidance, builtin_template, web_system_prompt
 from shortlist.engine.web_guidance import MAX_INSTRUCTIONS_CHARS, AiInstructions, resolve_guidance
 from shortlist.server.auth import require_owner
@@ -16,10 +17,6 @@ from shortlist.server.services.row_editing import AiInstructionsIn
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/ai", tags=["ai"], dependencies=[Depends(require_owner)])
-
-# Providers whose curator can search the web itself (`supports_native_web_search`). Mirrors the SPA's
-# `hasNativeWebSearch` (`web/src/lib/sources.ts`).
-_NATIVE_SEARCH_PROVIDERS = ("anthropic", "openai", "google")
 
 
 class WebPromptPreviewIn(StrictRequestModel):
@@ -51,7 +48,7 @@ def web_prompt_preview(body: WebPromptPreviewIn, request: Request) -> dict:
         store = SettingsStore(session, request.app.state.secrets)
         backend = store.get("llm_web.search_provider") or "native"
         saved_text = store.get("llm_web.instructions") or ""
-        provider = store.get("curator.provider") or "none"  # empty means none
+        provider = store.get("curator.provider")
         saved_recency = float(store.get("recommendations.recency") or 0.0)
     server_text = body.server_text if body.server_text is not None else saved_text
     row = AiInstructions.from_stored(body.ai_instructions.model_dump()) if body.ai_instructions else None
@@ -69,6 +66,6 @@ def web_prompt_preview(body: WebPromptPreviewIn, request: Request) -> dict:
         # With no AI provider, Exa uses its own titles as found (candidates.py `_titles_as_proposals`) and
         # native/SearXNG AI web search does not run, so instructions do nothing on any backend. Native search
         # also needs a provider with its own search tool; any other backend is native (`_web_search_capable`).
-        "inert": provider == "none"
-        or (backend not in EXTERNAL_SEARCH_MODES and provider not in _NATIVE_SEARCH_PROVIDERS),
+        "inert": not provider_configured(provider)
+        or (backend not in EXTERNAL_SEARCH_MODES and not supports_native_web_search(provider)),
     }

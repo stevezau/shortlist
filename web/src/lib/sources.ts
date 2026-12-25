@@ -17,7 +17,7 @@ interface SourceInfo {
 }
 
 /** Curator providers that can search the web themselves (a native web-search tool). Ollama and OpenAI-compatible servers can't. */
-const NATIVE_WEB_SEARCH_PROVIDERS = ["anthropic", "openai", "google"];
+export const NATIVE_WEB_SEARCH_PROVIDERS = ["anthropic", "openai", "google"];
 
 export const SOURCES: readonly SourceInfo[] = [
   {

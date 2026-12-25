@@ -136,7 +136,7 @@ class TestSmartWrites:
         uri = "server://MACHINE_ID/com.plexapp.plugins.library/library/sections/1/all?type=1&id=720516,720474"
         assert call.args[0].startswith("/library/collections/720591/items?uri=")
         assert unquote(call.args[0].split("uri=", 1)[1]) == uri + "&sort=originallyAvailableAt:desc"
-        assert call.kwargs["method"] is server._session.put
+        assert call.kwargs["method"] == client._http.put
 
     def test_set_smart_items_retries_an_overloaded_pms(self, monkeypatch):
         client, server = self._client()

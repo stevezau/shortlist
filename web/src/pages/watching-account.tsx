@@ -13,6 +13,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api, ApiError } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { encode, hasHome, hasLibrary } from "@/lib/placement";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import {
   queryKeys,
   useCollections,
@@ -312,14 +313,11 @@ function UndoOutcome({ failure }: { failure: UndoFailure }) {
 export function TransferSteps() {
   // "Set it up" mounts this section below the fold, so without moving the viewport the button reads
   // as having done nothing. Scrolled on mount rather than in the click handler: the section does not
-  // exist yet at click time. `prefers-reduced-motion` gets a jump instead of a glide.
+  // exist yet at click time.
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const reduced = window.matchMedia?.(
-      "(prefers-reduced-motion: reduce)",
-    ).matches;
     ref.current?.scrollIntoView({
-      behavior: reduced ? "auto" : "smooth",
+      behavior: scrollBehavior(),
       block: "start",
     });
   }, []);

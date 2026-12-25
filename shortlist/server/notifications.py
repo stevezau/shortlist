@@ -623,6 +623,8 @@ _SCOPES_WITH_THEIR_OWN_ALERT = ("job.failed",)
 def _error_in_words(session: Session, event: Event) -> str | None:
     """One sentence for the kinds of error no other alert describes, or None for any other."""
     message = event.message if isinstance(event.message, dict) else {}
+    if event.scope == "requests.failed":
+        return "The request pass failed, so nothing was sent to your download apps."
     if event.scope == "backup.restore_failed":
         return "Restoring a backup failed, so the previous database is still in use."
     if event.scope == "user.departed.refused":
@@ -868,7 +870,7 @@ def _owner_sees_all_rows(session: Session) -> dict | None:
     later in Plex. This fires when the condition becomes TRUE, which is the moment it can be acted
     on, and points at the guide that offers a way out rather than restating the limitation.
 
-    Dismissable, because "I don't mind seeing them" is a legitimate answer — Ssvvois's, in fact.
+    Dismissable, because "I don't mind seeing them" is a legitimate answer — one person's, in fact.
     The id is stable (not state-encoded) so dismissing it means dismissing it for good.
     """
 

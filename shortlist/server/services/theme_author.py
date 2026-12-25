@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 from loguru import logger
 
-from shortlist.engine.clients.tmdb import TmdbClient
+from shortlist.engine.clients.tmdb import TmdbClient, release_year
 from shortlist.engine.curator.base import Curator, taste_summary
 from shortlist.engine.models import MediaType, RowLimits, UserProfile, slugify
 from shortlist.engine.picker import sanitise_ai_reason
@@ -86,8 +86,6 @@ _MAX_RUNTIME = 600
 _MEDIA_NAMES = {"movie": MediaType.MOVIE, "show": MediaType.SHOW}
 
 
-#: The `curator.provider` values that mean no AI provider is set.
-NO_PROVIDERS = ("", "none", "null")
 NO_AI_PROVIDER = "Writing a theme needs an AI provider. Add one in Settings, then try again."
 
 
@@ -654,8 +652,7 @@ def _match_rank(asked: str, year: int | None, hit: dict) -> tuple[int, int] | No
     )
     if closeness == 0:
         return None
-    date = str(hit.get("release_date") or hit.get("first_air_date") or "")
-    hit_year = int(date[:4]) if date[:4].isdigit() else None
+    hit_year = release_year(hit)
     if year is None or hit_year is None:
         return (-closeness, 0) if closeness == 3 else None
     gap = abs(hit_year - year)
@@ -671,7 +668,7 @@ def _resolve_tags(proposal: dict, tmdb: TmdbClient) -> tuple[int, ...]:
     ids: list[int] = []
     for phrase in _strings(proposal.get("tags"))[:_MAX_TAGS]:
         try:
-            found = tmdb.search_keywords(phrase, limit=5)
+            found = tmdb.match_keywords(phrase, limit=5)
         except Exception:
             logger.warning("theme author: TMDB keyword search failed")
             continue
