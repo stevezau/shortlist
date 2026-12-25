@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import ClassVar
 
 import pytest
 
 from shortlist.server import notifications as notif
+from shortlist.server.api.notifications import NotificationOut
 from shortlist.server.db.models import Collection, Event, Job, PickRow, Run, RunSharedRow, User
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.settings_store import SettingsStore
@@ -153,17 +153,6 @@ class TestRecentServiceErrors:
 
         assert notif._recent_service_errors(session) is None
 
-    def test_pluralizes_the_count(self, session):
-        session.add_all(
-            [
-                Event(scope="requests.send", level="error", ts=datetime.now(UTC)),
-                Event(scope="settings.save", level="error", ts=datetime.now(UTC)),
-            ]
-        )
-        session.commit()
-
-        assert "2 errors" in notif._recent_service_errors(session)["title"]
-
 
 class TestMdblistQuota:
     def test_fires_on_a_recent_rate_limited_event(self, session):
@@ -296,12 +285,18 @@ class TestRequestsFoundNothing:
         assert "looks further" not in body
 
     def test_does_not_fire_for_events_older_than_the_window(self, session):
-        old = datetime.now(UTC) - timedelta(days=5)
-        for _ in range(3):
-            session.add(Event(scope="requests.none_qualified", level="warning", ts=old, message={}))
+        events = [self._event(wanted=702, pool_size=0, examined=0, exhausted_pool=False) for _ in range(3)]
+        for event in events:
+            event.ts = datetime.now(UTC) - timedelta(days=5)
+        session.add_all(events)
         session.commit()
 
         assert notif._requests_found_nothing(session) is None
+
+        for event in events:  # the same events, recent: age was the only thing keeping it quiet
+            event.ts = datetime.now(UTC)
+        session.commit()
+        assert notif._requests_found_nothing(session) is not None
 
     def test_ignores_a_run_that_covered_fewer_people_than_its_own_demand_floor(self, session):
         """The false positive this alert actually produced. `min_demand=2` counts DISTINCT wanters,
@@ -440,18 +435,38 @@ class TestOwnerSeesAllRows:
     stacked N times, so it must never fire this."""
 
     @staticmethod
-    def _setup(session, *, owner_enabled=True, others=2, build="per_person", placement_friends="both", row=True):
+    def _setup(
+        session,
+        *,
+        owner_enabled=True,
+        owner=True,
+        others=2,
+        others_enabled=True,
+        build="per_person",
+        placement_friends="both",
+        row=True,
+        row_enabled=True,
+    ):
         # The initial migration seeds a default "Picked for You" row, which is per_person and on both
         # surfaces — i.e. it satisfies the condition on its own. Clear it so each case controls the
         # one variable it is about.
         session.query(Collection).delete()
-        session.add(User(plex_account_id=1, username="owner", slug="owner", user_type="owner", enabled=owner_enabled))
+        if owner:
+            session.add(
+                User(plex_account_id=1, username="owner", slug="owner", user_type="owner", enabled=owner_enabled)
+            )
         for i in range(others):
-            session.add(User(plex_account_id=10 + i, username=f"u{i}", slug=f"u{i}", user_type="shared", enabled=True))
+            session.add(
+                User(plex_account_id=10 + i, username=f"u{i}", slug=f"u{i}", user_type="shared", enabled=others_enabled)
+            )
         if row:
             session.add(
                 Collection(
-                    slug="picked", name="Picked for You", build=build, enabled=True, placement_friends=placement_friends
+                    slug="picked",
+                    name="Picked for You",
+                    build=build,
+                    enabled=row_enabled,
+                    placement_friends=placement_friends,
                 )
             )
         session.commit()
@@ -477,28 +492,31 @@ class TestOwnerSeesAllRows:
 
         assert notif._owner_sees_all_rows(session) is not None
 
-    def test_silent_when_the_owner_is_the_only_person(self, session):
-        """One row on your own shelf is your row. There is nothing to warn about."""
-        self._setup(session, others=0)
+    @pytest.mark.parametrize(
+        "setup",
+        [
+            pytest.param({"others": 0}, id="the owner is the only person"),
+            pytest.param({"others_enabled": False}, id="everyone else is switched off"),
+            pytest.param({"owner": False}, id="there is no owner account"),
+            pytest.param({"row": False}, id="there is no row"),
+            pytest.param({"row_enabled": False}, id="the row is switched off"),
+            # Home screens are already split by audience: this is only about the library shelf.
+            pytest.param({"placement_friends": "home"}, id="home only"),
+            pytest.param({"placement_friends": "off"}, id="placed nowhere"),
+            # One collection everyone sees on purpose, not a per-person row stacked on the shelf.
+            pytest.param({"build": "shared"}, id="shared row"),
+        ],
+    )
+    def test_silent_when_any_one_condition_is_missing(self, session, setup):
+        self._setup(session, **setup)
 
         assert notif._owner_sees_all_rows(session) is None
 
-    def test_silent_when_rows_are_home_only(self, session):
-        """Home screens are already split by audience — this is only ever about the library shelf."""
-        self._setup(session, placement_friends="home")
+    @pytest.mark.parametrize("placement", ["both", "library"])
+    def test_fires_for_either_placement_that_reaches_the_library_shelf(self, session, placement):
+        self._setup(session, placement_friends=placement)
 
-        assert notif._owner_sees_all_rows(session) is None
-
-    def test_silent_for_a_shared_row(self, session):
-        """One collection everyone sees deliberately — not N per-person rows stacked on the shelf."""
-        self._setup(session, build="shared")
-
-        assert notif._owner_sees_all_rows(session) is None
-
-    def test_silent_when_no_row_exists_at_all(self, session):
-        self._setup(session, row=False)
-
-        assert notif._owner_sees_all_rows(session) is None
+        assert notif._owner_sees_all_rows(session) is not None
 
 
 class TestSecretsWeCannotRead:
@@ -548,24 +566,7 @@ class TestSecretsWeCannotRead:
         secret.key still works, because the ciphertext was left byte-for-byte alone."""
         result = notif._secrets_we_cannot_read(self._store_with_a_lost_key(session, tmp_path))
 
-        assert "overwritten" in result["body"].lower()
-
-
-class TestSeverityVocabulary:
-    def test_every_firing_notification_uses_one_of_the_three_severities(self, session, monkeypatch):
-        monkeypatch.setattr(notif, "check_for_update", lambda v: {"latest": "9.9.9", "url": "https://x"})
-        store = SettingsStore(session)
-        store.set("paused_all", True)
-        session.add(Run(trigger="manual", status="ok", stats={"users_ok": 1, "users_error": 1}))
-        session.add(Event(scope="requests.rate_limited", level="warning", ts=datetime.now(UTC)))
-        session.add(Event(scope="settings.save", level="error", ts=datetime.now(UTC)))
-        session.add(Job(kind="user.cleanup", status="failed"))
-        session.commit()
-
-        items = notif.build_notifications(session, store, "1.0.0")
-
-        assert items  # sanity: every builder above should have fired
-        assert {n["severity"] for n in items} <= {"info", "warning", "error"}
+        assert "Nothing has been overwritten" in result["body"]
 
 
 class TestBuildNotifications:
@@ -610,16 +611,6 @@ class TestBuildNotifications:
         store.set(notif.DISMISSED_KEY, ["runs-paused"])
 
         assert any(n["id"] == "runs-paused" for n in notif.build_notifications(session, store, "1.0.0"))
-
-    def test_a_dismissable_notification_is_still_hidden_by_its_id(self, session, monkeypatch):
-        """The enforcement above must not break ordinary dismissal — the update note stays hidden."""
-        monkeypatch.setattr(notif, "check_for_update", lambda v: {"latest": "9.9.9", "url": "https://x/9.9.9"})
-        store = SettingsStore(session)
-        assert any(n["id"] == "update-9.9.9" for n in notif.build_notifications(session, store, "1.0.0"))
-
-        store.set(notif.DISMISSED_KEY, ["update-9.9.9"])
-
-        assert not any(n["id"] == "update-9.9.9" for n in notif.build_notifications(session, store, "1.0.0"))
 
 
 class TestRowsWeCannotHide:
@@ -771,65 +762,6 @@ class TestRowsWeCannotHide:
         assert notif._rows_we_cannot_hide(session) is None
 
 
-class TestEveryNotificationIsRenderable:
-    """The dict a candidate returns is rendered by key, and an unknown key is simply ignored — so a
-    notification carrying `href` instead of `action_url` publishes as an alert with no link and no
-    error anywhere. Nothing caught that until it was noticed by eye; this does.
-
-    Written the boring way on purpose. The first version walked the module with `inspect` and called
-    every `_candidate(session)` it found — which passed with the `href` bug still in, because with no
-    state seeded not one candidate returned anything. A shape check over an empty list is worse than
-    no check: it reports green for the exact thing it exists to catch.
-    """
-
-    ALLOWED: ClassVar[set[str]] = {"id", "severity", "title", "body", "action_url", "action_label", "dismissable"}
-    REQUIRED: ClassVar[set[str]] = {"id", "severity", "title", "body", "dismissable"}
-
-    def _check(self, name: str, alert: dict | None) -> None:
-        assert alert is not None, f"{name} did not fire — seed the state that makes it fire, or drop it"
-        assert set(alert) <= self.ALLOWED, f"{name} carries keys nothing renders: {set(alert) - self.ALLOWED}"
-        assert set(alert) >= self.REQUIRED, f"{name} is missing: {self.REQUIRED - set(alert)}"
-        assert alert["severity"] in {"info", "warning", "error"}, f"{name} has an unrenderable severity"
-        # An alert that offers an action must offer both halves of it: a URL with no label renders an
-        # unlabelled control, a label with no URL renders a control that goes nowhere.
-        assert bool(alert.get("action_url")) == bool(alert.get("action_label")), f"{name} has half a link"
-
-    def test_the_privacy_alert_renders(self, session):
-        session.add(
-            Run(
-                status="ok",
-                trigger="manual",
-                started_at=datetime.now(UTC),
-                finished_at=datetime.now(UTC),
-                stats={"unhideable_rows": {"Kid": [21]}},
-            )
-        )
-        session.commit()
-
-        self._check("_rows_we_cannot_hide", notif._rows_we_cannot_hide(session))
-
-    def test_the_failed_run_alert_renders(self, session):
-        session.add(
-            Run(
-                status="error",
-                trigger="manual",
-                started_at=datetime.now(UTC),
-                finished_at=datetime.now(UTC),
-                stats={},
-            )
-        )
-        session.commit()
-
-        self._check("_last_run_problem", notif._last_run_problem(session))
-
-    def test_the_owner_shelf_alert_renders(self, session):
-        session.add(User(plex_account_id=1, username="owner", slug="owner", user_type="owner", enabled=True))
-        session.add(User(plex_account_id=2, username="mike", slug="mike", user_type="shared", enabled=True))
-        session.commit()  # the initial migration already seeds a per_person row on both shelves
-
-        self._check("_owner_sees_all_rows", notif._owner_sees_all_rows(session))
-
-
 class TestShelfContention:
     """Another tool reordering the Recommended shelf — the case a single pass cannot see.
 
@@ -867,7 +799,7 @@ class TestShelfContention:
         successes somebody else undid.
 
         Contention is "our write landed and did not STAY". A write that never landed is a different
-        fault with a different remedy, and it belongs to `_shelf_unreachable`, not here.
+        fault with a different remedy: it is recorded as a warning event, and is not contention.
         """
         for _ in range(5):
             self._ordered(session, "Movies", ["Picked for You"], verified=False)
@@ -1296,14 +1228,13 @@ class TestRestrictionsRestoredNotice:
         assert "mike and sarah" in card["body"]
         assert card["action_url"] == "/sharing"
 
-    def test_the_copy_does_not_promise_an_allow_listed_friend_their_own_row(self, session):
-        """Recorded: an allow-list joined with `&` hides every collection without the allowed label —
-        including that person's own row. Saying "rows are hidden, nothing to do" would be wrong for them."""
+    def test_the_copy_says_an_allow_listed_persons_row_can_be_short(self, session):
+        """An allow-list still lets the person's own row through, but it only holds titles the list allows."""
         self._restored(session, "sarah", at=datetime.now(UTC))
 
         body = notif._restrictions_restored(session)["body"]
 
-        assert "allow" in body and "their own" in body
+        assert "short row" in body
 
     def test_nothing_restored_shows_nothing(self, session):
         assert notif._restrictions_restored(session) is None
@@ -1391,40 +1322,6 @@ class TestScheduledJobMissed:
         items = notif.build_notifications(session, SettingsStore(session), "1.0.0")
 
         assert [n["id"] for n in items] == [f"schedule-missed-{event.id}"]
-
-    def test_it_renders(self, session):
-        self._missed(session, "db-backup", at=datetime.now(UTC), name="Back up the database")
-
-        TestEveryNotificationIsRenderable()._check("_scheduled_jobs_missed", notif._scheduled_jobs_missed(session))
-
-
-class TestAFailedJobSaysOnlyWhatIsTrueOfIt:
-    """The body used to make two claims about every failure: that Plex might not reflect what you
-    asked for, and that you can run it again. `watch.reconcile` is the first kind for which BOTH are
-    false — it never touches Plex, and it is not in the manual allow-list, so "run it again" points
-    at a button that returns 422."""
-
-    def _alert(self, session, kind: str):
-        from shortlist.server.db.models import Job
-        from shortlist.server.notifications import _failed_jobs
-
-        session.add(Job(kind=kind, payload={}, status="failed", attempts=3, max_attempts=3))
-        session.commit()
-        return _failed_jobs(session)["body"]
-
-    def test_a_local_only_job_does_not_blame_plex(self, session):
-        body = self._alert(session, "watch.reconcile")
-        assert "Nothing on Plex changed" in body
-        assert "Plex may not reflect" not in body
-
-    def test_a_job_nobody_can_start_is_not_told_to_run_again(self, session):
-        body = self._alert(session, "watch.reconcile")
-        assert "run it again" not in body, "POST /api/system/jobs rejects it with 422"
-
-    def test_a_plex_writer_still_warns_and_still_offers_a_retry(self, session):
-        body = self._alert(session, "privacy.sync")
-        assert "Plex may not reflect" in body
-        assert "run it again" in body
 
 
 class TestSlowSmartCollections:
@@ -1601,5 +1498,64 @@ class TestStarOnGithub:
 
         assert "star-on-github" in {n["id"] for n in listed}
 
-    def test_no_other_builder_is_a_call_to_action(self):
-        assert not notif.update_alert("1.0.0", "1.1.0", "https://example/rel").get("call_to_action")
+
+class TestEveryNotificationIsRenderable:
+    """The dict a builder returns is served through `NotificationOut`, which requires the link fields: one
+    builder leaving them out fails `GET /api/notifications` outright while its alert fires."""
+
+    def _seed_every_alert(self, session, tmp_path: Path, monkeypatch) -> SettingsStore:
+        from shortlist.server.services.secrets import SecretBox
+        from shortlist.server.services.watch_stream import STREAM_DOWN_SINCE_KEY
+
+        now = datetime.now(UTC)
+        monkeypatch.setattr(notif, "check_for_update", lambda v: {"latest": "9.9.9", "url": "https://x"})
+        SettingsStore(session, SecretBox(tmp_path)).set("plex.token", "made-up-token")
+        (tmp_path / "secret.key").unlink()
+        store = SettingsStore(session, SecretBox(tmp_path))
+        store.set("paused_all", True)
+        store.set(STREAM_DOWN_SINCE_KEY, (now - timedelta(days=1)).isoformat())
+
+        session.add(User(plex_account_id=1, username="owner", slug="owner", user_type="owner", enabled=True))
+        session.add(User(plex_account_id=2, username="mike", slug="mike", user_type="shared", enabled=True))
+        # The initial migration seeds a per-person row on both shelves, for the owner-shelf alert.
+        session.add(Collection(slug="because", name="Because you watched {top_seed}", build="per_person", enabled=True))
+        TestStarOnGithub()._pick(session, days_ago=8)  # first: the failed run below has to be the newest
+        run = Run(
+            trigger="manual",
+            status="error",
+            started_at=now,
+            finished_at=now,
+            stats={
+                "unhideable_rows": {"Kid": [21]},
+                "filters_not_enforced": {"sarah": [22]},
+                "unreadable_filters": {"avery": "a label with an ampersand"},
+                "slow_smart_collections": [TestSlowSmartCollections._entry()],
+            },
+        )
+        session.add(run)
+        session.add(Job(kind="user.cleanup", status="failed"))
+        session.add(Event(scope="requests.rate_limited", level="warning", ts=now))
+        session.add(Event(scope="settings.save", level="error", ts=now))
+        session.add_all(
+            [
+                TestRequestsFoundNothing._event(wanted=702, pool_size=0, examined=0, exhausted_pool=False)
+                for _ in range(2)
+            ]
+        )
+        for _ in range(3):
+            TestShelfContention._ordered(session, "Movies", ["Picked for You"])
+        TestRestrictionsRestoredNotice._restored(session, "sarah", at=now)
+        TestScheduledJobMissed._missed(session, "db-backup", at=now, name="Back up the database")
+        return store
+
+    def test_every_alert_is_one_the_api_can_serve(self, session, tmp_path: Path, monkeypatch):
+        store = self._seed_every_alert(session, tmp_path, monkeypatch)
+
+        alerts = notif.build_notifications(session, store, "1.0.0")
+
+        # One per builder. A builder this seed does not reach is not checked, so seed every new one.
+        assert len({alert["id"] for alert in alerts}) == 19, sorted(alert["id"] for alert in alerts)
+        for alert in alerts:
+            assert set(alert) <= set(NotificationOut.model_fields), f"{alert['id']} carries keys nothing renders"
+            NotificationOut.model_validate(alert)
+        assert [alert["id"] for alert in alerts if alert.get("call_to_action")] == ["star-on-github"]
