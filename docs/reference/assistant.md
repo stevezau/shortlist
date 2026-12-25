@@ -2,7 +2,7 @@
 title: "MCP assistant reference"
 description: Shortlist's assistant tools, View only and Manage Shortlist access, reviewed changes and configured runs.
 heading: MCP assistant reference
-updated: 2026-10-08
+updated: 2026-12-25
 ---
 
 Shortlist serves MCP over Streamable HTTP at its configured canonical `/mcp` endpoint. It is

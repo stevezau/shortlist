@@ -3846,6 +3846,7 @@ A top-level field the row body does not declare is refused with 422. Fields insi
 Selection:
 
 - `request_tag`, `candidate_sources`, `library_keys`.
+- `size` (5-40, default 15): how many titles the row holds in each library.
 - `audience_user_ids`: the people (`id` from `GET /api/users`) a row with `audience: "subset"` is for.
 - `min_watchers` (int, 2 or more, default 2): on a shared row, how many different people in its audience must have watched a title before that watch can shape the row.
 - `max_seeds`: how many watched titles the row is built from (1-100; null inherits `recommendations.max_seeds`).
@@ -3876,6 +3877,7 @@ Read-only in responses:
 
 Placement and artwork:
 
+- `placement` and `placement_friends` (default `both`): where the owner's own collection and everyone else's show: `both`, `home`, `library` or `off` (see [Placement](https://shortlistapp.dev/reference/settings/#placement)).
 - `sort_order` (int, default 0): the row's place in your Rows order, lowest first. Ties go to the older row.
 - `hub_anchor`: per-row shelf-placement override.
 - `poster`: custom row artwork `{mode: ""|upload|text|ai, title, subtitle, style}`. `generate` is accepted as an older name for `ai`.
