@@ -11,8 +11,8 @@ from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
-from shortlist.server.services.settings_validation import KNOWN_KEYS, VALIDATORS, validate_values
-from shortlist.server.settings_store import DEFAULTS, SECRET_KEYS, SettingsStore
+from shortlist.server.services.settings_validation import VALIDATORS, validate_values
+from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, SECRET_KEYS, SettingsStore
 from tests.db_helpers import disposing_engine
 
 #: A value no setting may hold: a list holding an object is neither a scalar, a list of ids or names, nor a map.

@@ -157,10 +157,18 @@ export function ApiAccessCard() {
               </div>
             </div>
           ) : (
-            <Button onClick={createToken} loading={create.isPending}>
-              {!create.isPending && <KeyRound aria-hidden="true" />}
-              Generate token
-            </Button>
+            <div className="space-y-2">
+              {status.data?.unreadable === true && (
+                <p className="text-sm text-destructive-text" role="alert">
+                  The saved token can&rsquo;t be read because <code>secret.key</code> changed. Generate a new one, or
+                  put the old <code>secret.key</code> back.
+                </p>
+              )}
+              <Button onClick={createToken} loading={create.isPending}>
+                {!create.isPending && <KeyRound aria-hidden="true" />}
+                Generate token
+              </Button>
+            </div>
           )}
 
           {create.isError && (

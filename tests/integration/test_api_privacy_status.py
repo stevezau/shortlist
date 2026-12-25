@@ -537,24 +537,22 @@ class TestEnforcement:
         assert enforcement["measured"] is True
         assert enforcement["not_enforced"] == {"sarah": [21, 22]}
 
-    @pytest.mark.parametrize("key", ["filters_not_enforced", "unhideable_rows"])
-    def test_a_finding_survives_any_number_of_runs_that_did_not_measure(
-        self, client: TestClient, monkeypatch, key: str
-    ):
-        measured = self._run(client, stats={key: {"sarah": [21]}}, minutes_ago=500)
-        for minutes_ago in range(51):
+    def test_a_finding_stands_however_many_runs_since_measured_nothing(self, client: TestClient, monkeypatch):
+        """The bell reads the same key with no look-back limit, so this screen must not call it unmeasured."""
+        measured = self._run(
+            client, stats={"filters_not_enforced": {"sarah": [21]}, "unhideable_rows": {"kid": [31]}}, minutes_ago=600
+        )
+        for minutes_ago in range(55):
             self._run(client, stats={}, minutes_ago=minutes_ago)
-        _seed_users(client, [{"slug": "sarah", "plex_account_id": 1000, "enabled": True}])
         _rows_on_plex(monkeypatch, [])
         _roster(monkeypatch, {})
 
         enforcement = client.get("/api/privacy/status").json()["enforcement"]
 
-        field = "run_id" if key == "filters_not_enforced" else "unhideable_run_id"
-        assert enforcement[field] == measured
-        if key == "unhideable_rows":
-            sarah = next(u for u in client.get("/api/users").json() if u["slug"] == "sarah")
-            assert sarah["unhidden_rows"] == 1
+        assert (enforcement["run_id"], enforcement["unhideable_run_id"]) == (measured, measured)
+        _seed_users(client, [{"slug": "kid", "plex_account_id": 1002, "enabled": True}])
+        kid = next(u for u in client.get("/api/users").json() if u["slug"] == "kid")
+        assert kid["unhidden_rows"] == 1, "the Users list reads the same run"
 
     def test_a_measured_exposure_outranks_a_stored_filter_in_the_headline(self, client: TestClient, monkeypatch):
         """The worst thing this screen can do, and the reason the summary exists.

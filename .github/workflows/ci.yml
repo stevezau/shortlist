@@ -613,7 +613,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          bash scripts/ci_is_dev_tip.sh "${{ github.repository }}" "${{ github.sha }}" "${{ github.ref }}"
+          bash scripts/ci_is_dev_tip.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REF"
           >> "$GITHUB_OUTPUT"
 
   docker:
@@ -668,7 +668,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: >-
-          bash scripts/ci_is_dev_tip.sh "${{ github.repository }}" "${{ github.sha }}" "${{ github.ref }}"
+          bash scripts/ci_is_dev_tip.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA" "$GITHUB_REF"
           >> "$GITHUB_OUTPUT"
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4

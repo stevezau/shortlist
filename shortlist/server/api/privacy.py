@@ -282,22 +282,19 @@ def _summary(status: privacy_status.SharingStatus, accounts: list[dict], enforce
 
 
 def _enforcement(session) -> dict:
-    """The newest run that MEASURED whether Plex is applying our excludes — not the newest run.
+    """What the newest run that MEASURED each privacy finding says — not merely the newest run.
 
-    The presence of the `filters_not_enforced` key is the measured flag (`newest_run_with`): run persistence
-    writes it on every run that got as far as looking, empty included, and that empty dict is what lets a fixed
-    server clear the alert.
+    An errored run carries no measurement, so reading it would report "nothing exposed" for a night
+    nobody looked. The presence of the key is the measured flag: run persistence writes it on every run
+    that got as far as looking, empty included, and that empty dict is what lets a fixed server clear the
+    alert.
     """
     run = newest_run_with(session, "filters_not_enforced")
-    # Selected from its OWN newest measuring run. The two flags are INDEPENDENT — `run_persistence`
-    # writes `unhideable_rows` on `report.unhideable_measured` and `filters_not_enforced` on
-    # `report.filters_enforcement_measured` — so they routinely land on different nights. Reading one
-    # off the other's run reported "nothing unhideable" from a night that never looked, which is how
-    # a measured exposure rendered as a clean bill of health.
-    #
-    # The starkest case is the FIRST run on any server: the enforcement spot-check reads the
-    # PRE-write roster, so no account carries our excludes yet and it measures nothing — while the
-    # 422 that records an unhideable row fires normally.
+    # Selected from its OWN newest measuring run. The two flags are independent — `run_persistence` writes
+    # `unhideable_rows` on `report.unhideable_measured` and `filters_not_enforced` on
+    # `report.filters_enforcement_measured` — so they routinely land on different nights. On the first run on
+    # any server the enforcement spot-check reads the PRE-write roster and measures nothing, while the 422 that
+    # records an unhideable row fires normally.
     unhideable_run = newest_run_with(session, "unhideable_rows")
     unhideable_out = (
         {name: list(keys) for name, keys in ((unhideable_run.stats or {}).get("unhideable_rows") or {}).items()}
