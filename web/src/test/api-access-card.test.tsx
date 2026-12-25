@@ -45,21 +45,35 @@ describe("ApiAccessCard", () => {
     getApiToken.mockReset();
     createApiToken.mockReset();
     revokeApiToken.mockReset();
-    Object.assign(navigator, { clipboard: { writeText: vi.fn() } });
   });
 
-  it("generates a token when none exists", async () => {
-    getApiToken.mockResolvedValue(OFF);
-    createApiToken.mockResolvedValue({
-      token: "shl_new",
-      created_at: "2026-07-19T00:00:00Z",
-    });
+  it("generates a token when none exists, and shows it", async () => {
+    getApiToken.mockResolvedValueOnce(OFF).mockResolvedValue(ACTIVE);
+    createApiToken.mockResolvedValue({ token: ACTIVE.token, created_at: ACTIVE.created_at });
     renderCard();
 
     await userEvent.click(
       await screen.findByRole("button", { name: /generate token/i }),
     );
+    await userEvent.click(await screen.findByRole("button", { name: /show/i }));
+
+    expect(screen.getByText("shl_secret_value")).toBeInTheDocument();
     expect(createApiToken).toHaveBeenCalledOnce();
+  });
+
+  it("replaces the token, without revoking, when the replace is confirmed", async () => {
+    getApiToken.mockResolvedValueOnce(ACTIVE).mockResolvedValue({ ...ACTIVE, token: "shl_replacement" });
+    createApiToken.mockResolvedValue({ token: "shl_replacement", created_at: ACTIVE.created_at });
+    renderCard();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Regenerate" }));
+    await userEvent.click(screen.getByRole("button", { name: "Replace token" }));
+    await waitFor(() => expect(getApiToken).toHaveBeenCalledTimes(2));
+    await userEvent.click(screen.getByRole("button", { name: /show/i }));
+
+    expect(await screen.findByText("shl_replacement")).toBeInTheDocument();
+    expect(createApiToken).toHaveBeenCalledOnce();
+    expect(revokeApiToken).not.toHaveBeenCalled();
   });
 
   it("keeps the active token masked until Show is clicked", async () => {
