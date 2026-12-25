@@ -324,10 +324,6 @@ class ChangeService:
             raise ChangeError(
                 "missing_permission", "Manage Shortlist runs use saved Shortlist settings. Plan a new run."
             )
-        if kind in {"generation", "assistant.generate_theme"}:
-            raise ChangeError(
-                "missing_permission", "Direct theme generation through assistants is no longer available."
-            )
         if kind == "configured_run" and role != "manage":
             raise ChangeError("missing_permission", "Choose Manage Shortlist before starting a configured run.")
 

@@ -234,16 +234,15 @@ def test_view_role_blocks_an_already_approved_change_before_any_write(env):
         assert session.scalars(select(AssistantOperation)).all() == []
 
 
-@pytest.mark.parametrize("retired_kind", ["generation", "run"])
-def test_retired_or_legacy_run_plan_does_not_advertise_apply_for_manage_role(env, retired_kind):
+def test_a_legacy_run_plan_does_not_advertise_apply_for_manage_role(env):
     change = env.service.prepare(env.principal, "test.setting", {"value": 9})
     with env.sessions() as session:
         stored = session.get(AssistantChange, change["change_id"])
-        stored.kind = retired_kind
+        stored.kind = "run"
         stored.content_hash = fingerprint(
             {
                 "schema_version": 1,
-                "kind": retired_kind,
+                "kind": "run",
                 "intent": stored.intent,
                 "dependencies": stored.dependencies,
                 "requirements": stored.requirements,
@@ -256,7 +255,7 @@ def test_retired_or_legacy_run_plan_does_not_advertise_apply_for_manage_role(env
 
     response = env.service.get_change(env.principal, change["change_id"])
     assert response["authorization"]["can_apply"] is False
-    with pytest.raises(ChangeError, match=r"saved Shortlist settings|no longer available"):
+    with pytest.raises(ChangeError, match="saved Shortlist settings"):
         env.service.apply(env.principal, change["change_id"], "retired-plan")
     with env.sessions() as session:
         assert session.get(Setting, "test.value") is None

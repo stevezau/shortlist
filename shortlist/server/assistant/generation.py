@@ -1,50 +1,17 @@
-"""Provider endpoint pinning and safe retirement of standalone assistant generation."""
+"""What recurring paid AI work needs approved, and the cancelling of jobs left from retired assistant generation."""
 
 from __future__ import annotations
 
 from datetime import UTC, datetime
-from urllib.parse import urlsplit
 
 from sqlalchemy import text
 
-from shortlist.engine.clients.search import EXA_SEARCH_URL, KEENABLE_DESTINATION
+from shortlist.engine.clients.search import KEENABLE_DESTINATION
 from shortlist.server.assistant_auth import Capability
+from shortlist.server.assistant_auth.destinations import EXA_DESTINATION, provider_destination
 from shortlist.server.db.models import Job
-from shortlist.server.settings_store import SettingsStore
 
 from .operation_models import AssistantChange, AssistantOperation
-
-# The engine names only Exa's search URL; approval compares hosts' base addresses.
-EXA_DESTINATION = EXA_SEARCH_URL.removesuffix("/search")
-
-
-def provider_destination(store: SettingsStore) -> str:
-    """Pin the configured endpoint, including when an SDK supports environment overrides."""
-    provider = str(store.get("curator.provider") or "")
-    destinations = {
-        "anthropic": "https://api.anthropic.com",
-        "openai": "https://api.openai.com/v1",
-        "google": "https://generativelanguage.googleapis.com",
-    }
-    if provider in ("openai_compatible", "ollama"):
-        from shortlist.engine.curator.openai_compatible import normalize_base_url
-
-        destination = normalize_base_url(
-            str(store.get("curator.openai_base_url") or store.get("curator.ollama_url") or "")
-        )
-    else:
-        destination = destinations.get(provider, "")
-    parsed = urlsplit(destination)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.netloc
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Configure a supported provider with an explicit credential-free endpoint first.")
-    return destination.rstrip("/")
 
 
 def paid_generation_access(settings, *, web_search: bool, reads_history: bool = False) -> tuple[set[str], set[str]]:
