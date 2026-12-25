@@ -1447,10 +1447,11 @@ class TestTheAuditRecordsTheEffectiveDryRun:
 
     def test_reconciling_a_changed_row(self, state, app_sessions):
         """The one that hardcoded `"dry_run": False` into its Event."""
-        result = jobs._HANDLERS["row.reconcile"](state, {"slug": "picked", "build": "per_person"})
+        payload = {"slug": "picked", "build": "per_person", "scope": "collection.disable"}
+        result = jobs._HANDLERS["row.reconcile"](state, payload)
 
         assert result["dry_run"] is True
-        assert self._audited(app_sessions, "row.reconcile") == [True]
+        assert self._audited(app_sessions, "collection.disable") == [True]
         assert result["detail"].startswith("Would remove")
 
     def test_no_audit_row_claims_a_timestamp_of_its_own(self, state, app_sessions):

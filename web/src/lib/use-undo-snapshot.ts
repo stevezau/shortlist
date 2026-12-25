@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { apiErrorMessage } from "@/lib/api";
+import { ApiError, apiErrorMessage } from "@/lib/api";
 import { useUndoWatchTransfer } from "@/lib/queries";
 import type { TransferResult } from "@/lib/types";
 
@@ -9,6 +9,13 @@ import type { TransferResult } from "@/lib/types";
 function refusal(report: TransferResult): string | null {
   if (report.errors.length > 0) return report.errors[0]!;
   return report.dry_run ? "Safe mode is on, so nothing was written." : null;
+}
+
+/** An undo, or its preview, that did not answer with a result. */
+export interface UndoFailure {
+  id: number;
+  reason: string;
+  queued: boolean;
 }
 
 /** Previewing and restoring a watch snapshot, for every place the page offers it. */
@@ -23,10 +30,14 @@ export function useUndoSnapshot() {
   // cannot say, so restoring an older snapshot marked a later copy's Undo as done.
   const [undone, setUndone] = useState<{ id: number; userId: number } | null>(null);
   // Scoped to the snapshot, so a failure does not render under every one of them.
-  const [failure, setFailure] = useState<{ id: number; reason: string } | null>(null);
+  const [failure, setFailure] = useState<UndoFailure | null>(null);
 
   const failed = (id: number) => (error: unknown) =>
-    setFailure({ id, reason: apiErrorMessage(error, "Try again.") });
+    setFailure({
+      id,
+      queued: error instanceof ApiError && error.queued,
+      reason: apiErrorMessage(error, "Try again."),
+    });
 
   return {
     preview,
@@ -49,7 +60,7 @@ export function useUndoSnapshot() {
           onSuccess: (report) => {
             const reason = refusal(report);
             if (reason !== null) {
-              setFailure({ id, reason });
+              setFailure({ id, reason, queued: false });
               return;
             }
             setPreview(null);

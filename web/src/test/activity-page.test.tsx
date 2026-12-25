@@ -26,7 +26,8 @@ vi.mock("@/pages/jobs", () => ({
 }));
 vi.mock("@/pages/logs", () => ({ LogsPanel: () => <p>log panel</p> }));
 
-const { getEventLog, getRuns, getSettings, listCollections, getUsers } = vi.hoisted(() => ({
+const { getEventLog, getJobCatalog, getRuns, getSettings, listCollections, getUsers } = vi.hoisted(() => ({
+  getJobCatalog: vi.fn(),
   getEventLog: vi.fn(),
   getRuns: vi.fn(),
   getSettings: vi.fn(),
@@ -44,6 +45,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getSettings: () => getSettings(),
       listCollections: () => listCollections(),
       getUsers: () => getUsers(),
+      getJobCatalog: () => getJobCatalog(),
     },
   };
 });
@@ -237,6 +239,15 @@ describe("ChangesOnPlex", () => {
     getSettings.mockResolvedValue({ "events.retention": 0 });
     listCollections.mockResolvedValue([]);
     getUsers.mockResolvedValue([]);
+    getJobCatalog.mockResolvedValue([]);
+  });
+
+  it("heads a job's changes with the name the Jobs tab gives it", async () => {
+    getJobCatalog.mockResolvedValue([{ kind: "rows.visibility", label: "Show and hide rows for today" }]);
+    getEventLog.mockResolvedValue([ev(1, "run.privacy_sync", { ...SHARE_MERGE.message, run_id: undefined, job: "rows.visibility" })]);
+    renderChanges();
+
+    expect(await screen.findByText("Job: Show and hide rows for today")).toBeInTheDocument();
   });
 
   it("asks the server for the Plex writes only, one page at a time", async () => {

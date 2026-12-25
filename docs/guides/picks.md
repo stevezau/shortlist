@@ -58,7 +58,8 @@ library such as "4K Movies". See
   what each era is worth before you save.
 
 - **Already-watched titles**: the most of a row that may be titles the person has already finished. At
-  0%, the default, finished titles and shows they have started are both left out.
+  0%, the default, finished titles and shows they have started are both left out. Above 0%, finished titles are
+  listed after the unwatched ones, unless the row has another order.
 - **Recent watches for AI web search**: how many of each person's recent titles the AI web-search
   source looks up, one cached search each, taken off the front of the list above. It is the main cost
   lever on that source.
@@ -67,8 +68,8 @@ library such as "4K Movies". See
   anything rated 4 stars or more) and older watches from across the years. Recent only is the
   default. With the AI's own search the extra titles are added to what the AI is told. With Exa,
   SearXNG or Keenable each one is one more search. **Older watches from** limits how far back the older ones
-  reach. On a person's page, **Show this week's mix** lists the titles a row is using, and **Don't
-  use** keeps one out of their picks from then on.
+  reach. On a person's page, **Show this week's mix** lists the titles a row is using, and **Block
+  title** keeps one out of their picks from then on.
 
 ### If a watched title still gets recommended
 

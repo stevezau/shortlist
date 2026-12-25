@@ -327,7 +327,11 @@ SECRET_KEYS = {
 #: group exclude back into the filters the uninstall restored.
 UNINSTALLED_AT_KEY = "uninstall.started_at"
 
+#: True from just before a share-filter write until the flush that makes Plex apply it (`db.adapters.DbFlushDebt`).
+FILTER_FLUSH_OWED_KEY = "privacy.filter_flush_owed"
+
 PRIVATE_KEYS = {
+    FILTER_FLUSH_OWED_KEY,
     "api.token",
     "api.token_created_at",
     "api.token_hash",
@@ -356,11 +360,10 @@ PRIVATE_KEYS = {
     "sso.client_id",
     "sso.client_secret",
     "sso.connection",
-    # Bookkeeping the syncs and the first boot keep for themselves (`services/watch_sync.py`,
-    # `services/user_sync.py`, `services/watch_events.py`, `seed_from_env`).
+    # Bookkeeping the sync and the first boot keep for themselves (`services/watch_sync.py`,
+    # `services/watch_events.py`, `seed_from_env`).
     "report.watch_synced_at",
     "report.watch_full_at",
-    "report.users_synced_at",
     "setup.env_seeded",
     "sync.history_cursor",
 }
@@ -526,7 +529,14 @@ class SettingsStore:
         self._session.commit()
 
     def set_in_transaction(self, key: str, value: Any) -> None:
-        """Write and flush a value; the caller owns the transaction and its consequences."""
+        """Write and flush a value; the caller owns the transaction and its consequences.
+
+        Raises:
+            KeyError: the key is declared nowhere. `all_public` returns any stored row that is not private, so
+                an undeclared one would reach every client.
+        """
+        if key not in DEFAULTS and key not in SECRET_KEYS and key not in PRIVATE_KEYS:
+            raise KeyError(f"settings key {key!r} is not declared in settings_store")
         self._require_box(key)
         if key in SECRET_KEYS and value:
             value = self._secrets.encrypt(str(value))

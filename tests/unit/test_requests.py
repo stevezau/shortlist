@@ -352,7 +352,7 @@ class TestRequestMissing:
     def test_arr_present_carries_every_tracked_id_for_the_stale_row_prune(self, monkeypatch):
         # The report must hand the server EVERYTHING the Arrs track — keyed by tmdb for both types
         # (shows via Sonarr v4's own tmdbId) — not just the titles in this run's pool, so
-        # _persist_request_queue can prune stale pending rows for titles added by other means.
+        # persist_request_queue can prune stale pending rows for titles added by other means.
         radarr = FakeArr(present={5, 6})
         sonarr = FakeArr(present={55555}, present_tmdb={20, 21})
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: radarr)

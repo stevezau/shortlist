@@ -1442,7 +1442,7 @@ class HubAnchor:
 # The seeded default row title. ``{library_name}`` renders each library's own name at delivery, so a
 # multi-library server gets "✨ Movies Picked for You" / "✨ TV Shows Picked for You" — distinct titles,
 # which per-person rows REQUIRE (they share one label and are told apart only by title). With no library
-# (a preview or a row-level summary) it collapses to `delivery.DEFAULT_ROW_NAME`. Kept in lockstep
+# (a preview or a row-level summary) it collapses to "✨ Picked for You". Kept in lockstep
 # with settings_store's ``row.name_template`` default and with the web row editor, whose own constant for this
 # template is also called DEFAULT_ROW_NAME (row-editor.tsx).
 DEFAULT_ROW_TEMPLATE = "✨ {library_name} Picked for You"

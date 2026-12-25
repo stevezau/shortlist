@@ -383,9 +383,7 @@ class TestItStillFitsAPhone:
 
         overflow = page.evaluate(
             """() => {
-                const heading = [...document.querySelectorAll('h2')]
-                    .find(e => e.textContent.trim() === 'Who\u2019s watching');
-                const card = heading.closest('div.rounded-xl, div.rounded-lg, section');
+                const card = document.querySelector('[data-testid="who-is-watching"]');
                 const box = card.getBoundingClientRect();
                 const bad = [];
                 for (const el of card.querySelectorAll('*')) {

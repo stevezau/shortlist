@@ -348,10 +348,7 @@ export function AppShell() {
         </div>
       </header>
 
-      {/* Desktop sidebar. Hidden on mobile (the drawer replaces it). `z-30` matters: the sidebar's
-          `backdrop-blur` opens its own stacking context, and the notification panel (w-80) overflows
-          the w-60 rail into <main>. Without a z-index here, <main> — a later sibling — paints its text
-          OVER that overflow (the "text shows behind the panel" bug). Elevating the whole rail fixes it. */}
+      {/* Desktop sidebar. Hidden on mobile (the drawer replaces it). */}
       <aside
         className={cn(
           "sticky top-0 z-30 hidden h-screen shrink-0 flex-col border-r bg-card transition-[width] motion-reduce:transition-none md:flex",

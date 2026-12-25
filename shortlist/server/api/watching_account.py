@@ -14,6 +14,7 @@ from __future__ import annotations
 import asyncio
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import JSONResponse
 from loguru import logger
 from sqlalchemy import or_
 
@@ -185,7 +186,7 @@ async def list_snapshots(request: Request) -> list[dict]:
 
 
 @router.post("/transfer", response_model=TransferOut)
-async def transfer(body: TransferIn, request: Request) -> dict:
+async def transfer(body: TransferIn, request: Request) -> dict | JSONResponse:
     """Replicate one account's watch state onto a watching account.
 
     The source defaults to the owner. `from_user_id` names any other account, read with that account's own
@@ -234,7 +235,7 @@ async def transfer(body: TransferIn, request: Request) -> dict:
 
 
 @router.post("/undo", response_model=TransferOut)
-async def undo(body: UndoIn, request: Request) -> dict:
+async def undo(body: UndoIn, request: Request) -> dict | JSONResponse:
     """Put the watching account back exactly as the transfer found it.
 
     Restores from the snapshot, including counts and offsets, not just watched and unwatched.
@@ -254,7 +255,7 @@ async def undo(body: UndoIn, request: Request) -> dict:
     )
 
 
-async def _via_job(state, kind: str, payload: dict, label: str) -> dict:
+async def _via_job(state, kind: str, payload: dict, label: str) -> dict | JSONResponse:
     """Queue the work, drain it now, and return the job's report.
 
     The queue is the SAFETY NET, not a delay — the same pattern `POST /api/system/jobs` uses. It
@@ -263,6 +264,9 @@ async def _via_job(state, kind: str, payload: dict, label: str) -> dict:
     report stays readable on the Jobs page — where before, the work simply stopped half-applied with
     no record of how far it got. A failed attempt is retried with backoff rather than lost, and the
     handler is idempotent (it re-plans against a fresh read), so a retry writes only what is missing.
+
+    A job still waiting is a 503. For a real run its body also says `queued`, so the page can tell it from a
+    failure (and from a proxy's own 503); a preview has nobody left to read the plan once this request ends.
 
     Errors surface as the job's `error`, which is already redacted (rule 9) — a plex.tv failure can
     carry a tokened URL, and this is the response body.
@@ -288,8 +292,10 @@ async def _via_job(state, kind: str, payload: dict, label: str) -> dict:
         if job.status != "done":
             # Genuinely just waiting — queued behind a run holding the Plex lock. The work is
             # committed and the worker will finish it; the caller simply has no report yet.
-            raise HTTPException(
+            if payload["dry_run"]:
+                raise HTTPException(status_code=503, detail="Plex is busy. Try again in a few minutes.")
+            return JSONResponse(
                 status_code=503,
-                detail="Plex is busy. The change is queued and will finish on its own.",
+                content={"detail": "Plex is busy. The change is queued and will finish on its own.", "queued": True},
             )
         return {**TransferReport().as_dict(), **(job.result or {})}
