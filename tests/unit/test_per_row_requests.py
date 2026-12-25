@@ -21,8 +21,7 @@ from shortlist.engine.models import (
 )
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import RowRequest
-
-from .test_requests import RADARR, SONARR, FakeArr, FakeMdbList, FakeTmdb
+from tests.unit.requests_support import RADARR, SONARR, FakeArr, FakeMdbList, FakeTmdb, demand_of
 
 
 def _cfg(**kw) -> RequestConfig:
@@ -44,10 +43,6 @@ def _cfg(**kw) -> RequestConfig:
 
 def _title(tmdb_id: int, *, rating: float = 8.0, demand: int = 1, media=MediaType.MOVIE) -> MissingTitle:
     return MissingTitle(tmdb_id, f"t{tmdb_id}", media, 2021, rating, 500, demand=demand)
-
-
-def _demand(*titles: MissingTitle):
-    return {(t.tmdb_id, t.media_type): t for t in titles}
 
 
 def _rows(*pairs: tuple[str, RequestConfig, dict]) -> list[RowRequest]:
@@ -87,7 +82,9 @@ class TestEachRowGatesOnItsOwnFloors:
         report = requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("strict", strict, _demand(_title(1, rating=7.5))), ("loose", base, _demand(_title(2, rating=7.5)))),
+            _rows(
+                ("strict", strict, demand_of(_title(1, rating=7.5))), ("loose", base, demand_of(_title(2, rating=7.5)))
+            ),
             dry_run=False,
         )
         assert report.considered_by_row == {"strict": 0, "loose": 1}
@@ -100,7 +97,7 @@ class TestEachRowGatesOnItsOwnFloors:
         report = requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("a", base, _demand(_title(1, demand=1))), ("b", base, _demand(_title(1, demand=1)))),
+            _rows(("a", base, demand_of(_title(1, demand=1))), ("b", base, demand_of(_title(1, demand=1)))),
             dry_run=False,
         )
         assert report.sent == []
@@ -111,7 +108,7 @@ class TestEachRowGatesOnItsOwnFloors:
         old = MissingTitle(1, "old", MediaType.MOVIE, 1999, 8.0, 500, demand=1)
         other = MissingTitle(2, "old2", MediaType.MOVIE, 1999, 8.0, 500, demand=1)
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("modern", modern, _demand(old)), ("any", base, _demand(other))), dry_run=False
+            base, FakeTmdb(), _rows(("modern", modern, demand_of(old)), ("any", base, demand_of(other))), dry_run=False
         )
         assert [m.title for m in report.sent] == ["old2"]
 
@@ -121,7 +118,7 @@ class TestEachRowGatesOnItsOwnFloors:
         report = requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("manual", manual, _demand(_title(1))), ("auto", base, _demand(_title(2)))),
+            _rows(("manual", manual, demand_of(_title(1))), ("auto", base, demand_of(_title(2)))),
             dry_run=False,
         )
         assert [m.title for m in report.sent] == ["t2"]
@@ -135,7 +132,7 @@ class TestEachRowFilesIntoItsOwnTarget:
         requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("kids", kids, _demand(_title(1))), ("main", base, _demand(_title(2)))),
+            _rows(("kids", kids, demand_of(_title(1))), ("main", base, demand_of(_title(2)))),
             dry_run=False,
         )
         assert [t for t, _ in radarr[("/kids", 9)].movie_calls] == [1]
@@ -146,7 +143,7 @@ class TestEachRowFilesIntoItsOwnTarget:
         built = _record_clients(monkeypatch)
         base = _cfg()
         requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("a", base, _demand(_title(1))), ("b", base, _demand(_title(2)))), dry_run=False
+            base, FakeTmdb(), _rows(("a", base, demand_of(_title(1))), ("b", base, demand_of(_title(2)))), dry_run=False
         )
         sending = [fake for _, clock, fake in built if clock is not None]  # the reconcile client has no clock
         assert len(sending) == 1
@@ -160,7 +157,7 @@ class TestEachRowFilesIntoItsOwnTarget:
         requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("kids", kids, _demand(_title(1))), ("main", base, _demand(_title(2)))),
+            _rows(("kids", kids, demand_of(_title(1))), ("main", base, demand_of(_title(2)))),
             dry_run=False,
         )
         sending = [(folder, clock) for folder, clock, _ in built if clock is not None]
@@ -173,8 +170,8 @@ class TestTheRunCeilingIsSharedFairly:
         """The starvation this feature exists to fix: row A holds the highest-demand titles, so under
         a single flat ranking it took the whole cap every night and row B never sent anything."""
         base = _cfg(max_per_run=4)
-        hot = _demand(*[_title(i, demand=50) for i in range(1, 10)])
-        cold = _demand(*[_title(i, demand=1) for i in range(100, 110)])
+        hot = demand_of(*[_title(i, demand=50) for i in range(1, 10)])
+        cold = demand_of(*[_title(i, demand=1) for i in range(100, 110)])
         report = requests_mod.request_missing(
             base, FakeTmdb(), _rows(("hot", base, hot), ("cold", base, cold)), dry_run=False
         )
@@ -185,7 +182,7 @@ class TestTheRunCeilingIsSharedFairly:
         base = _cfg(max_per_run=10)
         capped = resolve_request_config(base, RequestOverrides(max_per_row=3))
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("only", capped, _demand(*[_title(i) for i in range(1, 20)]))), dry_run=False
+            base, FakeTmdb(), _rows(("only", capped, demand_of(*[_title(i) for i in range(1, 20)]))), dry_run=False
         )
         assert len(report.sent) == 3
 
@@ -193,14 +190,14 @@ class TestTheRunCeilingIsSharedFairly:
         base = _cfg(max_per_run=2)
         greedy = resolve_request_config(base, RequestOverrides(max_per_row=99))
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("greedy", greedy, _demand(*[_title(i) for i in range(1, 20)]))), dry_run=False
+            base, FakeTmdb(), _rows(("greedy", greedy, demand_of(*[_title(i) for i in range(1, 20)]))), dry_run=False
         )
         assert len(report.sent) == 2
 
     def test_overflow_is_queued_not_lost(self, radarr):
         base = _cfg(max_per_run=1)
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("a", base, _demand(_title(1), _title(2)))), dry_run=False
+            base, FakeTmdb(), _rows(("a", base, demand_of(_title(1), _title(2)))), dry_run=False
         )
         assert len(report.sent) == 1
         assert [m.detail for m in report.queued] == ["max_per_run (1) already filled"]
@@ -210,7 +207,7 @@ class TestCollisionsAcrossRows:
     def test_a_title_both_rows_want_is_sent_once(self, radarr):
         base = _cfg()
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("a", base, _demand(_title(1))), ("b", base, _demand(_title(1)))), dry_run=False
+            base, FakeTmdb(), _rows(("a", base, demand_of(_title(1))), ("b", base, demand_of(_title(1)))), dry_run=False
         )
         assert [t for t, _ in radarr[("/movies", 1)].movie_calls] == [1]
         assert len(report.sent) == 1
@@ -221,7 +218,7 @@ class TestCollisionsAcrossRows:
         requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("kids", kids, _demand(_title(1))), ("main", base, _demand(_title(1)))),
+            _rows(("kids", kids, demand_of(_title(1))), ("main", base, demand_of(_title(1)))),
             dry_run=False,
         )
         assert [t for t, _ in radarr[("/kids", 1)].movie_calls] == [1]
@@ -234,7 +231,7 @@ class TestCollisionsAcrossRows:
         inbox that Radarr already has."""
         base = _cfg()
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("a", base, _demand(_title(1))), ("b", base, _demand(_title(1)))), dry_run=False
+            base, FakeTmdb(), _rows(("a", base, demand_of(_title(1))), ("b", base, demand_of(_title(1)))), dry_run=False
         )
         assert report.queued == []
 
@@ -245,8 +242,8 @@ class TestTheLookupBudgetIsSharedToo:
 
     def test_both_rows_get_titles_rated(self, radarr):
         base = _cfg(rating_source="imdb", max_per_run=10)
-        big = _demand(*[_title(i) for i in range(1, 300)])
-        other = _demand(*[_title(i) for i in range(1000, 1300)])
+        big = demand_of(*[_title(i) for i in range(1, 300)])
+        other = demand_of(*[_title(i) for i in range(1000, 1300)])
         mdb = FakeMdbList({})
         report = requests_mod.request_missing(
             base, FakeTmdb(), _rows(("a", base, big), ("b", base, other)), dry_run=True, mdblist=mdb
@@ -263,7 +260,8 @@ class TestTheLookupBudgetIsSharedToo:
             base,
             FakeTmdb(),
             _rows(
-                ("a", base, _demand(_title(1), _title(2))), ("b", base, _demand(*[_title(i) for i in range(10, 400)]))
+                ("a", base, demand_of(_title(1), _title(2))),
+                ("b", base, demand_of(*[_title(i) for i in range(10, 400)])),
             ),
             dry_run=True,
             mdblist=mdb,
@@ -277,7 +275,7 @@ class TestTheLookupBudgetIsSharedToo:
         requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("a", base, _demand(_title(1))), ("b", base, _demand(_title(1)))),
+            _rows(("a", base, demand_of(_title(1))), ("b", base, demand_of(_title(1)))),
             dry_run=True,
             mdblist=mdb,
         )
@@ -293,7 +291,7 @@ class TestReportingPerRow:
         report = requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("strict", strict, _demand(_title(1))), ("ok", base, _demand(_title(2)))),
+            _rows(("strict", strict, demand_of(_title(1))), ("ok", base, demand_of(_title(2)))),
             dry_run=False,
         )
         assert report.pool_by_row == {"strict": 1, "ok": 1}
@@ -309,7 +307,7 @@ class TestDegenerateCases:
     def test_a_row_with_an_empty_demand_map_is_harmless(self, radarr):
         base = _cfg()
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("empty", base, {}), ("real", base, _demand(_title(1)))), dry_run=False
+            base, FakeTmdb(), _rows(("empty", base, {}), ("real", base, demand_of(_title(1)))), dry_run=False
         )
         assert [m.title for m in report.sent] == ["t1"]
 
@@ -319,7 +317,7 @@ class TestDegenerateCases:
         report = requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("none", replace(base, radarr=None), _demand(_title(1))), ("ok", base, _demand(_title(2)))),
+            _rows(("none", replace(base, radarr=None), demand_of(_title(1))), ("ok", base, demand_of(_title(2)))),
             dry_run=False,
         )
         assert [m.title for m in report.sent] == ["t2"]
@@ -332,7 +330,7 @@ class TestDegenerateCases:
         movie = _title(550)
         show = MissingTitle(550, "show", MediaType.SHOW, 2021, 8.0, 500, demand=1)
         report = requests_mod.request_missing(
-            base, FakeTmdb(tvdb={550: 900}), _rows(("a", base, _demand(movie, show))), dry_run=False
+            base, FakeTmdb(tvdb={550: 900}), _rows(("a", base, demand_of(movie, show))), dry_run=False
         )
         assert len(report.sent) == 2
 
@@ -342,13 +340,13 @@ class TestTheRateLimitStopsTheWholeRun:
     rows must not each fire a doomed request and log their own "daily limit reached"."""
 
     @staticmethod
-    def _demand_of(n: int, start: int):
-        return {(t.tmdb_id, t.media_type): t for t in (_title(start + i) for i in range(n))}
+    def _pool(n: int, start: int):
+        return demand_of(*(_title(start + i) for i in range(n)))
 
     def test_later_rows_do_not_re_ask_a_spent_quota(self, radarr):
         base = _cfg(rating_source="imdb", max_per_run=10)
         mdb = FakeMdbList({}, rate_limit_after=2)
-        rows = _rows(*[(f"r{i}", base, self._demand_of(20, i * 100)) for i in range(4)])
+        rows = _rows(*[(f"r{i}", base, self._pool(20, i * 100)) for i in range(4)])
 
         report = requests_mod.request_missing(base, FakeTmdb(), rows, dry_run=True, mdblist=mdb)
 
@@ -360,7 +358,7 @@ class TestTheRateLimitStopsTheWholeRun:
         """Falling back is the point — a spent quota must degrade the run, never end it."""
         base = _cfg(rating_source="imdb", max_per_run=10)
         mdb = FakeMdbList({}, rate_limit_after=2)
-        rows = _rows(*[(f"r{i}", base, self._demand_of(20, i * 100)) for i in range(4)])
+        rows = _rows(*[(f"r{i}", base, self._pool(20, i * 100)) for i in range(4)])
 
         report = requests_mod.request_missing(base, FakeTmdb(), rows, dry_run=True, mdblist=mdb)
 
@@ -381,7 +379,7 @@ class TestOneInboxRowPerTitle:
         report = requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("a", base, _demand(_title(550))), ("b", base, _demand(_title(550)))),
+            _rows(("a", base, demand_of(_title(550))), ("b", base, demand_of(_title(550)))),
             dry_run=True,
         )
         keys = [(m.tmdb_id, m.media_type) for m in report.queued]
@@ -397,7 +395,7 @@ class TestOneInboxRowPerTitle:
         b.demand = 4
 
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("a", base, _demand(a)), ("b", base, _demand(b))), dry_run=True
+            base, FakeTmdb(), _rows(("a", base, demand_of(a)), ("b", base, demand_of(b))), dry_run=True
         )
 
         kept = report.queued[0]
@@ -413,7 +411,7 @@ class TestOneInboxRowPerTitle:
         report = requests_mod.request_missing(
             auto,
             FakeTmdb(),
-            _rows(("sender", auto, _demand(_title(550))), ("waiter", manual, _demand(_title(550)))),
+            _rows(("sender", auto, demand_of(_title(550))), ("waiter", manual, demand_of(_title(550)))),
             dry_run=False,
         )
         assert [m.tmdb_id for m in report.sent] == [550]
@@ -433,7 +431,7 @@ class TestTagsSurviveTheRowSplit:
         requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("kids", base, _demand(kids)), ("prestige", base, _demand(prestige))),
+            _rows(("kids", base, demand_of(kids)), ("prestige", base, demand_of(prestige))),
             dry_run=False,
         )
 
@@ -445,7 +443,7 @@ class TestTagsSurviveTheRowSplit:
         a.wanters, b.wanters = {"sarah"}, {"mike"}
 
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("a", base, _demand(a)), ("b", base, _demand(b))), dry_run=False
+            base, FakeTmdb(), _rows(("a", base, demand_of(a)), ("b", base, demand_of(b))), dry_run=False
         )
 
         assert report.sent[0].wanters == {"sarah", "mike"}
@@ -460,7 +458,7 @@ class TestTagsSurviveTheRowSplit:
         report = requests_mod.request_missing(
             strict,
             FakeTmdb(),
-            _rows(("strict", strict, _demand(lonely)), ("loose", loose, _demand(popular))),
+            _rows(("strict", strict, demand_of(lonely)), ("loose", loose, demand_of(popular))),
             dry_run=False,
         )
 
@@ -479,7 +477,7 @@ class TestTaggingEndToEnd:
         title = _title(550)
         title.tags = {"sarah", "picked-for-family"}  # person tag + row tag, as _record_demand builds them
 
-        requests_mod.request_missing(base, FakeTmdb(), _rows(("picked", base, _demand(title))), dry_run=False)
+        requests_mod.request_missing(base, FakeTmdb(), _rows(("picked", base, demand_of(title))), dry_run=False)
 
         assert radarr[("/movies", 1)].tag_calls == [{"sarah", "picked-for-family"}]
 
@@ -490,7 +488,7 @@ class TestTaggingEndToEnd:
         title = _title(550)
         title.tags = {"sarah", "kids"}
 
-        report = requests_mod.request_missing(base, FakeTmdb(), _rows(("kids", base, _demand(title))), dry_run=False)
+        report = requests_mod.request_missing(base, FakeTmdb(), _rows(("kids", base, demand_of(title))), dry_run=False)
 
         assert report.queued[0].tags == {"sarah", "kids"}
 
@@ -501,7 +499,9 @@ class TestTaggingEndToEnd:
         show = MissingTitle(70, "show", MediaType.SHOW, 2021, 8.0, 500, demand=1)
         show.tags = {"sarah", "tv-row"}
 
-        requests_mod.request_missing(base, FakeTmdb(tvdb={70: 900}), _rows(("tv", base, _demand(show))), dry_run=False)
+        requests_mod.request_missing(
+            base, FakeTmdb(tvdb={70: 900}), _rows(("tv", base, demand_of(show))), dry_run=False
+        )
 
         assert sonarr_fake.tag_calls == [{"sarah", "tv-row"}]
 
@@ -517,8 +517,8 @@ class TestARowSetToNeverAskDoesNotAsk:
             base,
             FakeTmdb(),
             _rows(
-                ("never", never, _demand(*[_title(i) for i in range(1, 9)])),
-                ("normal", base, _demand(*[_title(i) for i in range(100, 109)])),
+                ("never", never, demand_of(*[_title(i) for i in range(1, 9)])),
+                ("normal", base, demand_of(*[_title(i) for i in range(100, 109)])),
             ),
             dry_run=False,
         )
@@ -530,7 +530,7 @@ class TestARowSetToNeverAskDoesNotAsk:
         base = _cfg(max_per_run=6)
         never = resolve_request_config(base, RequestOverrides(max_per_row=0))
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("never", never, _demand(_title(1), _title(2)))), dry_run=False
+            base, FakeTmdb(), _rows(("never", never, demand_of(_title(1), _title(2)))), dry_run=False
         )
         assert report.sent == []
         assert {m.tmdb_id for m in report.queued} == {1, 2}
@@ -542,7 +542,7 @@ class TestARowSetToNeverAskDoesNotAsk:
         report = requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("a", base, _demand(_title(1))), ("b", base, _demand(_title(2)))),
+            _rows(("a", base, demand_of(_title(1))), ("b", base, demand_of(_title(2)))),
             dry_run=False,
         )
         assert {m.row_slug for m in report.sent} == {"a", "b"}
@@ -561,7 +561,7 @@ class TestTheClaimingRowSurvivesTheRequeuePath:
     def _rows_for(self):
         base = _cfg(max_per_run=5)
         kids = replace(base, auto_send=False)
-        return base, _rows(("kids", kids, _demand(_title(1))), ("main", base, _demand(_title(1))))
+        return base, _rows(("kids", kids, demand_of(_title(1))), ("main", base, demand_of(_title(1))))
 
     def test_the_queued_row_carries_the_row_that_actually_claimed_it(self, monkeypatch):
         fake = FakeArr(raise_on=1)  # Radarr rejects it, so the claim is requeued
@@ -591,7 +591,7 @@ class TestTheClaimingRowSurvivesTheRequeuePath:
         base = _cfg(max_per_run=5)
         capped = resolve_request_config(base, RequestOverrides(max_per_row=1))
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("capped", capped, _demand(_title(1), _title(2)))), dry_run=False
+            base, FakeTmdb(), _rows(("capped", capped, demand_of(_title(1), _title(2)))), dry_run=False
         )
         assert len(report.sent) == 1
         assert "this row's own limit (1)" in report.queued[0].detail
@@ -600,7 +600,7 @@ class TestTheClaimingRowSurvivesTheRequeuePath:
         """The mirror: a row that never set a limit must not be told its own limit bound."""
         base = _cfg(max_per_run=1)
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("plain", base, _demand(_title(1), _title(2)))), dry_run=False
+            base, FakeTmdb(), _rows(("plain", base, demand_of(_title(1), _title(2)))), dry_run=False
         )
         assert "max_per_run (1) already filled" in report.queued[0].detail
 
@@ -615,9 +615,9 @@ class TestTheClaimingRowSurvivesTheRequeuePath:
             base,
             FakeTmdb(),
             _rows(
-                ("kids", manual, _demand(_title(1))),
-                ("teen", manual, _demand(_title(1))),
-                ("main", base, _demand(_title(1))),
+                ("kids", manual, demand_of(_title(1))),
+                ("teen", manual, demand_of(_title(1))),
+                ("main", base, demand_of(_title(1))),
             ),
             dry_run=False,
         )
@@ -630,7 +630,7 @@ class TestTheClaimingRowSurvivesTheRequeuePath:
         base = _cfg(max_per_run=5)
         never = resolve_request_config(base, RequestOverrides(max_per_row=0))
         report = requests_mod.request_missing(
-            base, FakeTmdb(), _rows(("never", never, _demand(_title(1)))), dry_run=False
+            base, FakeTmdb(), _rows(("never", never, demand_of(_title(1)))), dry_run=False
         )
         assert report.sent == []
         assert "this row's own limit (0)" in report.queued[0].detail
@@ -649,7 +649,7 @@ class TestTheClaimingRowSurvivesTheRequeuePath:
         report = requests_mod.request_missing(
             base,
             FakeTmdb(),
-            _rows(("tv", base, _demand(movie))),
+            _rows(("tv", base, demand_of(movie))),
             dry_run=False,
         )
 

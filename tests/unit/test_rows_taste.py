@@ -2,47 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
 import pytest
 
-from shortlist.engine.models import MediaType, RowOverride, RowSpec, WatchedItem
-from tests.unit.test_row_guidance import _NativeCurator, make_policy
-
-NOW = datetime(2026, 10, 1, tzinfo=UTC)
-
-
-def _history() -> list[WatchedItem]:
-    return [
-        WatchedItem(
-            title=f"Film {n}",
-            media_type=MediaType.MOVIE,
-            watched_at=NOW - timedelta(days=n),
-            tmdb_id=100 + n,
-            year=2000 + n,
-            watch_count=3 if n == 15 else 1,
-        )
-        for n in range(20)
-    ]
-
-
-def _policy(*, sources=("llm_web",), favourite_count=4, older_count=0, **cfg):
-    policy = make_policy(
-        sources=list(sources),
-        cfg_overrides={
-            "favourite_count": favourite_count,
-            "older_count": older_count,
-            "web_search_provider": "native",
-            **cfg,
-        },
-    )
-    policy.user.history = _history()
-    return policy
-
-
-def _row(**kw) -> RowSpec:
-    return RowSpec(slug="r", name_template="R", size=5, **kw)
+from shortlist.engine.models import RowOverride
+from tests.unit.taste_support import _history, _NativeCurator, _policy, _row, make_policy
 
 
 class _TasteCurator(_NativeCurator):

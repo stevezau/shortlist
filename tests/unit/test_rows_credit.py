@@ -10,7 +10,7 @@ import pytest
 
 from shortlist.engine.models import EngineConfig
 from shortlist.engine.taste import history_mix
-from tests.unit.test_rows_taste import _history, _policy, _row
+from tests.unit.taste_support import _history, _policy, _row
 
 NOW = datetime(2026, 10, 1, tzinfo=UTC)
 

@@ -1484,7 +1484,7 @@ class TestAutoUserTag:
         request pass so a break anywhere in between shows up here."""
         from shortlist.engine import requests as requests_mod
         from shortlist.engine.models import ArrTarget, RequestConfig
-        from tests.unit.test_requests import FakeArr
+        from tests.unit.requests_support import FakeArr
 
         radarr = FakeArr()
         monkeypatch.setattr(requests_mod, "RadarrClient", lambda *a, **k: radarr)
