@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 from fastapi import HTTPException
+from loguru import logger
 from pydantic import ValidationError
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session, sessionmaker
@@ -370,3 +371,24 @@ def test_report_filters_people_rows_and_free_text():
         assert "Private failure" not in result.model_dump_json()
         assert "Secret seed" not in result.model_dump_json()
         assert "Other history" not in result.model_dump_json()
+
+
+@pytest.mark.parametrize(
+    ("step", "target"),
+    [("prepare", "setup_readiness_in_session"), ("apply", "complete_setup_in_session")],
+)
+def test_a_failed_setup_check_is_logged_by_type_only(setup_env, monkeypatch, step, target):
+    def broken(session, secrets):
+        raise RuntimeError("PRIVATE_DETAIL")
+
+    monkeypatch.setattr(f"shortlist.server.assistant.maintenance_adapter.{target}", broken)
+    lines = []
+    sink = logger.add(lines.append, level="WARNING")
+    try:
+        with setup_env.sessions() as session, pytest.raises(ChangeError):
+            getattr(MaintenanceAdapter(SimpleNamespace(secrets=None)), step)(session, {"task": "setup.complete"})
+    finally:
+        logger.remove(sink)
+
+    assert any("RuntimeError" in line for line in lines)
+    assert not any("PRIVATE_DETAIL" in line for line in lines)

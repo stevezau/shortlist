@@ -6,6 +6,7 @@ import secrets
 import time
 from typing import Literal
 
+from loguru import logger
 from pydantic import Field
 from sqlalchemy import select, text
 
@@ -239,8 +240,9 @@ class ConnectionService:
         try:
             probe_read_only_connection(service, values.get)
             ok = True
-        except Exception:
+        except Exception as error:
             # Remote errors can contain request URLs, API keys or other private response data.
+            logger.warning("assistant {} connection check failed ({})", service, type(error).__name__)
             ok = False
         return ToolResult(
             summary="The saved service responded successfully."

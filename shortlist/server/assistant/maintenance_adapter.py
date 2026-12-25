@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Literal
 
+from loguru import logger
 from pydantic import Field, model_validator
 from sqlalchemy import select
 
@@ -97,6 +98,7 @@ class MaintenanceAdapter:
             try:
                 readiness = setup_readiness_in_session(session, self.state.secrets)
             except Exception as exc:
+                logger.warning("assistant setup.complete readiness check failed ({})", type(exc).__name__)
                 raise ChangeError("invalid_selection", "Shortlist could not validate setup readiness.") from exc
             if not (readiness.plex_ownership and readiness.metadata and readiness.libraries and readiness.people):
                 raise ChangeError("invalid_selection", "Complete Plex, metadata, library and people setup first.")
@@ -177,6 +179,7 @@ class MaintenanceAdapter:
             except ChangeError:
                 raise
             except Exception as exc:
+                logger.warning("assistant setup.complete failed ({})", type(exc).__name__)
                 raise ChangeError("invalid_selection", "Shortlist could not complete setup validation.") from exc
             return DomainResult(
                 result={"task": body.task, "completed": True},
