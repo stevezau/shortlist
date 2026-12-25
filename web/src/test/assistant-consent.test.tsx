@@ -134,6 +134,17 @@ describe("two-role OAuth owner consent", () => {
     expect(createAssistantGrant).not.toHaveBeenCalled();
   });
 
+  it("offers no expired connection to reuse, and creates a new one instead", async () => {
+    const user = userEvent.setup();
+    beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
+    getAssistantGrants.mockResolvedValue([{ ...savedGrant, expires_at: "2026-01-01T00:00:00Z" }]);
+    renderConsent();
+    await user.click(await allowButton());
+
+    expect(screen.queryByRole("radio", { name: /Restricted Claude/ })).not.toBeInTheDocument();
+    await waitFor(() => expect(createAssistantGrant).toHaveBeenCalledOnce());
+  });
+
   it("says why a decision was refused and lets the owner choose again", async () => {
     const user = userEvent.setup();
     beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));

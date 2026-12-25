@@ -159,8 +159,8 @@ Every background job, one per line: its name, how the last run went, when the ne
 | **Pick new row themes**          | Give AI rows set to Explore their next theme    |
 | **Show and hide rows for today** | Apply each row's day schedule and seasons       |
 
-A tag on the line says what a job changes on your server: **Can delete** on the one that can remove
-a collection, **Changes Plex** on the ones that write, **Deletes data** on the one that removes
+A tag on the line says what a job changes on your server: **Can delete** on the row check and on the
+jobs that remove a row no share filter can hide, **Changes Plex** on the others that write, **Deletes data** on the one that removes
 Shortlist's own old records. Untagged jobs only read, or only touch Shortlist's own records.
 
 **Automatic** holds the jobs Shortlist queues for itself when something changes: removing a disabled

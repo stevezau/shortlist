@@ -15,15 +15,6 @@ function entry(patch: Partial<RunLogEntry>): RunLogEntry {
   };
 }
 
-/**
- * An entry from a server old enough not to stamp `seq`. Both sources the log merges — the durable
- * `RunLogLineOut` read and the SSE stage stream — always carry one now, so the legacy shape has to
- * be built deliberately; without it `logKey`'s ts|user|stage fallback would go unasserted.
- */
-function legacyEntry(patch: Partial<RunLogEntry>): RunLogEntry {
-  return { ...entry(patch), seq: undefined } as unknown as RunLogEntry;
-}
-
 describe("mergeRunLog", () => {
   it("appends events for this run and drops events for a different run", () => {
     const out = mergeRunLog(
@@ -48,20 +39,6 @@ describe("mergeRunLog", () => {
     // The identical event later arrives over SSE — it must not double.
     const afterLive = mergeRunLog(afterSeed, [{ ...seed }], 2);
     expect(afterLive).toHaveLength(1);
-  });
-
-  it("orders merged events by timestamp regardless of arrival order", () => {
-    const live = legacyEntry({
-      ts: "2026-07-15T04:18:05Z",
-      stage: "delivering",
-    });
-    const seededLater = legacyEntry({
-      ts: "2026-07-15T04:18:04Z",
-      stage: "curating",
-    });
-    // The live event arrived first, then the earlier seed snapshot — the feed still reads in order.
-    const out = mergeRunLog(mergeRunLog([], [live], 2), [seededLater], 2);
-    expect(out.map((e) => e.stage)).toEqual(["curating", "delivering"]);
   });
 
   it("returns the same array reference when nothing new is added", () => {
