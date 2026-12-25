@@ -12,6 +12,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import open_row_requests
 
 pytestmark = pytest.mark.e2e
 
@@ -20,36 +21,22 @@ PARTIAL_NOTE = re.compile("Titles already waiting in your inbox stay there")
 NOTHING_NOTE = re.compile("With every library off, this row asks for nothing")
 
 
-def _open_row_requests(page: Page) -> None:
-    """The default per-person row's editor, at its Requests section (every section is always rendered)."""
-    page.goto("/rows")
-    expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
-    page.get_by_role("button", name=re.compile(r"^More actions for ")).first.click()
-    page.get_by_role("menuitem", name="Edit", exact=True).click()
-    expect(page.get_by_role("heading", name="✨ library name Picked for You", exact=True)).to_be_visible(timeout=LOAD)
-    expect(page.locator("section#requests")).to_be_visible()
-
-
 def _connect_arrs(app: ShortlistApp) -> None:
     """Requests on, with Sonarr and Radarr saved — what makes their per-row fields render."""
-    app.api(
-        "PUT",
-        "/api/settings",
-        json={
-            "values": {
-                "requests.enabled": True,
-                "requests.sonarr.url": "http://sonarr.invalid",
-                "requests.sonarr.apikey": "fake-key",
-                "requests.radarr.url": "http://radarr.invalid",
-                "requests.radarr.apikey": "fake-key",
-            }
-        },
+    app.put_settings(
+        {
+            "requests.enabled": True,
+            "requests.sonarr.url": "http://sonarr.invalid",
+            "requests.sonarr.apikey": "fake-key",
+            "requests.radarr.url": "http://radarr.invalid",
+            "requests.radarr.apikey": "fake-key",
+        }
     )
 
 
 def test_a_row_can_stop_asking_for_one_library_and_it_sticks(page: Page, app: ShortlistApp):
     _connect_arrs(app)
-    _open_row_requests(page)
+    open_row_requests(page)
     section = page.locator("section#requests")
 
     movies = section.get_by_role("switch", name=re.compile("Movies"))
@@ -73,7 +60,7 @@ def test_a_row_can_stop_asking_for_one_library_and_it_sticks(page: Page, app: Sh
     page.get_by_role("button", name="Save changes").click()
     app.wait_for_row_field("picked", "req_skip_library_keys", ["2"])
 
-    _open_row_requests(page)
+    open_row_requests(page)
     expect(page.locator("section#requests").get_by_role("switch", name=re.compile("TV Shows"))).not_to_be_checked(
         timeout=LOAD
     )
@@ -85,7 +72,7 @@ def test_a_row_can_stop_asking_for_one_library_and_it_sticks(page: Page, app: Sh
 
 def test_turning_every_library_off_says_the_row_asks_for_nothing(page: Page, app: ShortlistApp):
     _connect_arrs(app)
-    _open_row_requests(page)
+    open_row_requests(page)
     section = page.locator("section#requests")
 
     section.get_by_role("switch", name=re.compile("Movies")).click(timeout=LOAD)

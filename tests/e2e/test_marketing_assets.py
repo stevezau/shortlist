@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import html
 import io
-import re
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -67,13 +66,10 @@ def _rows_visible_to(app: ShortlistApp, account_id: int) -> list[tuple[int, str,
         item's title and artwork path.
     """
     rows: list[tuple[int, str, list[dict[str, str]]]] = []
-    for hub in app.plex_hubs_as(account_id):
-        key = str(hub.get("key") or "")
-        match = re.search(r"/library/collections/(\d+)", key)
-        if match is None:
-            continue  # Continue Watching and friends: not ours, and not what this picture is about
+    # Continue Watching and friends are not ours, and not what this picture is about.
+    for rating_key, hub in app.collection_hubs_as(account_id).items():
         response = httpx.get(
-            f"{app.pms_url}{key}",
+            f"{app.pms_url}{hub['key']}",
             headers={"X-Plex-Token": f"server-{account_id}"},
             timeout=30,
         )
@@ -85,7 +81,7 @@ def _rows_visible_to(app: ShortlistApp, account_id: int) -> list[tuple[int, str,
             for element in container
             if element.tag in ("Video", "Directory") and (title := element.get("title"))
         ]
-        rows.append((int(match.group(1)), str(hub.get("title") or ""), tiles))
+        rows.append((rating_key, str(hub.get("title") or ""), tiles))
     return rows
 
 

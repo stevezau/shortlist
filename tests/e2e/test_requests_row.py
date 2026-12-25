@@ -64,21 +64,16 @@ def fake_request_sources(fake_plex) -> Iterator[RequestSourceUrls]:
 @pytest.fixture
 def sourced_app(app: ShortlistApp, fake_request_sources: RequestSourceUrls) -> ShortlistApp:
     """The app with every request source's URL and key saved — what makes the row buildable."""
-    response = app.api(
-        "PUT",
-        "/api/settings",
-        json={
-            "values": {
-                "requests.overseerr.url": fake_request_sources.overseerr,
-                "requests.overseerr.apikey": SEERR_API_KEY,
-                "requests.radarr.url": fake_request_sources.radarr,
-                "requests.radarr.apikey": ARR_API_KEY,
-                "requests.sonarr.url": fake_request_sources.sonarr,
-                "requests.sonarr.apikey": ARR_API_KEY,
-            }
-        },
+    app.put_settings(
+        {
+            "requests.overseerr.url": fake_request_sources.overseerr,
+            "requests.overseerr.apikey": SEERR_API_KEY,
+            "requests.radarr.url": fake_request_sources.radarr,
+            "requests.radarr.apikey": ARR_API_KEY,
+            "requests.sonarr.url": fake_request_sources.sonarr,
+            "requests.sonarr.apikey": ARR_API_KEY,
+        }
     )
-    assert response.status_code == 200, response.text
     return app
 
 
@@ -87,10 +82,6 @@ def _open_add_a_row(page: Page) -> None:
     expect(page.get_by_role("heading", name="Rows", exact=True)).to_be_visible(timeout=LOAD)
     page.get_by_role("button", name="Add a row").click()
     expect(page.get_by_role("heading", name="Add a row")).to_be_visible()
-
-
-def _users_by_name(app: ShortlistApp) -> dict[str, dict]:
-    return {user["username"]: user for user in app.api("GET", "/api/users").json()}
 
 
 def _rows_labelled(state: FakePlexState, label: str) -> list:
@@ -124,15 +115,15 @@ def test_a_requests_row_reaches_only_the_person_who_asked_when_built_from_the_te
     expect(sources_panel).to_contain_text("1 person with something ready on Plex")
     page.get_by_role("button", name="Add row").click()
     expect(page).to_have_url(re.compile(r"/rows$"), timeout=LOAD)
-    row = next(c for c in app.api("GET", "/api/collections").json() if c["requests_row"])
+    row = next(c for c in app.api_ok("GET", "/api/collections").json() if c["requests_row"])
     assert row["name"] == "📬 {library_name} you asked for"
     assert row["build"] == "per_person"
 
     # (b) A run for the requester and a bystander, scoped to this row.
-    users = _users_by_name(app)
+    users = app.users_by_name()
     sarah, mike = users["sarah"], users["mike"]
     assert sarah["plex_account_id"] == REQUESTER_PLEX_ID
-    created = app.api(
+    created = app.api_ok(
         "POST",
         "/api/runs",
         json={"dry_run": False, "user_ids": [sarah["id"], mike["id"]], "collection_ids": [row["id"]]},

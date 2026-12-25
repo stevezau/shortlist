@@ -14,6 +14,7 @@ from playwright.sync_api import Page, expect
 from shortlist.server.db.models import User
 from shortlist.server.db.session import make_engine, make_session_factory
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import pick_row_kind
 
 pytestmark = pytest.mark.e2e
 
@@ -107,10 +108,7 @@ def test_a_seasonal_template_keeps_its_seasons_when_choosing_shared_or_per_perso
 ):
     page.set_viewport_size({"width": width, "height": 900})
     _open_rows(page)
-    page.get_by_role("button", name="Add a row").click()
-    page.get_by_role("group", name="Kinds of row", exact=True).get_by_role(
-        "button", name=re.compile(r"^Seasonal")
-    ).click()
+    pick_row_kind(page, "Seasonal")
     page.get_by_role("link", name="Set every option yourself").click()
     expect(page.get_by_role("heading", name="Add a row")).to_be_visible(timeout=LOAD)
     expect(page.get_by_role("radio", name="Shared", exact=True)).to_be_checked()
@@ -334,8 +332,7 @@ def test_the_default_rows_menu_offers_the_way_out(page: Page, app: ShortlistApp)
     # "Remove or delete…" that opens the editor's danger section, where that difference is already written out
     # (audit finding, Sep 2026). The delete itself is covered in
     # tests/integration/test_api_collections.py::TestCollectionsApi::test_the_default_row_can_be_deleted_like_any_other.
-    second = app.api("POST", "/api/collections", json={"name": "A second row", "build": "per_person"})
-    assert second.status_code == 201, second.text
+    app.api_ok("POST", "/api/collections", json={"name": "A second row", "build": "per_person"})
     rows = app.api("GET", "/api/collections").json()
     assert {row["slug"] for row in rows} > {"picked"}, "the default row and a neighbour to compare it with"
 

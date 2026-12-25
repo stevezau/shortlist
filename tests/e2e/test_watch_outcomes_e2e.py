@@ -63,8 +63,7 @@ def seed_outcomes(app: ShortlistApp) -> None:
     # columns whose defaults live in Python, so a hand-written INSERT fails the constraint — and an
     # `INSERT OR IGNORE` swallows that failure, leaving the row absent and the test asserting
     # against the deleted-row branch instead. (Cost me a red run; leaving the reason here.)
-    created = app.api("POST", "/api/collections", json={"name": "My Faves"})
-    assert created.status_code == 201, created.text
+    created = app.api_ok("POST", "/api/collections", json={"name": "My Faves"})
     faves_slug = created.json()["slug"]
 
     rows = [

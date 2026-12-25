@@ -14,8 +14,8 @@ import time
 import pytest
 from playwright.sync_api import Browser, Page, expect
 
-from shortlist.server.auth import SESSION_COOKIE, SESSION_MAX_AGE_S, session_serializer
-from tests.e2e.conftest import OWNER_ACCOUNT_ID, ShortlistApp
+from shortlist.server.auth import SESSION_COOKIE, SESSION_MAX_AGE_S
+from tests.e2e.conftest import ShortlistApp
 
 pytestmark = pytest.mark.e2e
 
@@ -90,16 +90,16 @@ def test_opening_the_app_renews_the_sign_in(browser: Browser, app: ShortlistApp,
     with monkeypatch.context() as earlier:
         signed_in = time.time() - 13 * 24 * 3600
         earlier.setattr(time, "time", lambda: signed_in)
-        cookie = session_serializer(app.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
+        cookie = app.session_cookie()
     context = browser.new_context(base_url=app.url)
-    context.add_cookies([{"name": SESSION_COOKIE, "value": cookie, "url": app.url}])
+    context.add_cookies([cookie])
     page = context.new_page()
     try:
         page.goto("/")
         expect(page.get_by_text("Signed in as")).to_be_visible(timeout=LOAD)
 
         held = next(c for c in context.cookies() if c["name"] == SESSION_COOKIE)
-        assert held["value"] != cookie
+        assert held["value"] != cookie["value"]
         assert held["expires"] == pytest.approx(time.time() + SESSION_MAX_AGE_S, abs=120)
         page.reload()
         expect(page.get_by_text("Signed in as")).to_be_visible(timeout=LOAD)

@@ -18,11 +18,10 @@ from shortlist.server.assistant.budgets import AssistantBudget
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant_auth.destinations import ConfiguredDestination
 from shortlist.server.assistant_auth.models import AssistantGrant
-from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Run
 from shortlist.server.db.session import make_engine, make_session_factory
 from tests.db_helpers import disposing_engine
-from tests.e2e.conftest import OWNER_ACCOUNT_ID, ShortlistApp
+from tests.e2e.conftest import ShortlistApp
 
 pytestmark = pytest.mark.e2e
 
@@ -118,16 +117,9 @@ def _reserve_historical_call(app: ShortlistApp, grant_id: str) -> None:
         session.commit()
 
 
-def _owner_context(browser: Browser, app: ShortlistApp, *, width: int):
-    cookie = session_serializer(app.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
-    context = browser.new_context(
-        base_url=app.url,
-        viewport={"width": width, "height": 900},
-        is_mobile=width < 500,
-        has_touch=width < 500,
-    )
-    context.add_cookies([{"name": SESSION_COOKIE, "value": cookie, "url": app.url}])
-    return context
+def _screen(width: int) -> dict:
+    """The browser-context options for a screen this wide: a phone below 500px."""
+    return {"viewport": {"width": width, "height": 900}, "is_mobile": width < 500, "has_touch": width < 500}
 
 
 def _open_assistant_access(page: Page) -> None:
@@ -298,7 +290,9 @@ def test_compact_roles_create_and_change_only_the_explicitly_selected_connection
         "destination_ids": ["https://approved.example"],
     }
     restricted = _create_grant(app, "Restricted connection", constraints=constraints, expires_in_days=14)
-    with _owner_context(browser, app, width=width) as context:
+    with app.owner_context(
+        browser, viewport={"width": width, "height": 900}, is_mobile=width < 500, has_touch=width < 500
+    ) as context:
         page = context.new_page()
         _open_assistant_access(page)
         _assert_preserved(_saved(app, restricted["id"]), restricted)
@@ -467,7 +461,9 @@ def test_oauth_roles_enforce_real_bearer_authority_and_keep_existing_grants(
             "code_challenge_method": "S256",
         }
     )
-    with _owner_context(browser, app, width=width) as context:
+    with app.owner_context(
+        browser, viewport={"width": width, "height": 900}, is_mobile=width < 500, has_touch=width < 500
+    ) as context:
         page = context.new_page()
         writes = []
         page.on(

@@ -62,20 +62,15 @@ def _wait_for(received: list[dict], wanted: set[str], timeout_s: float = 90) -> 
 
 
 def _configure(app: ShortlistApp, url: str, events: list[str]) -> None:
-    resp = app.api(
-        "PUT",
-        "/api/settings",
-        json={
-            "values": {
-                "notify.webhook.enabled": True,
-                "notify.webhook.url": url,
-                "notify.webhook.events": events,
-                "notify.webhook.auth_header_name": AUTH_NAME,
-                "notify.webhook.auth_header_value": AUTH_VALUE,
-            }
-        },
+    app.put_settings(
+        {
+            "notify.webhook.enabled": True,
+            "notify.webhook.url": url,
+            "notify.webhook.events": events,
+            "notify.webhook.auth_header_name": AUTH_NAME,
+            "notify.webhook.auth_header_value": AUTH_VALUE,
+        }
     )
-    assert resp.status_code == 200, resp.text
 
 
 class TestTheWebhookEndToEnd:
@@ -92,7 +87,7 @@ class TestTheWebhookEndToEnd:
 
         job = app.api("POST", "/api/system/jobs", json={"kind": "backup.take", "payload": {}}).json()
         assert job["status"] == "done", job
-        created = app.api("POST", "/api/runs", json={"dry_run": False}).json()
+        created = app.api_ok("POST", "/api/runs", json={"dry_run": False}).json()
         run = app.wait_for_run(created["run_id"])
         assert run["status"] == "ok", run
 
@@ -118,7 +113,7 @@ class TestTheWebhookEndToEnd:
         _wait_for(received, {"test"})
         received.clear()
 
-        created = app.api("POST", "/api/runs", json={"dry_run": True}).json()
+        created = app.api_ok("POST", "/api/runs", json={"dry_run": True}).json()
         app.wait_for_run(created["run_id"])
         # Nothing is even queued: a dry run never reaches `notify.send`, so the queue is the evidence
         # rather than a pause to see whether something arrives. `run.started` is queued before the run
@@ -128,7 +123,7 @@ class TestTheWebhookEndToEnd:
         assert received == []
 
         # Same config, same app: a real run does queue `notify.send`, so the empty queue above has teeth.
-        real = app.api("POST", "/api/runs", json={"dry_run": False}).json()
+        real = app.api_ok("POST", "/api/runs", json={"dry_run": False}).json()
         app.wait_for_run(real["run_id"])
         queued = app.api("GET", "/api/system/jobs", params={"kind": "notify.send", "limit": 200}).json()
         assert queued, "a non-dry run with this config queues notify.send"
@@ -139,12 +134,7 @@ class TestTheWebhookEndToEnd:
 
 
 def test_the_settings_card_lists_the_events_and_ticks_the_chosen_ones(page: Page, app: ShortlistApp):
-    resp = app.api(
-        "PUT",
-        "/api/settings",
-        json={"values": {"notify.webhook.enabled": True, "notify.webhook.events": ["run.failed", "job.failed"]}},
-    )
-    assert resp.status_code == 200, resp.text
+    app.put_settings({"notify.webhook.enabled": True, "notify.webhook.events": ["run.failed", "job.failed"]})
     page.goto("/settings#notifications")
     expect(page.get_by_text("What to send")).to_be_visible(timeout=20_000)
     expect(page.get_by_role("checkbox", name="A run failed")).to_be_checked()

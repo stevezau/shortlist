@@ -14,9 +14,10 @@ blocked in the browser (`block_plex_popup`).
 from __future__ import annotations
 
 import contextlib
+import re
 import sqlite3
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import closing
 from dataclasses import dataclass, fields
 from pathlib import Path
@@ -27,7 +28,7 @@ from fastapi import FastAPI, HTTPException, Request
 
 pytest.importorskip("playwright.sync_api", reason="playwright is not installed")
 
-from playwright.sync_api import Browser, Page, sync_playwright
+from playwright.sync_api import Browser, BrowserContext, Page, sync_playwright
 
 from shortlist.engine.privacy import is_group_label
 from shortlist.server.auth import CSRF_HEADER, SESSION_COOKIE, session_serializer
@@ -130,18 +131,57 @@ class ShortlistApp:
         r.raise_for_status()
         return r.json()["MediaContainer"]["Hub"]
 
+    def session_cookie(self) -> dict:
+        """The owner's session cookie, signed now, in the shape `add_cookies` takes."""
+        value = session_serializer(self.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
+        return {"name": SESSION_COOKIE, "value": value, "url": self.url}
+
+    def owner_context(self, browser: Browser, **options) -> BrowserContext:
+        """A browser context already signed in as the owner. `options` are `new_context`'s."""
+        context = browser.new_context(base_url=self.url, **options)
+        context.add_cookies([self.session_cookie()])
+        return context
+
     def api(self, method: str, path: str, **kwargs) -> httpx.Response:
-        """Call the real API as the owner, the way the SPA does (session cookie + CSRF header)."""
-        cookie = session_serializer(self.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
+        """Call the real API as the owner, the way the SPA does (session cookie + CSRF header).
+
+        The response is returned whatever its status. A call that only sets a test up goes through
+        `api_ok`, so a refused write fails there and not later on a missing control.
+        """
         headers = {CSRF_HEADER: "1", **kwargs.pop("headers", {})}
         return httpx.request(
             method,
             f"{self.url}{path}",
-            cookies={SESSION_COOKIE: cookie},
+            cookies={SESSION_COOKIE: self.session_cookie()["value"]},
             headers=headers,
             timeout=kwargs.pop("timeout", 120),
             **kwargs,
         )
+
+    def api_ok(self, method: str, path: str, **kwargs) -> httpx.Response:
+        """`api`, failing on any answer that is not a 2xx."""
+        response = self.api(method, path, **kwargs)
+        assert response.is_success, f"{method} {path} answered {response.status_code}: {response.text}"
+        return response
+
+    def put_settings(self, values: dict) -> dict:
+        """Save settings, failing if the API refuses any of them; returns the response body."""
+        return self.api_ok("PUT", "/api/settings", json={"values": values}).json()
+
+    def users_by_name(self) -> dict[str, dict]:
+        return {user["username"]: user for user in self.api_ok("GET", "/api/users").json()}
+
+    def row(self, slug: str) -> dict:
+        """The row (a "collection" in the API) with this slug."""
+        return next(row for row in self.api_ok("GET", "/api/collections").json() if row["slug"] == slug)
+
+    def collection_hubs_as(self, plex_account_id: int) -> dict[int, dict]:
+        """The collection shelves on this account's Home, by the collection's ratingKey, in hub order."""
+        return {
+            int(match.group(1)): hub
+            for hub in self.plex_hubs_as(plex_account_id)
+            if (match := re.search(r"/library/collections/(\d+)", str(hub.get("key") or "")))
+        }
 
     def wait_for_setting(self, key: str, expected: object, timeout_s: float = 10) -> None:
         """Block until ``/api/settings`` reports ``key == expected``.
@@ -163,14 +203,22 @@ class ShortlistApp:
         self._wait_until(current, expected, f"row {slug!r} field {field}", timeout_s)
         return {c["slug"]: c for c in self.api("GET", "/api/collections").json()}[slug]
 
+    def _wait_until(self, read: Callable[[], object], expected: object, what: str, timeout_s: float) -> None:
+        last: list[object] = []
+
+        def reached() -> bool:
+            last[:] = [read()]
+            return last[0] == expected
+
+        self.wait_for(reached, lambda: f"{what} never became {expected!r} (last read {last[0]!r})", timeout_s)
+
     @staticmethod
-    def _wait_until(read, expected: object, what: str, timeout_s: float) -> None:
+    def wait_for(condition: Callable[[], bool], message: str | Callable[[], str], timeout_s: float = 10) -> None:
+        """Poll until `condition` is true; fail with `message` after `timeout_s`."""
         deadline = time.monotonic() + timeout_s
-        value = read()
-        while value != expected and time.monotonic() < deadline:
+        while not condition():
+            assert time.monotonic() < deadline, message() if callable(message) else message
             time.sleep(0.1)
-            value = read()
-        assert value == expected, f"{what} never became {expected!r} (last read {value!r})"
 
     def wait_for_job(self, job_id: int, timeout_s: float = 60) -> dict:
         """Block until a background job finishes ("done" or "failed"); returns the job."""
@@ -585,10 +633,7 @@ def browser() -> Iterator[Browser]:
 
 
 def _owner_page(browser: Browser, app: ShortlistApp) -> Page:
-    cookie = session_serializer(app.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
-    context = browser.new_context(base_url=app.url)
-    context.add_cookies([{"name": SESSION_COOKIE, "value": cookie, "url": app.url}])
-    page = context.new_page()
+    page = app.owner_context(browser).new_page()
     # GH Actions runners are slow; the default 30s intermittently fires on cold-boot paths.
     page.set_default_timeout(60_000)
     return page

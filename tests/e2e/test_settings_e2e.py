@@ -28,7 +28,7 @@ def _open_settings(page: Page, section: str = "connections") -> None:
 
 def test_requests_shortcut_reveals_connections_and_preserves_the_request_form(page: Page, app: ShortlistApp):
     """Section shortcuts switch tabs without resetting the Requests form."""
-    app.api("PUT", "/api/settings", json={"values": {"requests.enabled": True}})
+    app.put_settings({"requests.enabled": True})
     _open_settings(page, "requests")
     page.get_by_role("button", name="Go to Connections", exact=True).first.click()
     expect(page).to_have_url(re.compile(r"/settings/connections#connections$"))
@@ -213,7 +213,7 @@ def test_held_tags_preview_the_inbox_and_survive_a_reload(page: Page, app: Short
     from tests.db_helpers import disposing_engine
     from tests.e2e.conftest import THANKSGIVING_TAG
 
-    app.api("PUT", "/api/settings", json={"values": {"requests.enabled": True, "requests.auto_send": True}})
+    app.put_settings({"requests.enabled": True, "requests.auto_send": True})
     with disposing_engine(make_engine(Path(app.config_dir))) as engine, make_session_factory(engine)() as session:
         # 9011 carries the fake's thanksgiving tag; 9999 carries none.
         session.add(RequestCandidate(tmdb_id=9011, media_type="movie", title="Tagged film", status="pending", demand=3))

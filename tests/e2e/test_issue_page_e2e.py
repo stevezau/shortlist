@@ -121,7 +121,7 @@ class TestTheLivePlexChecksActuallyReachPlex:
 
     def test_every_live_check_reads_the_fake_plex_and_the_report_is_clean_text(self, app: ShortlistApp):
         build_real_rows(app)  # rows and share-filter excludes, so there is something for each check to read
-        app.api("POST", "/api/support/enable")
+        app.api_ok("POST", "/api/support/enable")
 
         sharing = app.api("GET", "/api/support/sharing").json()
         assert sharing["error"] is None, sharing["error"]

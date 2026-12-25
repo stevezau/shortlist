@@ -22,9 +22,8 @@ import pytest
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 from playwright.sync_api import Browser, Page, Route, expect
 
-from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from tests.e2e.capture import shot_path, skip_unless_capturing
-from tests.e2e.conftest import OWNER_ACCOUNT_ID, ShortlistApp, block_plex_popup, build_real_rows
+from tests.e2e.conftest import ShortlistApp, block_plex_popup, build_real_rows
 from tests.fakes.fake_plex import FakePlexState
 
 pytestmark = pytest.mark.e2e
@@ -39,8 +38,7 @@ VIEWPORT = {"width": 1440, "height": 950}
 def _retina_page(browser: Browser, app: ShortlistApp, *, authenticated: bool = True) -> Iterator[Page]:
     context = browser.new_context(base_url=app.url, viewport=VIEWPORT, device_scale_factor=2)
     if authenticated:
-        cookie = session_serializer(app.session_secret).dumps({"account_id": OWNER_ACCOUNT_ID, "username": "owner"})
-        context.add_cookies([{"name": SESSION_COOKIE, "value": cookie, "url": app.url}])
+        context.add_cookies([app.session_cookie()])
     page = context.new_page()
     page.set_default_timeout(60_000)
     yield page
@@ -182,10 +180,6 @@ def _readme_shot(page: Page, path: str, name: str, *, wait: str, start_at: str |
     _framed(cut).save(shot_path(name), "WEBP", quality=86, method=6)
 
 
-def _users_by_name(app: ShortlistApp) -> dict:
-    return {u["username"].lower(): u for u in app.api("GET", "/api/users").json()}
-
-
 def _fit_viewport(page: Page, *, tight: bool = False) -> None:
     """Shrink the viewport to the height of the page's own content.
 
@@ -267,7 +261,7 @@ def _seed_history(app: ShortlistApp) -> None:
     from shortlist.server.settings_store import SettingsStore
 
     now = utcnow()
-    users = _users_by_name(app)
+    users = app.users_by_name()
     engine = create_engine(f"sqlite:///{app.config_dir / 'shortlist.db'}")
     try:
         with Session(engine) as session:
@@ -293,9 +287,8 @@ def _seed_history(app: ShortlistApp) -> None:
             session.commit()
     finally:
         engine.dispose()
-    row = next(c for c in app.api("GET", "/api/collections").json() if c["slug"] == "picked")
-    patched = app.api("PATCH", f"/api/collections/{row['id']}", json={"name": row["name"], "schedule": "30 2 * * *"})
-    assert patched.status_code == 200, patched.text
+    row = app.row("picked")
+    app.api_ok("PATCH", f"/api/collections/{row['id']}", json={"name": row["name"], "schedule": "30 2 * * *"})
 
 
 #: Titles for the Requests inbox. Real films and a real show, none of them in the fake library — the
@@ -328,7 +321,7 @@ def _seed_requests(app: ShortlistApp) -> None:
         "requests.sonarr.url": "http://sonarr.invalid",
         "requests.sonarr.apikey": "demo-key",
     }
-    assert app.api("PUT", "/api/settings", json={"values": settings}).status_code == 200
+    app.put_settings(settings)
     engine = create_engine(f"sqlite:///{app.config_dir / 'shortlist.db'}")
     try:
         with Session(engine) as session:
@@ -412,9 +405,9 @@ def _healthy_watch_sync(route: Route) -> None:
 def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     build_real_rows(app)  # a real run against the fake server, so the pages have rows/picks/history
 
-    sarah = _users_by_name(app)["sarah"]["id"]
+    sarah = app.users_by_name()["sarah"]["id"]
     run_id = app.api("GET", "/api/runs").json()[0]["id"]
-    default_row = next(c for c in app.api("GET", "/api/collections").json() if c["slug"] == "picked")
+    default_row = app.row("picked")
     _seed_history(app)
     shot_page.route(re.compile(r"/api/report(\?|$)"), _healthy_watch_sync)
 
@@ -440,8 +433,7 @@ def test_capture_app_screenshots(shot_page: Page, app: ShortlistApp) -> None:
     # single-row state it did before, and no committed image moves for a reason unrelated to it.
     # No second run needed: the Rows list renders `collections` rows, not delivered picks.
     for payload in EXTRA_ROWS:
-        created = app.api("POST", "/api/collections", json=payload)
-        assert created.status_code == 201, created.text
+        app.api_ok("POST", "/api/collections", json=payload)
     _capture(shot_page, "/rows", "preview-rows.webp", wait="Picked for You")
     _crop(shot_page, "/rows", "rows-crop.webp", (1560, 918), width=1280, wait="Picked for You")
     _crop(shot_page, "/rows", "rows-crop-sm.webp", (792, 836), width=396, wait="Picked for You")

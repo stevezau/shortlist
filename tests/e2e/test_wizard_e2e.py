@@ -18,7 +18,7 @@ import pytest
 from playwright.sync_api import Error as PlaywrightError
 from playwright.sync_api import Page, Request, expect
 
-from shortlist.engine.delivery import row_marker
+from shortlist.engine.delivery import row_marker, strip_marker
 from shortlist.engine.privacy import group_excludes
 from tests.e2e.conftest import ShortlistApp, block_plex_popup, group_code_of, split_exclude_filter
 from tests.fakes.fake_plex import DEMO_MOVIES, DEMO_SHOWS, FakePlexState
@@ -266,12 +266,8 @@ def test_full_wizard_builds_real_rows(fresh_page: Page, fresh_app: ShortlistApp,
     shows = {title for title, _year in DEMO_SHOWS}
 
     def seed_of(title: str) -> str:
-        """The title a row is named after, with Shortlist's invisible ownership marker taken off.
-
-        Every delivered row carries `row_marker`'s zero-width run, which a `startswith` check never
-        had to think about and an exact match does.
-        """
-        return title.removeprefix("Because you watched ").rstrip("\u200b\u200c")
+        """The title a row is named after."""
+        return strip_marker(title).removeprefix("Because you watched ")
 
     for collection in rows["shortlist_sarah"]:
         wanted = films if collection.section_id == state.section_id else shows

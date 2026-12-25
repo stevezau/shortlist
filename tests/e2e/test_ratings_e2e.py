@@ -13,6 +13,7 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import sync_and_open_history
 from tests.fakes.fake_plex import movie_title
 
 pytestmark = pytest.mark.e2e
@@ -24,35 +25,13 @@ LIKED_KEY = 104
 LIKED_TITLE = movie_title(4)
 
 
-def _sync_and_open_history(page: Page, app: ShortlistApp, user_slug: str = "sarah") -> None:
-    """Pull the watched set (which is what carries the ratings), then open that person's history.
-
-    The sync is driven through the UI's own Jobs page rather than the API, so the ratings arrive by
-    exactly the path they do in production — the nightly `sync.watched` job, not a hand-built call.
-    """
-    page.goto("/")
-    # The same endpoint the Jobs page's "Sync watch history" button calls, issued from the browser
-    # context so it carries the real session cookie and CSRF header. Driving the button itself would
-    # make every assertion below hostage to the Jobs page's layout, which is not what is under test.
-    response = page.request.post(f"{app.url}/api/report/sync", headers={"x-shortlist-csrf": "1"})
-    assert response.ok, f"the watch sync did not start: {response.status} {response.text()}"
-    job = app.wait_for_job(response.json()["job_id"])
-    assert job["status"] == "done", f"the watch sync failed: {job['error']}"
-
-    page.goto("/users")
-    page.get_by_role("link", name=re.compile(user_slug, re.IGNORECASE)).first.click()
-    # "Watched", not "Watch History": the tab now holds what they did with SHORTLIST'S picks as well
-    # as their whole Plex history, and the old label described only the second.
-    page.get_by_role("tab", name="Watched", exact=True).click(timeout=20_000)
-
-
 class TestRatingsOnScreen:
     def test_a_low_rating_shows_as_not_used(self, page: Page, app: ShortlistApp, fake_plex):
         _, _, state = fake_plex
         state.rate(201, DISLIKED_KEY, 2.0)  # sarah, one star
         state.rate(201, LIKED_KEY, 10.0)  # ...and five stars on another
 
-        _sync_and_open_history(page, app)
+        sync_and_open_history(page, app)
 
         # The rating reached the screen at all — the whole chain in one assertion.
         expect(page.get_by_text(re.compile("not used"))).to_be_visible(timeout=15_000)
@@ -65,7 +44,7 @@ class TestRatingsOnScreen:
         _, _, state = fake_plex
         state.rate(201, DISLIKED_KEY, 2.0)
 
-        _sync_and_open_history(page, app)
+        sync_and_open_history(page, app)
 
         expect(page.get_by_text(re.compile(r"at or below 1 star stops being used"))).to_be_visible(timeout=15_000)
 
@@ -80,7 +59,7 @@ class TestRatingsOnScreen:
         for offset, value in enumerate([7.9, 8.8, 6.2, 5.4, 9.1, 2.0]):
             state.rate(201, 101 + offset, value)
 
-        _sync_and_open_history(page, app)
+        sync_and_open_history(page, app)
 
         expect(page.get_by_text(re.compile("another tool writes ratings", re.IGNORECASE))).to_be_visible(timeout=15_000)
         expect(page.get_by_text(re.compile("not used"))).to_have_count(0)
@@ -90,7 +69,7 @@ class TestRatingsOnScreen:
     ):
         """The state almost every real person is in. An explanation of a feature doing nothing for
         them is noise, and a stray "0 stars" would be an outright lie."""
-        _sync_and_open_history(page, app)
+        sync_and_open_history(page, app)
 
         expect(page.get_by_text(DISLIKED_TITLE).first).to_be_visible(timeout=15_000)
         expect(page.get_by_text(re.compile("stops being used"))).to_have_count(0)
