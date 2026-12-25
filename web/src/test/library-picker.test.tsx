@@ -165,3 +165,46 @@ describe("LibraryPicker — an empty selection means every library OF THE ROW'S 
     });
   });
 });
+
+describe("LibraryPicker — a saved library that is no longer on the server", () => {
+  const MOVIE_LIBRARIES = [
+    { key: "1", title: "Movies", type: "movie" },
+    { key: "3", title: "4K Movies", type: "movie" },
+    { key: "4", title: "Kids Movies", type: "movie" },
+  ];
+
+  it("is not counted towards every library being ticked", async () => {
+    getLibraries.mockResolvedValue(MOVIE_LIBRARIES);
+    const onChange = vi.fn();
+    renderPicker(["9", "1"], "movie", onChange);
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: /4K Movies/ }));
+
+    expect(onChange).toHaveBeenCalledWith({ library_keys: ["1", "3"], media: "movie" });
+  });
+
+  it("does not let the last real library be unticked", async () => {
+    getLibraries.mockResolvedValue(MOVIE_LIBRARIES);
+    const onChange = vi.fn();
+    renderPicker(["9", "1"], "movie", onChange);
+
+    await userEvent.click(await screen.findByRole("checkbox", { name: /^Movies/ }));
+
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("shows nothing ticked when every saved library is gone", async () => {
+    getLibraries.mockResolvedValue(MOVIE_LIBRARIES);
+    renderPicker(["9"], "movie");
+
+    for (const box of await screen.findAllByRole("checkbox")) expect(box).not.toBeChecked();
+  });
+
+  it("names the checkboxes as one group", async () => {
+    getLibraries.mockResolvedValue(MOVIE_LIBRARIES);
+    renderPicker([]);
+
+    await screen.findAllByRole("checkbox");
+    expect(screen.getByRole("group", { name: "Libraries" })).toBeInTheDocument();
+  });
+});
