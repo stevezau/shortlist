@@ -25,19 +25,21 @@ import asyncio
 import functools
 import inspect
 import weakref
-from collections.abc import Callable, Coroutine
+from collections.abc import Callable, Coroutine, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from loguru import logger
-from sqlalchemy import text
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.delivery import FREED_NAME_HELPER_KEY, row_marker
 from shortlist.engine.models import LABEL_PREFIX
-from shortlist.server.db.models import Job
+from shortlist.server.db.models import Job, WatchStateSnapshot
+from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.services.audit import add_audit, audit_restored_restrictions, write_audit
 from shortlist.server.services.delivery_snapshots import utc
 from shortlist.server.settings_store import SettingsStore
@@ -197,7 +199,8 @@ CATALOG: tuple[JobKind, ...] = (
             "people's rows out of sight: each account is told to ignore the label Shortlist puts on "
             "everybody else's collections."
             "\n\nIt builds no rows and does not move rows on the Recommended shelf. It removes rows that Plex "
-            "cannot hide, and takes rows off the Home screen that should not be there."
+            "cannot hide, and takes rows off the Home screen that should not be there. For an account you told "
+            "Shortlist to leave their sharing alone, it takes Shortlist's entries out of that account's filter."
             "\n\nRuns every 30 minutes by default. It reads the list of accounts from Plex each time, "
             "so someone you have just shared with stops seeing other people's rows within half an hour. "
             "A pass that changes nothing is not listed under Recent."
@@ -420,14 +423,13 @@ CATALOG: tuple[JobKind, ...] = (
     ),
     JobKind(
         kind="assistant.converge",
-        label="Finish an approved assistant change",
+        label="Apply a change to Plex",
         description=(
-            "Applies the follow-up steps of an approved assistant change in order. "
-            "A retry resumes at the first unfinished step."
+            "Applies what a saved change owes Plex, one step at a time. A retry resumes at the first unfinished step."
         ),
         manual=False,
         writes_plex=True,
-        trigger="Queued when an approved assistant change has follow-up steps.",
+        trigger="Queued when you save a change that needs work on Plex, or approve one an assistant proposed.",
     ),
     JobKind(
         kind="notify.send",
@@ -957,13 +959,12 @@ async def drain_kind(state, kind: str) -> int:
 async def run_pending(state) -> int:
     """Drain the queue. Returns how many jobs were dispatched.
 
-    The drain LOOP is serialized (claiming is fast, and two loops racing would just interleave for
-    no gain); what runs inside it is not. Read-only kinds go out concurrently up to
-    `jobs.max_parallel_readonly`; anything that writes to Plex takes `plex_writer_lock`.
+    One drain runs at a time, and it lasts until every job it claimed has finished. Within it, read-only
+    kinds go out concurrently up to `jobs.max_parallel_readonly`; anything that writes to Plex takes
+    `plex_writer_lock`.
 
-    A caller that finds the loop already running returns immediately rather than queueing behind it
-    in a request path; the running loop then starts one more pass when it finishes, so the caller's job
-    still runs now.
+    A caller that finds a drain running returns immediately rather than queueing behind it in a request
+    path. Its job waits for that drain to finish, however long its jobs take, and then gets one more pass.
 
     It does not bail on `_plex_busy`: a run blocks WRITERS, not the whole queue. Backing up the
     database or re-reading the roster while a run is on is harmless.
