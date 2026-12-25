@@ -98,6 +98,27 @@ def test_choosing_keenable_names_its_destination_for_approval(backend, destinati
         assert plan.requirements.requires_approval
 
 
+@pytest.mark.parametrize(
+    ("values", "destinations"),
+    [
+        ({"curator.provider": "openai"}, ("https://api.openai.com/v1",)),
+        ({"llm_web.search_provider": "exa"}, ("https://api.exa.ai",)),
+        ({"curator.model": "another-model"}, ()),
+    ],
+    ids=["AI provider", "configured Exa", "model only"],
+)
+def test_a_change_names_every_host_that_starts_receiving_prompts_or_queries(values, destinations, app_sessions):
+    """Exa already has a saved key here, so it is configured; choosing it is still what starts using it."""
+    with app_sessions() as session:
+        for key, value in (("curator.provider", "anthropic"), ("llm_web.search_provider", "native")):
+            session.add(Setting(key=key, value={"v": value}))
+        session.add(Setting(key="exa.apikey", value={"v": "saved"}))
+        session.flush()
+        plan = SettingsAdapter(None).prepare(session, {"values": values})
+
+    assert plan.requirements.destination_ids == destinations
+
+
 @pytest.mark.parametrize("key", sorted(FETCHED_URL_KEYS))
 def test_an_address_the_server_fetches_is_only_ever_set_in_the_browser(key):
     for intent in (SettingsIntent(values={key: "http://service.test"}), SettingsIntent(resets=[key])):
