@@ -8,11 +8,11 @@ that pipe. It is deliberately NOT a second opinion about what is worth saying: e
 is a notification dict the registry produced, so the webhook and the bell can never disagree about the
 wording.
 
-**The owner picks the events** (`EVENTS`, `notify.webhook.events`). The default is the two an owner
-cannot see before their next login — a whole run failing, and a live privacy exposure — so a notifier
-nobody asked to be chatty is not. The rules under each event are what make the rest usable: a dry run is
-a preview somebody is watching, routine jobs start and finish every few minutes, and this sender never
-reports on itself.
+**The owner picks the events** (`EVENTS`, `notify.webhook.events`). The default is what an owner
+cannot see before their next login — a run that failed for someone or for everyone, and a live privacy
+exposure — so a notifier nobody asked to be chatty is not. The rules under each event are what make the
+rest usable: a dry run is a preview somebody is watching, routine jobs start and finish every few minutes,
+and this sender never reports on itself.
 
 Three constraints, all load-bearing:
 
@@ -266,11 +266,19 @@ def enqueue_run_started(sessions, run_id: int) -> int | None:
         return None
 
 
-def enqueue_run_outcome(sessions, run_id: int) -> int | None:
+#: The event and message for each `notifications.run_outcome`.
+_OUTCOMES = {
+    "ok": ("run.finished", notifications.run_finished_alert),
+    "partial": ("run.partial", notifications.run_partial_alert),
+    "failed": ("run.failed", notifications.run_failed_alert),
+}
+
+
+def enqueue_run_outcome(sessions, run_id: int, *, status: str | None = None) -> int | None:
     """Queue the one event that says how a run ended. Returns the job id, or None.
 
-    `ok` is `run.finished`, or `run.partial` when anybody failed; `error` is `run.failed`; `aborted` is
-    `run.stopped`. A dry run sends nothing — it is a preview somebody is sitting and watching.
+    A finished run is `run.finished`, `run.partial` or `run.failed` as `notifications.run_outcome` reads it;
+    `aborted` is `run.stopped`. A dry run sends nothing — it is a preview somebody is sitting and watching.
 
     Enqueue only. The queue is the retry, and a run drains it on its way out
     (`RunService._drain_jobs_after_run` is in a `finally`, so a failed run drains too), which is why
@@ -282,6 +290,8 @@ def enqueue_run_outcome(sessions, run_id: int) -> int | None:
     Args:
         sessions: The session factory.
         run_id: The run that has just been finalised.
+        status: How the run ended, for a caller whose write of it may have failed and left the row "running".
+            Defaults to the row's own.
 
     Returns:
         The queued job's id, or None when there is nothing to send.
@@ -291,13 +301,10 @@ def enqueue_run_outcome(sessions, run_id: int) -> int | None:
             run = session.get(Run, run_id)
             if run is None or run.dry_run:
                 return None
-            if run.status == "ok":
-                partial = bool((run.stats or {}).get("users_error"))
-                event = "run.partial" if partial else "run.finished"
-                build = notifications.run_partial_alert if partial else notifications.run_finished_alert
-            elif run.status == "error":
-                event, build = "run.failed", notifications.run_failed_alert
-            elif run.status == "aborted" and run.began_at is not None:
+            ended = status or run.status
+            if ended in ("ok", "error"):
+                event, build = _OUTCOMES[notifications.run_outcome(ended, run.stats)]
+            elif ended == "aborted" and run.began_at is not None:
                 # `began_at` is stamped when the engine starts: a run cancelled or orphaned while still
                 # queued never started, so there is nothing to say it stopped.
                 event, build = "run.stopped", notifications.run_stopped_alert

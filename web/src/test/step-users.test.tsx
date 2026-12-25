@@ -11,8 +11,9 @@ import type { StepProps } from "@/pages/setup/step-props";
 import { StepUsers } from "@/pages/setup/step-users";
 import { makeUser } from "@/test/user-fixtures";
 
-const { getUsers, syncUsers, patchUser, setAllUsersEnabled } = vi.hoisted(
+const { getUsers, syncUsers, patchUser, setAllUsersEnabled, listHomeUsers } = vi.hoisted(
   () => ({
+    listHomeUsers: vi.fn(() => Promise.resolve([] as unknown[])),
     getUsers: vi.fn(),
     syncUsers: vi.fn(() => Promise.resolve({})),
     patchUser: vi.fn((_id: number, _patch: unknown) => Promise.resolve()),
@@ -28,6 +29,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     ...actual,
     api: {
       getUsers: () => getUsers(),
+      listHomeUsers: () => listHomeUsers(),
       syncUsers: () => syncUsers(),
       patchUser: (id: number, patch: unknown) => patchUser(id, patch),
       setAllUsersEnabled: (enabled: boolean) => setAllUsersEnabled(enabled),
@@ -145,6 +147,30 @@ describe("StepUsers — the owner's own line", () => {
   });
 });
 
+describe("StepUsers — moving to a watching account", () => {
+  const ADULT: User = { ...SARAH, user_type: "managed", plex_account_id: 77, username: "steve-tv", slug: "steve-tv" };
+  const OWNER: User = { ...SARAH, id: 9, username: "steve", slug: "steve", user_type: "owner", restricted: false };
+
+  beforeEach(() => {
+    getUsers.mockReset().mockResolvedValue([{ ...ADULT, enabled: true }, OWNER]);
+    patchUser.mockReset().mockResolvedValue(undefined);
+    listHomeUsers.mockReset().mockResolvedValue([
+      { plex_account_id: 77, title: "Steve TV", protected: false, already_a_shortlist_user: false },
+    ]);
+  });
+
+  it("can pick an account the first sync switched on, and re-reads the list when someone is switched", async () => {
+    renderStep();
+    await userEvent.click(await screen.findByRole("button", { name: /set that up now/i }));
+
+    expect(await screen.findByRole("radio", { name: /steve tv/i }, { timeout: 3000 })).toBeEnabled();
+    const before = listHomeUsers.mock.calls.length;
+    await userEvent.click(screen.getByRole("switch", { name: /steve-tv/i }));
+
+    await waitFor(() => expect(listHomeUsers.mock.calls.length).toBeGreaterThan(before));
+  });
+});
+
 describe("StepUsers — reasons and the quiet header", () => {
   beforeEach(() => {
     getUsers.mockReset();
@@ -155,7 +181,7 @@ describe("StepUsers — reasons and the quiet header", () => {
   it("gives every switched-off person a reason and drops the empty History column", async () => {
     getUsers.mockResolvedValue([
       { ...SARAH, enabled: true },
-      { ...SARAH, id: 5, username: "kid", slug: "kid", restricted: true, enabled: false },
+      { ...SARAH, id: 5, username: "kid", slug: "kid", restricted: true, restriction_profile: "teen", enabled: false },
       { ...SARAH, id: 6, username: "steve", slug: "steve", user_type: "owner", enabled: false },
       { ...SARAH, id: 7, username: "jess", slug: "jess", enabled: false },
     ]);
@@ -165,6 +191,14 @@ describe("StepUsers — reasons and the quiet header", () => {
     expect(screen.getByText(/Has a Plex restriction profile/)).toBeInTheDocument();
     expect(screen.getByText(/Off: no row/)).toBeInTheDocument();
     expect(screen.queryByText("History")).not.toBeInTheDocument();
+  });
+
+  it("does not blame a restriction profile the account does not have", async () => {
+    getUsers.mockResolvedValue([{ ...SARAH, restricted: true, restriction_profile: "", enabled: false }]);
+    renderStep();
+
+    expect(await screen.findByText("Off: no row.")).toBeInTheDocument();
+    expect(screen.queryByText(/Has a Plex restriction profile/)).not.toBeInTheDocument();
   });
 });
 

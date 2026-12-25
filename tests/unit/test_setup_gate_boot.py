@@ -36,8 +36,6 @@ from shortlist.server.services import jobs
 from shortlist.server.settings_store import SettingsStore
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 
 @contextmanager
 def _booted(config_dir: Path, **env: str) -> Iterator[TestClient]:

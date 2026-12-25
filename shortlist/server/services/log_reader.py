@@ -22,7 +22,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from types import MappingProxyType
@@ -131,7 +131,21 @@ def _at_least(level: str) -> set[str]:
     return {*LOG_LEVELS[start:], "CRITICAL"}
 
 
-def read_lines(config_dir: Path, *, level: str = "DEBUG", query: str = "", limit: int = 1000) -> dict:
+#: The quietest level taken as context around a match. DEBUG is excluded: it is so much of the file that the
+#: lines either side of a warning would nearly all be request chatter.
+_CONTEXT_FLOOR = "INFO"
+
+
+def _with_context(entries: list[LogLine], matches: Callable[[LogLine], bool], context: int) -> list[LogLine]:
+    """The matching entries and ``context`` entries either side of each, in file order and without repeats."""
+    kept: set[int] = set()
+    for i, entry in enumerate(entries):
+        if matches(entry):
+            kept.update(range(max(0, i - context), min(len(entries), i + context + 1)))
+    return [entries[i] for i in sorted(kept)]
+
+
+def read_lines(config_dir: Path, *, level: str = "DEBUG", query: str = "", limit: int = 1000, context: int = 0) -> dict:
     """The most recent log entries, filtered, redacted, and newest-last.
 
     Args:
@@ -139,6 +153,8 @@ def read_lines(config_dir: Path, *, level: str = "DEBUG", query: str = "", limit
         level: Minimum level to include.
         query: Case-insensitive substring the message or source must contain.
         limit: Maximum entries to return (the newest are kept).
+        context: Also keep this many entries either side of each match, taken from INFO and louder
+            whatever they say. They count towards ``total_matched`` and ``limit``.
 
     Returns:
         ``{"lines": [...], "total_matched": int, "truncated": bool, "file": str | None}``
@@ -154,13 +170,16 @@ def read_lines(config_dir: Path, *, level: str = "DEBUG", query: str = "", limit
     wanted = _at_least(level)
     needle = query.strip().lower()
 
+    surrounding = wanted | _at_least(_CONTEXT_FLOOR)
+
+    def matches(e: LogLine) -> bool:
+        return e.level in wanted and (not needle or needle in e.message.lower() or needle in e.source.lower())
+
     def scan(window: int) -> list[LogLine]:
         entries = parse(scrub(tail_text(files[-1], max_bytes=window)))
-        return [
-            e
-            for e in entries
-            if e.level in wanted and (not needle or needle in e.message.lower() or needle in e.source.lower())
-        ]
+        if context <= 0:
+            return [e for e in entries if matches(e)]
+        return _with_context([e for e in entries if e.level in surrounding], matches, context)
 
     matched = scan(4_000_000 if needle else 1_000_000)
     # The window is bytes, not lines: a run's DEBUG chatter can fill 1 MB with no INFO line in it,

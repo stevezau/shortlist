@@ -120,6 +120,67 @@ class TestReadLines:
         assert log_reader.read_lines(tmp_path) == {"lines": [], "total_matched": 0, "truncated": False, "file": None}
 
 
+class TestContext:
+    """The Warnings view: each warning with what happened just before and after it."""
+
+    @staticmethod
+    def _messages(result: dict) -> list[str]:
+        return [line["message"] for line in result["lines"]]
+
+    def test_each_match_keeps_the_lines_either_side_and_drops_the_rest(self, tmp_path: Path):
+        lines = [LINE.format(level="INFO", message=m) for m in "abcdefg"]
+        lines[3] = LINE.format(level="WARNING", message="w")
+        write_log(tmp_path, *lines)
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", context=2)
+
+        assert self._messages(result) == ["b", "c", "w", "e", "f"]
+        assert result["total_matched"] == 5
+
+    def test_debug_chatter_is_not_the_context(self, tmp_path: Path):
+        write_log(
+            tmp_path,
+            LINE.format(level="INFO", message="writing filters"),
+            LINE.format(level="DEBUG", message="GET /library"),
+            LINE.format(level="ERROR", message="failed"),
+        )
+
+        assert self._messages(log_reader.read_lines(tmp_path, level="WARNING", context=1)) == [
+            "writing filters",
+            "failed",
+        ]
+
+    def test_a_warning_older_than_the_limit_of_quieter_lines_is_still_found(self, tmp_path: Path):
+        quiet = [LINE.format(level="INFO", message=f"line {i}") for i in range(50)]
+        write_log(tmp_path, LINE.format(level="WARNING", message="old"), *quiet)
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", context=1, limit=10)
+
+        assert self._messages(result) == ["old", "line 0"]
+
+    def test_a_search_matches_the_warning_and_keeps_its_neighbours_whatever_they_say(self, tmp_path: Path):
+        write_log(
+            tmp_path,
+            LINE.format(level="INFO", message="before"),
+            LINE.format(level="WARNING", message="plex.tv was slow"),
+            LINE.format(level="INFO", message="after"),
+            LINE.format(level="INFO", message="plex.tv answered"),
+        )
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", query="plex.tv", context=1)
+
+        assert self._messages(result) == ["before", "plex.tv was slow", "after"]
+
+    def test_a_megabyte_with_no_warning_in_it_is_read_past(self, tmp_path: Path):
+        old = LINE.format(level="WARNING", message="old warning")
+        chatter = [LINE.format(level="INFO", message=f"GET /library/{i}") for i in range(20_000)]
+        write_log(tmp_path, old, *chatter)
+
+        result = log_reader.read_lines(tmp_path, level="WARNING", context=1)
+
+        assert self._messages(result)[0] == "old warning"
+
+
 class TestTailAndZip:
     def test_tail_reads_from_a_line_boundary(self, tmp_path: Path):
         """Seeking into the middle of a 10 MB file lands mid-line; a half-line would fail to parse

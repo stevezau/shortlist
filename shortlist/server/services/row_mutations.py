@@ -21,7 +21,7 @@ from shortlist.server.assistant.row_effects import (
     schedule_rebuild_step,
     visibility_step,
 )
-from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudience, Theme
+from shortlist.server.db.models import DEFAULT_SLUG, Collection, CollectionAudience, Theme, ThemeHistory
 from shortlist.server.services import poster_service
 from shortlist.server.services.row_changes import (
     POSTER_RESET,
@@ -63,6 +63,7 @@ from shortlist.server.services.row_editing import (
     validate_row,
     validate_theme,
 )
+from shortlist.server.services.theme_store import delete_themes, themes_only_in
 
 
 @dataclass(frozen=True)
@@ -600,8 +601,11 @@ def delete_row_in_session(session: Session, collection_id: int, *, template: str
     )
     session.query(CollectionAudience).filter_by(collection_id=collection.id).delete()
     poster_service.clear_assets(session, collection.id)
+    # Asked before the delete: it cascades to the history that says which themes were this row's.
+    own_themes = themes_only_in(session, ThemeHistory.collection_id == collection.id)
     session.delete(collection)
     session.flush()
+    delete_themes(session, own_themes)
     return result
 
 

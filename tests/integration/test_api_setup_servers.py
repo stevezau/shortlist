@@ -14,8 +14,6 @@ from shortlist.server.api.setup import LinkRequest, _save_link
 from shortlist.server.db.models import Server
 from shortlist.server.settings_store import SettingsStore
 
-pytestmark = pytest.mark.integration
-
 SERVERS = "/api/setup/servers"
 RESOURCES = "https://plex.tv/api/v2/resources"
 

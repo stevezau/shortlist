@@ -33,6 +33,7 @@ from shortlist.server.db.models import (
     RunUser,
     iso_utc,
 )
+from shortlist.server.run_measurements import findings_by_username
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.report_cache import invalidate_report_cache
@@ -56,7 +57,9 @@ def _sorted_names(names: Iterable[str]) -> list[str]:
 def _measured_names(stats: dict, key: str) -> list[str] | None:
     """The sorted names under `stats[key]`, or None when the run did not record that key at all."""
     found = stats.get(key)
-    return None if found is None else _sorted_names(found)
+    if found is None:
+        return None
+    return _sorted_names(findings_by_username(found) if isinstance(found, dict) else found)
 
 
 def _run_privacy(run: Run) -> dict | None:
@@ -73,7 +76,7 @@ def _run_privacy(run: Run) -> dict | None:
     return {
         # The engine records an account only when it sees somebody else's rows, but an empty list
         # is not a finding whoever wrote it.
-        "can_see_others": _sorted_names(name for name, keys in unhideable.items() if keys),
+        "can_see_others": _sorted_names(name for name, keys in findings_by_username(unhideable).items() if keys),
         # Each of these has its own measured flag: an absent key is "not checked", never [] — runs
         # recorded before `unreadable_filters` existed, and runs whose enforcement check could not
         # vouch for every account type (`filters_enforcement_measured`).

@@ -17,8 +17,6 @@ from tests.fakes.fake_plex import make_fake_plex, seed_state
 from tests.unit.delivery_support import deliver_rows
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 RATING = "audienceRating:desc"
 
 

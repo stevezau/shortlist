@@ -11,8 +11,6 @@ from fastapi.testclient import TestClient
 from shortlist.server.db.models import User
 from tests.integration.api_runs_support import add_run, pick_row, wait_for_run
 
-pytestmark = pytest.mark.integration
-
 # The exact key set each response carries, spelled out. Every response model allows extra keys
 # (server/schema_base.py), so these prove that each required key is present and that no undeclared one was
 # added. A model default fills a key the handler forgot, so the tests that care assert the value too.

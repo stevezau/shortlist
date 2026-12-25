@@ -179,6 +179,7 @@ function candidate(
     excluded: false,
     arr_slug: null,
     updated_at: null,
+    sent_via: null,
     ...overrides,
   };
 }
@@ -274,7 +275,7 @@ describe("RequestsPage", () => {
   it("says a waiting movie was held by the owner's request filter, and how to send it anyway", async () => {
     listRequests.mockResolvedValue([
       candidate({ id: 1, title: "BTS: Permission to Dance on Stage", held_by: "tag “concert film”" }),
-      candidate({ id: 2, title: "A drama", detail: "demand below auto_min_demand (4)" }),
+      candidate({ id: 2, title: "A drama", detail: "wanted by fewer than 4 people, your minimum for automatic sending" }),
     ]);
     renderPage();
     expect(await screen.findByText("BTS: Permission to Dance on Stage")).toBeTruthy();
@@ -399,6 +400,7 @@ describe("RequestsPage", () => {
         title: "Shogun",
         media_type: "show",
         status: "sent",
+        sent_via: "sonarr",
         arr_slug: "shogun",
       }),
     ]);
@@ -424,6 +426,7 @@ describe("RequestsPage", () => {
         title: "Shogun",
         media_type: "show",
         status: "sent",
+        sent_via: "sonarr",
         arr_slug: null, // sent before slugs were recorded — no dead /series/ link
       }),
     ]);
@@ -447,6 +450,7 @@ describe("RequestsPage", () => {
         title: "The Matrix",
         media_type: "movie",
         status: "sent",
+        sent_via: "radarr",
         arr_slug: "the-matrix-603",
       }),
     ]);
@@ -465,6 +469,7 @@ describe("RequestsPage", () => {
       name: "a movie with no captured slug to its Radarr page by TMDB id",
       settings: { "requests.radarr.url": "https://radarr.example.com" },
       media_type: "movie" as const,
+      sent_via: "radarr" as const,
       link: "Open in Radarr",
       href: "https://radarr.example.com/movie/603",
     },
@@ -472,6 +477,7 @@ describe("RequestsPage", () => {
       name: "an Overseerr movie to its page by TMDB id",
       settings: { "requests.target": "overseerr", "requests.overseerr.url": "https://overseerr.example.com" },
       media_type: "movie" as const,
+      sent_via: "overseerr" as const,
       link: "Open in Overseerr",
       href: "https://overseerr.example.com/movie/603",
     },
@@ -479,13 +485,14 @@ describe("RequestsPage", () => {
       name: "an Overseerr show to its TV page by TMDB id",
       settings: { "requests.target": "overseerr", "requests.overseerr.url": "https://overseerr.example.com" },
       media_type: "show" as const,
+      sent_via: "overseerr" as const,
       link: "Open in Overseerr",
       href: "https://overseerr.example.com/tv/603",
     },
-  ])("deep-links $name", async ({ settings, media_type, link, href }) => {
+  ])("deep-links $name", async ({ settings, media_type, sent_via, link, href }) => {
     getSettings.mockResolvedValue({ "requests.enabled": true, ...settings });
     listRequests.mockResolvedValue([
-      candidate({ id: 1, tmdb_id: 603, title: "Sent One", media_type, status: "sent", arr_slug: null }),
+      candidate({ id: 1, tmdb_id: 603, title: "Sent One", media_type, status: "sent", sent_via, arr_slug: null }),
     ]);
     renderPage();
     await userEvent.click(await screen.findByRole("tab", { name: "Sent (1)" }));
@@ -2598,6 +2605,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
         title: "Shogun",
         media_type: "show",
         status: "sent",
+        sent_via: "overseerr",
       }),
     ]);
     getArrStatus.mockResolvedValue({
@@ -2630,7 +2638,7 @@ describe("RequestsPage — what Sonarr/Radarr has", () => {
     // The control. Switching the route back must restore every one of those strings.
     listRequests.mockResolvedValue([
       candidate({ id: 1, title: "Dune" }),
-      candidate({ id: 2, tmdb_id: 200, title: "Shogun", status: "sent" }),
+      candidate({ id: 2, tmdb_id: 200, title: "Shogun", status: "sent", sent_via: "radarr" }),
     ]);
     getArrStatus.mockResolvedValue({
       statuses: {},
@@ -2822,5 +2830,32 @@ describe("RequestsPage — filters that drop themselves", () => {
     await waitFor(() => expect(screen.queryByText("Blocked Show")).toBeNull());
     expect(screen.queryByText("Dune")).toBeNull();
     expect(screen.getByRole("tab", { name: /^Rejected/ }).getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("names and links the app a title was sent to, not the route chosen since", async () => {
+    getSettings.mockResolvedValue({
+      "requests.enabled": true,
+      "requests.target": "overseerr",
+      "requests.overseerr.url": "https://overseerr.example.com",
+      "requests.radarr.url": "https://radarr.example.com",
+    });
+    listRequests.mockResolvedValue([
+      candidate({ id: 1, tmdb_id: 603, title: "Old Send", status: "sent", sent_via: "radarr" }),
+      candidate({ id: 2, tmdb_id: 604, title: "Unrecorded Send", status: "sent" }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("tab", { name: "Sent (2)" }));
+
+    expect(screen.getByText("Sent to Radarr")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open in Radarr" })).toHaveAttribute(
+      "href",
+      "https://radarr.example.com/movie/603",
+    );
+    // No record of where it went: neutral words and no link into an app that may never have had it.
+    expect(screen.getByText("Sent", { selector: "div, span" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open in Overseerr/ })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getAllByRole("button", { name: "Request again" })[0]!);
+    expect(await screen.findByRole("dialog")).toHaveTextContent("send it to Overseerr again");
   });
 });

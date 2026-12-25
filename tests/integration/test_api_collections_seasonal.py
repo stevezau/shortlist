@@ -13,8 +13,6 @@ from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_collections_context_support import row_spec
 from tests.integration.api_collections_support import _plex_jobs
 
-pytestmark = pytest.mark.integration
-
 
 def stored_setting(client: TestClient, key: str):
     with client.app.state.sessions() as session:

@@ -10,8 +10,8 @@ import type * as ApiModule from "@/lib/api";
 import type { AppNotification } from "@/lib/types";
 
 const { getNotifications, dismissNotification } = vi.hoisted(() => ({
-  getNotifications: vi.fn(),
-  dismissNotification: vi.fn((_id: string) => Promise.resolve({ ok: true })),
+  getNotifications: vi.fn<typeof ApiModule.api.getNotifications>(),
+  dismissNotification: vi.fn<typeof ApiModule.api.dismissNotification>(() => Promise.resolve({ ok: true })),
 }));
 
 vi.mock("@/lib/api", async (importOriginal) => ({
@@ -75,7 +75,7 @@ describe("NotificationBell", () => {
   });
 
   it("badges the count and lists the notifications when opened", async () => {
-    getNotifications.mockResolvedValue({ notifications: [FAILED, UPDATE] });
+    getNotifications.mockResolvedValue({ dismissed: [], notifications: [FAILED, UPDATE] });
     renderBell();
     // The badge shows the count once loaded.
     const bell = await screen.findByRole("button", {
@@ -96,7 +96,7 @@ describe("NotificationBell", () => {
   });
 
   it("shows an all-caught-up empty state and no badge when there's nothing", async () => {
-    getNotifications.mockResolvedValue({ notifications: [] });
+    getNotifications.mockResolvedValue({ dismissed: [], notifications: [] });
     renderBell();
     const bell = await screen.findByRole("button", { name: "Notifications" });
     expect(bell.textContent).not.toMatch(/\d/); // no count badge
@@ -105,7 +105,7 @@ describe("NotificationBell", () => {
   });
 
   it("dismisses a notification by its id", async () => {
-    getNotifications.mockResolvedValue({ notifications: [UPDATE] });
+    getNotifications.mockResolvedValue({ dismissed: [], notifications: [UPDATE] });
     renderBell();
     await userEvent.click(
       await screen.findByRole("button", { name: /Notifications/ }),
@@ -119,7 +119,7 @@ describe("NotificationBell", () => {
   it("says so when a dismissal fails", async () => {
     dismissNotification.mockRejectedValueOnce(new Error("offline"));
     const failed = vi.spyOn(toast, "error");
-    getNotifications.mockResolvedValue({ notifications: [UPDATE] });
+    getNotifications.mockResolvedValue({ dismissed: [], notifications: [UPDATE] });
     renderBell();
     await userEvent.click(
       await screen.findByRole("button", { name: /Notifications/ }),
@@ -134,6 +134,7 @@ describe("NotificationBell", () => {
     // that to a single space by default, which turns the longest notification we send into a wall
     // of text, so the renderer has to honour the break.
     getNotifications.mockResolvedValue({
+      dismissed: [],
       notifications: [
         { ...UPDATE, body: "First paragraph.\n\nSecond paragraph." },
       ],
@@ -158,7 +159,7 @@ describe("NotificationBell call to action", () => {
   });
 
   it("renders the action as a button-styled link that opens in a new tab and dismisses on click", async () => {
-    getNotifications.mockResolvedValue({ notifications: [STAR] });
+    getNotifications.mockResolvedValue({ dismissed: [], notifications: [STAR] });
     renderBell();
     await userEvent.click(await screen.findByRole("button", { name: /Notifications/ }));
 
@@ -175,7 +176,7 @@ describe("NotificationBell call to action", () => {
   });
 
   it("leaves an ordinary action as a text link that does not dismiss", async () => {
-    getNotifications.mockResolvedValue({ notifications: [FAILED, UPDATE] });
+    getNotifications.mockResolvedValue({ dismissed: [], notifications: [FAILED, UPDATE] });
     renderBell();
     await userEvent.click(await screen.findByRole("button", { name: /Notifications/ }));
 

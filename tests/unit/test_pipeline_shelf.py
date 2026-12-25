@@ -1133,6 +1133,7 @@ class TestShelfSequence:
         assert len(report.hub_orderings) == 1
         assert report.hub_orderings[0].placed is False
         assert "delivery ledger" in report.hub_orderings[0].reason
+        assert report.hub_orderings[0].nothing_built is True
 
     def test_two_rows_pointing_at_each_other_fall_back_to_row_order(self):
         """A loop cannot be honoured. Dropping the rows instead would let them sink to the bottom."""

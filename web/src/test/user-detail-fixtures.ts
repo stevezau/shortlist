@@ -84,6 +84,7 @@ export function privacyReading(patch: Partial<PrivacyStatus> = {}): PrivacyStatu
       unhideable_measured: false,
       unhideable_measured_at: null,
       unhideable_run_id: null,
+      unchecked: null,
     },
     error: null,
     read_at: "2026-12-01T00:00:00Z",

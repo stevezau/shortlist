@@ -9,7 +9,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { describeCron } from "@/lib/cron";
 import { runStatusLabel, timeAgo, timeUntil, plural } from "@/lib/format";
 import { latestRunChain, nextRowRun } from "@/lib/dashboard-status";
-import { cannotHide, privacyGlance, rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { cannotHide, exposureSentence, privacyGlance, rowsNotHidden } from "@/lib/privacy-attention";
 import type {
   AccountPrivacy,
   EffectivenessReport,
@@ -119,8 +119,7 @@ function NextRunCell({ schedule }: { schedule: UseQueryResult<ScheduleResponse> 
  *  The same figure and words as the Users list and the Privacy page's "Hides X of Y rows". */
 function exposedPhrase(account: AccountPrivacy, status: PrivacyStatus, notEnforced: boolean): string {
   const name = account.display_name || account.user;
-  const exposed = rowsNotHidden(account, status);
-  if (exposed > 0) return `${name} ${rowsNotTheirs(exposed)}`;
+  if (rowsNotHidden(account, status) > 0) return exposureSentence(name, account, status);
   if (notEnforced) return `Plex isn’t applying ${name}’s share filter`;
   return `${name} isn’t hiding every row`;
 }

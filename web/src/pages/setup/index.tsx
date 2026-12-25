@@ -20,6 +20,7 @@ import { StepTmdb } from "./step-tmdb";
 import { StepUsers } from "./step-users";
 import { StepWelcome } from "./step-welcome";
 import type { StepHeader, StepProps } from "./step-props";
+import type { SetupState } from "@/lib/types";
 
 const STEP_COMPONENTS: readonly ((props: StepProps) => ReactNode)[] = [
   StepWelcome,
@@ -31,12 +32,16 @@ const STEP_COMPONENTS: readonly ((props: StepProps) => ReactNode)[] = [
   StepFirstRun,
 ];
 
-function Wizard() {
+/** `onLeave` is told before the saved state reads completed, so the page's guard does not redirect first. */
+function Wizard({ onLeave }: { onLeave: () => void }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const wizard = useWizard(() => {
+  const wizard = useWizard((to) => {
+    onLeave();
+    // The app gate reads this cache as soon as the address changes, long before a refetch can answer.
+    queryClient.setQueryData<SetupState>(queryKeys.setupState, (state) => state && { ...state, completed: true });
+    navigate(to, { replace: true });
     void queryClient.invalidateQueries({ queryKey: queryKeys.setupState });
-    navigate("/", { replace: true });
   });
 
   const [header, setHeader] = useState<StepHeader | null>(null);
@@ -128,6 +133,8 @@ function Wizard() {
 export function SetupPage() {
   const session = useSession();
   const setup = useSetupState();
+  // The wizard that just finished navigates to its own destination; "/" here would overwrite it.
+  const [leaving, setLeaving] = useState(false);
 
   if (session.isPending || setup.isPending) {
     return <Skeleton className="mx-auto mt-16 h-96 w-full max-w-2xl" />;
@@ -151,7 +158,7 @@ export function SetupPage() {
   );
   if (area === "login") return <Navigate to="/login" replace />;
   if (setup.data === undefined) return <div className="mx-auto mt-16 max-w-2xl px-4"><ErrorState error={setup.error} onRetry={() => void setup.refetch()} /></div>;
-  if (area === "app") return <Navigate to="/" replace />;
+  if (area === "app" && !leaving) return <Navigate to="/" replace />;
 
-  return <Wizard />;
+  return <Wizard onLeave={() => setLeaving(true)} />;
 }

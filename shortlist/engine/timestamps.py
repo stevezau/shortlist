@@ -1,4 +1,4 @@
-"""Timestamps: the one place a time is parsed from text, and a time with no zone is read as UTC.
+"""Timestamps: the one place a time is parsed from text, and where times with and without a zone convert.
 
 It lives in the engine so the server can share it: the engine may not import the server.
 """
@@ -22,6 +22,12 @@ def as_utc(value: datetime | None) -> datetime | None:
     if value is None:
         return None
     return value if value.tzinfo else value.replace(tzinfo=UTC)
+
+
+def naive_utc(value: datetime) -> datetime:
+    """The reverse of `as_utc`, for a database column stored with no zone: an aware time becomes naive UTC,
+    a naive one is taken to be UTC already."""
+    return value.astimezone(UTC).replace(tzinfo=None) if value.tzinfo else value
 
 
 def parse_iso_utc(value: object) -> datetime | None:

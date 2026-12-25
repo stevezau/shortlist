@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import { NeedsALook, WHY_GAVE_UP } from "@/components/dashboard/engagement";
 import type { EffectivenessReport } from "@/lib/types";
+import { effectivenessReport, reportCoverage, reportOverall, reportRow } from "@/test/report-builders";
 
 import reportService from "../../../shortlist/server/services/report_service.py?raw";
 
@@ -12,22 +13,15 @@ function panelGone() {
 }
 
 function report(over: Partial<EffectivenessReport> = {}): EffectivenessReport {
-  return {
+  return effectivenessReport({
     // `users_idle` deliberately NOT equal to `users_with_picks - users_watched`. It was 10/4/6,
     // where the subtraction gives the same 6 — so the card could derive the number instead of
     // reading it and nothing failed, which is the exact regression the comment in `engagement.tsx`
     // says that field exists to prevent (the two populations are differently scoped). 10 - 4 = 6,
     // but the API says 7, and the API is right.
-    coverage: { users_with_picks: 10, users_watched: 4, users_idle: 7 },
-    per_row: [],
-    requests: { sent: 0, pending: 0, watched_after_sent: 0 },
-    // A MATURED cohort. The card holds back its "nothing landed" warnings while `landing.rate` is
-    // null — too early to judge, which it then says itself — so without a rate here these tests would
-    // assert warnings the product deliberately withholds on a new install. `rate: 0` is a real
-    // measurement of zero; `null` is "we cannot say".
-    overall: { dropped: 0, bounced: 0, landing: { rate: 0, matured_days: 30 } },
+    coverage: reportCoverage({ users_idle: 7 }),
     ...over,
-  } as unknown as EffectivenessReport;
+  });
 }
 
 function renderPanel(r = report()) {
@@ -52,8 +46,8 @@ describe("NeedsALook", () => {
     // "6 of 10" and "9 of 10" are different problems: the second is not a picking problem at all.
     renderPanel(
       report({
-        coverage: { users_with_picks: 10, users_watched: 1, users_idle: 9 },
-      } as never),
+        coverage: reportCoverage({ users_with_picks: 10, users_watched: 1, users_idle: 9 }),
+      }),
     );
 
     // Behind the (i) now — present and reachable, not printed under the finding. The idle item is
@@ -67,26 +61,10 @@ describe("NeedsALook", () => {
     renderPanel(
       report({
         per_row: [
-          {
-            slug: "dud",
-            library: "Movies",
-            name: "Dud Row",
-            delivered: 400,
-            watched: 0,
-            finished: 0,
-            deleted: false,
-          },
-          {
-            slug: "ok",
-            library: "Movies",
-            name: "Fine Row",
-            delivered: 400,
-            watched: 9,
-            finished: 9,
-            deleted: false,
-          },
+          reportRow({ slug: "dud", name: "Dud Row", delivered: 400, watched: 0, finished: 0 }),
+          reportRow({ slug: "ok", name: "Fine Row", delivered: 400, watched: 9, finished: 9 }),
         ],
-      } as never),
+      }),
     );
 
     expect(await screen.findByText("Dud Row")).toBeInTheDocument();
@@ -98,17 +76,9 @@ describe("NeedsALook", () => {
     renderPanel(
       report({
         per_row: [
-          {
-            slug: "tiny",
-            library: "Movies",
-            name: "Tiny Row",
-            delivered: 3,
-            watched: 0,
-            finished: 0,
-            deleted: false,
-          },
+          reportRow({ slug: "tiny", name: "Tiny Row", delivered: 3, watched: 0, finished: 0 }),
         ],
-      } as never),
+      }),
     );
 
     await screen.findByText(/people who got picks watched none/);
@@ -116,20 +86,13 @@ describe("NeedsALook", () => {
   });
 
   it("merges a row that appears in two libraries into one line with the picks summed", async () => {
-    const row = (library: string, delivered: number) => ({
-      slug: "docs",
-      library,
-      name: "Documentaries for You",
-      delivered,
-      watched: 0,
-      finished: 0,
-      deleted: false,
-    });
+    const row = (library: string, delivered: number) =>
+      reportRow({ slug: "docs", library, name: "Documentaries for You", delivered });
     renderPanel(
       report({
-        coverage: { users_with_picks: 10, users_watched: 8, users_idle: 2 },
+        coverage: reportCoverage({ users_with_picks: 10, users_watched: 8, users_idle: 2 }),
         per_row: [row("Movies", 15), row("TV", 12)],
-      } as never),
+      }),
     );
 
     const lines = await screen.findAllByText("Documentaries for You");
@@ -138,20 +101,13 @@ describe("NeedsALook", () => {
   });
 
   it("does not call a merged row dead when it landed a watch in either library", async () => {
-    const row = (library: string, watched: number) => ({
-      slug: "docs",
-      library,
-      name: "Documentaries for You",
-      delivered: 40,
-      watched,
-      finished: 0,
-      deleted: false,
-    });
+    const row = (library: string, watched: number) =>
+      reportRow({ slug: "docs", library, name: "Documentaries for You", delivered: 40, watched });
     renderPanel(
       report({
-        coverage: { users_with_picks: 10, users_watched: 8, users_idle: 2 },
+        coverage: reportCoverage({ users_with_picks: 10, users_watched: 8, users_idle: 2 }),
         per_row: [row("Movies", 0), row("TV", 3)],
-      } as never),
+      }),
     );
 
     await screen.findByText(/people who got picks watched none/);
@@ -161,8 +117,8 @@ describe("NeedsALook", () => {
   it("takes no space at all rather than rendering an empty list", async () => {
     renderPanel(
       report({
-        coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
-      } as never),
+        coverage: reportCoverage({ users_with_picks: 4, users_watched: 4, users_idle: 0 }),
+      }),
     );
 
     panelGone();
@@ -173,7 +129,7 @@ describe("NeedsALook", () => {
     renderPanel(
       report({
         requests: { sent: 34, pending: 53, watched_after_sent: 0 },
-      } as never),
+      }),
     );
 
     expect(
@@ -186,7 +142,7 @@ describe("NeedsALook", () => {
     renderPanel(
       report({
         requests: { sent: 34, pending: 0, watched_after_sent: 1 },
-      } as never),
+      }),
     );
 
     await screen.findByText(/people who got picks watched none/);
@@ -197,7 +153,7 @@ describe("NeedsALook", () => {
     renderPanel(
       report({
         requests: { sent: 2, pending: 0, watched_after_sent: 0 },
-      } as never),
+      }),
     );
 
     await screen.findByText(/people who got picks watched none/);
@@ -206,30 +162,9 @@ describe("NeedsALook", () => {
 });
 
 describe("NeedsALook — the thresholds it acts on", () => {
-  /** Coverage with the fields this card reads overridden; the rest kept whole. */
-  const coverage = (over: Record<string, number>) =>
-    ({
-      users_enabled: 10,
-      users_total: 10,
-      users_with_picks: 10,
-      users_watched: 4,
-      users_idle: 7,
-      users_watched_delta: 0,
-      rows_enabled: 1,
-      ...over,
-    }) as unknown as EffectivenessReport["coverage"];
-
-  const row = (over: Record<string, unknown> = {}) => ({
-    slug: "r",
-    section_key: "1",
-    library: "Movies",
-    name: "Dud Row",
-    deleted: false,
-    delivered: 100,
-    watched: 0,
-    finished: 0,
-    ...over,
-  });
+  const coverage = (over: Partial<EffectivenessReport["coverage"]>) => reportCoverage({ users_idle: 7, ...over });
+  const row = (over: Partial<EffectivenessReport["per_row"][number]> = {}) =>
+    reportRow({ slug: "r", section_key: "1", name: "Dud Row", delivered: 100, ...over });
 
   it("flags a row at exactly the delivery floor, and not one below it", async () => {
     // The gate is `delivered >= 20`. It survived being moved anywhere between 4 and 400 because the
@@ -336,9 +271,9 @@ describe("NeedsALook before picks have matured", () => {
     // full window. Without saying so the card would report an all-clear it had not checked.
     renderPanel(
       report({
-        coverage: { users_with_picks: 4, users_watched: 0, users_idle: 4 },
-        overall: { dropped: 0, bounced: 0, landing: { rate: null, matured_days: 30 } },
-      } as never),
+        coverage: reportCoverage({ users_with_picks: 4, users_watched: 0, users_idle: 4 }),
+        overall: reportOverall({ landing: { ...reportOverall().landing, rate: null } }),
+      }),
     );
 
     expect(await screen.findByText(/too early to say who isn.t watching/i)).toBeInTheDocument();
@@ -349,9 +284,10 @@ describe("NeedsALook before picks have matured", () => {
     // Absent is no opinion; only the server's `null` holds the warnings back.
     renderPanel(
       report({
-        coverage: { users_with_picks: 4, users_watched: 4, users_idle: 0 },
-        overall: {},
-      } as never),
+        coverage: reportCoverage({ users_with_picks: 4, users_watched: 4, users_idle: 0 }),
+        // A report remembered from an older version of the app has no landing block at all.
+        overall: {} as EffectivenessReport["overall"],
+      }),
     );
 
     panelGone();

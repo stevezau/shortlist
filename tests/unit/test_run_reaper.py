@@ -24,8 +24,6 @@ from starlette.testclient import TestClient
 from shortlist.server.db.models import Run
 from tests.shared_app import app_for
 
-pytestmark = pytest.mark.integration
-
 
 @pytest.fixture
 def boot() -> Iterator[Callable[[Path], TestClient]]:
