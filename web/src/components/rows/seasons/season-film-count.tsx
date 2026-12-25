@@ -16,14 +16,11 @@ export function SeasonFilmCount({
   source,
   row,
   inLibraries = false,
-  chipWhenOk = false,
 }: {
   source: Season | SeasonPreset;
   row: SeasonRow;
   /** Say "in your libraries" too, where nothing else says where they are counted. */
   inLibraries?: boolean;
-  /** Show the match-count verdict too, not only a warning. */
-  chipWhenOk?: boolean;
 }) {
   const preview = useSeasonPreview(previewInput(source, row));
 
@@ -44,7 +41,7 @@ export function SeasonFilmCount({
   return (
     <span className="flex flex-wrap items-center gap-2">
       <span className="text-sm">{`${total} ${titleNoun(row.media, total)}${inLibraries ? " in your libraries" : ""}`}</span>
-      {(chipWhenOk || verdict.level !== "ok") && <SeasonVerdictChip verdict={verdict} />}
+      {verdict.level !== "ok" && <SeasonVerdictChip verdict={verdict} />}
     </span>
   );
 }
