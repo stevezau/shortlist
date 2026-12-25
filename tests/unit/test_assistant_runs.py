@@ -378,8 +378,8 @@ def test_an_operation_whose_run_history_was_removed_is_judged_by_its_ledgers(run
     ],
 )
 def test_a_run_outcome_says_when_external_work_was_cut_short(run_status, stats, expected):
-    from shortlist.server.assistant.run_spend import run_outcome_status
     from shortlist.server.db.models import Run
+    from shortlist.server.services.run_outcomes import run_outcome_status
 
     usage = {"outcome_unknown": False, "stopped": False}
 

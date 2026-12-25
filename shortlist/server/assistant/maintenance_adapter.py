@@ -26,6 +26,7 @@ from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services.convergence import cache_invalidate_step, reconcile_step
 from shortlist.server.services.setup_workflow import (
     PLEX_READ_FAILED,
+    SetupNotReady,
     complete_setup_in_session,
     read_setup_libraries,
     setup_readiness_in_session,
@@ -198,8 +199,8 @@ class MaintenanceAdapter:
         if body.task == "setup.complete":
             try:
                 complete_setup_in_session(session, self.state.secrets, session.info.get(_LIBRARIES))
-            except ChangeError:
-                raise
+            except SetupNotReady as exc:
+                raise ChangeError("invalid_selection", str(exc)) from exc
             except Exception as exc:
                 logger.warning("assistant setup.complete failed ({})", type(exc).__name__)
                 raise ChangeError("invalid_selection", "Shortlist could not complete setup validation.") from exc
