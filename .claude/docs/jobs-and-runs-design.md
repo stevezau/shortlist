@@ -36,6 +36,9 @@ account's filter is written the moment it is seen; runs and jobs stay separate.
   cancelled it; shared rows are not resumed. The boot `privacy.sync`
   runs to its end before the resume run starts; a failed pass stays queued and the run is resumed anyway. A resumed run is never
   resumed again, or a crash loop would re-curate the whole server each time.
+- An interrupted run without `promotion_finished` in its stats (`EngineContext.on_promoted`) also queues one
+  `run.promote` for the people it delivered to: merge every filter, check it, then promote, as `user.restore` does.
+  Shared rows wait for the next run.
 - `converge_phase` runs after promotion, over the Shortlist collections promotion did not reach. The owner has no share
   filter, so their Home is the one surface an exclude cannot cover: it clears `promotedToOwnHome` on everything except
   the owner's own row and shared rows set to show on Home. It takes a paused person's rows and switched-off shared rows
@@ -134,7 +137,7 @@ season is hidden, never deleted. "This season" means the same season with a reco
 than the window is wide. Comparing the year instead was wrong for a moving date such as Diwali.
 
 **Sweep deletes, share-filter writes, trims, demotions, orphan deletes and cleared verifications are audited as they
-happen** (`EngineContext.on_write` → `run_persistence.WriteRecorder`), so a pass that raises or a process that is
+happen** (`EngineContext.on_write` → `write_audit.WriteRecorder`), so a pass that raises or a process that is
 killed keeps the record. Group-label writes and what was verified and flushed are read off the report at the end:
 by `persist_report` for a run, and by `_audit_runless_pass` for a job that persists none, which commits before any
 check that can raise (rule 10).

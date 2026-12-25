@@ -41,7 +41,7 @@ from loguru import logger
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from shortlist.engine.delivery import section_kind
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.models import MediaType, UserType
 from shortlist.engine.watch_replica import (
     ItemState,

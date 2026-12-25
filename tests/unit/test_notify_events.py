@@ -20,7 +20,7 @@ import respx
 
 from shortlist.engine.models import RunReport, UserRunReport
 from shortlist.server.db.models import Job, RequestCandidate, Run, User
-from shortlist.server.services import jobs, notify
+from shortlist.server.services import job_catalog, jobs, notify
 from shortlist.server.settings_store import PRIVATE_KEYS, SECRET_KEYS, SettingsStore
 from tests.unit.notify_support import WEBHOOK, configure
 
@@ -214,7 +214,7 @@ class TestJobEvents:
         notify.enqueue_job_event(seeded_sessions, job_id, "job.finished")
         items = queued(seeded_sessions)
         assert [i["event"] for i in items] == ["job.started", "job.finished"]
-        assert all(jobs.BY_KIND["backup.take"].label in i["title"] for i in items)
+        assert all(job_catalog.BY_KIND["backup.take"].label in i["title"] for i in items)
 
     def test_a_skipped_scheduled_job_is_announced_by_its_label(self, seeded_sessions, secrets):
         configure(seeded_sessions, secrets, events=["job.skipped"])
@@ -232,7 +232,7 @@ class TestJobEvents:
     def test_routine_jobs_do_not_announce_starting_or_finishing_but_do_announce_failing(self, seeded_sessions, secrets):
         """The privacy sync runs every 30 minutes and a playback credit runs per play."""
         configure(seeded_sessions, secrets, events=ALL_EVENTS)
-        routine = jobs.routine_kinds()
+        routine = job_catalog.routine_kinds()
         assert routine, "the catalogue marks some kinds routine"
         job_id = make_job(seeded_sessions, routine[0])
         notify.enqueue_job_event(seeded_sessions, job_id, "job.started")

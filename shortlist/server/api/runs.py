@@ -41,7 +41,7 @@ from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.report_service import runs_that_built
-from shortlist.server.services.run_persistence import delete_runs
+from shortlist.server.services.retention import delete_runs
 from shortlist.server.services.secrets import SecretBox
 
 router = APIRouter(prefix="/runs", tags=["runs"], dependencies=[Depends(require_owner)])

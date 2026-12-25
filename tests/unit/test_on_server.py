@@ -5,8 +5,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+from shortlist.engine.indexes import encode_index_entry, index_cache_key
 from shortlist.engine.models import MediaType
-from shortlist.engine.pipeline import encode_index_entry, index_cache_key
 from shortlist.server.db.adapters import DbCache
 from shortlist.server.services import on_server as on_server_module
 from shortlist.server.services.on_server import OnServer

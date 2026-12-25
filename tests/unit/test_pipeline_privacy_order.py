@@ -17,9 +17,7 @@ from shortlist.engine import filter_flush, row_delivery
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    row_marker,
-)
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     OrphanDeleted,
     OwnedRow,
@@ -69,6 +67,18 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         ctx.plex.create_collection.side_effect = create
         mock_plextv.update_user_filters.side_effect = put
         return events
+
+    @pytest.mark.parametrize("merged", [True, False])
+    def test_promotion_is_only_reported_finished_once_the_filters_merged(
+        self, ctx: EngineContext, mock_plextv, monkeypatch, merged
+    ):
+        monkeypatch.setattr(pipeline_mod, "_privacy_sync_phase", lambda *args: merged)
+        finished: list[bool] = []
+        ctx.on_promoted = lambda: finished.append(True)
+
+        pipeline_mod.run(ctx, [])
+
+        assert finished == ([True] if merged else [])
 
     def test_each_new_persons_row_is_excluded_everywhere_before_the_next_person_is_delivered(
         self, ctx: EngineContext, mock_plextv
@@ -595,7 +605,7 @@ class TestCollectionOrderPhase:
         """The agregarr/Kometa coexistence toggle: with manage_shelf_order=False the order phase must
         never touch the Recommended shelf, even when anchors are configured."""
         from shortlist.engine.models import HubAnchor, RunReport
-        from shortlist.engine.pipeline import order_phase
+        from shortlist.engine.shelf_order import order_phase
 
         anchors = {"1": HubAnchor(anchor_title="Recently Added Movies")}
         ctx.config.rows = [RowSpec(slug="gems", name_template="Gems", size=5, media="movie", hub_anchors=anchors)]

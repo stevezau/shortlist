@@ -21,7 +21,7 @@ from shortlist.server.catalogs.models import NumericRange, SettingDefinition
 from shortlist.server.catalogs.responses import NumericRangeOut, SettingDefinitionOut
 from shortlist.server.catalogs.settings import _setting
 from shortlist.server.catalogs.templates import BROWSER_ROW_INPUT_DEFAULTS, ROW_INPUT_DEFAULTS
-from shortlist.server.services.row_editing import CollectionIn
+from shortlist.server.services.row_models import CollectionIn
 from shortlist.server.settings_store import DEFAULTS, KNOWN_KEYS, PRIVATE_KEYS, SECRET_KEYS
 
 

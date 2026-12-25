@@ -38,7 +38,7 @@ from shortlist.server.db.models import (
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
-from shortlist.server.services import jobs, poster_service, report_service, theme_rotation, theme_store
+from shortlist.server.services import jobs, poster_service, report_service, theme_rotation, theme_store, title_clashes
 from shortlist.server.services.audit import actor_of, add_audit, write_audit
 from shortlist.server.services.convergence import (
     poster_reset_step,
@@ -62,21 +62,17 @@ from shortlist.server.services.row_changes import (
     RowChange,
     plan_row_changes,
 )
-from shortlist.server.services.row_editing import (
+from shortlist.server.services.row_editing import SORTERS, rows_anchored_to, stranded_sections
+from shortlist.server.services.row_models import (
     AUDIENCES,
     BUILDS,
     MEDIA,
     ORDERS,
     PLACEMENTS,
     POSTER_MODES,
-    SORTERS,
     CollectionIn,
     PosterIn,
     closed_set_out,
-    preview_titles,
-    rows_anchored_to,
-    serialize_row,
-    stranded_sections,
 )
 from shortlist.server.services.row_mutations import (
     apply_row_edit,
@@ -86,6 +82,7 @@ from shortlist.server.services.row_mutations import (
     row_delete_steps,
     set_ai_paused_in_session,
 )
+from shortlist.server.services.row_serialize import preview_titles, serialize_row
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.theme_author import PREVIEW_MAX_DETAILS, ThemeAuthorError
 from shortlist.server.services.theme_store import PAUSED, THEMES_REMEMBERED
@@ -178,7 +175,7 @@ def _row_field_text(field: str) -> str:
 class CollectionOut(PassthroughModel):
     """A curated row definition."""
 
-    # Response shape of serialize_row (services/row_editing.py).
+    # Response shape of serialize_row (services/row_serialize.py).
 
     id: int
     slug: str
@@ -588,7 +585,7 @@ async def delete_collection(collection_id: int, request: Request, dry_run: bool 
         # Captured while the row still exists and carried in the job payload: after the DB row is gone
         # there is nothing left to resolve the title its collections were built under, so a retry
         # (Plex down at this moment, container killed mid-write) would have nothing to address.
-        template = reconcile.row_template(session, slug, state.secrets)
+        template = title_clashes.row_template(session, slug, state.secrets)
         if dry_run:
             # The same walk `delete_row_in_session` does, minus the write — one shared predicate, so the
             # warning and the delete that carries it out cannot disagree.

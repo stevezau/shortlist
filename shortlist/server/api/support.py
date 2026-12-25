@@ -16,20 +16,16 @@ Three rules shape everything below:
   person can follow over chat.
 * **Degrade, never blank.** These tools are wanted precisely when something is broken, so each check
   fails on its own and reports the failure as content. A dead PMS must not 500 the page that would
-  have told you the PMS is dead.
-"""
+  have told you the PMS is dead."""
 
 from __future__ import annotations
 
 import platform
 import re
-import textwrap
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping
-from contextvars import ContextVar
-from datetime import UTC, datetime, time, timedelta
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime, timedelta
 from functools import wraps
-from types import MappingProxyType
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -38,18 +34,37 @@ from loguru import logger
 from sqlalchemy import func, or_
 from sqlalchemy import text as sa_text
 
-import shortlist
-from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.plex_pms import watched_page_request
 from shortlist.engine.curator import make_curator, provider_configured
-from shortlist.engine.models import EngineConfig, RowSpec, is_shared_label
-from shortlist.engine.row_cadence import is_refresh_night
-from shortlist.engine.row_settings import effective_idle_hold_days, effective_refresh_days, follows_a_watch
+from shortlist.engine.models import is_shared_label
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS
+from shortlist.server.api.support_models import (
+    StatusOut,
+    SupportHealthOut,
+    SupportLibrariesOut,
+    SupportPersonOut,
+    SupportRowSettingsOut,
+    SupportSuggestionsOut,
+    SupportTitleLookupOut,
+)
+from shortlist.server.api.support_report import (
+    KNOWN_IDENTIFIERS,
+    Block,
+    fail_block,
+    location_shape,
+    report_stamp,
+    scrub_text,
+)
+from shortlist.server.api.support_schedule import (
+    copy_build_dates,
+    effective_cadence,
+    effective_hold,
+    last_built,
+    next_refresh,
+)
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
-    DEFAULT_SLUG,
     Collection,
     CollectionUserOverride,
     Event,
@@ -65,22 +80,21 @@ from shortlist.server.db.models import (
 from shortlist.server.db.session import title_contains
 from shortlist.server.notifications import failed_summary, unresolved_run_problem
 from shortlist.server.run_measurements import findings_by_username
-from shortlist.server.scheduler import crontab_trigger
-from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import connection_choices, plex_reachability, privacy_status
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.context_builder import BUILT_FOR, curator_kwargs
 from shortlist.server.services.linked_server import linked_server
+from shortlist.server.services.pick_outcomes import live_pick_ids
 
 # Under these names because the tools' tests replace them on this module.
-from shortlist.server.services.redaction import describe_failure, known_identifiers, redact_all
-from shortlist.server.services.run_persistence import live_pick_ids
+from shortlist.server.services.redaction import known_identifiers
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 #: How long a single "turn it on" lasts. Long enough to survive a slow chat exchange across
 #: timezones, short enough that nobody leaves the surface open for ever after one bug report.
 _SUPPORT_HOURS = 24
+
 
 #: The settings key holding the expiry.
 #:
@@ -90,22 +104,24 @@ _SUPPORT_HOURS = 24
 #: and no 24h lapse — which is both halves of the boundary this mode is supposed to be.
 ENABLED_UNTIL_KEY = "support.enabled_until"
 
-#: Copy blocks are pasted into Discord, Reddit and GitHub, all of which mangle or truncate wide
-#: text. Everything rendered here stays inside this many columns.
-_WIDTH = 76
 
 #: Row cap on a substring search. A one-character query against a deep watched cache would otherwise
 #: materialise the whole table — on the page whose premise is that the server may already be
 #: struggling. Reaching it is reported, never silent.
 _MATCH_CAP = 2000
 
+
 #: How many WARNING+ log lines ride along in a report. Enough to show a repeating failure, few enough
 #: that the whole thing still pastes into a chat window. The full log zip is a separate download.
 _ERROR_LINES = 40
 
+
 #: The labels of checks on the Have an issue page that this module's text sends people to.
 _CHECK_WHY_NOT_IN_ROW = "Why a title is not in a row"
+
+
 _CHECK_LOGGED_ERRORS = "Logged errors"
+
 
 # --------------------------------------------------------------------------------------------
 # mode
@@ -142,153 +158,18 @@ async def require_support_mode(request: Request) -> None:
         # `async def` is load-bearing: FastAPI runs a SYNC dependency in a threadpool, which copies
         # the context — so the value set there never reaches the endpoint, and every literal silently
         # went unredacted. Async runs it in the request's own task.
-        _KNOWN.set(known_identifiers(session, request.app.state.secrets))
+        KNOWN_IDENTIFIERS.set(known_identifiers(session, request.app.state.secrets))
 
 
 #: Owner-gated but NOT support-gated: the three endpoints that report and flip the mode itself.
 #: Folding these behind `require_support_mode` would make the mode impossible to turn on.
 _mode = APIRouter(dependencies=[Depends(require_owner)])
+
+
 #: Owner-gated AND support-gated. Every diagnostic tool hangs off this one. As in `system.py`, the
 #: exported `router` is assembled at the BOTTOM of the module, so a handler written against a
 #: not-yet-existing `router` fails at import rather than shipping ungated.
 _tool = APIRouter(dependencies=[Depends(require_owner), Depends(require_support_mode)])
-
-
-class StatusOut(PassthroughModel):
-    enabled: bool
-    expires_at: str | None
-    seconds_remaining: int
-
-
-class SupportHealthCheckOut(PassthroughModel):
-    name: str
-    ok: bool
-    detail: str
-
-
-class SupportHealthOut(PassthroughModel):
-    checks: list[SupportHealthCheckOut]
-    text: str
-
-
-class SupportTitleDeliveryOut(PassthroughModel):
-    """One row the title is in right now, judged by that row's own cap."""
-
-    row: str
-    rank: int
-    library: str
-    counts_as_watched: bool
-    cap_pct: float
-    cap_source: str
-    rewatch: bool
-    watched_since_delivery: bool
-    problem: bool
-
-
-class SupportPastDeliveryOut(PassthroughModel):
-    row: str
-    until: str
-
-
-class SupportTitleRowOut(PassthroughModel):
-    """One person and one title: the watched record, the verdict and where it was delivered."""
-
-    user: str
-    title: str
-    tmdb_id: int | None
-    watched_record: bool
-    media_type: str
-    viewed_leaf_count: int | None
-    leaf_count: int | None
-    counts_as_watched: bool
-    cap_pct: float
-    cap_source: str
-    rewatch: bool
-    delivered: list[SupportTitleDeliveryOut]
-    delivered_before: SupportPastDeliveryOut | None
-    problem: bool
-
-
-class SupportTitleLookupOut(PassthroughModel):
-    query: str
-    rows: list[SupportTitleRowOut]
-    flagged: list[str]
-    flagged_detail: list[str]
-    capped: bool
-    text: str
-
-
-class SupportPersonLibraryOut(PassthroughModel):
-    section_key: str
-    library: str
-    titles_known: int
-    last_full_at: str | None
-    last_incremental_at: str | None
-    ever_read: bool
-
-
-class SupportPersonOut(PassthroughModel):
-    slug: str
-    display_name: str
-    user_type: str
-    enabled: bool
-    cold_start: bool
-    restricted: bool
-    restriction_profile: str
-    watched_movies: int
-    watched_shows: int
-    libraries: list[SupportPersonLibraryOut]
-    never_read: list[str]
-    error: str | None
-    muted_rows: list[int]
-    text: str
-
-
-class SupportLibraryOut(PassthroughModel):
-    key: str
-    title: str
-    type: str
-    items: int
-
-
-class SupportLibrariesOut(PassthroughModel):
-    libraries: list[SupportLibraryOut]
-    error: str | None
-    text: str
-
-
-class SupportRowSettingOut(PassthroughModel):
-    slug: str
-    name: str
-    enabled: bool
-    media: str
-    size: int
-    watched_pct: float
-    watched_pct_source: str
-    refresh_days: int
-    refresh_days_source: str
-    idle_hold_days: int
-    idle_hold_source: str
-    rewatch: bool
-    unstarted_only: bool
-
-
-class SupportRowSettingsOut(PassthroughModel):
-    rows: list[SupportRowSettingOut]
-    global_watched_pct: float
-    text: str
-
-
-class SupportSuggestedPersonOut(PassthroughModel):
-    slug: str
-    display_name: str
-    username: str
-    enabled: bool
-
-
-class SupportSuggestionsOut(PassthroughModel):
-    people: list[SupportSuggestedPersonOut]
-    titles: list[str]
 
 
 def _status_payload(session) -> dict:
@@ -333,7 +214,7 @@ def disable(request: Request, auth: Annotated[dict, Depends(require_owner)]) -> 
 def _scrub_payload(value: Any) -> Any:
     """`value` with every string in it scrubbed, however deeply it is nested."""
     if isinstance(value, str):
-        return _scrub(value)
+        return scrub_text(value)
     if isinstance(value, dict):
         # `text` is the copy block, scrubbed line by line as it was built. A second pass over the joined
         # lines could match across a line break and eat the next line's first word.
@@ -367,131 +248,6 @@ def _audit(session, tool: str, detail: dict[str, Any]) -> None:
     expiry, and the events table already has retention."""
     add_audit(session, "support.read", "info", tool=tool, **detail)
     session.commit()
-
-
-# --------------------------------------------------------------------------------------------
-# plain-text rendering
-# --------------------------------------------------------------------------------------------
-
-
-def _scrub(s: str) -> str:
-    """Strip anything credential-shaped out of a string before it reaches a client.
-
-    Belt and braces for rule 9. No tool here renders a token deliberately — plexapi and PlexTvClient
-    both send it as a header — but these responses quote EXCEPTION MESSAGES, and an HTTP client's
-    error carries the URL and sometimes the headers it called with. One library that puts a
-    credential in a query string, now or later, would leak it into a public GitHub issue.
-
-    Applied in TWO places, which is the point: `_Block` (so every copy block is covered) and `_fail`
-    (so every error string that reaches the JSON is too). The JSON matters as much as the block —
-    `issue.tsx` prints `checks[].detail` and `error` on screen verbatim.
-    """
-    # `redact_all` owns the literals-then-patterns order; see its docstring for why it is not the
-    # other way round. `redact` is the one credential list, so this cannot drift from the privacy status
-    # endpoint, which renders the same error strings outside support mode.
-    return redact_all(redact(s), _KNOWN.get())
-
-
-def _location_shape(value: str) -> str:
-    """`http://192.168.1.10:32400` -> `http://<host>:32400`. Empty stays empty.
-
-    For a setting whose value is an address (`FETCHED_URL_KEYS`): a report is destined for a public issue
-    tracker, and a bare LAN URL hands over someone's network layout, while a `plex.direct` hostname embeds
-    their server's machine id. The scheme and port are the only parts with diagnostic value.
-    """
-    from urllib.parse import urlsplit
-
-    if not value:
-        return ""
-    try:
-        parts = urlsplit(value)
-        if not parts.scheme or not parts.netloc:
-            return "<set>"
-        port = f":{parts.port}" if parts.port else ""
-        return f"{parts.scheme}://<host>{port}"
-    except ValueError:
-        return "<set>"
-
-
-#: Identifiers this instance is KNOWN to have, set per request from the database.
-#:
-#: Pattern-matching alone has now missed the same machine id three times — `\b` fails after the `F`
-#: of a `%2F` escape, so a URL-encoded `uri=server%3A%2F%2F<id>%2F…` in a log line sailed through. The
-#: exact values are not a guess, so they are redacted as literals and the patterns are only the net
-#: for ids belonging to something else. A ContextVar rather than a global: two reports can be building
-#: at once, and one must never scrub with the other's values.
-_KNOWN: ContextVar[Mapping[str, str]] = ContextVar("_KNOWN", default=MappingProxyType({}))
-
-
-def _fail(e: BaseException) -> str:
-    """One exception-to-string conversion for the whole module, scrubbed.
-
-    Every `except` here reports its failure as CONTENT rather than propagating it, so this is the
-    single choke point every such string passes through. Formatting them inline is what let the JSON
-    error fields bypass the scrubber that the copy blocks had.
-    """
-    return describe_failure(e, _KNOWN.get())
-
-
-class _Block:
-    """Accumulates the fixed-width report a tool hands to "Copy for support".
-
-    Plain text rather than markdown on purpose: the destination is a Discord message or a Reddit
-    comment, both of which mangle markdown tables and neither of which the reporter will think to
-    wrap in a code fence.
-    """
-
-    def __init__(self, title: str) -> None:
-        self._lines: list[str] = [f"=== Shortlist support · {title} ==="[:_WIDTH]]
-
-    def kv(self, key: str, value: object) -> _Block:
-        """A labelled value. Wrapped under its own label rather than cut — a truncated value reads
-        as a shorter fact, not as a missing one (a caught case ended a URL at "for url 'http")."""
-        return self.line(f"{key:<14}{_scrub(str(value))}")
-
-    def line(self, s: str = "") -> _Block:
-        """A prose line, WRAPPED at the width rather than truncated.
-
-        Table cells are cut to keep columns aligned, but a sentence must never be: a caught
-        truncation read "…it has not appl", which is worse than useless in the one place a
-        maintainer is relying on the words. Continuations keep the original indent so an indented
-        detail line still reads as subordinate.
-        """
-        s = _scrub(s)
-        if len(s) <= _WIDTH:
-            self._lines.append(s)
-            return self
-        indent = " " * (len(s) - len(s.lstrip()))
-        self._lines.extend(textwrap.wrap(s, width=_WIDTH, subsequent_indent=indent, break_long_words=False) or [""])
-        return self
-
-    def rule(self) -> _Block:
-        self._lines.append("-" * 46)
-        return self
-
-    def table(self, headers: list[str], rows: list[list[str]], widths: list[int]) -> _Block:
-        """A space-aligned table. Values longer than their column are truncated rather than wrapped —
-        a ragged column breaks the alignment that makes these readable at a glance in chat."""
-        self._lines.append("".join(h[:w].ljust(w + 2) for h, w in zip(headers, widths, strict=True))[:_WIDTH])
-        for row in rows:
-            self._lines.append(
-                "".join(_scrub(str(c))[:w].ljust(w + 2) for c, w in zip(row, widths, strict=True))[:_WIDTH].rstrip()
-            )
-        return self
-
-    def render(self) -> str:
-        return "\n".join([*self._lines, "=== end ==="])
-
-
-def _stamp(block: _Block) -> _Block:
-    """The provenance every block carries. Read without the screen that produced it, a block is
-    useless unless it says which build, which database and when — so this is not optional."""
-    return (
-        block.kv("version", shortlist.__version__)
-        .kv("generated", datetime.now(UTC).isoformat(timespec="seconds"))
-        # `localhost` and the host's own addresses mean something different from inside one.
-        .kv("container", "yes" if plex_reachability.in_container() else "no")
-    )
 
 
 # --------------------------------------------------------------------------------------------
@@ -606,7 +362,7 @@ def _check(name: str, fn) -> dict:
         # /config/logs is always DEBUG regardless of the console level — so logging the raw exception
         # wrote a live Plex token to disk on every failed probe, and into any support bundle taken
         # afterwards. Rule 9: never logged, never in exception messages.
-        detail = _fail(e)
+        detail = fail_block(e)
         logger.debug("support health probe {} failed: {}", name, detail)
         return {"name": name, "ok": False, "detail": detail}
 
@@ -629,7 +385,7 @@ def health(request: Request) -> dict:
         try:
             plex = connection_choices.saved_plex_client(store)
         except Exception as e:
-            plex_error = _fail(e)
+            plex_error = fail_block(e)
         elapsed_ms = int((datetime.now(UTC) - started).total_seconds() * 1000)
 
         address = plex_reachability.describe_address(str(store.get("plex.url") or ""))
@@ -643,7 +399,7 @@ def health(request: Request) -> dict:
         checks.append(_check("Last run", lambda: _probe_last_run(session)))
         _audit(session, "health", {})
 
-    block = _stamp(_Block("health"))
+    block = report_stamp(Block("health"))
     block.rule()
     for c in checks:
         block.line(f"{'OK ' if c['ok'] else 'BAD'}  {c['name']:<16}{c['detail']}")
@@ -885,7 +641,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
         _audit(session, "title", {"q": needle, "matches": len(rows)})
 
     titles = {r["title"] for r in rows}
-    block = _stamp(_Block("title lookup"))
+    block = report_stamp(Block("title lookup"))
     block.kv("query", f'"{needle}"')
     block.kv("matches", f"{len(rows)} row(s) · {len(titles)} title(s)")
     block.rule()
@@ -1023,7 +779,7 @@ def person(request: Request, slug: str) -> dict:
             "muted_rows": [o.collection_id for o in overrides if o.muted],
         }
 
-    block = _stamp(_Block("person"))
+    block = report_stamp(Block("person"))
     block.kv("person", f"{payload['slug']} ({payload['user_type']})")
     block.kv("enabled", "yes" if payload["enabled"] else "no")
     block.kv("watched", f"{payload['watched_movies']} movies, {payload['watched_shows']} shows")
@@ -1092,10 +848,10 @@ def libraries(request: Request) -> dict:
                         }
                     )
         except Exception as e:  # reported as content, see the module docstring
-            error = _fail(e)
+            error = fail_block(e)
         _audit(session, "libraries", {"count": len(rows)})
 
-    block = _stamp(_Block("libraries"))
+    block = report_stamp(Block("libraries"))
     block.rule()
     if error:
         block.line(f"COULD NOT READ: {error}")
@@ -1127,9 +883,9 @@ def rows(request: Request) -> dict:
         global_template = str(store.get("row.name_template") or "")
         out: list[dict] = []
         for c in session.query(Collection).order_by(Collection.sort_order, Collection.id).all():
-            days, days_from = _effective_cadence(c, global_days, global_template)
+            days, days_from = effective_cadence(c, global_days, global_template)
             cap, cap_from = _effective_cap(c, global_pct)
-            hold, hold_from = _effective_hold(c, global_hold)
+            hold, hold_from = effective_hold(c, global_hold)
             out.append(
                 {
                     "slug": c.slug,
@@ -1149,7 +905,7 @@ def rows(request: Request) -> dict:
             )
         _audit(session, "rows", {"count": len(out)})
 
-    block = _stamp(_Block("row settings"))
+    block = report_stamp(Block("row settings"))
     block.kv("global cap", f"{int(global_pct * 100)}% already-watched")
     block.rule()
     block.table(
@@ -1184,7 +940,7 @@ def bundle(request: Request) -> str:
     with a non-technical reporter costs a day, and redundant text costs nothing.
     """
     parts: list[str] = []
-    header = _stamp(_Block("full diagnostic"))
+    header = report_stamp(Block("full diagnostic"))
     header.kv("python", platform.python_version())
     parts.append(header.render())
     # Every server-wide tool, in the order a maintainer reads them: is it healthy, what is it
@@ -1219,8 +975,8 @@ def bundle(request: Request) -> str:
             findings[name] = tool(request)
             parts.append(findings[name]["text"])
         except Exception as e:
-            failed = _stamp(_Block(name))
-            failed.line(f"THIS SECTION FAILED: {_fail(e)}")
+            failed = report_stamp(Block(name))
+            failed.line(f"THIS SECTION FAILED: {fail_block(e)}")
             parts.append(failed.render())
 
     # Per-person detail, for the people the checks above flagged — nobody else.
@@ -1234,8 +990,8 @@ def bundle(request: Request) -> str:
         try:
             parts.append(person(request, slug)["text"])
         except Exception as e:
-            failed = _stamp(_Block(f"person {slug}"))
-            failed.line(f"THIS SECTION FAILED: {_fail(e)}")
+            failed = report_stamp(Block(f"person {slug}"))
+            failed.line(f"THIS SECTION FAILED: {fail_block(e)}")
             parts.append(failed.render())
 
     return "\n\n".join(parts)
@@ -1263,152 +1019,6 @@ def _people_worth_including(findings: dict[str, dict]) -> list[str]:
     return list(dict.fromkeys(ordered))[:_PEOPLE_IN_REPORT]
 
 
-# --------------------------------------------------------------------------------------------
-# row schedule
-# --------------------------------------------------------------------------------------------
-
-
-def _effective_cadence(collection, global_days: int, global_template: str) -> tuple[int, str]:
-    """How often this row rebuilds as the ENGINE will run it, in days, and where the answer came from.
-
-    Calls the engine's `effective_refresh_days`, which FORCES 1 for a row that follows a watch — one
-    named after its seed (`{top_seed}`) or one that cycles between several. The stored number is
-    ignored for those, and the row editor hides the cadence control to match, so reporting it raw
-    says "every 8d" about a row that runs nightly.
-
-    That matters twice over now, because the hold is judged against this. A `{top_seed}` row with an
-    8-day hold is a real 7-night hold precisely BECAUSE its cadence is forced to 1 — compared against
-    the stored 8 it looks like a no-op, and the operator gets told to raise a setting already working.
-
-    Template resolution mirrors `context_builder`, which is the thing that actually builds the spec:
-    the DEFAULT row always renders the GLOBAL `row.name_template` (its own column is blank on purpose,
-    and on older databases still carries a stale value the engine ignores — see `api/collections.py`);
-    every other row uses `name_template or NAME`. The `or name` half is not optional: the Rows UI
-    writes a typed title into `name` and leaves `name_template` empty, so reading the column alone
-    misses every `{top_seed}` row made through the UI — which is most of them.
-
-    It cannot see a PER-USER `row_name_template` override, and that cuts BOTH ways: a row named after
-    a watch for one person only is reported at its stored cadence (the forcing missed), and a global
-    `{top_seed}` template that one person has overridden away is reported as forced when for them it
-    is not. The answer is per-person; this endpoint is per-row, so it reports the row's own.
-    """
-    template = (
-        global_template if collection.slug == DEFAULT_SLUG else (collection.name_template or collection.name)
-    ) or ""
-    spec = RowSpec(
-        slug=collection.slug,
-        name_template=template,
-        size=collection.size,
-        seed_window=int(collection.seed_window or 1),
-        refresh_days=collection.refresh_days,
-    )
-    days = max(0, effective_refresh_days(spec, template, EngineConfig(refresh_days=global_days)))
-    if follows_a_watch(spec, template):
-        return days, "forced"
-    return days, "row" if collection.refresh_days is not None else "global"
-
-
-def _effective_hold(collection, global_hold: int) -> tuple[int, str]:
-    """This row's idle ceiling as the ENGINE will apply it, and where the answer came from.
-
-    CALLS the engine's own resolver rather than restating its rule. `effective_max_seeds` records
-    why: two "identical" fallbacks written out twice is exactly how they drift apart. Only the
-    shared-row case and the source LABEL are decided here — neither is something the engine has an
-    opinion about, because `_shared_row` is a separate builder the hold never reaches, and a row with
-    no single owner has nobody whose watching could be idle.
-
-    Resolved at all — rather than reported raw — because these two endpoints exist to answer "why did
-    nothing happen". Naming a ceiling the engine ignores points the operator at the wrong setting,
-    which is worse than saying nothing: the same bug shape as the row editor hiding a control the
-    engine still applies (issue #57), one layer out.
-    """
-    if collection.build == "shared":
-        return 0, "n/a"
-    spec = RowSpec(
-        slug=collection.slug,
-        name_template="",
-        size=collection.size,
-        seed_window=int(collection.seed_window or 1),
-        idle_hold_days=collection.idle_hold_days,
-    )
-    days = effective_idle_hold_days(spec, EngineConfig(idle_hold_days=global_hold))
-    if days != (collection.idle_hold_days if collection.idle_hold_days is not None else global_hold):
-        return days, "forced"  # the engine overrode what is stored (a cycling row)
-    return days, "row" if collection.idle_hold_days is not None else "global"
-
-
-def _last_built(session) -> dict[str, datetime]:
-    """When each row's contents were last chosen, for the rows that have ever delivered."""
-    # `built_at`, NOT `created_at`. A carried-forward row is re-persisted under every run, so
-    # `created_at` means "last delivered" — on a nightly server it is always today, which made
-    # every row report `days_since_built: 0, due: false`, the exact answer this exists to
-    # replace. `created_at` stays as the fallback wherever there is no stamp: picks written
-    # before 0086, and — permanently — SHARED rows (`_shared_row` builds its own picks and
-    # stamps nothing) and cold-start rows (that branch returns before the stamp). Those keep
-    # reporting `age 0d`, which for a shared row is honest enough, since `_shared_row` rebuilds
-    # it every run regardless. A wrong-but-familiar number still beats reporting every row on
-    # the server as never built on the night of the upgrade.
-    built_at = func.max(func.coalesce(PickRow.built_at, PickRow.created_at))
-    return dict(session.query(PickRow.collection_slug, built_at).group_by(PickRow.collection_slug).all())
-
-
-#: How many of a row's run dates to walk for its next refresh. A cadence whose nights never fall on the
-#: schedule's days (every 7 days on a weekly schedule, say) has none, so the walk has to stop somewhere.
-_RUN_DATES_WALKED = 400
-
-
-def _next_refresh(collection, period: int, owners: list[str], now: datetime) -> datetime | None:
-    """The first scheduled run that re-selects someone's titles in this row, or None when no run will.
-
-    A per-person copy refreshes on its own night, and only if the row runs that day. A shared, requests or
-    watchlist row, and a row with no copy yet, is built on whichever run comes next.
-    """
-    if not collection.enabled or not (collection.schedule or "").strip():
-        return None
-    try:
-        trigger = crontab_trigger(collection.schedule)
-    except ValueError:
-        return None
-    every_run = collection.build == "shared" or collection.requests_row or collection.watchlist_row or not owners
-    after = now.astimezone()
-    for _ in range(_RUN_DATES_WALKED):
-        fire = trigger.get_next_fire_time(None, after)
-        if fire is None:
-            return None
-        day = fire.astimezone(UTC).date()  # the engine's `run_day` is the run's UTC date
-        if every_run or any(is_refresh_night(collection.slug, owner, day.toordinal(), period) for owner in owners):
-            return fire
-        if not period:
-            return None  # built once and never refreshed
-        after = datetime.combine(day + timedelta(days=1), time.min, tzinfo=UTC).astimezone()
-    return None
-
-
-def _copy_build_dates(session) -> dict[str, tuple[datetime, datetime, list[str]]]:
-    """Per row, when the oldest and the newest copy now on Plex had its contents chosen, and whose they are.
-
-    Each person's copy rebuilds on its own night, so the newest build alone hides a copy that is days older.
-    Only enabled people's live picks count: a copy that left Plex will never rebuild. A row with none (shared
-    rows have no personal picks) answers with its newest build for both.
-    """
-    enabled = {uid for (uid,) in session.query(User.id).filter(*BUILT_FOR)}
-    live = [pick_id for uid, ids in live_pick_ids(session).items() if uid in enabled for pick_id in ids]
-    built_at = func.max(func.coalesce(PickRow.built_at, PickRow.created_at))
-    copies: dict[str, list[tuple[datetime, str]]] = {}
-    for slug, owner, built in (
-        session.query(PickRow.collection_slug, User.slug, built_at)
-        .join(User, User.id == PickRow.user_id)
-        .filter(PickRow.id.in_(live))
-        .group_by(PickRow.collection_slug, User.slug)
-    ):
-        copies.setdefault(slug, []).append((built, owner))
-    newest_anywhere = {slug: (built, built, []) for slug, built in _last_built(session).items()}
-    return newest_anywhere | {
-        slug: (min(built for built, _ in found), max(built for built, _ in found), [owner for _, owner in found])
-        for slug, found in copies.items()
-    }
-
-
 @_diagnostic("/support/row-schedule")
 def row_schedule(request: Request) -> dict:
     """When each row last rebuilt, and when it is next due.
@@ -1424,12 +1034,12 @@ def row_schedule(request: Request) -> dict:
         global_days = int(store.get("recommendations.refresh_days") or 0)
         global_hold = int(store.get("recommendations.idle_hold_days") or 0)
         global_template = str(store.get("row.name_template") or "")
-        build_dates = _copy_build_dates(session)
+        build_dates = copy_build_dates(session)
         out: list[dict] = []
         for c in session.query(Collection).order_by(Collection.sort_order, Collection.id).all():
             # 0 is "never refresh once built" — a frozen, pinned row, not a broken one.
-            period, period_from = _effective_cadence(c, global_days, global_template)
-            hold, hold_from = _effective_hold(c, global_hold)
+            period, period_from = effective_cadence(c, global_days, global_template)
+            hold, hold_from = effective_hold(c, global_hold)
             oldest, newest, owners = build_dates.get(c.slug, (None, None, []))
             # CALENDAR days, the unit `_held_for_idle` and `is_refresh_night` both count in.
             # `(now - built).days` floors on elapsed 24h periods instead, so a row built later in the
@@ -1455,12 +1065,12 @@ def row_schedule(request: Request) -> dict:
                     # Judged on the oldest copy: its owner is the one waiting longest.
                     "due": bool(period and days_since is not None and days_since >= period),
                     "never_built": newest is None,
-                    "next_refresh_at": iso_utc(_next_refresh(c, period, owners, datetime.now(UTC))),
+                    "next_refresh_at": iso_utc(next_refresh(c, period, owners, datetime.now(UTC))),
                 }
             )
         _audit(session, "row-schedule", {"rows": len(out)})
 
-    block = _stamp(_Block("row schedule"))
+    block = report_stamp(Block("row schedule"))
     block.rule()
     block.table(
         ["row", "rebuilds", "hold", "oldest", "newest", "age", "due", "next"],
@@ -1535,7 +1145,7 @@ def jobs(request: Request) -> dict:
         _audit(session, "jobs", {"count": len(rows)})
 
     failed = by_status.get("failed", 0)
-    block = _stamp(_Block("jobs"))
+    block = report_stamp(Block("jobs"))
     block.kv("counts", ", ".join(f"{k}={v}" for k, v in sorted(by_status.items())) or "none")
     block.rule()
     if rows:
@@ -1563,7 +1173,7 @@ def _job_entry(job: Job) -> dict:
         "detail": job.detail,
         # Truncated so one stack trace cannot swallow the whole paste, and scrubbed BEFORE the cut: half a
         # machine id no longer matches the pattern that removes it.
-        "error": _scrub(job.error or "")[:200],
+        "error": scrub_text(job.error or "")[:200],
         "created_at": iso_utc(job.created_at),
         "finished_at": iso_utc(job.finished_at),
     }
@@ -1587,7 +1197,7 @@ def clocks(request: Request) -> dict:
     with request.app.state.sessions() as session:
         _audit(session, "clocks", {})
 
-    block = _stamp(_Block("clocks and schedule"))
+    block = report_stamp(Block("clocks and schedule"))
     block.kv("TZ env", os.environ.get("TZ", "(unset)"))
     block.kv("local now", now_local.isoformat(timespec="seconds"))
     block.kv("utc now", datetime.now(UTC).isoformat(timespec="seconds"))
@@ -1630,7 +1240,7 @@ def database(request: Request) -> dict:
         _audit(session, "database", {"head": head})
 
     size_mb = (int(page_count) * int(page_size)) / (1024 * 1024)
-    block = _stamp(_Block("database"))
+    block = report_stamp(Block("database"))
     block.kv("head", str(head))
     block.kv("tables", f"all {len(expected)} the code needs are present" if not missing else f"{len(missing)} MISSING")
     block.kv("indexes", str(indexes))
@@ -1677,13 +1287,13 @@ def config(request: Request) -> dict:
                     "env_set": env_name in os.environ,
                     "secret": secret,
                     # Secrets are reported as set/not-set and never read out (rule 9).
-                    "value": "" if secret else _location_shape(stored) if key in FETCHED_URL_KEYS else stored,
+                    "value": "" if secret else location_shape(stored) if key in FETCHED_URL_KEYS else stored,
                     "has_value": bool(stored),
                 }
             )
         _audit(session, "config", {})
 
-    block = _stamp(_Block("config source"))
+    block = report_stamp(Block("config source"))
     block.line("Environment variables are read once to fill the database, then ignored. The database wins after that.")
     block.rule()
     block.table(
@@ -1722,7 +1332,7 @@ def _event_summary(event) -> str:
     if actor:
         interesting.append("by=" + "/".join(str(actor[k]) for k in ("via", "account_id") if actor.get(k)))
     # Scrubbed before the cut, so a cut identifier cannot slip past the pattern.
-    detail = " ".join(interesting) or _scrub(str(payload))[:48]
+    detail = " ".join(interesting) or scrub_text(str(payload))[:48]
     return f"{event.scope} {detail}".rstrip()
 
 
@@ -1770,7 +1380,7 @@ def why_here(
         before = [{"title": p.title, "row": p.collection_slug, "until": _until(p)} for p in past[:20]]
         _audit(session, "pick", {"user": user, "title": title})
 
-    block = _stamp(_Block("why is this here"))
+    block = report_stamp(Block("why is this here"))
     block.kv("person", user)
     block.kv("title", f'"{title}"')
     block.rule()
@@ -1876,7 +1486,7 @@ def why_missing(
             "it. Widen the sources, or it may not be related to anything they watch."
         )
 
-    block = _stamp(_Block("why is this missing"))
+    block = report_stamp(Block("why is this missing"))
     block.kv("person", user)
     block.kv("title", f'"{title}"')
     block.kv("from run", f"#{run_id}" if run_id else "never built for this person")
@@ -1933,7 +1543,7 @@ def funnel(request: Request, user: str = Query(min_length=1)) -> dict:
             )
         _audit(session, "funnel", {"user": user})
 
-    block = _stamp(_Block("candidate funnel"))
+    block = report_stamp(Block("candidate funnel"))
     block.kv("person", user)
     block.kv("from run", f"#{run_id}" if run_id else "never built")
     block.kv("delivered", str(delivered))
@@ -1966,11 +1576,11 @@ def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dict:
             "by_step": dict(row.llm_tokens_by_step or {}) if row else {},
             "exa_searches": row.exa_searches if row else 0,
             "status": row.status if row else "",
-            "error": _scrub(row.error or "")[:300] if row else "",
+            "error": scrub_text(row.error or "")[:300] if row else "",
         }
         _audit(session, "ai", {"user": user})
 
-    block = _stamp(_Block("AI decisions"))
+    block = report_stamp(Block("AI decisions"))
     block.kv("person", user)
     block.kv("provider", f"{provider} {model}".strip())
     block.kv("from run", f"#{payload['run_id']}" if payload["run_id"] else "never built")
@@ -2037,7 +1647,7 @@ def timeline(request: Request, user: str = "") -> dict:
     entries.sort(key=lambda e: e["at"], reverse=True)
     entries = entries[:40]
 
-    block = _stamp(_Block("timeline"))
+    block = report_stamp(Block("timeline"))
     if user:
         block.kv("filtered to", user)
         block.line("Background jobs cover the whole server, so they are not listed here.")
@@ -2072,6 +1682,7 @@ _NEXT_RUN_SETTINGS = frozenset(
         "row.name_template",
     }
 )
+
 
 #: The setting groups that decide what a row holds. The rest (backups, notifications, connections) never
 #: has to "reach" a row.
@@ -2118,15 +1729,15 @@ def settings_history(request: Request) -> dict:
                 "at": iso_utc(e.ts),
                 "scope": e.scope,
                 # Scrubbed before the cut, so a cut identifier cannot slip past the pattern.
-                "change": _scrub(str((e.message or {}).get("changed", e.message)))[:160]
+                "change": scrub_text(str((e.message or {}).get("changed", e.message)))[:160]
                 if isinstance(e.message, dict)
-                else _scrub(str(e.message))[:160],
+                else scrub_text(str(e.message))[:160],
                 "who": (e.message or {}).get("actor") if isinstance(e.message, dict) else None,
             }
             for e in events
         ]
         enabled = {slug for (slug,) in session.query(Collection.slug).filter(Collection.enabled.is_(True))}
-        builds = _last_built(session)
+        builds = last_built(session)
         built = [at for slug, at in builds.items() if slug in enabled]
         last_run = (
             session.query(func.max(Run.started_at))
@@ -2141,7 +1752,7 @@ def settings_history(request: Request) -> dict:
         _audit(session, "settings-history", {"count": len(rows)})
 
     last_build = max(builds.values(), default=None)
-    block = _stamp(_Block("settings history"))
+    block = report_stamp(Block("settings history"))
     block.kv("last build", iso_utc(last_build) or "never")
     block.rule()
     if not rows:
@@ -2170,12 +1781,15 @@ def settings_history(request: Request) -> dict:
 #: raw SQL console, wearing a better disguise. Every entry is a GET.
 _READ_AS_PATHS = {"libraries": "/library/sections", "home-rows": "/hubs"}
 
+
 #: The checks that read one library's watched titles, by Plex's `type` number. The request itself comes from
 #: `watched_page_request`, so it is the one a run makes; its section key is only ever one the PMS just reported.
 _READ_AS_WATCHED = {"watched-movies": 1, "watched-shows": 2}
 
+
 #: Titles asked for by a watched read. The block shows 20 lines; Plex reports the total only when paged.
 _READ_AS_PAGE = 20
+
 
 #: Filesystem locations in a PMS response, which `read-as` echoes verbatim behind a Copy button.
 #:
@@ -2200,7 +1814,7 @@ def _listed_sections(store: SettingsStore) -> tuple[list[tuple[str, str, str]], 
             return [], "Plex isn't connected."
         return [(str(s.key), s.title, s.type) for s in plex.sections()], None
     except Exception as e:  # a listing failure degrades the tool, never 500s it
-        return [], _fail(e)
+        return [], fail_block(e)
 
 
 def _token_states(client, users: list[User]) -> dict[int, str]:
@@ -2247,7 +1861,7 @@ def connection(request: Request) -> dict:
             try:
                 states = _token_states(client, users)
             except Exception as e:  # a probe reports its failure rather than becoming one
-                token_error = _fail(e)
+                token_error = fail_block(e)
 
         listed, plex_error = _listed_sections(store)
         sections = [key for key, _title, _type in listed]
@@ -2273,7 +1887,7 @@ def connection(request: Request) -> dict:
     no_token = [r["user"] for r in rows if r["has_token"] is False]
     unread = [r["user"] for r in rows if r["never_read"]]
     shown = [r for r in rows if r["has_token"] is False or r["never_read"]]
-    block = _stamp(_Block("connection check"))
+    block = report_stamp(Block("connection check"))
     if token_error:
         block.kv("plex.tv", token_error)
         block.line("Share tokens could not be checked.")
@@ -2362,7 +1976,7 @@ def read_as(
                 if not token and profile.user_type == "managed":
                     token = client.home_user_server_token(profile.plex_account_id)
             except Exception as e:
-                token_failure = _fail(e)
+                token_failure = fail_block(e)
         sections, sections_error = _listed_sections(store)
         _audit(session, "read-as", {"user": user, "endpoint": endpoint, "section": section})
 
@@ -2404,18 +2018,18 @@ def read_as(
         )
         status_code, body = response.status_code, response.text
     except Exception as e:
-        status_code, body = 0, _fail(e)
+        status_code, body = 0, fail_block(e)
 
     # Never echo the token back, even though we sent it — this text is destined for a chat window.
     # Two passes: the token we KNOW we sent, plus anything else credential-shaped the server echoed
     # back. This text is destined for a chat window.
-    body = _scrub(body.replace(token, "<redacted>") if token else body)
+    body = scrub_text(body.replace(token, "<redacted>") if token else body)
     body = _MEDIA_PATH_ATTR.sub(r'\1="<path>"', body)
     total = ""
     if 'totalSize="' in body:
         total = body.split('totalSize="', 1)[1].split('"', 1)[0]
 
-    block = _stamp(_Block("read as a user"))
+    block = report_stamp(Block("read as a user"))
     block.kv("person", user)
     block.kv("check", endpoint + (f" · library {section}" if section else ""))
     block.kv("status", f"HTTP {status_code}")
@@ -2453,7 +2067,7 @@ def sharing(request: Request) -> dict:
             session,
             store,
             _machine_id(session),
-            fail=_fail,
+            fail=fail_block,
             # This module's own client builders, so the tools' existing stubs stay one seam.
         )
         _audit(session, "sharing", {"accounts": len(status.accounts)})
@@ -2475,7 +2089,7 @@ def sharing(request: Request) -> dict:
     # 779-line report — 57% of the whole thing, saying "fine" fifty times. That is not a formatting
     # preference: it pushed the report past what a chat message holds and buried the two lines that
     # mattered. A healthy server should produce a short report.
-    block = _stamp(_Block("sharing and privacy"))
+    block = report_stamp(Block("sharing and privacy"))
     block.rule()
     if error:
         block.line(f"COULD NOT READ: {error}")
@@ -2577,7 +2191,7 @@ def surfaces(request: Request) -> dict:
             else:
                 rows = plex.owned_row_surfaces()
         except Exception as e:
-            error = _fail(e)
+            error = fail_block(e)
         _audit(session, "surfaces", {"rows": len(rows)})
 
     def is_someone_elses(row: dict) -> bool:
@@ -2592,7 +2206,7 @@ def surfaces(request: Request) -> dict:
     unlabelled = [r for r in rows if not r.get("label") and r.get("marked")]
     on_owner_shelf = [r for r in rows if r.get("recommended") and is_someone_elses(r)]
 
-    block = _stamp(_Block("where each row is showing"))
+    block = report_stamp(Block("where each row is showing"))
     block.rule()
     if error:
         block.line(f"COULD NOT READ: {error}")
@@ -2699,7 +2313,7 @@ def drift(request: Request) -> dict:
                 # per collection — 91 of them on a real server, for a number nothing here reads.
                 marked = sum(1 for r in plex.owned_row_surfaces(flags=False) if r.get("marked"))
         except Exception as e:
-            error = _fail(e)
+            error = fail_block(e)
 
         live_keys = {int(c["rating_key"]) for c in on_plex}
         ledger_keys = {int(d.rating_key) for d in ledger}
@@ -2717,7 +2331,7 @@ def drift(request: Request) -> dict:
         orphans = [c for c in on_plex if int(c["rating_key"]) not in ledger_keys] if not error else []
         _audit(session, "drift", {"ledger": len(ledger), "on_plex": len(on_plex)})
 
-    block = _stamp(_Block("drift check"))
+    block = report_stamp(Block("drift check"))
     block.kv("in ledger", str(len(ledger)))
     block.kv("on plex", "unknown" if error else str(len(on_plex)))
     block.kv("ours by marker", "unknown" if error else str(marked))
@@ -2787,20 +2401,24 @@ def errors(request: Request) -> dict:
     try:
         found = log_reader.read_lines(config_dir, level="WARNING", limit=_ERROR_LINES)
     except Exception as e:
-        found = {"lines": [], "total_matched": 0, "truncated": False, "file": None, "error": _fail(e)}
+        found = {"lines": [], "total_matched": 0, "truncated": False, "file": None, "error": fail_block(e)}
     # `read_lines` strips credentials but not addresses — it serves the live Logs view, which renders
     # on the owner's own screen. Here the same lines are bound for a bug report, so they get the full
     # pass BEFORE the block is built, which also covers the raw `lines` in the JSON below. Nothing
     # renders that field today; leaving it as the one unshaped thing in the response is how it
     # becomes a leak the day something does.
     lines = [
-        {**entry, "source": _scrub(str(entry.get("source", ""))), "message": _scrub(str(entry.get("message", "")))}
+        {
+            **entry,
+            "source": scrub_text(str(entry.get("source", ""))),
+            "message": scrub_text(str(entry.get("message", ""))),
+        }
         for entry in found.get("lines", [])
     ]
     with request.app.state.sessions() as session:
         _audit(session, "errors", {"lines": len(lines)})
 
-    block = _stamp(_Block("recent warnings and errors"))
+    block = report_stamp(Block("recent warnings and errors"))
     block.kv("log file", str(found.get("file") or "none found"))
     block.kv("matched", f"{found.get('total_matched', 0)} at WARNING or above")
     block.rule()
@@ -2832,7 +2450,7 @@ def recent_runs(request: Request) -> dict:
         for run in session.query(Run).order_by(Run.id.desc()).limit(5).all():
             per_user = session.query(RunUser).filter(RunUser.run_id == run.id).all()
             failed = [
-                {"user": users.get(ru.user_id, str(ru.user_id)), "error": _scrub(ru.error or "")[:200]}
+                {"user": users.get(ru.user_id, str(ru.user_id)), "error": scrub_text(ru.error or "")[:200]}
                 for ru in per_user
                 if ru.status not in ("ok", "skipped", "cold_start")
             ]
@@ -2851,7 +2469,7 @@ def recent_runs(request: Request) -> dict:
             )
         _audit(session, "runs", {"runs": len(out)})
 
-    block = _stamp(_Block("recent runs"))
+    block = report_stamp(Block("recent runs"))
     block.rule()
     if not out:
         block.line("No runs yet. Nothing has been built for anyone.")
@@ -2866,7 +2484,8 @@ def recent_runs(request: Request) -> dict:
             # silently dropped them is exactly the artifact someone attaches when reporting the leak.
             for key in ("filters_not_enforced", "left_alone_failures", "unreadable_filters"):
                 if stats.get(key):
-                    # Those two are stored by account id; the bundle names people, which it redacts.
+                    # Those two are stored by account id; the bundle prints Plex user names. Only one that is an
+                    # e-mail address is masked.
                     found = stats[key] if key == "left_alone_failures" else findings_by_username(stats[key])
                     block.line(f"    !! {key}={found}")
         for failure in run["failed"][:5]:
@@ -2890,21 +2509,21 @@ def report_zip(request: Request) -> Response:
     config_dir = request.app.state.config_dir
     # `require_support_mode` already read these from the same DB for this request; querying again
     # would be a second source of truth for one value, which is the drift this module exists to end.
-    literals = _KNOWN.get()
+    literals = KNOWN_IDENTIFIERS.get()
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         archive.writestr("shortlist-report.txt", text)
         # Nested rather than merged: `build_zip` owns ALL of the redaction — credentials,
         # addresses and known literals — and the vanished-under-rotation handling. Nothing is
-        # rewritten here: a second copy of the shaping would lack the literal pass `_scrub` has
+        # rewritten here: a second copy of the shaping would lack the literal pass `scrub_text` has
         # and could not match a URL-encoded machine id, so it would drift.
         try:
             with zipfile.ZipFile(io.BytesIO(log_reader.build_zip(config_dir, literals))) as logs:
                 for name in logs.namelist():
                     archive.writestr(name, logs.read(name))
         except Exception as e:
-            archive.writestr("logs/UNAVAILABLE.txt", f"Logs could not be read: {_fail(e)}")
+            archive.writestr("logs/UNAVAILABLE.txt", f"Logs could not be read: {fail_block(e)}")
     content = buffer.getvalue()
     with request.app.state.sessions() as session:
         _audit(session, "report.zip", {})

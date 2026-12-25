@@ -25,13 +25,13 @@ SEASON = "{season}"
 SEASON_EMOJI = "{season_emoji}"
 
 #: A seasonal row's placeholders (discussion #124). Filled from the row's season by
-#: `delivery.resolve_row_template`; one still standing afterwards means there was no season to fill it with.
+#: `row_titles.resolve_row_template`; one still standing afterwards means there was no season to fill it with.
 SEASON_PLACEHOLDERS = (SEASON, SEASON_EMOJI)
 
 THEME = "{theme}"
 THEME_EMOJI = "{theme_emoji}"
 
-#: An AI row's placeholders (#138). Filled from the row's theme by `delivery.resolve_row_template`.
+#: An AI row's placeholders (#138). Filled from the row's theme by `row_titles.resolve_row_template`.
 THEME_PLACEHOLDERS = (THEME, THEME_EMOJI)
 
 

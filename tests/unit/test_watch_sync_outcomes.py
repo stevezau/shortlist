@@ -268,7 +268,7 @@ class TestAFailedSyncSaysSo:
 
 
 def test_a_later_clean_sync_clears_an_earlier_failure():
-    from shortlist.server.services.jobs import BY_KIND
+    from shortlist.server.services.job_catalog import BY_KIND
 
     assert BY_KIND["sync.history"].later_success_clears_failure is True
 

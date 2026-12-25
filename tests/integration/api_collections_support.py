@@ -31,7 +31,7 @@ def _plex_jobs(client: TestClient) -> list[dict]:
     ]
 
 
-#: Every key `row_editing.poster_view` renders, nested under `poster`.
+#: Every key `row_serialize.poster_view` renders, nested under `poster`.
 POSTER_KEYS = {"mode", "title", "subtitle", "style", "has_image", "image_version"}
 
 

@@ -13,9 +13,7 @@ import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine import row_delivery, row_trace
 from shortlist.engine.clients.plextv import PlexTvUser
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    row_marker,
-)
+from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import (
     MediaType,
     MissingTitle,

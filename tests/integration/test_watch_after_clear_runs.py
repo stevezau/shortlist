@@ -7,12 +7,8 @@ import pytest
 from shortlist.engine.models import MediaType, Pick, UserRunReport
 from shortlist.server.db.models import Collection, PickRow, Run, SharedRowWatch, User, WatchEvent
 from shortlist.server.services.pick_history import DbPickHistory
-from shortlist.server.services.run_persistence import (
-    _persist_shared_row_report,
-    _persist_user_report,
-    live_pick_ids,
-    reconcile_from_events,
-)
+from shortlist.server.services.pick_outcomes import live_pick_ids, reconcile_from_events
+from shortlist.server.services.run_persistence import _persist_shared_row_report, _persist_user_report
 
 
 def test_new_watch_and_current_picks_survive_clearing_runs(client):

@@ -18,7 +18,7 @@ from shortlist.server import sso_store
 from shortlist.server.db.models import Event, Job
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import backup as backup_mod
-from shortlist.server.services import jobs
+from shortlist.server.services import job_catalog, jobs
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.log_support import captured_messages
@@ -171,7 +171,7 @@ class TestAFailedCopyIsNotAnEmptyInstall:
             assert session.query(Event).filter_by(scope="job.failed").count() == 1
 
     def test_a_later_good_backup_clears_the_failure(self):
-        assert next(k for k in jobs.CATALOG if k.kind == "backup.take").later_success_clears_failure
+        assert next(k for k in job_catalog.CATALOG if k.kind == "backup.take").later_success_clears_failure
 
 
 class TestListingSurvivesAVanishingFile:

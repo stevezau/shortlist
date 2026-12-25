@@ -1665,19 +1665,19 @@ class TestNoSecretCanReachACopyBlock:
         ],
     )
     def test_credential_shaped_query_params_are_stripped(self, raw, expected):
-        from shortlist.server.api.support import _Block
+        from shortlist.server.api.support_report import Block
 
-        rendered = _Block("t").line(raw).render()
+        rendered = Block("t").line(raw).render()
 
         assert expected in rendered
         for secret in ("abc123", "deadbeef", "zzz", "hunter2", "sk-abc123"):
             assert secret not in rendered
 
     def test_the_scrubber_applies_to_labels_and_table_cells_too(self):
-        """Applied in `_Block`, not at each call site, so a tool added later cannot forget it."""
-        from shortlist.server.api.support import _Block
+        """Applied in `Block`, not at each call site, so a tool added later cannot forget it."""
+        from shortlist.server.api.support_report import Block
 
-        rendered = _Block("t").kv("error", "boom at ?token=leaky").table(["a"], [["?apikey=alsoleaky"]], [40]).render()
+        rendered = Block("t").kv("error", "boom at ?token=leaky").table(["a"], [["?apikey=alsoleaky"]], [40]).render()
 
         assert "leaky" not in rendered and "alsoleaky" not in rendered
 
@@ -2577,17 +2577,19 @@ class TestAddressesAndAccountNamesInTheReport:
 
     def test_a_machine_id_in_a_plextv_path_is_hidden(self):
         """The other form: `plex.tv/api/servers/<32-hex>/shared_servers`."""
-        from shortlist.server.api.support import _scrub
+        from shortlist.server.api.support_report import scrub_text
 
-        out = _scrub("HTTPError: 500 for https://plex.tv/api/servers/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/shared_servers")
+        out = scrub_text(
+            "HTTPError: 500 for https://plex.tv/api/servers/a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6/shared_servers"
+        )
 
         assert "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6" not in out
         assert "<machine-id>" in out
 
     def test_the_scheme_and_port_survive_because_they_are_diagnostic(self):
-        from shortlist.server.api.support import _scrub
+        from shortlist.server.api.support_report import scrub_text
 
-        assert _scrub("GET https://pms.example:32400/library") == "GET https://<host>:32400/library"
+        assert scrub_text("GET https://pms.example:32400/library") == "GET https://<host>:32400/library"
 
     def test_a_share_added_since_the_last_sync_still_reaches_the_report(self, client, monkeypatch):
         """`sharing` prints usernames from the LIVE plex.tv roster, so a share added since the last
@@ -2697,9 +2699,9 @@ class TestKnownIdentifiersAreRedactedAsLiterals:
 
     def test_a_version_string_is_not_mistaken_for_an_address(self):
         """`1.43.3.10861` must survive — over-redaction that eats the PMS version costs a diagnostic."""
-        from shortlist.server.api.support import _scrub
+        from shortlist.server.api.support_report import scrub_text
 
-        assert _scrub("PMS 1.43.3.10861-07dfddaeb ready") == "PMS 1.43.3.10861-07dfddaeb ready"
+        assert scrub_text("PMS 1.43.3.10861-07dfddaeb ready") == "PMS 1.43.3.10861-07dfddaeb ready"
 
 
 class TestNeverReadIsNotStatedAsAFault:

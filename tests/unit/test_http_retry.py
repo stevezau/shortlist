@@ -157,6 +157,9 @@ class TestRedact:
         assert secret not in out
         assert "REDACTED" in out
 
+    def test_a_password_holding_an_at_sign_is_masked_up_to_the_host(self):
+        assert redact("http://bob:p@ss@plex:32400/x") == "http://bob:REDACTED@plex:32400/x"
+
     def test_the_line_still_reads_sensibly_afterwards(self):
         """The secret is replaced, not the context."""
         raw = "GET https://plex.tv/api/users?X-Plex-Token=abc123SECRET&foo=1 -> 200"
@@ -177,6 +180,18 @@ class TestRedact:
     def test_an_exception_is_described_with_its_type_and_masked_text(self):
         error = RuntimeError("GET /x?X-Plex-Token=abc123SECRET failed")
         assert http_retry.describe_error(error) == "RuntimeError: GET /x?X-Plex-Token=REDACTED failed"
+
+    @pytest.mark.parametrize(
+        ("text", "cleaned"),
+        [
+            ("http://tok3n@plex:32400/x", "http://REDACTED@plex:32400/x"),
+            ("http://tok3n:@plex/x", "http://REDACTED@plex/x"),
+            ("http://plex:32400/a@b", "http://plex:32400/a@b"),
+            ("https://example.com?q=a@b", "https://example.com?q=a@b"),
+        ],
+    )
+    def test_a_user_name_alone_in_an_address_is_masked_as_a_token(self, text: str, cleaned: str):
+        assert redact(text) == cleaned
 
 
 class TestErrorText:

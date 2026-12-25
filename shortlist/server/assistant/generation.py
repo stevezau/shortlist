@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import suppress
 
+from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.clients.search import EXA_DESTINATION, KEENABLE_DESTINATION
 from shortlist.engine.curator import provider_configured
 from shortlist.server.assistant_auth import Capability
@@ -18,7 +19,7 @@ def _search_destination(settings) -> str | None:
     if backend == "keenable":
         return KEENABLE_DESTINATION
     if backend == "searxng" and settings.get("searxng.url"):
-        return str(settings.get("searxng.url")).rstrip("/")
+        return without_url_credentials(str(settings.get("searxng.url"))).rstrip("/")
     return None
 
 

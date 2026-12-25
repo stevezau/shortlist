@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
-from shortlist.server.services import collection_reconcile as reconcile
+from shortlist.server.services import title_clashes
 from shortlist.server.services.plex_reachability import describe_address
 from shortlist.server.services.settings_validation import (
     audit_change,
@@ -118,7 +118,7 @@ def plan_settings_in_session(
     old_name = str(store.get("row.name_template") or "")
     new_name = str(proposed("row.name_template") or "")
     if new_name and new_name != old_name:
-        clashes = reconcile.rows_titled_from(
+        clashes = title_clashes.rows_titled_from(
             session,
             new_name,
             secrets=secrets,

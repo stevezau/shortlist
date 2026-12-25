@@ -88,9 +88,9 @@ def test_a_web_credited_seed_is_not_a_candidates_naming_seed():
 
 
 def test_a_row_whose_only_seeded_candidate_ahead_is_web_credited_does_not_report_a_seed_move():
-    from shortlist.engine.delivery import top_seed_of
     from shortlist.engine.models import MediaType, Pick, Seed
     from shortlist.engine.row_cadence import has_seed_moved
+    from shortlist.engine.row_titles import top_seed_of
 
     policy = _policy()
     named = Seed(1, "Named", MediaType.MOVIE, weight=0.5)

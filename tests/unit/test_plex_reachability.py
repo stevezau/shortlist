@@ -161,6 +161,24 @@ class TestExplainUnreachable:
 
         assert "hunter2" not in explain_unreachable(url, requests.exceptions.ConnectTimeout("timed out"))
 
+    @pytest.mark.parametrize("login", ["bob:p@ss", "tok3n"])
+    def test_no_part_of_a_login_is_repeated(self, login: str, not_in_container):
+        url = f"http://{login}@plex:32400"
+
+        message = explain_unreachable(url, requests.exceptions.ConnectTimeout("timed out"))
+
+        assert "could not reach Plex at http://plex:32400:" in message
+
+    def test_a_login_on_the_address_redirected_to_is_not_repeated(self, not_in_container):
+        error = requests.exceptions.ConnectionError(
+            "Failed to establish a new connection", request=requests.Request("GET", "http://tok3n@other:1/").prepare()
+        )
+
+        message = explain_unreachable("http://plex:32400", error, plex_only=True)
+
+        assert "tok3n" not in message
+        assert "http://other:1" in message
+
     def test_an_error_that_is_not_about_the_connection_is_left_alone(self):
         assert explain_unreachable("http://192.168.1.10:32400", RuntimeError("401 unauthorized")) is None
 

@@ -58,6 +58,15 @@ def is_loopback(host: str | None) -> bool:
         return False
 
 
+def has_unsafe_characters(value: str) -> bool:
+    """Whether ``value`` holds a backslash, whitespace or a control character.
+
+    Python, browsers and HTTP libraries split such an address differently, so the host that was checked need not
+    be the host that is reached.
+    """
+    return any(char == "\\" or char.isspace() or not char.isprintable() for char in value)
+
+
 def is_plain_http_url(value: str) -> bool:
     """Whether ``value`` is an absolute http(s) address with no username, password, query or fragment."""
     try:
@@ -119,8 +128,11 @@ def check_url(url: str, *, what: str = "That address") -> None:
     request, or a permitted host can bounce you to a blocked one.
     """
     invalid = f"{what} is not a valid address."
+    url = (url or "").strip()
+    if has_unsafe_characters(url):  # before `urlsplit`, which drops tabs and newlines
+        raise BlockedUrl(invalid)
     try:
-        parts = urlsplit((url or "").strip())
+        parts = urlsplit(url)
         _ = parts.port  # parsed on access: a non-numeric or out-of-range port raises here
     except ValueError as e:
         raise BlockedUrl(invalid) from e

@@ -5,8 +5,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-from shortlist.server.services.jobs import KINDS
-from shortlist.server.services.row_editing import CollectionIn
+from shortlist.server.services.job_catalog import KINDS
+from shortlist.server.services.row_models import CollectionIn
 from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, SECRET_KEYS
 
 REFERENCE = Path(__file__).resolve().parents[2] / "docs" / "reference"

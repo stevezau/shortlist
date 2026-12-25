@@ -19,12 +19,8 @@ from shortlist.engine import limits as limits_mod
 from shortlist.engine import ranking
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
+from shortlist.engine.clients.plex_pms import section_kind
 from shortlist.engine.context import EngineContext
-from shortlist.engine.delivery import (
-    resolve_row_template,
-    section_kind,
-    sections_for_keys,
-)
 from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.history import (
     RatingsPolicy,
@@ -57,6 +53,8 @@ from shortlist.engine.row_settings import (
     seed_cycle_offset,
     wide_taste_applies,
 )
+from shortlist.engine.row_targets import sections_for_keys
+from shortlist.engine.row_titles import resolve_row_template
 from shortlist.engine.row_watched import history_for_row, media_filter, started_shows, watched_titles
 from shortlist.engine.taste import HistoryMix, history_mix, recent_taste
 from shortlist.engine.themes import theme_content_hash

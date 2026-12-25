@@ -16,6 +16,8 @@ from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.db.models import Collection, RequestCandidate, User
 from shortlist.server.services.row_views import row_display_name
+from shortlist.server.services.settings_validation import SECRET_CLEARED
+from shortlist.server.settings_store import SECRET_KEYS
 
 CAPABILITY_WORDS: dict[str, str] = {
     Capability.INSTANCE_READ: "see how Shortlist is set up",
@@ -151,7 +153,10 @@ def _diff_lines(diff: dict, names: _Names) -> list[str]:
         ends = next((pair for pair in _DIFF_ENDS if isinstance(change, dict) and set(pair) <= change.keys()), None)
         if ends:
             old, new = ends
-            text = f"from {_plain(change[old])} to {_plain(change[new])}"
+            if key in SECRET_KEYS and change[new] == SECRET_CLEARED:
+                text = SECRET_CLEARED
+            else:
+                text = f"from {_plain(change[old])} to {_plain(change[new])}"
             rest = {name: value for name, value in change.items() if name not in ends}
             if rest.pop("reset", False):
                 text += " (back to the default)"

@@ -170,7 +170,7 @@ class EngineContext:
     # computed for an owner who never asked for it.
     library_genre_counts: defaultdict[MediaType, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     # Seasonal rows (discussion #124): each season a row builds for tonight, read from TMDB once for the
-    # whole run (`pipeline._load_season_titles`), and why any that could not be read failed. A row whose
+    # whole run (`run_inputs.load_season_titles`), and why any that could not be read failed. A row whose
     # season is missing here keeps what it has — the same as a row whose every source is down.
     season_titles: dict[str, SeasonTitles] = field(default_factory=dict)
     season_failures: dict[str, str] = field(default_factory=dict)
@@ -205,6 +205,9 @@ class EngineContext:
     # from whichever thread made it (`models.WriteEvent`). The server saves each at once, so a pass that raises or
     # a process that dies keeps the record of what it had done. Must not raise: the write has already been made.
     on_write: Callable[[WriteEvent], None] = lambda event: None
+    #: Called when a run has finished putting rows on Home, every share filter already merged. A run that dies
+    #: before this may leave delivered rows hidden.
+    on_promoted: Callable[[], None] = lambda: None
     # Set just before every share-filter write and cleared by a flush that succeeded (`filter_flush`).
     flush_debt: FlushDebt = field(default_factory=MemoryFlushDebt)
     # Slugs of PAUSED users. Pause means "stop showing their row", not "delete it": their collection

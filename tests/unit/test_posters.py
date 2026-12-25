@@ -13,8 +13,9 @@ import pytest
 from PIL import Image
 
 from shortlist.engine import row_delivery
-from shortlist.engine.delivery import apply_poster, render_poster_text, season_poster
+from shortlist.engine.delivery import apply_poster
 from shortlist.engine.models import LABEL_PREFIX, PosterSpec, RowSpec, UserProfile, UserType
+from shortlist.engine.row_posters import render_poster_text, season_poster
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.services.poster_service import (
     PosterStudio,
@@ -602,8 +603,8 @@ class TestPostersAreDrawnOutsideTheWriteLock:
         plex.upload_poster.assert_called_once_with(collection, b"image of For sarah")
 
     def test_a_dry_run_draws_nothing(self):
-        from shortlist.engine.delivery import draw_posters
         from shortlist.engine.models import EngineConfig, PosterSpec, RowSpec
+        from shortlist.engine.row_posters import draw_posters
 
         movies = _section("Movies", "movie", 1)
         artist = MagicMock()

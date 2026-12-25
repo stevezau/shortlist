@@ -18,6 +18,7 @@ from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, UserProfile, UserType
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Delivery, Event, Run, RunUser, User
 from shortlist.server.services import collection_reconcile as rec
+from shortlist.server.services import title_clashes
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -101,27 +102,27 @@ class TestRowTemplate:
     def test_default_row_reads_the_global_setting(self, app_sessions):
         with app_sessions() as session:
             SettingsStore(session).set("row.name_template", "✨ Custom Global")
-            assert rec.row_template(session, DEFAULT_SLUG) == "✨ Custom Global"
+            assert title_clashes.row_template(session, DEFAULT_SLUG) == "✨ Custom Global"
 
     def test_default_row_falls_back_to_the_setting_default_when_unset(self, app_sessions):
         with app_sessions() as session:
-            assert rec.row_template(session, DEFAULT_SLUG) == "✨ {library_name} Picked for You"
+            assert title_clashes.row_template(session, DEFAULT_SLUG) == "✨ {library_name} Picked for You"
 
     def test_other_rows_prefer_their_own_name_template(self, app_sessions):
         with app_sessions() as session:
             session.add(Collection(slug="comedy", name="Comedy Night", name_template="{user}'s Comedy"))
             session.commit()
-            assert rec.row_template(session, "comedy") == "{user}'s Comedy"
+            assert title_clashes.row_template(session, "comedy") == "{user}'s Comedy"
 
     def test_other_rows_fall_back_to_the_plain_name_with_no_template_set(self, app_sessions):
         with app_sessions() as session:
             session.add(Collection(slug="comedy", name="Comedy Night", name_template=""))
             session.commit()
-            assert rec.row_template(session, "comedy") == "Comedy Night"
+            assert title_clashes.row_template(session, "comedy") == "Comedy Night"
 
     def test_a_deleted_row_has_no_template_left_to_read(self, app_sessions):
         with app_sessions() as session:
-            assert rec.row_template(session, "gone") == ""
+            assert title_clashes.row_template(session, "gone") == ""
 
 
 class TestLedgerKeys:
@@ -1928,8 +1929,8 @@ class TestSeasonalTitlesOutsideARun:
         assert rec._rendered_titles(ctx, udata, "{season_emoji} {season} picks", "seasonal") == set()
 
     def test_two_different_seasonal_names_have_different_title_keys(self):
-        assert rec.title_key("{season} picks") != rec.title_key("{season} for you")
-        assert rec.title_key("{season} picks") != ""
+        assert title_clashes.title_key("{season} picks") != title_clashes.title_key("{season} for you")
+        assert title_clashes.title_key("{season} picks") != ""
 
 
 class TestACollectionAnotherRowRecordsIsNeverMatchedByTitle:

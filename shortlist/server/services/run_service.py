@@ -37,8 +37,7 @@ from shortlist.engine.provider_calls import ProviderCallControls
 from shortlist.engine.requests import AcquisitionGuard
 from shortlist.server.db.models import Collection, Run, RunTrigger, RunUser, User
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.services import jobs, notify, run_persistence
-from shortlist.server.services.collection_reconcile import row_template
+from shortlist.server.services import jobs, notify, pick_outcomes, run_persistence, write_audit
 from shortlist.server.services.context_builder import ContextBuilder
 from shortlist.server.services.plex_reachability import error_text, log_failure
 from shortlist.server.services.poster_service import PosterStudio
@@ -46,6 +45,7 @@ from shortlist.server.services.report_cache import invalidate_report_cache
 from shortlist.server.services.run_log import RunLogBuffer, capture_warnings, problem_line
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.task_drain import finish_tasks
+from shortlist.server.services.title_clashes import row_template
 from shortlist.server.services.watch_sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
 
@@ -56,6 +56,9 @@ RESUME_WITHIN = timedelta(hours=20)
 #: Waits between attempts to record a failed run. What fails a run is often a locked database, which also
 #: refuses this write, and a run left "running" blocks clearing history and early request runs.
 _ERROR_WRITE_WAITS_S = (1.0, 5.0)
+
+#: `Run.stats` key: the run finished putting its rows on Home (`EngineContext.on_promoted`).
+_PROMOTED = "promotion_finished"
 
 
 def _scope_of(stats: dict) -> dict:
@@ -105,6 +108,22 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
     )
     rows = sorted(row_id for (row_id,) in per_person)
     return (users, rows) if users and rows else None
+
+
+def unpromoted_by_restart(session: Session, run: Run) -> list[str]:
+    """Slugs of the people a run cut short by a restart delivered rows to and may never have put on Home.
+
+    Any run that wrote to Plex, however it was started: promoting what is already delivered builds nothing.
+
+    Args:
+        session: an open session.
+        run: a run the previous process died inside, still carrying its `stats`.
+    """
+    stats = run.stats if isinstance(run.stats, dict) else {}
+    if run.dry_run or stats.get(_PROMOTED):
+        return []
+    delivered = session.query(User.slug).join(RunUser, RunUser.user_id == User.id)
+    return sorted(slug for (slug,) in delivered.filter(RunUser.run_id == run.id, RunUser.status == "ok"))
 
 
 def _expected_users(profiles: list[UserProfile]) -> list[dict]:
@@ -780,6 +799,9 @@ class RunService:
             self._persist_user_live(run_id, profile, user_report, dry_run)
 
         ctx.on_user_done = user_done
+        ctx.on_promoted = functools.partial(
+            self._retried, run_id, "that its rows are on Home", functools.partial(self._mark_promoted, run_id)
+        )
         # Fill each person's history from the cache BEFORE the engine runs. The run's own
         # complete per-user read would repeat the one the nightly sync did hours earlier, and
         # was half the total cost of a night.
@@ -789,7 +811,7 @@ class RunService:
         # and it stops existing the moment the run persists tonight's picks — so it has to be
         # read here, not at the reconcile below. See `reconcile_watched`.
         live_picks = await loop.run_in_executor(None, self._live_pick_ids)
-        writes = run_persistence.WriteRecorder(self._sessions, dry_run=ctx.config.dry_run, run_id=run_id)
+        writes = write_audit.WriteRecorder(self._sessions, dry_run=ctx.config.dry_run, run_id=run_id)
         ctx.on_write = writes
         try:
             report = await loop.run_in_executor(None, _engine_run_logged, run_id, log_sink, ctx, profiles, report)
@@ -928,16 +950,23 @@ class RunService:
         """Save what a run cut short by shutdown did, leaving it for the next boot to reap and resume.
 
         It stays "running" with its `expected_*` stats, which `missed_by_restart` needs: saved as
-        "aborted" it would never be finished for the people it did not reach.
+        "aborted" it would never be finished for the people it did not reach. `unpromoted_by_restart`
+        reads whether it got as far as promoting.
         """
         with self._sessions() as session:
             queued = session.get(Run, run_id).stats or {}
-            expected = {key: value for key, value in queued.items() if key.startswith("expected_")}
+            expected = {k: v for k, v in queued.items() if k.startswith("expected_") or k == _PROMOTED}
         self._persist_report(run_id, report, status="running")
         with self._sessions() as session:
             run = session.get(Run, run_id)
             run.stats = {**run.stats, **expected}
             run.finished_at = None
+            session.commit()
+
+    def _mark_promoted(self, run_id: int) -> None:
+        with self._sessions() as session:
+            run = session.get(Run, run_id)
+            run.stats = {**(run.stats or {}), _PROMOTED: True}
             session.commit()
 
     def _record_run_error(self, run_id: int, stats: dict) -> None:
@@ -1010,13 +1039,13 @@ class RunService:
             log_failure(f"run {run_id}: recording Overseerr account identities failed", e, "WARNING")
 
     def _reconcile_watched(self, profiles, live_picks: dict[int, set[int]] | None = None) -> None:
-        run_persistence.reconcile_watched(self._sessions, profiles, live_picks)
+        pick_outcomes.reconcile_watched(self._sessions, profiles, live_picks)
 
     def _live_pick_ids(self) -> dict[int, set[int]]:
         """What is in everyone's rows right now — read BEFORE a run rebuilds them (see
         `reconcile_watched`, which cannot ask this question after the fact)."""
         with self._sessions() as session:
-            return run_persistence.live_pick_ids(session)
+            return pick_outcomes.live_pick_ids(session)
 
     def _persist_user_live(self, run_id: int, profile, user_report, dry_run: bool) -> None:
         run_persistence.persist_user_live(self._sessions, self._persist_lock, run_id, profile, user_report, dry_run)

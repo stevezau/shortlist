@@ -15,7 +15,7 @@ from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantP
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
 from shortlist.server.db.models import Collection, Event, Server
-from shortlist.server.services.row_editing import CollectionIn
+from shortlist.server.services.row_models import CollectionIn
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import create_schema, disposing_engine
@@ -172,6 +172,38 @@ def test_recurring_request_threshold_declares_actual_destination(recurring_row):
     assert plan.requirements.requires_approval
     assert "requests.send" in plan.requirements.capabilities
     assert plan.requirements.destination_ids == ("http://radarr.test",)
+
+
+@pytest.mark.parametrize(("target", "service"), [("arr", "radarr"), ("arr", "sonarr"), ("overseerr", "overseerr")])
+def test_a_service_address_with_a_login_is_planned_without_it(recurring_row, target, service):
+    session, row, adapter, store = recurring_row
+    row.candidate_sources = ["tmdb_similar"]
+    for key, value in {
+        "requests.enabled": True,
+        "requests.auto_send": True,
+        "requests.target": target,
+        f"requests.{service}.url": "http://sarah:hunter2@apps.test/base/",
+    }.items():
+        store.set_in_transaction(key, value)
+    session.commit()
+
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"req_auto_min_rating": 8.5}})
+
+    assert plan.requirements.destination_ids == ("http://apps.test/base",)
+    assert plan.summary["future_effects"]["destinations"] == ["http://apps.test/base"]
+    assert "hunter2" not in repr(plan)
+
+
+def test_a_search_address_with_a_login_is_planned_without_it(recurring_row):
+    session, row, adapter, store = recurring_row
+    store.set_in_transaction("llm_web.search_provider", "searxng")
+    store.set_in_transaction("searxng.url", "http://sarah:hunter2@searx.test/")
+    session.commit()
+
+    plan = adapter.prepare(session, {"action": "update", "row_id": row.id, "values": {"size": 12}})
+
+    assert "http://searx.test" in plan.requirements.destination_ids
+    assert "hunter2" not in repr(plan)
 
 
 def test_disable_paid_row_does_not_require_new_spend_approval(recurring_row):

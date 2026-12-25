@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Literal
@@ -25,10 +26,11 @@ from shortlist.server.assistant.snapshots import settings_revision, snapshot, ta
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.catalogs.templates import ROW_INPUT_DEFAULTS, get_template_definition
 from shortlist.server.db.models import Collection, Theme, User
-from shortlist.server.services import collection_reconcile as reconcile
+from shortlist.server.services import title_clashes
 from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
+from shortlist.server.services.request_actions import app_destination
 from shortlist.server.services.row_mutations import (
     create_row_in_session,
     delete_row_in_session,
@@ -116,7 +118,7 @@ class RowIntent(StrictModel):
         elif self.action == "update":
             if self.row_id is None or self.template_id is not None or not self.values:
                 raise ValueError("update requires row_id and at least one value")
-            from shortlist.server.services.row_editing import CollectionIn
+            from shortlist.server.services.row_models import CollectionIn
 
             unknown = set(self.values) - (
                 (set(CollectionIn.model_fields) | {"ai_paused"}) - {"dry_run", "defer_rename"}
@@ -242,7 +244,7 @@ class RowAdapter:
         return tuple(session.scalars(select(User.id).where(User.removed_at.is_(None)).order_by(User.id)))
 
     def _draft_create(self, session, body: RowIntent, trusted_theme: Theme | None) -> _RowDraft:
-        from shortlist.server.services.row_editing import CollectionIn
+        from shortlist.server.services.row_models import CollectionIn
 
         template = get_template_definition(body.template_id or "")
         values = dict(template.effective_values)
@@ -357,7 +359,7 @@ class RowAdapter:
         row = session.get(Collection, body.row_id)
         if row is None:
             raise ValueError("row not found")
-        template = reconcile.row_template(session, row.slug, self.secrets)
+        template = title_clashes.row_template(session, row.slug, self.secrets)
         steps = row_delete_steps(row.slug, build=row.build, template=template)
         return _RowDraft(
             row_id=row.id,
@@ -407,11 +409,10 @@ class RowAdapter:
                     service for service, kind in (("radarr", "movie"), ("sonarr", "show")) if media in (kind, "both")
                 )
             )
-            destinations.update(
-                str(store.get(f"requests.{service}.url")).rstrip("/")
-                for service in services
-                if store.get(f"requests.{service}.url")
-            )
+            for service in services:
+                # A send skips an address it can't use, so the plan names none for it.
+                with suppress(ValueError):
+                    destinations.add(app_destination(str(store.get(f"requests.{service}.url") or "")))
         return capabilities, tuple(sorted(destinations))
 
     def _plan(self, session, body: RowIntent, draft: _RowDraft, dependencies: dict) -> DomainPlan:
@@ -474,7 +475,7 @@ class RowAdapter:
     def apply(self, session, intent: dict) -> DomainResult:
         body = RowIntent.model_validate(intent)
         if body.action == "create":
-            from shortlist.server.services.row_editing import CollectionIn
+            from shortlist.server.services.row_models import CollectionIn
 
             row = create_row_in_session(
                 session,
@@ -513,7 +514,7 @@ class RowAdapter:
         row = session.get(Collection, body.row_id)
         if row is None:
             raise ValueError("row not found")
-        template = reconcile.row_template(session, row.slug, self.secrets)
+        template = title_clashes.row_template(session, row.slug, self.secrets)
         deleted = delete_row_in_session(session, row.id, template=template)
         return DomainResult(
             result={"row_id": deleted.id, "slug": deleted.slug, "deleted": True},

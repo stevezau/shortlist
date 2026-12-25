@@ -23,6 +23,7 @@ from loguru import logger
 from shortlist.server.db.models import Collection, Job, Run, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schedule_defaults import DEFAULT_CRONS, SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
+from shortlist.server.services import job_catalog
 from shortlist.server.settings_store import SettingsStore
 
 _JOB_PREFIX = "row-schedule::"
@@ -310,7 +311,7 @@ async def _queue_and_drain(app, kind: str, payload: dict | None = None) -> None:
     async def enqueue() -> None:
         jobs.enqueue(app.state.sessions, kind, payload or {})
 
-    entry = next((entry for entry in jobs.CATALOG if entry.kind == kind), None)
+    entry = next((entry for entry in job_catalog.CATALOG if entry.kind == kind), None)
     job_id = (entry and entry.schedule_job_id) or kind
     if not await _start_with_retry(app, job_id, entry.label if entry else kind, enqueue):
         return
@@ -504,7 +505,7 @@ def _register_jobs_worker(scheduler: AsyncIOScheduler, app) -> None:
 
 def _job_label(job_id: str) -> str | None:
     """The Jobs page's name for a scheduler id, or None for a timer it does not list."""
-    from shortlist.server.services.jobs import CATALOG
+    from shortlist.server.services.job_catalog import CATALOG
 
     return next((entry.label for entry in CATALOG if entry.schedule_job_id == job_id), None)
 

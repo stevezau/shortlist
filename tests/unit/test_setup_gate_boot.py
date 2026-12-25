@@ -31,7 +31,7 @@ from shortlist.server.main import (
     _recover_from_previous_process,
 )
 from shortlist.server.rate_limit import SlidingWindow
-from shortlist.server.services import jobs
+from shortlist.server.services import jobs, server_link
 from shortlist.server.settings_store import SettingsStore
 from tests.log_support import captured_messages
 from tests.shared_app import app_for
@@ -79,23 +79,69 @@ class TestALostSecretKeyKeepsTheGateClosed:
             assert session.status_code == 200, session.text
             assert session.json()["login_required"] is True
 
-    def test_the_owner_can_still_sign_in_when_the_seeded_plex_token_cannot_be_read(self, tmp_path: Path):
-        """The unreadable token names nobody, so the sign-in falls back to "owns a Plex server"."""
-        with _booted(tmp_path, PLEX_TOKEN="seeded-token"):
-            pass
-        (tmp_path / "secret.key").unlink()
-        owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
-        with _booted(tmp_path) as client, respx.mock:
-            respx.post(f"{PLEXTV}/api/v2/pins").mock(return_value=httpx.Response(201, json={"id": 7, "code": "c"}))
-            respx.get(f"{PLEXTV}/api/v2/pins/7").mock(return_value=httpx.Response(200, json={"authToken": "mine"}))
-            respx.get(f"{PLEXTV}/api/v2/user").mock(return_value=httpx.Response(200, json={"id": 42}))
-            respx.get(f"{PLEXTV}/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
-            assert client.post("/api/auth/pin", headers={CSRF_HEADER: "1"}).status_code == 200
 
-            poll = client.get("/api/auth/pin/7")
+def _lose_the_key_of_a_seeded_plex_token(config_dir: Path) -> None:
+    with _booted(config_dir, PLEX_TOKEN="seeded-token"):
+        pass
+    (config_dir / "secret.key").unlink()
 
-            assert poll.status_code == 200, poll.text
-            assert poll.json()["linked"] is True
+
+def _sign_in(client: TestClient, router: respx.MockRouter, *, account_id: int) -> httpx.Response:
+    """Sign in as `account_id`, who owns server m1. The seeded token belongs to account 42."""
+
+    def whose(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"id": 42 if request.headers["X-Plex-Token"] == "seeded-token" else account_id})
+
+    owned = [{"clientIdentifier": "m1", "provides": "server", "owned": True}]
+    router.post(f"{PLEXTV}/api/v2/pins").mock(return_value=httpx.Response(201, json={"id": 7, "code": "c"}))
+    router.get(f"{PLEXTV}/api/v2/pins/7").mock(return_value=httpx.Response(200, json={"authToken": "signed-in-token"}))
+    router.get(f"{PLEXTV}/api/v2/user").mock(side_effect=whose)
+    router.get(f"{PLEXTV}/api/v2/resources").mock(return_value=httpx.Response(200, json=owned))
+    assert client.post("/api/auth/pin", headers={CSRF_HEADER: "1"}).status_code == 200
+    return client.get("/api/auth/pin/7")
+
+
+class TestALostSecretKeyBeforeAServerIsLinked:
+    def test_nobody_can_claim_it_when_plex_token_is_not_set(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.delenv("PLEX_TOKEN", raising=False)
+        _lose_the_key_of_a_seeded_plex_token(tmp_path)
+
+        with _booted(tmp_path) as client, respx.mock(assert_all_called=False) as router:
+            poll = _sign_in(client, router, account_id=999)
+
+            assert poll.status_code == 409, poll.text
+            assert "can't be read" in poll.json()["detail"]
+            assert "PLEX_TOKEN" in poll.json()["detail"]
+            assert client.get("/api/auth/session").json()["authenticated"] is False
+
+    def test_plex_token_still_set_refuses_another_account(self, tmp_path: Path):
+        _lose_the_key_of_a_seeded_plex_token(tmp_path)
+
+        with _booted(tmp_path, PLEX_TOKEN="seeded-token") as client, respx.mock(assert_all_called=False) as router:
+            poll = _sign_in(client, router, account_id=999)
+
+            assert poll.status_code == 403, poll.text
+            assert client.get("/api/auth/session").json()["authenticated"] is False
+
+    def test_plex_token_still_set_lets_its_account_sign_in_and_link(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ):
+        _lose_the_key_of_a_seeded_plex_token(tmp_path)
+        monkeypatch.setattr(server_link, "read_machine_id", lambda *args, **kwargs: "m1")
+
+        with _booted(tmp_path, PLEX_TOKEN="seeded-token") as client, respx.mock(assert_all_called=False) as router:
+            assert _sign_in(client, router, account_id=42).status_code == 200
+            link = client.post(
+                "/api/setup/link",
+                json={"plex_url": "http://pms:32400", "machine_id": "m1", "owner_account_id": 42},
+                headers={CSRF_HEADER: "1"},
+            )
+
+            assert link.status_code == 200, link.text
+            state = client.app.state
+            assert state.owner_account_id() == 42
+            with state.sessions() as session:
+                assert SettingsStore(session, state.secrets).get("plex.token") == "signed-in-token"
 
 
 class TestATrulyEmptyInstanceOpensTheWizard:
@@ -205,7 +251,7 @@ class TestTheConsistencyPassAfterACrash:
         with _booted(tmp_path) as client:
             monkeypatch.setattr(jobs, "enqueue", refuse)
             with captured_messages("DEBUG", format="{level} {message}") as lines:
-                _recover_from_previous_process(client.app.state.sessions, [SimpleNamespace(id=1)], restored=True)
+                _recover_from_previous_process(client.app.state.sessions, [SimpleNamespace(id=1)], [], restored=True)
 
             assert any(line.startswith("ERROR") and "was not queued" in line for line in lines), lines
             assert not any("queued a privacy sync" in line for line in lines), lines

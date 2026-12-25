@@ -11,7 +11,7 @@ from __future__ import annotations
 import time
 
 from shortlist.server.db.models import CacheRow
-from shortlist.server.services.run_persistence import prune_expired_cache
+from shortlist.server.services.retention import prune_expired_cache
 
 HOUR = 3600
 
@@ -86,7 +86,7 @@ class TestStrandedNamespacesGo:
         therefore also match `libraryXindex:` — and this code path DELETES. The prefix that prompted
         this (`websearch:`) has no underscore, so nothing here would have caught the mistake; the
         next retired namespace could easily have one."""
-        monkeypatch.setattr("shortlist.server.services.run_persistence._RETIRED_CACHE_PREFIXES", ("library_index:",))
+        monkeypatch.setattr("shortlist.server.services.retention._RETIRED_CACHE_PREFIXES", ("library_index:",))
         with sessions() as s:
             _add(s, "library_index", "library_index:1", expires_in=HOUR)
             _add(s, "library_index", "libraryXindex:1", expires_in=HOUR)

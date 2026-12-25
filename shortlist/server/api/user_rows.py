@@ -29,7 +29,7 @@ from shortlist.server.services.person_row_overrides import (
     prepare_person_row_override_in_session,
     stored_override_values,
 )
-from shortlist.server.services.run_persistence import live_pick_ids
+from shortlist.server.services.pick_outcomes import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])

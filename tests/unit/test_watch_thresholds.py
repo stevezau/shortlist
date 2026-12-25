@@ -23,13 +23,9 @@ import asyncio
 from unittest.mock import MagicMock
 
 from shortlist.server.services import watch_stream
+from shortlist.server.services.pick_outcomes import FINISHED_PERCENT, HIT_WINDOW_DAYS, UNWATCH_WITHDRAW_DAYS
 from shortlist.server.services.report_service import BOUNCE_PERCENT
-from shortlist.server.services.run_persistence import (
-    FINISHED_PERCENT,
-    HIT_WINDOW_DAYS,
-    UNWATCH_WITHDRAW_DAYS,
-    WATCH_RETENTION_MONTHS,
-)
+from shortlist.server.services.retention import WATCH_RETENTION_MONTHS
 from shortlist.server.services.watch_events import BACKFILL_DAYS
 from shortlist.server.services.watch_stream import (
     FLUSH_EVERY,

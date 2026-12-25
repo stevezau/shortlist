@@ -446,7 +446,7 @@ class TestItRunsOnTheDurableQueue:
         """`writes_plex` decides whether a kind takes the exclusive lock an engine run also holds. A
         transfer rewriting thousands of watch flags while a run converges collections is exactly the
         overlap that lock exists for — and this one can also DELETE watch history."""
-        from shortlist.server.services.jobs import BY_KIND
+        from shortlist.server.services.job_catalog import BY_KIND
 
         assert BY_KIND["watching_account.transfer"].writes_plex is True
         assert BY_KIND["watching_account.undo"].writes_plex is True
@@ -454,7 +454,7 @@ class TestItRunsOnTheDurableQueue:
     def test_neither_kind_is_offered_as_a_press_me_button(self, client):
         """Both need a payload naming an account. A generic "run now" button would queue one that can
         only fail, and the Jobs page's buttons are built from `manual`."""
-        from shortlist.server.services.jobs import KINDS
+        from shortlist.server.services.job_catalog import KINDS
 
         assert "watching_account.transfer" not in KINDS
         assert "watching_account.undo" not in KINDS

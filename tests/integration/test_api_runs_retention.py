@@ -16,7 +16,7 @@ class TestRunRetention:
         so the dashboard's lifetime metrics survive. Runs inside the window are untouched."""
 
         from shortlist.server.db.models import PickRow, Run, RunUser
-        from shortlist.server.services.run_persistence import prune_runs
+        from shortlist.server.services.retention import prune_runs
 
         with client.app.state.sessions() as session:
             uid = session.query(User).first().id
@@ -51,7 +51,7 @@ class TestRunRetention:
         to clean them up — a silent, unrecoverable leak of other people's rows onto their screens.
         """
         from shortlist.server.db.models import Delivery, PickRow, Run
-        from shortlist.server.services.run_persistence import prune_runs
+        from shortlist.server.services.retention import prune_runs
 
         with client.app.state.sessions() as session:
             uid = session.query(User).first().id
@@ -71,7 +71,7 @@ class TestRunRetention:
     def test_pruning_a_run_takes_its_activity_log_with_it(self, client: TestClient):
         """Narration is the storage hog and is meaningless without the run it describes."""
         from shortlist.server.db.models import Run, RunLogLine
-        from shortlist.server.services.run_persistence import prune_runs
+        from shortlist.server.services.retention import prune_runs
 
         with client.app.state.sessions() as session:
             now = datetime.now(UTC)
@@ -98,7 +98,7 @@ class TestRunRetention:
         """The audit trail answers "what changed on whose share at 03:31" (plex-safety rule 10), so
         it is the one record kept forever unless the owner asks otherwise."""
         from shortlist.server.db.models import Event
-        from shortlist.server.services.run_persistence import prune_events
+        from shortlist.server.services.retention import prune_events
 
         with client.app.state.sessions() as session:
             now = datetime.now(UTC)

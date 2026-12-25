@@ -6,6 +6,7 @@ two of the zipped log files, in the one escaping no word-boundary pattern can ma
 
 from __future__ import annotations
 
+import pytest
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.services.redaction import known_identifiers, redact_all, redact_literals, shape_hosts
@@ -165,3 +166,27 @@ class TestKnownIdentifiers:
                 "old": "<host>",
                 "new": "<host>",
             }
+
+
+class TestEmailAddresses:
+    """Plex user names are printed in the support bundle, and some are e-mail addresses."""
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "sarah.jones+tv@example.co.uk can see a row",
+            "GET /api/v2/users?email=sarah.jones%2Btv%40example.co.uk",
+        ],
+    )
+    def test_an_address_is_masked(self, text):
+        out = redact_all(text, {})
+
+        assert "example.co.uk" not in out
+        assert "sarah" not in out
+        assert "<email>" in out
+
+    def test_an_address_on_a_known_host_is_masked_whole(self):
+        assert redact_all("sarah@example.com (#7)", {"example.com": "<host>"}) == "<email> (#7)"
+
+    def test_an_ordinary_user_name_is_kept(self):
+        assert redact_all("sarah_j and moviebuff77 @ home", {}) == "sarah_j and moviebuff77 @ home"

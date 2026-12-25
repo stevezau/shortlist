@@ -42,7 +42,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.clients.http_retry import redact
 from shortlist.server import notifications
 from shortlist.server.db.models import Job, RequestCandidate, Run
-from shortlist.server.services import jobs
+from shortlist.server.services import job_catalog, jobs
 from shortlist.server.settings_store import DetachedSettings, SettingsStore
 from shortlist.server.version_check import check_for_update
 
@@ -231,7 +231,9 @@ def _wanted(session: Session, event: str) -> bool:
 
 def _queue(sessions, event: str, item: dict) -> int:
     """Put one message on the queue, tagged with its event. The queue is the retry."""
-    return jobs.enqueue(sessions, "notify.send", {"item": {**item, "event": event}}, max_attempts=jobs.NOTIFY_ATTEMPTS)
+    return jobs.enqueue(
+        sessions, "notify.send", {"item": {**item, "event": event}}, max_attempts=job_catalog.NOTIFY_ATTEMPTS
+    )
 
 
 def _could_not_queue(what: str, error: Exception) -> None:
@@ -343,7 +345,7 @@ def enqueue_job_event(sessions, job_id: int, event: str) -> int | None:
             job = session.get(Job, job_id)
             if job is None or job.kind == "notify.send" or (job.payload or {}).get("dry_run"):
                 return None
-            if event != "job.failed" and job.kind in jobs.routine_kinds():
+            if event != "job.failed" and job.kind in job_catalog.routine_kinds():
                 return None
             if event == "job.started" and job.attempts > 1:
                 return None  # a retry, not a new job
@@ -356,7 +358,7 @@ def enqueue_job_event(sessions, job_id: int, event: str) -> int | None:
                 return None
             if not _wanted(session, event):
                 return None
-            entry = jobs.BY_KIND.get(job.kind)
+            entry = job_catalog.BY_KIND.get(job.kind)
             item = notifications.job_alert(event, job.id, entry.label if entry else job.kind)
         return _queue(sessions, event, item)
     except Exception as e:
