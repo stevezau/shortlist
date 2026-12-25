@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Iterable
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, Literal
+from typing import Literal
 
 from fastapi import HTTPException
 from loguru import logger
@@ -71,12 +71,14 @@ from shortlist.server.db.models import (
     SharedRowWatch,
     Theme,
     User,
+    iso_utc,
 )
 from shortlist.server.scheduler import crontab_trigger
 from shortlist.server.schema_base import StrictRequestModel
 from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services import poster_service
 from shortlist.server.services.audit import add_audit
+from shortlist.server.services.report_service import last_delivered
 from shortlist.server.services.row_changes import (
     RowChange,
 )
@@ -796,6 +798,7 @@ def serialize_row(
     *,
     catalogue: seasons_mod.Catalogue,
     previews: dict[str, list[dict]] | None = None,
+    delivered: dict[str, datetime] | None = None,
 ) -> dict:
     """One row as the API renders it.
 
@@ -806,6 +809,7 @@ def serialize_row(
         catalogue: The season catalogue, for the season status.
         previews: `preview_titles` for a whole list, read once by the caller; read here for this one
             row when omitted.
+        delivered: `report_service.last_delivered` for a whole list, read and omitted like `previews`.
 
     Returns:
         The `CollectionOut` payload.
@@ -815,6 +819,9 @@ def serialize_row(
     now = now or context_builder.local_now()
     if previews is None:
         previews = preview_titles(session, [collection.slug])
+    if delivered is None:
+        delivered = last_delivered(session, [collection.slug])
+    last_built = delivered.get(collection.slug)
     audience_ids = [
         row.user_id for row in session.query(CollectionAudience).filter_by(collection_id=collection.id).all()
     ]
@@ -834,6 +841,7 @@ def serialize_row(
         "name": name,
         "last_run_id": last_run_id,
         "preview_titles": previews.get(collection.slug, []),
+        "last_delivered_at": None if last_built is None else iso_utc(last_built),
         "build": collection.build,
         "audience": collection.audience,
         "audience_user_ids": audience_ids,
@@ -1179,7 +1187,7 @@ def reject_new_person_title_clash(
     if clash is None:
         return
     other, person, title = clash
-    who = person.nickname or person.friendly_name or person.username
+    who = person.display_name
     raise HTTPException(
         status_code=422,
         detail=f"{title!r} would be the title of this row for {who}"
@@ -1391,46 +1399,34 @@ PATCHABLE_COLUMNS = (
 
 
 def stranded_sections(
-    state: Any,
+    sections: list | None,
     *,
     old_media: str,
     old_keys: list[str],
     new_media: str,
     new_keys: list[str],
-    unreadable: list[str] | None = None,
-    sections: list | None = None,
-) -> set[str]:
+) -> set[str] | None:
     """Section keys this row USED to deliver into and no longer does.
 
     Narrowing a row is not the same as removing it: the collections in the libraries it still targets
     are live. So the set is a difference, computed with the engine's own `target_sections` so it can
     never drift from where delivery actually writes.
 
-    Empty when the row widened, when nothing moved, or when Plex cannot be reached — the last of those
-    deliberately: not knowing which libraries exist must mean "delete nothing", never "delete
-    everything". The next edit or a sync check picks it up.
-
     Args:
-        unreadable: Out-param for the THIRD state, and the only reason it exists. An empty result
-            means "nothing was stranded" to a live edit and "I could not find out" to a preview, and
-            the two are indistinguishable from the return value alone — so a caller that needs to
-            tell them apart passes a list here and gets the plain-English reason appended. Live
-            callers pass nothing and behave exactly as before. Same out-param idiom as
-            `reconcile_row_removal`'s ``removed``.
+        sections: The server's libraries, or None when they could not be read.
+        old_media: The row's media before.
+        old_keys: Its library keys before ([] = every library of the media type).
+        new_media: The media after.
+        new_keys: The library keys after.
+
+    Returns:
+        Empty when the row widened or nothing moved. None when the scope moved and ``sections`` is missing
+        or empty: not knowing which libraries exist must never read as "nothing to remove" or "everything".
     """
     if (old_media, sorted(old_keys)) == (new_media, sorted(new_keys)):
         return set()
-    if sections is None:
-        try:
-            sections = state.run_service.build_context(dry_run=True).plex.sections()
-        except Exception as e:
-            logger.warning("could not read libraries to narrow row scope ({}) — nothing removed", type(e).__name__)
-            if unreadable is not None:
-                unreadable.append(
-                    "Plex could not be reached, so which libraries this row would leave is unknown. "
-                    "It may remove collections this preview does not list. Check the connection and preview again."
-                )
-            return set()
+    if not sections:
+        return None
 
     def targeted(media: str, keys: list[str]) -> set[str]:
         spec = RowSpec(slug="", name_template="", size=0, media=media, library_keys=list(keys))

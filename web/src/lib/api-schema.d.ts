@@ -1047,6 +1047,8 @@ export interface paths {
          *     A dry run previews the outcomes without asking and leaves every row pending. A real send marks a row
          *     sent only when the app accepted it. Known skips leave the row available to try again. Uncertain outcomes
          *     keep a claim on the row until the owner checks the destination and releases it.
+         *
+         *     Safe mode (``SHORTLIST_DRY_RUN``) makes every send a dry run, and ``sent`` is then 0.
          */
         post: operations["send_requests_api_requests_send_post"];
         delete?: never;
@@ -1777,7 +1779,7 @@ export interface paths {
         };
         /**
          * Config
-         * @description Where each setting's value came from: an environment variable or the database.
+         * @description Where each setting an environment variable can fill on first start came from: the variable or the database.
          *
          *     Environment variables seed the database on first boot and are ignored afterwards. Secret values are
          *     never shown, only whether one is set.
@@ -1930,7 +1932,7 @@ export interface paths {
         };
         /**
          * Funnel
-         * @description Counts at each stage from the TMDB pool to the delivered row, showing why a row is short.
+         * @description Counts at each stage from the recorded suggestions to the delivered row, showing why a row is short.
          */
         get: operations["funnel_api_support_funnel_get"];
         put?: never;
@@ -1990,7 +1992,7 @@ export interface paths {
         };
         /**
          * Libraries
-         * @description Every library with its key, type and TMDB id coverage.
+         * @description Every library with its key, type and number of titles.
          */
         get: operations["libraries_api_support_libraries_get"];
         put?: never;
@@ -2010,11 +2012,10 @@ export interface paths {
         };
         /**
          * Why Missing
-         * @description Why a title never appeared.
+         * @description Why a title is not in someone's rows.
          *
-         *     Walks the last run's trace for this person and reports the first stage that rejected the title: it was
-         *     never pooled, the library does not hold it, it counted as already watched, a genre filter dropped it, or
-         *     it lost the ranking cut.
+         *     Looks at what is in their rows now, what was there before, and what became of it among the titles their
+         *     last run recorded: not in the library, already watched, a genre filter, or the ranking cut.
          */
         get: operations["why_missing_api_support_missing_get"];
         put?: never;
@@ -2273,7 +2274,7 @@ export interface paths {
          *
          *     Two things are checked. An invariant: a per-person row that is not the owner's must never be on the
          *     owner's Home screen, and a violation is a bug. A consequence: the Recommended shelf is one flag per
-         *     collection and the owner has no share filter, so a row set to show on other people's library shelves
+         *     collection and the owner has no share filter, so a row set to show on other people's Recommended shelves
          *     also appears on the owner's. That is reported as an explanation, and the fix is a settings change.
          */
         get: operations["surfaces_api_support_surfaces_get"];
@@ -2867,7 +2868,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Departed User
-         * @description Archive someone Plex no longer has: drop their picks and run history and hide them from the list.
+         * @description Archive someone Plex no longer has: erase their watching and run history and hide them from the list.
          *
          *     The person's record stays, because it anchors their saved share filter snapshot, which uninstall
          *     restores from. Refused with 409 for anyone still on the share. Their share-filter excludes are not
@@ -2916,6 +2917,8 @@ export interface paths {
         /**
          * Unblock Seed
          * @description Unblock a title so it can be used as a seed again.
+         *
+         *     A movie and a show can share a TMDB number. ``media_type`` unblocks only that one; omitted, both.
          */
         delete: operations["unblock_seed_api_users__user_id__blocked_seeds__tmdb_id__delete"];
         options?: never;
@@ -3667,8 +3670,9 @@ export interface components {
             /**
              * Media Type
              * @default
+             * @enum {string}
              */
-            media_type: string;
+            media_type: "" | "movie" | "show";
             /**
              * Title
              * @default
@@ -4539,6 +4543,7 @@ export interface components {
             flow_id: string;
             /** Grant Id */
             grant_id?: string | null;
+            new_connection?: components["schemas"]["NewConnectionIn"] | null;
         };
         /** ConsentDecisionOut */
         ConsentDecisionOut: {
@@ -4556,6 +4561,8 @@ export interface components {
             expires_at: string;
             /** Flow Id */
             flow_id: string;
+            /** Manage Scopes */
+            manage_scopes: components["schemas"]["Capability"][];
             /** Read Only Scopes */
             read_only_scopes: components["schemas"]["Capability"][];
             redirect: components["schemas"]["ConsentRedirectOut"];
@@ -5645,6 +5652,19 @@ export interface components {
          * @enum {string}
          */
         MediaType: "movie" | "show";
+        /**
+         * NewConnectionIn
+         * @description The connection to create while approving a sign-in that reuses none.
+         */
+        NewConnectionIn: {
+            /**
+             * Access Role
+             * @enum {string}
+             */
+            access_role: "view" | "manage";
+            /** Name */
+            name: string;
+        };
         /**
          * NotificationOut
          * @description One alert as the bell in the UI shows it. Plain text, no HTML.
@@ -7656,6 +7676,8 @@ export interface components {
         };
         /** SettingsUpdate */
         SettingsUpdate: {
+            /** Resets */
+            resets?: string[];
             /** Values */
             values: {
                 [key: string]: unknown;
@@ -7912,6 +7934,8 @@ export interface components {
             enabled: boolean;
             /** Slug */
             slug: string;
+            /** Username */
+            username: string;
         } & {
             [key: string]: unknown;
         };
@@ -8943,14 +8967,8 @@ export interface components {
          * @description One recent watch, from the same source recommendations are built from.
          */
         WatchItemOut: {
-            /** Episode */
-            episode: number | null;
-            /** Episode Title */
-            episode_title: string | null;
             /** Media Type */
             media_type: string;
-            /** Season */
-            season: number | null;
             /** Title */
             title: string;
             /** Tmdb Id */
@@ -13362,7 +13380,9 @@ export interface operations {
     };
     unblock_seed_api_users__user_id__blocked_seeds__tmdb_id__delete: {
         parameters: {
-            query?: never;
+            query?: {
+                media_type?: components["schemas"]["MediaType"] | null;
+            };
             header?: never;
             path: {
                 user_id: number;

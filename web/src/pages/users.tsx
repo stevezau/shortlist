@@ -45,6 +45,7 @@ import { api, apiErrorMessage } from "@/lib/api";
 import { noRequestSource } from "@/lib/row-kinds";
 import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
 import { accountHasProblem, accountSummary } from "@/lib/privacy-grid";
+import { PRIVACY_STATES } from "@/lib/privacy-states";
 import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
@@ -144,20 +145,6 @@ function RestrictedPill({ user }: { user: User }) {
   );
 }
 
-/**
- * Each privacy state, short enough for a column, off the same live reading as the Privacy page
- * (`usePrivacyStatus`).
- */
-const PRIVACY_WORDS: Record<string, { label: string; dot: string }> = {
-  hiding: { label: "Hiding every row", dot: "bg-success" },
-  missing: { label: "Missing share filters", dot: "bg-destructive" },
-  unreadable_filter: { label: "Plex can’t read its share filter", dot: "bg-destructive" },
-  left_alone: { label: "Left alone by choice", dot: "bg-muted-foreground" },
-  refused_by_plex: { label: "Won’t accept share filters", dot: "bg-warning" },
-  owner: { label: "You own the server", dot: "bg-muted-foreground" },
-  unknown: { label: "Not checked", dot: "bg-muted-foreground" },
-};
-
 /** Rows on the server this person can see that are not theirs; 0 until the live reading is in. */
 function exposedRows(user: User, privacy: PrivacyQuery): number {
   const account = accountOf(user, privacy);
@@ -216,11 +203,11 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
     const words =
       unapplied > 0
         ? { label: `${plural(unapplied, "rule")} stored, not applied`, dot: "bg-warning" }
-        : (PRIVACY_WORDS[account.state] ?? PRIVACY_WORDS.unknown);
+        : PRIVACY_STATES[account.state];
     state = (
       <span className="inline-flex items-center gap-2">
-        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${words?.dot ?? ""}`} />
-        {words?.label}
+        <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${words.dot}`} />
+        {words.label}
       </span>
     );
   }

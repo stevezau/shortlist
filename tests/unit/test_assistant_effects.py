@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
+from shortlist.server.assistant import run_effects
 from shortlist.server.assistant.budgets import AssistantBudget, reserve_provider_calls
 from shortlist.server.assistant.generation import dispatch_generation
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
@@ -72,6 +73,15 @@ class TestKeenableEffects:
     def test_a_run_needs_an_explicit_provider_call_budget(self):
         with pytest.raises(ChangeError):
             _contract({**_OPENAI, "llm_web.search_provider": "keenable"}, max_provider_calls=0)
+
+
+def test_a_search_backend_the_preview_does_not_know_is_refused_not_called_searxng():
+    with (
+        pytest.raises(ChangeError, match="cannot be previewed for the newthing search"),
+        pytest.MonkeyPatch.context() as m,
+    ):
+        m.setattr(run_effects, "EXTERNAL_SEARCH_MODES", (*run_effects.EXTERNAL_SEARCH_MODES, "newthing"))
+        _contract({**_OPENAI, "llm_web.search_provider": "newthing"})
 
 
 def test_convergence_steps_are_a_closed_discriminated_union():
