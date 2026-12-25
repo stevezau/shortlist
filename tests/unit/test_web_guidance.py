@@ -71,3 +71,25 @@ class TestRenderOwnerText:
     def test_every_other_brace_is_kept_as_typed(self):
         text = 'Use {k} and {0} and {{x}} and {"a": 1} and a lone { brace'
         assert render_owner_text(text, k=40, year=2026) == text
+
+
+class TestReleaseLean:
+    @pytest.mark.parametrize("recency", [None, 0.1, 1.0])
+    def test_leaning_newer_is_the_prompt_and_the_pool_key_it_always_was(self, recency):
+        assert resolve_guidance(None, "", recency=recency) == BUILTIN
+        assert resolve_guidance(None, "", recency=recency).fingerprint() == ""
+
+    def test_each_lean_gets_its_own_shared_search(self):
+        neutral = resolve_guidance(None, "", recency=0.0)
+        older = resolve_guidance(None, "", recency=-0.2)
+
+        assert len({"", neutral.fingerprint(), older.fingerprint()}) == 3
+        assert older.fingerprint() == resolve_guidance(None, "", recency=-1.0).fingerprint()
+
+    def test_a_lean_alone_is_not_the_owners_own_instructions(self):
+        assert resolve_guidance(None, "", recency=-1.0).is_builtin
+
+    def test_text_that_replaces_the_guidance_has_no_lean_to_split_on(self):
+        own = AiInstructions("own", "Any decade.")
+
+        assert resolve_guidance(own, "", recency=-1.0) == resolve_guidance(own, "", recency=1.0)

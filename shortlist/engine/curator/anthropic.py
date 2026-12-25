@@ -5,12 +5,17 @@ from __future__ import annotations
 from loguru import logger
 
 from shortlist.engine.curator.base import (
-    ThreadLocalTokens,
+    ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
+from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
+    ProviderCall,
+    ProviderCallControls,
+    provider_call,
+)
 from shortlist.engine.taste import TastePrompt
 from shortlist.engine.web_guidance import Guidance
 
@@ -29,18 +34,17 @@ from shortlist.engine.web_guidance import Guidance
 DEFAULT_MODEL = "claude-haiku-4-5"
 
 
-class AnthropicCurator:
+class AnthropicCurator(ThreadLocalTokenCounts):
     name = "anthropic"
     supports_native_web_search = True  # Claude's web_search server tool (see recommend_web)
-    last_tokens = ThreadLocalTokens()  # per-thread, so parallel per-user web search doesn't race
-    last_output_tokens = ThreadLocalTokens()
+    can_complete = True
 
     def __init__(
         self,
         api_key: str,
         model: str = DEFAULT_MODEL,
         timeout: float = 60.0,
-        max_retries: int = 2,
+        max_retries: int = PROVIDER_MAX_RETRIES,
         base_url: str | None = None,
         follow_redirects: bool = True,
         provider_controls: ProviderCallControls | None = None,
@@ -76,16 +80,7 @@ class AnthropicCurator:
 
     def list_models(self) -> list[str]:
         """Model ids this key can use, newest first — populates the setup model picker."""
-        try:
-            return [m.id for m in self._client.models.list(limit=100).data]
-        except Exception as e:
-            logger.warning("Anthropic model list unavailable ({}); offering the built-in list", type(e).__name__)
-            return [
-                "claude-sonnet-5",
-                "claude-haiku-4-5",
-                "claude-opus-4",
-                "claude-sonnet-4",
-            ]
+        return [m.id for m in self._client.models.list(limit=100).data]
 
     def recommend_web(
         self,
@@ -107,6 +102,7 @@ class AnthropicCurator:
         """
         import anthropic
 
+        self._record_tokens()
         system, user = build_web_prompt(profile, seeds, k, guidance=guidance, taste=taste)
         controls = self._provider_controls
         output_tokens = controls.output_limit(2048) if controls is not None else 2048
@@ -152,9 +148,9 @@ class AnthropicCurator:
         except anthropic.APIError as e:
             logger.warning("llm_web (anthropic): {}", e)
             return []
-        self.last_tokens = response.usage.input_tokens + response.usage.output_tokens
-        self.last_output_tokens = response.usage.output_tokens
-        # The model may emit several text blocks around its searches; the JSON list is in the last one.
+        usage = response.usage
+        self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)
+        # The model may emit several text blocks around its searches, so join them; the parser finds the list.
         text = "".join(b.text for b in response.content if b.type == "text")
         return parse_web_titles(text, k)
 
@@ -162,6 +158,7 @@ class AnthropicCurator:
         """Plain completion (no tools) — the external-search ``llm_web`` path (see base.complete)."""
         import anthropic
 
+        self._record_tokens()
         controls = self._provider_controls
         output_tokens = controls.output_limit(max_tokens or 2048) if controls is not None else max_tokens or 2048
         try:
@@ -184,6 +181,6 @@ class AnthropicCurator:
         except anthropic.APIError as e:
             logger.warning("complete (anthropic): {}", e)
             return ""
-        self.last_tokens = response.usage.input_tokens + response.usage.output_tokens
-        self.last_output_tokens = response.usage.output_tokens
+        usage = response.usage
+        self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)
         return "".join(b.text for b in response.content if b.type == "text")

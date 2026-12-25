@@ -23,7 +23,8 @@ from shortlist.engine.curator.base import (
     web_system_prompt,
 )
 from shortlist.engine.models import MediaType, Seed, UserProfile, UserType
-from shortlist.engine.web_guidance import BUILTIN, Guidance, render_owner_text
+from shortlist.engine.taste import TastePrompt
+from shortlist.engine.web_guidance import BUILTIN, AiInstructions, Guidance, render_owner_text, resolve_guidance
 
 
 def _seeds() -> list[Seed]:
@@ -187,3 +188,37 @@ class TestBuiltinTemplate:
 
     def test_an_unknown_backend_is_native(self):
         assert builtin_template("auto") == EXPECTED_TEMPLATES["native"]
+
+
+class TestReleaseLean:
+    """A row's Recent releases setting steers what the provider's own search is asked for."""
+
+    @pytest.mark.parametrize(
+        ("recency", "system_says", "user_ends"),
+        [
+            (0.5, "Strongly prefer titles released in 2025 or 2026;", "Favour things released in 2025 or 2026."),
+            (0.0, "whatever year it was released.", "recommend up to 40 titles."),
+            (-0.5, "Strongly prefer titles released before 2025;", "Favour things released before 2025."),
+        ],
+        ids=["newer", "neutral", "older"],
+    )
+    def test_the_native_prompt_follows_the_rows_lean(self, profile, recency, system_says, user_ends):
+        guidance = resolve_guidance(None, "", recency=recency)
+
+        system, user = build_web_prompt(profile, [], 40, year=2026, guidance=guidance)
+
+        assert system_says in system
+        assert user.endswith(user_ends)
+        if recency <= 0:
+            assert "titles released in 2025 or 2026" not in system
+            assert "Favour things released in" not in user
+
+    def test_the_lean_survives_an_added_instruction_and_a_wide_history(self, profile):
+        guidance = resolve_guidance(AiInstructions("add", "No horror."), "", recency=-1.0)
+        taste = TastePrompt(text="Their whole history.", wide=True)
+
+        system, _ = build_web_prompt(profile, [], 40, year=2026, guidance=guidance, taste=taste)
+
+        assert "this person's viewing history" in system
+        assert "Strongly prefer titles released before 2025;" in system
+        assert "The server owner adds, for this row: No horror." in system

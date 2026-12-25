@@ -27,6 +27,9 @@ _PROVIDERS_TS = Path(__file__).resolve().parents[2] / "web" / "src" / "lib" / "p
 # Each provider entry is `id: "x", ... defaultModel: "y"` with fields in between; capture the pair.
 _ENTRY = re.compile(r'id:\s*"(?P<id>[\w_]+)".*?defaultModel:\s*"(?P<model>[^"]*)"', re.DOTALL)
 
+# A date as the providers write one: 20251001, 2024-07-18, or Google's month-year preview suffix 05-2025.
+_DATED = re.compile(r"\d{4}-?\d{2}-?\d{2}|\d{2}-\d{4}")
+
 
 def _wizard_defaults() -> dict[str, str]:
     """`{provider id: defaultModel}` as the SPA declares it."""
@@ -51,10 +54,11 @@ class TestTheTwoDefaultsAgree:
         [("anthropic", ANTHROPIC_DEFAULT), ("openai", OPENAI_DEFAULT), ("google", GOOGLE_DEFAULT)],
     )
     def test_no_default_carries_a_date(self, provider: str, engine_default: str):
-        """A dated snapshot id rots on the provider's retirement schedule.
+        """A dated snapshot id stops working on the provider's retirement schedule."""
+        assert not _DATED.search(engine_default), engine_default
 
-        `gemini-2.5-flash` was pinned until Google retired it for new users, and every fresh Google
-        install then 404'd on its first run with nothing in the UI explaining it. Aliases cannot fail
-        that way, so no default may carry an 8-digit date.
-        """
-        assert not re.search(r"\d{8}", engine_default), engine_default
+    @pytest.mark.parametrize(
+        "dated_id", ["claude-haiku-4-5-20251001", "gpt-4o-mini-2024-07-18", "gemini-2.5-flash-preview-05-2025"]
+    )
+    def test_the_date_pattern_sees_each_providers_way_of_writing_one(self, dated_id: str):
+        assert _DATED.search(dated_id)

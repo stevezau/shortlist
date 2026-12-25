@@ -2,15 +2,22 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from loguru import logger
 
 from shortlist.engine.curator.base import (
-    ThreadLocalTokens,
+    ThreadLocalTokenCounts,
     build_web_prompt,
     parse_web_titles,
 )
 from shortlist.engine.models import UserProfile
-from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
+from shortlist.engine.provider_calls import (
+    PROVIDER_MAX_RETRIES,
+    ProviderCall,
+    ProviderCallControls,
+    provider_call,
+)
 from shortlist.engine.taste import TastePrompt
 from shortlist.engine.web_guidance import Guidance
 
@@ -87,11 +94,10 @@ _TITLES_FORMAT: dict = {
 }
 
 
-class OpenAICurator:
+class OpenAICurator(ThreadLocalTokenCounts):
     name = "openai"
     supports_native_web_search = True  # Responses API web_search tool (see recommend_web)
-    last_tokens = ThreadLocalTokens()  # per-thread, so parallel per-user web search doesn't race
-    last_output_tokens = ThreadLocalTokens()
+    can_complete = True
     # A reasoning effort on the gpt-6 family: sent until a 400 names the parameter, then dropped for
     # the life of this curator (same idea as `_schema_supported`).
     _reasoning_supported = True
@@ -102,7 +108,7 @@ class OpenAICurator:
         model: str = DEFAULT_MODEL,
         timeout: float = 60.0,
         base_url: str | None = None,
-        max_retries: int = 2,
+        max_retries: int = PROVIDER_MAX_RETRIES,
         follow_redirects: bool = True,
         provider_controls: ProviderCallControls | None = None,
     ):
@@ -168,6 +174,20 @@ class OpenAICurator:
         self._reasoning_supported = False
         return True
 
+    def _send_with_reasoning(self, create: Callable, kwargs: dict, key: str):
+        """``create(**kwargs)``, sent once more without ``key`` when the model rejects the reasoning effort.
+
+        Never on a bounded run: its budget counted one request.
+        """
+        import openai
+
+        try:
+            return create(**kwargs)
+        except openai.OpenAIError as e:
+            if key not in kwargs or self._provider_controls is not None or not self._reasoning_rejected(e):
+                raise
+            return create(**{name: value for name, value in kwargs.items() if name != key})
+
     def ping(self) -> str:
         """A cheap "does this key work" probe. The Settings card fires it automatically.
 
@@ -178,24 +198,14 @@ class OpenAICurator:
         it on reasoning first and would otherwise return an empty string, which reads as a failure
         too. Both spellings are accepted by the 4-series, so this is safe for every model.
         """
-        kwargs: dict = {}
+        kwargs: dict = {
+            "model": self._model,
+            "max_completion_tokens": 256,
+            "messages": [{"role": "user", "content": "Reply with the single word: ready"}],
+        }
         if self._sets_reasoning_effort():
             kwargs["reasoning_effort"] = "none"
-        try:
-            r = self._client.chat.completions.create(
-                model=self._model,
-                max_completion_tokens=256,
-                messages=[{"role": "user", "content": "Reply with the single word: ready"}],
-                **kwargs,
-            )
-        except Exception as e:
-            if not kwargs or not self._reasoning_rejected(e):
-                raise
-            r = self._client.chat.completions.create(
-                model=self._model,
-                max_completion_tokens=256,
-                messages=[{"role": "user", "content": "Reply with the single word: ready"}],
-            )
+        r = self._send_with_reasoning(self._client.chat.completions.create, kwargs, "reasoning_effort")
         return r.choices[0].message.content or ""
 
     def list_models(self) -> list[str]:
@@ -226,6 +236,7 @@ class OpenAICurator:
         """
         import openai
 
+        self._record_tokens()
         system, user = build_web_prompt(profile, seeds, k, guidance=guidance, taste=taste)
         try:
             r = self._web_search_call(system, user, with_schema=self._schema_supported)
@@ -233,37 +244,44 @@ class OpenAICurator:
             if self._provider_controls is not None:
                 logger.warning("llm_web (openai) failed ({})", type(e).__name__)
                 return []
-            # Already schema-less, or the request got no answer about itself: the fault is not the format.
-            if not self._schema_supported or self._got_no_answer(e):
+            # Already schema-less, or the failure says nothing about the schema: dropping it cannot help.
+            if not self._schema_supported or self._says_nothing_about_schema(e):
                 logger.warning("llm_web (openai): {}", e)
                 return []
-            # A model that rejects the schema rejects it every time. Remembering means one wasted
-            # request per process rather than one per user per night, seen only at DEBUG.
             logger.debug("llm_web (openai) structured attempt failed ({}); retrying without a schema", type(e).__name__)
-            self._schema_supported = False
             try:
                 r = self._web_search_call(system, user, with_schema=False)
             except openai.OpenAIError as retry_error:
                 logger.warning("llm_web (openai): {}", retry_error)
                 return []
+            # Only a reply without the schema shows the schema was the fault: a request rejected for its own
+            # content fails both ways. A model that rejects it does so every time, so it is remembered.
+            self._schema_supported = False
         usage = getattr(r, "usage", None)
-        if usage is not None:
-            self.last_tokens = getattr(usage, "total_tokens", 0) or 0
-            # Responses API: `output_tokens` already includes any reasoning tokens.
-            self.last_output_tokens = getattr(usage, "output_tokens", 0) or 0
+        # Responses API: `output_tokens` already includes any reasoning tokens.
+        self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "output_tokens", 0) or 0)
         return parse_web_titles(getattr(r, "output_text", "") or "", k)
 
     @staticmethod
-    def _got_no_answer(error: Exception) -> bool:
-        """True for a failure that says nothing about the request: a timeout, a dropped connection, a 429 or a 5xx.
+    def _says_nothing_about_schema(error: Exception) -> bool:
+        """True for a timeout, a dropped connection, a 429, a 5xx, a refused key or an unknown model.
 
-        The SDK has retried each of these already. Reading one as a rejected schema repeated the whole
-        request without it, searches and all, and left the schema off for the rest of the run: a
-        timeout cost six requests and 360s (#198).
+        The SDK has already retried the transient ones. Reading a timeout as a rejected schema repeated
+        the whole request without it, searches and all: six requests and 360s (#198).
         """
         import openai
 
-        return isinstance(error, (openai.APIConnectionError, openai.RateLimitError, openai.InternalServerError))
+        return isinstance(
+            error,
+            (
+                openai.APIConnectionError,
+                openai.RateLimitError,
+                openai.InternalServerError,
+                openai.AuthenticationError,
+                openai.PermissionDeniedError,
+                openai.NotFoundError,
+            ),
+        )
 
     def _web_search_call(self, system: str, user: str, *, with_schema: bool):
         """One Responses API call with the web-search tool, optionally under a response schema.
@@ -281,8 +299,6 @@ class OpenAICurator:
         tidy parsing (which `parse_web_titles` already handles) while losing the search costs the
         whole source.
         """
-        import openai
-
         kwargs: dict = {
             "model": self._model,
             "instructions": system,
@@ -316,13 +332,7 @@ class OpenAICurator:
                 native_tool_uses=kwargs.get("max_tool_calls"),
             ),
         ):
-            try:
-                return self._client.responses.create(**kwargs)
-            except openai.OpenAIError as e:
-                if "reasoning" not in kwargs or controls is not None or not self._reasoning_rejected(e):
-                    raise
-                del kwargs["reasoning"]
-                return self._client.responses.create(**kwargs)
+            return self._send_with_reasoning(self._client.responses.create, kwargs, "reasoning")
 
     def _send_model(self) -> str:
         """The model name to send on a request. Overridden by the compatible provider, which resolves
@@ -333,6 +343,7 @@ class OpenAICurator:
         """Plain completion (no tools) — the external-search ``llm_web`` path (see base.complete)."""
         import openai
 
+        self._record_tokens()
         kwargs: dict = {}
         controls = self._provider_controls
         if controls is not None:
@@ -355,18 +366,14 @@ class OpenAICurator:
                 ),
             ):
                 messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
-                try:
-                    r = self._client.chat.completions.create(model=model, messages=messages, **kwargs)
-                except openai.OpenAIError as e:
-                    if "reasoning_effort" not in kwargs or controls is not None or not self._reasoning_rejected(e):
-                        raise
-                    del kwargs["reasoning_effort"]
-                    r = self._client.chat.completions.create(model=model, messages=messages, **kwargs)
+                r = self._send_with_reasoning(
+                    self._client.chat.completions.create,
+                    {"model": model, "messages": messages, **kwargs},
+                    "reasoning_effort",
+                )
         except openai.OpenAIError as e:
             logger.warning("complete (openai): {}", e)
             return ""
         usage = getattr(r, "usage", None)
-        if usage is not None:
-            self.last_tokens = getattr(usage, "total_tokens", 0) or 0
-            self.last_output_tokens = getattr(usage, "completion_tokens", 0) or 0
+        self._record_tokens(getattr(usage, "total_tokens", 0) or 0, getattr(usage, "completion_tokens", 0) or 0)
         return r.choices[0].message.content or ""
