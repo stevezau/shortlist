@@ -691,6 +691,81 @@ describe("describeChange — resuming a person", () => {
   });
 });
 
+describe("describeChange — the day schedule, a muted row and the watching account", () => {
+  const rows = { row: (slug: string) => (slug === "kids" ? "Kids night" : undefined) };
+  const report = { planned: 12, applied: 12, unreachable: 0, failed: 0, verify_mismatched: 0, errors: [] as string[] };
+
+  it("names the rows a day schedule turned over (jobs.py:_rows_visibility)", () => {
+    const message = { scheduled: ["kids"], row: null, collections: 3, dry_run: false };
+
+    expect(describeChange(event("rows.visibility", message), rows)).toEqual({
+      who: "Kids night",
+      what: "Day and season schedule",
+      change: "Today's schedule applied to 3 collections",
+    });
+  });
+
+  it("says what a day schedule preview would do, and where a failed pass stopped", () => {
+    const preview = { scheduled: ["kids"], row: "kids", collections: 0, dry_run: true };
+    const broken = { scheduled: ["kids"], row: null, collections: 1, dry_run: false, error: "Timeout: slow" };
+
+    expect(describeChange(event("rows.visibility", preview), rows).change).toBe("Would apply today's schedule to 1 row");
+    expect(describeChange(event("rows.visibility", broken, "warning"), rows).change).toBe(
+      "Couldn't finish: Timeout: slow. Collections updated first: 1",
+    );
+  });
+
+  it("says a muted row was removed for one person (person_row_overrides.py)", () => {
+    const message = { slug: "kids", removed: ["Kids night"], dry_run: false, error: null };
+
+    expect(describeChange(event("user.row_override.mute", message), rows)).toEqual({
+      who: "Kids night",
+      what: "Muted for one person",
+      change: "Removed from Plex: Kids night",
+    });
+  });
+
+  it("counts a copy of watch history, and marks a short one as failed (jobs.py:_watching_account_transfer)", () => {
+    const done = event("watching_account.transfer", { ...report, marks: 12, dry_run: false });
+    const short = event("watching_account.transfer", { ...report, applied: 9, failed: 3, dry_run: false }, "warning");
+
+    expect(describeChange(done)).toEqual({
+      who: "Watching account",
+      what: "Watch history copied",
+      change: "12 of 12 changes made",
+    });
+    expect(changeFailed(done)).toBe(false);
+    expect(describeChange(short).change).toBe("9 of 12 changes made; 3 failed");
+    expect(changeFailed(short)).toBe(true);
+  });
+
+  it("says where an interrupted copy stopped (watching_account.py:_audit_interrupted)", () => {
+    const stopped = event("watching_account.transfer", { ...report, applied: 4, error: "TimeoutError" }, "error");
+
+    expect(describeChange(stopped).change).toBe("Stopped partway (TimeoutError): 4 of 12 changes made");
+  });
+
+  it("says what an undo restored, or would, and why one did not finish (jobs.py:_watching_account_undo)", () => {
+    const preview = event("watching_account.undo", { ...report, applied: 0, dry_run: true });
+    const incomplete = event("watching_account.undo", {
+      ...report,
+      errors: ["the restore did not complete, so this transfer can still be undone"],
+      dry_run: false,
+    });
+
+    expect(describeChange(preview)).toEqual({
+      who: "Watching account",
+      what: "Copy undone",
+      change: "Would make 12 changes",
+    });
+    expect(changeFailed(preview)).toBe(false);
+    expect(describeChange(incomplete).change).toBe(
+      "12 of 12 changes made; the restore did not complete, so this transfer can still be undone",
+    );
+    expect(changeFailed(incomplete)).toBe(true);
+  });
+});
+
 describe("jobLabel", () => {
   it.each([
     ["sync.check", "Check and fix rows on Plex"],

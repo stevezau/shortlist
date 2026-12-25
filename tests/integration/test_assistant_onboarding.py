@@ -20,8 +20,8 @@ from shortlist.server.db.models import Job, User
 from shortlist.server.main import create_app
 from tests.e2e.conftest import _make_fake_tmdb
 from tests.fakes.fake_plex import make_fake_plex, make_fake_plextv, seed_state
+from tests.integration.assistant_wire_support import McpWire, _idle_watch_stream, _wait_for_operation
 from tests.integration.conftest import _wait_for_idle_jobs
-from tests.integration.test_assistant_mcp_tool_matrix import McpWire, _idle_watch_stream, _wait_for_operation
 from tests.uvicorn_thread import UvicornThread
 
 pytestmark = pytest.mark.integration
