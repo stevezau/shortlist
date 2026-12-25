@@ -543,7 +543,7 @@ class TestUsersApi:
         plex.find_owned_collections.side_effect = lambda s, label: (
             [SimpleNamespace(title="✨ Picked for You" + row_marker(0))] if label == f"shortlist_{slug}" else []
         )
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
+        plex.delete_owned_collection.side_effect = lambda c: deleted.append(c.title)
         ctx = SimpleNamespace(plex=plex, config=EngineConfig())
         monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **kw: ctx)
 
@@ -642,7 +642,7 @@ class TestUsersApi:
         plex = MagicMock()
         plex.sections.return_value = [SimpleNamespace(title="Movies", key="1", type="movie")]
         plex.find_owned_collections.side_effect = lambda section, label: [SimpleNamespace(title=label, _label=label)]
-        plex.delete_owned_collection.side_effect = lambda collection, prefix: removed_labels.append(collection._label)
+        plex.delete_owned_collection.side_effect = lambda collection: removed_labels.append(collection._label)
         ctx = SimpleNamespace(plex=plex, config=EngineConfig())
         monkeypatch.setattr(client.app.state.run_service, "build_context", lambda **kw: ctx)
 

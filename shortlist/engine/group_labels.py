@@ -180,7 +180,7 @@ def backfill_group_labels(ctx: EngineContext, report: RunReport) -> None:
         return
     ctx.plex.invalidate_collections_cache()
     owners = _owners(ctx)
-    owned = {slug: row for slug, row in ctx.plex.owned_collections(LABEL_PREFIX).items() if slug in owners}
+    owned = {slug: row for slug, row in ctx.plex.owned_collections().items() if slug in owners}
     _record_conflicts(owned, report)
     adds: dict[tuple[str, str], list[int]] = defaultdict(list)
     removes: dict[tuple[str, str], list[int]] = defaultdict(list)

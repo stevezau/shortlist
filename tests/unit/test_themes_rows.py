@@ -419,7 +419,7 @@ class TestOtherRowsClaimAThemedTitle:
             def find_owned_collections(self, section, label):
                 return [ai_collection] if section.key == tv.key else []
 
-            def delete_owned_collection(self, collection, prefix):
+            def delete_owned_collection(self, collection):
                 deleted.append(collection.title)
 
             def sections(self):

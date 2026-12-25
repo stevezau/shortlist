@@ -39,6 +39,7 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
     WrittenDetails,
+    owner_labels,
 )
 from shortlist.engine.placeholders import (
     fill_season,
@@ -197,7 +198,7 @@ def _reclaim_orphaned_name(
             section,
             title,
             create=lambda: plex.create_collection(section, title, [spare_item]),
-            delete=lambda stray: plex.delete_owned_collection(stray, LABEL_PREFIX),
+            delete=lambda stray: plex.delete_owned_collection(stray),
         )
         freed = f"{FREED_NAME_PREFIX}{uuid.uuid4().hex[:12]}{marker}"
         helper.editTitle(freed)
@@ -216,7 +217,7 @@ def _reclaim_orphaned_name(
         if helper is not None:
             try:
                 try:
-                    plex.delete_owned_collection(helper, LABEL_PREFIX)
+                    plex.delete_owned_collection(helper)
                 except PermissionError:
                     # Created by this very call, so ours whatever its title says: its own rename failed and
                     # left it on the row's name with no marker and no label, which is all that check reads.
@@ -305,7 +306,7 @@ def _rebuild_under_name(
             on_failure(reason)
         return None
     try:
-        row.plex.delete_owned_collection(old, LABEL_PREFIX)
+        row.plex.delete_owned_collection(old)
     except Exception as exc:
         logger.warning(
             "{}: rebuilt the row as '{}' in '{}' but could not delete the old collection (ratingKey {}, {}). "
@@ -1213,7 +1214,7 @@ def remove_row(
                     "[dry-run] {}: would remove row '{}' in '{}'", profile.username, removed_title, section.title
                 )
             else:
-                plex.delete_owned_collection(collection, LABEL_PREFIX)
+                plex.delete_owned_collection(collection)
                 logger.info("{}: removed row '{}' in '{}'", profile.username, removed_title, section.title)
                 # Only on a REAL delete: a dry run leaves the collection there, so its ledger entry
                 # is still the truth and forgetting it would blind the next real reconcile.
@@ -1267,7 +1268,7 @@ def remove_row_collections(
     exception part-way through, so the caller can still audit and forget exactly what went (rule 10). A
     dry run adds nothing to it.
     """
-    if not label.lower().startswith(f"{LABEL_PREFIX}_"):
+    if not owner_labels([label]):
         # Lowercased because `find_owned_collections` matches case-insensitively and `User.label`
         # stores the Plex TITLE-CASED form ("Shortlist_sarah") — a caller passing that would
         # otherwise get a silent empty list back and leave the collections on Plex for ever.
@@ -1293,7 +1294,7 @@ def remove_row_collections(
             if dry_run:
                 logger.info("[dry-run] would remove '{}' in '{}' (label {})", display, section.title, label)
             else:
-                plex.delete_owned_collection(collection, LABEL_PREFIX)
+                plex.delete_owned_collection(collection)
                 logger.info("removed '{}' in '{}' (label {})", display, section.title, label)
                 if gone is not None:
                     gone.append((str(section.key), display))
@@ -1315,7 +1316,7 @@ def reset_row_posters(
     marker-stripped titles (per-person rows), or ``None`` resets every collection under ``label``
     (a shared row's single membership). ``claimed_titles`` are never matched, exactly as in
     `remove_row_collections`. Returns the library titles reset (or that would be)."""
-    if not label.lower().startswith(f"{LABEL_PREFIX}_"):
+    if not owner_labels([label]):
         # Lowercased like the other two guards — Plex stores the label title-cased, and a
         # case-sensitive test would turn a legitimate reset into a silent no-op. Defensive: both
         # callers build the label lowercase today.
@@ -1377,9 +1378,8 @@ def _apply_shortlist_label(plex: PlexClient, collection, username: str, *, group
     about the create path's delete-on-failure (this runs outside that ``try``) — it is that a label
     which only affects shelf tidiness must never fail a delivery that already reached Plex.
     """
-    owner_prefix = f"{LABEL_PREFIX}_".lower()
     known = [t.tag for t in getattr(collection, "labels", []) or []]
-    if not any(t.lower().startswith(owner_prefix) for t in known):
+    if not owner_labels(known):
         # Either a genuinely unlabelled collection (which we never create) or an empty label read.
         # Both mean the PUT below would drop whatever is really on the row.
         logger.warning(
@@ -1478,7 +1478,7 @@ def _create_labelled_collection(row: _RowWrite) -> tuple[str, object, list[int]]
             if plex_sort is not None
             else plex.create_collection(section, title, items)
         ),
-        delete=lambda stray: plex.delete_owned_collection(stray, LABEL_PREFIX),
+        delete=lambda stray: plex.delete_owned_collection(stray),
     )
     try:
         # BOTH labels in one PUT. A label write costs ~9.3s on a big library whatever it carries,
@@ -1666,7 +1666,7 @@ def _delete_strays(
             )
         else:
             try:
-                plex.delete_owned_collection(other, LABEL_PREFIX)
+                plex.delete_owned_collection(other)
             except Exception as exc:
                 # Rule 9: `failure_summary` keeps the message, which can carry a tokened URL, out of the log.
                 logger.warning(
@@ -2218,7 +2218,7 @@ def _deliver_one(
             display,
             section.title,
         )
-        plex.delete_owned_collection(collection, LABEL_PREFIX)
+        plex.delete_owned_collection(collection)
         stored, collection, vanished = _create_labelled_collection(row)
         diff.rating_key = _rating_key(collection)
         diff.delivered_keys = [p.rating_key for p in picks if p.rating_key not in set(vanished)]
@@ -2265,11 +2265,11 @@ def _confirm_orphan_twice(plex: PlexClient, collection, delay_s: float) -> bool:
     a deletion, because the sweep holds no state across nights to compare against. It converts a
     sub-second race into one that has to survive real wall-clock time.
     """
-    if not plex.confirm_unlabelled(collection, LABEL_PREFIX):
+    if not plex.confirm_unlabelled(collection):
         return False
     if delay_s:
         time.sleep(delay_s)
-    return plex.confirm_unlabelled(collection, LABEL_PREFIX)
+    return plex.confirm_unlabelled(collection)
 
 
 def sweep_broken_rows(
@@ -2319,7 +2319,6 @@ def sweep_broken_rows(
     any of which can raise — and a leaking row must not survive the night because a rate limit
     stopped us from computing what to put in the row that replaces it.
     """
-    prefix = f"{LABEL_PREFIX}_".lower()
     markers = markers or {}
     slug_by_marker = {marker: slug for slug, marker in markers.items()}  # attribute an unlabelled orphan
     deleted = {} if deleted is None else deleted
@@ -2333,7 +2332,7 @@ def sweep_broken_rows(
     labelled_seen = 0
     for section in plex.sections():
         for collection in section.collections():
-            label = next((t.tag for t in collection.labels if t.tag.lower().startswith(prefix)), None)
+            label = next(iter(owner_labels(t.tag for t in collection.labels)), None)
             labelled_seen += label is not None
             walked.append((section, collection, label))
     orphan_candidates = sum(1 for _s, c, label in walked if label is None and has_marker(c.title))
@@ -2402,10 +2401,10 @@ def sweep_broken_rows(
             )
             title = collection.title
             if not dry_run:
-                plex.delete_owned_collection(collection, LABEL_PREFIX)
+                plex.delete_owned_collection(collection)
             deleted.setdefault(orphan_slug, []).append(title)
             continue
-        slug = label[len(prefix) :].lower()
+        slug = label[len(LABEL_PREFIX) + 1 :].lower()
         marker = markers.get(slug)
         unhidable = not plex.matches_section(collection, section)
         shares_tag = marker is not None and not collection.title.endswith(marker)
@@ -2426,7 +2425,7 @@ def sweep_broken_rows(
         # the delete the object no longer refers to anything on the server.)
         title = collection.title
         if not dry_run:
-            plex.delete_owned_collection(collection, LABEL_PREFIX)
+            plex.delete_owned_collection(collection)
         deleted.setdefault(
             f"{FREED_NAME_HELPER_KEY}{slug}" if leftover_helper and not (unhidable or shares_tag) else slug, []
         ).append(title)
