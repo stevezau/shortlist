@@ -12,7 +12,8 @@ import pytest
 
 from tests.unit.git_support import git, init_repo
 
-SCRIPT = Path(__file__).parents[2] / ".claude" / "hooks" / "review_paths.py"
+REPO = Path(__file__).parents[2]
+SCRIPT = REPO / ".claude" / "hooks" / "review_paths.py"
 spec = importlib.util.spec_from_file_location("review_paths", SCRIPT)
 review_paths = importlib.util.module_from_spec(spec)
 sys.modules["review_paths"] = review_paths
@@ -275,6 +276,12 @@ class TestNeedsOpusSafety:
 
     def test_no_paths_do_not(self):
         assert not review_paths.needs_opus_safety([])
+
+    def test_every_listed_path_exists(self):
+        # A renamed or split module would otherwise drop to the cheaper review without a word.
+        missing = [path for path in review_paths.OPUS_SAFETY_PATHS if not (REPO / path).exists()]
+
+        assert missing == []
 
 
 class TestCli:
