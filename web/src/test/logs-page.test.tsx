@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import type { LogLine, LogPage } from "@/lib/types";
@@ -58,6 +58,7 @@ function renderPage() {
 
 describe("LogsPage", () => {
   beforeEach(() => getLogs.mockReset());
+  afterEach(() => vi.unstubAllGlobals());
 
   it("pauses following when the reader scrolls up and resumes at the latest line", async () => {
     getLogs.mockResolvedValue(page([line()]));
@@ -265,6 +266,5 @@ describe("LogsPage", () => {
     release(
       new Response("zip", { headers: { "content-type": "application/zip" } }),
     );
-    vi.unstubAllGlobals();
   });
 });
