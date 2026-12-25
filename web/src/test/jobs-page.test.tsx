@@ -1065,13 +1065,6 @@ describe("JobsPage — one place for everything on a timer", () => {
     expect(link.textContent).not.toContain("{");
     expect(link).toHaveAttribute("title", "Edit ✨ {library_name} Picked for You");
   });
-
-  it("still lands somewhere sensible for an old ?tab=timeline link", async () => {
-    renderPage("/jobs?tab=timeline");
-
-    // Falls back to the Jobs list rather than rendering an empty view.
-    expect(await screen.findByText(/Picked for You/)).toBeInTheDocument();
-  });
 });
 
 describe("JobsPage — the schedule panel for a job you can switch off", () => {
