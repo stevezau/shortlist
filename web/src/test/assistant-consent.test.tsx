@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import type * as QueriesModule from "@/lib/queries";
 import type { AssistantConsentFlow, AssistantGrant, AssistantStatus } from "@/lib/types";
 import { AssistantConsentPage } from "@/pages/assistant-consent";
@@ -34,6 +35,11 @@ const READ_ONLY: AssistantConsentFlow["read_only_scopes"] = [
 function flow(requested_scopes: AssistantConsentFlow["requested_scopes"]): AssistantConsentFlow {
   return { flow_id: "flow", csrf_token: "csrf", client: { id: "client", name: "Claude" }, requested_scopes, read_only_scopes: READ_ONLY, resource: "https://shortlist.example/mcp", expires_at: "2026-10-10T00:00:00Z" };
 }
+const savedGrant = {
+  id: "existing", client_id: "client", name: "Restricted Claude", access_role: null, capabilities: ["instance.read"],
+  full_management: false, requires_access_approval: false, revoked_at: null, expires_at: null,
+  constraints: { owner_managed: false, max_provider_calls: 5 },
+} as AssistantGrant;
 function renderConsent() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><AssistantConsentPage /></QueryClientProvider>);
@@ -104,16 +110,38 @@ describe("two-role OAuth owner consent", () => {
   it("reuses a limited existing grant without upgrading or changing historical quota", async () => {
     const user = userEvent.setup();
     beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
-    getAssistantGrants.mockResolvedValue([{
-      id: "existing", client_id: "client", name: "Restricted Claude", access_role: null, capabilities: ["instance.read"],
-      full_management: false, requires_access_approval: false, revoked_at: null, expires_at: null,
-      constraints: { owner_managed: false, max_provider_calls: 5 },
-    } as AssistantGrant]);
+    getAssistantGrants.mockResolvedValue([savedGrant]);
     renderConsent();
     expect(await screen.findByText(/This sign-in is read-only/)).toBeVisible();
     expect(screen.getByText(/saved connection keeps its existing access/)).toBeVisible();
     await user.click(await allowButton());
     await waitFor(() => expect(decideAssistantConsent).toHaveBeenCalledWith({ flow_id: "flow", csrf_token: "csrf", approved: true, grant_id: "existing" }));
     expect(createAssistantGrant).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["no saved connection", []],
+    ["a saved connection it could reuse", [savedGrant]],
+  ])("denies without creating or naming a grant, with %s", async (_case, grants) => {
+    const user = userEvent.setup();
+    beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
+    getAssistantGrants.mockResolvedValue(grants);
+    renderConsent();
+    await allowButton();
+    await user.click(screen.getByRole("button", { name: "Deny" }));
+    await waitFor(() => expect(decideAssistantConsent).toHaveBeenCalledWith({ flow_id: "flow", csrf_token: "csrf", approved: false, grant_id: null }));
+    expect(createAssistantGrant).not.toHaveBeenCalled();
+  });
+
+  it("says why a decision was refused and lets the owner choose again", async () => {
+    const user = userEvent.setup();
+    beginAssistantConsent.mockResolvedValue(flow(["instance.read"]));
+    decideAssistantConsent.mockRejectedValue(new ApiError(409, "This authorization request has expired."));
+    renderConsent();
+    await allowButton();
+    await user.click(screen.getByRole("button", { name: "Deny" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("This authorization request has expired.");
+    expect(screen.getByRole("button", { name: "Deny" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Allow connection" })).toBeEnabled();
   });
 });
