@@ -1861,11 +1861,18 @@ def _find_this_rows_collection(
 
 
 def _kept_row_diff(
-    plex: PlexClient, old, display: str, label: str, profile: UserProfile, items: list
+    plex: PlexClient, old, label: str, profile: UserProfile, items: list
 ) -> tuple[CollectionDiff, str, object]:
-    """The result for a row left exactly as it is tonight: no membership write, its label confirmed."""
+    """The result for a row left exactly as it is tonight: no membership write, its label confirmed.
+
+    Recorded under the title Plex holds, not tonight's rendering: the reconcile finds a `{top_seed}` row by its
+    recorded title, and the sort title is built from it.
+    """
     diff = CollectionDiff(
-        kept=[i.title for i in items], collection_title=display, rating_key=_rating_key(old), membership_unchanged=True
+        kept=[i.title for i in items],
+        collection_title=strip_marker(old.title),
+        rating_key=_rating_key(old),
+        membership_unchanged=True,
     )
     diff.delivered_keys = [i.ratingKey for i in items]
     return diff, plex.stored_label(old, label, required=_required_group_labels(profile)), old
@@ -1986,7 +1993,7 @@ def _switch_who_sorts(
         sorter,
         reasons[0],
     )
-    return _kept_row_diff(plex, old, display, label, profile, old_items)
+    return _kept_row_diff(plex, old, label, profile, old_items)
 
 
 def _create_row(
@@ -2338,7 +2345,7 @@ def _deliver_one(
             display,
             section.title,
         )
-        return _kept_row_diff(plex, collection, display, label, profile, existing_items)
+        return _kept_row_diff(plex, collection, label, profile, existing_items)
     if on_write is not None and (add_items or to_remove_count):
         on_write({"row": display, "library": section.title, "adding": len(add_items), "removing": to_remove_count})
     try:

@@ -494,6 +494,28 @@ class TestThisRowsOwnCollectionBeatsAClaimedTitle:
         other_rows.editTitle.assert_not_called()
 
 
+class TestAKeptRowIsRecordedUnderTheNameItHas:
+    def test_a_failed_switch_records_the_old_rows_title_not_tonights(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=False, title="Last week's name"), movies)
+        plex.create_smart_collection.side_effect = RuntimeError("(500) server error")
+
+        breakdown: list[dict] = []
+
+        deliver_rows(
+            plex,
+            profile,
+            picks(),
+            engine_config,
+            _spec(),
+            order_work=[],
+            delivered_keys={"1": 555},
+            breakdown=breakdown,
+        )
+
+        assert [e["row_title"] for e in breakdown if e["library_key"] == "1"] == ["Last week's name"]
+
+
 class TestAnEmptyRuleIsNeverWritten:
     def test_a_row_whose_every_pick_vanished_is_left_as_it_is(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
