@@ -15761,7 +15761,7 @@
     },
     "/api/collections/{collection_id}/rename": {
       "post": {
-        "description": "Rename this row's collections on Plex, streaming SSE events as each user's collection is\nrenamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is\nbusy changing Plex the rename is queued, and the stream is one event whose `error` says so.",
+        "description": "Rename this row's collections on Plex, streaming SSE events as each user's collection is\nrenamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is\nbusy changing Plex the rename is queued, and the stream is one event with `queued` set and the reason in `error`.",
         "operationId": "rename_collection_stream_api_collections__collection_id__rename_post",
         "parameters": [
           {

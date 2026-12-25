@@ -458,7 +458,7 @@ export interface paths {
          * Rename Collection Stream
          * @description Rename this row's collections on Plex, streaming SSE events as each user's collection is
          *     renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is
-         *     busy changing Plex the rename is queued, and the stream is one event whose `error` says so.
+         *     busy changing Plex the rename is queued, and the stream is one event with `queued` set and the reason in `error`.
          */
         post: operations["rename_collection_stream_api_collections__collection_id__rename_post"];
         delete?: never;
