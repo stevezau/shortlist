@@ -2113,16 +2113,21 @@ def _ledger_keys(
     }
 
 
-def _other_rows_keys(ctx: EngineContext, user: UserProfile, spec: RowSpec) -> dict[str, frozenset[int]]:
-    """{section key -> ratingKeys} the delivery ledger gives this user's OTHER rows.
+def _other_rows_keys(
+    ctx: EngineContext, user: UserProfile, spec: RowSpec, *, claimed_this_run: set[tuple[str, int]] | None = None
+) -> dict[str, frozenset[int]]:
+    """{section key -> ratingKeys} of this user's OTHER rows: the delivery ledger's, and what this run has
+    already written for them (`_claimed_this_run`), which the ledger does not hold yet.
 
-    Delivery's duplicate cleanup never deletes one of these: two rows rendering one title in a library look
-    like each other's strays, and deleting would make them rebuild each other every night.
+    Delivery never writes, rebuilds or deletes one of these: two rows rendering one title in a library look
+    like each other's collection.
     """
     keys: dict[str, set[int]] = {}
     for row_slug, section_key, key in _ledger_entries(ctx, user):
         if row_slug != spec.slug:
             keys.setdefault(section_key, set()).add(key)
+    for section_key, key in claimed_this_run or ():
+        keys.setdefault(section_key, set()).add(key)
     return {section_key: frozenset(found) for section_key, found in keys.items()}
 
 
@@ -3991,7 +3996,9 @@ def _deliver_row(
             # breakdown is the record of what this run has already written, so excluding it
             # closes that window outright.
             delivered_keys=_ledger_keys(ctx, user, spec, claimed_this_run=claimed_this_run),
-            other_rows_keys=_other_rows_keys(ctx, user, spec),
+            other_rows_keys=_other_rows_keys(
+                ctx, user, spec, claimed_this_run=_claimed_this_run(user_report, other_than=spec.slug)
+            ),
             dry_run=cfg.dry_run,
             stored_labels=stored_labels,
             diff=user_report.diff,
@@ -4594,8 +4601,9 @@ def _explain_empty_user(
         )
 
 
-def _claimed_this_run(user_report) -> set[tuple[str, int]]:
-    """(library_key, ratingKey) pairs this run has already delivered to for this user.
+def _claimed_this_run(user_report, *, other_than: str | None = None) -> set[tuple[str, int]]:
+    """(library_key, ratingKey) pairs this run has already delivered to for this user, for any row or, with
+    ``other_than``, for every row but that one.
 
     Delivery may retitle a collection the ledger names — so a key that has ALREADY been written this
     run must not be offered to a second row, or the later row takes over the earlier one's brand-new
@@ -4604,7 +4612,7 @@ def _claimed_this_run(user_report) -> set[tuple[str, int]]:
     return {
         (str(entry.get("library_key") or ""), int(entry.get("rating_key") or 0))
         for entry in (user_report.breakdown or [])
-        if entry.get("rating_key")
+        if entry.get("rating_key") and (other_than is None or entry.get("row_slug") != other_than)
     }
 
 

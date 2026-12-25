@@ -6,6 +6,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+import requests
 
 from shortlist.engine import delivery
 from shortlist.engine.clients.plex_pms import PlexClient
@@ -616,8 +617,9 @@ class TestAClaimedCollectionIsNeverRebuilt:
         )
 
         plex.delete_owned_collection.assert_not_called()
-        assert plex.create_smart_collection.call_args.args[3] == RATING
-        assert diff.created is True
+        # Nor duplicated: Plex tags collections by title, so a second one would share this one's items.
+        plex.create_smart_collection.assert_not_called()
+        assert diff.created is False
 
 
 class TestAPlexErrorNeverReachesTheLog:
@@ -690,3 +692,71 @@ class TestSortsInPlainWords:
 
         assert any("shuffle -> Plex rating" in line for line in lines), lines
         assert not any("audienceRating" in line for line in lines), lines
+
+
+class TestARowWhoseOldTitlesCannotBeRead:
+    """A rebuild reads the old row's titles first. A row recorded as kept with none would be a false record."""
+
+    @staticmethod
+    def _unreadable(movies, shows, error: Exception):
+        plex, profile = _plex(movies, shows), make_profile()
+        old = _existing(profile, smart=False)
+        old.items.side_effect = error
+        _with_existing(plex, old, movies)
+        return plex, profile, old
+
+    def test_a_timeout_goes_to_the_delivery_retry_before_anything_is_written(self, engine_config, movies, shows):
+        plex, profile, _old = self._unreadable(movies, shows, requests.exceptions.ReadTimeout("busy"))
+
+        with pytest.raises(requests.exceptions.ReadTimeout):
+            deliver_rows(plex, profile, picks(), engine_config, _spec())
+
+        plex.create_smart_collection.assert_not_called()
+        plex.delete_owned_collection.assert_not_called()
+
+    def test_another_failure_still_rebuilds_the_row(self, engine_config, movies, shows):
+        plex, profile, old = self._unreadable(movies, shows, RuntimeError("(404) not_found"))
+
+        diff, _ = deliver_rows(plex, profile, picks(), engine_config, _spec())
+
+        assert diff.created is True
+        assert plex.delete_owned_collection.call_args.args[0] is old
+
+    def test_and_raises_when_the_rebuild_fails_too(self, engine_config, movies, shows):
+        plex, profile, _old = self._unreadable(movies, shows, RuntimeError("(404) not_found"))
+        plex.create_smart_collection.side_effect = RuntimeError("PMS refused")
+        breakdown: list[dict] = []
+
+        with pytest.raises(RuntimeError, match="not_found"):
+            deliver_rows(plex, profile, picks(), engine_config, _spec(), breakdown=breakdown)
+
+        assert breakdown == []
+        plex.delete_owned_collection.assert_not_called()
+
+
+class TestAnotherRowStillWearsThisRowsName:
+    def test_the_row_is_left_for_a_later_run_and_nothing_is_written(self, engine_config, movies, shows):
+        plex, profile = _plex(movies, shows), make_profile()
+        _with_existing(plex, _existing(profile, smart=False), movies)
+        breakdown: list[dict] = []
+
+        lines = _log_lines(
+            lambda: deliver_rows(
+                plex,
+                profile,
+                picks(),
+                engine_config,
+                _spec(sorted_by="shortlist"),
+                other_rows_keys={"1": frozenset({555})},
+                breakdown=breakdown,
+            ),
+            level="WARNING",
+        )
+
+        plex.create_collection.assert_not_called()
+        plex.create_smart_collection.assert_not_called()
+        plex.set_items.assert_not_called()
+        plex.delete_owned_collection.assert_not_called()
+        plex.stored_label.assert_not_called()
+        assert breakdown == []
+        assert any("another of their rows still has that name (ratingKey 555)" in line for line in lines), lines

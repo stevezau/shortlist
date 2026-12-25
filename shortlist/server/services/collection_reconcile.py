@@ -584,9 +584,7 @@ def remove_and_record(
     gone: list[tuple[str, str]] = []
     done = False
     try:
-        removed.extend(
-            remove_row_collections(ctx.plex, ctx.config, dry_run=dry_run, in_sections=in_sections, gone=gone, **match)
-        )
+        removed.extend(remove_row_collections(ctx.plex, dry_run=dry_run, in_sections=in_sections, gone=gone, **match))
         done = True
     finally:
         if not done:
@@ -863,13 +861,13 @@ def reconcile_row_removal(
     return dry_run
 
 
-def _reconcile_poster_reset(state, *, slug: str, build: str, reset: list[str]) -> bool:
+def _reconcile_poster_reset(state, *, slug: str, build: str, reset: list[str], failed: list[str]) -> bool:
     """Revert a row's Plex collections to their default artwork after it switches to 'Plex default'.
 
     Shared rows go by their own label (one membership, any title); per-person rows are found by the
-    titles this row's template renders to, plus whatever the latest run and the delivery ledger recorded
-    (the ledger is what names a ``{top_seed}`` or seasonal row the latest run did not build). Matched by title
-    only, unlike `reconcile_row_removal`, and scoped to that user's own label, so it only ever touches OUR
+    titles this row's template renders to, plus whatever the latest run and the delivery ledger recorded, and
+    by the ledger's ratingKeys as `reconcile_row_removal` finds them (the ledger is what names a ``{top_seed}``
+    or seasonal row the latest run did not build). Scoped to that user's own label, so it only ever touches OUR
     collections.
     Cosmetic + privacy-neutral, so gate-exempt. Runs in an executor.
 
@@ -881,29 +879,32 @@ def _reconcile_poster_reset(state, *, slug: str, build: str, reset: list[str]) -
     if build == "shared":
         reset.extend(
             reset_row_posters(
-                ctx.plex, ctx.config, label=f"{SHARED_LABEL_PREFIX}{slug}", displays=None, dry_run=dry_run
+                ctx.plex, label=f"{SHARED_LABEL_PREFIX}{slug}", displays=None, dry_run=dry_run, failed=failed
             )
         )
         return dry_run
     with state.sessions() as session:
         titles_by_user = _delivered_titles_by_user(session, slug)
         ledger_titles = _ledger_titles(session, slug)
+        keys_by_user = _ledger_keys(session, slug)
         users = _users_data(session)
         template = row_template(session, slug, state.secrets)
         other_rows = _other_rows(session, state.secrets, slug)
 
     def reset_for(user: dict, displays: set[str]) -> None:
         displays |= {title for (user_slug, _library), title in ledger_titles.items() if user_slug == user["slug"]}
-        if not displays:
+        rating_keys = keys_by_user.get(user["slug"], set())
+        if not displays and not rating_keys:
             return
         reset.extend(
             reset_row_posters(
                 ctx.plex,
-                ctx.config,
                 label=f"{LABEL_PREFIX}_{user['slug']}",
                 displays=displays,
                 dry_run=dry_run,
+                failed=failed,
                 claimed_titles=_claimed_titles(ctx, user, other_rows),
+                rating_keys=rating_keys,
             )
         )
 
@@ -915,6 +916,7 @@ async def run_poster_reset(state, *, slug: str, build: str, scope: str) -> tuple
     """Run ``_reconcile_poster_reset`` in an executor and audit it (rule 10). Best-effort — a Plex
     outage is recorded, never fatal to the PATCH. Returns ``(reset_library_titles, error)``."""
     reset: list[str] = []
+    failed: list[str] = []
     error: str | None = None
     # Seeded with what safe mode would impose, so an audit written after a failure BEFORE the context
     # was built still records the truth rather than a default.
@@ -922,12 +924,14 @@ async def run_poster_reset(state, *, slug: str, build: str, scope: str) -> tuple
 
     def _work() -> None:
         nonlocal dry_run
-        dry_run = _reconcile_poster_reset(state, slug=slug, build=build, reset=reset)
+        dry_run = _reconcile_poster_reset(state, slug=slug, build=build, reset=reset, failed=failed)
 
     try:
         await asyncio.get_running_loop().run_in_executor(None, _work)
     except Exception as e:
         error = redact(f"{type(e).__name__}: {e}")  # a PMS error can carry a tokened URL (rule 9)
+    if failed and error is None:
+        error = f"could not reset the poster in {', '.join(failed)}"
     write_audit(state, scope, "info", slug=slug, poster_reset=reset, dry_run=dry_run, error=error)
     logger.info("{} '{}': reset {} poster(s){}", scope, slug, len(reset), f" then FAILED: {error}" if error else "")
     return reset, error

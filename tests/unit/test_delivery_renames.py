@@ -605,7 +605,6 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         removed = remove_row_collections(
             plex,
-            engine_config,
             label="shortlist_sarah",
             displays={"Friday"},
             dry_run=False,
@@ -624,7 +623,6 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         remove_row_collections(
             plex,
-            engine_config,
             label="shortlist_sarah",
             displays={"Friday"},
             rating_keys={22},
@@ -643,7 +641,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         reset = reset_row_posters(
             plex,
-            engine_config,
+            failed=[],
             label="shortlist_sarah",
             displays={"Friday"},
             dry_run=False,

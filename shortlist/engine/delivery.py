@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 import time
 import uuid
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -20,6 +20,7 @@ from shortlist.engine.clients.plex_pms import (
     PlexClient,
     create_or_remove_stray,
     failure_summary,
+    is_pms_overload,
     is_smart,
     plex_status,
     section_kind,
@@ -907,7 +908,7 @@ def deliver_rows(
         # PMS timing adapter breaks each of those calls down further (perf diag 2026-07-19).
         _one_start = time.monotonic()
         duplicates_before = len(combined.duplicates_removed)
-        one, stored, collection = _deliver_one(
+        written = _deliver_one(
             plex,
             section,
             profile,
@@ -936,6 +937,9 @@ def deliver_rows(
             on_write=on_write,
             plex_sort=plex_sort,
         )
+        if written is None:  # left for another run: nothing of this row's is there to record
+            continue
+        one, stored, collection = written
         logger.debug(
             "{}: delivered library '{}' (+{} -{} ={}) in {:.1f}s",
             profile.username,
@@ -1199,7 +1203,6 @@ def remove_row(
 
 def remove_row_collections(
     plex: PlexClient,
-    config: EngineConfig,
     *,
     label: str,
     displays: set[str] | None,
@@ -1253,43 +1256,68 @@ def remove_row_collections(
         logger.warning("refusing to remove collections under a non-row label {!r}", label)
         return []
     removed: list[str] = []
+    for section, collection, display in _row_collections(
+        plex,
+        label=label,
+        displays=displays,
+        claimed_titles=claimed_titles,
+        rating_keys=rating_keys,
+        in_sections=in_sections,
+    ):
+        removed.append(display)
+        if dry_run:
+            logger.info("[dry-run] would remove '{}' in '{}' (label {})", display, section.title, label)
+        else:
+            plex.delete_owned_collection(collection)
+            logger.info("removed '{}' in '{}' (label {})", display, section.title, label)
+            if gone is not None:
+                gone.append((str(section.key), display))
+    return removed
+
+
+def _row_collections(
+    plex: PlexClient,
+    *,
+    label: str,
+    displays: set[str] | None,
+    claimed_titles: set[tuple[str, str]] | None,
+    rating_keys: set[int] | None,
+    in_sections: set[str] | None = None,
+) -> Iterator[tuple[LibrarySection, Collection, str]]:
+    """Each ``(section, collection, display title)`` under ``label`` that one row's on-demand reconcile
+    covers, matched as `remove_row_collections` describes. The one matcher for removal and poster reset."""
     for section in plex.sections():
         if in_sections is not None and str(section.key) not in in_sections:
             continue
         for collection in plex.find_owned_collections(section, label):
             display = strip_marker(collection.title)
-            by_key = bool(rating_keys) and _rating_key(collection) in rating_keys
+            by_key = bool(rating_keys) and _rating_key(collection) in (rating_keys or set())
             by_title = displays is None or (
                 display in displays and (str(section.key), display) not in (claimed_titles or set())
             )
-            if not by_title and not by_key:
-                continue
-            removed.append(display)
-            if dry_run:
-                logger.info("[dry-run] would remove '{}' in '{}' (label {})", display, section.title, label)
-            else:
-                plex.delete_owned_collection(collection)
-                logger.info("removed '{}' in '{}' (label {})", display, section.title, label)
-                if gone is not None:
-                    gone.append((str(section.key), display))
-    return removed
+            if by_title or by_key:
+                yield section, collection, display
 
 
 def reset_row_posters(
     plex: PlexClient,
-    config: EngineConfig,
     *,
     label: str,
     displays: set[str] | None,
     dry_run: bool,
+    failed: list[str],
     claimed_titles: set[tuple[str, str]] | None = None,
+    rating_keys: set[int] | None = None,
 ) -> list[str]:
     """Revert a row's collection(s) to Plex's own artwork — used when a row switches back to 'Plex
     default' after having had a custom poster. Cosmetic and privacy-neutral (the hiding label and
-    promotion are untouched). Matches only OUR-labelled collections; ``displays`` limits to those
-    marker-stripped titles (per-person rows), or ``None`` resets every collection under ``label``
-    (a shared row's single membership). ``claimed_titles`` are never matched, exactly as in
-    `remove_row_collections`. Returns the library titles reset (or that would be)."""
+    promotion are untouched). Which collections is matched exactly as `remove_row_collections` matches
+    them: ``displays`` (None = every collection under ``label``, a shared row's single membership), less
+    ``claimed_titles``, plus ``rating_keys``.
+
+    One collection Plex will not reset does not stop the rest: it is logged and appended to the caller's
+    ``failed`` as ``"library (error type and status)"``. Returns the library titles reset (or that would be).
+    """
     if not owner_labels([label]):
         # Lowercased like the other two guards — Plex stores the label title-cased, and a
         # case-sensitive test would turn a legitimate reset into a silent no-op. Defensive: both
@@ -1299,19 +1327,21 @@ def reset_row_posters(
         logger.warning("refusing to reset posters under a non-Shortlist row label {!r}", label)
         return []
     reset: list[str] = []
-    for section in plex.sections():
-        for collection in plex.find_owned_collections(section, label):
-            display = strip_marker(collection.title)
-            if displays is not None and display not in displays:
-                continue
-            if displays is not None and (str(section.key), display) in (claimed_titles or set()):
-                continue  # another of this person's rows builds here under that title (issue #121)
-            reset.append(section.title)
-            if dry_run:
-                logger.info("[dry-run] would reset poster on '{}' in '{}'", display, section.title)
-            else:
+    for section, collection, display in _row_collections(
+        plex, label=label, displays=displays, claimed_titles=claimed_titles, rating_keys=rating_keys
+    ):
+        if dry_run:
+            logger.info("[dry-run] would reset poster on '{}' in '{}'", display, section.title)
+        else:
+            try:
                 plex.reset_poster(collection)
-                logger.info("reset poster on '{}' in '{}'", display, section.title)
+            except Exception as exc:
+                reason = failure_summary(exc)  # never the message: it can carry a tokened URL (rule 9)
+                logger.warning("could not reset the poster on '{}' in '{}' ({})", display, section.title, reason)
+                failed.append(f"{section.title} ({reason})")
+                continue
+            logger.info("reset poster on '{}' in '{}'", display, section.title)
+        reset.append(section.title)
     return reset
 
 
@@ -1531,7 +1561,6 @@ def _remove_row_duplicates(
     dry_run: bool,
     who: str,
     audit: list[str],
-    claimed_keys: frozenset[int] = frozenset(),
 ) -> None:
     """Delete the other copies of a row, keeping the collection already resolved as the row.
 
@@ -1554,10 +1583,10 @@ def _remove_row_duplicates(
     else under the same label in the same library is the leftover, and the two cases the sweep owns are handed
     back to it rather than judged twice.
 
-    **Never another row's collection.** `claimed_keys` holds the ratingKeys the delivery ledger gives this
-    person's OTHER rows in this library. Two of their rows can render one title there (rows.py warns about it),
-    and the other row's collection looks exactly like a stray of this one. Deleting it would make the two rows
-    rebuild each other every night, so a claimed collection is never a stray.
+    **Never another row's collection.** ``owned`` holds none the delivery ledger gives this person's OTHER rows
+    (`_deliver_one`). Two of their rows can render one title in a library (rows.py warns about it), and the other
+    row's collection looks exactly like a stray of this one. Deleting it would make the two rows rebuild each
+    other every night.
 
     **Opportunistic, and only as far as the row is resolved.** It runs only on a run that actually
     delivers this row to THIS library, so a duplicate survives a run where the row got no picks for the
@@ -1572,7 +1601,7 @@ def _remove_row_duplicates(
     Args:
         plex: The Plex client.
         section: The library the row was delivered to.
-        owned: The collections carrying this row's label in ``section``.
+        owned: The collections carrying this row's label in ``section``, other rows' left out.
         keep: The collection resolved as this row — never deleted.
         title: This row's full title, marker included.
         marker: This row's invisible marker (``row_marker(0)`` for a shared row). Passed rather than
@@ -1587,7 +1616,6 @@ def _remove_row_duplicates(
             and a delete that happened must still reach the audit trail (rule 10). A dry run appends what it
             would delete. A failed delete is not appended: the duplicate is still on Plex, and the WARNING
             says why.
-        claimed_keys: ratingKeys of this person's other rows in this library, never deleted.
     """
     keep_key = _rating_key(keep)
 
@@ -1596,7 +1624,7 @@ def _remove_row_duplicates(
         # `_find_this_rows_collection` requires `endswith(marker)`, so a resolved row is always marked and can
         # never be selected as an unmarked leftover. The ratingKey check is redundancy in case that ever
         # changes; do not drop the marker check because this one looks sufficient.
-        return other is keep or _rating_key(other) == keep_key or _rating_key(other) in claimed_keys
+        return other is keep or _rating_key(other) == keep_key
 
     candidates = [c for c in owned if not is_another_row_or_keep(c) and plex.matches_section(c, section)]
     # `matches_section` false: wrong type for this library, which the sweep deletes as a leak (unhidable).
@@ -1665,7 +1693,6 @@ def _find_this_rows_collection(
     delivered_key: int | None,
     sole_row: bool,
     who: str,
-    claimed_keys: frozenset[int] = frozenset(),
 ) -> Collection | None:
     """Which (if any) of this user's OWNED collections in `section` is this row.
 
@@ -1696,14 +1723,13 @@ def _find_this_rows_collection(
     Args:
         plex: The Plex client, used only for `matches_section`.
         section: The library section this row is being delivered to.
-        owned: This user's currently OWNED (our-label) collections in `section`.
+        owned: This user's currently OWNED (our-label) collections in `section`, less the ones the ledger
+            gives their other rows.
         title: The exact marked title this row would be given (display name + invisible marker).
         marker: This user's invisible per-account marker — bounds the ledger/sole-row fallbacks to
             collections already exclusively theirs.
         delivered_key: The ratingKey the ledger recorded for this row in this library, or None.
         sole_row: Whether this is the only row this user could have in this library.
-        claimed_keys: ratingKeys the ledger gives this person's other rows here. A titled one of those gives
-            way to this row's own ledger collection: the other row is only still wearing this name.
         who: The username, for the log lines only. A run narrates 45 people through this function and
             every one of them can render the same row title, so the log is unreadable without it.
 
@@ -1724,13 +1750,7 @@ def _find_this_rows_collection(
     ledgers = None
     if delivered_key:
         ledgers = next((c for c in owned if _rating_key(c) == delivered_key and c.title.endswith(marker)), None)
-    unclaimed = [c for c in titled if _rating_key(c) not in claimed_keys]
-    if ledgers in titled:
-        collection = ledgers
-    elif unclaimed:
-        collection = unclaimed[0]
-    else:
-        collection = ledgers or next(iter(titled), None)
+    collection = ledgers if ledgers in titled else next(iter(titled), ledgers)
     if collection is not None and collection is ledgers and ledgers not in titled:
         logger.debug(
             "{}: matched '{}' in '{}' by ledger ratingKey {} — retitling in place",
@@ -1783,12 +1803,10 @@ def _prefer_wanted_kind(
     title: str,
     *,
     wants_smart: bool,
-    claimed_keys: frozenset[int],
 ) -> Collection | None:
     """The row's collection, preferring the copy of the kind the row wants when a library holds both kinds.
 
-    `_find_this_rows_collection` makes the ledger's pick; this swaps it for a same-title twin of the wanted kind,
-    never one of this person's other rows (`claimed_keys`).
+    `_find_this_rows_collection` makes the ledger's pick; this swaps it for a same-title twin of the wanted kind.
     The deleting is `_remove_row_duplicates`'s.
     """
     if collection is None or is_smart(collection) == wants_smart:
@@ -1799,7 +1817,6 @@ def _prefer_wanted_kind(
             for c in owned
             if c.title == title
             and c is not collection
-            and _rating_key(c) not in claimed_keys
             and is_smart(c) == wants_smart
             and plex.matches_section(c, section)
         ),
@@ -1815,6 +1832,10 @@ def _switch_who_sorts(row: _RowWrite, old) -> tuple[CollectionDiff, str, object 
     one after, so a failed create keeps the old row exactly as it was (it holds tonight's membership no longer,
     and heals on the next run).
 
+    The old row's titles are read for the audit. A timeout or 5xx on that read goes to the delivery retry. Any
+    other failure still allows the rebuild, but if the rebuild fails too this raises: a kept row whose titles
+    are unknown would be recorded as holding none. The old collection and its label are untouched either way.
+
     The new row exists unlabelled for the length of the create-then-label gap. That is the same window a
     person's first row has and the one the accepted rename rebuild has, and it cannot be closed here: a smart
     row cannot be created empty, labelled and then filled. A smart row created with a blank or non-matching id
@@ -1829,13 +1850,16 @@ def _switch_who_sorts(row: _RowWrite, old) -> tuple[CollectionDiff, str, object 
         )
         apply_poster(plex, old, row.poster, profile, picks, library_name=section.title, artist=row.artist, dry_run=True)
         return diff, row.label, old
+    unread: Exception | None = None
     try:
         old_items = old.items()
     except Exception as exc:  # the audit loses what the old row held; the rebuild itself does not need it
+        if is_pms_overload(exc):
+            raise
         logger.warning(
-            "{}: could not read '{}' before rebuilding it ({})", profile.username, display, type(exc).__name__
+            "{}: could not read '{}' before rebuilding it ({})", profile.username, display, failure_summary(exc)
         )
-        old_items = []
+        unread, old_items = exc, []
     wanted = {p.rating_key for p in picks}
     logger.info(
         "{}: rebuilding '{}' in '{}' so {} sorts it (replacing ratingKey {})",
@@ -1859,6 +1883,8 @@ def _switch_who_sorts(row: _RowWrite, old) -> tuple[CollectionDiff, str, object 
         sorter,
         reasons[0],
     )
+    if unread is not None:
+        raise unread
     return _kept_row_diff(plex, old, row.label, profile, old_items)
 
 
@@ -1912,13 +1938,15 @@ def _deliver_one(
     order_work: list[tuple] | None = None,
     on_write: Callable[[dict], None] | None = None,
     plex_sort: str | None = None,
-) -> tuple[CollectionDiff, str, object | None]:
+) -> tuple[CollectionDiff, str, object | None] | None:
     """Upsert one library's collection to exactly `picks`, in order. Returns (diff, stored label, collection).
 
     `plex_sort` set means Plex sorts this row: it is a smart collection over a fixed id list, and an update
     rewrites that list and sort with one PUT instead of adding, removing and moving items. A row of the other
     kind is rebuilt once, new row first (`_rebuild_under_name`). `claimed_keys` are the ratingKeys this person's
-    other rows hold in this library: duplicate cleanup never deletes one (`_remove_row_duplicates`).
+    other rows hold in this library: none of those is ever this row's to write, rebuild or delete. When this row
+    has no collection of its own and one of them still wears its name, the library is left for a later run and
+    this returns None: creating a second would share the other's Plex tag.
 
     Finds this row's existing collection via `_find_this_rows_collection` (title match, then the
     ledger's ratingKey, then the sole-row fallback — see its docstring for why, in that order), then
@@ -1975,13 +2003,12 @@ def _deliver_one(
     # picks. Users see `display`; only the PMS ever sees the marker.
     title = display + marker
     label = wanted_label
-    owned = plex.find_owned_collections(section, label)
+    labelled = plex.find_owned_collections(section, label)
+    owned = [c for c in labelled if _rating_key(c) not in claimed_keys]
     collection = _find_this_rows_collection(
-        plex, section, owned, title, marker, delivered_key, sole_row, profile.username, claimed_keys
+        plex, section, owned, title, marker, delivered_key, sole_row, profile.username
     )
-    collection = _prefer_wanted_kind(
-        plex, section, owned, collection, title, wants_smart=plex_sort is not None, claimed_keys=claimed_keys
-    )
+    collection = _prefer_wanted_kind(plex, section, owned, collection, title, wants_smart=plex_sort is not None)
     if collection is not None:
         _remove_row_duplicates(
             plex,
@@ -1995,17 +2022,17 @@ def _deliver_one(
             dry_run=dry_run,
             who=profile.username,
             audit=duplicates_audit,
-            claimed_keys=claimed_keys,
         )
-
-    if (
-        collection is not None
-        and is_smart(collection) != (plex_sort is not None)
-        and _rating_key(collection) in claimed_keys
-    ):
-        # Title matching landed on another of this person's rows, which a rebuild would delete. Make this
-        # row its own collection and leave that one be.
-        collection = None
+    elif other := next((c for c in labelled if c.title == title and plex.matches_section(c, section)), None):
+        logger.warning(
+            "{}: not building '{}' in '{}' on this run: another of their rows still has that name (ratingKey {}). "
+            "It is built once that row has been renamed, or give one of the two a different name.",
+            profile.username,
+            display,
+            section.title,
+            _rating_key(other),
+        )
+        return None
 
     row = _RowWrite(
         plex=plex,

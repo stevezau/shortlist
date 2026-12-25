@@ -656,9 +656,7 @@ class TestRemoveRowCollections:
         plex.sections.return_value = [movies]
         plex.find_owned_collections.side_effect = lambda section, label: [keep, drop]
 
-        removed = remove_row_collections(
-            plex, engine_config, label="shortlist_sarah", displays={"✨ Picked for You"}, dry_run=False
-        )
+        removed = remove_row_collections(plex, label="shortlist_sarah", displays={"✨ Picked for You"}, dry_run=False)
 
         assert removed == ["✨ Picked for You"]  # the other row is left alone
         plex.delete_owned_collection.assert_called_once_with(drop)
@@ -672,9 +670,7 @@ class TestRemoveRowCollections:
         plex.sections.return_value = [movies, shows]
         plex.find_owned_collections.side_effect = lambda section, label: [m] if section is movies else [s]
 
-        removed = remove_row_collections(
-            plex, engine_config, label="shortlist__shared_popular", displays=None, dry_run=False
-        )
+        removed = remove_row_collections(plex, label="shortlist__shared_popular", displays=None, dry_run=False)
 
         assert removed == ["🔥 Popular", "🔥 Popular"]  # every library
         # The exact objects the SUT selected were the ones deleted — not just "two deletes happened".
@@ -689,9 +685,7 @@ class TestRemoveRowCollections:
         plex.sections.return_value = [movies]
         plex.find_owned_collections.side_effect = lambda section, label: [c]
 
-        removed = remove_row_collections(
-            plex, engine_config, label="shortlist_sarah", displays={"✨ Picked for You"}, dry_run=True
-        )
+        removed = remove_row_collections(plex, label="shortlist_sarah", displays={"✨ Picked for You"}, dry_run=True)
 
         assert removed == ["✨ Picked for You"]
         plex.delete_owned_collection.assert_not_called()
@@ -877,7 +871,6 @@ class TestARemovalThatFailsPartWayKeepsItsRecord:
         with pytest.raises(RuntimeError):
             remove_row_collections(
                 self._plex(movies, shows),
-                engine_config,
                 label="shortlist_sarah",
                 displays=None,
                 dry_run=False,
