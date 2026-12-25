@@ -3208,14 +3208,14 @@ class TestSyncCheckAuditsWhatItConverged:
         """The collection is gone from Plex before the shelf pass reads the libraries, and the retry's converge
         finds nothing left to delete — so a record written only on success would be lost for good. Driven
         through the queue and read back from a fresh session."""
-        from shortlist.engine import pipeline
+        from shortlist.engine import indexes
 
         state = self._state(app_sessions, monkeypatch, orphan=True, paused=False)
 
         def unreachable(*args, **kwargs):
             raise RuntimeError("PMS went away")
 
-        monkeypatch.setattr(pipeline, "build_indexes", unreachable)
+        monkeypatch.setattr(indexes, "build_indexes", unreachable)
         job_id = jobs.enqueue(app_sessions, "sync.check", {"confirmed": True}, max_attempts=1)
 
         drain(state)
