@@ -4635,10 +4635,6 @@ def _shared_row(
         user_type=UserType.SHARED,
         slug=slug,
         history=agg_history,
-        # The server-wide list, never the union of everyone's personal blocks: a shared row is public,
-        # and letting one person's "don't seed this" reshape what everyone else sees would turn an
-        # individual preference into a server-wide edit nobody else can see or undo.
-        blocked_seeds=set(cfg.blocked_shared_seeds),
     )
     if not agg_history:
         user_report.status = "skipped"
@@ -4675,7 +4671,8 @@ def _shared_row(
     # "Popular on this server". On a live server that cost ~10k AI tokens and a minute a night to
     # produce a list this `sorted()` answers exactly (owner decision, 2026-08-13).
     # The owner's server-wide block list still applies, in this one place: blocking simply keeps the
-    # title out, which is what the setting claims to do.
+    # title out, which is what the setting claims to do. Never the union of everyone's personal blocks:
+    # a shared row is public, and one person's block must not reshape what everyone else sees.
     blocked = set(cfg.blocked_shared_seeds)
     season = _list_titles(ctx, spec)
     if spec.season is not None and season is None:
@@ -4767,8 +4764,6 @@ def _shared_row(
                 sec_picks, spec.pick_order, row_slug=spec.slug, user_slug="", run_day=ctx.run_day
             )
     picks = [pick for sp in section_picks.values() for pick in sp]
-
-    picks = [_with_resolved_rating_key(ctx, pick) for pick in picks]
     user_report.picks = picks
     user_report.counts.picks = len(picks)
     user_report.status = "ok"
