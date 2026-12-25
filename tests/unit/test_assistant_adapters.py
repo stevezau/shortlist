@@ -16,12 +16,25 @@ from shortlist.engine.models import ArrTarget, RequestConfig
 from shortlist.server.assistant.changes import ChangeError, ChangeService
 from shortlist.server.assistant.maintenance_adapter import MaintenanceAdapter, MaintenanceIntent
 from shortlist.server.assistant.monitoring import MonitoringService
+from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.assistant.request_adapter import RequestAdapter, RequestIntent
 from shortlist.server.assistant.settings_adapter import SettingsAdapter, SettingsIntent, validate_assistant_values
 from shortlist.server.assistant.setup_adapter import SetupAdapter, ThemeRowIntent
 from shortlist.server.assistant.theme_adapter import ThemeAdapter, ThemeIntent
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantContext, GrantPreset
-from shortlist.server.db.models import CacheRow, Collection, Job, RequestCandidate, Run, RunUser, Setting, Theme, User
+from shortlist.server.db.models import (
+    CacheRow,
+    Collection,
+    Event,
+    Job,
+    RequestCandidate,
+    Run,
+    RunUser,
+    Setting,
+    Theme,
+    User,
+    utcnow,
+)
 from shortlist.server.services.request_actions import apply_request_action_in_session
 from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
 from tests.db_helpers import create_schema, disposing_engine
@@ -392,3 +405,126 @@ def test_a_failed_setup_check_is_logged_by_type_only(setup_env, monkeypatch, ste
 
     assert any("RuntimeError" in line for line in lines)
     assert not any("PRIVATE_DETAIL" in line for line in lines)
+
+
+@pytest.fixture
+def monitored(tmp_path):
+    """A connection holding row ``one`` of two, and nothing recorded yet."""
+    with disposing_engine(create_engine(f"sqlite:///{tmp_path / 'monitoring.db'}")) as engine:
+        create_schema(engine)
+        sessions = sessionmaker(engine, expire_on_commit=False)
+        with sessions() as session:
+            session.add_all(
+                [
+                    User(id=1, slug="one", username="one", plex_account_id=10),
+                    User(id=2, slug="two", username="two", plex_account_id=20),
+                    Collection(id=1, slug="one", name="One"),
+                    Collection(id=2, slug="two", name="Two"),
+                ]
+            )
+            session.commit()
+        principal = GrantContext(
+            "grant",
+            1,
+            "client",
+            "Assistant",
+            GrantPreset.INSPECT,
+            frozenset({Capability.ACTIVITY_READ, Capability.REQUESTS_READ}),
+            GrantConstraints(row_ids=frozenset({1})),
+            1,
+        )
+        service = MonitoringService(SimpleNamespace(sessions=sessions))
+        yield SimpleNamespace(sessions=sessions, service=service, principal=principal)
+
+
+def test_a_finished_run_that_failed_before_anyone_is_reported(monitored):
+    with monitored.sessions() as session:
+        session.add(Run(id=1, trigger="schedule", status="error", stats={"scope": {"row_slugs": ["one"]}}))
+        session.add(Run(id=2, trigger="schedule", status="error", stats={"scope": {"row_slugs": ["two"]}}))
+        session.commit()
+
+    listed = monitored.service.runs(monitored.principal).data["items"]
+
+    assert [(item["run_id"], item["status"], item["expected_row_slugs"]) for item in listed] == [(1, "error", ["one"])]
+    assert monitored.service.run(monitored.principal, 1).data["status"] == "error"
+    with pytest.raises(PermissionError):
+        monitored.service.run(monitored.principal, 2)
+
+
+def test_people_who_failed_or_were_cancelled_before_their_rows_are_reported(monitored):
+    with monitored.sessions() as session:
+        session.add(Run(id=1, trigger="manual", status="aborted", stats={"scope": {"row_slugs": ["one"]}}))
+        session.add(Run(id=2, trigger="manual", status="aborted", stats={"scope": {"row_slugs": ["two"]}}))
+        session.flush()
+        for run_id in (1, 2):
+            session.add(RunUser(run_id=run_id, user_id=1, status="error", error="private", rows_considered={}))
+            session.add(RunUser(run_id=run_id, user_id=2, status="cancelled", rows_considered={}))
+        session.commit()
+
+    listed = monitored.service.runs(monitored.principal).data["items"]
+
+    assert [item["run_id"] for item in listed] == [1]
+    assert listed[0]["people"] == [
+        {"person_id": 1, "status": "error", "rows_considered": None, "has_error": True},
+        {"person_id": 2, "status": "cancelled", "rows_considered": None, "has_error": False},
+    ]
+
+
+def test_the_run_list_pages_across_more_runs_than_one_read(monitored):
+    with monitored.sessions() as session:
+        for run_id in range(1, 131):
+            slug = "one" if run_id % 2 else "two"
+            session.add(Run(id=run_id, trigger="manual", status="ok", stats={"scope": {"row_slugs": [slug]}}))
+        session.commit()
+
+    page = monitored.service.runs(monitored.principal, limit=10, offset=50).data
+
+    assert [item["run_id"] for item in page["items"]] == list(range(29, 9, -2))
+    assert page["next_offset"] == 60
+
+
+def test_a_quiet_connections_activity_survives_a_busy_neighbour(monitored):
+    with monitored.sessions() as session:
+        session.add(
+            AssistantChange(
+                id="chg_own",
+                grant_id="grant",
+                owner_account_id=1,
+                client_id="client",
+                grant_revision=1,
+                kind="row",
+                intent={},
+                dependencies={},
+                requirements={},
+                effects=[],
+                summary={},
+                content_hash="x",
+                expires_at=utcnow(),
+            )
+        )
+        session.add(Event(scope="assistant.prepared", level="info", message={"change_id": "chg_own"}))
+        session.flush()
+        session.add_all(
+            Event(scope="assistant.prepared", level="info", message={"change_id": f"chg_{n}"}) for n in range(1001)
+        )
+        session.commit()
+
+    page = monitored.service.activity(monitored.principal).data
+
+    assert [item["change_id"] for item in page["items"]] == ["chg_own"]
+    assert page["next_offset"] is None
+
+
+def test_requests_of_other_rows_do_not_use_up_the_list(monitored):
+    with monitored.sessions() as session:
+        session.add(RequestCandidate(id=1, tmdb_id=1, media_type="movie", title="Mine", row_slug="one"))
+        session.add_all(
+            RequestCandidate(id=n, tmdb_id=n, media_type="movie", title=f"Theirs {n}", row_slug="two")
+            for n in range(2, 1003)
+        )
+        session.commit()
+
+    page = monitored.service.requests(monitored.principal).data
+
+    assert [item["title"] for item in page["items"]] == ["Mine"]
+    assert page["next_offset"] is None

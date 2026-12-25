@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import re
+from collections import defaultdict
 
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 
 from shortlist.engine.rows import SHARED_AI_ROW_REASON
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
@@ -13,6 +14,7 @@ from shortlist.server.db.models import Collection, Event, RequestCandidate, Run,
 from .contracts import ToolResult
 from .discovery import paginate, restrict_to_ids
 from .operation_models import AssistantChange, AssistantOperation
+from .run_spend import run_outcome_status, run_usages
 
 _COMMON_HISTORY_REASON = re.compile(
     r"No title has been watched by (?P<threshold>[1-9][0-9]*) or more of the "
@@ -27,15 +29,20 @@ _SMALL_AUDIENCE_REASON = re.compile(
     r"or make this a per-person row so each of them gets their own\."
 )
 
+# The run list looks no further back than this, and reads it in chunks of two default pages.
+_SCANNED_RUNS = 1000
+_RUN_CHUNK = 50
+
 # Older runs stored the wording of the version that wrote them.
 _SHARED_AI_ROW_REASONS = frozenset(
     {SHARED_AI_ROW_REASON, "An AI row can't be shared: it is built per person. Make it a per-person row."}
 )
 
 
-def shared_outcome_view(result: RunSharedRow, row_id: int | None) -> dict:
+def shared_outcome_view(result: RunSharedRow, row_id: int | None, *, pick_count: int | None = None) -> dict:
     """Project only known outcome categories, never persisted free-form reasons."""
-    pick_count = len(result.picks or [])
+    if pick_count is None:
+        pick_count = len(result.picks or [])
     reason_code = guidance = None
     if result.status == "ok" and not result.error and pick_count == 0:
         reason_code = "no_picks"
@@ -77,6 +84,48 @@ def shared_outcome_view(result: RunSharedRow, row_id: int | None) -> dict:
     }
 
 
+def _run_row_slugs(stats: dict) -> list[str]:
+    """The rows a run covers: ``expected_rows`` while it is in flight, ``scope`` once it has finished."""
+    expected = [item.get("slug") for item in stats.get("expected_rows") or [] if isinstance(item, dict)]
+    return expected or (stats.get("scope") or {}).get("row_slugs") or []
+
+
+def _page(session, query, limit: int, offset: int, view) -> dict:
+    """One page read straight from SQL, with a row beyond it to say whether another page follows."""
+    paginate([], limit, offset)  # refuses bad bounds before they reach the query
+    found = session.scalars(query.offset(offset).limit(limit + 1)).all()
+    return {
+        "items": [view(item) for item in found[:limit]],
+        "next_offset": offset + limit if len(found) > limit else None,
+    }
+
+
+def _activity_view(event: Event) -> dict:
+    message = event.message or {}
+    return {
+        "event_id": event.id,
+        "at": iso_utc(event.ts),
+        "action": event.scope,
+        "level": event.level,
+        "operation_id": message.get("operation_id"),
+        "change_id": message.get("change_id"),
+    }
+
+
+def _request_view(candidate: RequestCandidate) -> dict:
+    return {
+        "id": candidate.id,
+        "tmdb_id": candidate.tmdb_id,
+        "media": candidate.media_type,
+        "title": candidate.title,
+        "year": candidate.year,
+        "status": candidate.status,
+        "rating": candidate.rating,
+        "vote_count": candidate.vote_count,
+        "excluded": candidate.excluded,
+    }
+
+
 class MonitoringService:
     def __init__(self, state) -> None:
         self.state = state
@@ -95,59 +144,94 @@ class MonitoringService:
         )
 
     @staticmethod
-    def _report(session, run: Run, rows: set[str]) -> dict | None:
-        person_results = []
-        for result in session.scalars(select(RunUser).where(RunUser.run_id == run.id)):
-            considered = {slug: value for slug, value in (result.rows_considered or {}).items() if slug in rows}
-            if not considered:
+    def _reports(session, runs: list[Run], rows: set[str]) -> list[dict]:
+        """The reports this connection may see among ``runs``, in their order.
+
+        Only the columns a report shows are read: a person's and a shared row's trace can be 100 KB each.
+        """
+        ids = [run.id for run in runs]
+        people: defaultdict[int, list] = defaultdict(list)
+        for result in session.execute(
+            select(RunUser.run_id, RunUser.user_id, RunUser.status, RunUser.error, RunUser.rows_considered)
+            .where(RunUser.run_id.in_(ids))
+            .order_by(RunUser.user_id)
+        ):
+            people[result.run_id].append(result)
+        shared: defaultdict[int, list] = defaultdict(list)
+        for result in session.execute(
+            select(
+                RunSharedRow.run_id,
+                RunSharedRow.collection_slug,
+                RunSharedRow.status,
+                RunSharedRow.error,
+                RunSharedRow.reason,
+                func.json_array_length(RunSharedRow.picks).label("pick_count"),
+            )
+            .where(RunSharedRow.run_id.in_(ids), RunSharedRow.collection_slug.in_(rows))
+            .order_by(RunSharedRow.collection_slug)
+        ):
+            shared[result.run_id].append(result)
+        usages = run_usages(
+            session,
+            {
+                run.id: (run.stats or {}).get("assistant_actor", {}).get("operation_id")
+                for run in runs
+                if run.trigger == "assistant"
+            },
+        )
+        row_ids = dict(session.execute(select(Collection.slug, Collection.id).where(Collection.slug.in_(rows))).all())
+        reports = []
+        for run in runs:
+            selected = [slug for slug in _run_row_slugs(run.stats or {}) if slug in rows]
+            person_results = []
+            for result in people[run.id]:
+                considered = {slug: value for slug, value in (result.rows_considered or {}).items() if slug in rows}
+                # Nothing recorded means the person failed or was cancelled before their rows were looked
+                # at; that is shown when the run itself covers a permitted row.
+                if not considered and (result.rows_considered or not selected):
+                    continue
+                person_results.append(
+                    {
+                        "person_id": result.user_id,
+                        "status": result.status,
+                        "rows_considered": considered or None,
+                        "has_error": bool(result.error),
+                    }
+                )
+            shared_results = [
+                shared_outcome_view(result, row_ids.get(result.collection_slug), pick_count=result.pick_count or 0)
+                for result in shared[run.id]
+            ]
+            if not person_results and not shared_results and not selected:
                 continue
-            person_results.append(
+            reports.append(
                 {
-                    "person_id": result.user_id,
-                    "status": result.status,
-                    "rows_considered": considered,
-                    "has_error": bool(result.error),
+                    "run_id": run.id,
+                    "status": run_outcome_status(run, usages[run.id]) if run.id in usages else run.status,
+                    "dry_run": run.dry_run,
+                    "queued_at": iso_utc(run.started_at),
+                    "began_at": iso_utc(run.began_at),
+                    "finished_at": iso_utc(run.finished_at),
+                    "people": person_results,
+                    "shared_rows": shared_results,
+                    "expected_row_slugs": selected,
+                    "scope": "Only outcomes for permitted rows are shown; people are not restricted per connection.",
                 }
             )
-        row_ids = dict(session.execute(select(Collection.slug, Collection.id).where(Collection.slug.in_(rows))).all())
-        shared = [
-            shared_outcome_view(result, row_ids.get(result.collection_slug))
-            for result in session.scalars(
-                select(RunSharedRow).where(RunSharedRow.run_id == run.id, RunSharedRow.collection_slug.in_(rows))
-            )
-        ]
-        expected = (run.stats or {}).get("expected_rows", [])
-        selected_expected = [item["slug"] for item in expected if isinstance(item, dict) and item.get("slug") in rows]
-        if not person_results and not shared and not selected_expected:
-            return None
-        status = run.status
-        if run.trigger == "assistant":
-            from .run_spend import run_outcome_status, run_usage
-
-            usage = run_usage(session, run.id, (run.stats or {}).get("assistant_actor", {}).get("operation_id"))
-            status = run_outcome_status(run, usage)
-        return {
-            "run_id": run.id,
-            "status": status,
-            "dry_run": run.dry_run,
-            "queued_at": iso_utc(run.started_at),
-            "began_at": iso_utc(run.began_at),
-            "finished_at": iso_utc(run.finished_at),
-            "people": person_results,
-            "shared_rows": shared,
-            "expected_row_slugs": selected_expected,
-            "scope": "Only outcomes for permitted rows are shown; people are not restricted per connection.",
-        }
+        return reports
 
     def runs(self, principal, *, limit: int = 25, offset: int = 0) -> ToolResult:
         require_authorized(principal, [Capability.ACTIVITY_READ])
         with self.state.sessions() as session:
             rows = self._allowed(session, principal)
-            reports = [
-                view
-                for run in session.scalars(select(Run).order_by(Run.id.desc()).limit(1000))
-                if (view := self._report(session, run, rows)) is not None
-            ]
+            reports: list[dict] = []
+            # Which runs are visible is decided from their contents, so the offset counts reports: read
+            # newest first until the page and one more are found.
+            for start in range(0, _SCANNED_RUNS, _RUN_CHUNK):
+                chunk = session.scalars(select(Run).order_by(Run.id.desc()).offset(start).limit(_RUN_CHUNK)).all()
+                reports += self._reports(session, chunk, rows)
+                if len(chunk) < _RUN_CHUNK or len(reports) > offset + limit:
+                    break
         return ToolResult(
             summary="Recent run outcomes limited to permitted rows.",
             data=paginate(reports, limit, offset),
@@ -161,12 +245,12 @@ class MonitoringService:
         with self.state.sessions() as session:
             rows = self._allowed(session, principal)
             run = session.get(Run, run_id)
-            report = self._report(session, run, rows) if run is not None else None
-            if report is None:
+            reports = self._reports(session, [run], rows) if run is not None else []
+            if not reports:
                 raise AuthorizationDenied("run report is not available to this connection")
         return ToolResult(
             summary="Run status and permitted outcome categories.",
-            data=report,
+            data=reports[0],
             warnings=[
                 "Error details and personal traces remain in the owner's browser; no private title history is exported."
             ],
@@ -174,65 +258,38 @@ class MonitoringService:
 
     def activity(self, principal, *, limit: int = 25, offset: int = 0) -> ToolResult:
         require_authorized(principal, [Capability.ACTIVITY_READ])
-        with self.state.sessions() as session:
-            operation_ids = set(
-                session.scalars(select(AssistantOperation.id).where(AssistantOperation.grant_id == principal.grant_id))
+        operation_ids = select(AssistantOperation.id).where(AssistantOperation.grant_id == principal.grant_id)
+        change_ids = select(AssistantChange.id).where(AssistantChange.grant_id == principal.grant_id)
+        query = (
+            select(Event)
+            .where(
+                Event.scope.like("assistant.%"),
+                or_(
+                    Event.message["operation_id"].as_string().in_(operation_ids),
+                    Event.message["change_id"].as_string().in_(change_ids),
+                ),
             )
-            change_ids = set(
-                session.scalars(select(AssistantChange.id).where(AssistantChange.grant_id == principal.grant_id))
-            )
-            entries = []
-            for event in session.scalars(
-                select(Event).where(Event.scope.like("assistant.%")).order_by(Event.id.desc()).limit(1000)
-            ):
-                message = event.message or {}
-                if message.get("operation_id") not in operation_ids and message.get("change_id") not in change_ids:
-                    continue
-                entries.append(
-                    {
-                        "event_id": event.id,
-                        "at": iso_utc(event.ts),
-                        "action": event.scope,
-                        "level": event.level,
-                        "operation_id": message.get("operation_id"),
-                        "change_id": message.get("change_id"),
-                    }
-                )
-        return ToolResult(
-            summary="This connection's redacted plan and operation audit trail.", data=paginate(entries, limit, offset)
+            .order_by(Event.id.desc())
         )
+        with self.state.sessions() as session:
+            page = _page(session, query, limit, offset, _activity_view)
+        return ToolResult(summary="This connection's redacted plan and operation audit trail.", data=page)
 
     def requests(self, principal, *, limit: int = 25, offset: int = 0) -> ToolResult:
         require_authorized(principal, [Capability.REQUESTS_READ])
         with self.state.sessions() as session:
-            rows = self._allowed(session, principal)
-            entries = []
-            for candidate in session.scalars(
+            permitted = RequestCandidate.row_slug.in_(self._allowed(session, principal))
+            if principal.constraints.include_future_rows:
+                permitted = or_(permitted, RequestCandidate.row_slug.is_(None))
+            query = (
                 select(RequestCandidate)
-                .where(RequestCandidate.hidden.is_(False))
+                .where(RequestCandidate.hidden.is_(False), permitted)
                 .order_by(RequestCandidate.id.desc())
-                .limit(1000)
-            ):
-                if candidate.row_slug not in rows and not (
-                    candidate.row_slug is None and principal.constraints.include_future_rows
-                ):
-                    continue
-                entries.append(
-                    {
-                        "id": candidate.id,
-                        "tmdb_id": candidate.tmdb_id,
-                        "media": candidate.media_type,
-                        "title": candidate.title,
-                        "year": candidate.year,
-                        "status": candidate.status,
-                        "rating": candidate.rating,
-                        "vote_count": candidate.vote_count,
-                        "excluded": candidate.excluded,
-                    }
-                )
+            )
+            page = _page(session, query, limit, offset, _request_view)
         return ToolResult(
             summary="Permitted acquisition candidates and their recorded status.",
-            data=paginate(entries, limit, offset),
+            data=page,
             warnings=[
                 "Personal request provenance and watched titles are omitted. Recorded status may lag the service."
             ],
