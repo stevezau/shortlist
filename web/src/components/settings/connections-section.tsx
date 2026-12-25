@@ -163,8 +163,8 @@ function offers(
 /** What the one Test button probes.
  *
  *  The external backend when one is set up — a bad Exa key is the failure people actually hit — and
- *  the AI provider otherwise, which is also what gives heuristic mode ("none") a real answer instead
- *  of erroring on a search that cannot run.
+ *  the AI provider otherwise. With the provider on None and no external backend there is nothing to
+ *  probe: the card is built-in only (`searchBuiltInOnly`) and runs no test.
  *
  *  Deliberately never `native_search`: that probe fires a REAL billable web search, and this card
  *  auto-tests on every visit to Settings. The old standalone card could afford it by suppressing
@@ -176,8 +176,7 @@ function testableSearchService(settings: Settings): TestableService {
   if (chosen === "exa" && hasExa(settings)) return "exa";
   if (chosen === "searxng" && hasSearxng(settings)) return "searxng";
   if (hasKeenable(settings)) return "keenable";
-  // No external backend on file: the useful probe is the AI provider itself, which also gives
-  // heuristic mode ("none") a real answer instead of erroring on a search that cannot run.
+  // No external backend on file: the useful probe is the AI provider itself.
   return "llm";
 }
 
@@ -187,10 +186,8 @@ function testableSearchService(settings: Settings): TestableService {
 function searchSummary(settings: Settings): string {
   const chosen = settingString(settings, "llm_web.search_provider") || "native";
   const providerId = settingString(settings, "curator.provider");
-  // "None" (heuristic mode) COUNTS as configured — it is a deliberate choice with a real answer
-  // ("Built-in picker — no AI, nothing to test"), and `configured` is `Boolean(summary)`, so
-  // excluding it disabled the Test button that e2e asserts on. Only a genuinely unset provider is
-  // blank.
+  // "None" (heuristic mode) is a choice, so it names itself here beside an external backend. With no
+  // external backend the card is built-in only, and shows neither this line nor a Test button.
   const ai = providerId ? (findProvider(providerId)?.label ?? providerId) : "";
   const where =
     chosen === "searxng"

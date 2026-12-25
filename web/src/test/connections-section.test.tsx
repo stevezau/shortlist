@@ -56,6 +56,8 @@ describe("ConnectionsSection", () => {
     expect(within(card).getByText("Not set up")).toBeInTheDocument();
     expect(within(card).queryByText("Connected")).not.toBeInTheDocument();
     expect(within(card).getByText(/built-in picker\. Nothing to test/i)).toBeInTheDocument();
+    expect(testConnection).not.toHaveBeenCalledWith("llm");
+    expect(testConnection).not.toHaveBeenCalledWith("exa");
   });
 
   describe("the Webhook card", () => {
@@ -158,7 +160,6 @@ describe("ConnectionsSection", () => {
       // inside it — the same shape as the AI provider card, not a card each.
       renderSection({});
       expect(screen.getByTestId("connection-llm")).toBeInTheDocument();
-      expect(screen.queryAllByTestId("connection-llm")).toHaveLength(1);
       expect(screen.getByText("AI web search")).toBeInTheDocument();
     });
 
@@ -184,6 +185,7 @@ describe("ConnectionsSection", () => {
         within(card).getByRole("button", { name: /edit|set up/i }),
       );
       expect(within(card).getByLabelText(/Exa API key/i)).toBeInTheDocument();
+      expect(within(card).queryByLabelText(/SearXNG address/i)).not.toBeInTheDocument();
 
       await userEvent.click(
         within(card).getByRole("button", { name: /SearXNG/i }),
@@ -234,23 +236,6 @@ describe("ConnectionsSection", () => {
       expect(
         within(card).getByText(/logs queries and IP addresses, with or without a key/i),
       ).toBeInTheDocument();
-    });
-
-    it("asks for one backend's fields, never both", () => {
-      // Exactly one backend runs, so exactly one is ever configured. Showing both was `auto`'s
-      // doing, and `auto` is gone.
-      renderSection({ "llm_web.search_provider": "exa" });
-      const card = screen.getByTestId("connection-llm");
-      return userEvent
-        .click(within(card).getByRole("button", { name: /edit|set up/i }))
-        .then(() => {
-          expect(
-            within(card).getByLabelText(/Exa API key/i),
-          ).toBeInTheDocument();
-          expect(
-            within(card).queryByLabelText(/SearXNG address/i),
-          ).not.toBeInTheDocument();
-        });
     });
 
     it("tests the backend you switched TO, not the one you left", async () => {
@@ -444,16 +429,16 @@ describe("ConnectionsSection", () => {
       ).toBeInTheDocument();
     });
 
-    it("probes the AI provider when no external backend is on file", async () => {
-      // One Test button, two things worth testing. With no Exa/SearXNG key there is no search to
-      // probe, so it tests the AI provider — which also gives heuristic mode a real answer instead
-      // of erroring on a search that cannot run.
+    it("probes the AI provider when the chosen backend has no key yet", async () => {
+      // There is no search to probe, and a probe of one would say "Connection failed" beside a
+      // working AI key.
       renderSection({
         "llm_web.search_provider": "exa",
-        "curator.provider": "none",
+        "curator.provider": "anthropic",
+        "curator.api_key": "•••••",
       });
-      await waitFor(() => expect(getRuns).toHaveBeenCalled());
-      expect(testConnection.mock.calls.map((c) => c[0])).not.toContain("exa");
+      await waitFor(() => expect(testConnection).toHaveBeenCalledWith("llm"));
+      expect(testConnection).not.toHaveBeenCalledWith("exa");
     });
 
     it("probes the external backend once its key is saved", async () => {
