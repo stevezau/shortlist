@@ -8,9 +8,13 @@ from shortlist.engine.models import UserProfile, UserType
 
 
 def ledger_person(n: int, **kw) -> UserProfile:
-    return UserProfile(
-        username=f"person{n}", plex_account_id=100000 + n, user_type=UserType.SHARED, slug=f"person{n}", **kw
-    )
+    fields = {
+        "username": f"person{n}",
+        "plex_account_id": 100000 + n,
+        "user_type": UserType.SHARED,
+        "slug": f"person{n}",
+    }
+    return UserProfile(**(fields | kw))
 
 
 def ledger_policy(section_index, *, watched_movies=(), watched_shows=None, visible=None, trailers=frozenset()):

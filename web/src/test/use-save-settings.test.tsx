@@ -32,11 +32,12 @@ describe("useSaveSettings", () => {
     return stale();
   }
 
-  it("re-reads what came through Radarr, Sonarr and Overseerr when a connection is saved", async () => {
-    expect(await saveThenStale({ "requests.radarr.url": "http://radarr.example" })).toEqual([
-      true, true, true, false, false,
-    ]);
-  });
+  it.each(["requests.radarr.url", "requests.sonarr.url", "requests.overseerr.apikey"])(
+    "re-reads what came through Radarr, Sonarr and Overseerr when %s is saved",
+    async (key) => {
+      expect(await saveThenStale({ [key]: "changed" })).toEqual([true, true, true, false, false]);
+    },
+  );
 
   it("re-reads what the AI provider can do when the provider is saved", async () => {
     expect(await saveThenStale({ "curator.provider": "openai_compatible" })).toEqual([false, false, false, true, true]);

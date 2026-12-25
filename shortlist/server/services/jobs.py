@@ -776,46 +776,48 @@ async def _drain(state, sessions, only_kind: str | None = None) -> int:
     readers: list[tuple[int, str]] = []
     writers: list[tuple[int, str]] = []
     started: list[asyncio.Task] = []
-    async with lifecycle.claiming:
-        # Read once, before anything is awaited: the drain that is writing releases the flag it finds here. This
-        # also covers a handler that drains from inside a writer (`sync.users`), which must not wait on itself.
-        others_writing = lifecycle.writing.locked()
-        if others_writing and only_kind is None:
-            lifecycle.writers_left = True
-        try:
-            while True:
-                busy = _plex_busy(state)
-                claimed = await _off_loop(
-                    _claim,
-                    sessions,
-                    allow_writers=not busy and not others_writing,
-                    allow_history=not busy,
-                    only_kind=only_kind,
-                )
-                if claimed is None:
-                    break
-                (writers if writes_plex(claimed[1]) else readers).append(claimed)
-        finally:
-            # Dispatched once claiming is over, so a job put straight back is not claimed again by this drain.
-            if readers:
-                slots = lifecycle.reader_limit(_max_parallel_readonly(state))
-                started = [
-                    asyncio.create_task(_guarded(_run_reader(slots, state, sessions, *job), sessions, *job))
-                    for job in readers
-                ]
-            if writers:
-                await lifecycle.writing.acquire()  # free: only a claimer takes it, and we hold `claiming`
-                started.append(asyncio.create_task(_run_writers(state, sessions, lifecycle, writers)))
-    # Await everything dispatched before returning: callers (and tests) treat a completed
-    # `run_pending` as "what was queued has run", and a detached task outliving it would make
-    # "did that job run?" unanswerable.
-    if started:
-        # `return_exceptions` so one bad task never strands the others — but the results are
-        # LOOKED AT. Swallowing them silently is how a job that never ran looked like a job that
-        # ran and did nothing.
-        for outcome in await asyncio.gather(*started, return_exceptions=True):
-            if isinstance(outcome, BaseException):
-                logger.opt(exception=outcome).error("job dispatch failed")
+    try:
+        async with lifecycle.claiming:
+            # Read once, before anything is awaited: the drain that is writing releases the flag it finds here. This
+            # also covers a handler that drains from inside a writer (`sync.users`), which must not wait on itself.
+            others_writing = lifecycle.writing.locked()
+            if others_writing and only_kind is None:
+                lifecycle.writers_left = True
+            try:
+                while True:
+                    busy = _plex_busy(state)
+                    claimed = await _off_loop(
+                        _claim,
+                        sessions,
+                        allow_writers=not busy and not others_writing,
+                        allow_history=not busy,
+                        only_kind=only_kind,
+                    )
+                    if claimed is None:
+                        break
+                    (writers if writes_plex(claimed[1]) else readers).append(claimed)
+            finally:
+                # Dispatched once claiming is over, so a job put straight back is not claimed again by this drain.
+                if readers:
+                    slots = lifecycle.reader_limit(_max_parallel_readonly(state))
+                    started = [
+                        asyncio.create_task(_guarded(_run_reader(slots, state, sessions, *job), sessions, *job))
+                        for job in readers
+                    ]
+                if writers:
+                    await lifecycle.writing.acquire()  # free: only a claimer takes it, and we hold `claiming`
+                    started.append(asyncio.create_task(_run_writers(state, sessions, lifecycle, writers)))
+    finally:
+        # Await everything dispatched before returning: callers (and tests) treat a completed
+        # `run_pending` as "what was queued has run", and a detached task outliving it would make
+        # "did that job run?" unanswerable.
+        if started:
+            # `return_exceptions` so one bad task never strands the others — but the results are
+            # LOOKED AT. Swallowing them silently is how a job that never ran looked like a job that
+            # ran and did nothing.
+            for outcome in await asyncio.gather(*started, return_exceptions=True):
+                if isinstance(outcome, BaseException):
+                    logger.opt(exception=outcome).error("job dispatch failed")
     return len(readers) + len(writers)
 
 

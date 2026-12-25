@@ -559,6 +559,8 @@ const VERDICTS: Record<string, (data: CheckData) => Verdict | null> = {
   "read-as": verdictReadAs,
 };
 
+export const VERDICT_CHECKS = Object.keys(VERDICTS);
+
 export function verdictFor(id: string, data: CheckData): Verdict | null {
   return VERDICTS[id]?.(data) ?? null;
 }

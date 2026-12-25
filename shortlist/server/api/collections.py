@@ -688,9 +688,9 @@ async def rename_collection_stream(
 ) -> StreamingResponse:
     """Rename this row's collections on Plex, streaming SSE events as each user's collection is
     renamed. Returns a text/event-stream: one 'rename' event per user, then a 'done' event. While Shortlist is
-    busy changing Plex the rename is queued, and the stream is one event whose `error` says so."""
-    # While a run or a writer job is changing Plex, the rename is queued to follow it instead, and the stream
-    # is one event whose `error` says so: the only message the rename page shows without a 'done'.
+    busy changing Plex the rename is queued, and the stream is one event with `queued` set and the reason in `error`."""
+    # While a run or a writer job is changing Plex, the rename is queued to follow it instead. The message goes
+    # in `error`, which API clients already read, and `queued` tells it apart from a failure.
     state = request.app.state
     writer = None
     queued = False
@@ -731,7 +731,7 @@ async def rename_collection_stream(
             "The new name is saved. Shortlist is busy changing Plex, so the rename is queued and runs when "
             "that work finishes."
         )
-        return _event_stream(iter([f"data: {json.dumps({'error': busy})}\n\n"]))
+        return _event_stream(iter([f"data: {json.dumps({'error': busy, 'queued': True})}\n\n"]))
 
     old_template = body.old_template.strip() or None
     q: Queue = Queue()

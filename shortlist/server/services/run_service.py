@@ -183,7 +183,7 @@ class RunService:
         # run_id -> cancel flag for the one in-flight run, so the /cancel endpoint can ask the engine
         # to stop. The engine checks it before each user (cooperative), so an in-flight user finishes.
         self._cancels: dict[int, threading.Event] = {}
-        # Runs whose engine has returned and whose results are being saved; see `cancel_run`.
+        # Runs whose engine has returned and whose results are being saved; see `cancel_run_off_loop`.
         self._settling: set[int] = set()
         # Runs whose cancel flag shutdown set, as opposed to a person; see `request_stop`.
         self._interrupted: set[int] = set()
@@ -566,7 +566,7 @@ class RunService:
             #
             # Do not launch more work from a cancelled caller. The engine has now settled safely,
             # but the application may be shutting down; committed jobs remain queued for next boot.
-            # `cancel_run` is not this: it lets the engine return, and that run still drains.
+            # `cancel_run_off_loop` is not this: it lets the engine return, and that run still drains.
             task = asyncio.current_task()
             if not self._closing and (task is None or not task.cancelling()):
                 await self._drain_jobs_after_run(run_id)
@@ -587,7 +587,7 @@ class RunService:
                 self._interrupted.discard(run_id)
                 self.flush_run_log(run_id)
                 return
-            # Cancelled while it sat in the queue. `cancel_run` finishes such a run itself; this is the
+            # Cancelled while it sat in the queue. `cancel_run_off_loop` finishes such a run itself; this is the
             # backstop for when that write failed. Nothing has been built, so there is nothing to
             # unwind: finish it and give the lock straight back.
             if cancel is not None and cancel.is_set():
@@ -664,7 +664,7 @@ class RunService:
                     unsaved = None
                     return
                 aborted = cancel is not None and cancel.is_set()
-                # Settling: from here the run is finished as far as Cancel is concerned. `cancel_run`
+                # Settling: from here the run is finished as far as Cancel is concerned. `cancel_run_off_loop`
                 # writes `Run.stats`, which the save below also writes, so it must stay out of the
                 # way (a lost update) — and a flag set on a finished run is stale anyway.
                 self._settling.add(run_id)
@@ -903,26 +903,19 @@ class RunService:
         event.set()
         return True
 
-    def cancel_run(self, run_id: int) -> bool:
+    async def cancel_run_off_loop(self, run_id: int) -> bool:
         """Cancel a run, for every caller: signal it, record that it was cancelled and announce it.
 
         A queued run is finished here and now, whether or not it has been handed off: it has written nothing.
         A running one stops cooperatively: the engine stops before the next user, so a user already being built
         finishes and the privacy merge + promote still run for everyone delivered — the server stays
-        consistent. No requests are sent after the stop.
+        consistent. No requests are sent after the stop. The database write, which can wait on a locked database,
+        runs in a thread; the signal and the events stay on the loop.
 
         Returns:
             True if the run is stopping or cancelled, False if it is neither queued nor executing here (already
             finished, or a stale id).
         """
-        signalled, answer = self._signal_cancel(run_id)
-        if answer is not None:
-            return answer
-        return self._announce_cancel(run_id, signalled, self._record_cancel(run_id, signalled))
-
-    async def cancel_run_off_loop(self, run_id: int) -> bool:
-        """`cancel_run` for a coroutine: the database write, which can wait on a locked database, runs in a
-        thread. The signal and the events stay on the loop."""
         signalled, answer = self._signal_cancel(run_id)
         if answer is not None:
             return answer

@@ -223,10 +223,13 @@ class TestTheRestoredFiltersAreFlushed:
 
         plextv.update_user_filters.side_effect = refuse_the_second
 
-        message = uninstall(client).json()["message"]
+        body = uninstall(client).json()
 
-        assert "may not have applied them yet" in message
-        assert "as we found it" not in message
+        assert body["filters_flushed"] is False
+        assert body["message"] == (
+            "Finished, but: plex.tv has the restored share filters, "
+            "but Plex Media Server may not have applied them yet."
+        )
 
 
 class TestAfterwards:

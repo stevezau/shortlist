@@ -17,7 +17,7 @@ from shortlist.server.api.schemas_events import SyncFinishedEvent, SyncProgressE
 from shortlist.server.db.models import Setting, User, WatchedTitle, WatchEvent
 from shortlist.server.services import watch_cache
 from shortlist.server.services.sse import EventBus
-from shortlist.server.services.watch_sync import WatchSync
+from shortlist.server.services.watch_sync import WatchSync, WatchSyncCounts
 from shortlist.server.settings_store import SettingsStore
 from tests.integration.api_events_support import assert_declared
 from tests.log_support import captured_messages
@@ -259,9 +259,16 @@ class TestAFailedSyncSaysSo:
 
         pms.watched_titles = watched_titles
 
-        published = _run_sync(seeded_sessions, profiles, build_context=lambda **_: ctx)
+        counts = asyncio.run(
+            WatchSync(seeded_sessions, EventBus()).sync_watched(
+                build_context=lambda **_: ctx,
+                enabled_profiles=lambda session: list(profiles),
+                reconcile_watched=lambda _profiles: None,
+                run_lock=asyncio.Lock(),
+            )
+        )
 
-        assert ("sync.finished", {"kind": "watched", "ok": True, "count": 1}) in published
+        assert counts == WatchSyncCounts(read=0, partly=1, unread=0)
 
     def test_one_unreadable_person_does_not_fail_the_sweep(self, seeded_sessions):
         profiles = _people(seeded_sessions, 2)

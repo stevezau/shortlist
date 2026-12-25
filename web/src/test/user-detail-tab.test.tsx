@@ -62,9 +62,8 @@ describe("UserDetailBody — which tab the URL selects", () => {
   });
 
   it("still honours the old ?tab=history links", async () => {
-    // The tab is labelled "Watched" and its value said "history" (audit finding, Sep 2026). The
-    // value was renamed to match the label — but bookmarks and any link already sent out still say
-    // `history`, and silently landing them on Rows would be worse than the mismatch was.
+    // The tab's value is "watched", matching its label. Bookmarks and links already sent out can
+    // say `history`, and must not silently land on Rows.
     renderAt("/users/1?tab=history");
 
     expect(

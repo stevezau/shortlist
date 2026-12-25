@@ -1213,6 +1213,8 @@ export interface RenameEvent {
   library?: string;
   /** Plex only lets a new collection share this name, so the row's next run rebuilds it under it. */
   next_run?: boolean;
+  /** Plex is busy: the name is saved and the rename runs later. `error` says so. */
+  queued?: boolean;
   done?: boolean;
   total?: number;
   /** With `user`: that one person's collection could not be renamed, and the rest carry on. */

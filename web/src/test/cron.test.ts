@@ -89,6 +89,12 @@ describe("parseNaturalSchedule", () => {
     ["once a day at 3am", "0 3 * * *"],
     ["hourly on weekdays", "0 * * * 1-5"],
     ["every 30 minutes on weekends", "*/30 * * * 0,6"],
+    ["every night at 3am", "0 3 * * *"],
+    ["every night", "0 0 * * *"],
+    ["every night at 21:00", "0 21 * * *"],
+    ["every morning at 6am", "0 6 * * *"],
+    ["every morning at 6", "0 6 * * *"],
+    ["every evening at 9pm", "0 21 * * *"],
   ])("reads %s as %s", (input, expected) => {
     expect(parseNaturalSchedule(input)).toBe(expected);
   });
@@ -105,6 +111,11 @@ describe("parseNaturalSchedule", () => {
     "",
     "   ",
     "sometime",
+    "every evening at 9", // 9 AM or 9 PM
+    "every night at 9",
+    "every evening",
+    "every morning",
+    "every night every 2 hours",
     "as often as possible",
     "every 90 minutes", // no cron field expresses this
     "every 40 hours",

@@ -181,6 +181,14 @@ export function ConnectionCard({
         : [],
     ),
   );
+  // The server also drops the saved AI key when a self-hosted server's address changes.
+  const address = (url: string) => url.trim().replace(/\/+$/, "");
+  const addressMoved =
+    values["curator.provider"] === "openai_compatible" &&
+    settingString(settings, "curator.provider") === "openai_compatible" &&
+    settingString(settings, "curator.api_key") === REDACTED &&
+    address(values["curator.openai_base_url"] ?? "") !== address(settingString(settings, "curator.openai_base_url"));
+  if (addressMoved) orphaned.add("curator.api_key");
 
   // A "model" field shows the AI provider's available models in a real dropdown (plus a "Custom…"
   // escape hatch). The list is fetched for the provider + key CURRENTLY in the form (a redacted key
@@ -258,8 +266,9 @@ export function ConnectionCard({
       // A password left as the redacted placeholder OR left blank means "no change" — never wipe a
       // saved secret on Save. (Focusing a field clears its dots; saving without retyping must be a
       // no-op, not a delete.) Deleting a secret is done deliberately with Remove.
-      // The exception is a secret whose choice just changed: kept, it would go to the new one.
-      if (field.kind === "password" && isSecretUnchanged(value) && !orphaned.has(field.key)) {
+      // The exception is a secret whose choice just changed: kept, it would go to the new one. A blank
+      // removes it; the placeholder is never sent.
+      if (field.kind === "password" && isSecretUnchanged(value) && !(orphaned.has(field.key) && value === "")) {
         continue;
       }
       payload[field.key] = value;
@@ -460,15 +469,23 @@ export function ConnectionCard({
                       )}
                     </>
                   ) : field.kind === "password" ? (
-                    <SecretInput
-                      id={id}
-                      placeholder={field.placeholder}
-                      value={values[field.key] ?? ""}
-                      saved={settingString(settings, field.key) === REDACTED && !orphaned.has(field.key)}
-                      onChange={(v) =>
-                        setValues((prev) => ({ ...prev, [field.key]: v }))
-                      }
-                    />
+                    <>
+                      <SecretInput
+                        id={id}
+                        placeholder={field.placeholder}
+                        value={orphaned.has(field.key) && values[field.key] === REDACTED ? "" : (values[field.key] ?? "")}
+                        saved={settingString(settings, field.key) === REDACTED && !orphaned.has(field.key)}
+                        onChange={(v) =>
+                          setValues((prev) => ({ ...prev, [field.key]: v }))
+                        }
+                      />
+                      {field.key === "curator.api_key" && addressMoved && isSecretUnchanged(values[field.key] ?? "") && (
+                        <p className="text-sm text-warning">
+                          The server address changed, so enter the API key again. Saving without it removes the saved
+                          key.
+                        </p>
+                      )}
+                    </>
                   ) : field.kind === "model" ? (
                     <ModelField
                       // Remount on provider switch so a left-open "Custom…" box resets to the dropdown.

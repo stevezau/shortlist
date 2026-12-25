@@ -319,13 +319,6 @@ SECRET_KEYS = {
     "sso.client_secret",
 }
 
-# Keys stored server-side but NEVER returned by all_public() and never writable via the generic
-# settings PUT — they are managed only through their own dedicated endpoints (here: the API token and
-# its metadata). `api.token` is ALSO in SECRET_KEYS so it's encrypted at rest; being private keeps it
-# out of the general settings response and the PUT allowlist regardless.
-# `api.token_hash`/`api.token_hint` are tombstones: an earlier hash-only version persisted them as
-# NON-secret keys, so they must stay listed here or an upgraded DB would leak them via all_public()
-# (they're also deleted on boot — see LEGACY_KEYS).
 #: When the owner last ran a real uninstall. While it is set and no row is switched on, a privacy sync adds no
 #: group exclude back into the filters the uninstall restored.
 UNINSTALLED_AT_KEY = "uninstall.started_at"
@@ -333,6 +326,12 @@ UNINSTALLED_AT_KEY = "uninstall.started_at"
 #: True from just before a share-filter write until the flush that makes Plex apply it (`db.adapters.DbFlushDebt`).
 FILTER_FLUSH_OWED_KEY = "privacy.filter_flush_owed"
 
+# Keys stored server-side but NEVER returned by all_public() and never writable via the generic
+# settings PUT — they are managed only through their own dedicated endpoints (here: the API token and
+# its metadata). `api.token` is ALSO in SECRET_KEYS so it's encrypted at rest; being private keeps it
+# out of the general settings response and the PUT allowlist regardless.
+# `api.token_hash`/`api.token_hint` are tombstones: an earlier hash-only version persisted them as
+# NON-secret keys. They're also deleted on boot (see LEGACY_KEYS).
 PRIVATE_KEYS = {
     FILTER_FLUSH_OWED_KEY,
     "api.token",
@@ -558,8 +557,8 @@ class SettingsStore:
         """Write and flush a value; the caller owns the transaction and its consequences.
 
         Raises:
-            KeyError: the key is declared nowhere. `all_public` returns any stored row that is not private, so
-                an undeclared one would reach every client.
+            KeyError: the key is declared nowhere: it would be stored, but `all_public` would never serve it and
+                the declared catalogue would not list it.
         """
         if key not in DEFAULTS and key not in SECRET_KEYS and key not in PRIVATE_KEYS:
             raise KeyError(f"settings key {key!r} is not declared in settings_store")

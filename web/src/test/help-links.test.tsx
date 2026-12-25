@@ -53,8 +53,8 @@ describe("HelpLinks", () => {
   });
 
   it("links out to the docs SITE, not the repo README", () => {
-    // Changed with the audit: "Help & docs" used to open github.com/…#readme, which drops a
-    // non-technical owner into a source tree. shortlistapp.dev is the same material as pages.
+    // A README link drops a non-technical owner into a source tree. shortlistapp.dev is the same
+    // material as pages.
     renderLinks();
 
     const docs = screen.getByRole("link", { name: /help & docs/i });
