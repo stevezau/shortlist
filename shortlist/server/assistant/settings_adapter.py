@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from urllib.parse import urlsplit
 
 from pydantic import Field, JsonValue
@@ -13,9 +14,11 @@ from shortlist.server.catalogs.models import ResetBehavior, ValueType
 from shortlist.server.catalogs.settings import get_setting_definition
 from shortlist.server.db.models import Collection, User
 from shortlist.server.services.settings_mutations import apply_settings_in_session, prepare_settings_in_session
+from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 from .changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent
 from .contracts import StrictModel
+from .generation import paid_generation_access
 from .snapshots import column_values, settings_revision, snapshot
 
 
@@ -120,6 +123,22 @@ class SettingsAdapter:
         # so choosing it is what starts sending queries to a new host, and the approval must name it.
         if "llm_web.search_provider" in mutation.changed and body.values.get("llm_web.search_provider") == "keenable":
             destinations.append(KEENABLE_DESTINATION)
+        store = SettingsStore(session, self.secrets)
+
+        def proposed(key: str):
+            if key in mutation.resets:
+                return DEFAULTS[key]
+            return mutation.values[key] if key in mutation.values else store.get(key)
+
+        # Every row that inherits the global sources starts searching the web with AI, as if each had been edited.
+        if "llm_web" in (proposed("candidates.sources") or ()) and "llm_web" not in (
+            store.get("candidates.sources") or ()
+        ):
+            paid_capabilities, paid_destinations = paid_generation_access(
+                SimpleNamespace(get=proposed), web_search=True
+            )
+            capabilities.update(paid_capabilities)
+            destinations.extend(sorted(paid_destinations - set(destinations)))
         recurring_external = bool(capabilities & {Capability.AI_GENERATE.value, Capability.REQUESTS_SEND.value})
         effects = (
             (EffectIntent("assistant.converge", {"domain": "settings", "steps": list(mutation.steps)}, "settings"),)

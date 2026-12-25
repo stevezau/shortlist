@@ -25,6 +25,7 @@ from shortlist.server.settings_store import SettingsStore
 
 from .changes import AccessRequirements, DomainPlan, DomainResult, fingerprint
 from .contracts import StrictModel
+from .generation import paid_generation_access
 from .row_effects import (
     convergence_effect,
     privacy_sync_step,
@@ -338,23 +339,14 @@ class RowAdapter:
             paid_generation = (affects_recurrence and ("llm_web" in sources or themed_generation)) or (
                 ai_poster and affects_poster
             )
-            destinations = set()
+            destinations: set[str] = set()
             if paid_generation:
-                capabilities.add(Capability.AI_GENERATE.value)
-                from .generation import provider_destination
-
-                if store.get("curator.provider") not in (None, "", "none"):
-                    destinations.add(provider_destination(store))
-                if "llm_web" in sources or final_values.get("theme_mode") == "explore" or ai_poster:
-                    capabilities.update({Capability.HISTORY_USE.value, Capability.HISTORY_PROVIDERS.value})
-                if "llm_web" in sources:
-                    search = store.get("llm_web.search_provider")
-                    if search == "exa":
-                        destinations.add("https://api.exa.ai")
-                    elif search == "keenable":
-                        destinations.add("https://api.keenable.ai")
-                    elif search == "searxng" and store.get("searxng.url"):
-                        destinations.add(str(store.get("searxng.url")).rstrip("/"))
+                paid_capabilities, destinations = paid_generation_access(
+                    store,
+                    web_search="llm_web" in sources,
+                    reads_history=final_values.get("theme_mode") == "explore" or ai_poster,
+                )
+                capabilities.update(paid_capabilities)
             request_auto_send = final_values.get("req_auto_send")
             auto_send = bool(store.get("requests.auto_send")) if request_auto_send is None else request_auto_send
             if affects_recurrence and bool(store.get("requests.enabled")) and auto_send:

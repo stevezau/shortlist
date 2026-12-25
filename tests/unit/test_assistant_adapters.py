@@ -18,6 +18,7 @@ from shortlist.server.assistant.maintenance_adapter import MaintenanceAdapter, M
 from shortlist.server.assistant.monitoring import MonitoringService
 from shortlist.server.assistant.operation_models import AssistantChange
 from shortlist.server.assistant.request_adapter import RequestAdapter, RequestIntent
+from shortlist.server.assistant.row_adapter import RowAdapter
 from shortlist.server.assistant.settings_adapter import SettingsAdapter, SettingsIntent, validate_assistant_values
 from shortlist.server.assistant.setup_adapter import SetupAdapter, ThemeRowIntent
 from shortlist.server.assistant.theme_adapter import ThemeAdapter, ThemeIntent
@@ -528,3 +529,45 @@ def test_requests_of_other_rows_do_not_use_up_the_list(monitored):
 
     assert [item["title"] for item in page["items"]] == ["Mine"]
     assert page["next_offset"] is None
+
+
+@pytest.mark.parametrize(
+    ("backend", "destination"), [("native", None), ("exa", "https://api.exa.ai")], ids=["native", "exa"]
+)
+def test_adding_ai_web_search_for_every_row_asks_what_adding_it_to_one_row_asks(backend, destination):
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        with Session(engine) as session:
+            session.add(Setting(key="curator.provider", value={"v": "anthropic"}))
+            session.add(Setting(key="llm_web.search_provider", value={"v": backend}))
+            session.add(Collection(slug="evening", name="Evening", enabled=True))
+            session.flush()
+            row_id = session.scalar(select(Collection.id))
+            sources = ["tmdb_similar", "llm_web"]
+
+            every_row = SettingsAdapter(None).prepare(session, {"values": {"candidates.sources": sources}}).requirements
+            one_row = (
+                RowAdapter(SimpleNamespace(secrets=None))
+                .prepare(session, {"action": "update", "row_id": row_id, "values": {"candidate_sources": sources}})
+                .requirements
+            )
+
+    paid = {"ai.generate", "history.use", "history.providers"}
+    assert paid <= set(one_row.capabilities)
+    assert paid <= set(every_row.capabilities)
+    assert every_row.requires_approval
+    expected = {"https://api.anthropic.com", destination} - {None}
+    assert set(every_row.destination_ids) == set(one_row.destination_ids) == expected
+
+
+def test_removing_ai_web_search_needs_no_paid_access():
+    with disposing_engine(create_engine("sqlite://")) as engine:
+        create_schema(engine)
+        with Session(engine) as session:
+            session.add(Setting(key="curator.provider", value={"v": "anthropic"}))
+            session.add(Setting(key="candidates.sources", value={"v": ["tmdb_similar", "llm_web"]}))
+            session.flush()
+            plan = SettingsAdapter(None).prepare(session, {"values": {"candidates.sources": ["tmdb_similar"]}})
+
+    assert set(plan.requirements.capabilities) == {"config.write", "runs.execute"}
+    assert not plan.requirements.requires_approval

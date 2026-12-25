@@ -7,7 +7,8 @@ from urllib.parse import urlsplit
 
 from sqlalchemy import text
 
-from shortlist.engine.clients.search import EXA_SEARCH_URL
+from shortlist.engine.clients.search import EXA_SEARCH_URL, KEENABLE_DESTINATION
+from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Job
 from shortlist.server.settings_store import SettingsStore
 
@@ -44,6 +45,34 @@ def provider_destination(store: SettingsStore) -> str:
     ):
         raise ValueError("Configure a supported provider with an explicit credential-free endpoint first.")
     return destination.rstrip("/")
+
+
+def paid_generation_access(settings, *, web_search: bool, reads_history: bool = False) -> tuple[set[str], set[str]]:
+    """What recurring paid AI work needs approved, the same whether one row or every row starts doing it.
+
+    Args:
+        settings: Anything with ``get(key)`` that answers as the settings will once the change is applied.
+        web_search: The work includes AI web search, which sends watch history to a search backend too.
+        reads_history: The work sends watch history to the provider without searching the web.
+
+    Returns:
+        The capabilities and the destinations the change needs.
+    """
+    capabilities = {Capability.AI_GENERATE.value}
+    destinations: set[str] = set()
+    if settings.get("curator.provider") not in (None, "", "none"):
+        destinations.add(provider_destination(settings))
+    if web_search or reads_history:
+        capabilities.update({Capability.HISTORY_USE.value, Capability.HISTORY_PROVIDERS.value})
+    if web_search:
+        backend = settings.get("llm_web.search_provider")
+        if backend == "exa":
+            destinations.add(EXA_DESTINATION)
+        elif backend == "keenable":
+            destinations.add(KEENABLE_DESTINATION)
+        elif backend == "searxng" and settings.get("searxng.url"):
+            destinations.add(str(settings.get("searxng.url")).rstrip("/"))
+    return capabilities, destinations
 
 
 def dispatch_generation(state, payload: dict, *, job_id: int) -> dict:
