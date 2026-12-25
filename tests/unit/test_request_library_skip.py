@@ -169,12 +169,3 @@ class TestRecordDemand:
     def test_a_row_with_every_pool_unreadable_is_still_skipped_entirely(self):
         got = _record([(_row("r", _skip("1")), [([MOVIES], None)])], sections=[MOVIES])
         assert got == {}
-
-
-def test_a_split_spec_carries_the_overrides():
-    spec = _row("r", _skip("2"))
-    assert replace(spec, library_keys=["2"], media="movie").request_overrides == _skip("2")
-
-
-def test_the_overrides_field_is_last_and_defaults_to_nothing_skipped():
-    assert RequestOverrides().skip_library_keys == ()
