@@ -203,8 +203,8 @@ def accumulate(
 
 # The leading words of every reason a QUALIFYING title can be held back from auto-send. Exported
 # because `run_persistence._is_failure_detail` classifies a stored `detail` by them: anything not
-# starting with one of these came from an exception while actually talking to Radarr/Sonarr, and a
-# real failure must outlive a mere threshold note. Reword a reason below and this moves with it —
+# starting with one of these is a send that was attempted and failed, and a real failure must outlive
+# a note about why nothing was sent. Reword a reason below and this moves with it —
 # restating the strings in the classifier is what would let them drift apart silently.
 QUEUE_REASON_PREFIXES = (
     "auto-send is off",
@@ -217,6 +217,12 @@ QUEUE_REASON_PREFIXES = (
     "no TheTVDB id",
     "not possible through Overseerr",
     "refused when last sent",
+    # Held back at the send, before anything went to the app.
+    "couldn't reach TMDB to look up",
+    "Couldn't read this show's season list",
+    "Overseerr can't take",
+    "TMDB lists no seasons",
+    "Nothing was sent",
     "demand below",
     "rating below",
     "max_per_run",
