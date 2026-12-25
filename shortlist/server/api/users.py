@@ -9,24 +9,23 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from loguru import logger
-from pydantic import BaseModel
 from sqlalchemy import String, and_, cast, func, or_
 from sqlalchemy.orm import Session, defer
 
 from shortlist.engine.clients.http_retry import redact
-from shortlist.engine.models import DEFAULT_ROW_TEMPLATE
+from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
 from shortlist.engine.timestamps import as_utc
-from shortlist.server.api.offload import MAX_SEARCH_CHARS, off_loop, service_error_detail
+from shortlist.server.api.offload import MAX_SEARCH_CHARS, off_loop, service_error_detail, tmdb_or_503
 from shortlist.server.api.schemas_users import BlockSeedBody, UserPatch, UserPrefs
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     CollectionAudience,
     CollectionUserOverride,
+    Job,
     PickRow,
     RequestCandidate,
     RestrictionSnapshotRow,
@@ -46,7 +45,7 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.prefs import blocked_entries
 from shortlist.server.run_measurements import newest_run_with
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import add_audit
 from shortlist.server.services.context_builder import ON_SERVER
@@ -56,7 +55,7 @@ from shortlist.server.settings_store import SettingsStore
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
 
 
-class BulkEnabled(BaseModel):
+class BulkEnabled(StrictRequestModel):
     enabled: bool
 
 
@@ -66,6 +65,8 @@ class BulkEnabledOut(PassthroughModel):
     updated: int
     cleaned: int
     enabled: bool
+    #: The Plex changes are still waiting: a run holds Plex, or it could not be reached.
+    queued: bool
 
 
 class BlockedSeedOut(PassthroughModel):
@@ -124,9 +125,6 @@ class WatchItemOut(PassthroughModel):
     media_type: str
     watched_at: str
     year: int | None
-    season: int | None
-    episode: int | None
-    episode_title: str | None
 
 
 class WatchedTitleOut(PassthroughModel):
@@ -209,6 +207,15 @@ class UserSyncOut(PassthroughModel):
     added: int
     updated: int
     total: int
+    #: Nothing was read yet, so the counts are zero: a run holds Plex and the sync follows it.
+    queued: bool
+
+
+class UserPatchOut(UserOut):
+    """One person after an edit."""
+
+    #: The change still has to reach Plex: a run holds it, or it could not be reached.
+    queued: bool
 
 
 def _watch_depths(session) -> dict[int, int]:
@@ -232,9 +239,7 @@ def _unhidden_row_counts(session) -> dict[str, int]:
     """username -> how many of OTHER people's rows the last run found this account able to see.
 
     Plex refuses a label hide-list for a managed account with a parental Restriction Profile, so those
-    accounts are left out of the privacy filters entirely. Shortlist used to assume that was harmless
-    because such an account sees no collections at all — true of `little_kid`, false of `older_kid`.
-    The run now measures it instead of assuming, and this is how the measurement reaches the UI.
+    accounts are left out of the privacy filters, and some of them can see collections. Each run measures it.
 
     Keyed by username because that is the identifier the engine has at run time: the slug is ours, and
     a nickname can change between the run and this request.
@@ -296,23 +301,6 @@ def _last_runs(session: Session) -> dict[int, tuple[int, datetime | None]]:
     return {user_id: (run_id, finished_at) for user_id, run_id, finished_at in rows}
 
 
-def _preview_titles(session: Session) -> dict[int, list[str]]:
-    """user_id -> the first three titles (by rank) of their latest run. One query for everyone."""
-    latest = _latest_run_ids(session)
-    rows = (
-        session.query(PickRow.user_id, PickRow.title)
-        .join(latest, (PickRow.user_id == latest.c.user_id) & (PickRow.run_id == latest.c.run_id))
-        .order_by(PickRow.user_id, PickRow.rank, PickRow.id)
-        .all()
-    )
-    previews: dict[int, list[str]] = {}
-    for user_id, title in rows:
-        titles = previews.setdefault(user_id, [])
-        if len(titles) < 3:
-            titles.append(title)
-    return previews
-
-
 def _user_payloads(session: Session, users: list[User]) -> list[dict]:
     """The `UserOut` payload of each user, so the list and a single edit cannot report different activity.
 
@@ -322,7 +310,6 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
     exposed = _unhidden_row_counts(session)
     pick_watching = _pick_watching(session)
     last_runs = _last_runs(session)
-    previews = _preview_titles(session)
     out = []
     for user in users:
         picks_watched_30d, last_pick_watched_at = pick_watching.get(user.id, (None, None))
@@ -334,7 +321,6 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
                 last[1] if last else None,
                 picks_watched_30d,
                 last_pick_watched_at,
-                previews.get(user.id, []),
                 exposed.get(user.username, 0),
             )
         )
@@ -343,7 +329,7 @@ def _user_payloads(session: Session, users: list[User]) -> list[dict]:
 
 @router.get("", response_model=list[UserOut])
 def list_users(request: Request) -> list[dict]:
-    """Every person with their badges, watch depth, picks watched in 30 days and a pick preview."""
+    """Every person with their badges, watch depth, and picks watched in 30 days."""
     # A plain def, not async def: a handful of synchronous queries would stall SSE and other requests on the event
     # loop.
     with request.app.state.sessions() as session:
@@ -364,7 +350,7 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
 
     state = request.app.state
 
-    def save() -> tuple[int, int, bool]:
+    def save() -> tuple[int, int, int | None]:
         with state.sessions() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             # Enabling is for people still on the server. Disabling also reaches anyone who left while still
@@ -386,16 +372,28 @@ async def set_all_users_enabled(body: BulkEnabled, request: Request) -> dict:
             # privacy request must not prevent a later person's collections being removed.
             if privacy_step is not None:
                 steps.append(privacy_step)
-            if steps:
-                queue_convergence_in_session(session, steps, domain="people")
+            job = queue_convergence_in_session(session, steps, domain="people") if steps else None
             total = len(users)
             session.commit()
-            return total, cleaned, bool(steps)
+            return total, cleaned, job.id if job else None
 
-    total, cleaned, queued = await asyncio.to_thread(save)
-    if queued:
-        await jobs.drain_now(state, "people enablement changed")
-    return {"updated": total, "cleaned": cleaned, "enabled": body.enabled}
+    total, cleaned, job_id = await asyncio.to_thread(save)
+    queued = await _drain_queued(state, job_id, "people enablement changed")
+    return {"updated": total, "cleaned": cleaned, "enabled": body.enabled, "queued": queued}
+
+
+async def _drain_queued(state, job_id: int | None, reason: str) -> bool:
+    """Run the queued Plex changes now if nothing is in the way.
+
+    Returns:
+        True while job ``job_id`` is still waiting, so the caller must not say Plex has changed.
+    """
+    if job_id is None:
+        return False
+    await jobs.drain_now(state, reason)
+    with state.sessions() as session:
+        job = session.get(Job, job_id)
+        return job is not None and job.status in ("queued", "running")
 
 
 def fetch_seerr_identity(state, account_id: int) -> dict:
@@ -430,7 +428,7 @@ def fetch_seerr_identity(state, account_id: int) -> dict:
     return identities[account_id]
 
 
-@router.patch("/{user_id}", response_model=UserOut)
+@router.patch("/{user_id}", response_model=UserPatchOut)
 async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
     from shortlist.server.services.person_changes import apply_person_in_session, prepare_person_in_session
@@ -444,20 +442,17 @@ async def patch_user(user_id: int, patch: UserPatch, request: Request) -> dict:
             None, fetch_seerr_identity, state, patch.seerr_user_id
         )
 
-    def save() -> tuple[dict, bool]:
+    def save() -> tuple[dict, int | None]:
         with state.sessions() as session:
             session.connection().exec_driver_sql("BEGIN IMMEDIATE")
             mutation = prepare_person_in_session(session, user_id, patch, seerr_identity=identity)
             user = apply_person_in_session(session, mutation)
-            if mutation.steps:
-                queue_convergence_in_session(session, mutation.steps, domain="people")
+            job = queue_convergence_in_session(session, mutation.steps, domain="people") if mutation.steps else None
             session.commit()
-            return _user_payloads(session, [user])[0], bool(mutation.steps)
+            return _user_payloads(session, [user])[0], job.id if job else None
 
-    result, queued = await asyncio.to_thread(save)
-    if queued:
-        await jobs.drain_now(state, "person preferences changed")
-    return result
+    result, job_id = await asyncio.to_thread(save)
+    return {**result, "queued": await _drain_queued(state, job_id, "person preferences changed")}
 
 
 def _change_blocked_seeds(request: Request, user_id: int, change: Callable[[list[dict]], list[dict]]) -> dict:
@@ -476,6 +471,13 @@ def _change_blocked_seeds(request: Request, user_id: int, change: Callable[[list
     return {"blocked_seeds": entries}
 
 
+def _same_title(entry: dict, tmdb_id: int, media_type: str) -> bool:
+    """Whether a stored block names this title. A blank type, on either side, stands for both."""
+    return entry["tmdb_id"] == tmdb_id and (
+        not entry["media_type"] or not media_type or entry["media_type"] == media_type
+    )
+
+
 @router.post("/{user_id}/blocked-seeds", response_model=BlockedSeedsOut)
 def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     """Stop a title being used as a seed for this person's recommendations.
@@ -485,23 +487,28 @@ def block_seed(user_id: int, body: BlockSeedBody, request: Request) -> dict:
     """
 
     def add(entries: list[dict]) -> list[dict]:
-        kept = [e for e in entries if e["tmdb_id"] != body.tmdb_id]
+        kept = [e for e in entries if not _same_title(e, body.tmdb_id, body.media_type)]
         return sorted([*kept, body.model_dump()], key=lambda e: (e["title"].lower(), e["tmdb_id"]))
 
     return _change_blocked_seeds(request, user_id, add)
 
 
 @router.delete("/{user_id}/blocked-seeds/{tmdb_id}", response_model=BlockedSeedsOut)
-def unblock_seed(user_id: int, tmdb_id: int, request: Request) -> dict:
-    """Unblock a title so it can be used as a seed again."""
-    return _change_blocked_seeds(request, user_id, lambda entries: [e for e in entries if e["tmdb_id"] != tmdb_id])
+def unblock_seed(user_id: int, tmdb_id: int, request: Request, media_type: MediaType | None = None) -> dict:
+    """Unblock a title so it can be used as a seed again.
+
+    A movie and a show can share a TMDB number. ``media_type`` unblocks only that one; omitted, both.
+    """
+    return _change_blocked_seeds(
+        request, user_id, lambda entries: [e for e in entries if not _same_title(e, tmdb_id, media_type or "")]
+    )
 
 
 @router.get("/search/titles", response_model=list[TitleMatchOut])
 async def search_titles(
     request: Request,
     q: str = Query(..., max_length=MAX_SEARCH_CHARS),
-    media_type: Literal["movie", "show"] = "movie",
+    media_type: MediaType = MediaType.MOVIE,
 ) -> list[dict]:
     """Look a title up on TMDB, for the "block a seed" picker.
 
@@ -511,12 +518,7 @@ async def search_titles(
     query = q.strip()
     if not query:
         return []
-    # The requests-only context: a TMDB client without connecting to the PMS or building the LLM
-    # curator, neither of which a title lookup needs.
-    _config, tmdb = request.app.state.run_service.build_requests_context()
-    if tmdb is None:
-        raise HTTPException(status_code=503, detail="TMDB is not configured. Add an API key in Settings.")
-
+    tmdb = tmdb_or_503(request.app.state)
     found = await off_loop(lambda: tmdb.search(query, media_type), "TMDB title search")
     if not found:
         return []
@@ -648,7 +650,7 @@ def user_runs_summary(user_id: int, request: Request) -> dict:
 
 @router.get("/{user_id}/history", response_model=list[WatchItemOut])
 async def user_history(user_id: int, request: Request, limit: int = Query(25, ge=1, le=100)) -> list[dict]:
-    """Recent watch history for this person, from Tautulli or Plex, the same source recommendations use."""
+    """Recent watch history for this person, read live from Plex, the same source recommendations use."""
 
     def fetch():
         return request.app.state.run_service.user_history(user_id, limit=limit)
@@ -736,7 +738,6 @@ async def sync_users(request: Request) -> dict:
     # sync.users is a writer despite its name. The job runner's _claimable refuses to start a writer while a run
     # is in flight, and the runner holds plex_writer_lock() for the duration. Calling the function directly
     # bypassed both, so a rename mid-run could make a live row look orphaned, and converge deletes orphans.
-    from shortlist.server.db.models import Job
     from shortlist.server.services.jobs import enqueue, run_pending
 
     state = request.app.state
@@ -754,7 +755,8 @@ async def sync_users(request: Request) -> dict:
     # A failed attempt leaves the job queued for a retry with its error set, so the status alone reads as
     # "waiting for a run".
     if error:
-        raise HTTPException(status_code=502, detail=redact(error))
+        retry = " Shortlist will try again." if status == "queued" else ""
+        raise HTTPException(status_code=502, detail=redact(error) + retry)
     # Still queued means a run holds the writer lock. The row stays, the worker retries — say so
     # rather than reporting a sync that has not happened yet.
     result.setdefault("added", 0)

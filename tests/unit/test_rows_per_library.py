@@ -15,6 +15,7 @@ from shortlist.engine.context import EngineContext
 from shortlist.engine.delivery import strip_marker
 from shortlist.engine.models import MediaType, RowSpec, UserRunReport
 from tests.conftest import make_profile, make_watched, plextv_user
+from tests.unit.candidates_support import FakeCurator
 from tests.unit.pipeline_support import _ranked, ctx  # noqa: F401
 
 NEW_SHOW, SILICON_VALLEY, ANIME_WATCH = 900, 800, 700
@@ -302,11 +303,11 @@ def test_a_library_moving_in_or_out_of_the_split_is_not_a_settings_change(ctx: E
     search is what still finds films on the show night (every other source follows a watch of its own type).
     """
 
-    class _WebCurator:
+    class _WebCurator(FakeCurator):
         supports_native_web_search = True
         last_tokens = last_output_tokens = 0
 
-        def recommend_web(self, profile, seeds, k, *, guidance=None):
+        def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
             return [{"title": f"t{t}", "year": 2020, "media": "movie"} for t in range(30, 35)]
 
     ctx.curator = _WebCurator()
@@ -396,11 +397,11 @@ def test_a_type_the_row_has_no_seed_of_is_not_crowded_out_either(
     seeding Movies, and the same search must not be paid for once per library."""
     searched_with: list[list[str]] = []
 
-    class _WebCurator:
+    class _WebCurator(FakeCurator):
         supports_native_web_search = True
         last_tokens = last_output_tokens = 0
 
-        def recommend_web(self, profile, seeds, k, *, guidance=None):
+        def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
             searched_with.append([seed.title for seed in seeds])
             return [{"title": f"t{t}", "year": 2020, "media": "movie"} for t in range(30, 40)]
 
@@ -455,11 +456,11 @@ def test_a_shared_search_is_billed_when_its_first_ranking_fails(ctx: EngineConte
     """Movies and 4K Movies rank one AI web search. The first ranking takes the search's cost to record; when it
     raised, the second was handed a free copy and the search was never billed."""
 
-    class _WebCurator:
+    class _WebCurator(FakeCurator):
         supports_native_web_search = True
         last_tokens = last_output_tokens = 0
 
-        def recommend_web(self, profile, seeds, k, *, guidance=None):
+        def recommend_web(self, profile, seeds, k, *, guidance=None, taste=None):
             self.last_tokens = 50
             return [{"title": f"t{t}", "year": 2020, "media": "movie"} for t in range(30, 40)]
 

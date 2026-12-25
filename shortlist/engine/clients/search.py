@@ -131,6 +131,10 @@ class WebSearchProvider(Protocol):
     # because the right depth follows the provider's economics AND its result quality: see each class.
     results_per_query: int
 
+    #: What its results are cached under: the name, plus any setting that changes what a search returns.
+    @property
+    def cache_identity(self) -> str: ...
+
     def search(self, query: str, *, num_results: int = _DEFAULT_RESULTS) -> list[SearchResult]: ...
 
     def ping(self) -> str: ...
@@ -227,6 +231,9 @@ class ExaClient:
         self._search_type = search_type if search_type in EXA_SEARCH_TYPES else DEFAULT_EXA_SEARCH_TYPE
         if self._search_type != search_type:
             logger.warning("exa: unknown search type {!r}; using {!r}", search_type, self._search_type)
+        # The default depth keeps the plain name, so the entries already cached under it are not bought again.
+        deep = self._search_type != DEFAULT_EXA_SEARCH_TYPE
+        self.cache_identity = f"{self.name}-{self._search_type}" if deep else self.name
         # Per mode, not one number: a `deep-lite` search legitimately runs far longer than an `instant`
         # one, so a single timeout either cuts the slow mode off or leaves the fast mode
         # waiting half a minute on a search that has already hung. See `_EXA_TIMEOUTS`.
@@ -386,6 +393,7 @@ class SearxngClient:
     """
 
     name = "searxng"
+    cache_identity = name
     # It costs nothing to ask: SearXNG returns a whole page per search either way, so this only changes
     # how much of that page we keep. The depth is worth having because `content` is an upstream engine's
     # SNIPPET (~150-400 chars measured) rather than page text. It cannot crowd other seeds out of the RAG
@@ -544,6 +552,7 @@ class KeenableClient:
     """
 
     name = "keenable"
+    cache_identity = name
     # Snippets run a few hundred characters, so take as wide a slice as SearXNG does; `_interleave`
     # shares the RAG prompt's cap across seeds, so this cannot crowd other seeds out.
     results_per_query = 10

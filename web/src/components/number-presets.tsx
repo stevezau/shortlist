@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 
-import { SettingsNumberField } from "@/components/settings/number-field";
+import { NumberInput } from "@/components/number-input";
 import { Button } from "@/components/ui/button";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 
@@ -82,7 +82,7 @@ export function NumberPresets({
         <div className="flex items-center gap-2">
           {/* Commits on blur or Enter: a half-typed number saved to a retention box would delete
               history on the next prune. */}
-          <SettingsNumberField
+          <NumberInput
             id={inputId}
             aria-label={`${ariaLabel} (custom value)`}
             className="w-28"

@@ -120,7 +120,7 @@ describe("RunsPage", () => {
       status: "aborted",
     });
 
-    await waitFor(() => expect(screen.getByText(/aborted/i)).toBeTruthy());
+    await waitFor(() => expect(screen.getByText("Stopped")).toBeTruthy());
     expect(screen.queryByText(/^Running$/)).toBeNull();
   });
 

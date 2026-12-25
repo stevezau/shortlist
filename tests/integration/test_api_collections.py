@@ -1708,6 +1708,18 @@ class TestBlockedSeedsApi:
         assert set(after) == {"blocked_seeds"}
         assert {e["tmdb_id"] for e in after["blocked_seeds"]} == {222, 333}
 
+    def test_a_movie_and_a_show_sharing_a_number_are_blocked_and_unblocked_apart(self, client: TestClient):
+        uid = self._uid(client)
+        url = f"/api/users/{uid}/blocked-seeds"
+        client.post(url, json={"tmdb_id": 5, "title": "The Film", "media_type": "movie"})
+        both = client.post(url, json={"tmdb_id": 5, "title": "The Series", "media_type": "show"}).json()
+
+        left = client.delete(f"{url}/5?media_type=movie").json()
+
+        assert [e["title"] for e in both["blocked_seeds"]] == ["The Film", "The Series"]
+        assert [e["title"] for e in left["blocked_seeds"]] == ["The Series"]
+        assert client.delete(f"{url}/5").json()["blocked_seeds"] == []
+
     def test_unknown_user_404s_rather_than_writing_nothing_silently(self, client: TestClient):
         assert client.post("/api/users/9999/blocked-seeds", json={"tmdb_id": 1}).status_code == 404
         assert client.delete("/api/users/9999/blocked-seeds/1").status_code == 404
@@ -1736,11 +1748,12 @@ class TestBlockedSeedsApi:
 
         tmdb = MagicMock()
         tmdb.search.return_value = found
-        monkeypatch.setattr(client.app.state.run_service, "build_requests_context", lambda: (None, tmdb))
+        monkeypatch.setattr(client.app.state.run_service, "build_tmdb_only", lambda: tmdb)
 
         body = client.get(f"/api/users/search/titles?q=%20dune%20&media_type={media_type}").json()
 
         tmdb.search.assert_called_once_with("dune", MediaType(media_type))
+        assert type(tmdb.search.call_args.args[1]) is MediaType
         assert set(body[0]) == {"tmdb_id", "title", "media_type", "year"}
         assert body[0] == {
             "tmdb_id": found["id"],

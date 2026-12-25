@@ -5,7 +5,6 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SeasonEditorDialog, type SeasonEditorTarget } from "@/components/rows/seasons/season-editor-dialog";
-import { MISSING_COLLECTION } from "@/components/rows/seasons/season-collection-picker";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import type { SeasonRow } from "@/lib/season-verdict";
@@ -111,7 +110,16 @@ describe("SeasonEditorDialog", () => {
     await userEvent.type(screen.getByLabelText("Search your Plex collections"), "thanks");
     await userEvent.click(await screen.findByRole("button", { name: "Add Thanksgiving Movies (Movies)" }));
 
-    expect(await screen.findByText(MISSING_COLLECTION)).toBeInTheDocument();
+    expect(await screen.findByText(/Not in your library now/)).toBeInTheDocument();
+  });
+
+  it("talks about shows, and searches tags for shows, on a TV row", async () => {
+    renderEditor({ kind: "create" }, { row: { size: 15, perPerson: true, media: "show", libraryKeys: [] } });
+
+    expect(screen.getByText("Add at least one tag, collection or show.")).toBeInTheDocument();
+    expect(screen.getByText(/New shows with a tag join the season/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("Search TMDB tags"), "harvest");
+    await waitFor(() => expect(mocks.getTmdbTags).toHaveBeenLastCalledWith("harvest", "show"));
   });
 
   it("won't save a season with no films until one is added, then saves it and hands back its slug", async () => {
@@ -368,13 +376,13 @@ describe("SeasonEditorDialog", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers Retry when the count fails in a way that may pass next time, with the server's reason", async () => {
+  it("offers Try again when the count fails in a way that may pass next time, with the server's reason", async () => {
     mocks.previewSeason.mockRejectedValueOnce(new ApiError(502, "HTTPError: TMDB timed out"));
     renderEditor({ kind: "preset", preset: THANKSGIVING_US });
     expect(await screen.findByText("HTTPError: TMDB timed out")).toBeInTheDocument();
 
     mocks.previewSeason.mockResolvedValue(preview({ total: 150, from_tags: 150 }));
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("Enough matches before row filters")).toBeInTheDocument();
   });
 
@@ -422,12 +430,12 @@ describe("SeasonEditorDialog", () => {
     expect(await screen.findByText("TV · 4 shows")).toBeInTheDocument();
   });
 
-  it("sends the owner to Settings, not Retry, when there is no TMDB key", async () => {
+  it("sends the owner to Settings, not Try again, when there is no TMDB key", async () => {
     mocks.previewSeason.mockRejectedValue(new ApiError(503, "Add a TMDB API key in Settings first."));
     renderEditor({ kind: "preset", preset: THANKSGIVING_US });
     expect(await screen.findByText("Add a TMDB API key in Settings first.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Open Settings in a new tab" })).toHaveAttribute("href", "/settings#connections");
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
   it("opens with the cursor in Season name", async () => {

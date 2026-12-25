@@ -182,7 +182,8 @@ describe("RowSeasonsField", () => {
     const lead = await screen.findByLabelText(/Built-in seasons show from/);
     await userEvent.clear(lead);
     await userEvent.type(lead, "400");
-    expect(onChange).toHaveBeenLastCalledWith({ season_lead_days: 90 });
+    await userEvent.tab();
+    expect(onChange.mock.calls).toEqual([[{ season_lead_days: 90 }]]);
   });
 
   it("says the row's timing is for built-in seasons", async () => {
@@ -327,9 +328,20 @@ describe("RowSeasonsField", () => {
     expect(await within(card).findByText(/Shortlist is temporarily unavailable/)).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
     mocks.createSeason.mockResolvedValue(THANKSGIVING);
-    await userEvent.click(within(card).getByRole("button", { name: /Retry/ }));
+    await userEvent.click(within(card).getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({ seasons: ["halloween", "thanksgiving", "christmas"] }));
     expect(mocks.createSeason).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not suggest Customise when Add fails for a reason another name would not fix", async () => {
+    mocks.createSeason.mockRejectedValue(new ApiError(503, "Shortlist is temporarily unavailable."));
+    renderField(ON);
+    const add = await screen.findByRole("button", { name: "Add Thanksgiving (US)" });
+    const card = add.closest("li") as HTMLElement;
+    await userEvent.click(add);
+
+    expect(await within(card).findByRole("alert")).toHaveTextContent("Shortlist is temporarily unavailable.");
+    expect(within(card).queryByText(/Customise to change/)).toBeNull();
   });
 
   it("offers Customise when Add fails because another season has the same name", async () => {
@@ -475,7 +487,7 @@ describe("RowSeasonsField", () => {
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({ seasons: ["christmas"] }));
   });
 
-  it("gives the server's reason when a count fails, and Settings rather than Retry for a missing TMDB key", async () => {
+  it("gives the server's reason when a count fails, and Settings rather than Try again for a missing TMDB key", async () => {
     mocks.previewSeason.mockRejectedValue(new ApiError(503, "Add a TMDB API key in Settings first."));
     renderField(ON);
     const item = (await screen.findByRole("checkbox", { name: /Thanksgiving/ })).closest("[data-season]") as HTMLElement;
@@ -484,16 +496,16 @@ describe("RowSeasonsField", () => {
       "href",
       "/settings#connections",
     );
-    expect(within(item).queryByRole("button", { name: "Retry" })).toBeNull();
+    expect(within(item).queryByRole("button", { name: "Try again" })).toBeNull();
   });
 
-  it("offers Retry when a count fails in a way that may pass next time", async () => {
+  it("offers Try again when a count fails in a way that may pass next time", async () => {
     mocks.previewSeason.mockRejectedValue(new ApiError(502, "HTTPError: TMDB timed out"));
     renderField(ON);
     const item = (await screen.findByRole("checkbox", { name: /Thanksgiving/ })).closest("[data-season]") as HTMLElement;
     expect(await within(item).findByText(/HTTPError: TMDB timed out/)).toBeInTheDocument();
     mocks.previewSeason.mockResolvedValue(preview({ total: 26, from_tags: 26 }));
-    await userEvent.click(within(item).getByRole("button", { name: "Retry" }));
+    await userEvent.click(within(item).getByRole("button", { name: "Try again" }));
     expect(await within(item).findByText("26 films")).toBeInTheDocument();
   });
 
@@ -515,21 +527,27 @@ describe("RowSeasonsField", () => {
     expect(screen.queryByText("{season_emoji} {season}")).toBeNull();
   });
 
-  it("offers Retry when the seasons can't be loaded, and lists them once it works", async () => {
+  it("offers Try again when the seasons can't be loaded, and lists them once it works", async () => {
     mocks.getSeasons.mockRejectedValueOnce(new Error("boom"));
     renderField(ON);
     expect(await screen.findByText(/Couldn’t load the seasons\./)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("checkbox", { name: /Halloween/ })).toBeInTheDocument();
   });
 
-  it("offers Retry when the ready-made seasons can't be loaded, and lists them once it works", async () => {
+  it("shows the server's reason when the seasons can't be loaded", async () => {
+    mocks.getSeasons.mockRejectedValueOnce(new ApiError(503, "The database is locked."));
+    renderField(ON);
+    expect(await screen.findByRole("alert")).toHaveTextContent("The database is locked.");
+  });
+
+  it("offers Try again when the ready-made seasons can't be loaded, and lists them once it works", async () => {
     mocks.getSeasonPresets.mockRejectedValueOnce(new Error("boom"));
     renderField(ON);
     expect(await screen.findByText(/Couldn’t load the ready-made seasons\./)).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByRole("button", { name: "Add Thanksgiving (US)" })).toBeInTheDocument();
   });
 

@@ -137,6 +137,7 @@ export function RowContentsFields({
           .map(sourceShortLabel)}
         backend={settings ? webSearchProvider(settings) : "native"}
         inert={settings === undefined ? null : aiInstructionsInert(settings)}
+        recency={input.recency}
       />
     </div>
   );

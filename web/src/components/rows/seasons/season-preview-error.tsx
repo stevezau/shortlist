@@ -41,7 +41,7 @@ export function SeasonPreviewError({
           settingsLink
         ) : (
           <button type="button" onClick={onRetry} className={LINK}>
-            Retry
+            Try again
           </button>
         )}
       </p>
@@ -57,7 +57,7 @@ export function SeasonPreviewError({
         </p>
       ) : (
         <Button type="button" variant="outline" size="sm" onClick={onRetry}>
-          Retry
+          Try again
         </Button>
       )}
     </div>

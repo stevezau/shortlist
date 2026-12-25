@@ -38,6 +38,7 @@ const ACTIVE: ApiTokenStatus = {
   enabled: true,
   created_at: "2026-07-19T00:00:00Z",
   token: "shl_secret_value",
+  unreadable: false,
 };
 
 describe("ApiAccessCard", () => {

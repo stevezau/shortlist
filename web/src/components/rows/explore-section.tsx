@@ -1,13 +1,13 @@
 import { useId, useRef, useState } from "react";
 
+import { MutationAlert } from "@/components/mutation-alert";
+import { NumberInput } from "@/components/number-input";
 import { DiffCard } from "@/components/rows/ai-diff-card";
-import { DaysInput } from "@/components/rows/over-time-fields";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Textarea } from "@/components/ui/textarea";
-import { apiErrorMessage } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import {
   toSaveBody,
@@ -17,7 +17,7 @@ import {
   useThemeCapabilities,
   useThemeRotation,
 } from "@/lib/themes";
-import { MAX_BRIEF, themeBuildError, useThemeBuild } from "@/lib/theme-build";
+import { MAX_BRIEF, THEME_BUILD_FAILED, useThemeBuild } from "@/lib/theme-build";
 import type { Collection, CollectionInput, RotationTarget, ThemePreview, ThemeRef } from "@/lib/types";
 
 /** The API's limits on how long a theme lasts (`theme_days`) and on an Explore brief. */
@@ -83,13 +83,14 @@ export function ExploreSection({
             <Label htmlFor={daysId} className="font-normal">
               Days each theme lasts
             </Label>
-            <DaysInput
+            <NumberInput
               id={daysId}
-              label="Days each theme lasts"
+              aria-label="Days each theme lasts"
               value={input.theme_days ?? DEFAULT_DAYS}
               min={MIN_DAYS}
               max={MAX_DAYS}
               onCommit={(days) => onChange({ theme_days: days })}
+              className="w-24"
             />
             <span>days</span>
           </div>
@@ -202,9 +203,7 @@ function PersonCard({
       {reason && <p className="text-sm text-warning">{reason}</p>}
       {!reason && <p className="text-sm text-muted-foreground">Picking another uses your AI provider once.</p>}
       {regenerate.isError && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {apiErrorMessage(regenerate.error, "Couldn’t pick another theme. Try again.")}
-        </p>
+        <MutationAlert error={regenerate.error} fallback="Couldn’t pick another theme. Try again." />
       )}
       {editing && next?.theme_id != null && (
         <ChangeIt
@@ -265,7 +264,7 @@ function ChangeIt({
   const setUpNext = useSetUpNext();
   const [change, setChange] = useState("");
   const [shown, setShown] = useState<ThemePreview | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [problem, setProblem] = useState<{ error: unknown; fallback: string } | null>(null);
   // Refs, because a second press arrives before a render can disable the button.
   const keeping = useRef(false);
   // The preview already saved, and the theme it became: saving it again would count its tokens twice.
@@ -276,7 +275,7 @@ function ChangeIt({
     try {
       setShown(await builder.build({ change, current_theme_id: themeId }));
     } catch (error) {
-      setProblem(themeBuildError(error));
+      setProblem({ error, fallback: THEME_BUILD_FAILED });
     }
   };
 
@@ -303,7 +302,7 @@ function ChangeIt({
       });
       onDone();
     } catch (error) {
-      setProblem(apiErrorMessage(error, "Couldn’t save the change. Try again."));
+      setProblem({ error, fallback: "Couldn’t save the change. Try again." });
     } finally {
       keeping.current = false;
     }
@@ -336,15 +335,14 @@ function ChangeIt({
         </p>
       </div>
       {problem && (
-        <p role="alert" className="text-sm text-destructive-text">
-          {problem}
-        </p>
+        <MutationAlert error={problem.error} fallback={problem.fallback} />
       )}
       {shown?.diff && (
         <DiffCard
           preview={shown}
           diff={shown.diff}
           keepLabel="Use this theme"
+          busy={saveTheme.isPending || setUpNext.isPending}
           note={`Saves the changed theme and makes it ${target.name}’s Up next. Nothing changes on Plex until it starts.`}
           onKeep={() => void keep(shown)}
           onDiscard={() => setShown(null)}

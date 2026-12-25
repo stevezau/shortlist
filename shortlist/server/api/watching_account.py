@@ -16,7 +16,6 @@ import asyncio
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse
 from loguru import logger
-from pydantic import BaseModel
 from sqlalchemy import or_
 
 from shortlist.engine.clients.http_retry import redact
@@ -25,7 +24,7 @@ from shortlist.server.api.offload import off_loop
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Job, User, WatchStateSnapshot, iso_utc
 from shortlist.server.safe_mode import force_dry_run
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.watching_account import TransferReport, candidate_home_users
 
 router = APIRouter(prefix="/watching-account", tags=["watching-account"], dependencies=[Depends(require_owner)])
@@ -42,7 +41,7 @@ class HomeUserOut(PassthroughModel):
     already_a_shortlist_user: bool
 
 
-class TransferIn(BaseModel):
+class TransferIn(StrictRequestModel):
     to_user_id: int
     #: Whose watching to copy. Defaults to the owner, which is the case the guide walks through — but
     #: someone who already moved to a watching account once and is moving again needs to copy from
@@ -95,7 +94,7 @@ class TransferOut(PassthroughModel):
     errors: list[str]
 
 
-class UndoIn(BaseModel):
+class UndoIn(StrictRequestModel):
     snapshot_id: int
     dry_run: bool = False
 

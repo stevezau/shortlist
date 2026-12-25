@@ -8,14 +8,14 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from loguru import logger
-from pydantic import BaseModel
+from pydantic import Field
 
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
 from shortlist.server.api.offload import service_error_detail
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import Server
 from shortlist.server.net_guard import BlockedUrl, check_url
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
@@ -38,11 +38,13 @@ from shortlist.server.settings_store import DEFAULTS, PRIVATE_KEYS, REDACTED_PLA
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_owner)])
 
 
-class SettingsUpdate(BaseModel):
+class SettingsUpdate(StrictRequestModel):
     values: dict[str, object]
+    #: Keys to put back on their built-in default. A key can't be in `values` too.
+    resets: list[str] = Field(default_factory=list)
 
 
-class CuratorModelsRequest(BaseModel):
+class CuratorModelsRequest(StrictRequestModel):
     """Optional live overrides from the settings form, so the model picker can list the provider being edited
     before it is saved.
 
@@ -143,10 +145,11 @@ async def put_settings(
     from shortlist.server.assistant.row_effects import queue_convergence_in_session
 
     state = request.app.state
+    resets = tuple(update.resets)
 
     def checked() -> dict:
         with state.sessions() as session:
-            return check_settings_change(SettingsStore(session, state.secrets), update.values)
+            return check_settings_change(SettingsStore(session, state.secrets), update.values, resets)
 
     # In a thread: the address guard resolves host names, and a slow resolver must not stall the loop. Checked
     # before the probe below, which fetches the address.
@@ -155,7 +158,7 @@ async def put_settings(
 
     def save() -> tuple[bool, tuple[dict, ...], dict]:
         with state.sessions() as session:
-            mutation = plan_settings_in_session(session, state.secrets, values)
+            mutation = plan_settings_in_session(session, state.secrets, values, resets=resets)
             apply_settings_in_session(session, state.secrets, mutation)
             if mutation.changed:
                 add_audit(session, "settings.change", "info", changed=mutation.changed, actor=actor_of(auth, request))
@@ -222,23 +225,29 @@ async def test_connection(service: str, request: Request) -> dict:
                 # so the source silently contributes nothing every night and nothing in the UI says
                 # so. One small live call at setup is what turns that into an answer.
                 from shortlist.engine.curator import make_curator
+                from shortlist.engine.curator.base import CuratorError
                 from shortlist.server.services.context_builder import curator_kwargs
 
                 curator = make_curator(get("curator.provider"), **curator_kwargs(get))
-                if not getattr(curator, "supports_native_web_search", False):
+                if not curator.supports_native_web_search:
                     raise RuntimeError(
                         "This AI provider cannot search the web on its own. Only Claude, GPT and "
                         "Gemini can. Choose Exa, SearXNG or Keenable as the search backend, or change provider."
                     )
-                found = curator.recommend_web(_PROBE_PROFILE, [], 3)
-                if not found:
-                    # Every native curator catches provider errors and returns `[]`, so an empty list
-                    # means EITHER "found nothing" OR "the call failed" — indistinguishable here. A
-                    # plain completion tells them apart: if it raises, the fault is the provider (a
-                    # revoked key, a bad model, no outbound route) and THAT is what to report.
-                    # Blaming the web-search tool would send someone with an expired key off to sign
-                    # up for a paid search vendor, on the one button meant to diagnose them.
+                try:
+                    found = curator.recommend_web(_PROBE_PROFILE, [], 3)
+                except CuratorError as e:
+                    # A plain completion tells a dead provider (a revoked key, a bad model, no outbound route)
+                    # from one that only refuses the web-search tool: if the ping raises, THAT is what to
+                    # report. Blaming the tool would send someone with an expired key off to sign up for a
+                    # paid search vendor, on the one button meant to diagnose them.
                     curator.ping()
+                    raise RuntimeError(
+                        f"The provider answered, but its web search failed ({e}). That usually means the "
+                        "account's plan or model can't use the web-search tool. Choose Exa or SearXNG as the "
+                        "search backend instead, or switch to a model that can."
+                    ) from None
+                if not found:
                     raise RuntimeError(
                         "The provider answered, but its web search returned no titles. That usually "
                         "means the account's plan or model can't use the web-search tool. Choose Exa "
@@ -270,7 +279,7 @@ async def test_connection(service: str, request: Request) -> dict:
             from shortlist.server.services.context_builder import curator_kwargs
 
             curator = make_curator(get("curator.provider"), **curator_kwargs(get))
-            if hasattr(curator, "ping"):
+            if curator.can_complete:
                 return f"Curator replied: {curator.ping()!r}"
             return "Built-in picker. There is no AI to test."
 

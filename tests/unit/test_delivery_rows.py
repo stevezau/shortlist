@@ -650,7 +650,6 @@ class TestDeliverRows:
 
         plex.delete_owned_collection.assert_called_once()
         assert plex.delete_owned_collection.call_args.args[0] is existing
-        assert plex.delete_owned_collection.call_args.args[1] == LABEL_PREFIX
         # The ARGUMENTS, not just the call. Mutating the repair to `title=display` — dropping the
         # per-account invisible marker, which is exactly the shared-tag leak `sweep_broken_rows`
         # exists to clean up — left an assert-called-once test green.
@@ -1267,9 +1266,6 @@ class TestSharedRowDuplicates:
         assert diff.duplicates_removed == ["Popular on Home Server"], "the delete must be in the audited diff"
         assert [entry["duplicates_removed"] for entry in breakdown] == [["Popular on Home Server"]], (
             "and in the breakdown of the library it happened in"
-        )
-        assert plex.delete_owned_collection.call_args.args[1] == LABEL_PREFIX, (
-            "the label prefix is the ownership proof delete_owned_collection checks"
         )
 
     def test_a_removed_duplicate_is_not_reported_as_a_deleted_row(self, engine_config, movies, shows):

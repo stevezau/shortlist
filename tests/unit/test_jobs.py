@@ -1278,7 +1278,7 @@ class TestCleanupForgetsTheLedger:
                 if label == "shortlist_sarah"
                 else []
             ),
-            delete_owned_collection=lambda c, prefix: None,
+            delete_owned_collection=lambda c: None,
         )
 
         def build_context(dry_run, plex_only=False):
@@ -1692,10 +1692,7 @@ class TestSyncCheckPreviewsWhatItWouldDelete:
         # Only `dry_run` was ever asserted here, so emptying `sequence` — the entire arrangement —
         # broke nothing in this suite (testing rule: "if removing a parameter from the SUT wouldn't
         # break the test, the test isn't covering that parameter").
-        from shortlist.engine.pipeline import LABEL_PREFIX
-
         kwargs = ctx.plex.place_rows.call_args.kwargs
-        assert kwargs["label_prefix"] == LABEL_PREFIX
         assert kwargs["sequence"] == [("top", ""), ("rows", {4242})], (
             "the ledger's one delivered key, with its own position marker"
         )

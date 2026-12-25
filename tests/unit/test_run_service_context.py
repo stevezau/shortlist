@@ -1596,10 +1596,10 @@ class TestSyncWatched:
                 sections=lambda: [SimpleNamespace(key="7", type="show"), SimpleNamespace(key="8", type="movie")]
             ),
             history_source=SimpleNamespace(
-                log_unmatched_summary=lambda: None,
                 fetch_section=fetch_section,
                 episode_dates=lambda p, section, keys: seen.append((p.slug, section.key, set(keys))) or {},
                 fetch=lambda p, **k: [],
+                log_unmatched_summary=lambda: None,
             ),
             config=SimpleNamespace(),
         )

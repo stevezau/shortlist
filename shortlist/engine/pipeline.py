@@ -55,6 +55,7 @@ from shortlist.engine.models import (
     UserRunReport,
     UserType,
     is_shared_label,
+    owner_labels,
 )
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.privacy import (
@@ -452,7 +453,7 @@ def build_indexes(
     want_genres = ctx.config.genre_avoidance > 0
     for section in index_sections:
         kind = section_kind(section)
-        index = _library_index(ctx, section, ctx.library_genre_counts if want_genres else None)
+        index = _library_index(ctx, section, ctx.library_genre_counts[kind] if want_genres else None)
         seed_index.update({rating_key: tmdb_id for tmdb_id, rating_key in index.items()})
         # Every library of a deliverable type is both a recommendation source (union) and a possible
         # delivery target (its own per-section index) — a row picks which ones under library_keys.
@@ -673,8 +674,8 @@ def _read_server(
         ctx.discover_watched = DiscoverWatched()
     # What the delivery libraries now hold — so the server can drop inbox candidates that have since
     # arrived on the server (grabbed elsewhere) instead of leaving them to linger forever.
-    report.library_present = {(tmdb_id, media_type) for media_type, idx in library_index.items() for tmdb_id in idx}
-    return seed_index, library_index, ctx.plex.owned_collections(LABEL_PREFIX)
+    report.library_present = {(media_type, tmdb_id) for media_type, idx in library_index.items() for tmdb_id in idx}
+    return seed_index, library_index, ctx.plex.owned_collections()
 
 
 def _sweep(ctx: EngineContext, deleted: dict[str, list[str]]) -> None:
@@ -762,7 +763,7 @@ def _trim_phase(ctx: EngineContext, users: list[UserProfile], report: RunReport)
     """
     try:
         roster = {remote.id: remote for remote in ctx.plextv.list_users()}
-        owned = ctx.plex.owned_collections(LABEL_PREFIX)
+        owned = ctx.plex.owned_collections()
         marked_accounts = ctx.plex.marked_account_ids()
         marked_keys = set(ctx.plex.marked_collections())
     except Exception as e:
@@ -1400,7 +1401,7 @@ def _privacy_sync_phase(
     marked_keys: set[int] = set()
     try:
         ctx.plex.invalidate_collections_cache()
-        owned = ctx.plex.owned_collections(LABEL_PREFIX)
+        owned = ctx.plex.owned_collections()
         stored_labels.update({slug: row.label for slug, row in owned.items()})
         collections_known = True
         # Same cached listing the enumeration above walked, so this costs no extra PMS reads.
@@ -2180,7 +2181,6 @@ def converge_phase(
     # — which is most of them: a no-user run, a scoped cron run, a cancelled run, a sync check.
     allowed = {f"{LABEL_PREFIX}_{ctx.owner_slug}".lower()}
     allowed |= {spec.label.lower() for spec in ctx.config.rows if spec.shared and spec.show_home and spec.label}
-    prefix = f"{LABEL_PREFIX}_".lower()
     paused_labels = {f"{LABEL_PREFIX}_{slug}".lower() for slug in ctx.paused_slugs}
     live_shared = {spec.label.lower() for spec in ctx.config.shared_rows() if spec.label}
     # Neither depends on the collection being examined — hoisted out of the loop below rather than
@@ -2205,7 +2205,7 @@ def converge_phase(
         """Apply this pass to one collection. False when it is left alone without asking the server anything."""
         if int(collection.ratingKey) in promoted:
             return False
-        label = next((t.tag for t in collection.labels if t.tag.lower().startswith(prefix)), None)
+        label = next(iter(owner_labels(t.tag for t in collection.labels)), None)
         if label is None:
             return False  # not ours (rule 4)
 
@@ -2250,7 +2250,7 @@ def converge_phase(
         # DELETE authority belongs to the CALLER, not the context. `ctx.may_delete_orphans`
         # only says "the roster read succeeded, so the picture is complete"; it does not say
         # this particular pass is entitled to destroy something (`privacy.sync` is not).
-        own_slug = label[len(prefix) :].lower()
+        own_slug = label[len(LABEL_PREFIX) + 1 :].lower()
         is_orphan = bool(known) and not is_shared_label(label) and own_slug not in known
 
         if is_orphan and not allowed_to_delete:
@@ -2273,7 +2273,7 @@ def converge_phase(
                 logger.info("[dry-run] {}: would DELETE (no such user)", log_title(collection.title))
             else:
                 with ctx.write_lock:
-                    ctx.plex.delete_owned_collection(collection, LABEL_PREFIX)
+                    ctx.plex.delete_owned_collection(collection)
             deleted.append(label)
             report.orphan_deletions.append(deletion)
             return True
@@ -2710,7 +2710,6 @@ def _apply_placement(ctx: EngineContext, report: RunReport, section, sequence: l
         with ctx.write_lock:
             result = ctx.plex.place_rows(
                 section,
-                label_prefix=LABEL_PREFIX,
                 sequence=sequence,
                 dry_run=ctx.config.dry_run,
             )

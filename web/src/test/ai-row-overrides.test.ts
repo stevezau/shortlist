@@ -31,4 +31,16 @@ describe("rowOverrides on an AI row", () => {
     expect(parts).toContain("AI instructions: own");
     expect(parts).not.toContain("AI prompt: own");
   });
+
+  it.each([{ refresh_share: 0.5 }, { repeat_cooldown_days: 30 }, { avoid_rows: ["picked"] }])(
+    "says an AI row has its own refresh rules when it sets %o",
+    (patch) => {
+      expect(rowOverrides(row({ theme_id: 3, ...patch }), null)).toContain("Own refresh rules");
+      expect(rowOverrides(row(patch), null)).not.toContain("Own refresh rules");
+    },
+  );
+
+  it("shows no refresh badge on an AI row at the defaults", () => {
+    expect(rowOverrides(row({ theme_id: 3 }), null)).not.toContain("Own refresh rules");
+  });
 });

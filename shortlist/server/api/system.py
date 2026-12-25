@@ -28,15 +28,16 @@ from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from loguru import logger
-from pydantic import BaseModel, Field
+from pydantic import Field
 
 from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.models import LABEL_PREFIX, owner_labels
 from shortlist.logging_config import normalize_level
 from shortlist.server.auth import API_TOKEN_KEY, API_TOKEN_PREFIX, require_owner
 from shortlist.server.db.models import Collection, RestrictionSnapshotRow, User, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.scheduler import next_run, rebuild_schedule
-from shortlist.server.schema_base import PassthroughModel
+from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices
@@ -356,7 +357,7 @@ async def owned_collections_audit(request: Request) -> dict:
         shared_prefix = SHARED_LABEL_PREFIX.lower()
         out: list[dict] = []
         with _reading_plex():
-            owned = PlexClient(url, token).list_owned_collections("shortlist")
+            owned = PlexClient(url, token).list_owned_collections()
         for row in owned:
             label = row["label"].lower()
             if not label:
@@ -368,7 +369,7 @@ async def owned_collections_audit(request: Request) -> dict:
             elif is_shared_label(label):
                 slug, kind, known = label[len(shared_prefix) :], "shared", label[len(shared_prefix) :] in coll_slugs
             else:
-                slug = label[len("shortlist_") :]
+                slug = label[len(LABEL_PREFIX) + 1 :]
                 kind, known = "user", slug in user_slugs
             out.append(
                 {
@@ -388,7 +389,7 @@ async def owned_collections_audit(request: Request) -> dict:
     return await asyncio.get_running_loop().run_in_executor(None, read)
 
 
-class UninstallRequest(BaseModel):
+class UninstallRequest(StrictRequestModel):
     confirm: str = ""
     dry_run: bool = False  # preview: report what WOULD be restored/deleted (rule 8)
 
@@ -641,9 +642,7 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                 names_by_account = {u.plex_account_id: u.username for u in users}
             for section in ctx.plex.sections():
                 for collection in section.collections():
-                    label = next(
-                        (lb.tag.lower() for lb in collection.labels if lb.tag.lower().startswith("shortlist_")), None
-                    )
+                    label = next((tag.lower() for tag in owner_labels(lb.tag for lb in collection.labels)), None)
                     # The title marker alone proves a collection is ours. A label read can come back empty, and a
                     # row skipped here would be left with nothing hiding it once the filters are restored.
                     if label is None and not has_marker(collection.title):
@@ -657,12 +656,12 @@ async def uninstall(body: UninstallRequest, request: Request, auth: Annotated[di
                         # a person "_shared_<slug>".
                         person = "Shared row"
                     else:
-                        slug = label[len("shortlist_") :]
+                        slug = label[len(LABEL_PREFIX) + 1 :]
                         person = names_by_slug.get(slug, slug)
                     if not body.dry_run:
                         emit(f"Deleting collection “{collection.title}” from Plex…")
                     delete(
-                        partial(ctx.plex.delete_owned_collection, collection, "shortlist"),
+                        partial(ctx.plex.delete_owned_collection, collection),
                         collection,
                         section.title,
                         person,
@@ -895,7 +894,7 @@ async def create_backup(request: Request) -> dict:
     return {"name": path.name, "size_bytes": path.stat().st_size}
 
 
-class RestoreRequest(BaseModel):
+class RestoreRequest(StrictRequestModel):
     name: str
 
 
@@ -1153,9 +1152,9 @@ async def jobs_catalog(request: Request) -> list[dict]:
         return out
 
 
-class RunJobRequest(BaseModel):
+class RunJobRequest(StrictRequestModel):
     kind: str
-    payload: dict = {}
+    payload: dict = Field(default_factory=dict)
     # Return as soon as the job is queued instead of waiting out the drain. The Jobs page sets this
     # and polls: `sync.history` on a large server takes minutes, and holding an HTTP request open
     # that long only ever ends in a proxy timeout — which reads to the operator as a failed job when

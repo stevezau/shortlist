@@ -45,6 +45,7 @@ from shortlist.engine.models import (
     RequestReport,
     RequestWhy,
     SeerrTarget,
+    TitleKey,
 )
 from shortlist.engine.request_alloc import allocate
 from shortlist.engine.request_holds import HOLD_REASON_PREFIX, hold_reason
@@ -121,9 +122,9 @@ def _lookup_budget(max_per_run: int) -> int:
     return max(_MIN_LOOKUP_POOL, max(0, max_per_run) * _LOOKUP_HEADROOM)
 
 
-# Demand accumulator: (tmdb_id, media_type) -> the missing title and how many users wanted it. The
+# Demand accumulator: TitleKey -> the missing title and how many users wanted it. The
 # pair, never the bare id — movie 1399 and TV 1399 are different titles (see filter_candidates).
-DemandMap = dict[tuple[int, MediaType], MissingTitle]
+DemandMap = dict[TitleKey, MissingTitle]
 
 # One demand map PER ROW, keyed by row slug, in run order. `min_demand` is a per-row floor, so a
 # single flat map would have a row set to "3 people" counting wanters from other rows entirely.
@@ -176,7 +177,7 @@ def accumulate(
     who = {wanter} if wanter else set()
     reasons = list(why or [])
     for c in missing:
-        key = (c.tmdb_id, c.media_type)
+        key = c.key
         existing = demand.get(key)
         if existing is None:
             demand[key] = MissingTitle(
@@ -200,6 +201,7 @@ def accumulate(
             # so they travel together, or the rating floors depend on who was processed first.
             if not existing.vote_count:
                 existing.rating, existing.vote_count = c.rating, c.vote_count
+            existing.year = existing.year or c.year
             # A title several people wanted may have arrived from a poster-less source for one of
             # them and a TMDB list for another — keep whichever copy actually has the artwork.
             existing.poster_path = existing.poster_path or c.poster_path
@@ -303,10 +305,10 @@ def _agree_on_language(rows: list[RowRequest]) -> None:
 
     Costs one pass over the pool and no API calls — it only moves knowledge the run already has.
     """
-    known: dict[tuple[int, MediaType], str] = {}
+    known: dict[TitleKey, str] = {}
     for row in rows:
         for m in row.demand.values():
-            key = (m.tmdb_id, m.media_type)
+            key = m.key
             if m.language and not known.get(key):
                 known[key] = m.language
     if not known:
@@ -314,7 +316,7 @@ def _agree_on_language(rows: list[RowRequest]) -> None:
     for row in rows:
         for m in row.demand.values():
             if not m.language:
-                m.language = known.get((m.tmdb_id, m.media_type), "")
+                m.language = known.get(m.key, "")
 
 
 def other_language_bar(cfg: RequestConfig) -> float:
@@ -375,7 +377,7 @@ def _language_allowed(cfg: RequestConfig, m: MissingTitle) -> bool:
 
 def _gate_rows(
     rows: list[RowRequest],
-    handled: set[tuple[int, str]],
+    handled: set[TitleKey],
     report: RequestReport,
     *,
     mdblist: MdbListClient | None,
@@ -400,7 +402,7 @@ def _gate_rows(
     # rule out EVERYTHING the run wanted?"). A sum counts a title two rows both wanted twice, so it
     # can exceed `wanted` and claim the language setting is the sole cause when it is not — the very
     # mis-attribution this counter exists to prevent, reintroduced one level up.
-    dropped_language_keys: set[tuple[int, MediaType]] = set()
+    dropped_language_keys: set[TitleKey] = set()
     # The most permissive row's demand floor, so the server can tell a zero the settings caused from
     # one the run's own population made impossible (see `RequestReport.demand_floor`). Taken across
     # rows, not per row: if ANY row could have passed a title, the floor was reachable this run.
@@ -409,7 +411,7 @@ def _gate_rows(
         in_play = [
             m
             for m in row.demand.values()
-            if (m.tmdb_id, m.media_type) not in handled
+            if m.key not in handled
             and m.demand >= row.cfg.min_demand
             and _within_year_window(m.year, row.cfg.min_year, row.cfg.max_year)
         ]
@@ -418,8 +420,8 @@ def _gate_rows(
         # the owner WHICH limit to loosen. A pool emptied by "only" mode would otherwise be reported
         # as their demand and year settings being too tight — advice they could follow forever
         # without effect.
-        kept = {(m.tmdb_id, m.media_type) for m in pool}
-        dropped_language_keys |= {(m.tmdb_id, m.media_type) for m in in_play} - kept
+        kept = {m.key for m in pool}
+        dropped_language_keys |= {m.key for m in in_play} - kept
         report.pool_size += len(pool)
         report.pool_by_row[row.slug] = len(pool)
         share = -(-(budget - report.lookups_spent) // (len(rows) - index))  # ceiling division
@@ -439,9 +441,9 @@ def _auto_eligible(
     cfg: RequestConfig,
     survivors: list[MissingTitle],
     blocked: Counter[str],
-    no_tvdb: set[tuple[int, MediaType]] | None = None,
-    holds: dict[tuple[int, MediaType], str] | None = None,
-    refused: dict[tuple[int, str], Refusal] | None = None,
+    no_tvdb: set[TitleKey] | None = None,
+    holds: dict[TitleKey, str] | None = None,
+    refused: dict[TitleKey, Refusal] | None = None,
 ) -> tuple[list[MissingTitle], list[MissingTitle]]:
     """Split one row's qualifying titles into ``(eligible, held_back)`` on its auto-send bar.
 
@@ -475,13 +477,11 @@ def _auto_eligible(
             reason = "Sonarr isn't fully set up. Connect it and pick a quality profile and root folder"
         elif not via_arr and cfg.overseerr is None:
             reason = "Overseerr isn't connected. Add its address and API key"
-        elif (m.tmdb_id, m.media_type) in (no_tvdb or set()):
+        elif m.key in (no_tvdb or set()):
             reason = "no TheTVDB id on TMDB, and Sonarr needs one. Add this show in Sonarr yourself"
         elif not via_arr and m.media_type is not MediaType.MOVIE and cfg.sonarr_monitor in _OVERSEERR_UNSUPPORTED_MODES:
             reason = "not possible through Overseerr: Pilot episode or Add unmonitored. Pick first or last seasons"
-        elif (refusal := (refused or {}).get((m.tmdb_id, m.media_type))) and SendSetup.of(cfg, m.media_type).repeats(
-            refusal.target
-        ):
+        elif (refusal := (refused or {}).get(m.key)) and SendSetup.of(cfg, m.media_type).repeats(refusal.target):
             reason = f"refused when last sent, tried again in a week: {refusal.detail}"
         elif m.excluded:
             # Named for the route: the Arrs call it an import-exclusion list and a *seerr calls it a
@@ -498,7 +498,7 @@ def _auto_eligible(
                 reason = "on the blocklist"
             else:
                 reason = "on an Arr exclusion list"
-        elif hold := (holds or {}).get((m.tmdb_id, m.media_type)):
+        elif hold := (holds or {}).get(m.key):
             reason = f"held by your request filter: {hold}"
         elif m.demand < cfg.auto_min_demand:
             reason = f"demand below auto_min_demand ({cfg.auto_min_demand})"
@@ -530,10 +530,10 @@ def request_missing(
     *,
     dry_run: bool,
     min_write_interval: float = 1.0,
-    already_handled: set[tuple[int, str]] | None = None,
+    already_handled: set[TitleKey] | None = None,
     mdblist: MdbListClient | None = None,
     acquisition_guard: AcquisitionGuard | None = None,
-    recently_refused: dict[tuple[int, str], Refusal] | None = None,
+    recently_refused: dict[TitleKey, Refusal] | None = None,
     cancelled: Callable[[], bool] = lambda: False,
 ) -> RequestReport:
     """Auto-request the strongest missing titles per row; queue the rest for the owner to approve.
@@ -603,7 +603,7 @@ def request_missing(
     )
     _record_sent(claims, report)
     _queue_failed(claims, report)
-    report.queued = _dedupe_queued(report.queued, {(m.tmdb_id, m.media_type) for m in report.sent})
+    report.queued = _dedupe_queued(report.queued, {m.key for m in report.sent})
     logger.info(
         "requests: {} of {} auto-{}, {} queued for approval ({} considered across {} row(s))",
         report.requested,
@@ -624,7 +624,7 @@ def _reconcile(
     seerr: SeerrClient | None,
     *,
     min_write_interval: float,
-) -> set[tuple[int, MediaType]]:
+) -> set[TitleKey]:
     """Ask the route's app, once for the whole run, what it already holds; return the keys still wanted.
 
     What the app holds is a fact about the server, not about a row: per-row targets differ only in
@@ -644,16 +644,16 @@ def _reconcile(
         kept, held, report.arr_present = _apply_arr_state(tmdb, flat, radarr, sonarr)
     if held:
         logger.info("requests: {} qualifying already in {} — dropped", held, "Overseerr" if seerr else "Sonarr/Radarr")
-    return {(m.tmdb_id, m.media_type) for m in kept}
+    return {m.key for m in kept}
 
 
 def _split_rows(
     tmdb: TmdbClient,
     gated: list[tuple[str, RequestConfig, list[MissingTitle]]],
-    kept_keys: set[tuple[int, MediaType]],
+    kept_keys: set[TitleKey],
     report: RequestReport,
     blocked: Counter[str],
-    recently_refused: dict[tuple[int, str], Refusal] | None,
+    recently_refused: dict[TitleKey, Refusal] | None,
 ) -> list[tuple[str, list[MissingTitle]]]:
     """Enrich each row's surviving titles and split them on that row's auto-send bar.
 
@@ -661,9 +661,9 @@ def _split_rows(
     The run cap is not applied here, so no row can fill it before another has been considered.
     """
     auto_by_row: list[tuple[str, list[MissingTitle]]] = []
-    hold_memo: dict[tuple[int, MediaType], str] = {}
+    hold_memo: dict[TitleKey, str] = {}
     for slug, cfg, qualifying in gated:
-        survivors = [m for m in qualifying if (m.tmdb_id, m.media_type) in kept_keys]
+        survivors = [m for m in qualifying if m.key in kept_keys]
         report.considered += len(survivors)
         report.considered_by_row[slug] = len(survivors)
         _enrich(tmdb, survivors)
@@ -684,9 +684,9 @@ def _stamp_claiming_row(claims: list[tuple[str, MissingTitle]], copies: list[Mis
     this row or it files into a different folder. Every copy, because ``_dedupe_queued`` keeps the
     earliest, which is not necessarily the claimed one.
     """
-    claimer_of = {(m.tmdb_id, m.media_type): slug for slug, m in claims}
+    claimer_of = {m.key: slug for slug, m in claims}
     for copy in copies:
-        owner = claimer_of.get((copy.tmdb_id, copy.media_type))
+        owner = claimer_of.get(copy.key)
         if owner is not None:
             copy.row_slug = owner
 
@@ -700,10 +700,10 @@ def _queue_overflow(
     blocked: Counter[str],
 ) -> None:
     """Queue every auto-eligible title that no row won a slot for, naming the limit that bound."""
-    won = {(m.tmdb_id, m.media_type) for _, m in claims}
+    won = {m.key for _, m in claims}
     for slug, eligible in auto_by_row:
         for m in eligible:
-            if (m.tmdb_id, m.media_type) in won:
+            if m.key in won:
                 continue
             # The row's own limit is the cause only when the owner set it below the run cap and the row
             # reached it. A row that inherits the run cap is bound by the run, and naming the other
@@ -745,11 +745,9 @@ def _log_nothing_sent(report: RequestReport) -> None:
 
 def _record_sent(claims: list[tuple[str, MissingTitle]], report: RequestReport) -> None:
     """Fill ``sent`` with the claims the app accepted; anything else must stay requestable."""
-    accepted = {
-        (o.tmdb_id, o.media_type): o.arr_slug for o in report.outcomes if o.status in ("requested", "would_request")
-    }
+    accepted = {o.key: o.arr_slug for o in report.outcomes if o.status in ("requested", "would_request")}
     for slug, m in claims:
-        key = (m.tmdb_id, m.media_type)
+        key = m.key
         if key in accepted:
             m.arr_slug = accepted[key]
             report.sent.append(m)
@@ -762,16 +760,14 @@ def _queue_failed(claims: list[tuple[str, MissingTitle]], report: RequestReport)
     Otherwise it is in neither ``sent`` nor ``queued`` and retries unseen every run. The other skips
     (already in the app, no TVDB id) are settled facts and would only be noise.
     """
-    fail_detail = {
-        (o.tmdb_id, o.media_type): o.detail for o in report.outcomes if o.status in ("error", *_REQUEUED_SKIPS)
-    }
+    fail_detail = {o.key: o.detail for o in report.outcomes if o.status in ("error", *_REQUEUED_SKIPS)}
     # Every queued copy of a key takes the failure text: `_dedupe_queued` keeps one of them and does not
     # merge `detail`, and a threshold note left on the keeper would read as "not a failed send".
-    queued_by_key: dict[tuple[int, MediaType], list[MissingTitle]] = {}
+    queued_by_key: dict[TitleKey, list[MissingTitle]] = {}
     for queued in report.queued:
-        queued_by_key.setdefault((queued.tmdb_id, queued.media_type), []).append(queued)
+        queued_by_key.setdefault(queued.key, []).append(queued)
     for _, m in claims:
-        key = (m.tmdb_id, m.media_type)
+        key = m.key
         if key not in fail_detail:
             continue
         copies = queued_by_key.get(key)
@@ -793,10 +789,10 @@ def _merge_across_rows(gated: list[tuple[str, RequestConfig, list[MissingTitle]]
     Demand stays each row's own — it is the floor `min_demand` is checked against, and merging it
     would let one row's popularity satisfy another row's threshold.
     """
-    merged: dict[tuple[int, MediaType], tuple[set[str], set[str], list[RequestWhy]]] = {}
+    merged: dict[TitleKey, tuple[set[str], set[str], list[RequestWhy]]] = {}
     for _slug, _cfg, titles in gated:
         for m in titles:
-            tags, wanters, why = merged.setdefault((m.tmdb_id, m.media_type), (set(), set(), []))
+            tags, wanters, why = merged.setdefault(m.key, (set(), set(), []))
             tags |= m.tags
             wanters |= m.wanters
             for reason in m.why:
@@ -804,13 +800,13 @@ def _merge_across_rows(gated: list[tuple[str, RequestConfig, list[MissingTitle]]
                     why.append(reason)
     for _slug, _cfg, titles in gated:
         for m in titles:
-            tags, wanters, why = merged[(m.tmdb_id, m.media_type)]
+            tags, wanters, why = merged[m.key]
             m.tags = set(tags)
             m.wanters = set(wanters)
             m.why = list(why)
 
 
-def _dedupe_queued(queued: list[MissingTitle], sent: set[tuple[int, MediaType]]) -> list[MissingTitle]:
+def _dedupe_queued(queued: list[MissingTitle], sent: set[TitleKey]) -> list[MissingTitle]:
     """One inbox row per title, however many rows wanted it — and none for a title already sent.
 
     Per-row demand means a title several rows want exists as several MissingTitle objects, one per
@@ -822,9 +818,9 @@ def _dedupe_queued(queued: list[MissingTitle], sent: set[tuple[int, MediaType]])
     silently would drop half that answer. `demand` takes the max rather than the sum — a person in two
     rows is one person, and summing would inflate them into two.
     """
-    first: dict[tuple[int, MediaType], MissingTitle] = {}
+    first: dict[TitleKey, MissingTitle] = {}
     for m in queued:
-        key = (m.tmdb_id, m.media_type)
+        key = m.key
         if key in sent:
             continue  # it went out under another row; an inbox row would name a title Radarr has
         keeper = first.get(key)
@@ -844,8 +840,8 @@ def _holds(
     tmdb: TmdbClient,
     titles: list[MissingTitle],
     cfg: RequestConfig,
-    memo: dict[tuple[int, MediaType], str],
-) -> dict[tuple[int, MediaType], str]:
+    memo: dict[TitleKey, str],
+) -> dict[TitleKey, str]:
     """Which of one row's titles the owner's genre/tag filter holds, and on what.
 
     Only asked when something could auto-send: with auto-send off every title waits anyway, so the
@@ -855,9 +851,9 @@ def _holds(
     """
     if not cfg.auto_send or not (cfg.hold_movies.picked or cfg.hold_shows.picked):
         return {}
-    held: dict[tuple[int, MediaType], str] = {}
+    held: dict[TitleKey, str] = {}
     for m in titles:
-        key = (m.tmdb_id, m.media_type)
+        key = m.key
         if key not in memo:
             memo[key] = hold_reason(tmdb, m, cfg.holds_for(m.media_type))
         if memo[key]:
@@ -1051,13 +1047,13 @@ def _apply_arr_state(
     pool: list[MissingTitle],
     radarr: RadarrClient | None,
     sonarr: SonarrClient | None,
-) -> tuple[list[MissingTitle], int, set[tuple[int, str]]]:
+) -> tuple[list[MissingTitle], int, set[TitleKey]]:
     """Reconcile the gated pool against what the Arrs already know.
 
     Drops titles an Arr already tracks (they aren't really "missing" — a downloading title just isn't
     in Plex yet) and flags titles on an Arr import-exclusion list (``m.excluded``) so the inbox can
     show why approving one wouldn't add it. Returns ``(kept, dropped_count, arr_present)`` — the last
-    is every (tmdb_id, MediaType.value) the Arrs track, for the server's stale-pending-row prune
+    is the key of every title the Arrs track, for the server's stale-pending-row prune
     (see ``RequestReport.arr_present``); shows land in it via Sonarr v4's own ``tmdbId`` (empty on v3).
 
     Fails OPEN: any fetch error skips that Arr's checks entirely — a redundant request is a far
@@ -1081,8 +1077,8 @@ def _apply_arr_state(
     if sonarr and want_shows:
         show_present, show_present_tmdb = _fetch_or_empty(sonarr.library_ids, (set(), set()))
         show_excluded = _fetch_or_empty(sonarr.excluded_tvdb_ids, set())
-    arr_present: set[tuple[int, str]] = {(tid, MediaType.MOVIE) for tid in movie_present}
-    arr_present |= {(tid, MediaType.SHOW) for tid in show_present_tmdb}
+    arr_present: set[TitleKey] = {(MediaType.MOVIE, tid) for tid in movie_present}
+    arr_present |= {(MediaType.SHOW, tid) for tid in show_present_tmdb}
 
     kept: list[MissingTitle] = []
     dropped = 0
@@ -1091,7 +1087,7 @@ def _apply_arr_state(
         # keyed that way for the server's stale-row prune. If TVDB said otherwise (TMDB maps it to a
         # different id, or none), the title would be both "in the app" and "queue it", and the persist
         # would prune and re-file one inbox key, which fails on its UNIQUE constraint (issue #104).
-        if (m.tmdb_id, m.media_type) in arr_present:
+        if m.key in arr_present:
             dropped += 1
             continue
         if m.media_type is MediaType.MOVIE:
@@ -1113,7 +1109,7 @@ def _apply_arr_state(
 def _apply_seerr_state(
     pool: list[MissingTitle],
     seerr: SeerrClient,
-) -> tuple[list[MissingTitle], int, set[tuple[int, str]]]:
+) -> tuple[list[MissingTitle], int, set[TitleKey]]:
     """``_apply_arr_state`` for an Overseerr/Jellyseerr target — one fetch instead of four.
 
     Overseerr's media table already IS the union of "in the Plex library" and "requested and on its
@@ -1144,15 +1140,13 @@ def _apply_seerr_state(
     except SeerrError as e:
         logger.warning("Overseerr state fetch failed, skipping that check this run: {}", e)
         return pool, 0, set()
-    # Note the flip: `media_state` keys (media_type, tmdb_id) — the shape the inbox reads it in —
-    # while `arr_present` is (tmdb_id, media_type). Getting it round the wrong way costs nothing
-    # loudly: every lookup simply misses, so the run silently re-requests the whole library.
-    known = {(tmdb_id, kind) for (kind, tmdb_id) in state}
+    # The client spells the media type as `MediaType`'s own values, and no others.
+    known = {(MediaType(kind), tmdb_id) for kind, tmdb_id in state}
     kept: list[MissingTitle] = []
     for m in pool:
-        if (m.tmdb_id, m.media_type) in known:
+        if m.key in known:
             continue
-        if (m.media_type, m.tmdb_id) in blocked:
+        if m.key in blocked:
             m.excluded = True
         kept.append(m)
     return kept, len(pool) - len(kept), known
@@ -1172,7 +1166,7 @@ def _fetch_or_empty[T](fetch: Callable[[], T], empty: T) -> T:
         return empty
 
 
-def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[tuple[int, MediaType]]:
+def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[TitleKey]:
     """The shows TMDB answered for and has no TheTVDB id — which Sonarr can never be asked for.
 
     Decided BEFORE allocation, not left to the send: a show skipped at the send lands in neither `sent`
@@ -1183,7 +1177,7 @@ def _shows_without_tvdb(tmdb: TmdbClient, titles: list[MissingTitle]) -> set[tup
     The lookup is TMDB's cached external-ids payload, which `_enrich` has just read for the IMDb id.
     """
     return {
-        (m.tmdb_id, m.media_type)
+        m.key
         for m in titles
         if m.media_type is not MediaType.MOVIE and _tvdb_for_sonarr(m, tmdb)[1][0] == "skipped_no_tvdb"
     }

@@ -146,7 +146,7 @@ class TestRemovingASeasonalRow:
         section = SimpleNamespace(title="Movies", key="1", type="movie")
         plex = MagicMock()
         plex.find_owned_collections.return_value = collections
-        plex.delete_owned_collection.side_effect = lambda c, prefix: deleted.append(c.title)
+        plex.delete_owned_collection.side_effect = lambda c: deleted.append(c.title)
         remove_row(
             plex,
             make_profile("sarah", slug="sarah"),
@@ -704,7 +704,7 @@ class TestRequestsFromASeasonalRow:
         pipeline_mod.run(ctx, _people())
 
         (row,) = captured["demand"]
-        assert [why.row for why in row.demand[(77, MediaType.MOVIE)].why][:1] == ["🎄 Christmas picks"]
+        assert [why.row for why in row.demand[(MediaType.MOVIE, 77)].why][:1] == ["🎄 Christmas picks"]
 
 
 class TestCarryingASeasonalRowForward:
