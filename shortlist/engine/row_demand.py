@@ -145,6 +145,7 @@ def record_demand(policy: RowPolicy, demand: requests_mod.RowDemand) -> None:
                 seed=seed_title,
                 source=(sorted(c.sources)[0] if c.sources else ""),
                 row_slug=spec.slug,
+                account_id=user.plex_account_id,
             )
             why = row_why.setdefault(key, [])
             # Once per row: a row split by library gathers once per library, and each can surface the title.

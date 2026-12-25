@@ -35,6 +35,12 @@ def test_a_queued_title_is_filed_under_the_row_that_claimed_it():
     assert run_persistence._row_slug(title) == "claimed"
 
 
+def test_the_account_that_wanted_a_title_is_stored_beside_the_name():
+    why = [RequestWhy(user="sarah", row="First", row_slug="first", account_id=4242)]
+
+    assert run_persistence._why_json(why)[0]["account_id"] == 4242
+
+
 def test_a_tokened_url_in_a_persons_failure_is_never_stored(sessions):
     run_id = _run(sessions)
     failure = UserRunReport(username="sarah", slug="sarah", status="error")

@@ -152,12 +152,17 @@ def _forget_removed_deliveries(session: Session, user_slug: str, removed: list[d
 
 
 def _why_json(why) -> list[dict]:
-    """Serialize a missing title's provenance for storage + the API: [{user, row, seed, source, row_slug}].
+    """Serialize a missing title's provenance for storage + the API: [{user, row, seed, source, row_slug}], and
+    `account_id` when the reason records whose account it is.
 
     `row` is the RENDERED name the person sees; `row_slug` is the stable identity beside it, which is
     what resolves the row's Sonarr/Radarr target when the owner approves months later.
     """
-    return [{"user": w.user, "row": w.row, "seed": w.seed, "source": w.source, "row_slug": w.row_slug} for w in why]
+    return [
+        {"user": w.user, "row": w.row, "seed": w.seed, "source": w.source, "row_slug": w.row_slug}
+        | ({"account_id": w.account_id} if w.account_id else {})
+        for w in why
+    ]
 
 
 def _refresh_pending(row: RequestCandidate, m) -> None:

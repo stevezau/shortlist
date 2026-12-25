@@ -784,6 +784,35 @@ ERASED_BY_USER_ID = (
 KEPT_BY_USER_ID = (RestrictionSnapshotRow, WatchStateSnapshot, CollectionAudience)
 
 
+def _take_off_requests(session: Session, user: User) -> None:
+    """Take a departed person off the titles in the request inbox.
+
+    A reason is matched on the Plex account it records. One without an account has only a name, so it is
+    theirs only while nobody else in Shortlist is called that: otherwise it stays.
+    """
+    name_is_shared = (
+        session.query(User.id)
+        .filter(User.username == user.username, User.id != user.id, User.removed_at.is_(None))
+        .first()
+        is not None
+    )
+    only_theirs = set() if name_is_shared else {user.username}
+
+    def is_theirs(reason: dict) -> bool:
+        account = reason.get("account_id")
+        return account == user.plex_account_id if account else reason.get("user") in only_theirs
+
+    for candidate in session.query(RequestCandidate):
+        kept = [reason for reason in candidate.why if not is_theirs(reason)]
+        dropped = {reason.get("user") for reason in candidate.why if is_theirs(reason)} | only_theirs
+        dropped -= {reason.get("user") for reason in kept}
+        if len(kept) != len(candidate.why):
+            candidate.why = kept
+        if dropped.intersection(candidate.wanters):
+            candidate.wanters = [name for name in candidate.wanters if name not in dropped]
+            candidate.demand = len(candidate.wanters)
+
+
 def _erase_person(session: Session, user: User) -> dict[type, int]:
     """Delete what was recorded about a departed person, leaving what their rows and uninstall still need.
 
@@ -803,13 +832,7 @@ def _erase_person(session: Session, user: User) -> dict[type, int]:
     for model in (WatchEvent, WatchSession):
         session.query(model).filter(model.plex_account_id == user.plex_account_id).delete(synchronize_session=False)
     session.query(RunLogLine).filter(RunLogLine.user_slug == user.slug).delete(synchronize_session=False)
-    for candidate in session.query(RequestCandidate):
-        if user.username in candidate.wanters:
-            candidate.wanters = [name for name in candidate.wanters if name != user.username]
-            candidate.demand = len(candidate.wanters)
-        why = [entry for entry in candidate.why if entry.get("user") != user.username]
-        if len(why) != len(candidate.why):
-            candidate.why = why
+    _take_off_requests(session, user)
     user.nickname = user.friendly_name = user.avatar_url = ""
     user.prefs = {}
     user.seerr_user_id, user.seerr_identity = 0, None
