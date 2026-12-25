@@ -18,6 +18,7 @@ from datetime import UTC, datetime, timedelta
 from functools import cached_property
 
 from loguru import logger
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -789,8 +790,9 @@ def reconcile_watched(
         # or watched before the log existed never generated one. Events run first and win where they
         # have an answer; this catches the rest.
         live = live_picks if live_picks is not None else live_pick_ids(session)
+        users_by_slug = {u.slug: u for u in session.query(User)}
         for profile in profiles:
-            user = session.query(User).filter_by(slug=profile.slug).first()
+            user = users_by_slug.get(profile.slug)
             if user is None:
                 continue
             # Only when this pass actually READ their history: a scoped run (see
@@ -926,6 +928,8 @@ def persist_report(
     with sessions() as session:
         run = session.get(Run, run_id)
         users_by_slug = {u.slug: u for u in session.query(User).all()}
+        # Whoever the live per-user persist already wrote.
+        stored = set(session.scalars(select(RunUser.user_id).where(RunUser.run_id == run_id)))
         # Skipped is its OWN outcome, not a success: a skipped user built nothing, and folding
         # them into `ok` made a run where every single person was skipped report "3 succeeded ·
         # all succeeded" above three rows badged "Skipped".
@@ -957,8 +961,9 @@ def persist_report(
                 ok += 1
             # Skip anyone already written by the live per-user persist — still counted above for
             # the finalize stats. This backstops users the live path missed (e.g. it errored).
-            if session.query(RunUser).filter_by(run_id=run_id, user_id=user.id).first() is None:
+            if user.id not in stored:
                 _persist_user_report(session, run_id, user, user_report, report.dry_run)
+                stored.add(user.id)
         audit_sweep(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_exclusions_skipped(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_filter_writes(session, report, dry_run=report.dry_run, run_id=run_id)

@@ -42,6 +42,10 @@ def section_lookup(policy: RowPolicy, section: Any) -> tuple[MediaType, dict[int
     )
 
 
+#: A ``selection`` entry's decision when a requests row was left as it was because not every source could be read.
+SOURCES_UNREADABLE = "sources_unreadable"
+
+
 def record_selection(
     policy: RowPolicy,
     spec: RowSpec,
