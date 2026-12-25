@@ -14,7 +14,7 @@ from shortlist.server.assistant.row_adapter import _COSMETIC_FIELDS, RowAdapter,
 from shortlist.server.assistant_auth import Capability, GrantConstraints, GrantPreset
 from shortlist.server.assistant_auth.credentials import CredentialHasher
 from shortlist.server.assistant_auth.repository import AssistantAuthRepository
-from shortlist.server.db.models import Collection, Event, Server
+from shortlist.server.db.models import Collection, CollectionAudience, Event, Server, User
 from shortlist.server.services.row_models import CollectionIn
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
@@ -155,6 +155,27 @@ def test_enabled_paid_row_input_changes_require_exact_review(recurring_row, valu
     assert {"ai.generate", "history.use", "history.providers"} <= set(plan.requirements.capabilities)
     assert "https://api.openai.com/v1" in plan.requirements.destination_ids
     assert not session.dirty
+
+
+def test_a_plan_lists_the_people_the_saved_row_will_keep(recurring_row):
+    """Sending only the kind of audience keeps the chosen people, so the owner's review and the limit count them."""
+    session, row, adapter, _store = recurring_row
+    people = [User(plex_account_id=n, username=f"viewer{n}", slug=f"viewer{n}") for n in (11, 12, 13)]
+    session.add_all(people)
+    session.flush()
+    kept, added = {people[0].id, people[1].id}, people[2].id
+    row.audience = "subset"
+    session.add_all(CollectionAudience(collection_id=row.id, user_id=person) for person in kept)
+    session.commit()
+
+    def plan(values):
+        return adapter.prepare(session, {"action": "update", "row_id": row.id, "values": values}).requirements
+
+    assert set(plan({"audience": "subset"}).person_ids) == kept
+    assert plan({"audience": "subset"}).work_units == 2
+    assert set(plan({"size": 12}).person_ids) == kept
+    assert set(plan({"audience_user_ids": [added]}).person_ids) == {added}
+    assert set(plan({"audience": "everyone"}).person_ids) == kept | {added}
 
 
 @pytest.mark.parametrize("on", [True, "true", 1])
