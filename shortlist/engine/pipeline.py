@@ -2762,8 +2762,13 @@ def _request_phase(ctx: EngineContext, requests_on: bool, demand: requests_mod.R
     affects visibility" guarantee literally true: a slow or hung download app cannot delay the
     share-filter merge that hides freshly-delivered rows. It runs only on real user runs — a
     no-users run gathers no demand — and respects dry_run itself.
+
+    A stopped run skips it: an add cannot be undone, and the demand covers only the people reached so far. The
+    next run finds the same missing titles again.
     """
-    if requests_on and demand:
+    if requests_on and demand and ctx.cancelled():
+        logger.info("the run was stopped — no requests are sent")
+    elif requests_on and demand:
         try:
             report.requests = requests_mod.request_missing(
                 ctx.config.requests,
