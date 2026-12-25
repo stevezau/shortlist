@@ -1,10 +1,10 @@
 import { useId, type ReactNode } from "react";
 
+import { NumberInput } from "@/components/number-input";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
-import { MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS, clampDays, daysOffered } from "@/lib/season-draft";
+import { MAX_AFTER_DAYS, MAX_EASTER_OFFSET, MAX_LEAD_DAYS, daysOffered } from "@/lib/season-draft";
 import { MONTH_NAMES, WEEKDAY_NAMES } from "@/lib/seasons";
 import { selectedClass, unselectedClass } from "@/lib/selected";
 import type { DateRule } from "@/lib/types";
@@ -225,24 +225,22 @@ export function SeasonWhenFields({
       {rule.kind !== "month" && <p className="flex flex-wrap items-center gap-x-2 gap-y-2 text-sm">
         <label className="inline-flex flex-wrap items-center gap-2">
           Shows from{" "}
-          <Input
-            type="number"
+          <NumberInput
             min={0}
             max={MAX_LEAD_DAYS}
             value={leadDays}
-            onChange={(event) => onTiming({ lead_days: clampDays(event.target.value, MAX_LEAD_DAYS) })}
+            onCommit={(lead_days) => onTiming({ lead_days })}
             className="w-20"
           />{" "}
           days before
         </label>{" "}
         <label className="inline-flex flex-wrap items-center gap-2">
           and stays{" "}
-          <Input
-            type="number"
+          <NumberInput
             min={0}
             max={MAX_AFTER_DAYS}
             value={afterDays}
-            onChange={(event) => onTiming({ after_days: clampDays(event.target.value, MAX_AFTER_DAYS) })}
+            onCommit={(after_days) => onTiming({ after_days })}
             className="w-20"
           />{" "}
           days after.

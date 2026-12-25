@@ -671,7 +671,7 @@ class ContextBuilder:
         return MdbListClient(key, cache=DbCache(self._sessions, kind="mdblist"))
 
     @staticmethod
-    def _handled_requests(session: Session) -> set[tuple[int, str]]:
+    def _handled_requests(session: Session) -> set[tuple[str, int]]:
         """Titles the owner already sent or rejected in the inbox — the engine must not re-request them.
 
         Without this, a title still downloading was still "missing", so it out-ranked everything by
@@ -682,7 +682,7 @@ class ContextBuilder:
         rows = session.query(RequestCandidate.tmdb_id, RequestCandidate.media_type).filter(
             RequestCandidate.status.in_(("sent", "rejected"))
         )
-        return {(tmdb_id, media_type) for tmdb_id, media_type in rows} | durable_handled_requests(session)
+        return {(media_type, tmdb_id) for tmdb_id, media_type in rows} | durable_handled_requests(session)
 
     def build_plex_only(self, *, dry_run: bool) -> EngineContext:
         """A context with the PMS, plex.tv and the watch-history source — and nothing else.
@@ -814,9 +814,6 @@ class ContextBuilder:
                 "media_type": w.media_type.value,
                 "watched_at": w.watched_at.isoformat(),
                 "year": w.year,
-                "season": w.season,
-                "episode": w.episode,
-                "episode_title": w.episode_title,
             }
             for w in distinct_recent(items, limit)
         ]

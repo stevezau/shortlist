@@ -36,6 +36,10 @@ class NullCurator:
         """No model, so no web search."""
         return []
 
+    def ping(self) -> str:
+        """No model to reach."""
+        return ""
+
     def list_models(self) -> list[str]:
         """No provider, so no models."""
         return []

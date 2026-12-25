@@ -341,9 +341,9 @@ describe("RecommendationsSection", () => {
 
   it("sets both history-mix counts from a preset and saves them", async () => {
     renderSection({ "recommendations.favourite_count": 0, "recommendations.older_count": 0 });
-    expect(screen.getByRole("radio", { name: "Recent only" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Recent only" })).toHaveAttribute("aria-pressed", "true");
 
-    await userEvent.click(screen.getByRole("radio", { name: "Balanced" }));
+    await userEvent.click(screen.getByRole("button", { name: "Balanced" }));
 
     await waitFor(() => expect(putSettings).toHaveBeenCalled());
     const saved = putSettings.mock.calls.at(-1)?.[0];
@@ -353,7 +353,7 @@ describe("RecommendationsSection", () => {
 
   it("selects Custom for counts that match no preset", () => {
     renderSection({ "recommendations.favourite_count": 6, "recommendations.older_count": 2 });
-    expect(screen.getByRole("radio", { name: "Custom" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("button", { name: "Custom" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("saves the older-watches look-back", async () => {

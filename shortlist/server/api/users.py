@@ -125,9 +125,6 @@ class WatchItemOut(PassthroughModel):
     media_type: str
     watched_at: str
     year: int | None
-    season: int | None
-    episode: int | None
-    episode_title: str | None
 
 
 class WatchedTitleOut(PassthroughModel):

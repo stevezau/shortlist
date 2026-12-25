@@ -78,3 +78,27 @@ def test_apscheduler_per_firing_chatter_is_silenced():
         assert logging.getLogger(name).level >= logging.WARNING, name
         # ERROR must still get through — silencing a failing job would be worse than the noise.
         assert logging.getLogger(name).isEnabledFor(logging.ERROR), name
+
+
+def test_a_live_level_change_leaves_other_sinks_in_place():
+    # A run captures its warnings through a sink of its own, and the level can change while it is going.
+    captured: list[str] = []
+    other = logger.add(lambda message: captured.append(message.record["message"]), level="WARNING")
+    try:
+        configure_logging("INFO")
+        configure_logging("DEBUG")
+        logger.warning("after two level changes")
+
+        assert captured == ["after two level changes"]
+    finally:
+        logger.remove(other)
+        configure_logging("INFO")
+
+
+def test_reconfiguring_does_not_double_the_console_sink(capsys):
+    configure_logging("INFO")
+    configure_logging("INFO")
+
+    logger.info("said once")
+
+    assert capsys.readouterr().err.count("said once") == 1

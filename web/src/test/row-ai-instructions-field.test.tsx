@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { RowAiInstructionsField } from "@/components/rows/row-ai-instructions-field";
+import type * as ApiModule from "@/lib/api";
 import type { AiInstructionsInert } from "@/lib/sources";
 import type { AiInstructions, Settings } from "@/lib/types";
 
@@ -14,7 +15,8 @@ const { getSettings, previewWebPrompt } = vi.hoisted(() => ({
   previewWebPrompt: vi.fn(),
 }));
 
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof ApiModule>()),
   api: { getSettings: () => getSettings(), previewWebPrompt: (body: unknown) => previewWebPrompt(body) },
 }));
 
@@ -261,7 +263,7 @@ describe("RowAiInstructionsField", () => {
     read.mockRejectedValueOnce(new Error("boom"));
     renderField({ value: { mode: "default", text: "" } });
     expect(await screen.findByText("Couldn't load the default instructions.")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText("BUILT IN")).toBeInTheDocument();
   });
 
@@ -271,7 +273,7 @@ describe("RowAiInstructionsField", () => {
     await userEvent.click(screen.getByText("What's sent"));
     expect(await screen.findByText("Couldn't load the preview.")).toBeInTheDocument();
     previewWebPrompt.mockResolvedValue({ backend: "native", system: "SYSTEM TEXT", builtin_guidance: "", inert: false });
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(await screen.findByText(/SYSTEM TEXT/)).toBeInTheDocument();
   });
 });
