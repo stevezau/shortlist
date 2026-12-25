@@ -52,22 +52,27 @@ function breakdownEntry(patch: Partial<BreakdownEntry> = {}): BreakdownEntry {
   };
 }
 
+function pick(patch: Partial<Pick> = {}): Pick {
+  return {
+    rank: 1,
+    rating_key: 0,
+    title: "A title",
+    reason: "",
+    media_type: "movie",
+    seed_title: null,
+    sources: [],
+    affinity: null,
+    ...patch,
+  };
+}
+
 /** A delivered pick of one media type, which is how a library's type is known. */
 function deliveredIn(library_key: string, library_title: string, media_type = "movie"): BreakdownEntry {
   return breakdownEntry({
     library_key,
     library_title,
     picks: [
-      {
-        rank: 1,
-        rating_key: 0,
-        title: "X",
-        reason: "",
-        media_type,
-        seed_title: null,
-        sources: [],
-        affinity: null,
-      },
+      pick({ title: "X", media_type }),
     ],
   });
 }
@@ -200,32 +205,14 @@ describe("buildLibraries", () => {
           library_key: "1",
           library_title: "Movies",
           picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "X",
-              reason: "",
-              media_type: "movie",
-              seed_title: null,
-              sources: [],
-              affinity: null,
-            },
+            pick({ title: "X" }),
           ],
         }),
         breakdownEntry({
           library_key: "2",
           library_title: "4K Movies",
           picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "Y",
-              reason: "",
-              media_type: "movie",
-              seed_title: null,
-              sources: [],
-              affinity: null,
-            },
+            pick({ title: "Y" }),
           ],
         }),
       ],
@@ -260,16 +247,7 @@ describe("buildLibraries", () => {
           library_key: "1",
           library_title: "Movies",
           picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "X",
-              reason: "",
-              media_type: "movie",
-              seed_title: null,
-              sources: [],
-              affinity: null,
-            },
+            pick({ title: "X" }),
           ],
         }),
       ],
@@ -286,48 +264,21 @@ describe("buildLibraries", () => {
           library_key: "1",
           library_title: "Movies",
           picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "X",
-              reason: "",
-              media_type: "movie",
-              seed_title: null,
-              sources: [],
-              affinity: null,
-            },
+            pick({ title: "X" }),
           ],
         }),
         breakdownEntry({
           library_key: "2",
           library_title: "4K Movies",
           picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "Y",
-              reason: "",
-              media_type: "movie",
-              seed_title: null,
-              sources: [],
-              affinity: null,
-            },
+            pick({ title: "Y" }),
           ],
         }),
         breakdownEntry({
           library_key: "3",
           library_title: "TV",
           picks: [
-            {
-              rank: 1,
-              rating_key: 0,
-              title: "Z",
-              reason: "",
-              media_type: "show",
-              seed_title: null,
-              sources: [],
-              affinity: null,
-            },
+            pick({ title: "Z", media_type: "show" }),
           ],
         }),
       ],
@@ -451,16 +402,7 @@ describe("plain-English trace helpers", () => {
             library_key: "1",
             library_title: "Movies",
             picks: [
-              {
-                rank: 1,
-                rating_key: 0,
-                title: "X",
-                reason: "",
-                media_type: "movie",
-                seed_title: null,
-                sources: [],
-                affinity: null,
-              },
+              pick({ title: "X" }),
             ],
           }),
         ],

@@ -2,7 +2,6 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 
 import { RunStatTiles } from "@/components/runs/run-stat-tiles";
-import type { RunDetail } from "@/lib/types";
 import { makeTilesRun } from "@/test/run-fixtures";
 
 /**
@@ -133,24 +132,6 @@ describe("the REQUESTED tile when titles are waiting", () => {
   // Round 31, 2026-08-18: caught on a REAL run. `auto_min_demand` had just been raised, so five
   // titles cleared the gate and went to the inbox — and the tile said "none good enough", which is
   // false and points at the wrong setting entirely.
-  function renderTiles(stats: Record<string, unknown>) {
-    const run = {
-      id: 1,
-      trigger: "manual",
-      status: "ok",
-      dry_run: false,
-      started_at: "2026-08-18T04:18:00Z",
-      began_at: "2026-08-18T04:18:00Z",
-      finished_at: "2026-08-18T04:24:00Z",
-      users: [],
-      shared_rows: [],
-      error: null,
-      promotion_blockers: [],
-      stats: { users_ok: 1, users_error: 0, titles_requested: 0, ...stats },
-    } as unknown as RunDetail;
-    render(<RunStatTiles run={run} />);
-  }
-
   it("says how many are waiting rather than blaming the rating", () => {
     renderTiles({
       requests_queued: 5,
@@ -184,27 +165,7 @@ describe("a run recorded before the queued count existed", () => {
     // ABSENT is not zero. The stats blob is a record of what THAT run reported, so a historic run
     // cannot tell us whether titles are waiting — asserting "none good enough" would point the
     // reader at the rating floor on no evidence.
-    const run = {
-      id: 1,
-      trigger: "schedule",
-      status: "ok",
-      dry_run: false,
-      started_at: "2026-08-18T04:18:00Z",
-      began_at: "2026-08-18T04:18:00Z",
-      finished_at: "2026-08-18T04:24:00Z",
-      users: [],
-      shared_rows: [],
-      error: null,
-      promotion_blockers: [],
-      stats: {
-        users_ok: 1,
-        users_error: 0,
-        titles_requested: 0,
-        requests_pool: 100,
-        requests_examined: 88,
-      },
-    } as unknown as RunDetail;
-    render(<RunStatTiles run={run} />);
+    renderTiles({ requests_queued: undefined, requests_pool: 100, requests_examined: 88 });
     expect(screen.queryByText(/none good enough/)).toBeNull();
     expect(screen.queryByText(/awaiting approval/)).toBeNull();
     expect(screen.getByText("Requested").closest("p")?.textContent).toBe("Requested 0");
@@ -215,30 +176,6 @@ describe("a run with nothing missing is not a floors problem", () => {
   // Architecture review, 2026-08-18: `pool === 0` is ALSO what a healthy run on a complete library
   // produces, so "nothing cleared the demand or year limits" reported a fault where there is none.
   // `requests_wanted` was declared in the types but never emitted, so the tile could not tell.
-  function renderTiles(stats: Record<string, unknown>) {
-    const run = {
-      id: 1,
-      trigger: "schedule",
-      status: "ok",
-      dry_run: false,
-      started_at: "2026-08-18T04:18:00Z",
-      began_at: "2026-08-18T04:18:00Z",
-      finished_at: "2026-08-18T04:24:00Z",
-      users: [],
-      shared_rows: [],
-      error: null,
-      promotion_blockers: [],
-      stats: {
-        users_ok: 1,
-        users_error: 0,
-        titles_requested: 0,
-        requests_queued: 0,
-        ...stats,
-      },
-    } as unknown as RunDetail;
-    render(<RunStatTiles run={run} />);
-  }
-
   it("says nothing, rather than blaming the floors", () => {
     // "new" because `wanted` is net of handled: a run whose whole inbox was rejected lands here too,
     // and those titles are still missing — just already dealt with.
