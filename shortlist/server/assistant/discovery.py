@@ -499,16 +499,24 @@ class DiscoveryService:
         )
         rows = list(session.scalars(query))
         ids = {row.theme_id for row in rows if row.theme_id is not None}
-        histories = list(session.scalars(select(ThemeHistory)))
-        personal_ids = {entry.theme_id for entry in histories if entry.user_id is not None}
-        # Broad row access is not permission to export a person's generated history.
-        ids.difference_update(personal_ids)
-        row_ids = {row.id for row in rows}
-        for entry in histories if Capability.HISTORY_EXPORT in principal.capabilities else ():
-            if entry.collection_id in row_ids and entry.state in {"current", "next"} and entry.theme_id is not None:
-                ids.add(entry.theme_id)
+        # History is never pruned, so read the distinct themes it names and not its rows. Every entry belongs
+        # to a person, and broad row access is not permission to export a person's generated history.
+        in_history = set(
+            session.scalars(select(ThemeHistory.theme_id).where(ThemeHistory.theme_id.is_not(None)).distinct())
+        )
+        ids.difference_update(in_history)
+        if Capability.HISTORY_EXPORT in principal.capabilities:
+            ids.update(
+                session.scalars(
+                    select(ThemeHistory.theme_id).where(
+                        ThemeHistory.theme_id.is_not(None),
+                        ThemeHistory.collection_id.in_([row.id for row in rows]),
+                        ThemeHistory.state.in_(("current", "next")),
+                    )
+                )
+            )
         referenced = set(session.scalars(select(Collection.theme_id).where(Collection.theme_id.is_not(None))))
-        referenced.update(entry.theme_id for entry in histories)
+        referenced.update(in_history)
         if principal.constraints.include_future_rows:
             ids.update(theme_id for theme_id in session.scalars(select(Theme.id)) if theme_id not in referenced)
         else:
