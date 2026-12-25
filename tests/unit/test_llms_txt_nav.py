@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests.unit.test_llms_full import _load_builder
+from scripts import build_llms_full
 
 LLMS_TXT = Path(__file__).resolve().parents[2] / "docs" / "llms.txt"
 
 
 def test_every_nav_page_is_listed() -> None:
-    builder = _load_builder()
-    urls = builder._nav_urls(builder._load_config())
+    urls = build_llms_full._nav_urls(build_llms_full._load_config())
     assert urls, "no nav read from _config.yml"
     index = LLMS_TXT.read_text()
 

@@ -630,9 +630,9 @@ class TestScheduleApi:
     def test_the_drift_check_is_scheduled_by_default_but_can_be_switched_off(self, client: TestClient):
         """Drift is the failure nobody notices, so the thing that repairs it ships switched ON.
 
-        It stays the one schedule that can be turned OFF entirely — it writes corrections to Plex, so
-        an owner who wants to review drift before it is fixed must be able to say so, and clearing the
-        box has to mean off rather than "inherit the default".
+        It is one of the schedules that can be turned OFF entirely (`scheduler._OFF_ABLE`): it writes
+        corrections to Plex, so an owner who wants to review drift before it is fixed must be able to say
+        so, and clearing the box has to mean off rather than "inherit the default".
         """
         from shortlist.server.settings_store import SettingsStore
 
@@ -765,6 +765,7 @@ class TestScheduleApi:
         """Three rows on `30 3 * * *` are ONE trigger that builds all three — listing them as three
         separate 03:30 entries would misrepresent what the server actually does."""
         from shortlist.server.db.models import Collection
+        from shortlist.server.scheduler import rebuild_schedule
 
         with client.app.state.sessions() as session:
             session.query(Collection).update({Collection.schedule: "30 3 * * *"}, synchronize_session=False)
@@ -772,6 +773,7 @@ class TestScheduleApi:
                 session.add(Collection(slug=slug, name=slug.title(), schedule="30 3 * * *", enabled=True))
             session.add(Collection(slug="late", name="Late row", schedule="0 5 * * *", enabled=True))
             session.commit()
+        rebuild_schedule(client.app)
 
         rows = client.get("/api/schedule").json()["rows"]
         assert len(rows) == 2, rows
@@ -779,6 +781,7 @@ class TestScheduleApi:
         assert {row["slug"] for row in by_cron["30 3 * * *"]["rows"]} == {"picked", "second", "third"}
         assert {row["slug"] for row in by_cron["0 5 * * *"]["rows"]} == {"late"}
         assert set(by_cron["0 5 * * *"]) == {"type", "cron", "rows", "next_run"}
+        assert all(entry["next_run"] for entry in rows)
         assert set(by_cron["0 5 * * *"]["rows"][0]) == {"id", "slug", "name"}
 
     def test_a_disabled_row_is_not_on_the_schedule(self, client: TestClient):

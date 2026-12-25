@@ -29,8 +29,8 @@ from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError
-from shortlist.engine.clients.plex_pms import _retry_idempotent
-from shortlist.engine.context import EngineContext, _emit
+from shortlist.engine.clients.plex_pms import retry_idempotent
+from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
     RowDeliveryRetry,
     deliver_rows,
@@ -46,7 +46,6 @@ from shortlist.engine.delivery import (
 )
 from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.history import FAVOURITE_RATING, RatingsPolicy, derive_seeds, ratings_policy
-from shortlist.engine.models import _KEEP_FRACTION as _KEEP_FRACTION
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     Candidate,
@@ -298,7 +297,7 @@ def _history_for_row(ctx: EngineContext, history: list[WatchedItem], spec: RowSp
     Falls back to the unfiltered history when nothing survives — a weak row beats no row, and that
     is exactly what this person would have got before.
     """
-    by_media = _media_filter(history, spec.media)
+    by_media = media_filter(history, spec.media)
     if not spec.library_keys:
         return by_media
     sections = _sections_of(ctx, spec.library_keys)
@@ -312,7 +311,7 @@ def _history_for_row(ctx: EngineContext, history: list[WatchedItem], spec: RowSp
     return by_media
 
 
-def _media_filter(items: list, media: str) -> list:
+def media_filter(items: list, media: str) -> list:
     """Keep only items of the row's media type ('both' keeps everything)."""
     if media == "both":
         return list(items)
@@ -1466,7 +1465,7 @@ def _gather_pool(
         excluded_genres=excluded_genres,
         dropped=dropped,
     )
-    in_library = _media_filter(valid, media)
+    in_library = media_filter(valid, media)
     # What this PERSON can see, BEFORE the pre-rank cut (#115). A pick their Plex restrictions hide is
     # invisible in their row, so an allow-list account was handed rows Plex emptied. Checked here, ahead
     # of the cut, so the cut fills from titles they can actually watch. None = could not be checked.
@@ -1761,7 +1760,7 @@ def _record_history_trace(
     already degrades gracefully on a run that predates this: recording a DEFAULT there would publish
     "ratings were off" — a confident, possibly false statement — in place of "we didn't record it".
 
-    Only ever per-person rows reach here. Shared rows are built by `_run_shared` from several people's
+    Only ever per-person rows reach here. Shared rows are built by `run_shared` from several people's
     pooled history, deliberately without `disliked` (one person's rating must not reshape a row
     everyone sees), and file their own `history` stage, a watch tally with no ratings summary.
     """
@@ -1893,7 +1892,7 @@ def wants_row(user: UserProfile, spec: RowSpec) -> bool:
 def builds_anything_for(user: UserProfile, cfg: EngineConfig) -> bool:
     """Whether this run will build any per-person row for this person.
 
-    The conditions `_run_user` applies before it does any work — in the audience, not muted, in this
+    The conditions `run_user` applies before it does any work — in the audience, not muted, in this
     run's scope and in season. Public because the server needs the answer BEFORE the run, to
     skip pre-filling watch history for someone the engine would only skip: a whole per-user PMS read
     saved. The gate belongs to the engine, so the server asks rather than keeping its own copy —
@@ -2264,7 +2263,7 @@ class RowPolicy:
     value, then the run's default. ``pools_for`` memoises the expensive candidate gather, so rows
     that resolve to the same ``pool_key`` pay for it once.
 
-    These were nested closures inside ``_run_user``, over mutable locals — two of them mutated in
+    These were nested closures inside ``run_user``, over mutable locals — two of them mutated in
     place *so that a closure would observe the change*. That is now explicit state, and the ORDER
     still matters: ``load_watched_breakdown`` (both branches) fills ``watched_movies`` and
     ``watched_shows``, ``mark_finished_titles`` (both branches; a cold rewatch row reads it) fills
@@ -3044,7 +3043,7 @@ def _cold_start(
         library_of_seed=library_of_seed,
         ratings=policy.ratings,
     )
-    _emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": 0})
+    emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": 0})
 
 
 def _warm_start(
@@ -3083,7 +3082,7 @@ def _warm_start(
         ratings=policy.ratings,
         run_at=ctx.run_at,
     )
-    _emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": report.counts.seeds})
+    emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": report.counts.seeds})
     for spec in specs:  # build every row's pool up front so counts and demand see them all
         policy.pools_for(spec)
     # Only if EVERY row's sources are down do we know nothing about this person: that's a failed
@@ -3953,7 +3952,7 @@ def _deliver_row(
             breakdown=user_report.breakdown,
             poster_artist=ctx.poster_artist,
             order_work=order_work,
-            on_write=lambda counts: _emit(ctx, user.slug, "delivering", counts),
+            on_write=lambda counts: emit(ctx, user.slug, "delivering", counts),
             # Inside this lock hold, before the row's next library is written.
             on_label_stored=on_first_row,
             written_details=_written_details(ctx, user.slug, spec.slug),
@@ -4019,7 +4018,7 @@ def _deliver_with_retry(
         # Timed, not bare, like every write lock taken inside the per-row loop: an untimed wait there makes
         # one row look slower than its sibling. The setup-time locks (`_remove_muted_and_retired`,
         # `_drop_cold_skipped_rows`, `_record_demand`) charge no row: no row timer is open yet, and
-        # `setup_started` in `_run_user` starts before the first of them, so their waits land inside `setup_s`.
+        # `setup_started` in `run_user` starts before the first of them, so their waits land inside `setup_s`.
         with _timed_lock(ctx, user_report):
             # THE boundary a cancel actually needs. Every row's writes serialize on this one lock, so
             # at concurrency 8 seven people are parked right here when Cancel is pressed — already past
@@ -4028,7 +4027,7 @@ def _deliver_with_retry(
             # because the code that would have stopped them ran before they started queuing.
             #
             # Safe because we hold the lock and this attempt has written nothing: returning here is
-            # indistinguishable from never having been called. `_retry_idempotent` retries on
+            # indistinguishable from never having been called. `retry_idempotent` retries on
             # exceptions only, so a clean return is final.
             if ctx.cancelled():
                 cancelled = True
@@ -4053,7 +4052,7 @@ def _deliver_with_retry(
             )
 
     try:
-        _retry_idempotent(_deliver_locked, label=f"{who} delivery of {row_slug!r}")
+        retry_idempotent(_deliver_locked, label=f"{who} delivery of {row_slug!r}")
     finally:
         # Separate from the replaceable UI breakdown: even a final uncertain attempt must not
         # leave an older snapshot eligible beyond a replacement we already confirmed.
@@ -4067,7 +4066,7 @@ def _deliver_with_retry(
     return not cancelled
 
 
-def _run_user(
+def run_user(
     ctx: EngineContext,
     user: UserProfile,
     seed_index: dict[int, int],
@@ -4154,7 +4153,7 @@ def _run_user(
         user_report.status = "skipped"
         user_report.reason = _why_no_rows(user, cfg)
         return owes_hiding
-    _emit(ctx, user.slug, "history", {})
+    emit(ctx, user.slug, "history", {})
     # Reuse a history the CALLER already filled, exactly as the shared-row path does. The server
     # pre-fills it from its watched-title cache, which turns the run's second complete per-user read
     # of the night into a no-op; a direct engine run leaves it empty and reads here as before.
@@ -4278,7 +4277,7 @@ def _run_user(
                     "{}: cancelled — stopping before '{}', rows already written are intact", user.slug, spec.slug
                 )
                 break
-            _emit(ctx, user.slug, "delivering", {"row": _row_log_name(spec), "picks": len(picks)})
+            emit(ctx, user.slug, "delivering", {"row": _row_log_name(spec), "picks": len(picks)})
             if not _deliver_row(
                 policy,
                 spec,
@@ -4400,7 +4399,7 @@ def _pooled_section_picks(
         gathered, _, pool_for_row = pools
         taste = {(c.tmdb_id, c.media_type) for c in gathered} if spec.rewatch else set()
         row_label = _row_log_name(spec)
-        _emit(ctx, user.slug, "curating", {"candidates": len(pool_for_row), "row": row_label})
+        emit(ctx, user.slug, "curating", {"candidates": len(pool_for_row), "row": row_label})
     return _build_section_picks(policy, spec, targets, k, cold=cold, pool_for_row=pool_for_row, taste=taste)
 
 
@@ -4543,7 +4542,7 @@ def _claimed_this_run(user_report) -> set[tuple[str, int]]:
     }
 
 
-def _run_shared(
+def run_shared(
     ctx: EngineContext,
     spec: RowSpec,
     users: list[UserProfile],
@@ -4583,7 +4582,7 @@ def _run_shared(
         # mid-flight forever and its reason nowhere on screen (issue #3). Emit its outcome like any
         # other participant in the run.
         if user_report.status == "skipped":
-            _emit(ctx, slug, "skipped", {}, user_report.reason)
+            emit(ctx, slug, "skipped", {}, user_report.reason)
     return user_report, agg
 
 
@@ -4599,7 +4598,7 @@ def _shared_row(
     order_work: list[tuple] | None = None,
     on_first_row: Callable[[], None] | None = None,
 ) -> UserProfile | None:
-    """Build and deliver the shared row's picks (the body ``_run_shared`` guards).
+    """Build and deliver the shared row's picks (the body ``run_shared`` guards).
 
     A row with a theme is per-person only (#138): it is skipped here, never built as an ordinary shared row.
 
@@ -4628,7 +4627,7 @@ def _shared_row(
     watchers: dict[tuple[int, MediaType], set[int]] = {}
     example: dict[tuple[int, MediaType], WatchedItem] = {}
     for user in audience:
-        # Reuse the history _run_user already fetched rather than re-fetching
+        # Reuse the history run_user already fetched rather than re-fetching
         # it per shared row — that was S*A redundant PMS calls. Fall back to a fetch only
         # when it's empty (a user with genuinely none, or whose per-user pass errored before fetching).
         user_history = user.history or [item for item in ctx.history_source.fetch(user) if not item.only_played_earlier]
@@ -4786,7 +4785,7 @@ def _shared_row(
             ctx, spec, audience=f"has been watched by {threshold} or more of the {who} in its audience yet"
         )
     user_report.diff = CollectionDiff()
-    _emit(ctx, slug, "delivering", {"picks": len(picks)})
+    emit(ctx, slug, "delivering", {"picks": len(picks)})
 
     def deliver(retry_state: RowDeliveryRetry) -> None:
         deliver_rows(
@@ -4805,7 +4804,7 @@ def _shared_row(
             breakdown=user_report.breakdown,
             poster_artist=ctx.poster_artist,
             order_work=order_work,
-            on_write=lambda counts: _emit(ctx, slug, "delivering", counts),
+            on_write=lambda counts: emit(ctx, slug, "delivering", counts),
             on_label_stored=on_first_row,
             written_details=_written_details(ctx, slug, spec.slug),
             retry_state=retry_state,

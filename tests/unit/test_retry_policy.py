@@ -253,7 +253,7 @@ class TestEveryBackoffIsJittered:
         assert 16.0 <= _REAL_BACKOFF(10, 1.0, 20.0) <= 24.0
 
     def test_the_pms_delivery_retry_is_jittered(self, monkeypatch):
-        """`_retry_idempotent` backs off 2/4/8s for EVERY parallel user identically without this."""
+        """`retry_idempotent` backs off 2/4/8s for EVERY parallel user identically without this."""
         import shortlist.engine.clients.plex_pms as pms
 
         seen: list[float] = []
@@ -268,7 +268,7 @@ class TestEveryBackoffIsJittered:
                 # in those terms — an httpx error would sail straight past the retry.
                 raise requests.exceptions.ReadTimeout("slow")
 
-        pms._retry_idempotent(flaky, label="test")
+        pms.retry_idempotent(flaky, label="test")
         assert seen, "the delivery retry computed a delay without passing it through jittered()"
 
     def test_the_pms_session_sets_a_backoff_jitter(self):

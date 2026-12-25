@@ -74,3 +74,31 @@ Event(level=chosen or "information")
 Event(level="warning" if failed else "info")
 """
         assert _unknown_levels(source) == [(2, "warn"), (3, "information")]
+
+
+def _builds_the_audit_event(source: str) -> list[int]:
+    """Lines that construct the audit model, matched through its import so asyncio's and threading's do not count."""
+    tree = ast.parse(source)
+    names = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == "shortlist.server.db.models"
+        for alias in node.names
+        if alias.name == "Event"
+    }
+    return [
+        node.lineno
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in names
+    ]
+
+
+def test_only_the_audit_module_builds_an_audit_event():
+    """A rule added to `add_audit` reaches every event only while nothing builds one beside it."""
+    writers = {
+        path.relative_to(SERVER).as_posix()
+        for path in SERVER.rglob("*.py")
+        if _builds_the_audit_event(path.read_text(encoding="utf-8"))
+    }
+
+    assert writers == {"server/services/audit.py"}

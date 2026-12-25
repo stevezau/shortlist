@@ -41,7 +41,7 @@ from tests.unit.pipeline_support import (
 
 def _run_two_row_user(ctx: EngineContext, mock_plextv) -> UserRunReport:
     """Two per-person rows sharing one pool (same media/sources/seeds), with enough watch history
-    to skip a cold start. Runs the real pipeline — which calls `_run_user` per person — and returns
+    to skip a cold start. Runs the real pipeline — which calls `run_user` per person — and returns
     this user's report."""
     ctx.config.rows = [
         RowSpec(slug="picked-for-you", name_template="Picked for You", size=5),
@@ -66,6 +66,11 @@ def _run_cold_user(ctx: EngineContext, mock_plextv) -> UserRunReport:
 
     report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
     return report.users[0]
+
+
+def _without_the_early_merge(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Stop the merge that runs before delivery, so every filter write and roster read is the end-of-run sync's."""
+    monkeypatch.setattr(pipeline_mod, "_exclude_first_rows", lambda *_args, **_kwargs: True)
 
 
 class TestRun:
@@ -142,14 +147,14 @@ class TestRun:
         ctx.plex.promote.assert_not_called()
 
     def test_a_readback_holding_our_excludes_where_plex_ignores_them_blocks_promotion(
-        self, ctx: EngineContext, mock_plextv
+        self, ctx: EngineContext, mock_plextv, monkeypatch
     ):
         """Present is not enforced (#116). plex.tv hands back whatever it stored, so a write that lands
         as `X|label!=...` passes a presence check while Plex shows the account every row. The read-back
         must ask whether Plex APPLIES the exclude, or it waves the leak through to promotion."""
         sarah, mike = make_profile("sarah", account_id=100), make_profile("mike", account_id=200)
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
-        # Both already have rows, so no early merge runs: the roster is read for the sync, then its read-back.
+        _without_the_early_merge(monkeypatch)  # leaves the end-of-run sync and its read-back
         ctx.plex.owned_collections.return_value = {
             "sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[1]),
             "mike": OwnedRow(label="Shortlist_mike", rating_keys=[2]),
@@ -282,13 +287,13 @@ class TestRun:
         assert report.promotion_blockers or not report.ok
         assert report.restrictions_restored == {}
 
-    def test_verification_roster_read_raising_blocks_promotion(self, ctx: EngineContext, mock_plextv):
+    def test_verification_roster_read_raising_blocks_promotion(self, ctx: EngineContext, mock_plextv, monkeypatch):
         """If the single post-write roster read (used to verify persistence) itself fails, we cannot
         confirm any exclude stuck -> fail safe, nothing promoted. list_users is called twice per run:
         once to build the roster, once to verify; only the second (verify) read raises here."""
         sarah, mike = make_profile("sarah", account_id=100), make_profile("mike", account_id=200)
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
-        # Both already have rows, so no early merge runs: the roster is read for the sync, then its read-back.
+        _without_the_early_merge(monkeypatch)  # leaves the end-of-run sync and its read-back
         ctx.plex.owned_collections.return_value = {
             "sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[1]),
             "mike": OwnedRow(label="Shortlist_mike", rating_keys=[2]),
@@ -310,13 +315,15 @@ class TestRun:
         assert "could not verify filters" in (report.error or "")
         ctx.plex.promote.assert_not_called()
 
-    def test_a_restore_is_not_reported_when_the_read_back_itself_fails(self, ctx: EngineContext, mock_plextv):
+    def test_a_restore_is_not_reported_when_the_read_back_itself_fails(
+        self, ctx: EngineContext, mock_plextv, monkeypatch
+    ):
         sarah, mike = make_profile("sarah", account_id=100), make_profile("mike", account_id=200)
         mock_plextv.users = [
             plextv_user(100, "sarah", filters={"filterMovies": "contentRating!=R|label!=Shortlist_mike"}),
             plextv_user(200, "mike"),
         ]
-        # sarah already has a row too, so no early merge runs: the roster is read for the sync, then its read-back.
+        _without_the_early_merge(monkeypatch)  # leaves the end-of-run sync and its read-back
         ctx.plex.owned_collections.return_value = {
             "sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[1]),
             "mike": OwnedRow(label="Shortlist_mike", rating_keys=[2]),
@@ -360,14 +367,16 @@ class TestRun:
         assert report.promotion_blockers
         assert report.restrictions_restored == {}
 
-    def test_account_absent_from_verification_roster_blocks_promotion(self, ctx: EngineContext, mock_plextv):
+    def test_account_absent_from_verification_roster_blocks_promotion(
+        self, ctx: EngineContext, mock_plextv, monkeypatch
+    ):
         """A write happens, but the verification roster read-back no longer lists that account (its
         share vanished mid-run) -> its just-merged exclude cannot be confirmed -> fail safe, nothing
         promoted. Reproduces the `remote2 is None -> got=''` branch of the batched verify."""
         sarah, mike = make_profile("sarah", account_id=100), make_profile("mike", account_id=200)
         full = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         mock_plextv.users = full
-        # Both already have rows, so no early merge runs: the roster is read for the sync, then its read-back.
+        _without_the_early_merge(monkeypatch)  # leaves the end-of-run sync and its read-back
         ctx.plex.owned_collections.return_value = {
             "sarah": OwnedRow(label="Shortlist_sarah", rating_keys=[1]),
             "mike": OwnedRow(label="Shortlist_mike", rating_keys=[2]),
@@ -1474,7 +1483,7 @@ class TestRunUserCost:
         ctx.tmdb.discover.side_effect = RuntimeError("tmdb_discover down")
 
         def slow_fetch(*_args, **_kwargs) -> list:
-            # Keeps setup_s deterministically non-zero — round(x, 3) in _run_user collapses a sub-ms
+            # Keeps setup_s deterministically non-zero — round(x, 3) in run_user collapses a sub-ms
             # span to exactly 0.0, which would make `report.setup_s > 0` fail by rounding accident.
             time.sleep(0.01)
             return [make_watched(f"Film{i}", days_ago=i + 1, rating_key=999) for i in range(5)]

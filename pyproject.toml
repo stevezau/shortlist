@@ -111,6 +111,8 @@ known-first-party = ["shortlist"]
 include = ["shortlist/engine"]
 typeCheckingMode = "basic"
 pythonVersion = "3.12"
+# A leading underscore means "only this file uses it"; ruff's PLC2701 does not report imports inside one package.
+reportPrivateUsage = "error"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

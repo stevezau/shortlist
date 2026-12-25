@@ -59,8 +59,6 @@ DEFAULT_ROW_NAME = "✨ Picked for You"
 RENAMED, KEPT, REBUILD = "renamed", "kept", "rebuild"
 #: KEPT because a collection in this very library has the name: the one refusal nothing here can fix.
 HELD = "held"
-#: The name could be freed, but the caller said not now (`may_free_name`): the row keeps its old name.
-DEFERRED = "deferred"
 
 #: The name a helper collection moves to once it has freed a row's name (`_reclaim_orphaned_name`). A
 #: helper still standing is debris from a stopped run: `sweep_broken_rows` deletes it and promotion skips it.
@@ -87,14 +85,12 @@ def rename_or_keep(
     marker: str,
     spare_item: object | None = None,
     read_spare_item: Callable[[], object | None] | None = None,
-    may_free_name: Callable[[], bool] | None = None,
 ) -> str:
     """Rename a row in place. Returns RENAMED, KEPT (Plex refused and nothing could fix it), or REBUILD.
 
     ``spare_item`` is one item of the row, to create a helper with; ``read_spare_item`` reads one only if a
-    helper turns out to be needed, for a caller that has not read the row's items. ``may_free_name`` is
-    asked right before a helper is created; False returns DEFERRED (a caller outside a run, while one is
-    writing). HELD is KEPT for the one reason worth telling a person: something in that library has the name.
+    helper turns out to be needed, for a caller that has not read the row's items.
+    HELD is KEPT for the one reason worth telling a person: something in that library has the name.
 
     A collection's title is a row in Plex's server-wide `tags` table, and that row outlives the
     collection. A rename answers 409 while ANY other row has the name, and a create with the name is
@@ -147,15 +143,6 @@ def rename_or_keep(
             holders[0].ratingKey,
         )
         return REBUILD
-    if may_free_name is not None and not may_free_name():
-        logger.info(
-            "{}: '{}' in '{}' was refused because a deleted collection left the name behind; freeing it waits "
-            "for Plex to be free, so the row keeps its old name for now",
-            profile.username,
-            log_title(title),
-            section.title,
-        )
-        return DEFERRED
     if spare_item is None and read_spare_item is not None:
         try:
             spare_item = read_spare_item()
@@ -397,7 +384,7 @@ def seed_source(section_picks: list[Pick], row_picks: list[Pick]) -> list[Pick]:
     """Which picks name a row IN ONE LIBRARY: its own when they carry a seed, else the whole row's.
 
     ONE function because two modules need the identical answer. `delivery._deliver_one` renders the
-    title Plex is given; `rows._run_user` re-renders it to stamp `placement_titles`, which is how the
+    title Plex is given; `rows.run_user` re-renders it to stamp `placement_titles`, which is how the
     promote phase finds the collection it just wrote. Disagree by one character and promote looks up a
     title delivery never created — the row keeps whatever placement it had, or drops to the no-spec
     default. Two copies of a four-value rule (both seeded / this library seedless / row seedless /

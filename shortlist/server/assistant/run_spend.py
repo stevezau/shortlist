@@ -76,9 +76,7 @@ class RunSpendGuard:
             stats["assistant_outcome_unknown"] = True
         stats["assistant_stop_reason"] = code
         run.stats = stats
-        cancel = self.state.run_service._cancels.get(self.run_id)
-        if cancel is not None:
-            cancel.set()
+        self.state.run_service.signal_stop(self.run_id)
         actor = stats.get("assistant_actor", {})
         operation = session.get(AssistantOperation, actor.get("operation_id")) if actor.get("operation_id") else None
         if operation is not None:

@@ -10,7 +10,7 @@ from __future__ import annotations
 import asyncio
 from collections import defaultdict
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, tzinfo
+from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 
 from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_MISSED, JobExecutionEvent
@@ -20,7 +20,7 @@ from apscheduler.triggers.combining import OrTrigger
 from apscheduler.triggers.cron import CronTrigger
 from loguru import logger
 
-from shortlist.server.db.models import Collection, Job, Run
+from shortlist.server.db.models import Collection, Job, Run, iso_utc
 from shortlist.server.safe_mode import force_dry_run
 from shortlist.server.schedule_defaults import DEFAULT_CRONS, SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.settings_store import SettingsStore
@@ -44,6 +44,10 @@ JOBS_SWEEP_JOB_ID = "jobs.sweep"
 # The queue worker's own ticks and the early requests-row poll. A late one is caught by the next tick, so
 # recording it would only bury the misses that matter.
 _UNRECORDED_MISSES = frozenset({JOBS_DRAIN_JOB_ID, JOBS_SWEEP_JOB_ID, REQUEST_LANDINGS_JOB_ID})
+
+#: How long a fire waits before its one retry of a start that failed: long enough for the lock a backup or a
+#: prune holds on the database to clear.
+_START_RETRY_S = 30.0
 
 
 #: Schedules the owner can switch off entirely. For these, a stored blank means OFF; for every other
@@ -69,10 +73,50 @@ def _weekday_number(token: str) -> int:
     return int(token)
 
 
+class _WallClockTrigger(BaseTrigger):
+    """A cron with a set hour, run once for each wall-clock time it names, whatever the clocks do.
+
+    APScheduler 3 skips a time the spring clock change jumps over (a midnight cron did not run at all that day)
+    and fires a time the autumn change repeats twice. Here such a time runs at the first minute after the gap,
+    and only on the first pass through the repeated hour.
+    """
+
+    def __init__(self, wall: BaseTrigger, zone: tzinfo) -> None:
+        self._wall = wall  # evaluated in UTC, where every wall-clock reading exists exactly once
+        self._zone = zone
+
+    def _instant(self, wall: datetime) -> datetime:
+        """When the zone's clocks read ``wall``: the first pass, or the end of the gap that skips it."""
+        while True:
+            local = wall.replace(tzinfo=self._zone, fold=0)
+            actual = local.astimezone(UTC).astimezone(self._zone)
+            if actual.replace(tzinfo=None) == local.replace(tzinfo=None):
+                return actual
+            wall += timedelta(minutes=1)
+
+    def get_next_fire_time(self, previous_fire_time: datetime | None, now: datetime) -> datetime | None:
+        earliest = now.astimezone(UTC)
+        if previous_fire_time is not None:
+            earliest = min(earliest, previous_fire_time.astimezone(UTC) + timedelta(microseconds=1))
+        # Starts before `earliest` so that a time skipped by a gap that just ended is still found. No
+        # clock change in use moves more than two hours.
+        start = earliest.astimezone(self._zone).replace(tzinfo=UTC) - timedelta(hours=3)
+        wall = self._wall.get_next_fire_time(None, start)
+        while wall is not None:
+            instant = self._instant(wall.replace(tzinfo=None))
+            if instant.astimezone(UTC) >= earliest:
+                return instant
+            wall = self._wall.get_next_fire_time(wall, wall + timedelta(microseconds=1))
+        return None
+
+    def __str__(self) -> str:
+        return str(self._wall)
+
+
 def crontab_trigger(expr: str, timezone: tzinfo | str | None = None) -> BaseTrigger:
     """A trigger for a standard five-field crontab, read the way cron reads it.
 
-    Use this, never `CronTrigger.from_crontab`. APScheduler 3 departs from cron twice:
+    Use this, never `CronTrigger.from_crontab`. APScheduler 3 departs from cron three times:
 
     - It counts weekdays from 0 = MONDAY where cron counts from 0 = Sunday (its own docstring admits
       it; only 4.x fixes it), so `0 4 * * 1,4` ran on Tuesday and Friday (issue #123). The day-of-week
@@ -81,6 +125,9 @@ def crontab_trigger(expr: str, timezone: tzinfo | str | None = None) -> BaseTrig
       are restricted, so `0 4 1 * 1` means every Monday and every 1st, not a 1st that is a Monday. A
       field starting with `*` is not a restriction (Vixie cron's DOM_STAR/DOW_STAR), so `*/2` still
       combines with AND.
+    - It skips or repeats a time the clocks jump over or repeat. A cron with a set hour runs once
+      (:class:`_WallClockTrigger`). One whose hour starts with `*` is an interval, as in Vixie cron, and keeps
+      running every time the real clock reaches it.
 
     Raises:
         ValueError: the expression is not a valid five-field cron.
@@ -112,16 +159,32 @@ def crontab_trigger(expr: str, timezone: tzinfo | str | None = None) -> BaseTrig
                 raise ValueError(f"invalid day-of-week range {part!r}")
             days.update(number % 7 for number in range(first, last + 1, int(step or 1)))  # 7 is Sunday too
         day_of_week = ",".join(_WEEKDAYS[number] for number in sorted(days))
-    common = {"minute": minute, "hour": hour, "month": month, "timezone": timezone}
+    interval = hour.startswith("*")
+    common = {"minute": minute, "hour": hour, "month": month, "timezone": timezone if interval else UTC}
+    trigger: BaseTrigger
     if either:
-        return OrTrigger(
+        trigger = OrTrigger(
             [CronTrigger(day=day, day_of_week="*", **common), CronTrigger(day="*", day_of_week=day_of_week, **common)]
         )
-    return CronTrigger(day=day, day_of_week=day_of_week, **common)
+    else:
+        trigger = CronTrigger(day=day, day_of_week=day_of_week, **common)
+    if interval:
+        return trigger
+    # A CronTrigger built only to resolve `timezone` the way APScheduler does (None is the server's zone).
+    return _WallClockTrigger(trigger, CronTrigger(timezone=timezone).timezone)
 
 
-def _job_id(cron: str) -> str:
+def row_job_id(cron: str) -> str:
+    """The scheduler id of the one job that builds every row on ``cron``."""
     return f"{_JOB_PREFIX}{cron}"
+
+
+def next_run(app, job_id: str | None) -> str | None:
+    """When the job next fires, ISO 8601, or None without a scheduler, an id or a live job."""
+    scheduler = getattr(app.state, "scheduler", None)
+    job = scheduler.get_job(job_id) if scheduler and job_id else None
+    due = getattr(job, "next_run_time", None)  # a pending job (scheduler not started) has none
+    return iso_utc(due) if due else None
 
 
 def schedule_groups(app) -> dict[str, list[int]]:
@@ -140,11 +203,6 @@ def schedule_groups(app) -> dict[str, list[int]]:
                 continue
             groups[cron].append(row.id)
     return dict(groups)
-
-
-def _local_now() -> datetime:
-    """Now in the server's local time zone (the zone APScheduler evaluates crontabs in)."""
-    return datetime.now().astimezone()
 
 
 def _run_already_waiting(app, collection_ids: list[int]) -> int | None:
@@ -168,56 +226,74 @@ def _run_already_waiting(app, collection_ids: list[int]) -> int | None:
     return None
 
 
+async def _start_with_retry(app, job_id: str, name: str, start: Callable[[], Awaitable[None]]) -> bool:
+    """Run ``start``, once more after a wait if it raises, and record the failure if that raises too.
+
+    Unguarded, the exception escapes into APScheduler and the work silently never happens. ``start`` only
+    writes a row and spawns or drains the task, and the token-bearing Plex I/O has its own redaction, so the
+    traceback never carries a secret.
+
+    Returns:
+        Whether it started.
+    """
+    try:
+        await start()
+        return True
+    except Exception:
+        logger.exception("{} could not be started; trying once more in {:.0f}s", name, _START_RETRY_S)
+    await asyncio.sleep(_START_RETRY_S)
+    if getattr(app.state, "shutting_down", False):
+        return False  # refusing new work at shutdown is not a fault
+    try:
+        await start()
+        return True
+    except Exception:
+        logger.exception("{} failed to start", name)
+        _record_start_failure(app, job_id, name)
+        return False
+
+
 def _make_job(app, cron: str, collection_ids: list[int]):
-    last_slot: datetime | None = None
+    async def start() -> None:
+        if (waiting := _run_already_waiting(app, collection_ids)) is not None:
+            logger.info("scheduled run skipped: run {} for the same rows is still waiting to start", waiting)
+            return
+        await app.state.run_service.start_run(trigger="schedule", dry_run=False, collection_ids=collection_ids)
 
     async def fire() -> None:
-        nonlocal last_slot
-        # On the autumn clock change the repeated hour makes a cron slot inside it come round twice: same
-        # wall-clock minute, an hour apart. The second firing would queue a full duplicate run behind the first.
-        # Accepted: this keys on the actual fire minute, so an hourly cron's legitimately repeated-hour fire
-        # is dropped once a year too.
-        slot = _local_now().replace(tzinfo=None, second=0, microsecond=0)
-        if slot == last_slot:
-            logger.info("scheduled run skipped: cron '{}' already fired for {} (repeated hour)", cron, slot)
-            return
-        last_slot = slot
         logger.info("scheduled run firing: cron '{}' for {} row(s)", cron, len(collection_ids))
-        try:
-            if (waiting := _run_already_waiting(app, collection_ids)) is not None:
-                logger.info("scheduled run skipped: run {} for the same rows is still waiting to start", waiting)
-                return
-            await app.state.run_service.start_run(trigger="schedule", dry_run=False, collection_ids=collection_ids)
-        except Exception:
-            # Unguarded, this exception escapes into APScheduler and the run silently never happens —
-            # the "why didn't 03:30 fire" case. Log with full context so it lands in the durable file.
-            # start_run only inserts a Run row + spawns the background task here; the token-bearing Plex
-            # I/O runs inside _execute (its own redaction), so this traceback never carries a secret.
-            logger.exception("scheduled run failed to start (cron '{}', {} row(s))", cron, len(collection_ids))
-            _record_start_failure(app, _job_id(cron), "Scheduled run")
+        await _start_with_retry(app, row_job_id(cron), "Scheduled run", start)
 
     return fire
 
 
+def _carried_run_time(scheduler: AsyncIOScheduler, job_id: str, trigger: BaseTrigger) -> dict[str, datetime]:
+    """The `add_job` argument that keeps a due job due when it is added again on the same trigger.
+
+    Re-adding computes the next fire time from now, so a rebuild that lands while the loop is stalled would
+    drop a job that is due but not yet dispatched, with no missed event. A changed cron is a new schedule.
+    """
+    existing = scheduler.get_job(job_id)
+    carried = getattr(existing, "next_run_time", None)  # a pending job (scheduler not started) has none
+    if carried is None or str(existing.trigger) != str(trigger) or carried > datetime.now(carried.tzinfo):
+        return {}
+    return {"next_run_time": carried}
+
+
 def _register(scheduler: AsyncIOScheduler, app, groups: dict[str, list[int]]) -> None:
     for cron, ids in groups.items():
-        job_id = _job_id(cron)
-        # Re-adding recomputes the next fire time from now. A rebuild that lands while the loop is stalled
-        # would drop a job that is due but not yet dispatched, so carry a past-due time over (the id is the
-        # cron, so the trigger is unchanged and only the row membership is new).
-        existing = scheduler.get_job(job_id)
-        carried = getattr(existing, "next_run_time", None)  # a pending job (scheduler not started) has none
-        extra = {"next_run_time": carried} if carried is not None and carried <= datetime.now(carried.tzinfo) else {}
+        job_id = row_job_id(cron)
+        trigger = crontab_trigger(cron)
         # Owner decision 2026-10-02: a late row run still runs (`None` = no grace). A restart replays nothing
         # (in-memory job store, rebuilt at boot), but a paused host/VM or a forward clock jump wakes the live
         # process past due and starts one full run (coalesced) then. Accepted: leak-safe ordering still holds.
         scheduler.add_job(
             _make_job(app, cron, ids),
-            crontab_trigger(cron),
+            trigger,
             id=job_id,
             misfire_grace_time=None,
             replace_existing=True,
-            **extra,
+            **_carried_run_time(scheduler, job_id, trigger),
         )
 
 
@@ -231,12 +307,12 @@ async def _queue_and_drain(app, kind: str, payload: dict | None = None) -> None:
     """
     from shortlist.server.services import jobs
 
-    try:
+    async def enqueue() -> None:
         jobs.enqueue(app.state.sessions, kind, payload or {})
-    except Exception:
-        logger.exception("could not queue {}", kind)
-        entry = next(entry for entry in jobs.CATALOG if entry.kind == kind)
-        _record_start_failure(app, entry.schedule_job_id or kind, entry.label)
+
+    entry = next((entry for entry in jobs.CATALOG if entry.kind == kind), None)
+    job_id = (entry and entry.schedule_job_id) or kind
+    if not await _start_with_retry(app, job_id, entry.label if entry else kind, enqueue):
         return
     await jobs.drain_now(app.state, f"scheduled {kind}")
 
@@ -342,12 +418,7 @@ _SETTINGS_JOBS: tuple[tuple[str, str, _TaskFactory], ...] = (
     # gate were removed on 2026-07-16 at the owner's request), so leak-safe write ordering is the only guarantee
     # and this pass is the cheapest safety net against drift: it builds, delivers and promotes nothing, so it can
     # only make the server more private.
-    # ONE EXCEPTION, and it is bounded: for an account the owner set `manage_sharing=0` ("leave their Plex sharing
-    # alone"), it REMOVES our per-person excludes from that one account instead of merging into it
-    # (`pipeline._leave_sharing_alone`). That widens what that account sees, by request. It stays handler-safe
-    # because it creates and promotes nothing, and it touches nobody else's filter, so every other account still
-    # excludes that person's row. Anything else that widens visibility needs its own argument; rule 1 does not
-    # cover it.
+    # It has one bounded exception, recorded on the `privacy.sync` handler in `services/jobs.py`.
     ("privacy.sync_cron", PRIVACY_SYNC_JOB_ID, _privacy_sync_task),
     # Applies each row's day schedule when the day turns over ("When it appears", issue #102). Rows build at
     # 03:30, so a run is far too late to be what shows and hides them: a Monday row would stay up until 03:30
@@ -380,7 +451,15 @@ def _register_settings_driven_jobs(scheduler: AsyncIOScheduler, app) -> None:
     for key, job_id, build_task in _SETTINGS_JOBS:
         cron = effective_cron(app, key)
         if cron:
-            scheduler.add_job(build_task(app), crontab_trigger(cron), id=job_id, name=job_id, replace_existing=True)
+            trigger = crontab_trigger(cron)
+            scheduler.add_job(
+                build_task(app),
+                trigger,
+                id=job_id,
+                name=job_id,
+                replace_existing=True,
+                **_carried_run_time(scheduler, job_id, trigger),
+            )
         elif scheduler.get_job(job_id):
             scheduler.remove_job(job_id)  # left from before the owner cleared the box
 
@@ -461,14 +540,33 @@ def _write_off_loop(write: Callable[..., None], *args: object) -> None:
     loop.run_in_executor(None, write, *args)
 
 
-def _write_start_failure(app, fields: dict[str, object]) -> None:
+def _write_unrun_job(app, scope: str, fields: dict[str, object]) -> None:
+    """The audit event the bell reads and the webhook alert, for a scheduled job that did not run.
+
+    Each is tried on its own: the database that stopped the job may refuse either.
+    """
+    job_id = str(fields["job"])
     try:
         from shortlist.server.services.audit import write_audit
 
-        # Warning, not error: the bell has its own item for this, and would count an error twice.
-        write_audit(app.state, SCHEDULE_FAILED_SCOPE, "warning", **fields)
+        # Warning, not error: the bell has its own item for this, and `_recent_service_errors` would count an
+        # error event a second time.
+        write_audit(app.state, scope, "warning", **fields)
     except Exception:
-        logger.exception("could not record that scheduled job {} failed to start", fields["job"])
+        logger.exception("could not record that scheduled job {} did not run", job_id)
+
+    try:
+        from shortlist.server.services.notify import enqueue_job_skipped
+
+        enqueue_job_skipped(
+            app.state.sessions,
+            job_id,
+            str(fields.get("name") or job_id),
+            str(fields["scheduled_for"]),
+            could_not_start=scope == SCHEDULE_FAILED_SCOPE,
+        )
+    except Exception:
+        logger.exception("could not queue the webhook alert for scheduled job {}", job_id)
 
 
 def _record_start_failure(app, job_id: str, name: str | None) -> None:
@@ -478,7 +576,7 @@ def _record_start_failure(app, job_id: str, name: str | None) -> None:
     fields: dict[str, object] = {"job": job_id, "scheduled_for": datetime.now(UTC).isoformat()}
     if name:
         fields["name"] = name
-    _write_off_loop(_write_start_failure, app, fields)
+    _write_off_loop(_write_unrun_job, app, SCHEDULE_FAILED_SCOPE, fields)
 
 
 def _record_errored_runs(app):
@@ -500,24 +598,6 @@ def _record_missed_runs(app):
     swallows anything the listener raises, but the guards here are ours so the reason lands in our log.
     """
 
-    def write(job_id: str, fields: dict[str, object]) -> None:
-        try:
-            from shortlist.server.services.audit import write_audit
-
-            # Warning, not error: `_recent_service_errors` counts error events, which would alert twice.
-            write_audit(app.state, SCHEDULE_MISSED_SCOPE, "warning", **fields)
-        except Exception:
-            logger.exception("could not record that scheduled job {} was skipped", job_id)
-
-        try:
-            from shortlist.server.services.notify import enqueue_job_skipped
-
-            enqueue_job_skipped(
-                app.state.sessions, job_id, str(fields.get("name") or job_id), str(fields["scheduled_for"])
-            )
-        except Exception:
-            logger.exception("could not queue the webhook alert for skipped scheduled job {}", job_id)
-
     def listener(event: JobExecutionEvent) -> None:
         if event.job_id in _UNRECORDED_MISSES:
             return
@@ -530,7 +610,7 @@ def _record_missed_runs(app):
             fields["scheduled_for"] = due.astimezone(UTC).isoformat()
             # Measured at dispatch, moments after APScheduler's own lateness check: a skipped job never ran.
             fields["late_by_s"] = round((datetime.now(UTC) - due).total_seconds())
-            _write_off_loop(write, event.job_id, fields)
+            _write_off_loop(_write_unrun_job, app, SCHEDULE_MISSED_SCOPE, fields)
         except Exception:
             logger.exception("could not record that scheduled job {} was skipped", event.job_id)
 
@@ -566,7 +646,7 @@ def rebuild_schedule(app) -> None:
     if scheduler is None:  # a test app started without background services
         return
     groups = schedule_groups(app)
-    wanted = {_job_id(cron) for cron in groups}
+    wanted = {row_job_id(cron) for cron in groups}
     for job in scheduler.get_jobs():
         if job.id.startswith(_JOB_PREFIX) and job.id not in wanted:
             job.remove()  # a cron that no longer has any row

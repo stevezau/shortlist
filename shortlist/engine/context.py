@@ -239,7 +239,7 @@ class EngineContext:
     roster: list[UserProfile] | None = None
 
 
-def _emit(ctx: EngineContext, slug: str, stage: str, counts: dict, reason: str | None = None) -> None:
+def emit(ctx: EngineContext, slug: str, stage: str, counts: dict, reason: str | None = None) -> None:
     # Mirror every stage to the container log too, so `docker logs` narrates a run in real time —
     # the same story the UI's activity feed tells, for anyone watching the console.
     logger.info("run · {} · {}{}{}", slug, stage, f" {counts}" if counts else "", f" — {reason}" if reason else "")
