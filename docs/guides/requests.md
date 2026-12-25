@@ -202,8 +202,10 @@ don't raise the **Nothing is being requested** notification. Judge the settings 
 everyone.
 
 If full runs keep finishing with **0 requested** and the inbox stays empty, open the run and read the
-**Requested** tile. A note in brackets after the number says which of three things happened:
+**Requested** tile. A note in brackets after the number says which of these happened:
 
+- "MDBList couldn't be reached": titles it hadn't already rated were not requested, and none were rated
+  from TMDB instead. The next run tries again.
 - "nothing cleared the demand or year limits": no title got as far as being rated. Loosen **Wanted by
   at least** and **Released on or after** in Guardrails.
 - "rated 80 of 400" followed by "none good enough": the run ran out of rating lookups before it reached anything

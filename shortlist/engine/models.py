@@ -1393,6 +1393,9 @@ class RequestReport:
     # rest, and the server raises a notification so the owner knows some ratings weren't the chosen
     # source tonight.
     ratings_rate_limited: bool = False
+    # True when MDBList stopped answering mid-run: titles it had not already rated were not requested, and
+    # nothing was judged on TMDB instead. The server names the outage rather than the rating floor.
+    ratings_unavailable: bool = False
     # User-facing warnings about the request config itself (e.g. incomplete Arr setup). Surfaced in
     # the run stats so the UI can explain WHY nothing was sent, not just that nothing was sent.
     warnings: list[str] = field(default_factory=list)

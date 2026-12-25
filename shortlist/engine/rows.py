@@ -28,7 +28,7 @@ from shortlist.engine import picker, placeholders, ranking
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
-from shortlist.engine.clients.mdblist import MdbListRateLimitError
+from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
@@ -879,31 +879,30 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
     Degrades rather than fails, because an order is cosmetic and a run is not:
 
     * no MDBList key configured -> None (TMDB), the setting's own documented fallback;
-    * quota spent (429) -> None for this row AND every later row this run (`mdblist_rate_limited`
-      latches), so a spent quota costs one failed call rather than one per row per user;
+    * quota spent (429) or MDBList down -> None for this row AND every later row this run
+      (`mdblist_off_for_run` latches), so it costs one failed call rather than one per row per user;
+    * one failed lookup -> None for this row: a title scored 0.0 for it would sink as if it were unrated;
     * a title that service has no score for -> 0.0, which `_apply_order` already sorts last.
     """
     source = ctx.config.rating_source
-    if source == "tmdb" or ctx.mdblist is None or not picks or ctx.mdblist_rate_limited:
+    if source == "tmdb" or ctx.mdblist is None or not picks or ctx.mdblist_off_for_run:
         return None
     overrides: dict[tuple[int, MediaType], float] = {}
     for pick in picks:
         try:
             found = ctx.mdblist.rating(pick.tmdb_id, pick.media_type, source)
-        except MdbListRateLimitError:
+        except (MdbListRateLimitError, MdbListUnavailableError) as e:
             # Latched for the whole run: without this every remaining rating-ordered row for every
-            # user re-attempts, and each attempt is retried three times honouring Retry-After (up to
+            # user re-attempts, and each 429 is retried three times honouring Retry-After (up to
             # 60s) — minutes of stall for a result that is discarded anyway.
-            ctx.mdblist_rate_limited = True
-            logger.warning(
-                "MDBList daily quota spent — ordering rows by TMDB score instead of {} for the rest of "
-                "this run (the quota resets daily)",
-                source,
+            ctx.mdblist_off_for_run = True
+            logger.warning("{}; ordering rows by TMDB score instead of {} for the rest of this run", e, source)
+            return None
+        except Exception as e:  # an order is cosmetic: this row goes by TMDB, and the run carries on
+            logger.debug(
+                "MDBList lookup failed for {} ({}); ordering this row by TMDB score", pick.title, redact(str(e))
             )
             return None
-        except Exception as e:  # one lookup hiccup makes that title unrated, never breaks the row
-            logger.debug("MDBList lookup failed for {} ({}) — treating as unrated", pick.title, redact(str(e)))
-            found = None
         overrides[(pick.tmdb_id, pick.media_type)] = found[0] if found else 0.0
     return overrides
 

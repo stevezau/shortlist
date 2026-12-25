@@ -92,6 +92,12 @@ describe("the REQUESTED tile", () => {
     ).toBeInTheDocument();
   });
 
+  it("names an MDBList outage instead of blaming the rating floor", () => {
+    renderTiles({ requests_pool: 400, requests_examined: 400, requests_ratings_unavailable: true });
+    expect(screen.getByText(/MDBList couldn't be reached/)).toBeInTheDocument();
+    expect(screen.queryByText(/rating limit/)).not.toBeInTheDocument();
+  });
+
   it("says how far the gate got when it stopped short — the actionable case", () => {
     renderTiles({ requests_pool: 400, requests_examined: 100 });
     expect(screen.getByText(/rated 100 of 400/)).toBeInTheDocument();
