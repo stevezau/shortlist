@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 import react from "@vitejs/plugin-react";
@@ -7,10 +8,16 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
 import { devProxy } from "./dev-proxy";
+import { fontLicenses } from "./font-licenses";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [
+    react(),
+    fontLicenses((name) => readFileSync(new URL(`./node_modules/${name}/LICENSE`, import.meta.url), "utf-8")),
+  ],
   build: {
+    // The image ships these libraries minified, and their licences ask for the notice to go along.
+    license: { fileName: "third-party-licenses.md" },
     rolldownOptions: {
       output: {
         // Vendors that change rarely get their own long-cached chunks; every page is already its own
