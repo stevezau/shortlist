@@ -2,7 +2,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
@@ -22,6 +22,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       getUsers: () => getUsers(),
       listCollections: () => listCollections(),
+      // Every card asks how its row is doing; no history, so the card leaves that line out.
+      getCollectionEffectiveness: () => Promise.reject(new Error("no history")),
       getSettings: () => Promise.resolve({}),
       getLibraries: () => Promise.resolve([]),
     },
@@ -30,15 +32,13 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const SUBSET_ROW: Collection = fullCollection({ audience: "subset", audience_user_ids: [4] });
 
-function renderPage() {
+function renderPage(element = <RowsPage />) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
-        <RowsPage />
-      </MemoryRouter>
+      <MemoryRouter initialEntries={["/rows"]}>{element}</MemoryRouter>
     </QueryClientProvider>,
   );
 }
@@ -61,6 +61,36 @@ describe("RowsPage", () => {
     );
     expect(screen.queryByText(/No one yet/i)).toBeNull();
     expect(screen.getByRole("button", { name: /Add a row/i })).toBeDisabled();
+  });
+
+  const withAddRowRoute = (
+    <Routes>
+      <Route path="/rows" element={<RowsPage />} />
+      <Route path="/rows/new" element={<p>add a row page</p>} />
+    </Routes>
+  );
+
+  it("opens the add-a-row page from Add a row", async () => {
+    getUsers.mockResolvedValue([]);
+    listCollections.mockResolvedValue([SUBSET_ROW]);
+    renderPage(withAddRowRoute);
+    const opener = screen.getByRole("button", { name: "Add a row" });
+    await waitFor(() => expect(opener).toBeEnabled());
+    await userEvent.click(opener);
+    expect(await screen.findByText("add a row page")).toBeInTheDocument();
+  });
+
+  it("says there are no rows yet and offers to add one", async () => {
+    getUsers.mockResolvedValue([]);
+    listCollections.mockResolvedValue([]);
+    renderPage(withAddRowRoute);
+
+    expect(await screen.findByText("No rows yet")).toBeInTheDocument();
+    expect(screen.getByText("Add one to get started.")).toBeInTheDocument();
+    // The empty state's own button, beside the header's.
+    const [, fromEmptyState] = screen.getAllByRole("button", { name: "Add a row" });
+    await userEvent.click(fromEmptyState!);
+    expect(await screen.findByText("add a row page")).toBeInTheDocument();
   });
 
   it("names the audience once the users are known", async () => {
@@ -87,22 +117,8 @@ describe("RowsPage", () => {
     expect(await screen.findByText(/sarah, 15 titles/i)).toBeTruthy();
   });
 
-  // A row name is a TEMPLATE, and the card marks each `{placeholder}` as a grey chip rather than
-  // printing braces — but nothing said what a chip was, so "✨ [library name] Picked for You" read
-  // as a stray tag stuck on the row (audit finding, Sep 2026). The row editor already answers this
-  // with a worked example; this is that example, once, under the list.
-  it("explains the placeholder chip when a row on screen has one", async () => {
-    getUsers.mockResolvedValue([]);
-    listCollections.mockResolvedValue([
-      { ...SUBSET_ROW, name: "✨ {library_name} Picked for You" },
-    ]);
-    renderPage();
-
-    expect(
-      await screen.findByText(/✨ Movies Picked for You/),
-    ).toBeInTheDocument();
-  });
-
+  // A row name is a TEMPLATE and the card draws each `{placeholder}` as a grey chip; this note says
+  // what a chip is, with a worked example, once under the list.
   it("explains the chip in plain sentences, not a run-on with a dangling fragment", async () => {
     // It read "…reads ✨ Movies Picked for You on Plex. An example: the real library, person or recent
     // watch fills in." — the owner could not tell whether that was one sentence or two.
@@ -210,34 +226,14 @@ describe("RowsPage — the day-schedule badge", () => {
   });
 });
 
-
-it("opens the add-a-row page from Add a row", async () => {
-  getUsers.mockResolvedValue([]);
-  listCollections.mockResolvedValue([SUBSET_ROW]);
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/rows"]}>
-        <Routes>
-          <Route path="/rows" element={<RowsPage />} />
-          <Route path="/rows/new" element={<p>add a row page</p>} />
-        </Routes>
-      </MemoryRouter>
-    </QueryClientProvider>,
-  );
-  const opener = screen.getByRole("button", { name: "Add a row" });
-  await waitFor(() => expect(opener).toBeEnabled());
-  await userEvent.click(opener);
-  expect(await screen.findByText("add a row page")).toBeInTheDocument();
-});
-
 describe("RowsPage — the chip note and the card's meta line", () => {
   beforeEach(() => {
     getUsers.mockReset();
     listCollections.mockReset();
     getUsers.mockResolvedValue([]);
-    localStorage.clear();
   });
+
+  afterEach(() => vi.restoreAllMocks());
 
   it("goes away for good once dismissed", async () => {
     listCollections.mockResolvedValue([{ ...SUBSET_ROW, name: "✨ {library_name} Picked for You" }]);
@@ -252,13 +248,12 @@ describe("RowsPage — the chip note and the card's meta line", () => {
   });
 
   it("still shows the note when storage is blocked", async () => {
-    const blocked = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
     listCollections.mockResolvedValue([{ ...SUBSET_ROW, name: "✨ {library_name} Picked for You" }]);
     renderPage();
     expect(await screen.findByText(/are filled in when the row is built/)).toBeInTheDocument();
-    blocked.mockRestore();
   });
 
   it("gives every card a kind, an audience and a schedule", async () => {
