@@ -171,6 +171,7 @@ class TestTraceFlags:
             event.remove(engine, "before_cursor_execute", record)
 
         selected = " ".join(statements).replace("json_remove(run_users.trace", "")
+        assert "run_users.status" in selected, "no run_users query was recorded"
         assert "run_users.trace" not in selected
 
     @pytest.mark.parametrize("model", [RunUser, RunSharedRow])

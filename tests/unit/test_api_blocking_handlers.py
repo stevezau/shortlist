@@ -47,6 +47,17 @@ def _functions(module: str) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
     return [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
 
 
+def test_the_detector_flags_a_function_that_commits_in_a_session_block():
+    """Without this, a detector that stopped matching would report no offenders in every module."""
+    source = """
+async def handler(request):
+    with request.app.state.sessions() as session:
+        session.commit()
+"""
+
+    assert _writes_itself(ast.parse(source).body[0])
+
+
 @pytest.fixture(scope="module")
 def shared_writers() -> set[str]:
     """Plain functions that write and are called by name from another module."""
