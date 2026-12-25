@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -8,7 +8,8 @@ import {
   watchDepth,
 } from "@/components/user-detail/watch-history";
 import type * as ApiModule from "@/lib/api";
-import type { WatchedFilters, WatchedPage, WatchedTitle } from "@/lib/types";
+import type { User, WatchedFilters, WatchedPage, WatchedTitle } from "@/lib/types";
+import { makeUser } from "@/test/user-fixtures";
 
 const { getUserWatched, blockSeed } = vi.hoisted(() => ({
   blockSeed: vi.fn(),
@@ -68,13 +69,13 @@ function page(over: Partial<WatchedPage>): WatchedPage {
   };
 }
 
-function renderPanel() {
+function renderPanel(user?: User) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
   return render(
     <QueryClientProvider client={client}>
-      <WatchHistory userId={7} />
+      <WatchHistory userId={7} user={user} />
     </QueryClientProvider>,
   );
 }
@@ -307,13 +308,41 @@ describe("WatchHistory", () => {
 });
 
 describe("WatchHistory — blocking a title", () => {
-  it("says so when the block is refused, rather than leaving the title as it was in silence", async () => {
-    blockSeed.mockRejectedValueOnce(new Error("boom"));
+  const request = { tmdbId: 1, title: "Teacup", mediaType: "show", year: 2024 };
+
+  it("asks the server to block the title that was pressed", async () => {
+    blockSeed.mockResolvedValue({ blocked_seeds: [] });
     renderPanel();
 
     await userEvent.click(await screen.findByRole("button", { name: "Block Teacup" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn’t block that title. Try again.");
+    await waitFor(() => expect(blockSeed).toHaveBeenCalledWith(7, request));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("marks a title that is already blocked, with no button to block it again", async () => {
+    renderPanel(makeUser({ id: 7, prefs: { blocked_seeds: [{ tmdb_id: 1, title: "Teacup", media_type: "show" }] } }));
+
+    expect(await screen.findByText("blocked")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Block Teacup" })).not.toBeInTheDocument();
+  });
+
+  it("names a refused block under its own row, and tries it again", async () => {
+    getUserWatched.mockResolvedValue(page({ items: [title({}), title({ tmdb_id: 2, title: "Ripley" })], total: 2 }));
+    blockSeed.mockRejectedValueOnce(new Error("boom")).mockResolvedValue({ blocked_seeds: [] });
+    renderPanel();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Block Teacup" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("“Teacup” isn’t blocked. Couldn’t block that title. Try again.");
+    expect(alert.closest("li")).toHaveTextContent("Teacup");
+
+    await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+
+    await waitFor(() => expect(blockSeed).toHaveBeenCalledTimes(2));
+    expect(blockSeed).toHaveBeenLastCalledWith(7, request);
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
   });
 });
 
