@@ -1048,8 +1048,8 @@ export const api = {
   supportRows: (): Promise<SupportRows> => request("/api/support/rows"),
 
   // The remaining checks return their own shapes plus a `text` block. The page reads them through
-  // one generic panel, so they are typed as open records rather than nineteen near-identical
-  // interfaces — the one field every caller actually touches is `text`, which is always present.
+  // one generic panel, so they are typed as open records rather than giving each its own
+  // interface — the one field every caller actually touches is `text`, which is always present.
   supportRowSchedule: (): Promise<SupportResult> =>
     request("/api/support/row-schedule"),
 

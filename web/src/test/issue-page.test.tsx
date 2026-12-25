@@ -34,6 +34,7 @@ const {
   getSupportBundle,
   supportSuggestions,
   supportSurfaces,
+  supportReadAs,
   supportJobs,
   supportRowSchedule,
   supportClocks,
@@ -50,6 +51,7 @@ const {
   getSupportBundle: vi.fn(),
   supportSuggestions: vi.fn(),
   supportSurfaces: vi.fn(),
+  supportReadAs: vi.fn(),
   supportJobs: vi.fn(),
   supportRowSchedule: vi.fn(),
   supportClocks: vi.fn(),
@@ -67,6 +69,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
       disableSupport: () => disableSupport(),
       supportHealth: () => supportHealth(),
       supportTitle: (q: string) => supportTitle(q),
+      supportReadAs: (user: string, endpoint: string, section: string) =>
+        supportReadAs(user, endpoint, section),
       supportRows: () => supportRows(),
       supportLibraries: () => supportLibraries(),
       supportPerson: (slug: string) => supportPerson(slug),
@@ -362,8 +366,8 @@ describe("IssuePage — sending a long report", () => {
 });
 
 describe("IssuePage — every check is reachable", () => {
-  it("lists every check behind one disclosure, not just the seven shortcuts", async () => {
-    // The six problem cards are the front door; the rest still have to be reachable, or building
+  it("lists every check behind one disclosure, not just the shortcuts", async () => {
+    // The problem cards are the front door; the rest still have to be reachable, or building
     // them was pointless.
     renderPage();
     const toggle = await screen.findByRole("button", {
@@ -585,10 +589,9 @@ describe("IssuePage — the inputs help you get them right", () => {
     );
     await userEvent.type(
       await screen.findByLabelText(/plex username/i),
-      "Chris",
+      "Nobody",
     );
 
-    // "Chris" is a display name, not the slug — the exact mistake this catches.
     expect(
       await screen.findByText(/no one on this server is called/i),
     ).toBeTruthy();
@@ -1096,4 +1099,149 @@ it("filters the check catalogue without running a check", async () => {
   await userEvent.type(screen.getByRole("searchbox", { name: "Search diagnostic checks" }), "zzznomatch");
   expect(screen.getByText("No checks match that search.")).toBeInTheDocument();
   expect(supportHealth).toHaveBeenCalledTimes(healthReads);
+});
+
+describe("IssuePage — a typed name", () => {
+  const openPerson = async () => {
+    await userEvent.click(
+      await screen.findByRole("button", {
+        name: /one person's recommendations look wrong/i,
+      }),
+    );
+    const input = await screen.findByLabelText(/plex username/i);
+    await waitFor(() =>
+      expect(document.querySelectorAll("datalist option").length).toBe(2),
+    );
+    return input;
+  };
+
+  it("finds the person by display name, ignoring case, and asks by their slug", async () => {
+    renderPage();
+    await userEvent.type(await openPerson(), "chris");
+    expect(screen.queryByText(/on this server is called/i)).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
+
+    await waitFor(() => expect(supportPerson).toHaveBeenCalledWith("robin_test"));
+  });
+
+  it("warns when two people share the name", async () => {
+    supportSuggestions.mockResolvedValue({
+      people: [
+        { slug: "robin_test", display_name: "Chris", enabled: true },
+        { slug: "chris_b", display_name: "chris", enabled: true },
+      ],
+      titles: [],
+    });
+    renderPage();
+    await userEvent.type(await openPerson(), "Chris");
+
+    expect(screen.getByText(/more than one person is called/i)).toBeTruthy();
+  });
+});
+
+describe("IssuePage — asking again", () => {
+  it("asks again when Check is pressed with nothing changed", async () => {
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /keep seeing something/i }),
+    );
+    await userEvent.type(screen.getByLabelText(/title/i), "Teacup");
+    await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
+    await screen.findByText(/robin_test \(Teacup\)/i);
+    await userEvent.click(screen.getByRole("button", { name: /^check$/i }));
+
+    await waitFor(() => expect(supportTitle).toHaveBeenCalledTimes(2));
+  });
+
+  it("offers Check again on a check that takes no input", async () => {
+    supportHealth.mockReturnValue(new Promise(() => {}));
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /a setting i changed/i }),
+    );
+    const buttons = await screen.findAllByRole("button", { name: /check again/i });
+    await userEvent.click(buttons[0]!);
+
+    await waitFor(() => expect(supportRows).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("IssuePage — reading as a person", () => {
+  it("drops the chosen library when the question changes kind", async () => {
+    supportLibraries.mockResolvedValue({
+      libraries: [
+        { key: "1", title: "Films", type: "movie", tmdb_matched: 1 },
+        { key: "2", title: "Series", type: "show", tmdb_matched: 1 },
+      ],
+      error: null,
+      text: "l",
+    });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /show all \d+ checks/i }),
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: /ask plex directly/i }),
+    );
+    await userEvent.type(screen.getByLabelText(/plex username/i), "robin_test");
+    const question = screen.getByLabelText(/what to ask/i);
+    await userEvent.selectOptions(question, "watched-movies");
+    await userEvent.selectOptions(
+      await screen.findByRole("combobox", { name: "Library" }),
+      "1",
+    );
+    expect(screen.getByRole("button", { name: /^check$/i })).toBeEnabled();
+
+    await userEvent.selectOptions(question, "watched-shows");
+
+    expect(screen.getByRole("button", { name: /^check$/i })).toBeDisabled();
+  });
+});
+
+describe("IssuePage — opening a problem", () => {
+  it("scrolls once, to the first of its checks", async () => {
+    const scrolled: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this.id);
+    };
+    try {
+      renderPage();
+      await userEvent.click(
+        await screen.findByRole("button", { name: /rows aren't updating at all/i }),
+      );
+
+      await waitFor(() => expect(scrolled).not.toHaveLength(0));
+      // Every panel is committed in one render, so any second scroll is queued in the same frame.
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(scrolled).toEqual(["issue-check-jobs"]);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+});
+
+describe("IssuePage — failures are announced", () => {
+  it("alerts when the checks can't be switched on", async () => {
+    supportStatus.mockResolvedValue(OFF);
+    enableSupport.mockRejectedValue(new Error("boom"));
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /switch on the checks/i }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/change that/i);
+  });
+
+  it("does not tell you to select the health text, which isn't on screen", async () => {
+    Object.assign(navigator, {
+      clipboard: { writeText: vi.fn().mockRejectedValue(new Error("blocked")) },
+    });
+    renderPage();
+    await userEvent.click(
+      await screen.findByRole("button", { name: /copy for support/i }),
+    );
+
+    expect(await screen.findByRole("button", { name: /couldn.t copy/i })).toBeTruthy();
+    expect(screen.queryByText(/select the text/i)).toBeNull();
+  });
 });
