@@ -105,6 +105,9 @@ is where this codebase's recurring bug lives.
      `delete_owned_collection` accepts the title marker alone as ownership. So: per collection, confirm with a
      fresh read (`PlexClient.confirm_unlabelled`) before deleting, and leave it alone if that read fails; in
      aggregate, if rows of ours exist and not one reads as labelled, treat it as a failed read and delete nothing.
+   - Uninstall removes every row of ours, so there the title marker alone authorises the delete, whatever the
+     labels say. After deleting it lists the collections again, and restores no share filter while a labelled or
+     marked row remains.
 
 5. **Owner and managed users.** Never restrict the server owner (Plex can't; skip, don't error). Never modify a
    managed user's restriction profile (parental controls).

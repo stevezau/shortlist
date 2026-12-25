@@ -760,6 +760,42 @@ def plex_status(error: BaseException) -> int | None:
     return int(match.group(1)) if match else None
 
 
+def watched_page_request(
+    section_key: str | int, plex_type: int, *, start: int, size: int
+) -> tuple[str, str, dict[str, str]]:
+    """The request for one page of a library's watched titles: its path, query string and paging headers.
+
+    The one definition of the question, asked by `PlexClient.watched_titles` and by the support page's
+    read-as check, which must show what a run sees. ``plex_type`` is 1 for movies and 2 for shows.
+    """
+    # includeGuids inlines the TMDB id so no library index is consulted.
+    query = str(httpx.QueryParams({"type": plex_type, "includeGuids": 1}))
+    if plex_type == 2:
+        # Shows with a watched episode in the library, OR shows Plex records as played. Each half
+        # alone misses shows, measured on real servers:
+        #
+        # * `unwatched=0` filters on the show's own watch-state row, which marking a series or a
+        #   season never establishes. `unwatched=0` returned 533 shows where `viewedLeafCount!=0`
+        #   returned 491, and 20 shows with watched episodes were missing from it (issue #108).
+        # * `viewedLeafCount!=0` counts only the episodes still in the library. Delete the watched
+        #   ones and the show keeps its own `viewCount`/`lastViewedAt` but reads 0 here, so a show
+        #   someone has watched looked untouched to a 0% row (issue #173: 62 of one owner's shows).
+        #
+        # `push`/`or`/`pop` group the two into one OR. On a 5,012-show library it returned exactly the
+        # 547-show union, for the owner and for each of ten shared tokens, and the sort still holds
+        # (`pms_watched_shows_either.xml.txt`). Without the brackets, `or=1` returned 5,953 rows.
+        #
+        # URL text, not an `httpx` param, because Plex's filter OPERATOR lives in the key and httpx
+        # percent-encodes a key: `params={"viewedLeafCount!": 0}` goes on the wire as
+        # `viewedLeafCount%21=0`. plexapi's own `joinArgs` encodes only the VALUE for exactly this
+        # reason, and a server that did not decode it would fall back to the whole library.
+        query += "&push=1&viewedLeafCount!=0&or=1&unwatched=0&pop=1"
+    else:
+        query += "&unwatched=0"
+    paging = {"X-Plex-Container-Start": str(start), "X-Plex-Container-Size": str(size)}
+    return f"/library/sections/{section_key}/all", query, paging
+
+
 def failure_summary(error: BaseException) -> str:
     """An exception for a log line: its type and HTTP status, never its message.
 
@@ -1476,14 +1512,15 @@ class PlexClient:
 
     def list_owned_collections(self, label_prefix: str = "shortlist") -> list[dict]:
         """Every shortlist-owned collection currently on the server — one entry each (NOT collapsed by
-        slug), for a cleanup audit. Read-only and label-based, so it lists rows even for users or rows
+        slug), for a cleanup audit. Read-only, and read from Plex, so it lists rows even for users or rows
         no longer in the database (exactly the drift a cleanup needs to catch). Returns one
-        ``{library, title, label, rating_key}`` per collection."""
+        ``{library, title, label, rating_key}`` per collection. A collection is ours by label or by title
+        marker (rule 4), so it agrees with what an uninstall removes; ``label`` is "" for a marker-only one."""
         out: list[dict] = []
         for section in self.sections():
             for collection in self._section_collections(section):
-                label = next(iter(owner_labels(_label_names(collection), label_prefix)), None)
-                if label is None:
+                label = next(iter(owner_labels(_label_names(collection), label_prefix)), "")
+                if not label and not has_marker(collection.title):
                     continue
                 out.append(
                     {
@@ -3282,44 +3319,11 @@ class PlexClient:
         # Query params rather than plexapi: we need the raw per-user response as a specific token, and
         # includeGuids inlines the TMDB id so no library index is consulted. includeToken=False keeps
         # the OWNER's token out of the URL — we set the per-user token in the header instead (rule 9).
-        url = self._server.url(f"/library/sections/{section_key}/all", includeToken=False)
-        params: dict[str, object] = {"type": plex_type, "includeGuids": 1}
-        show_filter = ""
-        if plex_type == 2:  # a show library
-            # Shows with a watched episode in the library, OR shows Plex records as played. Each half
-            # alone misses shows, measured on real servers:
-            #
-            # * `unwatched=0` filters on the show's own watch-state row, which marking a series or a
-            #   season never establishes. `unwatched=0` returned 533 shows where `viewedLeafCount!=0`
-            #   returned 491, and 20 shows with watched episodes were missing from it (issue #108).
-            # * `viewedLeafCount!=0` counts only the episodes still in the library. Delete the watched
-            #   ones and the show keeps its own `viewCount`/`lastViewedAt` but reads 0 here, so a show
-            #   someone has watched looked untouched to a 0% row (issue #173: 62 of one owner's shows).
-            #
-            # `push`/`or`/`pop` group the two into one OR. On a 5,012-show library it returned exactly the
-            # 547-show union, for the owner and for each of ten shared tokens, and the sort still holds
-            # (`pms_watched_shows_either.xml.txt`). Without the brackets, `or=1` returned 5,953 rows.
-            #
-            # APPENDED to the URL, not passed through `params`, because Plex's filter OPERATOR lives
-            # in the key and httpx percent-encodes a key: `params={"viewedLeafCount!": 0}` goes on the
-            # wire as `viewedLeafCount%21=0`. plexapi's own `joinArgs` encodes only the VALUE for exactly
-            # this reason, and a server that did not decode it would fall back to the whole library.
-            show_filter = "push=1&viewedLeafCount!=0&or=1&unwatched=0&pop=1"
-        else:
-            params["unwatched"] = 0
-        # The query is assembled here rather than handed to httpx as `params`, because httpx REPLACES
-        # a URL's existing query with `params` — so the show filter has to travel with the rest, and
-        # it has to keep its literal `!` (see above).
-        query = str(httpx.QueryParams(params))
-        if show_filter:
-            query = f"{query}&{show_filter}"
+        path, query, paging = watched_page_request(section_key, plex_type, start=start, size=self._WATCHED_PAGE)
+        url = self._server.url(path, includeToken=False)
         r = http_retry.get(
             f"{url}{'&' if '?' in url else '?'}{query}",
-            headers={
-                "X-Plex-Token": token,
-                "X-Plex-Container-Start": str(start),
-                "X-Plex-Container-Size": str(self._WATCHED_PAGE),
-            },
+            headers={"X-Plex-Token": token, **paging},
             timeout=self._timeout,
         )
         # 403 here is the PMS saying this token cannot see this library — an unshared library, not a

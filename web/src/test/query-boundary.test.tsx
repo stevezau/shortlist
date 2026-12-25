@@ -83,6 +83,20 @@ describe("QueryBoundary", () => {
     expect(refetch).toHaveBeenCalledOnce();
   });
 
+  it("says what failed to load when the failure has no reason of its own", () => {
+    render(
+      <QueryBoundary
+        query={queryResult<string>({ isError: true, error: new TypeError("boom") })}
+        skeleton={<div />}
+        errorMessage="Couldn’t read your other rows."
+      >
+        {() => null}
+      </QueryBoundary>,
+    );
+
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn’t read your other rows.");
+  });
+
   it("renders the empty node when isEmpty reports the data empty", () => {
     renderBoundary(queryResult<string[]>({ data: [] }), {
       isEmpty: (data) => data.length === 0,

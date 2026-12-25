@@ -119,6 +119,9 @@ export function LogsPanel() {
   const paneRef = useRef<HTMLDivElement>(null);
 
   const lines = useMemo(() => visibleLines(query.data?.lines ?? [], view), [query.data, view]);
+  // The server sends only the newest LIMIT matches, so on a capped page "none" speaks for those alone.
+  const capped = query.data?.truncated ? query.data.lines.length : null;
+  const within = capped === null ? "" : ` in the newest ${capped.toLocaleString()} lines`;
 
   // Follow the tail as new lines arrive, but never yank the page for reduced-motion users.
   //
@@ -216,13 +219,17 @@ export function LogsPanel() {
         empty={
           <EmptyState
             title={
-              search ? "Nothing matches that filter" : view === "warnings" ? "No warnings" : "No log lines yet"
+              search ? "Nothing matches that filter" : view === "warnings" ? `No warnings${within}` : "No log lines yet"
             }
             hint={
-              search
-                ? `No ${level}-or-louder lines contain “${search}”.`
-                : view === "warnings"
-                  ? "Nothing has logged a warning or an error recently."
+              view === "warnings"
+                ? `${
+                    search
+                      ? `No warnings, or lines beside one, contain “${search}”${within}.`
+                      : `Nothing${within} is a warning or an error.`
+                  }${capped === null ? "" : " The download has the full history."}`
+                : search
+                  ? `No ${level}-or-louder lines contain “${search}”.`
                   : `Nothing has been logged at ${level} or louder yet.`
             }
             action={
@@ -243,7 +250,7 @@ export function LogsPanel() {
                       size="sm"
                       onClick={() => setView(quieter.value)}
                     >
-                      Show {quieter.label} and louder
+                      {quieter.value === "all" ? "Show all lines" : `Show ${quieter.label} and louder`}
                     </Button>
                   )}
                 </div>
@@ -276,9 +283,11 @@ export function LogsPanel() {
                 buttons filter what is shown and never what was kept — which is only worth saying
                 next to the line that already distinguishes this view from the download. */}
             <p className="text-xs text-muted-foreground">
-              {page.truncated
-                ? `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`
-                : `${lines.length} ${lines.length === 1 ? "line" : "lines"}`}
+              {!page.truncated
+                ? `${lines.length} ${lines.length === 1 ? "line" : "lines"}`
+                : view === "warnings"
+                  ? `Showing ${lines.length} of the newest ${page.lines.length} lines (${page.total_matched} in all)`
+                  : `Showing the newest ${page.lines.length} of ${page.total_matched} matching lines`}
               {page.file ? ` · ${page.file}` : ""} · everything down to DEBUG is
               recorded whatever level you pick. The download has the full history.
             </p>
