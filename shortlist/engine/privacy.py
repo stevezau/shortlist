@@ -37,6 +37,7 @@ from urllib.parse import unquote
 
 from loguru import logger
 
+from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.models import (
     GROUP_BITS,
     GROUP_LABEL_PREFIX,
@@ -844,6 +845,41 @@ def plan_trim(
     return remove_label_excludes(base, covered), covered
 
 
+class FilterWriteUnconfirmed(RuntimeError):
+    """A filter write raised and plex.tv could not be read back, so it may or may not be stored."""
+
+
+def put_filters(plextv: PlexTvClient, account_id: int, diff: Mapping[str, tuple[str, str]]) -> None:
+    """Write the ``after`` of each ``{field: (before, after)}`` to one account: every share-filter change goes
+    through here.
+
+    A write can raise after plex.tv stored it (a timeout, a 5xx), so a failure is read back. Returning means
+    plex.tv holds the new values, and the caller records the write (rule 10).
+
+    Raises:
+        FilterWriteRefused: plex.tv answered 422; nothing was stored.
+        FilterWriteUnconfirmed: The write raised and the account could not be read back.
+        Exception: The write's own error, when plex.tv does not hold the new values.
+    """
+    try:
+        plextv.update_user_filters(account_id, {name: after for name, (_before, after) in diff.items()})
+    except FilterWriteRefused:
+        raise
+    except Exception as e:
+        try:
+            held = plextv.get_user(account_id).filters
+        except Exception:
+            raise FilterWriteUnconfirmed(
+                f"the filter write may or may not be stored: it raised {type(e).__name__} ({e}) "
+                "and plex.tv could not be read back"
+            ) from e
+        if not all(held.get(name, "") == after for name, (_before, after) in diff.items()):
+            raise
+        logger.warning(
+            "plex.tv account {}: the filter write raised ({}) but plex.tv holds it", account_id, type(e).__name__
+        )
+
+
 class SnapshotStore(Protocol):
     """Persistence for pre-mutation snapshots; the server (and tests) provide implementations."""
 
@@ -1240,7 +1276,7 @@ def sync_user_restrictions(
 
     The owner is never restricted (Plex limitation — skipped, not an error).
 
-    Raises whatever the second read or the write raises, and `LookupError` when the second read does not list
+    Raises whatever the second read or `put_filters` raises, and `LookupError` when the second read does not list
     the account; nothing is written when the read fails.
     """
     plan = partial(
@@ -1290,7 +1326,7 @@ def sync_user_restrictions(
         logger.info("[dry-run] {}: would merge filters — {}", user.username, summarise_filter_diff(diff, label_prefix))
         return diff
 
-    plextv.update_user_filters(user.plex_account_id, {k: after for k, (_before, after) in diff.items()})
+    put_filters(plextv, user.plex_account_id, diff)
     # Verification is NOT done per-user here: each read-back was a full GET /api/users, so on a night
     # that writes A accounts it cost A full-roster fetches (~O(A²)). The caller instead reads the roster
     # ONCE after all writes and verifies every written account's shortlist excludes persisted, still
@@ -1406,7 +1442,7 @@ def clear_our_excludes(
             summarise_filter_diff(changed, label_prefix),
         )
         return changed
-    plextv.update_user_filters(user.plex_account_id, {k: after for k, (_before, after) in changed.items()})
+    put_filters(plextv, user.plex_account_id, changed)
     logger.info(
         "{}: Shortlist's excludes removed — this account's sharing is left alone from now on ({})",
         user.username,

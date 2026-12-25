@@ -14,6 +14,7 @@ from loguru import logger
 
 from shortlist.engine import privacy
 from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plextv import FilterWriteRefused
 from shortlist.engine.models import UserType
 from shortlist.engine.privacy import (
     FilterParseError,
@@ -698,6 +699,75 @@ class TestAFilterEditedAfterTheRosterWasRead:
         (warning,) = warnings
         assert warning.startswith("sarah:")
         assert "next run" in warning
+
+
+class TestAWriteThatRaisedAfterPlexTvStoredIt:
+    """A PUT can time out after plex.tv stored it. The next pass finds the filter right and writes nothing, so a
+    write not recorded now never reaches the audit log (rule 10)."""
+
+    BEFORE = "contentRating!=R"
+    AFTER = "contentRating!=R&label!=Shortlist_mike"
+
+    def _account(self, mock_plextv, *, stored: bool):
+        account = plextv_user(100, "sarah", filters={"filterMovies": self.BEFORE, "filterTelevision": ""})
+        mock_plextv.users = [account]
+
+        def put(_account_id, fields):
+            if stored:
+                account.filters.update(fields)
+            raise TimeoutError("timed out reading the response")
+
+        mock_plextv.update_user_filters.side_effect = put
+        return account
+
+    def _sync(self, mock_plextv, account):
+        return sync_user_restrictions(
+            mock_plextv,
+            make_profile("sarah", account_id=100),
+            account,
+            {"mike": "Shortlist_mike"},
+            MemorySnapshotStore(),
+        )
+
+    def test_the_merge_returns_the_diff_so_the_write_is_recorded(self, mock_plextv):
+        diff = self._sync(mock_plextv, self._account(mock_plextv, stored=True))
+
+        assert diff is not None
+        assert diff["filterMovies"] == (self.BEFORE, self.AFTER)
+
+    def test_a_write_plex_tv_does_not_hold_still_raises(self, mock_plextv):
+        with pytest.raises(TimeoutError):
+            self._sync(mock_plextv, self._account(mock_plextv, stored=False))
+
+    def test_a_write_that_cannot_be_read_back_is_unconfirmed(self, mock_plextv):
+        account = self._account(mock_plextv, stored=True)
+        mock_plextv.get_user.side_effect = RuntimeError("plex.tv down")
+
+        with pytest.raises(privacy.FilterWriteUnconfirmed, match="TimeoutError"):
+            self._sync(mock_plextv, account)
+
+    def test_a_refusal_is_not_read_back(self, mock_plextv):
+        account = self._account(mock_plextv, stored=False)
+        mock_plextv.update_user_filters.side_effect = FilterWriteRefused("422")
+
+        with pytest.raises(FilterWriteRefused):
+            self._sync(mock_plextv, account)
+
+        mock_plextv.get_user.assert_not_called()
+
+    def test_leaving_an_account_alone_returns_the_diff_too(self, mock_plextv):
+        account = plextv_user(100, "sarah", filters={"filterMovies": self.AFTER, "filterTelevision": ""})
+        mock_plextv.users = [account]
+
+        def put(_account_id, fields):
+            account.filters.update(fields)
+            raise TimeoutError("timed out reading the response")
+
+        mock_plextv.update_user_filters.side_effect = put
+
+        diff = privacy.clear_our_excludes(mock_plextv, make_profile("sarah", account_id=100), account)
+
+        assert diff == {"filterMovies": (self.AFTER, self.BEFORE)}
 
 
 class TestRestore:
