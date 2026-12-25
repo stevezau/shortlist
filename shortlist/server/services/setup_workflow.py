@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from loguru import logger
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -27,6 +28,8 @@ class SetupReadiness:
     libraries: bool
     people: bool
     wizard_completion: bool
+    #: Plex was asked for its libraries and the read failed, so `libraries` is unknown rather than none.
+    plex_read_failed: bool = False
 
     @property
     def credentials_ready(self) -> bool:
@@ -67,15 +70,16 @@ def setup_readiness_in_session(session: Session, secrets) -> SetupReadiness:
     plex_ownership = bool(server and server.owner_account_id)
     metadata = _saved_secret_present(session, "tmdb.apikey")
     libraries = False
+    plex_read_failed = False
     if plex_ownership and _saved_secret_present(session, "plex.token"):
         store = SettingsStore(session, secrets)
         try:
             plex = PlexClient(str(store.get("plex.url") or ""), str(store.get("plex.token") or ""))
-            libraries = any(getattr(section, "type", None) in {"movie", "show"} for section in plex.sections())
-        except Exception:
-            # Transport failures can contain tokened URLs.  Readiness is a safe
-            # false state; detailed diagnostics remain in the owner browser.
-            libraries = False
+            libraries = bool(plex.sections())  # movie and show libraries only
+        except Exception as e:
+            # The class name only: a transport failure's text can contain a tokened URL.
+            logger.warning("setup: could not read the Plex libraries ({})", type(e).__name__)
+            plex_read_failed = True
     people = session.scalar(select(User.id).where(User.removed_at.is_(None)).limit(1)) is not None
     store = SettingsStore(session, secrets)
     return SetupReadiness(
@@ -84,6 +88,7 @@ def setup_readiness_in_session(session: Session, secrets) -> SetupReadiness:
         libraries=libraries,
         people=people,
         wizard_completion=bool(store.get("setup.completed")),
+        plex_read_failed=plex_read_failed,
     )
 
 
@@ -94,6 +99,11 @@ def require_completion_ready_in_session(session: Session, secrets) -> SetupReadi
         raise ChangeError("invalid_selection", "Link an owned Plex server in the setup browser first.")
     if not readiness.metadata:
         raise ChangeError("invalid_selection", "Enter and test the TMDB key in the setup browser first.")
+    if readiness.plex_read_failed:
+        raise ChangeError(
+            "invalid_selection",
+            "Shortlist could not read your Plex libraries. Check that Plex is running, then try again.",
+        )
     if not readiness.libraries:
         raise ChangeError("invalid_selection", "Make at least one movie or show library available to Shortlist first.")
     if not readiness.people:
