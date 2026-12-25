@@ -1395,6 +1395,9 @@ class RequestReport:
     # rest, and the server raises a notification so the owner knows some ratings weren't the chosen
     # source tonight.
     ratings_rate_limited: bool = False
+    # True when MDBList stopped answering mid-run: titles it had not already rated were not requested, and
+    # nothing was judged on TMDB instead. The server names the outage rather than the rating floor.
+    ratings_unavailable: bool = False
     # User-facing warnings about the request config itself (e.g. incomplete Arr setup). Surfaced in
     # the run stats so the UI can explain WHY nothing was sent, not just that nothing was sent.
     warnings: list[str] = field(default_factory=list)
@@ -1620,6 +1623,9 @@ class EngineConfig:
     seasons: Mapping[str, Any] | None = None  # seasons.Catalogue; Any avoids an import cycle
     # Group labels on private rows, and share filters trimmed to group excludes. False keeps one exclude per person.
     group_labels: bool = False
+    # The owner uninstalled and has not switched a row on since: add no group exclude while the server holds no
+    # person's row, so the filters the uninstall restored stay as they were.
+    uninstalled: bool = False
     # Seconds to wait for Plex to apply a share-filter write before a check reads it back.
     filter_apply_wait_s: float = APPLY_WAIT_S
     # Seconds that must pass after the last share-filter write of a pass before it is re-sent unchanged so the PMS

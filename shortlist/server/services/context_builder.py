@@ -97,7 +97,7 @@ from shortlist.server.services.request_actions import (
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
 from shortlist.server.services.theme_store import spec_from_row
-from shortlist.server.settings_store import DEFAULTS, SettingsStore
+from shortlist.server.settings_store import DEFAULTS, UNINSTALLED_AT_KEY, SettingsStore
 
 #: The season editor's PMS reads (#137). A page waits on them, so a stalled server fails in seconds rather
 #: than holding the tab for a run's `plex.timeout_s` — `connection_choices.INTERACTIVE_TIMEOUT_S`'s reasoning.
@@ -390,9 +390,8 @@ def _merge_watched_copies(rows: list[WatchedTitle]) -> dict:
 
     * date, title, year — from the most recent copy; that is the watch the person remembers.
     * `watch_count` — SUMMED: two plays of the HD file and one of the 4K file is three plays of the
-      film. The same sum `history.derive_seeds` makes for copies sharing a title, which is the normal
-      case — it groups on the title where this groups on the TMDB id, so two copies whose titles have
-      drifted are one row here and two seeds there.
+      film. The same sum `history.derive_seeds` makes, which groups on the TMDB id as this does
+      (`history.group_watches`).
     * progress — taken as a PAIR from the copy furthest through, never as two independent maxima:
       `max(viewed)` from a 10-episode copy beside `max(total)` from a 28-episode one would render
       a "10 of 28" that no copy on the server supports.
@@ -1247,6 +1246,9 @@ class ContextBuilder:
             dislike_threshold=(dislike_threshold(store) if store.get("recommendations.use_plex_ratings") else None),
             hide_shared_from_disabled=bool(store.get("privacy.hide_shared_from_disabled")),
             group_labels=store.get("privacy.group_labels") == "auto",
+            # A row switched on ends it: there is something to hide again.
+            uninstalled=bool(store.get(UNINSTALLED_AT_KEY))
+            and session.query(Collection.id).filter_by(enabled=True).first() is None,
             dry_run=dry_run,
             rows=self._build_rows(
                 session, store, catalogue=catalogue, include_ids=self._dry_run_rows(collection_ids, dry_run)

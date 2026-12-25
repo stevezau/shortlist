@@ -13,11 +13,10 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
-from shortlist.engine.history import RatingsPolicy, distinct_recent
+from shortlist.engine.history import FAVOURITE_RATING, RatingsPolicy, distinct_recent, group_watches
 from shortlist.engine.models import MediaType, Seed, WatchedItem, title_with_year
 from shortlist.engine.timestamps import as_utc
 
-HIGH_RATING = 8.0  # 4 stars of 5; a title rated this high is one they loved
 _FAVOURITE_PLAYS = 2  # a movie played this often counts as a favourite
 _FAVOURITE_EPISODES = 20  # a show watched this deep counts as a favourite even if unfinished
 _DROPPED_BELOW_EPISODES = 3  # a show left unfinished before this many episodes was tried and dropped
@@ -46,7 +45,7 @@ class TastePrompt(NamedTuple):
 
 @dataclass(frozen=True)
 class TasteProfile:
-    """What the pick prompt says about one person. Every list holds ONE entry per (title, media type)."""
+    """What the pick prompt says about one person. Every list holds ONE entry per title (`group_watches`)."""
 
     recent: list[WatchedItem] = field(default_factory=list)  # newest first
     favourites: list[WatchedItem] = field(default_factory=list)  # strongest first, movies and shows interleaved
@@ -126,7 +125,7 @@ def build_taste(
             # Plex rates each library's copy separately: a dislike on any copy rules the title out, as it
             # does for seeds, even when the merged copy is unrated or rated high.
             continue
-        elif counts_ratings and item.is_human_rating and item.user_rating >= HIGH_RATING:
+        elif counts_ratings and item.is_human_rating and item.user_rating >= FAVOURITE_RATING:
             high.append(item)
         else:
             rest.append(item)
@@ -223,9 +222,9 @@ def history_mix(
     title (#152). A row passes the median weight of its recent seeds, so history competes as an average recent
     watch does.
     """
-    hidden: set[tuple[str, MediaType]] = set()
+    hidden: set[tuple[str, MediaType, int | None]] = set()
     while True:
-        kept = [i for i in history if (i.title, i.media_type) not in hidden]
+        kept = [i for i in history if (i.title, i.media_type, i.year) not in hidden]
         profile = build_taste(
             kept,
             blocked=blocked,
@@ -237,7 +236,7 @@ def history_mix(
             searched=searched,
         )
         named = [*profile.recent, *profile.favourites, *profile.older, *profile.rated_high, *profile.rated_low]
-        newly = {(i.title, i.media_type) for i in named if i.tmdb_id is None and resolve(i) in blocked}
+        newly = {(i.title, i.media_type, i.year) for i in named if i.tmdb_id is None and resolve(i) in blocked}
         if not newly:
             break
         hidden |= newly
@@ -292,15 +291,13 @@ def _spread_sample(items: list[WatchedItem], n: int, week: int) -> list[WatchedI
 
 
 def _merge_titles(history: list[WatchedItem]) -> list[WatchedItem]:
-    """One item per (title, media type), newest watch first.
+    """One item per title (`group_watches`), newest watch first.
 
     The newest copy wins the date; a movie's plays add up across libraries; a show keeps the copy
     that got furthest, since each library holds its own progress.
     """
-    groups: dict[tuple[str, MediaType], list[WatchedItem]] = {}
-    for item in sorted(history, key=lambda w: w.watched_at, reverse=True):
-        groups.setdefault((item.title, item.media_type), []).append(item)
-    return [_merge_group(copies) for copies in groups.values()]
+    newest_first = sorted(history, key=lambda w: w.watched_at, reverse=True)
+    return [_merge_group(copies) for copies in group_watches(newest_first).values()]
 
 
 def _merge_group(copies: list[WatchedItem]) -> WatchedItem:

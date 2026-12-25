@@ -4,7 +4,7 @@ from datetime import timedelta
 
 from shortlist.engine.history import RatingsPolicy
 from shortlist.engine.models import MediaType
-from shortlist.engine.taste import build_taste
+from shortlist.engine.taste import build_taste, history_mix
 from tests.unit.taste_support import NOW, movie, show, titles
 
 TRUSTED = RatingsPolicy(threshold=2, trusted=True)
@@ -32,6 +32,30 @@ def test_a_title_in_two_libraries_is_merged():
     assert heat.watched_at == NOW - timedelta(days=1)
     assert silo.viewed_leaf_count == 7
     assert silo.watched_at == NOW - timedelta(days=3)
+
+
+def test_same_named_films_are_not_added_together_into_a_favourite():
+    history = [movie("Dune", 1, year=2021, tmdb_id=438631), movie("Dune", 2, year=1984, tmdb_id=841)]
+
+    taste = build_taste(history, blocked=set(), ratings=None, recent_limit=0)
+
+    assert taste.favourites == [], "one play each is not a film watched twice"
+
+
+def test_a_blocked_old_film_does_not_hide_its_namesake_that_carries_no_id():
+    history = [movie("Dune", 1, year=2021), movie("Dune", 2, year=1984)]
+
+    mix = history_mix(
+        history,
+        blocked={841},
+        ratings=None,
+        resolve=lambda item: 841 if item.year == 1984 else 438631,
+        favourites=4,
+        older=0,
+    )
+
+    assert "Dune (2021)" in mix.taste.text
+    assert "Dune (1984)" not in mix.taste.text
 
 
 def test_blocked_titles_are_dropped_from_every_list():

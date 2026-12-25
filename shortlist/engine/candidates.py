@@ -25,11 +25,14 @@ from concurrent.futures import Future
 from dataclasses import dataclass, field
 from functools import partial
 
+import httpx
 from loguru import logger
 
+from shortlist.engine.breaker import TRIP_AFTER, Breaker
 from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.search import (
     SearchResult,
+    SearchServerError,
     SearchUnavailable,
     TitleCandidate,
     WebSearchProvider,
@@ -219,6 +222,7 @@ def web_recommendations(
     stats: GatherStats,
     *,
     cache: Cache | None = None,
+    breaker: Breaker | None = None,
     recent_count: int = _WEB_SEARCH_MAX_TITLES,
     guidance: Guidance | None = None,
     taste: TastePrompt | None = None,
@@ -267,6 +271,7 @@ def web_recommendations(
             web_trace,
             watched=watched,
             cache=cache,
+            breaker=breaker,
             recent_count=recent_count,
             guidance=guidance,
             taste=taste,
@@ -368,6 +373,7 @@ def _web_via_search(
     *,
     watched: TitleSet,
     cache: Cache | None = None,
+    breaker: Breaker | None = None,
     recent_count: int = _WEB_SEARCH_MAX_TITLES,
     guidance: Guidance | None = None,
     taste: TastePrompt | None = None,
@@ -390,6 +396,7 @@ def _web_via_search(
     ``watched`` is the person's watched titles, built once by `web_recommendations`.
     """
     cache = cache or NullCache()
+    breaker = breaker or Breaker()
     trace_queries: list[dict] = []
     per_seed: list[list[SearchResult]] = []
     per_seed_titles: list[list[TitleCandidate]] = []
@@ -415,7 +422,7 @@ def _web_via_search(
         bought = False  # whether this gather paid for the search, rather than reusing one
         if stored is None:
             try:
-                payload, bought = _buy_search(search, cache, key, query, per_query, structured, stats)
+                payload, bought = _buy_search(search, cache, breaker, key, query, per_query, structured, stats)
             except Exception as e:
                 # One seed's failure must not cost the other nine. Exa's deeper modes take ~10s against a 100s
                 # ceiling at its CDN, and a request that exceeds it comes back as an HTML 524.
@@ -708,8 +715,15 @@ def _is_unusable_answer(error: Exception) -> bool:
     return isinstance(error, ValueError)
 
 
+def _is_no_answer(error: Exception) -> bool:
+    """Did the search backend fail to answer at all (timeout, connection, 5xx), rather than answer badly?"""
+    if isinstance(error, httpx.HTTPStatusError):
+        return error.response.status_code >= 500
+    return isinstance(error, httpx.TransportError | SearchServerError)
+
+
 def _buy_search(
-    search, cache: Cache, key: str, query: str, per_query: int, structured: bool, stats: GatherStats
+    search, cache: Cache, breaker: Breaker, key: str, query: str, per_query: int, structured: bool, stats: GatherStats
 ) -> tuple[dict, bool]:
     """A search the cache lacked, bought once however many people need it at the same moment.
 
@@ -721,9 +735,19 @@ def _buy_search(
         stored = cache.get(key)
         if stored is not None:
             return json.loads(stored), False
+        if breaker.open:
+            raise SearchUnavailable(f"{search.name} has stopped answering, so it is not asked again this run")
         try:
             payload = _search_one_seed(search, query, per_query, structured)
         except Exception as e:
+            if not _is_no_answer(e):
+                breaker.succeeded()
+            elif breaker.failed():
+                logger.warning(
+                    "llm_web: {} did not answer {} searches in a row; not searching again this run",
+                    search.name,
+                    TRIP_AFTER,
+                )
             if _is_unusable_answer(e):
                 stats.exa_searches += 1  # an unparseable 200 is still billed
                 # Remembered briefly so a stuck title is not re-billed by every user in the same run, flagged
@@ -731,6 +755,7 @@ def _buy_search(
                 # title and is never cached.
                 cache.set(key, json.dumps({"results": [], "titles": [], "failed": True}), _FAILED_CACHE_TTL_S)
             raise
+        breaker.succeeded()
         stats.exa_searches += 1
         cache.set(key, json.dumps(payload), _cache_ttl(payload, structured))
         return payload, True
@@ -1235,6 +1260,7 @@ def gather_candidates(
     profile: UserProfile | None = None,
     trakt: TraktClient | None = None,
     search: WebSearchProvider | None = None,
+    search_breaker: Breaker | None = None,
     web_search_mode: str = "native",
     web_search_cache: Cache | None = None,
     recent_count: int = _WEB_SEARCH_MAX_TITLES,
@@ -1259,6 +1285,8 @@ def gather_candidates(
     ``curator``/``profile`` are only needed by the ``llm_web`` source and ``trakt`` by the Trakt
     source; the TMDB sources ignore them. ``search``/``web_search_mode`` drive the ``llm_web``
     source's external-search backend (Exa, SearXNG or Keenable) — ``search`` is None when none is configured.
+    ``search_breaker`` is the run's, so a backend that stopped answering is not asked again; None gives this
+    call its own.
     ``web_guidance`` is the row's AI instructions for that source's prompt (#138); None = built-in.
     ``taste`` and the favourite and older seeds and counts widen what the AI sees of the person's history
     (#152); see `web_recommendations`. The defaults send exactly what this source has always sent.
@@ -1500,6 +1528,7 @@ def gather_candidates(
                 LLM_WEB_K,
                 stats,
                 cache=web_search_cache,
+                breaker=search_breaker,
                 recent_count=recent_count,
                 guidance=web_guidance,
                 taste=taste,

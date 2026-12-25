@@ -28,7 +28,7 @@ from shortlist.engine import picker, placeholders, ranking
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
 from shortlist.engine.clients.http_retry import describe_error, redact
-from shortlist.engine.clients.mdblist import MdbListRateLimitError
+from shortlist.engine.clients.mdblist import MdbListRateLimitError, MdbListUnavailableError
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
 from shortlist.engine.context import EngineContext, emit
 from shortlist.engine.delivery import (
@@ -45,7 +45,13 @@ from shortlist.engine.delivery import (
     target_sections,
 )
 from shortlist.engine.discover_watched import DiscoverWatched
-from shortlist.engine.history import FAVOURITE_RATING, RatingsPolicy, derive_seeds, ratings_policy
+from shortlist.engine.history import (
+    FAVOURITE_RATING,
+    RatingsPolicy,
+    derive_seeds,
+    group_watches,
+    ratings_policy,
+)
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     Candidate,
@@ -879,31 +885,30 @@ def _rated_by_source(picks: list[Pick], ctx: EngineContext) -> dict[tuple[int, M
     Degrades rather than fails, because an order is cosmetic and a run is not:
 
     * no MDBList key configured -> None (TMDB), the setting's own documented fallback;
-    * quota spent (429) -> None for this row AND every later row this run (`mdblist_rate_limited`
-      latches), so a spent quota costs one failed call rather than one per row per user;
+    * quota spent (429) or MDBList down -> None for this row AND every later row this run
+      (`mdblist_off_for_run` latches), so it costs one failed call rather than one per row per user;
+    * one failed lookup -> None for this row: a title scored 0.0 for it would sink as if it were unrated;
     * a title that service has no score for -> 0.0, which `_apply_order` already sorts last.
     """
     source = ctx.config.rating_source
-    if source == "tmdb" or ctx.mdblist is None or not picks or ctx.mdblist_rate_limited:
+    if source == "tmdb" or ctx.mdblist is None or not picks or ctx.mdblist_off_for_run:
         return None
     overrides: dict[tuple[int, MediaType], float] = {}
     for pick in picks:
         try:
             found = ctx.mdblist.rating(pick.tmdb_id, pick.media_type, source)
-        except MdbListRateLimitError:
+        except (MdbListRateLimitError, MdbListUnavailableError) as e:
             # Latched for the whole run: without this every remaining rating-ordered row for every
-            # user re-attempts, and each attempt is retried three times honouring Retry-After (up to
+            # user re-attempts, and each 429 is retried three times honouring Retry-After (up to
             # 60s) — minutes of stall for a result that is discarded anyway.
-            ctx.mdblist_rate_limited = True
-            logger.warning(
-                "MDBList daily quota spent — ordering rows by TMDB score instead of {} for the rest of "
-                "this run (the quota resets daily)",
-                source,
+            ctx.mdblist_off_for_run = True
+            logger.warning("{}; ordering rows by TMDB score instead of {} for the rest of this run", e, source)
+            return None
+        except Exception as e:  # an order is cosmetic: this row goes by TMDB, and the run carries on
+            logger.debug(
+                "MDBList lookup failed for {} ({}); ordering this row by TMDB score", pick.title, redact(str(e))
             )
             return None
-        except Exception as e:  # one lookup hiccup makes that title unrated, never breaks the row
-            logger.debug("MDBList lookup failed for {} ({}) — treating as unrated", pick.title, redact(str(e)))
-            found = None
         overrides[(pick.tmdb_id, pick.media_type)] = found[0] if found else 0.0
     return overrides
 
@@ -1413,6 +1418,7 @@ def _gather_pool(
         profile=profile,
         trakt=ctx.trakt,
         search=ctx.search,
+        search_breaker=ctx.search_breaker,
         web_search_mode=ctx.config.web_search_provider,
         web_search_cache=ctx.web_search_cache,
         recent_count=recent_count if recent_count is not None else ctx.config.recent_count,
@@ -1724,6 +1730,7 @@ def _record_history_trace(
     library_of_seed=lambda _seed: "",
     ratings: RatingsPolicy | None = None,
     run_at: datetime | None = None,
+    resolve_tmdb_id: Callable[[WatchedItem], int | None] | None = None,
 ) -> None:
     """File the history/seeds/watched stage of the trace: the most recent watches, the seeds derived
     from them (every one that seeds any of ``specs``, `_seeds_fed`), and a watched summary. Display only.
@@ -1807,17 +1814,15 @@ def _record_history_trace(
         }
     # How long before THIS RUN each seed was last watched. `recency_days` counts back from their newest
     # watch instead (it is the weight's input), so labelled "days ago" it read every seed short by
-    # however long they had been away. Keyed as `build_seeds` groups. None when nothing dates the
+    # however long they had been away. Grouped as `derive_seeds` groups. None when nothing dates the
     # watch; absent on a direct engine call, which has no run time to count from.
-    last_watched: dict[tuple[str, MediaType], datetime] = {}
-    for item in history:
-        key = (item.title, item.media_type)
-        if item.watched_at and (key not in last_watched or item.watched_at > last_watched[key]):
-            last_watched[key] = item.watched_at
+    last_watched = {
+        key: max(item.watched_at for item in copies) for key, copies in group_watches(history, resolve_tmdb_id).items()
+    }
     run_moment = as_utc(run_at)
 
     def days_ago(seed: Seed) -> int | None:
-        last = as_utc(last_watched.get((seed.title, seed.media_type)))
+        last = as_utc(last_watched.get((seed.media_type, seed.tmdb_id)))
         if run_moment is None or last is None or is_undated(last):
             return None
         return max(0, (run_moment - last).days)
@@ -2204,19 +2209,24 @@ def _remove_row_and_forget(
     """
     if report.diff is None:
         report.diff = CollectionDiff()
-    with _timed_lock(ctx, report):
-        removed_in = remove_row(
-            ctx.plex,
-            user,
-            cfg,
-            spec,
-            dry_run=cfg.dry_run,
-            diff=report.diff,
-            sections=sections,
-            delivered_keys=_ledger_keys(ctx, user, spec),
-            other_rows=_rows_as_seen_by(cfg, user),
-        )
-    report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key in removed_in)
+    removed_in: list[str] = []
+    try:
+        with _timed_lock(ctx, report):
+            remove_row(
+                ctx.plex,
+                user,
+                cfg,
+                spec,
+                dry_run=cfg.dry_run,
+                diff=report.diff,
+                sections=sections,
+                delivered_keys=_ledger_keys(ctx, user, spec),
+                other_rows=_rows_as_seen_by(cfg, user),
+                removed_in=removed_in,
+            )
+    finally:
+        # Also when a later library fails: what was deleted is gone, and Plex reuses its ratingKey.
+        report.removed_deliveries.extend({"row_slug": spec.slug, "library_key": key} for key in removed_in)
     return removed_in
 
 
@@ -3069,6 +3079,7 @@ def _warm_start(
         library_of_seed=library_of_seed,
         ratings=policy.ratings,
         run_at=ctx.run_at,
+        resolve_tmdb_id=policy.resolve,
     )
     emit(ctx, user.slug, "candidates", {"history": len(user.history), "seeds": report.counts.seeds})
     for spec in specs:  # build every row's pool up front so counts and demand see them all
