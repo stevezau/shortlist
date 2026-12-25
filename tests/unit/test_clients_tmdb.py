@@ -8,12 +8,14 @@ import httpx
 import pytest
 import respx
 
+from shortlist.engine.breaker import TRIP_AFTER
 from shortlist.engine.clients import http_retry
 from shortlist.engine.clients.tautulli import TautulliClient
 from shortlist.engine.clients.tmdb import TmdbClient, TmdbError, release_year
 from shortlist.engine.clients.trakt import TraktClient, TraktError
 from shortlist.engine.models import MediaType
 from tests.unit.clients_support import FIXTURES
+from tests.unit.log_support import captured_logs
 
 
 class _MemoryCache:
@@ -720,3 +722,41 @@ class TestTraktClient:
         with pytest.raises(TraktError):
             TraktClient("cid", cache=cache).related(550, MediaType.MOVIE)
         assert cache.store == {}
+
+    @respx.mock
+    @pytest.mark.parametrize("status", [401, 403, 426])
+    def test_a_refused_key_stops_every_later_call_without_a_request(self, status):
+        route = respx.get(url__startswith="https://api.trakt.tv/").mock(return_value=httpx.Response(status))
+        client = TraktClient("cid")
+
+        with pytest.raises(TraktError) as first:
+            client.related(550, MediaType.MOVIE)
+        with pytest.raises(TraktError, match="not being asked again") as second:
+            client.related(551, MediaType.MOVIE)
+
+        assert route.call_count == 1
+        assert str(first.value) in str(second.value)
+
+    @respx.mock
+    def test_an_outage_is_given_up_on_after_five_failures_in_a_row_and_said_once(self):
+        route = respx.get(url__startswith="https://api.trakt.tv/").mock(return_value=httpx.Response(501))
+        client = TraktClient("cid")
+
+        with captured_logs("WARNING") as records:
+            for seed in range(8):
+                with pytest.raises(TraktError):
+                    client.related(seed, MediaType.MOVIE)
+
+        assert route.call_count == TRIP_AFTER
+        assert sum("Giving up on Trakt" in r["message"] for r in records) == 1
+
+    @respx.mock
+    def test_a_404_about_one_title_is_not_counted_as_an_outage(self):
+        route = respx.get(url__startswith="https://api.trakt.tv/").mock(return_value=httpx.Response(404))
+        client = TraktClient("cid")
+
+        for seed in range(TRIP_AFTER + 1):
+            with pytest.raises(TraktError, match="HTTP 404"):
+                client.related(seed, MediaType.MOVIE)
+
+        assert route.call_count == TRIP_AFTER + 1

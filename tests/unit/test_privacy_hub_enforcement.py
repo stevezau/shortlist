@@ -240,7 +240,7 @@ class TestTheLiveWantedCountMatchesTheRecordedOne:
     requesting itself (the allocator already charges a shared title one slot); the two surfaces just
     counted different things and were read as the same thing.
 
-    Lives here rather than in `test_requests.py` because it is about what the PIPELINE emits.
+    Both come from `requests.wanted_count`; the run-level check is in `test_pipeline_picking.py`.
     """
 
     def _demand_two_rows_sharing_a_title(self):
@@ -256,16 +256,23 @@ class TestTheLiveWantedCountMatchesTheRecordedOne:
         }
 
     def test_it_counts_a_shared_title_once(self):
-        from shortlist.engine.pipeline import _distinct_wanted
+        from shortlist.engine.requests import wanted_count
 
         demand = self._demand_two_rows_sharing_a_title()
 
-        assert _distinct_wanted(demand) == 3, "three distinct titles are missing across the two rows"
+        assert wanted_count(demand.values(), set()) == 3, "three distinct titles are missing across the two rows"
         assert sum(len(m) for m in demand.values()) == 4, (
             "precondition: the naive sum double-counts the title both rows want, so this case can tell the two apart"
         )
 
-    def test_no_rows_is_zero_not_an_error(self):
-        from shortlist.engine.pipeline import _distinct_wanted
+    def test_a_handled_title_is_not_wanted(self):
+        from shortlist.engine.requests import wanted_count
 
-        assert _distinct_wanted({}) == 0
+        demand = self._demand_two_rows_sharing_a_title()
+
+        assert wanted_count(demand.values(), {(1, "movie")}) == 2
+
+    def test_no_rows_is_zero_not_an_error(self):
+        from shortlist.engine.requests import wanted_count
+
+        assert wanted_count([], set()) == 0

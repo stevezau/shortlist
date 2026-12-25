@@ -240,15 +240,15 @@ class TestNotificationSocketUrl:
     def test_the_socket_url_carries_no_token(self, client):
         """It is handed to a websocket library that puts URLs in log lines and exception messages, so
         a token in the query string reaches both — rule 9. The caller sends it as a header."""
-        client._server._baseurl = "http://pms:32400"
+        client._server.url = lambda path, includeToken=True: f"http://pms:32400{path}?X-Plex-Token=tok"
 
         url = client.notification_socket_url()
 
-        assert url == "ws://pms:32400/:/websockets/notifications"
+        assert url == "ws://pms:32400/:/websockets/notifications"  # even if plexapi appends the token
         assert "Token" not in url
 
     def test_https_becomes_wss(self, client):
-        client._server._baseurl = "https://pms.example.com:32400"
+        client._server.url = lambda path, includeToken=True: f"https://pms.example.com:32400{path}"
 
         assert client.notification_socket_url().startswith("wss://")
 

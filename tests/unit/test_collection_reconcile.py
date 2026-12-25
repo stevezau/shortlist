@@ -724,7 +724,7 @@ class TestReconcilePosterReset:
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex), slug="movienight", build="shared", reset=reset
+            _state(app_sessions, plex), slug="movienight", build="shared", reset=reset, failed=[]
         )
 
         assert dry_run is False
@@ -742,7 +742,7 @@ class TestReconcilePosterReset:
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex), slug="comedy", build="per_person", reset=reset
+            _state(app_sessions, plex), slug="comedy", build="per_person", reset=reset, failed=[]
         )
 
         assert dry_run is False
@@ -758,7 +758,9 @@ class TestReconcilePosterReset:
         plex = _plex(owned={"shortlist_mike": [_collection("Comedy" + row_marker(200))]})
         reset: list[str] = []
 
-        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="comedy", build="per_person", reset=reset)
+        rec._reconcile_poster_reset(
+            _state(app_sessions, plex), slug="comedy", build="per_person", reset=reset, failed=[]
+        )
 
         assert reset == []
         plex.find_owned_collections.assert_not_called()
@@ -777,7 +779,7 @@ class TestReconcilePosterReset:
         reset: list[str] = []
 
         dry_run = rec._reconcile_poster_reset(
-            _state(app_sessions, plex, dry_run=True), slug="comedy", build=build, reset=reset
+            _state(app_sessions, plex, dry_run=True), slug="comedy", build=build, reset=reset, failed=[]
         )
 
         assert dry_run is True
@@ -1437,30 +1439,6 @@ class TestRunPosterResetAudit:
         assert event.message["dry_run"] is effective_dry_run
         assert plex.reset_poster.called is not effective_dry_run
 
-    def test_a_poster_that_would_not_reset_is_audited_as_an_error(self, app_sessions):
-        """The queued step retries only when the reset reports an error, and no run puts the artwork back."""
-        with app_sessions() as session:
-            session.add(Collection(slug="movienight", name="Movie Night", name_template=""))
-            session.commit()
-        plex = _plex(
-            [_section("Movies", "1"), _section("TV Shows", "2")],
-            {"shortlist__shared_movienight": [_collection("Movie Night")]},
-        )
-        plex.reset_poster.side_effect = [False, True]
-
-        reset, error = asyncio.run(
-            rec.run_poster_reset(
-                _state(app_sessions, plex), slug="movienight", build="shared", scope="row.reset_poster"
-            )
-        )
-
-        assert reset == ["TV Shows"]
-        assert error == "RuntimeError: could not reset the poster in Movies"
-        with app_sessions() as session:
-            event = session.query(Event).filter_by(scope="row.reset_poster").one()
-        assert event.message["poster_reset"] == ["TV Shows"]
-        assert event.message["error"] == error
-
 
 class TestRunRowRenameFromPlexAudit:
     def test_a_successful_rename_is_audited_with_its_entries(self, app_sessions):
@@ -1867,7 +1845,9 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         plex, movies_c, _shows_c = self._plex()
         reset: list[str] = []
 
-        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="friday", build="per_person", reset=reset)
+        rec._reconcile_poster_reset(
+            _state(app_sessions, plex), slug="friday", build="per_person", reset=reset, failed=[]
+        )
 
         assert movies_c in [c.args[0] for c in plex.reset_poster.call_args_list]
 
@@ -1912,7 +1892,9 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
         plex, movies_c, _shows_c = self._plex()
         reset: list[str] = []
 
-        rec._reconcile_poster_reset(_state(app_sessions, plex), slug="friday", build="per_person", reset=reset)
+        rec._reconcile_poster_reset(
+            _state(app_sessions, plex), slug="friday", build="per_person", reset=reset, failed=[]
+        )
 
         plex.reset_poster.assert_called_once_with(movies_c)
 

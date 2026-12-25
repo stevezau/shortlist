@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
@@ -6,12 +6,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { UserRowsSection } from "@/components/user-detail/user-row-card";
 import type * as ApiModule from "@/lib/api";
-import { ApiError } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { queryKeys } from "@/lib/queries";
 import type { RowOverridePatch, User } from "@/lib/types";
 import { userRow as row } from "@/test/user-detail-fixtures";
 import { makeUser } from "@/test/user-fixtures";
 
-const { getUserRows, setUserRowOverride, getHistoryMix, blockSeed, unblockSeed, getSettings } = vi.hoisted(() => ({
+const { getUsers, getUserRows, setUserRowOverride, getHistoryMix, blockSeed, unblockSeed, getSettings } = vi.hoisted(() => ({
+  getUsers: vi.fn(),
   getUserRows: vi.fn(),
   setUserRowOverride: vi.fn(),
   getHistoryMix: vi.fn(),
@@ -25,6 +27,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
+      getUsers: () => getUsers(),
       getUserRows: (id: number) => getUserRows(id),
       getHistoryMix: (id: number, collectionId: number) => getHistoryMix(id, collectionId),
       blockSeed: (id: number, seed: unknown) => blockSeed(id, seed),
@@ -41,6 +44,12 @@ vi.mock("@/lib/api", async (importOriginal) => {
 
 const USER: User = makeUser({ id: 7, history_depth: 40 });
 
+/** The section as the person page renders it: the person is re-read from the users list. */
+function FromUsers() {
+  const users = useQuery({ queryKey: queryKeys.users, queryFn: api.getUsers, initialData: [USER] });
+  return <UserRowsSection user={users.data[0] ?? USER} />;
+}
+
 function renderSection() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -48,7 +57,7 @@ function renderSection() {
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <UserRowsSection user={USER} />
+        <FromUsers />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -61,6 +70,8 @@ const muteSwitch = () =>
 
 describe("UserRowCard", () => {
   beforeEach(() => {
+    getUsers.mockReset();
+    getUsers.mockResolvedValue([USER]);
     getUserRows.mockReset();
     setUserRowOverride.mockReset();
     getHistoryMix.mockReset();
@@ -342,6 +353,8 @@ describe("UserRowCard — history mix", () => {
   };
 
   beforeEach(() => {
+    getUsers.mockReset();
+    getUsers.mockResolvedValue([USER]);
     getUserRows.mockReset();
     setUserRowOverride.mockReset();
     getHistoryMix.mockReset();
@@ -383,9 +396,16 @@ describe("UserRowCard — history mix", () => {
 
   it("blocks a favourite with Block title, then offers Undo that unblocks it", async () => {
     getUserRows.mockResolvedValue([row({ favourite_count: 3, older_count: 3 })]);
-    getHistoryMix.mockResolvedValue(MIX);
-    blockSeed.mockResolvedValue({ blocked_seeds: [{ tmdb_id: 949, title: "Heat", media_type: "movie", year: 1995 }] });
-    unblockSeed.mockResolvedValue({ blocked_seeds: [] });
+    getHistoryMix.mockResolvedValueOnce(MIX).mockResolvedValue({ ...MIX, favourites: [] });
+    const heat = { tmdb_id: 949, title: "Heat", media_type: "movie", year: 1995 };
+    blockSeed.mockImplementation(() => {
+      getUsers.mockResolvedValue([{ ...USER, prefs: { blocked_seeds: [heat] } }]);
+      return Promise.resolve({ blocked_seeds: [heat] });
+    });
+    unblockSeed.mockImplementation(() => {
+      getUsers.mockResolvedValue([USER]);
+      return Promise.resolve({ blocked_seeds: [] });
+    });
     renderSection();
     await userEvent.click(await screen.findByRole("button", { name: /Show this week.s mix/i }));
 

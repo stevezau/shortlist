@@ -18,7 +18,7 @@ import httpx
 import pytest
 import respx
 
-from shortlist.engine.curator import NullCurator, make_curator
+from shortlist.engine.curator import NullCurator, make_curator, provider_configured, supports_native_web_search
 from shortlist.engine.curator import openai_compatible as openai_compatible_module
 from shortlist.engine.curator.anthropic import AnthropicCurator
 from shortlist.engine.curator.base import CuratorError, parse_web_titles
@@ -666,6 +666,22 @@ class TestOpenAICompatibleCurator:
 
         assert seen == ["llama3.3"]
 
+    def test_a_configured_model_that_is_openais_default_name_is_sent_as_chosen(self):
+        curator = make_curator("openai_compatible", base_url="http://llm.test/v1", model=OPENAI_DEFAULT_MODEL)
+        curator._client = self._models_client()
+
+        assert curator._send_model() == OPENAI_DEFAULT_MODEL
+        curator._client.models.list.assert_not_called()
+
+    def test_no_model_is_named_when_none_is_chosen_and_the_server_cannot_be_listed(self):
+        curator = make_curator("openai_compatible", base_url="http://llm.test/v1")
+        curator._client = MagicMock()
+        curator._client.models.list.side_effect = openai.APIConnectionError(
+            request=httpx.Request("GET", "http://llm.test/v1/models")
+        )
+
+        assert curator._send_model() == ""
+
     def test_send_model_falls_back_to_the_only_model_when_nothing_chat_capable_is_available(self):
         curator = make_curator("ollama", base_url="http://localhost:11434/v1")
         curator._client = MagicMock()
@@ -958,3 +974,19 @@ def test_a_string_because_is_kept_and_anything_else_is_dropped():
     parsed = parse_web_titles(reply, 10)
     assert parsed[0]["because"] == "Silo"
     assert all("because" not in rec for rec in parsed[1:])
+
+
+@pytest.mark.parametrize(
+    ("value", "configured"),
+    [(None, False), ("", False), ("none", False), ("None", False), ("NULL", False), ("openai", True), ("local", True)],
+)
+def test_provider_configured_knows_every_spelling_of_no_provider(value, configured):
+    assert provider_configured(value) is configured
+
+
+@pytest.mark.parametrize(
+    ("provider", "searches"),
+    [("anthropic", True), ("OpenAI", True), ("google", True), ("ollama", False), (None, False), ("made-up", False)],
+)
+def test_supports_native_web_search_reads_the_curator_class(provider, searches):
+    assert supports_native_web_search(provider) is searches

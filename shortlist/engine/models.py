@@ -54,6 +54,11 @@ def is_group_label(value: str) -> bool:
     return unquote(value).casefold().startswith(f"{GROUP_LABEL_PREFIX}_")
 
 
+def is_shared_label(value: str) -> bool:
+    """A shared row's label, however it was encoded or cased."""
+    return unquote(value).casefold().startswith(SHARED_LABEL_PREFIX.casefold())
+
+
 def in_audience(audience: Collection[int] | None, plex_account_id: int) -> bool:
     """Whether a row built for ``audience`` (Plex account ids; None is everyone) is for this account."""
     return audience is None or plex_account_id in audience
@@ -711,8 +716,8 @@ class RowSpec:
     # None -> inherit EngineConfig.cold_start.
     #
     # Per ROW, not just global, because the right answer differs row to row: a `{top_seed}`
-    # ("Because you watched X") row has no seed for a cold user and degrades to the bare default
-    # title, so skipping it is usually right — while a plain "Picked for You" row is perfectly happy
+    # ("Because you watched X") row has no seed for a cold user, so it has no name unless it has a
+    # fallback one, and skipping it is usually right — while a plain "Picked for You" row is perfectly happy
     # holding popular titles. Deliberately NOT a per-person override: it answers "what is this row
     # for", like `pick_order`, not "how does this person want it".
     cold_start: str | None = None
@@ -1493,7 +1498,7 @@ class HubAnchor:
 # The seeded default row title. ``{library_name}`` renders each library's own name at delivery, so a
 # multi-library server gets "✨ Movies Picked for You" / "✨ TV Shows Picked for You" — distinct titles,
 # which per-person rows REQUIRE (they share one label and are told apart only by title). With no library
-# (a preview or a row-level summary) it collapses to "✨ Picked for You". Kept in lockstep
+# (a preview or a row-level summary) the placeholder is dropped. Kept in lockstep
 # with settings_store's ``row.name_template`` default and with the web row editor, whose own constant for this
 # template is also called DEFAULT_ROW_NAME (row-editor.tsx).
 DEFAULT_ROW_TEMPLATE = "✨ {library_name} Picked for You"

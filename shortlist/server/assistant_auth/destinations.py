@@ -12,6 +12,10 @@ from shortlist.engine.clients.mdblist import API as MDBLIST_API
 from shortlist.engine.clients.search import EXA_DESTINATION, KEENABLE_DESTINATION
 from shortlist.engine.clients.tmdb import API as TMDB_API
 from shortlist.engine.clients.trakt import TRAKT_API
+from shortlist.engine.curator import provider_configured
+from shortlist.engine.curator.anthropic import BASE_URL as ANTHROPIC_API
+from shortlist.engine.curator.google import BASE_URL as GOOGLE_API
+from shortlist.engine.curator.openai import BASE_URL as OPENAI_API
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 
 if TYPE_CHECKING:
@@ -42,11 +46,7 @@ class DestinationSelectionConflict(ValueError):
 def provider_destination(store: SettingsStore) -> str:
     """Pin the configured endpoint, including when an SDK supports environment overrides."""
     provider = str(store.get("curator.provider") or "")
-    destinations = {
-        "anthropic": "https://api.anthropic.com",
-        "openai": "https://api.openai.com/v1",
-        "google": "https://generativelanguage.googleapis.com",
-    }
+    destinations = {"anthropic": ANTHROPIC_API, "openai": OPENAI_API, "google": GOOGLE_API}
     if provider in ("openai_compatible", "ollama"):
         from shortlist.engine.curator.openai_compatible import normalize_base_url
 
@@ -95,7 +95,7 @@ def configured_destinations(session: Session) -> list[ConfiguredDestination]:
             )
 
     provider = str(store.get("curator.provider") or "")
-    if provider not in {"", "none", "null"} and (
+    if provider_configured(provider) and (
         provider in {"ollama", "openai_compatible"} or store.has_secret("curator.api_key")
     ):
         with suppress(ValueError):

@@ -396,7 +396,7 @@ export function rowOverrides(
     if (collection.placement === collection.placement_friends) {
       if (collection.placement !== "both") parts.push(`Shows on: ${owner}`);
     } else {
-      parts.push(`Owner: ${owner} · Friends: ${friends}`);
+      parts.push(`Owner: ${owner} · Everyone else: ${friends}`);
     }
   }
   // A setting the editor hides on this row does nothing there, so it is not badged either.

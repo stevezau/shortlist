@@ -344,7 +344,7 @@ class WatchSync:
                 answers[str(section.key)] = e
         return answers
 
-    def prefill_history(self, ctx, profiles, run_id: int | None = None) -> None:
+    def prefill_history(self, ctx, profiles) -> None:
         """Top up the cache and hand each profile its watched set, so the engine reads none itself.
 
         Narrated, not silent: on a cold cache this is a complete per-user PMS read, so without a

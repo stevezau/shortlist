@@ -1,4 +1,4 @@
-import { people } from "@/lib/format";
+import { people, plural } from "@/lib/format";
 import { asColdStart, COLD_START_LABELS } from "@/lib/cold-start";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
@@ -65,7 +65,7 @@ export function refreshDaysGlobal(
   if (days === null) return null;
   if (days <= 0) return "never (frozen once built)";
   if (days === 1) return "every night";
-  return `every ${days} days`;
+  return `every ${plural(days, "day")}`;
 }
 
 /** Day count → "held up to 30 days". Off reads as off, because off is the default. */
@@ -73,7 +73,7 @@ export function idleHoldGlobal(settings: Settings | undefined): string | null {
   const days = num(settings, "recommendations.idle_hold_days");
   if (days === null) return null;
   if (days <= 0) return "off (titles refresh regardless of what they watched)";
-  return `held up to ${days} days`;
+  return `held up to ${plural(days, "day")}`;
 }
 
 /** 0..1 fraction → "50% — leans towards recent releases". */

@@ -1153,7 +1153,7 @@ class TestGroupLabels:
             mock_plex.edit_labels_batch("1", [720183, 720184], **kwargs)
             assert mock_plex._server.query.call_count == 1
             path = mock_plex._server.query.call_args.args[0]
-            assert mock_plex._server.query.call_args.kwargs["method"] is mock_plex._server._session.put
+            assert mock_plex._server.query.call_args.kwargs["method"] == mock_plex._http.put
             assert path.startswith("/library/sections/1/all?")
             return parse_qs(urlsplit(path).query)
 
@@ -1365,7 +1365,7 @@ class TestADeleteRefreshesItsOwnLibrary:
 
 
 class TestResetPosterFailures:
-    """A failed artwork change is retried and said out loud; the unlock still happens."""
+    """A failed artwork change is retried, then raised for the caller to record."""
 
     @pytest.fixture(autouse=True)
     def _no_backoff(self, monkeypatch):
@@ -1377,24 +1377,19 @@ class TestResetPosterFailures:
         collection.posters.return_value = [default]
         collection.setPoster.side_effect = [_overloaded(), None]
 
-        assert mock_plex.reset_poster(collection) is True
+        mock_plex.reset_poster(collection)
 
         assert collection.setPoster.call_args_list == [call(default), call(default)]
         collection.unlockPoster.assert_called_once_with()
 
-    def test_a_selection_that_keeps_failing_is_warned_about(self, mock_plex: PlexClient):
+    def test_a_selection_that_keeps_failing_reaches_the_caller_and_leaves_the_poster_locked(
+        self, mock_plex: PlexClient
+    ):
         collection = _doomed()
         collection.posters.side_effect = _overloaded()
-        lines: list[str] = []
-        sink = logger.add(lambda m: lines.append(m.record["message"]), level="WARNING")
-        try:
-            assert mock_plex.reset_poster(collection) is False
-        finally:
-            logger.remove(sink)
+
+        with pytest.raises(BadRequest):
+            mock_plex.reset_poster(collection)
 
         assert collection.posters.call_count == 4
-        assert (
-            lines[-1]
-            == "Picked for You: could not put Plex's own artwork back, so the custom poster may stay (BadRequest)"
-        )
-        collection.unlockPoster.assert_called_once_with()
+        collection.unlockPoster.assert_not_called()

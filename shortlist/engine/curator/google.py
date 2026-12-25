@@ -28,6 +28,9 @@ from shortlist.engine.web_guidance import Guidance
 # maintained by Google and cannot rot the same way. (`gemini-2.5-flash-lite` is equally dead.)
 DEFAULT_MODEL = "gemini-flash-latest"
 
+# The provider's own API. A bounded run is pinned to it, and the server names it as the destination to approve.
+BASE_URL = "https://generativelanguage.googleapis.com"
+
 # Gemini's schema dialect is NOT JSON Schema: a union type like {"type": ["integer", "null"]} is
 # rejected by google-genai's own validator before the request is even sent. Single type, plus
 # `nullable`. Structured output does combine with grounding on Gemini 3 (docs say so and a live run
@@ -72,7 +75,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
         except ImportError as e:
             raise ImportError("Google provider needs `pip install shortlist[google]`") from e
         if provider_controls is not None and base_url is None:
-            base_url = "https://generativelanguage.googleapis.com"
+            base_url = BASE_URL
         # google-genai's HttpOptions.timeout is in MILLISECONDS; without this the constructor's
         # timeout was silently dropped, so a stalled Gemini call was bounded only by the SDK default.
         #
@@ -106,7 +109,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
             },
         )
         self._provider_controls = provider_controls
-        self._destination = (base_url or "https://generativelanguage.googleapis.com").rstrip("/")
+        self._destination = (base_url or BASE_URL).rstrip("/")
         self._model = model
         # Whether this model takes a response schema alongside grounding. Gemini 3 does; 2.5 does not.
         # The owner picks the model, so this is learned from the first call and then remembered — a
@@ -198,7 +201,7 @@ class GoogleCurator(ThreadLocalTokenCounts):
             logger.info(
                 "llm_web (google): Gemini answered from its own knowledge rather than searching. Its "
                 "picks are current today, but unlike Claude and GPT it will not refresh them by "
-                "searching — so they age with the model. Exa or SearXNG always reads live articles."
+                "searching — so they age with the model. Exa, SearXNG or Keenable always reads live articles."
             )
         return parse_web_titles(r.text or "", k)
 

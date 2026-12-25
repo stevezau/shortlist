@@ -20,6 +20,7 @@ import base64
 import colorsys
 import hashlib
 import io
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 
@@ -28,6 +29,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.poster import PosterArtist
+from shortlist.engine.curator.google import BASE_URL as GOOGLE_API
+from shortlist.engine.curator.openai import BASE_URL as OPENAI_API
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.settings_store import SettingsStore
@@ -121,9 +124,19 @@ class PosterStudio:
     def __init__(self, sessions: sessionmaker[Session], ai: PosterArtist | None):
         self._sessions = sessions
         self._ai = ai
+        self._drawing: dict[str, threading.Lock] = {}
+        self._drawing_guard = threading.Lock()
 
     def render(self, *, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         seed = poster_seed(engine if engine == "ai" else "text", title, subtitle, style)
+        with self._drawing_guard:
+            drawing = self._drawing.setdefault(seed, threading.Lock())
+        # People are drawn for side by side, and a title naming nobody is the same image for all of them: one
+        # draws it and the rest take it from the cache, rather than each paying for their own.
+        with drawing:
+            return self._render(seed, title, subtitle, style, engine)
+
+    def _render(self, seed: str, title: str, subtitle: str, style: str, engine: str) -> bytes | None:
         with self._sessions() as session:
             cached = load_generated(session, seed)
             if cached is not None:
@@ -176,7 +189,7 @@ class _OpenAIArtist:
             max_retries=0 if controls is not None else 2,
             **(
                 {
-                    "base_url": "https://api.openai.com/v1",
+                    "base_url": OPENAI_API,
                     "http_client": openai.DefaultHttpxClient(follow_redirects=False),
                 }
                 if controls is not None
@@ -190,7 +203,7 @@ class _OpenAIArtist:
                 ProviderCall(
                     kind="image",
                     provider="openai",
-                    destination="https://api.openai.com/v1",
+                    destination=OPENAI_API,
                     model=self._model,
                 ),
             ),
@@ -226,7 +239,7 @@ class _GoogleArtist:
         http_options: dict = {"timeout": 120000}
         if controls is not None:
             http_options.update(
-                base_url="https://generativelanguage.googleapis.com",
+                base_url=GOOGLE_API,
                 client_args={"follow_redirects": False},
                 async_client_args={"follow_redirects": False},
             )
@@ -246,7 +259,7 @@ class _GoogleArtist:
                 ProviderCall(
                     kind="image",
                     provider="google",
-                    destination="https://generativelanguage.googleapis.com",
+                    destination=GOOGLE_API,
                     model=self._model,
                 ),
             ),
