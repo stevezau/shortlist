@@ -51,7 +51,7 @@ import {
   useSettings,
   useUsers,
 } from "@/lib/queries";
-import { requestReadiness } from "@/lib/requests";
+import { readLanguages, requestReadiness } from "@/lib/requests";
 import { useBatchedSend } from "@/lib/use-batched-send";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import type { RequestCandidate, RequestListParams } from "@/lib/types";
@@ -345,12 +345,7 @@ export function RequestsPage() {
           const globalTag = settingString(settings, "requests.tag");
           // Which languages count as "the owner's". Read once here rather than per tile, so one bad
           // stored value cannot make every card render a chip it shouldn't.
-          const rawLanguages = settings?.["requests.preferred_languages"];
-          const preferredLanguages = Array.isArray(rawLanguages)
-            ? rawLanguages
-                .filter((c): c is string => typeof c === "string")
-                .map((c) => c.trim().toLowerCase())
-            : ["en"];
+          const preferredLanguages = readLanguages(settings?.["requests.preferred_languages"]);
           // The chip explains a HOLD, so it only earns its place when a mode is actually holding
           // things back. On the default "any" server nothing is.
           const languageModeOn =

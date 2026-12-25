@@ -1,3 +1,4 @@
+import { joinList } from "@/lib/format";
 /**
  * Cron helpers for the schedule pickers: read plain English into a cron expression, and read a cron
  * expression back out as a sentence.
@@ -318,9 +319,8 @@ function describeDayOfWeek(dow: string): string | null {
   // Monday first, Sunday last, the way a week reads ("Saturday and Sunday", not "Sunday and Saturday").
   const names = [...days]
     .sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7))
-    .map((day) => DAY_NAMES[day]);
-  const last = names.pop();
-  return `Every ${names.length ? `${names.join(", ")} and ${last}` : last}`;
+    .map((day) => DAY_NAMES[day] ?? "");
+  return `Every ${joinList(names)}`;
 }
 
 /**

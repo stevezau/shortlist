@@ -1,4 +1,4 @@
-import { joinList } from "@/lib/format";
+import { joinList, plural } from "@/lib/format";
 import { SEASON_TOKENS, TOP_SEED, usesSeason } from "@/lib/placeholders";
 import {
   FILL_META,
@@ -887,10 +887,6 @@ export function kindTitle(choice: RowKindChoice): string {
     : KIND_META[choice.kind].title;
 }
 
-function watches(count: number): string {
-  return `${count} watch${count === 1 ? "" : "es"}`;
-}
-
 /** "Based on …", in the words of the Based on choices. */
 export function basedOn(maxSeeds: number, media: string): string {
   if (media === "both") {
@@ -905,10 +901,10 @@ export function basedOn(maxSeeds: number, media: string): string {
 function maxSeedsLine(after: CollectionInput, fill: RowFill, ctx: RowKindContext): string {
   if (fill === "byw" && after.max_seeds !== null) return `Based on ${basedOn(after.max_seeds, after.media)}.`;
   if (after.max_seeds === null) {
-    return `Matches picks to their last ${watches(ctx.globalMaxSeeds)} (the global default).`;
+    return `Matches picks to their last ${plural(ctx.globalMaxSeeds, "watch", "watches")} (the global default).`;
   }
   const edge = fill === "picked" && isNarrowGlobal(ctx);
-  return `Matches picks to their last ${watches(after.max_seeds)}.${
+  return `Matches picks to their last ${plural(after.max_seeds, "watch", "watches")}.${
     edge ? ` The global default (${ctx.globalMaxSeeds}) would make it a Because you watched row.` : ""
   }`;
 }
@@ -925,7 +921,7 @@ function changeLines(
 
   if (changed("seasons")) {
     const count = after.seasons.length;
-    const all = count === ctx.seasonCatalogue.length ? `all ${count} seasons` : `${count} season${count === 1 ? "" : "s"}`;
+    const all = count === ctx.seasonCatalogue.length ? `all ${count} seasons` : plural(count, "season");
     lines.push(
       count === 0
         ? "Stops following the calendar, so the row can show all year."
@@ -966,8 +962,8 @@ function changeLines(
   if (changed("seed_window")) {
     lines.push(
       after.seed_window <= 1
-        ? `Stops taking turns between their last ${watches(before.seed_window)}.`
-        : `Takes turns between their last ${watches(after.seed_window)}${
+        ? `Stops taking turns between their last ${plural(before.seed_window, "watch", "watches")}.`
+        : `Takes turns between their last ${plural(after.seed_window, "watch", "watches")}${
             before.seed_window > 1 ? `, not ${before.seed_window}` : ""
           }.`,
     );

@@ -37,7 +37,6 @@ import { RowShowDaysField } from "@/components/rows/row-show-days-field";
 import { RowDestructiveActions } from "@/components/rows/row-destructive-actions";
 import { RowSectionNavigation, type RowSection } from "@/components/rows/row-section-navigation";
 import { RowShelfPlacement } from "@/components/rows/row-shelf-placement";
-import { effectiveSources } from "@/components/rows/row-sources-field";
 import { TemplateVarsHint } from "@/components/rows/template-vars-hint";
 import { Segmented } from "@/components/segmented";
 import { RefreshDaysField } from "@/components/settings/refresh-days-field";
@@ -66,6 +65,7 @@ import {
   useSettings,
 } from "@/lib/queries";
 import { requestReadiness } from "@/lib/requests";
+import { effectiveSources } from "@/lib/sources";
 import {
   aiRowSettings,
   applyRowKind,
@@ -942,7 +942,7 @@ export function RowEditor({
               description="Kind, sources, size and order."
             >
               {/* First: the kind decides every setting after it. Folded to its one line,
-                  because the six kinds with their descriptions are a page of their own. */}
+                  because the kinds with their descriptions are a page of their own. */}
               {aiRow ? (
                 <>
                   {/* An AI row can't be switched to another kind, and no other kind can become one,

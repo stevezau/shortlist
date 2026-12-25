@@ -57,6 +57,16 @@ export default tseslint.config(
     },
   },
   {
+    // lib is what components and pages are built from; an import back the other way is a cycle in waiting.
+    files: ["src/lib/**/*.{ts,tsx}"],
+    rules: {
+      "no-restricted-imports": [
+        "error",
+        { patterns: [{ group: ["@/components/**", "@/pages/**"], message: "src/lib must not import from the UI." }] },
+      ],
+    },
+  },
+  {
     // The one number box and the hook's own test. The hold's rating box is left live: it answers a bad
     // number with a message instead of raising it to the minimum, which would send almost every match.
     files: ["src/components/number-input.tsx", "src/components/request-holds-field.tsx", "src/test/use-number-buffer.test.tsx"],

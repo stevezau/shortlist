@@ -12,7 +12,7 @@
  * Mirrors `SONARR_MONITOR_MODES` in `shortlist/engine/models.py` — a deliberate SUBSET of Sonarr's
  * dropdown, and that file records which modes were measured out of it and why.
  */
-export const SONARR_MONITOR_MODES = [
+const SONARR_MONITOR_MODES = [
   "all",
   "firstSeason",
   "lastSeason",
@@ -36,7 +36,7 @@ export const SONARR_MONITOR_LABELS: Record<SonarrMonitor, string> = {
 /** What actually lands on disk — the reason someone picks one of these. First/last depend on the
  *  count, so they are spelled out by `sonarrMonitorHint`; these are the count-free fallbacks. Whether
  *  seasons that air LATER are picked up depends on the route, so the control says that separately. */
-export const SONARR_MONITOR_HINTS: Record<SonarrMonitor, string> = {
+const SONARR_MONITOR_HINTS: Record<SonarrMonitor, string> = {
   all: "All seasons.",
   firstSeason: "Season 1 only.",
   lastSeason: "The newest season only.",

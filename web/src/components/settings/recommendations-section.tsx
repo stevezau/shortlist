@@ -52,19 +52,12 @@ import {
 } from "@/lib/constants";
 import { mixModeLine } from "@/lib/history-mix";
 import { useSettingDefaults } from "@/lib/queries";
-import { hasTrakt, SOURCES } from "@/lib/sources";
+import { globalSources, hasTrakt, SOURCES } from "@/lib/sources";
 import type { Settings, WebPromptPreview } from "@/lib/types";
 
 // Every source except AI web search — that one gets its own card (its toggle plus what it costs;
 // the backend it searches with lives on the Connections card).
 const SIMPLE_SOURCES = SOURCES.filter((s) => s.id !== "llm_web");
-
-function readSources(settings: Settings): string[] {
-  const value = settings["candidates.sources"];
-  return Array.isArray(value)
-    ? value.filter((x): x is string => typeof x === "string")
-    : ["tmdb_similar", "tmdb_discover"];
-}
 
 /** The look-back for "older watches", by the years the server stores (0 = any time). */
 const LOOKBACK_LABELS: Record<number, string> = {
@@ -134,7 +127,7 @@ function readForm(settings: Settings) {
   const minHistory = Number(settings["recommendations.min_history"]);
   const dislikeThreshold = Number(settings["recommendations.dislike_threshold"]);
   return {
-    enabled: readSources(settings),
+    enabled: globalSources(settings),
     watchedPct: readPercent(settings, "recommendations.watched_pct", WATCHED_PCT_DEFAULT),
     refreshDays: readWholeNumber(settings, "recommendations.refresh_days", REFRESH_DAYS_DEFAULT),
     idleHoldDays: readWholeNumber(settings, "recommendations.idle_hold_days", IDLE_HOLD_DAYS_DEFAULT),
