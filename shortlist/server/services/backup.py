@@ -193,6 +193,11 @@ def _is_partial(name: str) -> bool:
     return fnmatch(name, _PARTIAL_GLOB)
 
 
+def backup_limit(keep: object) -> int:
+    """A stored `backup.max_keep`, or the default when it is unset or out of range."""
+    return keep if isinstance(keep, int) and 1 <= keep <= MAX_BACKUPS_CEILING else DEFAULT_MAX_BACKUPS
+
+
 def _saved_backup_limit(db_path: Path) -> int | None:
     """The owner's `backup.max_keep`, or None when it cannot be read, so that nothing is deleted."""
     try:
@@ -200,7 +205,7 @@ def _saved_backup_limit(db_path: Path) -> int | None:
     except (sqlite3.Error, ValueError, TypeError) as e:
         logger.warning("could not read how many backups to keep ({}); keeping them all", type(e).__name__)
         return None
-    return keep if isinstance(keep, int) and 1 <= keep <= MAX_BACKUPS_CEILING else DEFAULT_MAX_BACKUPS
+    return backup_limit(keep)
 
 
 def _stat(path: Path) -> os.stat_result | None:

@@ -291,13 +291,10 @@ def _queued(kind: str) -> _TaskFactory:
 
 def _backup_max_keep(app) -> int:
     """`backup.max_keep`, or the built-in limit when it is unset or out of range."""
-    from shortlist.server.services.backup import DEFAULT_MAX_BACKUPS
+    from shortlist.server.services.backup import backup_limit
 
     with app.state.sessions() as session:
-        custom = SettingsStore(session).get("backup.max_keep")
-    if custom and isinstance(custom, int) and 1 <= custom <= 100:
-        return custom
-    return DEFAULT_MAX_BACKUPS
+        return backup_limit(SettingsStore(session).get("backup.max_keep"))
 
 
 def _backup_task(app):

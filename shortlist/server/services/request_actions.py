@@ -15,6 +15,7 @@ from shortlist.engine.models import MediaType, MissingTitle, RequestConfig
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal
 from shortlist.server.db.models import Collection, Event, RequestCandidate, User
+from shortlist.server.net_guard import without_url_credentials
 
 MAX_ASSISTANT_REQUESTS = 25
 
@@ -151,16 +152,15 @@ def _show_scope(cfg: RequestConfig, media_type: str) -> dict:
 
 
 def service_destination(url: str) -> str:
+    """What a send to ``url`` is recorded and approved as: the address without any password (rule 9).
+
+    Raises:
+        ValueError: ``url`` is not an HTTP address, or has a query or fragment.
+    """
+    url = without_url_credentials(url)
     parsed = urlsplit(url)
-    if (
-        parsed.scheme not in {"http", "https"}
-        or not parsed.netloc
-        or parsed.username
-        or parsed.password
-        or parsed.query
-        or parsed.fragment
-    ):
-        raise ValueError("Request destinations must be configured as credential-free HTTP service URLs.")
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.query or parsed.fragment:
+        raise ValueError("Request destinations must be HTTP addresses with no ? or # part.")
     return url.rstrip("/")
 
 

@@ -125,7 +125,8 @@ async def api_token_status(request: Request) -> dict:
     """
     with request.app.state.sessions() as session:
         store = SettingsStore(session, request.app.state.secrets)
-        token = store.get(API_TOKEN_KEY)
+        # One this secret.key cannot read no longer works, so the card offers a new one.
+        token = store.readable_secret(API_TOKEN_KEY)
         return {
             "enabled": bool(token),
             "created_at": store.get(_TOKEN_CREATED_KEY) or None,
@@ -290,7 +291,7 @@ async def debug_bundle(request: Request) -> str:
         conns = {
             "plex": bool(store.get("plex.url")),
             "tautulli": bool(store.get("tautulli.url")),
-            "tmdb": bool(store.get("tmdb.apikey")),
+            "tmdb": store.has_secret("tmdb.apikey"),
             "curator": store.get("curator.provider"),
             "requests": bool(store.get("requests.enabled")),
             "request_target": store.get("requests.target"),
@@ -1028,11 +1029,10 @@ async def cancel_restore_endpoint(request: Request, auth: Annotated[dict, Depend
 
 def _backup_limit(state) -> int:
     """The owner's backup limit, as the scheduled backup reads it, for the rotation a backup or restore triggers."""
-    from shortlist.server.services.backup import DEFAULT_MAX_BACKUPS
+    from shortlist.server.services.backup import backup_limit
 
     with state.sessions() as session:
-        keep = SettingsStore(session).get("backup.max_keep")
-    return keep if isinstance(keep, int) and 1 <= keep <= 100 else DEFAULT_MAX_BACKUPS
+        return backup_limit(SettingsStore(session).get("backup.max_keep"))
 
 
 #: A job's whole lifecycle: queued -> running -> done | failed, plus the boot recovery that puts a

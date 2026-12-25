@@ -20,6 +20,7 @@ _ARR_ID = ([0, 1_000_000], [-1, 1_000_001])
 _RATING_SOURCE = (["tmdb", "imdb", "trakt", "tomatoes", "metacritic"], ["letterboxd", ""])
 _NAMED = ([{}, {"41077": "A name"}], [["41077"], {"0": "A name"}, {"41077": " "}])
 _HOLD_RATING = ([None, 0.1, 10], [0, 10.1])
+_APP_URL = (["", "http://radarr:7878", "http://user:pw@radarr:7878"], ["http://radarr/?a=1", "http://radarr/#x"])
 
 #: key -> (accepted, refused)
 CASES: dict[str, tuple[list[Any], list[Any]]] = {
@@ -82,8 +83,11 @@ CASES: dict[str, tuple[list[Any], list[Any]]] = {
     "requests.min_votes": ([0, 1_000_000], [-1, 1_000_001]),
     "requests.min_demand": _DEMAND,
     "requests.auto_min_demand": _DEMAND,
-    "requests.min_year": ([0, 2100], [-1, 2101]),
-    "requests.max_year": ([0, 2100], [-1, 2101]),
+    "requests.min_year": ([0, 2999], [-1, 3000]),
+    "requests.max_year": ([0, 2999], [-1, 3000]),
+    "requests.overseerr.url": _APP_URL,
+    "requests.radarr.url": _APP_URL,
+    "requests.sonarr.url": _APP_URL,
     "requests.max_per_run": ([0, 100], [-1, 101]),
     "requests.overseerr.request_as_user_id": _ARR_ID,
     "requests.radarr.quality_profile_id": _ARR_ID,

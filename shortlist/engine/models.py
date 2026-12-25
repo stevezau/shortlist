@@ -1447,6 +1447,8 @@ MAX_ROW_SIZE = 40
 
 # The slowest refresh cadence a row may be set to, in days. A VALIDATION bound (reject nonsense),
 # not a behaviour cap: the engine handles any period.
+#: The latest release year a request window may name, globally and on a row.
+MAX_REQUEST_YEAR = 2999
 MAX_REFRESH_DAYS = 365
 
 

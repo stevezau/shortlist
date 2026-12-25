@@ -16,6 +16,7 @@ from shortlist.engine.clients.trakt import TRAKT_API
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, ResourceSelection, require_authorized
 from shortlist.server.assistant_auth.repository import require_current_grant_in_session
 from shortlist.server.db.models import CacheRow, Server, Setting
+from shortlist.server.net_guard import without_url_credentials
 from shortlist.server.services.connection_checks import READ_ONLY_PROBES, probe_read_only_connection
 from shortlist.server.settings_store import SettingsStore
 
@@ -236,7 +237,9 @@ class ConnectionService:
                 "mdblist": MDBLIST_API,
             }
             url_key = next((key for key in _CONNECTIONS[service][1] if key.endswith(".url")), None)
-            destination = str(store.get(url_key) or "").rstrip("/") if url_key else fixed[service]
+            destination = (
+                without_url_credentials(str(store.get(url_key) or "")).rstrip("/") if url_key else fixed[service]
+            )
             require_authorized(principal, [], ResourceSelection(destination_ids=frozenset({destination})))
             # Freeze only this approved service's settings before any constructor can contact it.
             values = {key: store.get(key) for key in _CONNECTIONS[service][1]}

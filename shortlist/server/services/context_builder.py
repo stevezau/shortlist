@@ -92,6 +92,7 @@ from shortlist.server.services.request_actions import (
     AutomaticRequestGuard,
     durable_handled_requests,
     recently_refused_requests,
+    service_destination,
 )
 from shortlist.server.services.season_catalogue import load_catalogue
 from shortlist.server.services.sse import EventBus
@@ -1608,6 +1609,17 @@ class ContextBuilder:
 
         incomplete: list[str] = []
 
+        def unusable(app: str, url: str) -> bool:
+            """A stored address a send cannot be recorded against, which saving now refuses."""
+            try:
+                service_destination(url)
+            except ValueError:
+                msg = f"{app}'s address is not a plain http address. Re-enter it in Settings without any ? or # part"
+                logger.warning("{} — nothing will be requested from it", msg)
+                incomplete.append(msg)
+                return True
+            return False
+
         def seerr_target() -> SeerrTarget | None:
             """The Overseerr/Jellyseerr target, or None when it isn't fully connected.
 
@@ -1620,6 +1632,8 @@ class ContextBuilder:
                 logger.warning("{} — nothing will be requested", msg)
                 incomplete.append(msg)
                 return None
+            if unusable("Overseerr", url):
+                return None
             return SeerrTarget(
                 url=url,
                 api_key=api_key,
@@ -1628,7 +1642,7 @@ class ContextBuilder:
 
         def target(prefix: str) -> ArrTarget | None:
             url, api_key = _app_address(store, prefix)
-            if not url or not api_key:
+            if not url or not api_key or unusable(prefix.split(".")[-1].title(), url):
                 return None
             quality_profile_id = int(store.get(f"{prefix}.quality_profile_id") or 0)
             root_folder = (store.get(f"{prefix}.root_folder") or "").strip()
