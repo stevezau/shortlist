@@ -1461,8 +1461,14 @@ async def get_poster_image(collection_id: int, request: Request) -> Response:
             if stored is not None:
                 return Response(stored[0], media_type=stored[1])
         elif mode in ("text", "ai", "generate"):
-            cached = poster_service.load_preview(
-                session, mode, cfg.get("title") or "", cfg.get("subtitle") or "", cfg.get("style") or ""
+            # Off the event loop: a personal AI poster's text is drawn onto its artwork here.
+            cached = await run_in_threadpool(
+                poster_service.load_preview,
+                session,
+                mode,
+                cfg.get("title") or "",
+                cfg.get("subtitle") or "",
+                cfg.get("style") or "",
             )
             if cached is not None:
                 return Response(cached, media_type="image/png")
