@@ -90,6 +90,21 @@ describe("RecentRuns", () => {
     expect(screen.getByText(/\+2 new · −1 removed/)).toBeTruthy();
   });
 
+  it("reads a sub-minute build the way the run page does", async () => {
+    getUserRuns.mockResolvedValue([run({ duration_ms: 12_300 })]);
+    renderRuns();
+
+    expect(await screen.findByText(/· 12\.3s/)).toBeTruthy();
+  });
+
+  it("shows no duration for a run that recorded none", async () => {
+    getUserRuns.mockResolvedValue([run({ duration_ms: 0 })]);
+    renderRuns();
+
+    await screen.findByText(/\+2 new/);
+    expect(screen.queryByText(/0ms/)).toBeNull();
+  });
+
   it("says how many runs did NOT include this person", async () => {
     getUserRuns.mockResolvedValue([run()]);
     getUserRunsSummary.mockResolvedValue({ included: 6, total: 148 });
