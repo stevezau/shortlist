@@ -313,9 +313,11 @@ def _shared_row(
         # Only once delivery returned: a failed row must not be saved listing picks it never wrote.
         user_report.picks = [pick for pick in picks if pick.section_key not in unwritten]
         user_report.counts.picks = len(user_report.picks)
-        if unwritten and not user_report.picks:
-            user_report.reason = " ".join(unwritten.values())
         user_report.status = "ok"
+        if unwritten and not user_report.picks:
+            # "ok" is what counts a shared row as delivered, and nothing reached Plex.
+            user_report.status = "skipped"
+            user_report.reason = " ".join(unwritten.values())
     else:
         user_report.status = "skipped"
         user_report.reason = "The run was cancelled before this row was written."
