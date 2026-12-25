@@ -74,11 +74,10 @@ class TestTheShapeItReadsIsTheRecordedOne:
 class TestTheSpotCheckGivesUp:
     """The 3-attempt cap, and what a capped run is then entitled to CLAIM.
 
-    Two review findings meet here. The cap itself (2026-08-18, MEDIUM): the check needs ONE working
-    account per type, so a failed read tries the next candidate, and nothing bounded that retry — a
-    46-user server with broken hub reads paid 46 sequential reads nightly to learn nothing. And the
-    regression the cap introduced (same review): `attempts` is per type while
-    `filters_enforcement_measured` is one bool for the run.
+    The check needs ONE working account per type, so a failed read tries the next candidate. Unbounded,
+    that retry costs a 46-user server with broken hub reads 46 sequential reads a night to learn nothing.
+    The cap has a trap of its own: `attempts` is per type while `filters_enforcement_measured` is one
+    bool for the run.
 
     Driven directly rather than through `engine_run`: the fake's roster only ever yields three
     candidates, so a run-level test passes whether the cap exists or not. It was written that way

@@ -92,8 +92,8 @@ const EMPTY = {
     errors_last: 0,
   },
   // Every one of these DISTINCT. They were `sent: 2, pending: 1, watched_after_sent: 1`, and with two
-  // of the three equal the requests line could put any figure in any slot with nothing to notice
-  // (mutation audit 2026-08-25). Distinct values are what make a swap show up as different text.
+  // of the three equal the requests line could put any figure in any slot with nothing to notice.
+  // Distinct values are what make a swap show up as different text.
   requests: { sent: 21, pending: 22, watched_after_sent: 23, old_unwatched: 0 },
   top_titles: [] as EffectivenessReport["top_titles"],
 };
@@ -102,7 +102,7 @@ const REPORT: EffectivenessReport = {
   overall: {
     // DISTINCT on purpose. `watched: 4` used to collide with the "4 of 10" in the landing detail
     // inside the same card, so the verdict's 4xl headline could render ANY other figure and the
-    // assertion still found a "4" somewhere (mutation audit 2026-08-25).
+    // assertion would still find a "4" somewhere.
     delivered: 100,
     watched: 41,
     watched_prev: 2,
@@ -287,10 +287,10 @@ describe("ImpactReport", () => {
     renderReport();
 
     const card = await screen.findByTestId("verdict");
-    // Read through the TEST IDS, not by hunting the card's text. `toContain("4")` was satisfied by
+    // Read through the TEST IDS, not by hunting the card's text. `toContain("4")` is satisfied by
     // the "4 of 10" in the landing detail inside this same card, so the 4xl headline — the biggest
-    // number on the dashboard — could render ANY other figure in the payload and this still passed
-    // (mutation audit 2026-08-25). The ids exist precisely so the two figures can be named.
+    // number on the dashboard — could render ANY other figure in the payload and it would still pass.
+    // The ids exist precisely so the two figures can be named.
     expect(screen.getByTestId("verdict-watched").textContent).toBe("41");
     expect(screen.getByTestId("verdict-finished").textContent).toBe("32");
     // And both inside the SAME card, so the verdict still has to read as one sentence.

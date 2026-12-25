@@ -987,7 +987,7 @@ class TestTimingHTTPAdapter:
 
     def _real_request(self, method: str):
         # A REAL PreparedRequest, so the redaction is exercised against how `requests` actually shapes
-        # path_url (the load-bearing rule-9 assumption), not a hand-built string (review, rule 11).
+        # path_url (the load-bearing rule-9 assumption), not a hand-built string (rule 11).
         import requests
 
         pr = requests.PreparedRequest()

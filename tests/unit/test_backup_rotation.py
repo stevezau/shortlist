@@ -132,7 +132,7 @@ class TestARestoreNeverOverwritesTheOnlyCopy:
 class TestAWaitingRestoreKeepsItsBackup:
     """A restore waits for the next restart, and backups keep being taken meanwhile (nightly, "Back up
     now"). The rotation used to delete the oldest backup even when it was the one waiting to be restored,
-    so the restart found nothing to restore and the owner's restore point was gone (review 2026-09-14)."""
+    so the restart found nothing to restore and the owner's restore point was gone."""
 
     def test_rotation_skips_the_backup_a_restore_is_waiting_for(self, tmp_path: Path):
         chosen = _install(tmp_path)

@@ -719,10 +719,9 @@ class TestAnAccountWeDoNotKnowCreditsNobody:
 
 
 class TestTheCursorOverlapIsLoadBearing:
-    """The read cursor is rewound a minute before every read. Deleting that rewind left the whole
-    suite green (mutation audit 2026-08-24) — `test_re_reading_the_same_window_inserts_nothing` proves
-    the overlap is HARMLESS but nothing proved it was necessary, so the line that stops a play being
-    lost for ever could have been removed as dead weight.
+    """The read cursor is rewound a minute before every read. `test_re_reading_the_same_window_inserts_nothing`
+    proves the overlap is HARMLESS; this proves it is necessary, so the line that stops a play being lost
+    for ever cannot be removed as dead weight.
     """
 
     def test_the_read_asks_for_a_minute_before_the_cursor(self, sessions):
