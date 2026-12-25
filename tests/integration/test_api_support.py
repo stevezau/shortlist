@@ -9,14 +9,22 @@ from __future__ import annotations
 
 import json
 import re
+import shutil
+import time
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
+import httpx
 import pytest
 
 from shortlist.engine.candidates import GatherStats, gather_candidates
+from shortlist.engine.clients.plex_pms import PlexClient
+from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.models import Candidate, MediaType, Seed, UserRunReport
 from shortlist.engine.rows import _record_gather, _stamp_disposition
-from shortlist.server.api.support import ENABLED_UNTIL_KEY
+from shortlist.server.api import support as support_api
+from shortlist.server.api.support import ENABLED_UNTIL_KEY, require_support_mode
+from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
     Collection,
     Delivery,
@@ -33,6 +41,26 @@ from shortlist.server.db.models import (
 )
 from shortlist.server.settings_store import SettingsStore
 from tests.watch_fixtures import live_row
+
+
+def _fake(cls: type, **methods: object) -> SimpleNamespace:
+    """A stand-in client holding only `methods`, each of which must exist on the real class.
+
+    A fake naming a method the client does not have keeps every test green while the live tool fails.
+    """
+    for name in methods:
+        assert hasattr(cls, name), f"{cls.__name__}.{name} does not exist"
+    return SimpleNamespace(**methods)
+
+
+@pytest.fixture
+def brisbane():
+    """A fixed non-UTC local zone (UTC+10, no daylight saving), so local and UTC cannot be told apart by luck."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("TZ", "Australia/Brisbane")
+        time.tzset()
+        yield
+    time.tzset()
 
 
 def _on_plex(app, slug: str = "sarah") -> None:
@@ -116,7 +144,6 @@ def _rows_on_plex(monkeypatch, slugs) -> None:
     this guards: a user with no row yet has no label anywhere, so expecting one made every account
     read as leaking (issue #76).
     """
-    from types import SimpleNamespace
 
     import shortlist.server.api.support as support
     from shortlist.engine.models import OwnedRow
@@ -127,7 +154,8 @@ def _rows_on_plex(monkeypatch, slugs) -> None:
     monkeypatch.setattr(
         support,
         "_plex_client",
-        lambda _store: SimpleNamespace(
+        lambda _store: _fake(
+            PlexClient,
             owned_collections=lambda _prefix: owned,
             # Consulted only when NO labels came back, to tell "no rows exist" from "the rows lost
             # their labels" — an empty server has no marked collections either.
@@ -253,9 +281,7 @@ class TestTheGate:
         assert client.get("/api/support/status").json()["enabled"] is True
 
     def test_the_mode_cannot_be_switched_on_through_the_settings_api(self, client):
-        """Found by architecture review 2026-08-05.
-
-        While the expiry was an ordinary settings key, `PUT /api/settings` could write a far-future
+        """While the expiry was an ordinary settings key, `PUT /api/settings` could write a far-future
         timestamp — switching every tool on with no `support.enable` event and no 24h lapse, which is
         both halves of what makes this a boundary rather than a hidden page. A settings restore or a
         stray Settings-page save could trip it by accident.
@@ -321,8 +347,7 @@ class TestTitleLookup:
         Since 1.2 there are two rules: at cap 0 a started show counts as watched, above 0 only a
         finished one does. Answering with the finished rule everywhere was the pre-1.2 answer, and it
         got the diagnosis backwards — "I'm two episodes in and it's still in my row" would read as the
-        bug 1.2 just fixed, rather than the row not having rebuilt since. (Found by architecture
-        review 2026-08-05; the previous version of this test asserted the old behaviour.)
+        bug 1.2 just fixed, rather than the row not having rebuilt since.
 
         The tool still shows BOTH numbers either way, because the gap between them is the explanation.
         """
@@ -447,7 +472,7 @@ class TestTitleLookup:
         assert "No watched record and no delivery" in body["text"]
 
     def test_two_titles_matching_one_query_do_not_merge_into_one_verdict(self, client):
-        """A false ALL-CLEAR, caught by architecture review 2026-08-05.
+        """Two different titles must not share one verdict.
 
         Grouping by user alone kept only the last watched record and then judged it against an
         unrelated delivered pick. So on a franchise query — "Doctor Who", "Star Wars", "The Office" —
@@ -570,25 +595,23 @@ class TestPerson:
         assert (body["watched_movies"], body["watched_shows"]) == (3, 1)
 
     def test_a_library_with_no_rows_at_all_is_still_listed(self, client, monkeypatch):
-        """The bug a live check caught (2026-08-05).
-
-        A library that has NEVER been read for someone has no watched titles and no sync state, so
+        """A library that has NEVER been read for someone has no watched titles and no sync state, so
         deriving the list from their own rows made the one library being looked for invisible — the
         table showed only what worked and reported no problem. The section list has to come from
-        PLEX. This is the tool's entire purpose, so it gets the regression test.
+        PLEX.
         """
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
         monkeypatch.setattr(
             support,
             "_plex_client",
-            lambda _store: SimpleNamespace(
+            lambda _store: _fake(
+                PlexClient,
                 sections=lambda: [
                     SimpleNamespace(key="1", title="TV Shows", type="show", totalSize=277),
                     SimpleNamespace(key="2", title="Movies", type="movie", totalSize=371),
-                ]
+                ],
             ),
         )
         with client.app.state.sessions() as session:
@@ -729,6 +752,20 @@ class TestDegradesInsteadOfBlanking:
         checks = client.get("/api/support/health").json()["checks"]
         assert {c["name"] for c in checks} >= {"Plex server", "Database", "Clocks", "Last run"}
         assert next(c for c in checks if c["name"] == "Database")["ok"] is True
+
+    def test_a_probe_that_raises_is_one_failed_check_among_the_others(self, client, monkeypatch):
+        def broken(_session):
+            raise RuntimeError("roster exploded")
+
+        monkeypatch.setattr(support_api, "_probe_tokens", broken)
+        _enable(client)
+
+        response = client.get("/api/support/health")
+
+        assert response.status_code == 200
+        checks = {c["name"]: c for c in response.json()["checks"]}
+        assert checks["Share tokens"]["ok"] is False and "roster exploded" in checks["Share tokens"]["detail"]
+        assert checks["Database"]["ok"] is True and checks["Clocks"]["ok"] is True
 
     def test_libraries_reports_an_unreachable_server_in_the_copy_block(self, client):
         _enable(client)
@@ -962,22 +999,35 @@ class TestOperationalTools:
         assert body["failed"] == 1
         assert "FAILED" in body["text"] and "boom" in body["text"]
 
-    def test_clocks_states_the_offset_rather_than_leaving_it_to_be_inferred(self, client):
+    def test_clocks_states_the_offset_rather_than_leaving_it_to_be_inferred(self, client, brisbane):
         """Every db timestamp is UTC and every log line is local. Reading one as the other inverts
         the order of events, so the offset is spelled out."""
         _enable(client)
+
         body = client.get("/api/support/clocks").json()
-        assert "db stores UTC" in body["text"]
-        assert body["utc_now"] and body["local_now"]
+
+        assert body["offset_hours"] == 10
+        local, utc = datetime.fromisoformat(body["local_now"]), datetime.fromisoformat(body["utc_now"])
+        assert (local.utcoffset(), utc.utcoffset()) == (timedelta(hours=10), timedelta(0))
+        assert abs(local - utc) < timedelta(minutes=1)
+        assert "offset" in body["text"] and "UTC+10" in body["text"]
 
     def test_database_proves_the_schema_rather_than_trusting_the_head(self, client):
         """A migration that no-ops on a real database still stamps its version — this project has
         shipped exactly that — so tables are counted, not assumed."""
         _enable(client)
+        whole = client.get("/api/support/database").json()
+        assert whole["head"]
+        assert whole["missing_tables"] == []
+        assert whole["tables_present"] >= whole["tables_expected"]
+        with client.app.state.sessions() as session:
+            session.connection().exec_driver_sql("DROP TABLE watched_titles")
+            session.commit()
+
         body = client.get("/api/support/database").json()
-        assert body["head"]
-        assert body["missing_tables"] == []
-        assert body["tables_present"] >= body["tables_expected"]
+
+        assert body["missing_tables"] == ["watched_titles"]
+        assert "PROBLEM" in body["text"] and "watched_titles" in body["text"]
 
     def test_config_never_renders_a_secret_only_whether_one_is_set(self, client, monkeypatch):
         """Rule 9. This text goes into a chat window, so a token must be unable to reach it even
@@ -1024,12 +1074,21 @@ class TestExplainers:
         assert body["picks"][0]["seed_title"] == "FROM"
         assert "tmdb_similar" in body["text"] and "FROM" in body["text"]
 
-    def test_why_missing_distinguishes_never_suggested_from_suggested_then_dropped(self, client):
-        """The two need completely different fixes — widen the sources, versus loosen a filter — and
-        an empty row looks identical either way."""
+    def test_why_missing_says_so_when_the_person_has_never_been_built(self, client):
         _enable(client)
+
         body = client.get("/api/support/missing", params={"user": "sarah", "title": "Dune"}).json()
-        assert "never been built" in body["verdict"] or "Never even suggested" in body["verdict"]
+
+        assert "never been built" in body["verdict"]
+
+    def test_why_missing_says_a_title_no_source_proposed_was_never_suggested(self, client, mock_tmdb):
+        _engine_traced_run(client.app, mock_tmdb)
+        _enable(client)
+
+        body = client.get("/api/support/missing", params={"user": "sarah", "title": "Paddington"}).json()
+
+        assert body["verdict"].startswith("Never even suggested")
+        assert body["hits"] == []
 
     def test_why_missing_says_so_when_the_title_is_actually_present(self, client):
         with client.app.state.sessions() as session:
@@ -1091,13 +1150,20 @@ class TestExplainers:
 
 
 class TestHistoryTools:
-    def test_the_timeline_renders_local_time_and_says_so(self, client):
+    def test_the_timeline_renders_local_time_and_says_so(self, client, brisbane):
         """Mixing UTC and local inverts the order of events. The timeline picks one and labels it."""
+        with client.app.state.sessions() as session:
+            session.add(Run(trigger="manual", status="ok", started_at=datetime(2026, 8, 5, 3, 0, tzinfo=UTC)))
+            session.commit()
         _enable(client)
+
         body = client.get("/api/support/timeline").json()
+
         assert "times shown LOCAL (db stores UTC)" in body["text"]
-        for entry in body["entries"]:
-            assert entry["at_utc"] and entry["at_local"]
+        entry = next(e for e in body["entries"] if e["kind"] == "run")
+        assert entry["at_utc"] == "2026-08-05T03:00:00+00:00"
+        assert entry["at_local"] == "2026-08-05T13:00:00+10:00"
+        assert "05 Aug 13:00" in body["text"]
 
     def test_settings_history_warns_when_a_change_postdates_the_last_build(self, client):
         """The pairing that answers the original bug report: the setting was right, the row simply
@@ -1116,12 +1182,16 @@ class TestHistoryTools:
                     created_at=datetime.now(UTC) - timedelta(days=2),
                 )
             )
-            session.add(Event(scope="settings.update", message={"recommendations.watched_pct": 0.0}))
             session.commit()
+        saved = client.put("/api/settings", json={"values": {"recommendations.watched_pct": 0.25}})
+        assert saved.status_code == 200, saved.text
         _enable(client)
 
         body = client.get("/api/support/settings-history").json()
 
+        change = next(c for c in body["changes"] if "recommendations.watched_pct" in c["change"])
+        assert change["scope"] == "settings.change"
+        assert change["who"]["via"] == "browser"
         # A flag, not the sentence: the prose WRAPS at 76 columns, so any assertion on a full
         # sentence is really an assertion about where the wrap lands. The marker is stable.
         assert body["change_after_last_build"] is True
@@ -1151,7 +1221,6 @@ class TestLivePlexTools:
         """`/library/sections` returns a `<Location path=…>` per library, and this response sits behind
         a Copy button. A storage layout is routinely named after a person (`/Users/johnsmith/Media`),
         and it answers nothing this tool asks — which is whose token can read which library."""
-        import httpx
 
         xml = (
             '<MediaContainer size="1" machineIdentifier="0123456789abcdef0123456789abcdef01234567">'
@@ -1193,6 +1262,53 @@ class TestLivePlexTools:
         assert r.status_code == 409
         assert "No share token" in r.json()["detail"]
 
+    @staticmethod
+    def _shared_person_can_be_read(client, monkeypatch) -> list[tuple[str, dict]]:
+        """sarah is a shared account with her own token; returns every request the tool sends."""
+        sent: list[tuple[str, dict]] = []
+
+        def get(url, **kwargs):
+            sent.append((url, kwargs["headers"]))
+            return httpx.Response(200, text='<MediaContainer totalSize="3"/>')
+
+        monkeypatch.setattr(httpx, "get", get)
+        monkeypatch.setattr(
+            support_api,
+            "_plextv_client",
+            lambda _store, _mid: _fake(PlexTvClient, shared_server_tokens=lambda: {555000100: "sarah-token"}),
+        )
+        monkeypatch.setattr(
+            support_api,
+            "_plex_client",
+            lambda _store: _fake(PlexClient, sections=lambda: [SimpleNamespace(key="1", title="Movies")]),
+        )
+        with client.app.state.sessions() as session:
+            store = SettingsStore(session, client.app.state.secrets)
+            store.set("plex.url", "http://pms:32400")
+            store.set("plex.token", "owner-token")
+            session.commit()
+        _enable(client)
+        return sent
+
+    def test_read_as_sends_that_persons_token_and_not_the_owners(self, client, monkeypatch):
+        sent = self._shared_person_can_be_read(client, monkeypatch)
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": "watched-movies", "section": "1"})
+
+        assert r.status_code == 200, r.text
+        ((url, headers),) = sent
+        assert url == "http://pms:32400/library/sections/1/all?type=1&includeGuids=1&unwatched=0"
+        assert headers["X-Plex-Token"] == "sarah-token"
+
+    def test_read_as_sends_nothing_for_a_library_plex_did_not_list(self, client, monkeypatch):
+        sent = self._shared_person_can_be_read(client, monkeypatch)
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": "watched-movies", "section": "99"})
+
+        assert r.status_code == 400
+        assert "Pick a library" in r.json()["detail"]
+        assert sent == []
+
     def test_sharing_reports_an_unreachable_plex_as_content(self, client):
         _enable(client)
         body = client.get("/api/support/sharing").json()
@@ -1224,18 +1340,13 @@ class TestLivePlexTools:
         monkeypatch.setattr(
             support,
             "_plex_client",
-            lambda _store: type(
-                "P",
-                (),
-                {
-                    "list_owned_collections": lambda self: [
-                        {"rating_key": 999, "title": "Other", "label": "shortlist_x"}
-                    ],
-                    "owned_row_surfaces": lambda self, *a, **k: [
-                        {"rating_key": 999, "title": "Other", "label": "shortlist_x", "marked": True}
-                    ],
-                },
-            )(),
+            lambda _store: _fake(
+                PlexClient,
+                list_owned_collections=lambda: [{"rating_key": 999, "title": "Other", "label": "shortlist_x"}],
+                owned_row_surfaces=lambda *_a, **_k: [
+                    {"rating_key": 999, "title": "Other", "label": "shortlist_x", "marked": True}
+                ],
+            ),
         )
         with client.app.state.sessions() as session:
             from shortlist.server.db.models import Delivery
@@ -1253,8 +1364,6 @@ class TestLivePlexTools:
         assert "MISSING on Plex: picked for sarah" in body["text"]
 
 
-#: Every no-argument tool. The class below asserts the properties that must hold for ALL of them, so
-#: a tool added later cannot quietly skip the gate or the paste-width limit.
 class TestSurfacesAnswersWhoCanSeeWhichRow:
     """Issue #75: the admin could see another user's row and nothing in the app could say why.
 
@@ -1264,14 +1373,14 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
 
     @staticmethod
     def _surfaces(monkeypatch, rows):
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
         monkeypatch.setattr(
             support,
             "_plex_client",
-            lambda _store: SimpleNamespace(
+            lambda _store: _fake(
+                PlexClient,
                 owned_row_surfaces=lambda *_a, **_k: rows,
                 list_owned_collections=lambda *_a, **_k: [],
                 owned_collections=lambda *_a, **_k: {},
@@ -1368,14 +1477,14 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
     def test_drift_distinguishes_deleted_rows_from_unreadable_labels(self, client, monkeypatch):
         """Both used to report `on plex: 0`. A reporter read that as "my rows were deleted" when the
         rows were there and only their labels were invisible (issue #76)."""
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
         monkeypatch.setattr(
             support,
             "_plex_client",
-            lambda _store: SimpleNamespace(
+            lambda _store: _fake(
+                PlexClient,
                 list_owned_collections=lambda *_a, **_k: [],  # nothing matches by LABEL
                 owned_row_surfaces=lambda *_a, **_k: [self._row("", marked=True)],  # but it is there
             ),
@@ -1389,6 +1498,7 @@ class TestSurfacesAnswersWhoCanSeeWhichRow:
         assert "lost their label" in body["text"]
 
 
+#: Every no-argument tool with a text block, each held to the paste width below.
 ALL_TOOLS = [
     "/api/support/health",
     "/api/support/libraries",
@@ -1404,13 +1514,27 @@ ALL_TOOLS = [
     "/api/support/sharing",
     "/api/support/surfaces",
     "/api/support/drift",
+    "/api/support/errors",
+    "/api/support/runs",
 ]
 
 
 class TestEveryToolIsGatedAndFormatted:
-    def test_every_tool_is_refused_while_support_mode_is_off(self, client):
-        for path in ALL_TOOLS:
-            assert client.get(path).status_code == 403, path
+    def test_every_tool_requires_the_owner_and_support_mode(self):
+        """Read from the route table, so a tool added later is covered the day it is written."""
+        switches = {"/support/status", "/support/enable", "/support/disable"}
+        routes = [*support_api._mode.routes, *support_api._tool.routes]
+        tools = [route for route in routes if route.path not in switches]
+
+        ungated = [
+            route.path
+            for route in tools
+            if not {require_owner, require_support_mode} <= {d.call for d in route.dependant.dependencies}
+        ]
+
+        assert ungated == []
+        # A walk that found nothing would pass the line above.
+        assert len(tools) >= 26
 
     def test_every_tool_is_stamped_terminated_and_narrow_enough_to_paste(self, client):
         """Both destinations wrap or truncate wide text, which destroys the column alignment that
@@ -1456,7 +1580,7 @@ class TestNoSecretCanReachACopyBlock:
             ("http://radarr/api?apikey=zzz&x=1", "apikey=<redacted>"),
             ("...api_key=hunter2...", "api_key=<redacted>"),
             # The quoted, colon and dict-repr forms an HTTP client actually produces. All three
-            # slipped through the first pattern, which only matched `key=value` (review 2026-08-05).
+            # slipped through the first pattern, which only matched `key=value`.
             ('BadRequest: (401); X-Plex-Token="abc123"', 'X-Plex-Token="<redacted>"'),
             ("X-Plex-Token: abc123", "X-Plex-Token: <redacted>"),
             ("{'X-Plex-Token': 'sk-abc123'}", "'X-Plex-Token': '<redacted>'"),
@@ -1481,9 +1605,7 @@ class TestNoSecretCanReachACopyBlock:
         assert "leaky" not in rendered and "alsoleaky" not in rendered
 
     def test_the_json_error_fields_are_scrubbed_too_not_only_the_copy_block(self, client, monkeypatch):
-        """Found by architecture review 2026-08-05: `_scrub` was wired into `_Block` alone.
-
-        The page prints `checks[].detail` and `error` on screen verbatim, so a credential in a JSON
+        """The page prints `checks[].detail` and `error` on screen verbatim, so a credential in a JSON
         field is just as exposed as one in the block — and the block-only guard read as if it covered
         everything.
         """
@@ -1518,9 +1640,7 @@ class TestNoSecretCanReachACopyBlock:
 
 
 class TestSharingCountsLabelsNotClauses:
-    """Found by architecture review 2026-08-05.
-
-    `merge_label_excludes` unions EVERY shortlist label into a single `label!=` condition. Splitting
+    """`merge_label_excludes` unions EVERY shortlist label into a single `label!=` condition. Splitting
     on `|` and calling a whole clause "ours" therefore (a) counted 2 exclusions on a server hiding
     forty rows, so the tool could not answer "is every row hidden from this person" — the load-bearing
     check now that the automatic Privacy Check is gone — and (b) reported the owner's own `label!=Kids`
@@ -1529,7 +1649,6 @@ class TestSharingCountsLabelsNotClauses:
 
     @staticmethod
     def _accounts(monkeypatch, filters_by_user: dict[str, dict[str, str]]):
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
@@ -1537,7 +1656,9 @@ class TestSharingCountsLabelsNotClauses:
             SimpleNamespace(username=name, id=1000 + i, filters=filters)
             for i, (name, filters) in enumerate(filters_by_user.items())
         ]
-        monkeypatch.setattr(support, "_plextv_client", lambda _store, _mid: SimpleNamespace(list_users=lambda: users))
+        monkeypatch.setattr(
+            support, "_plextv_client", lambda _store, _mid: _fake(PlexTvClient, list_users=lambda: users)
+        )
         monkeypatch.setattr(support, "_machine_id", lambda _session: "m1")
 
     def test_every_label_is_counted_not_the_clause_it_shares(self, client, monkeypatch):
@@ -1563,9 +1684,7 @@ class TestSharingCountsLabelsNotClauses:
         assert "hides 3 of 4" in client.get("/api/support/sharing").json()["text"]
 
     def test_a_kept_shared_row_exclude_is_not_reported_as_a_failed_removal(self, client, monkeypatch):
-        """Found by the v1.6.1 release review.
-
-        `clear_our_excludes` deliberately KEEPS a restricted shared row's exclude on a left-alone
+        """`clear_our_excludes` deliberately KEEPS a restricted shared row's exclude on a left-alone
         account — it is the only thing hiding that row from someone outside its audience. This
         report's split was matching on `shortlist_`, which `shortlist__shared_` also starts with, so
         that correct state printed as "the removal has not gone through" on every report, for ever.
@@ -1594,7 +1713,6 @@ class TestSharingCountsLabelsNotClauses:
     def test_a_trimmed_account_is_not_a_problem_and_its_group_excludes_are_not_other_conditions(
         self, client, monkeypatch
     ):
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
         from shortlist.engine.models import OwnedRow
@@ -1615,8 +1733,8 @@ class TestSharingCountsLabelsNotClauses:
         monkeypatch.setattr(
             support,
             "_plex_client",
-            lambda _store: SimpleNamespace(
-                owned_collections=lambda _prefix: owned, owned_row_surfaces=lambda flags=False: []
+            lambda _store: _fake(
+                PlexClient, owned_collections=lambda _prefix: owned, owned_row_surfaces=lambda flags=False: []
             ),
         )
         _enable(client)
@@ -1859,14 +1977,14 @@ class TestSharingCountsLabelsNotClauses:
         printing "there is nothing for anyone to hide" is exactly backwards. The title marker is
         independent of the label, so the two disagreeing says which of the two is true.
         """
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
         monkeypatch.setattr(
             support,
             "_plex_client",
-            lambda _store: SimpleNamespace(
+            lambda _store: _fake(
+                PlexClient,
                 owned_collections=lambda _prefix: {},  # no LABELS came back...
                 owned_row_surfaces=lambda *_a, **_k: [{"marked": True}, {"marked": True}],  # ...but rows are there
             ),
@@ -1895,7 +2013,6 @@ class TestSharingCountsLabelsNotClauses:
     def test_a_shared_row_is_not_something_every_account_must_hide(self, client, monkeypatch):
         """Shared rows are public (or audience-scoped) by design and are deliberately NOT excluded
         from everyone, so counting them here would report every account as leaking one."""
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
         from shortlist.engine.models import SHARED_LABEL_PREFIX, OwnedRow
@@ -1905,7 +2022,7 @@ class TestSharingCountsLabelsNotClauses:
             "_shared_popular": OwnedRow(label=f"{SHARED_LABEL_PREFIX}popular"),
         }
         monkeypatch.setattr(
-            support, "_plex_client", lambda _store: SimpleNamespace(owned_collections=lambda _prefix: owned)
+            support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda _prefix: owned)
         )
         with client.app.state.sessions() as session:
             existing = session.query(User).filter(User.slug == "mike").one_or_none()
@@ -1932,28 +2049,6 @@ class TestSharingCountsLabelsNotClauses:
 
         assert row["shortlist_excludes"] == []
         assert any("unparseable" in c for c in row["other_conditions"])
-
-
-class TestTheClientMethodsActuallyExist:
-    """The mocks in this file name methods on the real clients. If a mock names one that does not
-    exist, every test using it passes against a fiction and the tool 500s (or degrades to "COULD NOT
-    READ") only in production.
-
-    That happened: `sharing` called `client.users()` where the real method is `list_users()`. The
-    monkeypatched stub had the same wrong name, so the whole class went green while a live check
-    reported `AttributeError: 'PlexTvClient' object has no attribute 'users'`.
-    """
-
-    def test_every_plex_client_method_the_support_tools_call_is_real(self):
-        from shortlist.engine.clients.plex_pms import PlexClient
-        from shortlist.engine.clients.plextv import PlexTvClient
-
-        for cls, names in (
-            (PlexTvClient, ("list_users", "shared_server_tokens")),
-            (PlexClient, ("sections", "list_owned_collections")),
-        ):
-            for name in names:
-                assert hasattr(cls, name), f"{cls.__name__}.{name} does not exist"
 
 
 class TestTitleGroupingEdgeCases:
@@ -1990,9 +2085,7 @@ class TestTitleGroupingEdgeCases:
 
 class TestTimelineShowsSignalNotItsOwnFootprints:
     def test_the_diagnostics_own_read_events_are_excluded(self, client):
-        """Found by exercising the tools by hand (2026-08-05).
-
-        Every check writes a `support.read` audit row, so within one support session they outnumbered
+        """Every check writes a `support.read` audit row, so within one support session they outnumbered
         everything else and the tool that answers "what has been happening" showed nothing but the
         fact that someone had been looking. The audit rows still exist — they are just not what this
         question is asking.
@@ -2112,7 +2205,7 @@ class TestTheReportCarriesWhatABugReportActuallyNeeds:
         assert "FAILED sarah: no token for sarah" in body["text"]
 
     def test_a_privacy_exposure_survives_the_six_key_stats_truncation(self, client):
-        """Architecture review, 2026-08-18 (MEDIUM). The run line prints the first six stats keys so
+        """The run line prints the first six stats keys so
         it stays pasteable — but `filters_not_enforced` reports Plex serving one person another
         person's row, and it sorts well outside the first six. The bundle that silently dropped it is
         exactly the artifact someone attaches when reporting that leak.
@@ -2159,10 +2252,13 @@ class TestTheReportCarriesWhatABugReportActuallyNeeds:
 
     def test_a_missing_log_directory_degrades_instead_of_500ing(self, client):
         """A fresh install has no log file yet, and this must not be the thing that breaks."""
+        shutil.rmtree(client.app.state.config_dir / "logs")
         _enable(client)
 
         body = client.get("/api/support/errors").json()
 
+        assert body["log_file"] is None
+        assert "none found" in body["text"]
         assert body["text"].rstrip().endswith("=== end ===")
 
 
@@ -2288,7 +2384,7 @@ class TestWhatTheReportDiscloses:
         assert "https://<host>:8181" in body["text"]
 
     def test_the_report_names_people_and_the_copy_beside_it_says_so(self, client):
-        """Name-hiding was REMOVED at the owner's request (2026-08-06): a person who wants names out
+        """Names are not hidden: a person who wants names out
         can take them out, and the tickbox governed only the report — not the per-check Copy buttons
         beside it — so it read like a page-wide privacy setting it never was. What matters now is that
         the page does not imply otherwise, which `issue-page.test.tsx` pins on the copy."""
@@ -2387,8 +2483,7 @@ class TestNoDisplayNameReachesTheReport:
     A slug is the identifier the privacy system already keys on and it appears in Plex as
     `shortlist_<slug>`, so a maintainer can act on it. A nickname or friendly name is free text and
     routinely someone's real name — "Sarah's Partner", say — which
-    identifies a person far beyond what the report needs. Checked there (2026-08-05: 47 such names
-    existed, none appeared); this pins it so a future check that prints a display name fails here
+    identifies a person far beyond what the report needs. This pins it, so a check that prints a display name fails here
     rather than in someone's public GitHub issue.
     """
 
@@ -2407,12 +2502,11 @@ class TestNoDisplayNameReachesTheReport:
             assert name not in text, f"{name} reached the report — render the slug instead"
 
 
-class TestTheFindingsFromTheFifthReviewPass:
-    """Five defects an architecture review found that four earlier passes — including my own by-hand
-    checks — did not. Each is pinned here with the scenario that produced it."""
+class TestAddressesAndAccountNamesInTheReport:
+    """What the report must scrub (server addresses, machine ids) and what it must still name (accounts)."""
 
     def test_the_server_address_never_reaches_the_report_via_an_exception(self, client, monkeypatch):
-        """HIGH. `config` shaped the settings it printed, and the test only checked `config` — but the
+        """`config` shaped the settings it printed, and the test only checked `config` — but the
         same address arrives in every quoted exception. "My Plex is unreachable" is the single most
         likely line in a support report, and it printed `host='192.168.1.10', port=32400` verbatim.
         """
@@ -2452,12 +2546,11 @@ class TestTheFindingsFromTheFifthReviewPass:
         """`sharing` prints usernames from the LIVE plex.tv roster, so a share added since the last
         user sync is absent from our `users` table — and is GUARANTEED to be flagged, because with no
         excludes yet it can see everyone's rows. It must still appear, which is the whole point."""
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
         roster = [SimpleNamespace(username="NewFriendBob", id=987654, filters={"filterMovies": ""})]
-        monkeypatch.setattr(support, "_plextv_client", lambda _s, _m: SimpleNamespace(list_users=lambda: roster))
+        monkeypatch.setattr(support, "_plextv_client", lambda _s, _m: _fake(PlexTvClient, list_users=lambda: roster))
         monkeypatch.setattr(support, "_machine_id", lambda _s: "m1")
         # A row has to EXIST for the new share to be leaking one — that is what flags them.
         _rows_on_plex(monkeypatch, ["mike"])
@@ -2468,10 +2561,9 @@ class TestTheFindingsFromTheFifthReviewPass:
         assert "NewFriendBob" in text
 
     def test_a_privacy_fault_yields_a_person_section_when_username_differs_from_slug(self, client, monkeypatch):
-        """HIGH. `sharing` returned usernames; `person()` keys on slugs, and `slugify` lowercases and
+        """`sharing` returned usernames; `person()` keys on slugs, and `slugify` lowercases and
         replaces punctuation — so they differ for essentially every real Plex account. The per-person
         detail 404'd for exactly the people with a privacy fault."""
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
@@ -2484,7 +2576,7 @@ class TestTheFindingsFromTheFifthReviewPass:
             session.commit()
 
         roster = [SimpleNamespace(username="Sarah_Plex", id=4242, filters={"filterMovies": ""})]
-        monkeypatch.setattr(support, "_plextv_client", lambda _s, _m: SimpleNamespace(list_users=lambda: roster))
+        monkeypatch.setattr(support, "_plextv_client", lambda _s, _m: _fake(PlexTvClient, list_users=lambda: roster))
         monkeypatch.setattr(support, "_machine_id", lambda _s: "m1")
         # `other`'s row exists on the server, so Sarah_Plex's empty filter really is a fault.
         _rows_on_plex(monkeypatch, ["other"])
@@ -2521,12 +2613,13 @@ class TestKnownIdentifiersAreRedactedAsLiterals:
             session.commit()
 
     def test_a_url_encoded_machine_id_is_redacted(self, client, monkeypatch):
-        """The exact form that escaped: percent-escapes either side, no word boundary available."""
+        """Percent-escapes either side leave no word boundary. Escaped twice, no pattern matches, so this passes
+        only if the gate handed the tool the server's known values."""
         self._link(client)
         logs = client.app.state.config_dir / "logs"
         logs.mkdir(parents=True, exist_ok=True)
         (logs / "shortlist.log").write_text(
-            f"2026-08-05 03:31:02.000 | WARNING | a:b:1 - PUT /x?uri=server%3A%2F%2F{self.MACHINE}%2Fcom.plexapp\n"
+            f"2026-08-05 03:31:02.000 | WARNING | a:b:1 - PUT /x?uri=server%253A%252F%252F{self.MACHINE}%252Fcom\n"
         )
         _enable(client)
 
@@ -2556,14 +2649,6 @@ class TestKnownIdentifiersAreRedactedAsLiterals:
         from shortlist.server.api.support import _scrub
 
         assert _scrub("PMS 1.43.3.10861-07dfddaeb ready") == "PMS 1.43.3.10861-07dfddaeb ready"
-
-    def test_the_gate_populates_the_literals_so_no_tool_can_forget(self):
-        """Set once on `require_support_mode`, so a tool added later inherits it."""
-        import inspect
-
-        import shortlist.server.api.support as support
-
-        assert "_KNOWN.set" in inspect.getsource(support.require_support_mode)
 
 
 class TestNeverReadIsNotStatedAsAFault:
@@ -2863,9 +2948,6 @@ class TestSettingsHistoryJudgesAChangeByWhatItAffects:
 
 class TestReadAsAsksWhatARunAsks:
     def test_the_watched_shows_request_matches_the_engines(self, client, monkeypatch):
-        from types import SimpleNamespace
-
-        import httpx
 
         import shortlist.server.api.support as support
         from shortlist.engine.clients import http_retry
@@ -2887,7 +2969,7 @@ class TestReadAsAsksWhatARunAsks:
         monkeypatch.setattr(http_retry, "get", engine_get)
         engine._read_watched_page("2", 2, "tok-en", 0)
 
-        plex = SimpleNamespace(sections=lambda: [SimpleNamespace(key="2", title="TV")])
+        plex = _fake(PlexClient, sections=lambda: [SimpleNamespace(key="2", title="TV")])
         monkeypatch.setattr(support, "_plex_client", lambda _store: plex)
         monkeypatch.setattr(httpx, "get", tool_get)
         with client.app.state.sessions() as session:
@@ -2949,13 +3031,12 @@ class TestEveryStringIsScrubbed:
             self._check(client.get(path, params=params))
 
     def test_an_error_plex_returns_per_row(self, client, monkeypatch):
-        from types import SimpleNamespace
 
         import shortlist.server.api.support as support
 
         surfaces = [{"title": "Row", "library": "Movies", "error": self._secret()}]
         monkeypatch.setattr(
-            support, "_plex_client", lambda _s: SimpleNamespace(owned_row_surfaces=lambda **_k: surfaces)
+            support, "_plex_client", lambda _s: _fake(PlexClient, owned_row_surfaces=lambda **_k: surfaces)
         )
         _enable(client)
 
