@@ -712,7 +712,7 @@ class TestToolsAreBuiltOnlyWhenNeeded:
 
         result = jobs._HANDLERS["themes.rotate"](state, {})
 
-        assert result == {"targets": 0}
+        assert result == {"targets": 0, "detail": "No theme needed changing"}
         assert calls == []
 
     def test_a_pass_that_only_keeps_or_promotes_never_builds_the_tools(self, sessions):
