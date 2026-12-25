@@ -721,7 +721,8 @@ def validate_row(body: CollectionIn) -> None:
         bad = [c for c in body.req_preferred_languages if not is_language_code(str(c))]
         if bad:
             more = f" (+{len(bad) - 5} more)" if len(bad) > 5 else ""
-            raise RuleError(  # Only the first few, but the rest are COUNTED — otherwise an owner fixes what they
+            raise RuleError(
+                # Only the first few, but the rest are COUNTED — otherwise an owner fixes what they
                 # were shown and is rejected again for values the message implied were fine.
                 (f"req_preferred_languages must be ISO 639-1 codes (two letters, e.g. 'en'); got {bad[:5]}{more}"),
                 safe_to_show=True,

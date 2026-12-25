@@ -2,29 +2,22 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
-from pathlib import Path
 
 import pytest
 from sqlalchemy.orm import sessionmaker
 
-from shortlist.server.db.models import PickRow, SharedRowWatch, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
+from shortlist.server.db.models import PickRow, SharedRowWatch, User, WatchSession
 from shortlist.server.services import report_service
 from shortlist.server.services.report_service import engagement, resolve_outcomes
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def sessions(tmp_path: Path) -> Iterator[sessionmaker]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        factory = make_session_factory(engine)
-        with factory() as session:
-            session.add(User(id=1, plex_account_id=100, username="sarah", slug="sarah", user_type="shared"))
-            session.commit()
-        yield factory
+def sessions(seeded_sessions: sessionmaker):
+    with seeded_sessions() as session:
+        session.add(User(id=1, plex_account_id=100, username="sarah", slug="sarah", user_type="shared"))
+        session.commit()
+    yield seeded_sessions
 
 
 def _pick(tmdb_id: int, *, created: datetime, **fields) -> PickRow:
@@ -114,3 +107,34 @@ def test_the_forty_pick_cut_keeps_the_newest(sessions):
         picks = engagement(session, "all")["people"][0]["picks"]
 
     assert [p["title"] for p in picks] == [f"Film {n}" for n in range(1, 41)]
+
+
+def test_one_persons_outcomes_match_their_share_of_everyones(sessions):
+    """The person's page resolves their titles alone. A play resolves through a rating key that only
+    somebody else's pick records, so the key map must not be narrowed to the person."""
+    now = datetime.now(UTC)
+    with sessions() as session:
+        session.add(User(id=2, plex_account_id=200, username="mike", slug="mike", user_type="shared"))
+        session.add(_pick(550, created=now - timedelta(days=9), max_percent=40))
+        session.flush()
+        mine = session.query(PickRow).one()
+        mine.rating_key, mine.watched_at = 0, now - timedelta(days=8)
+        theirs = _pick(550, created=now - timedelta(days=9), watched_at=now - timedelta(days=8))
+        theirs.user_id = 2
+        session.add(theirs)
+        session.add(
+            WatchSession(
+                plex_account_id=100,
+                session_key="1",
+                rating_key=550,
+                media_type="movie",
+                started_at=now,
+                last_seen_at=now,
+            )
+        )
+        session.commit()
+        everyone = resolve_outcomes(session, None)
+        alone = resolve_outcomes(session, None, user_id=1)
+
+    assert alone == {key: entry for key, entry in everyone.items() if key[0] == 1}
+    assert alone[(1, 550, "movie")]["outcome"] == "watching", "the open play was resolved to the title"

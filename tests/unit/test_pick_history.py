@@ -60,7 +60,6 @@ def add_pick(
     )
     if run is not None and not run.dry_run:
         live_row(session, user.id, row, "1")
-        personal_delivery(session, run.id, user_id=user.id, slug=row)
     session.commit()
 
 
@@ -149,11 +148,17 @@ class TestFirstShownSince:
 
 class TestLatest:
     def test_returns_only_the_newest_real_run_that_wrote_the_row(self, session, alex):
-        add_pick(session, alex, add_run(session, 5), 10)
+        older = add_run(session, 5)
+        add_pick(session, alex, older, 10)
+        personal_delivery(session, older.id, user_id=alex.id, slug="ai-row")
         newest = add_run(session, 2)
         add_pick(session, alex, newest, 20)
         add_pick(session, alex, newest, 21, media="show")
+        personal_delivery(session, newest.id, user_id=alex.id, slug="ai-row")
         add_pick(session, alex, add_run(session, 1, dry_run=True), 30)
-        add_pick(session, alex, add_run(session, 0), 40, row="other-row")
+        elsewhere = add_run(session, 0)
+        add_pick(session, alex, elsewhere, 40, row="other-row")
+        personal_delivery(session, elsewhere.id, user_id=alex.id, slug="other-row")
+        session.commit()
 
         assert DbPickHistory(factory_of(session)).latest("alex", "ai-row") == {key(20), key(21, MediaType.SHOW)}

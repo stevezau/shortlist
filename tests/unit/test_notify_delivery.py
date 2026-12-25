@@ -24,7 +24,6 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
@@ -35,30 +34,8 @@ from shortlist.engine.clients.http_retry import redact
 from shortlist.server import notifications
 from shortlist.server.db.models import Job, Run
 from shortlist.server.services import jobs, notify
-from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
-
-# A real Discord webhook's shape. The token is the second path segment — which is exactly why the
-# PATH is what has to be stripped from any error text, not merely the query string.
-WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/AbCdEf-GhIjKl_MnOpQrStUvWxYz0123456789"
-
-
-@pytest.fixture
-def secrets(tmp_path: Path) -> SecretBox:
-    return SecretBox(tmp_path)
-
-
-@pytest.fixture
-def state(seeded_sessions, secrets):
-    """Minimal app.state: the notify handler needs sessions and a SecretBox, nothing else."""
-    return SimpleNamespace(sessions=seeded_sessions, secrets=secrets, run_service=None)
-
-
-def configure(sessions, secrets, *, url: str = WEBHOOK, enabled: bool = True) -> None:
-    with sessions() as session:
-        store = SettingsStore(session, secrets)
-        store.set("notify.webhook.enabled", enabled)
-        store.set("notify.webhook.url", url)
+from tests.unit.notify_support import WEBHOOK, configure
 
 
 def drain(state) -> int:

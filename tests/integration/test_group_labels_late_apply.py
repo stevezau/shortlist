@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from shortlist.engine import group_labels
 from shortlist.engine.privacy import row_groups_of
-from tests.fakes.fake_plex import FakeUser
 from tests.integration import group_labels_support as trim
 from tests.log_support import captured_messages
 
@@ -20,36 +19,11 @@ _fake_servers = trim._fake_servers
 world = trim.world
 
 
-class _LateApply:
-    def __init__(self, world: trim.World, monkeypatch):
-        self.world = world
-        self.stale: dict[int, tuple[dict[str, str], float]] = {}
-        applied = FakeUser.effective_filters.fget
-
-        def effective_filters(user: FakeUser) -> dict[str, str]:
-            old, until = self.stale.get(user.id, ({}, 0.0))
-            return old if world.clock[0] < until else applied(user)
-
-        monkeypatch.setattr(FakeUser, "effective_filters", property(effective_filters))
-        push = world.state.filter_written
-
-        def filter_written(user: FakeUser, applied_before: dict[str, str]) -> None:
-            # A push makes the PMS re-read every account, so any account it changes is late, not only the written one.
-            users = list(world.state.users.values())
-            before = {u.id: applied_before if u is user else dict(u.effective_filters) for u in users}
-            push(user, applied_before)
-            for other in users:
-                if applied(other) != before[other.id]:
-                    self.hold(other.id, before[other.id])
-
-        monkeypatch.setattr(world.state, "filter_written", filter_written, raising=False)
-
-    def hold(self, account_id: int, old: dict[str, str]) -> None:
-        self.stale[account_id] = (dict(old), self.world.clock[0] + LAG_S)
-
-
-def test_an_account_whose_filter_applies_during_the_wait_is_still_verified(world, monkeypatch):
-    _LateApply(world, monkeypatch).hold(202, {"filterMovies": "", "filterTelevision": ""})
+def test_an_account_whose_filter_applies_during_the_wait_is_still_verified(world):
+    world.state.apply_lag_s = LAG_S
+    # 202's last change is still being applied: the PMS has yet to see any excludes for them.
+    late = world.state.users[202]
+    late.stale_filters, late.stale_until = {"filterMovies": "", "filterTelevision": ""}, world.clock[0] + LAG_S
     ctx, report = world.ctx(), trim._report()
 
     trim._run_step(world, ctx, [world.profile(a) for a in trim.CODES], report)
@@ -57,8 +31,8 @@ def test_an_account_whose_filter_applies_during_the_wait_is_still_verified(world
     assert report.group_verifications == trim.CODES
 
 
-def test_a_trim_that_exposes_a_row_is_caught_and_undone_although_the_filter_applies_late(world, monkeypatch):
-    _LateApply(world, monkeypatch)
+def test_a_trim_that_exposes_a_row_is_caught_and_undone_although_the_filter_applies_late(world):
+    world.state.apply_lag_s = LAG_S
     ctx, report = world.ctx(verified=(201,)), trim._report()
     ctx.plex.invalidate_collections_cache()
     owned = ctx.plex.owned_collections()

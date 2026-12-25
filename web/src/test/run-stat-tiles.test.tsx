@@ -70,9 +70,7 @@ describe("the tiles of a run stopped before anyone's turn", () => {
 /**
  * The REQUESTED tile has to explain its own zero.
  *
- * Audit round 16, 2026-08-18: `requests_pool` / `requests_examined` reached the run stats but nothing
- * read them, so "0 requested" still said nothing — and the guide told the owner to look at numbers
- * the UI never showed. A bare zero reads the same whether nothing was wanted, the floors emptied the
+ * A bare zero reads the same whether nothing was wanted, the floors emptied the
  * pool, or the gate ran out of lookups before reaching anything good. Only the last is actionable,
  * and telling them apart used to mean reading the container log by hand.
  */
@@ -112,8 +110,8 @@ describe("the REQUESTED tile", () => {
     renderTiles({ requests_pool: 400, requests_examined: 100 });
     expect(screen.getByText(/rated 100 of 400/)).toBeInTheDocument();
     // Not "wanted": both numbers are sums of per-row checks, so on a multi-row run they double-count
-    // a title two rows share — while the `requests_wanted` on the same card is distinct. The two
-    // disagreed in print (release review 2026-08-18).
+    // a title two rows share, while the `requests_wanted` on the same card is distinct. Calling both
+    // "wanted" would make the two disagree in print.
     expect(screen.queryByText(/of 400 wanted/)).not.toBeInTheDocument();
   });
 

@@ -24,7 +24,6 @@ A24, NETFLIX_STUDIO = 41077, 171251
 # What TMDB says about real titles (read 2026-10-09).
 BTS = ([DOCUMENTARY, MUSIC], {CONCERT: "concert", 11634: "live performance", CONCERT_FILM: "concert film"})
 A_STAR_IS_BORN = ([MUSIC, DRAMA, ROMANCE], {CONCERT: "concert"})
-SOUNDTRACK_TO_A_COUP = ([36, DOCUMENTARY, MUSIC], {})
 # An anime series, as TMDB's TV endpoints describe it: genres from the TV list, tags under `results`.
 AN_ANIME = ([ANIMATION, 10759], {ANIME: "anime", 10701: "magic"})
 

@@ -4,12 +4,13 @@ Call these at the simulated delivery boundary. Merely inserting a diagnostic run
 or pick does not establish that Plex received it.
 """
 
-from datetime import UTC, timedelta
+from datetime import timedelta
 from types import SimpleNamespace
 
 from sqlalchemy import select
 
 from shortlist.engine.models import EngineConfig
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import (
     Collection,
     Delivery,
@@ -20,6 +21,7 @@ from shortlist.server.db.models import (
     User,
     WatchSession,
 )
+from shortlist.server.services.delivery_snapshots import record_snapshots
 
 
 def live_row(session, user_id, slug, library):
@@ -33,10 +35,14 @@ def live_row(session, user_id, slug, library):
 
 
 def personal_delivery(session, run_id, *, user_id=1, slug="picked", library="1"):
+    """One person's delivery of a row to a library, written by the production ledger.
+
+    Call it once per run and library, after that run's picks are added, and in delivery order: a second call for
+    the same delivery is ignored, and each delivery closes the one before it. Delivery time is the earliest
+    pick's, or the run's start when it has none.
+    """
     session.flush()
     run = session.get(Run, run_id) if run_id is not None else None
-    if run_id is None or (run is not None and run.dry_run):
-        return None
     picks = list(
         session.scalars(
             select(PickRow).where(
@@ -47,87 +53,72 @@ def personal_delivery(session, run_id, *, user_id=1, slug="picked", library="1")
             )
         )
     )
-    user = session.get(User, user_id)
-    ledger = session.get(Delivery, (slug, user.slug, library))
-    when = min(p.created_at.replace(tzinfo=UTC) for p in picks) if picks else run.started_at
-    return _delivery(
+    if run is None:
+        if run_id is None or not picks:
+            return
+        # A delivery happens inside a run, and the ledger records none without it.
+        run = Run(id=run_id, trigger="schedule", status="ok", started_at=min(as_utc(p.created_at) for p in picks))
+        session.add(run)
+    when = min((as_utc(p.created_at) for p in picks), default=as_utc(run.started_at))
+    user_slug = session.get(User, user_id).slug
+    _record(
         session,
-        f"fixture:{run_id}:{user_id}:{slug}:{library}",
-        user.slug,
+        run_id,
+        user_slug,
         slug,
         library,
-        ledger.rating_key if ledger else 1,
-        when,
-        [
-            {
-                "pick_id": p.id,
-                "tmdb_id": p.tmdb_id,
-                "media_type": p.media_type,
-                "rating_key": p.rating_key,
-                "title": p.title or "",
-            }
+        user_id=user_id,
+        delivered_at=when,
+        picks=[
+            {"tmdb_id": p.tmdb_id, "media_type": p.media_type, "rating_key": p.rating_key, "title": p.title or ""}
             for p in picks
         ],
-        user_id=user_id,
     )
 
 
 def shared_delivery(session, run_id, *, slug="staff", library="1", audience=None, muted=()):
+    """A shared row's delivery, from the run's report of it.
+
+    A report with no `delivered_at` is dated to the run's start. That is a convenience for tests, not a
+    production rule: nothing in the app infers a delivery time from the run that reported it.
+    """
     session.flush()
     report = session.get(RunSharedRow, (run_id, slug))
     run = session.get(Run, run_id)
-    if run.dry_run:
-        return None
-    ledger = session.get(Delivery, (slug, f"shared_{slug}", library))
-    return _delivery(
+    _record(
         session,
-        f"fixture:{run_id}:shared:{slug}:{library}",
+        run_id,
         f"shared_{slug}",
         slug,
         library,
-        ledger.rating_key if ledger else 1,
-        report.delivered_at or run.started_at,
-        [dict(p) for p in report.picks],
+        user_id=None,
+        delivered_at=as_utc(report.delivered_at or run.started_at),
+        picks=[dict(p) for p in report.picks],
         audience=audience,
         muted=list(muted),
-        shared=True,
     )
 
 
-def _delivery(session, source, owner, slug, library, rating_key, when, picks, **extra):
-    previous = session.scalar(select(RowDeliverySnapshot).where(RowDeliverySnapshot.source_key == source))
-    if previous is not None:
-        previous.picks = picks
-        previous.delivered_at = when
-        for name, value in extra.items():
-            setattr(previous, name, value)
-    else:
-        previous = RowDeliverySnapshot(
-            source_key=source,
-            user_slug=owner,
-            collection_slug=slug,
-            library_key=library,
-            rating_key=rating_key,
-            delivered_at=when,
-            picks=picks,
-            **extra,
-        )
-        session.add(previous)
-    session.flush()
-    timeline = list(
-        session.scalars(
-            select(RowDeliverySnapshot)
-            .where(
-                RowDeliverySnapshot.user_slug == owner,
-                RowDeliverySnapshot.collection_slug == slug,
-                RowDeliverySnapshot.library_key == library,
-            )
-            .order_by(RowDeliverySnapshot.delivered_at, RowDeliverySnapshot.id)
-        )
+def _record(session, run_id, owner, slug, library, *, user_id, delivered_at, **entry):
+    """Hand `record_snapshots` the breakdown entry a successful delivery of one library would report."""
+    ledger = session.get(Delivery, (slug, owner, library))
+    breakdown = {
+        "row_slug": slug,
+        "library_key": library,
+        "rating_key": ledger.rating_key if ledger else 1,
+        "delivered_at": delivered_at.isoformat(),
+        **entry,
+    }
+    breakdown["delivery_id"] = f"fixture:{run_id}:{owner}:{slug}:{library}"
+    declared = session.scalar(
+        select(RowDeliverySnapshot.picks).where(RowDeliverySnapshot.source_key == breakdown["delivery_id"])
     )
-    for position, snapshot in enumerate(timeline):
-        snapshot.ended_at = timeline[position + 1].delivered_at if position + 1 < len(timeline) else None
-    return previous
+    record_snapshots(session, run_id, owner, [breakdown], user_id=user_id)
+    if declared is not None:
+        # The ledger keeps the first record of a delivery, so picks added after it would silently be on no row.
+        assert {(p["tmdb_id"], p["media_type"]) for p in declared} == {
+            (p["tmdb_id"], p["media_type"]) for p in breakdown["picks"]
+        }, f"declare {breakdown['delivery_id']} once, after all of its picks are added"
 
 
 def watch_session(sessions, account, *, started, offset, rating_key=9001, duration=6_000_000):

@@ -576,13 +576,13 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
     with request.app.state.sessions() as session:
         if session.get(User, user_id) is None:
             raise HTTPException(status_code=404, detail="user not found")
-        outcomes = report_service.resolve_outcomes(session, None)
-        # Filtered on the USER only. An extra `watched_at is not None` test here would be redundant with
-        # `resolve_outcomes`' own gate for the ordinary case and wrong for
+        outcomes = report_service.resolve_outcomes(session, None, user_id=user_id)
+        # Nothing further is filtered out. An extra `watched_at is not None` test here would be redundant
+        # with `resolve_outcomes`' own gate for the ordinary case and wrong for
         # the rest: an entry it lets through — finished, never separately credited — is one the
         # dashboard counts and this page hid, so the two disagreed about the same title. One place
         # decides what an outcome is, and it is not this one.
-        mine = [(key, entry) for key, entry in outcomes.items() if key[0] == user_id]
+        mine = list(outcomes.items())
         namer = report_service.RowNamer(
             session, SettingsStore(session).get("row.name_template") or DEFAULT_ROW_TEMPLATE
         )

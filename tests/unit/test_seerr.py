@@ -741,8 +741,8 @@ class TestWhoAutoApproves:
         assert not u["auto_approve_movies"] and not u["auto_approve_tv"]
 
 
-class TestWhatTheReviewCaught:
-    """Cases from the full-feature architecture review, each pinning a proved defect."""
+class TestUserListingTagPushAndSendEdges:
+    """Edge cases of listing accounts, pushing tags and sending requests, each a way one has gone wrong."""
 
     def _users(self, *rows: dict) -> list[dict]:
         with respx.mock:
