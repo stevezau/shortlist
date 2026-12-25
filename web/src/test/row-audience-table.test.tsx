@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { AudiencePicker } from "@/components/rows/audience-picker";
 import { RowAudienceTable } from "@/components/rows/row-audience-table";
-import type { AccountPrivacy, CollectionInput, User } from "@/lib/types";
+import type { AccountPrivacy, CollectionInput, PrivacyStatus, User } from "@/lib/types";
 
 const users: User[] = Array.from({ length: 35 }, (_, index) => ({
   id: index + 1, username: `person${String(index + 1).padStart(2, "0")}`, display_name: `Viewer ${index + 1}`,
@@ -95,5 +95,24 @@ describe("whether a person's account hides other rows", () => {
 
     expect(within(table).getByText("Shared")).toBeInTheDocument();
     expect(within(table).queryByText("shared")).not.toBeInTheDocument();
+  });
+});
+
+describe("the audience table and a filter Plex is not applying", () => {
+  it("never answers Yes for an account a run saw other people's rows through", () => {
+    const account: AccountPrivacy = {
+      account_id: 1, user_id: 1, user: "person01", display_name: "Viewer 1", slug: "person1", user_type: "shared",
+      state: "hiding", hides: ["shortlist_person2"], missing: [], should_hide: ["shortlist_person2"],
+      other_conditions: [], restriction_profile: "", manage_sharing: true,
+    };
+    const status = {
+      accounts: [account],
+      rows_on_plex: ["shortlist_person2"],
+      enforcement: { measured: true, not_enforced: { person01: ["1"] } },
+    } as unknown as PrivacyStatus;
+    render(<MemoryRouter><RowAudienceTable input={{ audience: "everyone", audience_user_ids: [] }} users={users.slice(0, 1)} libraries={null} accounts={[account]} status={status} privacy="ready" /></MemoryRouter>);
+
+    expect(screen.getByRole("link", { name: /No: rules stored, not applied/ })).toBeInTheDocument();
+    expect(screen.queryByText("Yes")).toBeNull();
   });
 });

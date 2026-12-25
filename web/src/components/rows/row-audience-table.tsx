@@ -5,7 +5,8 @@ import { reachedUsers } from "@/components/rows/row-facts";
 import { PeopleBrowser } from "@/components/rows/people-browser";
 import { Switch } from "@/components/ui/switch";
 import { UserAvatar } from "@/components/user-avatar";
-import type { AccountPrivacy, CollectionInput, PlexLibrary, User } from "@/lib/types";
+import { accountSummary } from "@/lib/privacy-grid";
+import type { AccountPrivacy, CollectionInput, PlexLibrary, PrivacyStatus, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { personName } from "@/lib/user-names";
 import { USER_TYPE_LABEL } from "@/lib/user-profile";
@@ -17,12 +18,19 @@ type HidesAnswer = { text: string; tone: "ok" | "warn" | "muted"; link?: boolean
  * (`api/privacy.py::_account`). It REPORTS what plex.tv said when the privacy endpoint last read it;
  * nothing here judges or changes it.
  */
-function hidesAnswer(account: AccountPrivacy | undefined, privacy: "loading" | "error" | "ready"): HidesAnswer {
+function hidesAnswer(
+  account: AccountPrivacy | undefined,
+  privacy: "loading" | "error" | "ready",
+  status: PrivacyStatus | undefined,
+): HidesAnswer {
   if (privacy === "loading") return { text: "Checking…", tone: "muted" };
   if (privacy === "error" || !account) return { text: "Not checked", tone: "muted" };
   switch (account.state) {
     case "hiding":
-      return { text: "Yes", tone: "ok" };
+      // Stored is not applied: a run can see Plex showing rows the filter excludes.
+      return status && accountSummary(account, status).stored_not_applied > 0
+        ? { text: "No: rules stored, not applied", tone: "warn", link: true }
+        : { text: "Yes", tone: "ok" };
     case "missing":
       return { text: "No: share filter missing", tone: "warn", link: true };
     case "unreadable_filter":
@@ -77,6 +85,7 @@ export function RowAudienceTable({
   libraries,
   accounts,
   privacy,
+  status,
   onSelect,
 }: {
   input: Pick<CollectionInput, "audience" | "audience_user_ids">;
@@ -85,6 +94,8 @@ export function RowAudienceTable({
   libraries: PlexLibrary[] | null;
   accounts: AccountPrivacy[];
   privacy: "loading" | "error" | "ready";
+  /** The whole reading, which says whether Plex is applying what `accounts` stores. */
+  status?: PrivacyStatus;
   /** In Choose people, selection shares this table instead of adding a second roster. */
   onSelect?: (id: number, checked: boolean) => void;
 }) {
@@ -156,6 +167,7 @@ export function RowAudienceTable({
                         answer={hidesAnswer(
                           accounts.find((account) => account.user_id === user.id),
                           privacy,
+                          status,
                         )}
                       />}
                     </td>
