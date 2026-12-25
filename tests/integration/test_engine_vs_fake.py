@@ -27,10 +27,8 @@ from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.clients.plextv import PlexTvClient
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.context import EngineContext
-from shortlist.engine.curator import NullCurator
 from shortlist.engine.delivery import row_marker, strip_marker
 from shortlist.engine.history import ShareTokenWatchSource
-from shortlist.engine.models import EngineConfig as _EngineConfig
 from shortlist.engine.models import (
     HubAnchor,
     MediaType,
@@ -56,14 +54,8 @@ from tests.fakes.fake_plex import (
     show_title,
     tag_name,
 )
-from tests.fakes.file_stores import FileSnapshotStore
+from tests.integration.engine_vs_fake_support import EngineConfig, clients, engine_ctx, roster
 from tests.uvicorn_thread import UvicornThread
-
-
-def EngineConfig(**kwargs) -> _EngineConfig:
-    """The engine config with no share-filter waits: the engine defaults are a real server's 30 s and 45 s."""
-    return _EngineConfig(filter_flush_gap_s=0.0, filter_apply_wait_s=0.0, **kwargs)
-
 
 pytestmark = pytest.mark.integration
 
@@ -165,19 +157,14 @@ def fakes(_fake_servers):
 
 def test_engine_run_end_to_end(fakes, tmp_path):
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
+    plex, plextv = clients(state, pms_url)
     assert plex.machine_id == state.machine_id
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        # row_size is wide enough that a both-types watcher gets picks of both types — a narrow
-        # row can fill up with movies alone and never exercise cross-library delivery.
-        #
-        # `rows=` is explicit ON PURPOSE. Left empty, `_promote_phase`'s title->spec map is empty and
-        # every collection falls to the no-spec fallback — so this test's Home-flag matrix, the
-        # load-bearing privacy assertion in the file, would validate the fallback instead of the
-        # spec-carrying branch a real server always takes, and a placement-decoding regression would
-        # be invisible here.
-        config=EngineConfig(
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(
             row_size=12,
             min_history=5,
             candidates_pre_rank=40,
@@ -185,22 +172,8 @@ def test_engine_run_end_to_end(fakes, tmp_path):
             rows=[RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=12)],
             rows_defined=True,
         ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
-    users = [
-        UserProfile(
-            username=u.username,
-            plex_account_id=u.id,
-            user_type=UserType.MANAGED if u.home else UserType.SHARED,
-        )
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv, home_as=UserType.MANAGED)
     assert [u.username for u in users] == ["sarah", "mike", "jess"]
 
     report = engine_run(ctx, users)
@@ -325,8 +298,7 @@ def test_engine_run_deletes_a_genuine_unlabelled_orphan_end_to_end(fakes, tmp_pa
     run together against the shape Plex actually serves.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
 
     # What a run that died between `create()` and the label write leaves behind: our invisible title
     # marker, and no label at all. With no label, NO `label!=` share filter can hide it, so every
@@ -341,8 +313,12 @@ def test_engine_run_deletes_a_genuine_unlabelled_orphan_end_to_end(fakes, tmp_pa
         labels=[],
     )
 
-    ctx = EngineContext(
-        config=EngineConfig(
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(
             row_size=12,
             min_history=5,
             candidates_pre_rank=40,
@@ -350,18 +326,8 @@ def test_engine_run_deletes_a_genuine_unlabelled_orphan_end_to_end(fakes, tmp_pa
             rows=[RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=12)],
             rows_defined=True,
         ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile
-    ]
+    users = roster(plextv)
 
     report = engine_run(ctx, users)
 
@@ -403,22 +369,15 @@ def test_a_row_builds_in_every_movie_library_with_that_librarys_own_rating_keys(
     """
     state, pms_url, _tmdb_app = fakes
     movies_4k = _add_4k_movie_library(state)
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
 
     report = engine_run(ctx, users)
     assert report.ok, [(u.username, u.error) for u in report.users]
@@ -466,10 +425,13 @@ def test_two_per_person_rows_share_one_label_and_are_both_hidden(fakes, tmp_path
     carry the user's single label, so one `label!=` exclude on everyone else hides the whole set —
     and every row is promoted and filterable. This is the core of the collections feature."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(
             row_size=12,
             min_history=5,
             candidates_pre_rank=40,
@@ -479,18 +441,8 @@ def test_two_per_person_rows_share_one_label_and_are_both_hidden(fakes, tmp_path
                 RowSpec(slug="gems", name_template="Hidden Gems", size=8),
             ],
         ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
 
     report = engine_run(ctx, users)
     assert report.ok, [(u.username, u.error) for u in report.users]
@@ -526,16 +478,13 @@ def test_the_owners_own_row_is_built_from_their_history_and_hidden_from_everyone
         skip must not be mistaken for "this row needs no hiding".
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     owner = UserProfile(
         username=state.owner_username,
@@ -589,8 +538,7 @@ def test_the_owners_history_is_never_confused_with_a_shared_users(fakes, tmp_pat
     server token plex.tv minted for her share. Route either token to the wrong account and the owner's
     row becomes someone else's picks."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     source = ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token)
 
     owner_items = source.fetch(
@@ -620,21 +568,15 @@ def _shared_rows(plex: PlexClient, label: str) -> list:
     return [row for row in plex.owned_collections().values() if row.label.lower() == label.lower()]
 
 
-def _run(plex, plextv, tmp_path, rows, owner_token) -> tuple:
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=rows),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+def _run(state, plex, plextv, tmp_path, rows) -> tuple:
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=rows),
     )
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
     return ctx, users, engine_run(ctx, users)
 
 
@@ -644,9 +586,9 @@ def test_shared_row_is_public_built_from_aggregate_and_never_excluded(fakes, tmp
     'because you watched'). The per-person rows keep their private label and excludes as before."""
     state, pms_url, _tmdb_app = fakes
     _watch(state, 202, 301)  # mike now shares show 301 with sarah -> it clears the 2-watcher floor
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     _ctx, _users, report = _run(
+        state,
         plex,
         plextv,
         tmp_path,
@@ -654,7 +596,6 @@ def test_shared_row_is_public_built_from_aggregate_and_never_excluded(fakes, tmp
             RowSpec(slug="picked", name_template="", size=12),
             RowSpec(slug="popular", name_template="Popular on this server", size=6, shared=True),
         ],
-        state.owner_token,
     )
     assert report.ok, [(u.username, u.error) for u in report.users]
 
@@ -708,23 +649,16 @@ def test_a_shared_rows_description_is_set_and_then_handed_back(fakes, tmp_path):
     )
 
     def run(row: RowSpec, delivered_details: dict) -> RunReport:
-        plex = PlexClient(pms_url, state.owner_token)
-        plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-        ctx = EngineContext(
-            config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=[row]),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+        plex, plextv = clients(state, pms_url)
+        ctx = engine_ctx(
+            state,
+            plex,
+            plextv,
+            tmp_path,
+            EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=[row]),
             delivered_details=delivered_details,
         )
-        users = [
-            UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-            for u in plextv.list_users()
-            if not u.restriction_profile
-        ]
+        users = roster(plextv)
         report = engine_run(ctx, users)
         assert report.ok, [(u.username, u.error) for u in report.users]
         return report
@@ -752,15 +686,14 @@ def test_a_solo_watched_title_never_reaches_a_shared_row(fakes, tmp_path):
     written at all — so one person's viewing can never shape (or appear in) a public row. The
     seeded fixture has zero sarah/mike overlap, so min_watchers=2 (the enforced minimum) skips it."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     # min_watchers=1 is even floored to 2 in the engine, so a lone watcher still can't get through.
     _ctx, _users, report = _run(
+        state,
         plex,
         plextv,
         tmp_path,
         [RowSpec(slug="popular", name_template="Popular", size=6, shared=True, min_watchers=1)],
-        state.owner_token,
     )
     assert not _shared_rows(plex, "shortlist__shared_popular")
 
@@ -779,20 +712,15 @@ def test_a_run_scoped_to_one_person_leaves_shared_rows_alone(fakes, tmp_path):
     reports "only 1 person is in this row's audience, it can never build" about a healthy row.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     _watch(state, 202, 301)  # sarah + mike overlap, so the row WOULD build on a full run
     spec = RowSpec(slug="popular", name_template="Popular", size=6, shared=True)
-    ctx = EngineContext(
-        config=EngineConfig(
-            row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=[spec], users_scoped=True
-        ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=[spec], users_scoped=True),
     )
 
     report = engine_run(ctx, [UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)])
@@ -812,22 +740,19 @@ def test_a_shared_row_that_can_never_build_says_so_instead_of_just_skipping(fake
     "only 1 person is in this row's audience" is the literal truth. The scoped-run counterpart is
     the test above."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(
             row_size=12,
             min_history=5,
             candidates_pre_rank=40,
             max_seeds=12,
             rows=[RowSpec(slug="popular", name_template="Popular", size=6, shared=True)],
         ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
     only_user = [UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)]
 
@@ -853,14 +778,13 @@ def test_shared_row_restricted_to_a_subset_is_hidden_from_the_rest(fakes, tmp_pa
     outsiders machinery a private row uses, generalized to an arbitrary audience (Phase D)."""
     state, pms_url, _tmdb_app = fakes
     _watch(state, 202, 301)  # sarah + mike both watched 301 -> the staff aggregate has content
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     _ctx, _users, report = _run(
+        state,
         plex,
         plextv,
         tmp_path,
         [RowSpec(slug="staff", name_template="Staff Picks", size=6, shared=True, audience={201, 202})],
-        state.owner_token,
     )
     assert report.ok, [(u.username, u.error) for u in report.users]
     assert _shared_rows(plex, "shortlist__shared_staff")
@@ -877,9 +801,9 @@ def test_a_per_person_row_only_builds_for_its_audience(fakes, tmp_path):
     """A per-person row restricted to a subset is built ONLY for those people; others get no such
     row (and privacy is untouched — it's just not created for them)."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     _ctx, _users, report = _run(
+        state,
         plex,
         plextv,
         tmp_path,
@@ -887,7 +811,6 @@ def test_a_per_person_row_only_builds_for_its_audience(fakes, tmp_path):
             RowSpec(slug="picked", name_template="", size=12),
             RowSpec(slug="gems", name_template="Hidden Gems", size=8, audience={201}),  # sarah only
         ],
-        state.owner_token,
     )
     assert report.ok, [(u.username, u.error) for u in report.users]
 
@@ -913,22 +836,15 @@ def test_a_run_heals_the_leaking_rows_a_previous_version_left_behind(fakes, tmp_
     already on the server. Patching the contents in place is not enough — the subtype is sticky.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
 
     # The broken state the old code produced: show-subtype collections sitting in the MOVIE
     # library, promoted onto everyone's Home, with the excludes correctly in place on plex.tv.
@@ -993,17 +909,15 @@ def test_a_bad_night_upstream_does_not_destroy_an_established_row(fakes, tmp_pat
     (and Plex would hand the rebuilt one a new id, so it would vanish and reappear on Home).
     """
     state, pms_url, tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     tmdb = TmdbClient("test-key")
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         tmdb=tmdb,
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
 
@@ -1039,16 +953,13 @@ def test_a_stranded_row_is_removed_even_from_a_user_who_produces_no_picks(fakes,
     to run for every user on every run, picks or no picks.
     """
     state, pms_url, tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     mike = UserProfile(username="mike", plex_account_id=202, user_type=UserType.SHARED)
 
@@ -1089,13 +1000,16 @@ def test_a_cold_user_set_to_skip_loses_the_row_they_already_have(fakes, tmp_path
     the real delivery path before the removal means anything.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     rows = [RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=12)]
 
     def context(**overrides) -> EngineContext:
-        return EngineContext(
-            config=EngineConfig(
+        return engine_ctx(
+            state,
+            plex,
+            plextv,
+            tmp_path,
+            EngineConfig(
                 row_size=12,
                 candidates_pre_rank=40,
                 max_seeds=12,
@@ -1103,12 +1017,6 @@ def test_a_cold_user_set_to_skip_loses_the_row_they_already_have(fakes, tmp_path
                 rows_defined=True,
                 **overrides,
             ),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
         )
 
     sarah = next(
@@ -1138,10 +1046,13 @@ def test_a_cold_user_set_to_skip_still_gets_the_popular_row_from_a_row_that_want
     """Per-row beats global, on a real server: one row skips, its sibling still delivers popular
     titles. Global-only could not express this, which is half the point of the issue."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(
             row_size=6,
             min_history=999,  # everybody is cold
             candidates_pre_rank=40,
@@ -1154,12 +1065,6 @@ def test_a_cold_user_set_to_skip_still_gets_the_popular_row_from_a_row_that_want
             ],
             rows_defined=True,
         ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
     sarah = next(
         UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
@@ -1184,16 +1089,13 @@ def test_a_stranded_row_is_removed_even_when_tmdb_errors_out(fakes, tmp_path):
     anything that can fail, and this test pins that ordering.
     """
     state, pms_url, tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     mike = UserProfile(username="mike", plex_account_id=202, user_type=UserType.SHARED)
 
@@ -1233,16 +1135,13 @@ def test_a_leaking_row_is_swept_even_when_its_owner_is_not_in_the_run(fakes, tmp
     run reporting green. The sweep is driven by the SERVER, not by tonight's roster.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
 
     stranded = FakeCollection(
@@ -1274,16 +1173,13 @@ def test_a_leaking_row_is_swept_even_when_its_owner_is_not_in_the_run(fakes, tmp
 def test_the_sweep_runs_even_when_every_user_is_paused(fakes, tmp_path):
     """`paused_all` makes the user list empty. A leak must still be cleaned up."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(),
     )
     stranded = FakeCollection(
         rating_key=99006,
@@ -1307,13 +1203,16 @@ def test_a_dry_run_reports_the_sweep_without_touching_the_server(fakes, tmp_path
     """The preview an owner reads before authorising a destructive change must be exact — and
     must change nothing."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
 
     def ctx_for(*, name: str, size: int, dry_run: bool) -> EngineContext:
-        return EngineContext(
-            config=EngineConfig(
+        return engine_ctx(
+            state,
+            plex,
+            plextv,
+            tmp_path,
+            EngineConfig(
                 row_size=size,
                 min_history=5,
                 candidates_pre_rank=40,
@@ -1322,12 +1221,6 @@ def test_a_dry_run_reports_the_sweep_without_touching_the_server(fakes, tmp_path
                 rows_defined=True,
                 dry_run=dry_run,
             ),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
         )
 
     # A healthy row for the dry run to have something to retitle and refill.
@@ -1367,16 +1260,13 @@ def test_a_sweep_that_fails_part_way_aborts_the_run_and_still_audits_what_it_del
     would make "whose row did you delete at 03:31" unanswerable (plex-safety rule 10).
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5),
     )
     for rating_key, slug, section_id in ((99008, "mike", state.section_id), (99009, "sarah", state.section_id)):
         state.collections[rating_key] = FakeCollection(
@@ -1429,16 +1319,13 @@ def test_a_row_created_before_a_mid_delivery_failure_is_still_excluded_on_every_
     `label!=` governs.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
 
     # sarah watches both types, so she gets a row in each library. Blow up on the SECOND create.
@@ -1486,16 +1373,13 @@ def test_every_account_that_shares_the_server_gets_the_excludes_not_just_the_man
     users): a run that processes ONE user must still hide that user's new row from everyone.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
 
     # Only sarah is processed. mike and the jess share the server but are not in this run.
@@ -1529,16 +1413,13 @@ def test_a_user_who_is_no_longer_shared_with_does_not_block_everyone_elses_rows(
     dead row makes every OTHER user's row go unpromoted — every night, forever.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         known_slugs={201: "sarah", 999888: "ghost"},
     )
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
@@ -1564,16 +1445,13 @@ def test_a_user_who_renamed_themselves_is_not_hidden_from_their_own_row(fakes, t
     vanish from their Home permanently.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         known_slugs={201: "sarah", 202: "mike"},
     )
 
@@ -1607,23 +1485,16 @@ def test_each_users_row_contains_only_their_own_picks(fakes, tmp_path):
     Every user's row must therefore carry a title no other row in that library uses.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         known_slugs={201: "sarah", 202: "mike", 203: "jess"},
     )
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
 
     report = engine_run(ctx, users)
     assert report.ok, [(u.username, u.error) for u in report.users]
@@ -1651,23 +1522,16 @@ def test_migration_night_rebuilds_every_shared_row_in_one_run(fakes, tmp_path):
     those items from its siblings. If the code is right under that, it is right either way.)
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         known_slugs={201: "sarah", 202: "mike", 203: "jess"},
     )
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
 
     # The legacy state: every user's row titled the same, in the same library, sharing one tag.
     legacy = {}
@@ -1722,10 +1586,13 @@ def test_delivery_records_the_rating_key_of_the_collection_it_built(fakes, tmp_p
     not merely that the field is populated.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(
             row_size=12,
             min_history=5,
             candidates_pre_rank=40,
@@ -1733,22 +1600,8 @@ def test_delivery_records_the_rating_key_of_the_collection_it_built(fakes, tmp_p
             rows=[RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=12)],
             rows_defined=True,
         ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
-    users = [
-        UserProfile(
-            username=u.username,
-            plex_account_id=u.id,
-            user_type=UserType.MANAGED if u.home else UserType.SHARED,
-        )
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv, home_as=UserType.MANAGED)
 
     report = engine_run(ctx, users)
 
@@ -1774,16 +1627,13 @@ def test_a_row_that_loses_most_of_its_titles_stays_the_same_plex_collection(fake
     title) lost its settings. The row must come out of the run as the SAME collection, holding the
     new titles."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
     assert engine_run(ctx, [sarah]).ok
@@ -1807,18 +1657,13 @@ def test_a_row_that_loses_most_of_its_titles_stays_the_same_plex_collection(fake
 
 
 def _renaming_ctx(state, pms_url, tmp_path, rows, ledger=None) -> EngineContext:
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    return EngineContext(
-        config=EngineConfig(
-            row_size=8, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=rows, rows_defined=True
-        ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    return engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=8, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=rows, rows_defined=True),
         delivered_keys=ledger or {},
     )
 
@@ -1959,16 +1804,14 @@ def test_a_rows_description_and_sort_title_reach_plex_and_clearing_them_hands_ba
     def run(row: RowSpec, delivered_details: dict) -> RunReport:
         plex = PlexClient(pms_url, state.owner_token)  # a client per run, as the server builds one
         plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-        ctx = EngineContext(
-            config=EngineConfig(
+        ctx = engine_ctx(
+            state,
+            plex,
+            plextv,
+            tmp_path,
+            EngineConfig(
                 row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=[row], rows_defined=True
             ),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
             delivered_details=delivered_details,
         )
         report = engine_run(ctx, [UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)])
@@ -2008,16 +1851,13 @@ def test_a_new_row_is_already_hidden_from_library_browse_before_it_is_promoted(f
     """Over the real request shapes: the early hide must actually land, not just be attempted. Every
     other test promotes, and promote() hides again, so a hide that silently failed would pass them all."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     modes_at_promotion: dict[int, int] = {}
     promote = PlexClient.promote
@@ -2046,16 +1886,19 @@ def test_a_scoped_run_never_rebuilds_another_row_as_itself(fakes, tmp_path):
     Found by running a scoped build against a real PMS, where the second row's collection vanished.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     rows = [
         RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=8),
         RowSpec(slug="gems", name_template="Hidden Gems", size=8),
     ]
 
     def ctx_for(build_only):
-        return EngineContext(
-            config=EngineConfig(
+        return engine_ctx(
+            state,
+            plex,
+            plextv,
+            tmp_path,
+            EngineConfig(
                 row_size=8,
                 min_history=5,
                 candidates_pre_rank=40,
@@ -2064,19 +1907,9 @@ def test_a_scoped_run_never_rebuilds_another_row_as_itself(fakes, tmp_path):
                 rows_defined=True,
                 build_only=build_only,
             ),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
         )
 
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
 
     # Row A's own cron fires first — the ordinary state of a server with per-row schedules, where a
     # newly added row has not been built yet.
@@ -2108,14 +1941,17 @@ def test_a_muted_unrenderable_row_is_not_taken_over_by_another_row(fakes, tmp_pa
     the live one with it.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     seeded = RowSpec(slug="because", name_template="Because you watched {top_seed}", size=8)
     gems = RowSpec(slug="gems", name_template="Hidden Gems", size=8)
 
     def ctx_for(rows):
-        return EngineContext(
-            config=EngineConfig(
+        return engine_ctx(
+            state,
+            plex,
+            plextv,
+            tmp_path,
+            EngineConfig(
                 row_size=8,
                 min_history=5,
                 candidates_pre_rank=40,
@@ -2123,25 +1959,10 @@ def test_a_muted_unrenderable_row_is_not_taken_over_by_another_row(fakes, tmp_pa
                 rows=rows,
                 rows_defined=True,
             ),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
         )
 
     def users_now(overrides=None):
-        return [
-            UserProfile(
-                username=u.username,
-                plex_account_id=u.id,
-                user_type=UserType.SHARED,
-                row_overrides=overrides or {},
-            )
-            for u in sorted(plextv.list_users(), key=lambda u: u.id)
-            if not u.restriction_profile  # the server never passes the engine a profiled account
-        ]
+        return roster(plextv, row_overrides=overrides or {})
 
     # Build the {top_seed} row, then mute it — its collection stays, because its title cannot be
     # rendered to match.
@@ -2170,28 +1991,19 @@ def test_a_multi_row_user_gets_a_rename_in_place_that_counting_could_never_do(fa
     The ledger names the exact object, so the rename works however many rows the user has.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
 
     def ctx_for(rows, delivered_keys=None):
-        return EngineContext(
-            config=EngineConfig(
-                row_size=8, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=rows, rows_defined=True
-            ),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+        return engine_ctx(
+            state,
+            plex,
+            plextv,
+            tmp_path,
+            EngineConfig(row_size=8, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=rows, rows_defined=True),
             delivered_keys=delivered_keys or {},
         )
 
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
     before_rows = [
         RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=8),
         RowSpec(slug="gems", name_template="Hidden Gems", size=8),
@@ -2234,32 +2046,25 @@ def test_a_ledger_key_naming_another_row_cannot_hijack_it_mid_run(fakes, tmp_pat
     without needing to provoke id reuse.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     rows = [
         RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=8),
         RowSpec(slug="gems", name_template="Hidden Gems", size=8),
     ]
 
     def ctx_for(these_rows, delivered_keys=None):
-        return EngineContext(
-            config=EngineConfig(
+        return engine_ctx(
+            state,
+            plex,
+            plextv,
+            tmp_path,
+            EngineConfig(
                 row_size=8, min_history=5, candidates_pre_rank=40, max_seeds=12, rows=these_rows, rows_defined=True
             ),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
             delivered_keys=delivered_keys or {},
         )
 
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
     assert engine_run(ctx_for(rows), users).ok
 
     slug = users[0].slug
@@ -2292,16 +2097,19 @@ def test_a_managed_user_with_a_parental_profile_is_left_out_of_the_filters(fakes
     that account's filters are not written.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
 
     kid = next(u for u in state.users.values() if u.home)
     kid.restricted = True
     kid.restriction_profile = "little_kid"
     before = dict(next(u for u in plextv.list_users() if u.id == kid.id).filters)
 
-    ctx = EngineContext(
-        config=EngineConfig(
+    ctx = engine_ctx(
+        state,
+        plex,
+        PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0),
+        tmp_path,
+        EngineConfig(
             row_size=8,
             min_history=5,
             candidates_pre_rank=40,
@@ -2309,18 +2117,8 @@ def test_a_managed_user_with_a_parental_profile_is_left_out_of_the_filters(fakes
             rows=[RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=8)],
             rows_defined=True,
         ),
-        plex=plex,
-        plextv=PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0),
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
+    users = roster(plextv)
 
     report = engine_run(ctx, users)
 
@@ -2342,15 +2140,18 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
     supplies it as the server does.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     history = ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token)
 
     kid = state.users[204]  # `older_kid` — the profile that DOES see collections on a real server
     assert kid.restriction_profile == "older_kid"
 
-    ctx = EngineContext(
-        config=EngineConfig(
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(
             row_size=8,
             min_history=5,
             candidates_pre_rank=40,
@@ -2358,19 +2159,14 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
             rows=[RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=8)],
             rows_defined=True,
         ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
         history_source=history,
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
     # What the server always supplies: the PMS as ONE user sees it. Mirrors
     # `ContextBuilder._pms_for_user`, including its jess fallback for a managed account that was
     # never separately shared — which is precisely the archetype here.
     ctx.pms_for_user = lambda profile: PlexClient(pms_url, token) if (token := history._token_for(profile)) else None
 
-    report = engine_run(ctx, _users(plextv))
+    report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
     # It looked — and that fact is recorded separately from the findings, so a run that never got
     # here cannot publish an empty result and clear a live alert.
@@ -2385,16 +2181,13 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
 def test_a_run_that_never_reaches_the_privacy_phase_is_not_recorded_as_having_measured(fakes, tmp_path):
     """The other half of the guard, at the level that actually sets it."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(rows=[RowSpec(slug="picked", name_template="x", size=8)], rows_defined=True),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(rows=[RowSpec(slug="picked", name_template="x", size=8)], rows_defined=True),
     )
     # Fail the PMS read the SWEEP makes, not the one `run()` makes before it — the sweep fails
     # CLOSED and returns a report rather than raising, and that returned report is exactly the shape
@@ -2417,10 +2210,13 @@ def test_a_run_that_never_reaches_the_privacy_phase_is_not_recorded_as_having_me
 
 
 def _rating_ctx(state, pms_url, tmp_path, *, dislike_threshold):
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    return EngineContext(
-        config=EngineConfig(
+    plex, plextv = clients(state, pms_url)
+    return engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(
             row_size=12,
             min_history=5,
             candidates_pre_rank=40,
@@ -2431,25 +2227,7 @@ def _rating_ctx(state, pms_url, tmp_path, *, dislike_threshold):
             rows=[RowSpec(slug="picked", name_template="✨ {library_name} Picked for You", size=12)],
             rows_defined=True,
         ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     ), plextv
-
-
-def _users(plextv):
-    return [
-        UserProfile(
-            username=u.username,
-            plex_account_id=u.id,
-            user_type=UserType.MANAGED if u.home else UserType.SHARED,
-        )
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile  # the server never passes the engine a profiled account
-    ]
 
 
 def _seed_titles(report, slug: str) -> set[str]:
@@ -2473,7 +2251,7 @@ class TestPlexRatingsEndToEnd:
         state.rate(201, self.DISLIKED, 2.0)  # sarah, one star
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         assert report.ok, [(u.username, u.error) for u in report.users]
         seeds = _seed_titles(report, "sarah")
@@ -2488,7 +2266,7 @@ class TestPlexRatingsEndToEnd:
         state.rate(201, self.DISLIKED, 2.0)
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=None)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         assert self.DISLIKED_TITLE in _seed_titles(report, "sarah")
 
@@ -2497,7 +2275,7 @@ class TestPlexRatingsEndToEnd:
         state.rate(201, self.DISLIKED, 10.0)  # five stars
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         assert self.DISLIKED_TITLE in _seed_titles(report, "sarah")
 
@@ -2511,7 +2289,7 @@ class TestPlexRatingsEndToEnd:
         state.rate(202, both_watched, 2.0)  # mike hates it; sarah has not rated it
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         mike_seeds = _seed_titles(report, "mike")
         assert mike_seeds and show_title(1) not in mike_seeds, "mike's own rating must act on mike"
@@ -2526,7 +2304,7 @@ class TestPlexRatingsEndToEnd:
         state.rate(201, self.DISLIKED, 1.6)
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         assert self.DISLIKED_TITLE in _seed_titles(report, "sarah")
 
@@ -2537,7 +2315,7 @@ class TestPlexRatingsEndToEnd:
         state.rate(201, self.DISLIKED, 2.0)
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         sarah = next(u for u in report.users if u.slug == "sarah")
         recent = sarah.trace["history"]["recent"]
@@ -2554,7 +2332,7 @@ class TestPlexRatingsEndToEnd:
         state.rate(201, self.DISLIKED, 2.0)
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         sarah = next(u for u in report.users if u.slug == "sarah")
         assert sarah.trace["history"]["ratings"] == {
@@ -2576,7 +2354,7 @@ class TestPlexRatingsEndToEnd:
         state.rate(201, 107, 2.0)  # ...and one real 1-star among them
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         ratings = next(u for u in report.users if u.slug == "sarah").trace["history"]["ratings"]
         assert ratings["enabled"] is True, "the setting WAS on — the trace must not read as switched off"
@@ -2591,7 +2369,7 @@ class TestPlexRatingsEndToEnd:
         state.rate(201, self.DISLIKED, 2.0)
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=None)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         ratings = next(u for u in report.users if u.slug == "sarah").trace["history"]["ratings"]
         assert ratings["enabled"] is False
@@ -2619,7 +2397,7 @@ class TestPlexRatingsCannotReachSharedRows:
             RowSpec(slug="popular", name_template="Popular on this server", size=6, shared=True),
         ]
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         assert report.ok, [(u.username, u.error) for u in report.users]
         assert show_title(1) not in _seed_titles(report, "sarah"), "her own row must respect her rating"
@@ -2649,10 +2427,13 @@ class TestTrustIsJudgedPerPersonNotPerRow:
             state.rate(201, 101 + offset, value)
         # … and one whole low rating on a SHOW. Taken alone the show slice looks like a real rater.
         state.rate(201, 301, 2.0)
-        plex = PlexClient(pms_url, state.owner_token)
-        plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-        ctx = EngineContext(
-            config=EngineConfig(
+        plex, plextv = clients(state, pms_url)
+        ctx = engine_ctx(
+            state,
+            plex,
+            plextv,
+            tmp_path,
+            EngineConfig(
                 row_size=12,
                 min_history=5,
                 candidates_pre_rank=40,
@@ -2662,18 +2443,8 @@ class TestTrustIsJudgedPerPersonNotPerRow:
                 rows=[RowSpec(slug="tv", name_template="TV", size=12, media="show")],
                 rows_defined=True,
             ),
-            plex=plex,
-            plextv=plextv,
-            tmdb=TmdbClient("test-key"),
-            history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-            curator=NullCurator(),
-            snapshots=FileSnapshotStore(tmp_path / "snapshots"),
         )
-        users = [
-            UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-            for u in sorted(plextv.list_users(), key=lambda u: u.id)
-            if not u.restriction_profile  # the server never passes the engine a profiled account
-        ]
+        users = roster(plextv)
 
         report = engine_run(ctx, users)
 
@@ -2691,7 +2462,7 @@ class TestTrustIsJudgedPerPersonNotPerRow:
         state.rate(201, 301, 2.0)
         ctx, plextv = _rating_ctx(state, pms_url, tmp_path, dislike_threshold=2.0)
 
-        report = engine_run(ctx, _users(plextv))
+        report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 
         sarah = next(u for u in report.users if u.slug == "sarah")
         seeds = {s["title"] for s in sarah.trace.get("seeds", [])}
@@ -2840,16 +2611,13 @@ def test_an_account_left_alone_keeps_its_own_filter_and_everyone_else_still_hide
     3. The run still promotes. One account nobody wants managed cannot be a promotion blocker.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
 
     # Account 203 already carries an allow-only list of its owner's AND an exclude of ours from an
@@ -2883,16 +2651,13 @@ def test_leaving_an_account_alone_is_a_no_op_on_the_second_run(fakes, tmp_path):
     """Steady state writes nothing. Without this the nightly run would re-write the same filter for
     ever, and every run's audit would claim a change that never happened."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     state.users[203].filters["filterMovies"] = "label=Kids%20Safe|label!=Shortlist_sarah"
     ctx.unmanaged_account_ids = {203}
@@ -2915,16 +2680,13 @@ def test_leaving_an_account_alone_does_not_make_that_persons_own_row_public(fake
     of the setting is the obvious wrong implementation.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     # mike is left alone AND still gets a row of his own.
     ctx.unmanaged_account_ids = {202}
@@ -2966,16 +2728,13 @@ def test_an_account_that_is_both_switched_off_and_left_alone_keeps_the_shared_ro
     away from someone outside its audience, so it survives both switches.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
     )
     # 203 is switched off in Shortlist AND left alone, and already carries both kinds of exclude.
     state.users[203].filters["filterMovies"] = "label!=shortlist__shared_date_night,Shortlist_sarah|label=Kids"
@@ -3008,17 +2767,14 @@ def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, tmp_path
     which is precisely the difference between "stored" and "enforced".
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
 
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )
 
@@ -3047,16 +2803,13 @@ def test_a_filter_plex_stores_but_ignores_is_caught_and_reported(fakes, tmp_path
 
 
 def _privacy_ctx(state, pms_url, tmp_path):
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )
     return ctx, plex
@@ -3110,16 +2863,13 @@ def test_a_server_that_enforces_its_filters_reports_nothing(fakes, tmp_path):
     """The other half: on a healthy server this check must be silent, or it is noise that gets
     ignored on the one night it matters."""
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
@@ -3145,10 +2895,9 @@ def test_a_run_leaves_a_scheduled_off_row_hidden_and_intact(fakes, tmp_path):
     membership write on a large TV library, nightly, for a row nobody can see).
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     rows = [RowSpec(slug="picked", name_template="Picked for You", size=8)]
-    ctx, users, report = _run(plex, plextv, tmp_path, rows, state.owner_token)
+    ctx, users, report = _run(state, plex, plextv, tmp_path, rows)
     assert report.ok
 
     target = next(u for u in users if any(r.slug == u.slug and r.status == "ok" and r.picks for r in report.users))
@@ -3195,13 +2944,12 @@ def test_a_scoped_run_does_not_resurrect_a_scheduled_off_seeded_row(fakes, tmp_p
     re-rendered — which is exactly why that test did not catch this.
     """
     state, pms_url, _tmdb_app = fakes
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
+    plex, plextv = clients(state, pms_url)
     rows = [
         RowSpec(slug="picked", name_template="Picked for You", size=6),
         RowSpec(slug="seeded", name_template="Because you watched {top_seed}", size=6),
     ]
-    ctx, users, report = _run(plex, plextv, tmp_path, rows, state.owner_token)
+    ctx, users, report = _run(state, plex, plextv, tmp_path, rows)
     assert report.ok
 
     target = next(u for u in users if any(r.slug == u.slug and r.status == "ok" and r.picks for r in report.users))
@@ -3298,10 +3046,13 @@ def test_two_labels_go_on_in_one_write_and_do_not_disturb_a_foreign_label(fakes)
 
 
 def _placement_ctx(state, pms_url, tmp_path, rows):
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(
             row_size=12,
             min_history=5,
             candidates_pre_rank=40,
@@ -3310,18 +3061,8 @@ def _placement_ctx(state, pms_url, tmp_path, rows):
             rows_defined=True,
             manage_shelf_order=True,
         ),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
     )
-    users = [
-        UserProfile(username=u.username, plex_account_id=u.id, user_type=UserType.SHARED)
-        for u in sorted(plextv.list_users(), key=lambda u: u.id)
-        if not u.restriction_profile
-    ]
+    users = roster(plextv)
     return plex, ctx, users
 
 
@@ -3461,16 +3202,13 @@ def test_an_allow_list_account_gets_a_full_row_it_can_see_and_nobody_elses(fakes
         show.content_rating = "TV-Y" if key % 2 == 0 else "TV-MA"
     state.users[201].filters["filterMovies"] = "contentRating=G"
     state.users[201].filters["filterTelevision"] = "contentRating=TV-Y"
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=12, min_history=5, candidates_pre_rank=40, max_seeds=12),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )
     sarah = UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED)
@@ -3510,16 +3248,13 @@ def test_a_cold_start_allow_list_account_gets_only_titles_it_can_see(fakes, tmp_
         show.content_rating = "TV-Y" if key % 2 == 0 else "TV-MA"
     state.users[203].filters["filterMovies"] = "contentRating=G"
     state.users[203].filters["filterTelevision"] = "contentRating=TV-Y"
-    plex = PlexClient(pms_url, state.owner_token)
-    plextv = PlexTvClient(state.owner_token, plex.machine_id, min_write_interval=0.0)
-    ctx = EngineContext(
-        config=EngineConfig(row_size=6, min_history=5, candidates_pre_rank=40, max_seeds=12, cold_start="popular"),
-        plex=plex,
-        plextv=plextv,
-        tmdb=TmdbClient("test-key"),
-        history_source=ShareTokenWatchSource(plex, plextv, owner_token=state.owner_token),
-        curator=NullCurator(),
-        snapshots=FileSnapshotStore(tmp_path / "snapshots"),
+    plex, plextv = clients(state, pms_url)
+    ctx = engine_ctx(
+        state,
+        plex,
+        plextv,
+        tmp_path,
+        EngineConfig(row_size=6, min_history=5, candidates_pre_rank=40, max_seeds=12, cold_start="popular"),
         token_for_user=lambda profile: f"server-{profile.plex_account_id}",
     )
     jess = UserProfile(username="jess", plex_account_id=203, user_type=UserType.MANAGED)
