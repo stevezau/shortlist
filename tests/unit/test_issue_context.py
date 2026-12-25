@@ -78,6 +78,19 @@ class TestExcerpt:
         assert "1: line 1 " not in out
         assert len(out) <= issue_context.PER_FILE_CHARS
 
+    def test_a_file_with_more_hits_than_fit_is_cut_at_the_per_file_cap(self):
+        out = issue_context.excerpt("\n".join(f"take_turns {'x' * 80}" for _ in range(1000)), ["take_turns"])
+
+        assert len(out) == issue_context.PER_FILE_CHARS
+
+    def test_a_long_file_with_no_keyword_hit_shows_its_head(self):
+        lines = [f"line {n} filler {'x' * 80}" for n in range(1, 1001)]
+        head = 2 * issue_context.WINDOW_LINES
+
+        out = issue_context.excerpt("\n".join(lines), ["take_turns"])
+
+        assert out == "\n".join(f"{n}: {line}" for n, line in enumerate(lines[:head], start=1))
+
     def test_the_whole_context_stays_under_the_total_cap(self, tmp_path):
         for n in range(6):
             (tmp_path / f"f{n}.py").write_text("\n".join(f"take_turns {'y' * 100}" for _ in range(2000)))
