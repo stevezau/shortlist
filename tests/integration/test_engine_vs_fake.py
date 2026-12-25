@@ -58,8 +58,6 @@ from tests.fakes.fake_plex import (
 from tests.integration.engine_vs_fake_support import EngineConfig, clients, engine_ctx, roster
 from tests.uvicorn_thread import UvicornThread
 
-pytestmark = pytest.mark.integration
-
 _COLLECTION_KEY = re.compile(r"/library/collections/(\d+)")
 
 

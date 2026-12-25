@@ -18,8 +18,6 @@ from tests.integration.api_collections_support import _plex_jobs
 from tests.integration.api_plex_support import mock_plextv_reads
 from tests.integration.conftest import sync_users
 
-pytestmark = pytest.mark.integration
-
 
 class TestJobsApi:
     """`/system/jobs` — the "did that actually happen?" surface for background maintenance.

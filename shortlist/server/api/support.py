@@ -81,7 +81,7 @@ from shortlist.server.services.privacy_status import PROBE_TIMEOUT_S, _plex_clie
 from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import DEFAULTS, SettingsStore
 
 #: How long a single "turn it on" lasts. Long enough to survive a slow chat exchange across
 #: timezones, short enough that nobody leaves the surface open for ever after one bug report.
@@ -711,7 +711,7 @@ _KEYLESS_PROVIDERS = frozenset({"openai_compatible", "ollama"})
 
 def _probe_curator(store: SettingsStore) -> tuple[bool, str]:
     """AI is optional, so no provider is healthy. A hosted provider with no saved key cannot be called."""
-    provider = str(store.get("curator.provider") or "none")
+    provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
     if not provider_configured(provider):
         return True, "built-in picker, no AI"
     if provider not in _KEYLESS_PROVIDERS and not store.get("curator.api_key"):
@@ -1959,7 +1959,7 @@ def ai_decisions(request: Request, user: str = Query(min_length=1)) -> dict:
         profile = _user_or_404(session, user)
         row = session.query(RunUser).filter(RunUser.user_id == profile.id).order_by(RunUser.run_id.desc()).first()
         store = SettingsStore(session, request.app.state.secrets)
-        provider = str(store.get("curator.provider") or "none")
+        provider = str(store.get("curator.provider") or DEFAULTS["curator.provider"])
         model = str(store.get("curator.model") or "")
         payload = {
             "user": user,

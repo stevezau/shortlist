@@ -20,8 +20,6 @@ from tests.integration.api_events_support import assert_declared
 from tests.integration.api_plex_support import mock_plextv_reads
 from tests.integration.conftest import OWNER_ID, OWNER_JSON, sync_users
 
-pytestmark = pytest.mark.integration
-
 # Response KEY SETS, spelled out. These endpoints declare Pydantic response models, and such a model
 # does not merely describe a payload — it FILTERS it: a key the model forgets to declare is dropped
 # on the way out, silently, blanking whatever the page read from it. Which is why every one of them

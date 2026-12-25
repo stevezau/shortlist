@@ -207,6 +207,9 @@ Set how long each history is kept in Settings → System:
 
 - **Runs kept** (three months by default) covers the browsable run detail and finished jobs in
   **Job history**. The newest job of each kind is always kept.
+- AI rows set to Explore keep each person's last six past themes. Older ones are deleted by **Clear out
+  old records**, and deleting a row or removing a person deletes the themes written for them. Themes
+  you built yourself, and drafts never used, are kept.
 - **Change log kept** covers the record of what Shortlist changed on Plex and in these settings. It
   defaults to **Forever**.
 

@@ -53,6 +53,7 @@ from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.services.connection_choices import AppNotConfigured, configured_seerr_connection
 from shortlist.server.services.context_builder import ON_SERVER
 from shortlist.server.services.history_mix import NotFoundError, row_history_mix
+from shortlist.server.services.theme_store import delete_themes, themes_only_in
 from shortlist.server.settings_store import SettingsStore
 
 router = APIRouter(prefix="/users", tags=["users"], dependencies=[Depends(require_owner)])
@@ -793,10 +794,13 @@ def _erase_person(session: Session, user: User) -> dict[type, int]:
     Returns:
         How many rows went from each table in `ERASED_BY_USER_ID`.
     """
+    # Asked before their history goes: it says which themes were written for them alone.
+    own_themes = themes_only_in(session, ThemeHistory.user_id == user.id)
     deleted = {
         model: session.query(model).filter(model.user_id == user.id).delete(synchronize_session=False)
         for model in ERASED_BY_USER_ID
     }
+    delete_themes(session, own_themes)
     for model in (WatchEvent, WatchSession):
         session.query(model).filter(model.plex_account_id == user.plex_account_id).delete(synchronize_session=False)
     session.query(RunLogLine).filter(RunLogLine.user_slug == user.slug).delete(synchronize_session=False)
