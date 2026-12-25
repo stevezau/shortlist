@@ -77,4 +77,4 @@ similar).
 ### Backups
 
 Backups hold everything, including your Plex token and the pre-Shortlist share-filter snapshots that
-Uninstall restores from. They sit in `/config/backups`. Treat that directory like a password file.
+Uninstall reads. They sit in `/config/backups`. Treat that directory like a password file.
