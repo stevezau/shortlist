@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from datetime import UTC, datetime
 
 from sqlalchemy import text
@@ -12,6 +13,34 @@ from shortlist.server.assistant_auth.destinations import EXA_DESTINATION, provid
 from shortlist.server.db.models import Job
 
 from .operation_models import AssistantChange, AssistantOperation
+
+
+def _search_destination(settings) -> str | None:
+    """The host AI web search sends queries to, or None when the AI provider does its own searching."""
+    backend = settings.get("llm_web.search_provider")
+    if backend == "exa":
+        return EXA_DESTINATION
+    if backend == "keenable":
+        return KEENABLE_DESTINATION
+    if backend == "searxng" and settings.get("searxng.url"):
+        return str(settings.get("searxng.url")).rstrip("/")
+    return None
+
+
+def destinations_in_use(settings) -> set[str]:
+    """The hosts the saved AI choices send prompts and search queries to.
+
+    Args:
+        settings: Anything with ``get(key)``.
+
+    Returns:
+        The AI provider's address, when one is usable, and the chosen search service's.
+    """
+    destinations = {_search_destination(settings)} - {None}
+    if settings.get("curator.provider") not in (None, "", "none"):
+        with suppress(ValueError):  # a provider missing its address sends nothing anywhere yet
+            destinations.add(provider_destination(settings))
+    return destinations
 
 
 def paid_generation_access(settings, *, web_search: bool, reads_history: bool = False) -> tuple[set[str], set[str]]:
@@ -31,14 +60,8 @@ def paid_generation_access(settings, *, web_search: bool, reads_history: bool = 
         destinations.add(provider_destination(settings))
     if web_search or reads_history:
         capabilities.update({Capability.HISTORY_USE.value, Capability.HISTORY_PROVIDERS.value})
-    if web_search:
-        backend = settings.get("llm_web.search_provider")
-        if backend == "exa":
-            destinations.add(EXA_DESTINATION)
-        elif backend == "keenable":
-            destinations.add(KEENABLE_DESTINATION)
-        elif backend == "searxng" and settings.get("searxng.url"):
-            destinations.add(str(settings.get("searxng.url")).rstrip("/"))
+    if web_search and (search := _search_destination(settings)):
+        destinations.add(search)
     return capabilities, destinations
 
 
