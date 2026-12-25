@@ -1,7 +1,7 @@
 {%- comment -%}
 The one install command on the site. Every page that tells a reader how to run Shortlist includes
 this file rather than typing a command, so there is one place to change the image, the port or the
-volume, and tests/unit/test_docs_install.py fails if a page spells one out by hand.
+volume.
 
   {% include install.html %}                  the compose file, then the one line that says what to do with it
   {% include install.html variant="run" %}    the same container as one docker run command
