@@ -3,7 +3,9 @@
 Mutations persist one ``assistant.converge`` job in their own transaction.  The
 job owns the writer lock and runs this finite set of steps in order.  A
 successful step is checkpointed on the job before the next one starts, so a
-retry does not repeat already completed network work.
+retry does not repeat already completed network work.  A step that raises stops
+the job there, because later privacy steps depend on it.  A failed cosmetic step
+lets the later ones run, then fails the job so that it alone is retried.
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 from sqlalchemy.orm import Session
 
-from shortlist.server.db.models import Job
+from shortlist.server.db.models import Collection, Job
 from shortlist.server.services import jobs
 
 from .changes import EffectIntent
@@ -288,6 +290,17 @@ def _checkpoint(state, job_id: int, index: int, result: dict) -> None:
         session.commit()
 
 
+class _RetryLater(RuntimeError):
+    """A cosmetic step failed: the steps after it still run, and only it is retried."""
+
+
+def _wants_default_artwork(state, slug: str) -> bool:
+    """False once the row is gone or has a poster again, which makes a queued reset obsolete."""
+    with state.sessions() as session:
+        row = session.query(Collection).filter_by(slug=slug).one_or_none()
+        return row is not None and not (row.poster or {}).get("mode")
+
+
 async def _run_step(state, step: dict) -> dict:
     kind = step["kind"]
     payload = step["payload"]
@@ -306,8 +319,13 @@ async def _run_step(state, step: dict) -> dict:
     if kind == "poster.reset":
         from shortlist.server.services.collection_reconcile import run_poster_reset
 
+        if not _wants_default_artwork(state, payload["slug"]):
+            return {"reset": [], "error": None}
         reset, error = await run_poster_reset(state, **payload)
-        return {"reset": reset, "error": error}
+        if error:
+            # No run puts Plex's own artwork back, so only a retry of this step can.
+            raise _RetryLater(error)
+        return {"reset": reset, "error": None}
     if kind == "schedule.rebuild":
         from types import SimpleNamespace
 
@@ -335,11 +353,18 @@ async def _assistant_converge(state, payload: dict, *, job_id: int) -> dict:
     if domain not in _DOMAINS:
         raise ValueError(f"unknown convergence domain {domain!r}")
     completed = set(payload.get("completed_steps", []))
+    failed: list[str] = []
     for index, step in enumerate(steps):
         if index in completed:
             continue
-        result = await _run_step(state, step)
+        try:
+            result = await _run_step(state, step)
+        except _RetryLater as error:
+            failed.append(f"{step['kind']}: {error}")
+            continue
         _checkpoint(state, job_id, index, result or {})
+    if failed:
+        raise RuntimeError(f"{len(failed)} step(s) failed and will be retried. {'; '.join(failed)}")
     return {"domain": domain, "completed_steps": len(steps), "detail": f"Applied {len(steps)} ordered step(s)"}
 
 
