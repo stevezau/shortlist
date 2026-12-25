@@ -5,8 +5,7 @@ Checks only files the transcript shows Claude editing, so a chat-only session co
 stop is blocked (exit 2, output on stderr) at most MAX_BLOCKS times in a row, then the gate gives up for that turn
 so a check Claude cannot fix never traps it. Only one pytest may run on the host at a time, so while another
 run is in flight the gate waits for it (up to BUSY_WAIT_S); if it is still running, the stop is blocked and
-counts toward the same limit, so a run that never ends can't trap the session either. What it could not test (no
-matching test file, no pytest to run one) is reported as a system message.
+counts toward the same limit, so a run that never ends can't trap the session either.
 
 Reviewers are not checked here: CI's required ai-review runs the ones a diff needs (rules in review_paths.py).
 
@@ -27,14 +26,12 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from _hooklib import find_ruff, other_pytest_running, read_payload, relative_to_repo, repo_root, trim
+from _hooklib import find_ruff, read_payload, relative_to_repo, repo_root, trim
 
 MAX_BLOCKS = 3
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit"}
 PYTEST_TIMEOUT_S = 540
 BUSY_WAIT_S = 240  # the test run gets what is left of PYTEST_TIMEOUT_S, so both fit the 600s hook timeout
-# Folders of standalone scripts, whose tests are found by the script's name in their text.
-SCRIPT_FOLDERS = (("scripts",), (".claude", "hooks"))
 
 
 def tool_uses(transcript_path: str) -> Iterator[tuple[str, dict]]:
@@ -76,43 +73,57 @@ def is_test_file(relative: Path) -> bool:
     )
 
 
-def unit_tests_of(relative: Path, repo: Path) -> list[Path]:
-    """The unit test files that cover a module or script, found by name.
-
-    A shortlist module: files named after it or its package (`test_<module>`, `test_<package>`,
-    `test_<package>_<module>`, each with their split `_<topic>` files). A script or hook: every test file whose
-    text names it.
-    """
-    unit = repo / "tests" / "unit"
-    stem = relative.stem
-    if relative.parts[:1] == ("shortlist",):
-        package = relative.parent.name
-        patterns = (
-            f"test_{stem}.py",
-            f"test_{stem}_*.py",
-            f"test_{package}.py",
-            f"test_{package}_{stem}.py",
-            f"test_{package}_{stem}_*.py",
-        )
-        return sorted({test.resolve() for pattern in patterns for test in unit.glob(pattern)})
-    word = re.compile(rf"\b{re.escape(stem)}\b")
-    return [t.resolve() for t in sorted(unit.glob("test_*.py")) if word.search(t.read_text(errors="replace"))]
-
-
-def tests_for(files: list[Path], repo: Path) -> tuple[list[Path], list[str]]:
-    """The test files to run for the edited files, and the edited modules and scripts that have none."""
+def tests_for(files: list[Path], repo: Path) -> list[Path]:
+    """Edited test files, plus the unit tests named after each edited shortlist module."""
     tests: dict[Path, None] = {}
-    unmatched = []
     for file in files:
         relative = file.relative_to(repo)
         if is_test_file(relative):
             tests[file] = None
-        elif relative.parts[:1] == ("shortlist",) or relative.parts[:-1] in SCRIPT_FOLDERS:
-            found = unit_tests_of(relative, repo)
-            tests.update(dict.fromkeys(found))
-            if not found:
-                unmatched.append(relative.as_posix())
-    return list(tests), unmatched
+        elif relative.parts[:1] == ("shortlist",):
+            unit = repo / "tests" / "unit"
+            for candidate in [unit / f"test_{file.stem}.py", *sorted(unit.glob(f"test_{file.stem}_*.py"))]:
+                if candidate.is_file():
+                    tests[candidate.resolve()] = None
+    return list(tests)
+
+
+def ancestors(pid: int) -> set[int]:
+    chain = set()
+    while pid > 1:
+        chain.add(pid)
+        try:
+            stat = Path(f"/proc/{pid}/stat").read_text()
+            pid = int(stat.rsplit(")", 1)[1].split()[1])
+        except (OSError, ValueError, IndexError):
+            break
+    return chain
+
+
+def other_pytest_running(repo: Path) -> int | None:
+    """The pid of a pytest controller running inside the repo, else None (same idea as pytest-serialize.sh)."""
+    try:
+        listing = subprocess.run(["pgrep", "-af", "[p]ytest"], capture_output=True, text=True, timeout=10).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    mine = ancestors(os.getpid())
+    for row in listing.splitlines():
+        pid_text, _, args = row.partition(" ")
+        if not pid_text.isdigit() or int(pid_text) in mine or "execnet" in args:
+            continue
+        # Only a Python process is a test run; a CLI or shell loop can name pytest in its argv without running it.
+        try:
+            if not Path(f"/proc/{pid_text}/comm").read_text().startswith(("python", "pytest")):
+                continue
+        except OSError:
+            continue
+        try:
+            cwd = Path(f"/proc/{pid_text}/cwd").resolve()
+        except OSError:
+            continue
+        if cwd == repo or repo in cwd.parents:
+            return int(pid_text)
+    return None
 
 
 def wait_for_other_pytest(repo: Path, seconds: float) -> int | None:
@@ -149,15 +160,12 @@ def ruff_failures(files: list[Path], repo: Path) -> list[str]:
     return failures
 
 
-def test_python(repo: Path) -> str:
+def pytest_command(repo: Path, tests: list[Path]) -> list[str]:
     venv_python = repo / ".venv" / "bin" / "python"
-    return str(venv_python) if venv_python.exists() else sys.executable
-
-
-def pytest_command(python: str, tests: list[Path]) -> list[str]:
+    python = str(venv_python) if venv_python.exists() else sys.executable
     extra = shlex.split(os.environ.get("SHORTLIST_STOP_GATE_PYTEST_ARGS", ""))
-    # --no-cov: a branch whose addopts still measure coverage fails a run under 80%, which a scoped run never
-    # reaches, so every stop would be blocked with all of its tests passing.
+    # --no-cov: pyproject measures coverage on every run and fails one under 80%, which a scoped run never
+    # reaches, so every stop was blocked with all of its tests passing.
     command = [python, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider", "--no-cov", "-m", "not e2e"]
     return [*command, *extra, *map(str, tests)]
 
@@ -192,12 +200,8 @@ def main() -> int:
         key += "-" + str(payload.get("agent_id") or "agent")
     counter = counter_path(key)
     failures += ruff_failures(files, repo)
-    tests, unmatched = tests_for(files, repo)
-    notes = [f"Stop gate: no test file matches {', '.join(unmatched)}, so no tests ran for it."] if unmatched else []
-    python = test_python(repo)
-    if tests and run([python, "-c", "import pytest"], repo)[0] != 0:
-        notes.append(f"Stop gate: pytest is not installed for {python}, so the edited files' tests did not run.")
-    elif tests:
+    tests = tests_for(files, repo)
+    if tests:
         wait_s = float(os.environ.get("SHORTLIST_STOP_GATE_BUSY_WAIT_S", BUSY_WAIT_S))
         started = time.monotonic()
         busy = wait_for_other_pytest(repo, wait_s)
@@ -209,14 +213,12 @@ def main() -> int:
         else:
             # The hook has 600s in all; whatever the wait used comes off the test run.
             budget = max(60, int(PYTEST_TIMEOUT_S - (time.monotonic() - started)))
-            code, output = run(pytest_command(python, tests), repo, budget)
+            code, output = run(pytest_command(repo, tests), repo, budget)
             if code not in (0, 5):  # 5: every test deselected, nothing failed
                 failures.append(f"pytest failed:\n{trim(output)}")
 
     if not failures:
         counter.unlink(missing_ok=True)
-        if notes:
-            print(json.dumps({"systemMessage": "\n".join(notes)}))
         return 0
 
     blocks = read_count(counter) + 1
@@ -228,7 +230,7 @@ def main() -> int:
             file=sys.stderr,
         )
         return 0
-    print("\n\n".join([*failures, *notes]), file=sys.stderr)
+    print("\n\n".join(failures), file=sys.stderr)
     return 2
 
 

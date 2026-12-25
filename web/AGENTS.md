@@ -16,14 +16,14 @@ All from the repo root with `pnpm -C web`. The scripts are in `web/package.json`
 
 - Tests are in `web/src/test/`, named `<thing>.test.ts` or `.test.tsx`.
 - Shared helpers are in `web/src/lib/`. The API client, `ApiError` and `apiErrorMessage` are in
-  `web/src/lib/api.ts`. Reuse them before writing a new error message. A failed connection test arrives from
-  the server as a finished sentence: render it as sent.
+  `web/src/lib/api.ts`. Plain-English connection test failures are in `web/src/lib/plain-test-error.ts`. Reuse
+  them before writing a new error message.
 - Copy follows `.claude/rules/writing.md`. Run `python scripts/check_prose.py` after changing UI strings.
 
 ## API types
 
 - `web/src/lib/api-schema.d.ts` is generated. Never edit it by hand.
-- `pnpm -C web gen:api` reads `web/openapi.snapshot.json`, never a running backend.
+- `pnpm -C web gen:api` reads the backend on :5959, then falls back to `web/openapi.snapshot.json`.
 - When a backend route or response model changes, refresh the snapshot. The command is in
   `tests/unit/test_openapi_snapshot.py`. Then run `gen:api`.
 

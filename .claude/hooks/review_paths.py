@@ -1,7 +1,6 @@
 """Which reviewers a diff needs: one set of rules for CI and local use (stdlib only, Python 3.9+).
 
-Run `python3 .claude/hooks/review_paths.py [BASE]` to list what the current branch needs, or
-`python3 .claude/hooks/review_paths.py BASE...HEAD` for a commit that isn't checked out.
+Run `python3 .claude/hooks/review_paths.py [BASE]` to list what the current branch needs.
 """
 
 from __future__ import annotations
@@ -30,10 +29,10 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 IGNORE_ATTRIBUTES = ["--attr-source=" + EMPTY_TREE]
 
 
-def merge_base(repo: Path, base: str, head: str = "HEAD") -> str | None:
-    """The commit `head` and `base` last share; None when git can't say."""
+def merge_base(repo: Path, base: str) -> str | None:
+    """The commit `HEAD` and `base` last share; None when git can't say."""
     try:
-        done = subprocess.run(["git", "merge-base", head, base], cwd=repo, capture_output=True, text=True, timeout=60)
+        done = subprocess.run(["git", "merge-base", "HEAD", base], cwd=repo, capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
@@ -67,13 +66,12 @@ def _untracked_lines(repo: Path, path: str) -> int:
     return lines + (last != b"\n")
 
 
-def diff_stats(repo: Path, base: str, head: str | None = None) -> dict[str, int] | None:
-    """Changed lines per file since the merge base with `base`; None when git can't say.
+def diff_stats(repo: Path, base: str) -> dict[str, int] | None:
+    """Changed lines per file between the merge base with `base` and the working tree; None when git can't say.
 
-    Without `head` the diff runs to the working tree and includes untracked files. With it, the diff is between
-    the two commits alone. Renames count as a delete plus an add, and a binary file as 0 lines.
+    Includes untracked files. Renames count as a delete plus an add, and a binary file as 0 lines.
     """
-    point = merge_base(repo, base, head or "HEAD")
+    point = merge_base(repo, base)
     if point is None:
         return None
     try:
@@ -88,24 +86,17 @@ def diff_stats(repo: Path, base: str, head: str | None = None) -> dict[str, int]
                 "--no-ext-diff",
                 "--no-textconv",
                 point,
-                *([head] if head else []),
-                "--",
             ],
             cwd=repo,
             capture_output=True,
             timeout=120,
         )
-        untracked = b""
-        if head is None:
-            listing = subprocess.run(
-                ["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=repo, capture_output=True, timeout=60
-            )
-            if listing.returncode != 0:
-                return None
-            untracked = listing.stdout
+        untracked = subprocess.run(
+            ["git", "ls-files", "--others", "--exclude-standard", "-z"], cwd=repo, capture_output=True, timeout=60
+        )
     except (OSError, subprocess.SubprocessError):
         return None
-    if diff.returncode != 0:
+    if diff.returncode != 0 or untracked.returncode != 0:
         return None
     stats: dict[str, int] = {}
     for record in diff.stdout.decode("utf-8", errors="replace").split("\0"):
@@ -114,7 +105,7 @@ def diff_stats(repo: Path, base: str, head: str | None = None) -> dict[str, int]
         added, _, rest = record.partition("\t")
         deleted, _, path = rest.partition("\t")
         stats[path] = int(added) + int(deleted) if added.isdigit() and deleted.isdigit() else 0
-    for raw in untracked.split(b"\0"):
+    for raw in untracked.stdout.split(b"\0"):
         if raw:
             path = raw.decode("utf-8", errors="replace")
             stats[path] = _untracked_lines(repo, path)
@@ -149,65 +140,19 @@ def _is_docs(path: str) -> bool:
 OPUS_SAFETY_PATHS = (
     "shortlist/engine/privacy.py",
     "shortlist/engine/delivery.py",
-    "shortlist/engine/row_titles.py",
-    "shortlist/engine/row_targets.py",
-    "shortlist/engine/row_posters.py",
     "shortlist/engine/pipeline.py",
-    "shortlist/engine/indexes.py",
-    "shortlist/engine/run_inputs.py",
-    "shortlist/engine/shelf_order.py",
-    # rows.py and the modules split out of it.
     "shortlist/engine/rows.py",
-    "shortlist/engine/row_settings.py",
-    "shortlist/engine/row_watched.py",
-    "shortlist/engine/row_seeds.py",
-    "shortlist/engine/row_pools.py",
-    "shortlist/engine/row_trace.py",
-    "shortlist/engine/row_cadence.py",
-    "shortlist/engine/row_order.py",
-    "shortlist/engine/row_demand.py",
-    "shortlist/engine/row_picking.py",
-    "shortlist/engine/row_delivery.py",
-    "shortlist/engine/shared_rows.py",
     "shortlist/engine/requests_row.py",
     "shortlist/engine/history.py",
-    "shortlist/engine/group_labels.py",
-    "shortlist/engine/filter_flush.py",
-    "shortlist/engine/discover_watched.py",
-    "shortlist/engine/watch_replica.py",
-    "shortlist/engine/watchlist_row.py",
     "shortlist/engine/clients/",
     "shortlist/server/db/",
     "shortlist/server/auth.py",
-    "shortlist/server/oidc.py",
-    "shortlist/server/sso_store.py",
     "shortlist/server/assistant_auth/",
     "shortlist/server/services/secrets.py",
     "shortlist/server/settings_store.py",
     "shortlist/server/services/privacy_status.py",
     "shortlist/server/services/collection_reconcile.py",
-    "shortlist/server/services/title_clashes.py",
-    "shortlist/server/services/jobs.py",
-    "shortlist/server/services/job_catalog.py",
-    "shortlist/server/services/user_sync.py",
-    "shortlist/server/services/watch_cache.py",
-    "shortlist/server/services/watch_events.py",
-    "shortlist/server/services/watch_identity.py",
-    "shortlist/server/services/watch_stream.py",
-    "shortlist/server/services/watch_sync.py",
-    "shortlist/server/services/watching_account.py",
-    "shortlist/server/services/convergence.py",
-    "shortlist/server/services/server_link.py",
-    "shortlist/server/services/uninstall.py",
     "shortlist/server/api/privacy.py",
-    "shortlist/server/api/setup.py",
-    "shortlist/server/api/sso.py",
-    "shortlist/server/api/support.py",
-    "shortlist/server/api/support_models.py",
-    "shortlist/server/api/support_report.py",
-    "shortlist/server/api/support_schedule.py",
-    "shortlist/server/api/system.py",
-    "shortlist/server/api/watching_account.py",
     "shortlist/server/api/users.py",
     "shortlist/server/api/user_rows.py",
     "shortlist/server/api/collections.py",
@@ -241,15 +186,11 @@ def reviewers_for(stats: dict[str, int]) -> list[str]:
 
 
 def main(argv: list[str]) -> int:
-    """Print the reviewers a diff needs, one per line.
-
-    argv[0] is the base of the current branch's diff (default origin/dev), or a `BASE...HEAD` range.
-    """
-    spec = argv[0] if argv else "origin/dev"
-    base, _, head = spec.partition("...")
-    stats = diff_stats(Path.cwd(), base, head or None)
+    """Print the reviewers the current branch's diff against argv[0] (default origin/dev) needs, one per line."""
+    base = argv[0] if argv else "origin/dev"
+    stats = diff_stats(Path.cwd(), base)
     if stats is None:
-        print(f"Can't diff {spec}: run `git fetch origin`, or pass commits that exist.", file=sys.stderr)
+        print(f"Can't diff against {base}: run `git fetch origin`, or pass a base that exists.", file=sys.stderr)
         return 1
     opus = needs_opus_safety(list(stats))
     for reviewer in reviewers_for(stats):

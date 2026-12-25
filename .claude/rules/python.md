@@ -13,5 +13,5 @@ paths:
 - Handle edge cases explicitly with clear exception handling — no silent failures
 - 4-space indentation, max 120 char lines (per project ruff config)
 - Logging: `from loguru import logger` (never stdlib `logging`)
-- Imports ordered: stdlib -> third-party -> local, absolute (`from shortlist...`)
+- Imports ordered: stdlib -> third-party -> local (relative imports within package)
 - `shortlist/engine/` must not import from `shortlist/server/` — the engine is a pure library

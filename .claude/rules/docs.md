@@ -41,8 +41,7 @@ committed, and `tests/unit/test_llms_full.py` fails if it drifts from `docs/`.
 
 ## After a release (any CHANGELOG.md change that adds a dated version heading)
 
-Set `stable_version` and `stable_released` in `docs/_config.yml` to the new release, then regenerate the website's
-release feed, and commit both with the release:
+Regenerate the website's release feed and commit it with the release:
 
 ```bash
 python scripts/build_feed.py

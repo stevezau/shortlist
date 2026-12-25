@@ -31,9 +31,8 @@ approves the run. "Only the scoped tests" and "only ruff" are still running it.
    `origin/dev...pr-<n>` (they run `git diff` on it) and the copy's path for whole files. Each uses the model its
    agent file pins. Tell `safety-review` it is reviewing a pull request, so it runs nothing (its rules say so).
 
-   Run the reviewers this lists for the range (the same rule CI's `ai-review` applies):
-   `python3 .claude/hooks/review_paths.py origin/dev...pr-<n>`. It is this checkout's script, and reads only
-   git's record of the change.
+   Run the reviewers `reviewers_for` in `.claude/hooks/review_paths.py` returns for the diff (the same rule CI's
+   `ai-review` applies).
 
 5. **Check every finding yourself** against the copy before reporting it. Drop what doesn't hold up.
 6. **Report** in this shape:
