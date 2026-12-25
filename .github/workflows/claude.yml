@@ -1,7 +1,7 @@
 name: Claude
 
 # The owner's agent on GitHub: comment "@claude <request>" on an issue or pull request. A run is read-only unless
-# the first line after the first "@claude" is just "go" (or "please go"). "@claude deliver" on an issue runs the
+# the request is "go" (the "Read-only unless go" step has the exact rule). "@claude deliver" on an issue runs the
 # deliver-issue skill up to its plan; "@claude go" after the plan builds it and replies with a link to open the PR,
 # and opening it starts CI. "@claude review" on a pull request runs the review-pr skill. Anything else (a question,
 # "fix ...", "go ahead", a typo in the verb) reads and answers only.
@@ -102,7 +102,9 @@ jobs:
             { echo "::error::pull request head is $head, a fork: comment \"@claude review\" on the conversation"; exit 1; }
           # Here-strings, not `printf | grep -q`: under pipefail a long input makes printf die of SIGPIPE once grep
           # stops at its first match, and the match would read as a miss.
-          grep -qiE '@claude[,:]?[[:space:]]+(please[[:space:]]+)?review([^[:alnum:]_]|$)' <<<"$BODY" ||
+          # Quoted lines are someone's earlier words, not this request (as in the mode step).
+          request=$(sed '/^[[:space:]]*>/d' <<<"$BODY")
+          grep -qiE '@claude[,:]?[[:space:]]+(please[[:space:]]+)?review([^[:alnum:]_]|$)' <<<"$request" ||
             { echo "::error::pull request head is $head, a fork: only \"@claude review\" runs on it"; exit 1; }
           # The action restores only the root CLAUDE.md and AGENTS.md; Claude Code would load a fork's CLAUDE.md in a
           # subfolder as instructions. A fork that adds or changes one is reviewed locally instead. The files API
@@ -133,10 +135,10 @@ jobs:
       # Every request but "@claude go" gets no edit, commit, push or code-running tools (pnpm, python, ruff,
       # `git --output`, the action's own git scripts, git on a .git/ or /dev/ path: `git diff /dev/null .git/config`
       # goes --no-index by itself). That is best effort, since Bash can still run what the allow list permits; the
-      # prompt backs the plan gate too. The issue text a run reads is anyone's, so editing is opt-in. "go" counts only
-      # as the whole request: the text after the first "@claude", on its first line, must be "go" or "please go",
-      # optionally followed by punctuation. "go ahead", "@claude-go", a "go" quoted later or on the next line stay
-      # read-only. Every run is denied reads of /proc and /sys, `pip install` and `git --no-index` (it reads
+      # prompt backs the plan gate too. The issue text a run reads is anyone's, so editing is opt-in. The rule for
+      # "go": with Markdown quote lines ("> ...") removed, what follows the first "@claude" on its line is "go" or
+      # "please go", either ending the line or followed by punctuation and then anything ("go, answers: 1 yes").
+      # "go ahead", "@claude-go", a quoted "go" and a "go" on the next line stay read-only. Every run is denied reads of /proc and /sys, `pip install` and `git --no-index` (it reads
       # .git/config); `python -m pip` is denied beside `pip install`, but other `python -m` stays open because build
       # runs need `python -m pytest`. Only read-only runs are denied .git/config, the app's token: under the
       # env-scrub sandbox a Read deny may leave git an empty config, which would break a build run's push, and
@@ -152,7 +154,9 @@ jobs:
           set -euo pipefail
           deny="Read(//proc/**),Read(//sys/**),Grep(//proc/**),Grep(//sys/**),Glob(//proc/**),Glob(//sys/**),Bash(pip install *),Bash(python -m pip *),Bash(git *--no-index*)"
           note=""
-          lower="${BODY,,}"
+          # sed, not grep -v, which exits 1 under set -e when every line is a quote.
+          request=$(sed '/^[[:space:]]*>/d' <<<"$BODY")
+          lower="${request,,}"
           rest="${lower#*@claude}"
           first="${rest%%$'\n'*}"
           # A fork never gets the edit run, whatever else the comment says.
