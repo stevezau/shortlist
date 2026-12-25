@@ -111,6 +111,9 @@ def other_pytest_running(repo: Path) -> int | None:
         # xdist workers are children of the controller; report the controller only.
         if not pid_text.isdigit() or int(pid_text) in mine or "execnet" in args:
             continue
+        # Another session's guard is Python with "pytest" in its argv, and runs no tests.
+        if "hooks/pytest_serialize.py" in args:
+            continue
         # Only a Python process is a test run. A CLI or shell loop can name pytest in its argv without running it:
         # the Claude CLI on GitHub carries `--allowedTools "Bash(pytest *)"`.
         try:
