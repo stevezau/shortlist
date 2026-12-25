@@ -11,7 +11,16 @@ from sqlalchemy import select
 from shortlist.engine.models import MediaType, RowLimits, UserProfile
 from shortlist.engine.themes import ThemeSpec
 from shortlist.engine.web_guidance import AiInstructions
-from shortlist.server.db.models import Collection, CollectionAudience, Event, Theme, ThemeHistory, User
+from shortlist.server.db.models import (
+    Collection,
+    CollectionAudience,
+    Event,
+    PickRow,
+    Run,
+    Theme,
+    ThemeHistory,
+    User,
+)
 from shortlist.server.services import theme_rotation
 from shortlist.server.services.theme_author import ThemeAuthorError, ThemeDraft, ThemeStats
 from shortlist.server.services.theme_rotation import (
@@ -883,3 +892,111 @@ class TestDryRun:
         assert history_of(sessions, row_id, ann) == []
         assert history_of(sessions, row_id, bob) == [("current", "Old"), ("next", "Queued")]
         assert events(sessions) == []
+
+
+class _DeadProvider(FakeAuthor):
+    """An AI that never replies: every call raises the unanswered error `author_theme` raises for a timeout."""
+
+    def __init__(self) -> None:
+        super().__init__(error=ThemeAuthorError("The AI provider didn't respond."))
+
+
+def _refused_after_a_reply(tokens: int) -> ThemeAuthorError:
+    error = ThemeAuthorError("The AI's answer was not a theme Shortlist could read.")
+    error.tokens, error.answered = tokens, True
+    return error
+
+
+class TestAProviderThatStopsAnsweringIsNotAskedAgain:
+    def test_the_pass_stops_calling_after_five_unanswered_calls_in_a_row(self, sessions):
+        seed(sessions, people=8)
+        author = _DeadProvider()
+
+        outcomes = rotate(sessions, author)
+
+        assert len(author.calls) == 5
+        assert [o.action for o in outcomes] == ["failed"] * 5 + ["kept"] * 3
+        waiting = [e for e in events(sessions, "info") if e.message["action"] == "kept"]
+        assert len(waiting) == 3
+        assert "isn't answering" in waiting[0].message["detail"]
+
+    def test_an_answer_that_cannot_be_used_does_not_count(self, sessions):
+        seed(sessions, people=8)
+        author = FakeAuthor(error=_refused_after_a_reply(tokens=5))
+
+        rotate(sessions, author)
+
+        assert len(author.calls) == 8
+
+    def test_a_queued_theme_is_still_promoted_once_the_pass_has_stopped_asking(self, sessions):
+        row_id, users = seed(sessions, people=6, theme_days=7)
+        add_history(sessions, row_id, users[-1], "current", started=NAIVE_NOW - timedelta(days=8), name="Cosy")
+        add_history(sessions, row_id, users[-1], "next", started=NAIVE_NOW, name="Heists")
+
+        outcomes = rotate(sessions, _DeadProvider())
+
+        assert outcomes[-1].action == "promoted"
+
+    def test_the_top_up_pass_stops_calling_too(self, sessions):
+        row_id, users = seed(sessions, people=7)
+        author = _DeadProvider()
+        for i, user_id in enumerate(users):
+            add_history(sessions, row_id, user_id, "current", started=NAIVE_NOW - timedelta(days=1), name=f"C{i}")
+        with sessions() as s:
+            run = Run(trigger="schedule", status="ok", dry_run=False, started_at=datetime.now(UTC))
+            s.add(run)
+            s.flush()
+            for user_id in users:
+                s.add(
+                    PickRow(
+                        run_id=run.id,
+                        user_id=user_id,
+                        tmdb_id=500,
+                        media_type="movie",
+                        rating_key=500,
+                        rank=0,
+                        collection_slug="ai-row",
+                    )
+                )
+            s.commit()
+
+        done = theme_rotation.top_up_themes(
+            sessions,
+            now=NOW,
+            secrets=object(),
+            author=author,
+            tools=lambda: theme_rotation.AuthoringTools(curator="curator", tmdb=_Tmdb(), plex="plex"),
+        )
+
+        assert done == 0
+        assert len(author.calls) == 5
+        with sessions() as s:
+            assert s.scalars(select(Theme.id).where(Theme.topped_up_at.is_not(None))).all() == []
+
+
+class TestAPaidReplyThatCannotBeUsedIsCharged:
+    def test_rotation_charges_the_row_and_records_the_tokens(self, sessions):
+        row_id, _ = seed(sessions)
+
+        rotate(sessions, FakeAuthor(error=_refused_after_a_reply(tokens=40)))
+
+        with sessions() as s:
+            assert s.get(Collection, row_id).ai_tokens == 40
+        [event] = events(sessions, "error")
+        assert event.message["tokens"] == 40
+
+
+class TestARefusedNameSurvivesABusyNight:
+    def test_later_failures_for_other_people_do_not_hide_this_persons_clash(self, sessions):
+        row_id, (uid,) = seed(sessions)
+        with sessions() as s:
+            message = {"collection_id": row_id, "user_id": uid, "clash": "Refused Name"}
+            s.add(Event(scope="theme.rotate", level="error", message=message))
+            s.add_all(
+                Event(scope="theme.rotate", level="error", message={"collection_id": row_id, "user_id": uid + 1 + i})
+                for i in range(60)
+            )
+            s.commit()
+            brief = theme_rotation.explore_brief_for(s, s.get(Collection, row_id), uid)
+
+        assert "Refused Name" in brief

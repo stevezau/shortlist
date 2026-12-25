@@ -56,7 +56,9 @@ NEXT_LEAD_DAYS = 1
 DEFAULT_THEME_DAYS = 7
 _RECENT_NAMES = 6
 _CLASH_NAMES = 3
-_CLASH_EVENTS_READ = 50
+#: Unanswered AI calls in a row before a pass stops asking. The same count as MDBList's breaker: enough to tell an
+#: outage from a blip, while a hung provider cannot hold the job queue (and the privacy sync) for every person.
+_UNANSWERED_LIMIT = 5
 _DEFAULT_BRIEF = "Choose a theme this person would love from what they watch."
 TOP_UP_CHANGE = "Add about 40 more titles that fit this theme. Do not repeat any title already on the list."
 
@@ -71,15 +73,63 @@ class RotationOutcome:
 
 
 _TARGET_LOCKS: dict[tuple[int, int], threading.Lock] = {}
-_TARGET_LOCKS_GUARD = threading.Lock()
+_THEME_LOCKS: dict[int, threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
 
 
 def target_lock(collection_id: int, user_id: int) -> threading.Lock:
     """One lock per (row, person). The kind reads only, so the job queue may run two passes at once; both would
     see "no current theme", both would call the AI, and both would insert one. The second now waits, then reads
     what the first committed and finds nothing to do."""
-    with _TARGET_LOCKS_GUARD:
+    with _LOCKS_GUARD:
         return _TARGET_LOCKS.setdefault((collection_id, user_id), threading.Lock())
+
+
+def theme_lock(theme_id: int) -> threading.Lock:
+    """One lock per theme, so two overlapping top-up passes cannot both spend its one call."""
+    with _LOCKS_GUARD:
+        return _THEME_LOCKS.setdefault(theme_id, threading.Lock())
+
+
+class _ProviderBreaker:
+    """Opens after ``_UNANSWERED_LIMIT`` AI calls in a row got no reply. One per pass, so the next one asks again.
+
+    A reply that could not be used is an answer: it clears the count.
+    """
+
+    def __init__(self) -> None:
+        self._unanswered = 0
+
+    @property
+    def open(self) -> bool:
+        return self._unanswered >= _UNANSWERED_LIMIT
+
+    def watch(self, author: Callable[..., ThemeDraft]) -> Callable[..., ThemeDraft]:
+        """``author``, with each call counted."""
+
+        def call(**kwargs) -> ThemeDraft:
+            try:
+                draft = author(**kwargs)
+            except ThemeAuthorError as e:
+                self._unanswered = 0 if e.answered else self._unanswered + 1
+                raise
+            self._unanswered = 0
+            return draft
+
+        return call
+
+
+@dataclass(frozen=True)
+class _Pass:
+    """What every target of one pass shares. ``tools`` is only called when a theme is really needed."""
+
+    sessions: Callable[[], Session]
+    secrets: object
+    author: Callable[..., ThemeDraft]
+    tools: Callable[[], AuthoringTools]
+    breaker: _ProviderBreaker
+    profile_for: Callable[[Session, int], UserProfile] | None = None
+    dry_run: bool = False
 
 
 def rotate_themes(
@@ -97,29 +147,27 @@ def rotate_themes(
     ``tools`` builds the AI provider, TMDB client and Plex reader the first time a person actually needs a theme
     written. A pass that only promotes, or finds nothing to do, never connects to anything.
 
-    A ``dry_run`` reports what each person is due, with no AI call and nothing saved or promoted.
+    A ``dry_run`` reports what each person is due, with no AI call and nothing saved or promoted. Once the AI
+    provider stops answering, people still waiting for a theme keep theirs; queued themes are still promoted.
     """
     moment = _naive_utc(now)
     targets = rotation_targets(sessions)
-    tools = call_once(tools)
+    breaker = _ProviderBreaker()
+    deps = _Pass(
+        sessions=sessions,
+        secrets=secrets,
+        author=breaker.watch(author),
+        tools=call_once(tools),
+        breaker=breaker,
+        profile_for=profile_for,
+        dry_run=dry_run,
+    )
     outcomes: list[RotationOutcome] = []
     for collection_id, user_id in targets:
         spent: list[int] = []
         try:
             with target_lock(collection_id, user_id), sessions() as session:
-                action = _rotate_one(
-                    session,
-                    collection_id,
-                    user_id,
-                    moment,
-                    sessions=sessions,
-                    secrets=secrets,
-                    author=author,
-                    tools=tools,
-                    profile_for=profile_for,
-                    spent=spent,
-                    dry_run=dry_run,
-                )
+                action = _rotate_one(session, collection_id, user_id, moment, deps, spent)
                 if not dry_run:  # leaving the session discards whatever the pass staged
                     session.commit()
         except Exception as e:
@@ -185,7 +233,7 @@ def authoring_tools(state) -> AuthoringTools:
         return AuthoringTools(unavailable="Add a TMDB API key in Settings first.")
     plex = state.run_service.build_plex_reader()
     if plex is None:
-        return AuthoringTools(unavailable="Plex isn't connected yet.")
+        return AuthoringTools(unavailable="Plex isn't connected yet. Finish setup first.")
     return AuthoringTools(curator=curator, tmdb=tmdb, plex=plex)
 
 
@@ -264,20 +312,20 @@ def explore_brief_for(session: Session, collection: Collection, user_id: int) ->
 def _clash_names(session: Session, collection_id: int, user_id: int) -> list[str]:
     """Themes an earlier try for this person was refused for (a title clash), newest first, so the next try
     does not propose them again. Read from the failure events: a refused theme is never stored."""
-    events = session.scalars(
-        select(Event)
-        .where(Event.scope == "theme.rotate", Event.level == "error")
+    clash = Event.message["clash"].as_string()
+    query = (
+        select(clash)
+        .where(
+            Event.scope == "theme.rotate",
+            Event.level == "error",
+            Event.message["collection_id"].as_integer() == collection_id,
+            Event.message["user_id"].as_integer() == user_id,
+            clash != "",  # a failure that was not a clash has no name, which this leaves out too
+        )
         .order_by(Event.id.desc())
-        .limit(_CLASH_EVENTS_READ)
+        .limit(_CLASH_NAMES)
     )
-    names = [
-        str(e.message["clash"])
-        for e in events
-        if e.message.get("collection_id") == collection_id
-        and e.message.get("user_id") == user_id
-        and e.message.get("clash")
-    ]
-    return names[:_CLASH_NAMES]
+    return list(session.scalars(query))
 
 
 def _sibling_theme_names(session: Session, collection: Collection, user_id: int) -> list[str]:
@@ -327,8 +375,8 @@ def author_for_person(
 
     The caller owns the commit. Raises `ThemeAuthorError` or `ThemeStoreError` and leaves nothing half-saved.
     ``unavailable`` is why authoring cannot happen at all (no provider, no TMDB key); it is raised as the error.
-    ``spent`` receives the tokens the AI call cost the moment it returns, so a caller can still charge them when
-    the save that follows fails and rolls back.
+    ``spent`` receives the tokens the AI call cost the moment it returns, usable reply or not, so a caller can
+    still charge them when nothing is saved.
     """
     if unavailable:
         raise ThemeAuthorError(unavailable)
@@ -340,17 +388,22 @@ def author_for_person(
         library_keys=[str(k) for k in collection.library_keys or []],
     )
     names = TagNames(tmdb)
-    draft = author(
-        brief=explore_brief_for(session, collection, user_id),
-        media=media,
-        curator=curator,
-        tmdb=names,
-        plex=plex,
-        library_index=index,
-        profile=profile_for(session, user_id),
-        guidance=theme_guidance(AiInstructions.from_stored(collection.prompt)),
-        max_details=max_details,
-    )
+    try:
+        draft = author(
+            brief=explore_brief_for(session, collection, user_id),
+            media=media,
+            curator=curator,
+            tmdb=names,
+            plex=plex,
+            library_index=index,
+            profile=profile_for(session, user_id),
+            guidance=theme_guidance(AiInstructions.from_stored(collection.prompt)),
+            max_details=max_details,
+        )
+    except ThemeAuthorError as e:
+        if spent is not None and e.tokens:
+            spent.append(e.tokens)
+        raise
     if spent is not None:
         spent.append(draft.tokens)
     try:
@@ -366,31 +419,11 @@ def author_for_person(
 
 
 def _rotate_one(
-    session: Session,
-    collection_id: int,
-    user_id: int,
-    now: datetime,
-    *,
-    sessions: Callable[[], Session],
-    secrets,
-    author,
-    tools: Callable[[], AuthoringTools],
-    profile_for: Callable[[Session, int], UserProfile],
-    spent: list[int],
-    dry_run: bool,
+    session: Session, collection_id: int, user_id: int, now: datetime, deps: _Pass, spent: list[int]
 ) -> Action:
     collection = session.get(Collection, collection_id)
     rows = _history(session, collection_id, user_id)
     current, upcoming = rows["current"], rows["next"]
-    deps = {
-        "sessions": sessions,
-        "secrets": secrets,
-        "author": author,
-        "tools": tools,
-        "profile_for": profile_for,
-        "spent": spent,
-        "dry_run": dry_run,
-    }
     days = _theme_days(collection)
     has_next = upcoming is not None and upcoming.theme_id is not None
     has_current = current is not None and current.theme_id is not None
@@ -398,12 +431,12 @@ def _rotate_one(
     if has_current and not _due_to_promote(current, days, now):
         if has_next or not _due_to_author_next(current, days, now):
             return "kept"
-        return _author(session, collection, user_id, "next", now, current, **deps)
+        return _author(session, collection, user_id, "next", now, deps, spent)
     if has_next:
         if upcoming_theme := session.get(Theme, upcoming.theme_id):
             # Another of their rows may have taken this title since it was queued.
             try:
-                reject_person_title_clash(session, secrets, collection, user_id, upcoming_theme)
+                reject_person_title_clash(session, deps.secrets, collection, user_id, upcoming_theme)
             except TitleClash as clash:
                 # Discarded, not kept to fail every night: they keep the current theme, the name goes on the
                 # avoid line, and the next pass writes a replacement.
@@ -430,19 +463,11 @@ def _rotate_one(
             theme=upcoming.theme_name,
         )
         return "promoted"
-    return _author(session, collection, user_id, "current", now, current, **deps)
+    return _author(session, collection, user_id, "current", now, deps, spent)
 
 
 def _author(
-    session: Session,
-    collection: Collection,
-    user_id: int,
-    state: str,
-    now: datetime,
-    current: ThemeHistory | None,
-    *,
-    dry_run: bool,
-    **deps,
+    session: Session, collection: Collection, user_id: int, state: str, now: datetime, deps: _Pass, spent: list[int]
 ) -> Action:
     # The owner may have switched the row off, or off Explore, while earlier people were being written.
     session.refresh(collection)
@@ -459,16 +484,39 @@ def _author(
             detail="AI is paused for this row, so its theme was not changed.",
         )
         return "skipped_paused"
-    if dry_run:
+    if deps.dry_run:
         return "authored_current" if state == "current" else "authored_next"
-    built = deps.pop("tools")()
-    deps.update(unavailable=built.unavailable, curator=built.curator, tmdb=built.tmdb, plex=built.plex)
+    if deps.breaker.open:
+        add_audit(
+            session,
+            "theme.rotate",
+            "info",
+            collection_id=collection.id,
+            user_id=user_id,
+            action="kept",
+            detail="The AI provider isn't answering, so this theme was not changed. The next pass tries again.",
+        )
+        return "kept"
+    built = deps.tools()
     try:
-        theme = author_for_person(session, collection=collection, user_id=user_id, **deps)
+        theme = author_for_person(
+            session,
+            sessions=deps.sessions,
+            secrets=deps.secrets,
+            unavailable=built.unavailable,
+            collection=collection,
+            user_id=user_id,
+            author=deps.author,
+            curator=built.curator,
+            tmdb=built.tmdb,
+            plex=built.plex,
+            profile_for=deps.profile_for,
+            spent=spent,
+        )
     except RowPaused:
         # Paused mid-pass: the AI call already ran, so its cost stands.
-        if deps["spent"]:
-            add_row_tokens(session, collection, sum(deps["spent"]))
+        if spent:
+            add_row_tokens(session, collection, sum(spent))
         return "skipped_paused"
     days = _theme_days(collection)
     if state == "current":
@@ -761,16 +809,20 @@ def top_up_themes(
     tools: Callable[[], AuthoringTools],
     dry_run: bool = False,
 ) -> int:
-    """Extend each AI row's theme ONCE, when someone's row has run out of the titles the AI named.
+    """Extend each AI row's theme ONCE, when someone's row has run out of the titles the theme names.
 
-    Read from the database only: a theme is low when a person's latest real run of the row held a title the
-    theme's AI picks do not name (tag and genre filler). One AI call per theme, ever: ``topped_up_at`` is set
+    A theme is low when a person's latest real run of the row held a title that is neither one of its picks (the
+    owner's or the AI's) nor in one of its Plex collections (tag and genre filler). The collections are read from
+    Plex, and one that cannot be read means not low. One AI call per theme, ever: ``topped_up_at`` is set
     whenever a call was made, whatever it returned, and left alone when none was (paused, no provider, a
     setup failure). The new picks are MERGED into the list; nothing the theme has is removed or changed.
     Returns how many themes were topped up. A dry run makes no call and writes nothing.
     """
     moment = _naive_utc(now)
-    tools = call_once(tools)
+    breaker = _ProviderBreaker()
+    deps = _Pass(
+        sessions=sessions, secrets=secrets, author=breaker.watch(author), tools=call_once(tools), breaker=breaker
+    )
     done = 0
     for collection_id in top_up_rows(sessions):
         with sessions() as session:
@@ -782,22 +834,22 @@ def top_up_themes(
                 for theme_id, people in _row_themes(session, collection).items()
                 if (theme := session.get(Theme, theme_id)) is not None
                 and theme.topped_up_at is None
-                and _is_low(session, collection.slug, people, theme, tools)
+                and _is_low(session, collection.slug, people, theme, deps.tools)
             ]
         for theme_id in low:
             if dry_run:
                 logger.info("[dry-run] theme {} on row {} is low: would top it up once", theme_id, collection_id)
                 continue
             try:
-                with target_lock(0, -theme_id), sessions() as session:
-                    done += _top_up_one(session, collection_id, theme_id, moment, sessions, secrets, author, tools)
+                with theme_lock(theme_id), sessions() as session:
+                    done += _top_up_one(session, collection_id, theme_id, moment, deps)
             except Exception as e:
                 # Not marked: the failure came before any AI call was made.
                 logger.warning("theme top-up: theme {} not topped up ({})", theme_id, type(e).__name__)
     return done
 
 
-def _top_up_one(session, collection_id, theme_id, moment, sessions, secrets, author, tools) -> int:
+def _top_up_one(session, collection_id: int, theme_id: int, moment: datetime, deps: _Pass) -> int:
     """One theme's top-up; 1 when the provider answered (the one spend is used), else 0.
 
     ``topped_up_at`` is committed BEFORE the call, so a crash during the minute the call takes cannot make a
@@ -807,14 +859,17 @@ def _top_up_one(session, collection_id, theme_id, moment, sessions, secrets, aut
     theme = session.get(Theme, theme_id, populate_existing=True)
     if collection is None or theme is None or theme.topped_up_at is not None or collection.ai_paused:
         return 0
-    tool = tools()
+    if deps.breaker.open:
+        logger.info("theme top-up: theme {} waits (the AI provider isn't answering)", theme_id)
+        return 0
+    tool = deps.tools()
     if tool.unavailable:
         logger.info("theme top-up: theme {} waits ({})", theme_id, tool.unavailable)
         return 0
     names = TagNames(tool.tmdb)
     index = library_index(
         tool.plex,
-        sessions,
+        deps.sessions,
         media=collection.media or "both",
         library_keys=[str(k) for k in collection.library_keys or []],
     )
@@ -834,13 +889,13 @@ def _top_up_one(session, collection_id, theme_id, moment, sessions, secrets, aut
     session.commit()
     tokens, ok, drafted = 0, False, False
     try:
-        draft = author(**request)
+        draft = deps.author(**request)
         tokens, drafted = draft.tokens, True
         # The call can take a minute: merge onto what the theme holds NOW, so an edit made meanwhile survives.
         session.rollback()
         theme = session.get(Theme, theme_id, populate_existing=True)
         before = len(theme.picks or [])
-        theme = _merge_new_picks(session, secrets, session.get(Collection, collection_id), theme, draft)
+        theme = _merge_new_picks(session, deps.secrets, session.get(Collection, collection_id), theme, draft)
         ok = True
     except Exception as e:
         session.rollback()
