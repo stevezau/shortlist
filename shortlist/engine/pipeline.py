@@ -2512,6 +2512,8 @@ def _shelf_sequence(
         if not entry.enabled:
             continue
         if not keys_by_slug.get(spec.slug):
+            if spec.dormant:
+                continue  # out of season: it has nothing here by design
             # Nothing delivered for this row here yet. Said out loud and recorded, because an
             # unplaced row does not stay put — Plex appends new hubs at the bottom.
             logger.info(
@@ -2526,6 +2528,7 @@ def _shelf_sequence(
                     "row": names.get(spec.slug, spec.slug),
                     "anchor": "",
                     "moved": [],
+                    "repositioned": 0,
                     "reason": "row not in the delivery ledger, so it was not placed this run",
                 }
             )
