@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type * as ApiModule from "@/lib/api";
 import { UninstallPage } from "@/pages/uninstall";
+import { FakeEventSource } from "@/test/fake-event-source";
 
 const { uninstall } = vi.hoisted(() => ({ uninstall: vi.fn() }));
 
@@ -14,26 +15,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, api: { uninstall: (dry: boolean) => uninstall(dry) } };
 });
 
-// useSSE opens an EventSource; jsdom has none, so stub one a test can fire events on.
-class FakeEventSource {
-  static last: FakeEventSource | null = null;
-  listeners: Record<string, ((event: MessageEvent<string>) => void)[]> = {};
-  constructor() {
-    FakeEventSource.last = this;
-  }
-  addEventListener(type: string, handler: (event: MessageEvent<string>) => void) {
-    (this.listeners[type] ??= []).push(handler);
-  }
-  emit(type: string, data: unknown) {
-    for (const handler of this.listeners[type] ?? []) {
-      handler({ data: JSON.stringify(data) } as MessageEvent<string>);
-    }
-  }
-  removeEventListener() {}
-  close() {}
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-}
 vi.stubGlobal("EventSource", FakeEventSource);
 
 const PREVIEW = {
@@ -57,6 +38,7 @@ async function confirmAndUninstall() {
   await screen.findByText(/^Restores /);
   await userEvent.type(screen.getByLabelText(/type/i), "uninstall shortlist");
   await userEvent.click(screen.getByRole("button", { name: /uninstall and restore server/i }));
+  expect(uninstall).toHaveBeenLastCalledWith(false);
 }
 
 function renderPage() {
@@ -95,8 +77,16 @@ describe("UninstallPage", () => {
       name: /uninstall and restore server/i,
     });
     expect(button).toBeDisabled();
+    const box = screen.getByLabelText(/type/i);
 
-    await userEvent.type(screen.getByLabelText(/type/i), "uninstall shortlist");
+    for (const wrong of ["uninstall", "delete everything"]) {
+      await userEvent.clear(box);
+      await userEvent.type(box, wrong);
+      expect(button).toBeDisabled();
+    }
+
+    await userEvent.clear(box);
+    await userEvent.type(box, "uninstall shortlist");
     expect(button).toBeEnabled();
   });
 
@@ -176,7 +166,7 @@ describe("UninstallPage", () => {
   });
 
   it("shows a completion summary of what it did when the uninstall finishes", async () => {
-    uninstall.mockResolvedValue({
+    answer(PREVIEW, {
       filters_restored: 48,
       filters_skipped: [],
       filters_unreachable: [],
@@ -199,7 +189,7 @@ describe("UninstallPage", () => {
     // Issue #96: an account that has left Plex, and one plex.tv refused, are different problems —
     // one is nothing the owner can act on, the other is worth retrying. A single count would hide
     // both, and a green "Uninstall complete" over them would be the false claim the fix removed.
-    uninstall.mockResolvedValue({
+    answer(PREVIEW, {
       filters_restored: 46,
       filters_skipped: [
         {
@@ -240,7 +230,7 @@ describe("UninstallPage", () => {
   });
 
   it("says nothing about unrestorable accounts when there are none", async () => {
-    uninstall.mockResolvedValue({
+    answer(PREVIEW, {
       filters_restored: 48,
       filters_skipped: [],
       filters_unreachable: [],
@@ -296,7 +286,7 @@ describe("UninstallPage", () => {
     // The mirror of the preview case, and the cell that split `unreachable` out of `filters_failed`
     // moved out from under the header's test: a green tick directly above "Run the uninstall again
     // to retry" is exactly the false-completion claim this whole flow exists to avoid.
-    uninstall.mockResolvedValue({
+    answer(PREVIEW, {
       filters_restored: 3,
       filters_skipped: [],
       filters_unreachable: [
@@ -320,6 +310,23 @@ describe("UninstallPage", () => {
     expect(await screen.findByText(/left to retry/i)).toBeInTheDocument();
     expect(screen.queryByText(/Uninstall complete/i)).not.toBeInTheDocument();
     expect(screen.getByText(/Run the uninstall again/i)).toBeInTheDocument();
+  });
+});
+
+describe("UninstallPage when the real uninstall fails", () => {
+  beforeEach(() => { uninstall.mockReset(); });
+
+  it("says so and leaves the confirm in place", async () => {
+    uninstall.mockImplementation((dry: boolean) =>
+      dry ? Promise.resolve(PREVIEW) : Promise.reject(new Error("boom")),
+    );
+    renderPage();
+
+    await confirmAndUninstall();
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Uninstall failed/);
+    expect(screen.queryByText(/Uninstall complete/i)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /uninstall and restore server/i })).toBeEnabled();
   });
 });
 
@@ -352,7 +359,7 @@ describe("UninstallPage while it runs", () => {
       expect(screen.queryByRole("link", { name: "Keep Shortlist" })).not.toBeInTheDocument();
       scrollTo.mockClear();
 
-      act(() => FakeEventSource.last?.emit("uninstall.progress", { label: "✗ sam could not be restored" }));
+      act(() => FakeEventSource.instances.at(-1)?.emit("uninstall.progress", { label: "✗ sam could not be restored" }));
 
       expect(await within(log).findByText("✗ sam could not be restored")).toBeInTheDocument();
       expect(log.querySelector("svg")).toBeNull();

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,9 +7,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type * as ApiModule from "@/lib/api";
 import { ApiError } from "@/lib/api";
 import { RunsPage } from "@/pages/runs";
+import { FakeEventSource } from "@/test/fake-event-source";
 
-const { getRuns, startRun, cancelRun, listCollections, getJobs, getRunsSummary, getSchedule } = vi.hoisted(() => ({
+const { getRuns, clearRuns, startRun, cancelRun, listCollections, getJobs, getRunsSummary, getSchedule } = vi.hoisted(() => ({
   getRuns: vi.fn(),
+  clearRuns: vi.fn(),
   cancelRun: vi.fn(),
   listCollections: vi.fn(async (): Promise<unknown[]> => []),
   getSchedule: vi.fn(async () => ({ rows: [], jobs: [] })),
@@ -41,7 +43,8 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return {
     ...actual,
     api: {
-      getRuns: () => getRuns(),
+      getRuns: (...args: unknown[]) => getRuns(...args),
+      clearRuns: () => clearRuns(),
       startRun: (body: unknown) => startRun(body),
       getJobs: () => getJobs(),
       getRunsSummary: () => getRunsSummary(),
@@ -52,29 +55,6 @@ vi.mock("@/lib/api", async (importOriginal) => {
   };
 });
 
-/** An EventSource whose listeners a test can fire, so a live `run.finished` can be simulated. */
-class FakeEventSource {
-  static instances: FakeEventSource[] = [];
-  listeners: Record<string, ((event: MessageEvent<string>) => void)[]> = {};
-  onopen: (() => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor() {
-    FakeEventSource.instances.push(this);
-  }
-  addEventListener(
-    type: string,
-    handler: (event: MessageEvent<string>) => void,
-  ) {
-    (this.listeners[type] ??= []).push(handler);
-  }
-  removeEventListener() {}
-  close() {}
-  emit(type: string, data: unknown) {
-    for (const handler of this.listeners[type] ?? []) {
-      handler({ data: JSON.stringify(data) } as MessageEvent<string>);
-    }
-  }
-}
 vi.stubGlobal("EventSource", FakeEventSource);
 
 const START_FAILURE =
@@ -109,6 +89,8 @@ describe("RunsPage", () => {
   beforeEach(() => {
     getRuns.mockReset();
     startRun.mockReset();
+    getRunsSummary.mockReset();
+    getSchedule.mockReset();
   });
 
   it("clears a finished run from the list without a manual refresh", async () => {
@@ -205,6 +187,7 @@ describe("RunsPage — the headline above the table", () => {
     getRuns.mockResolvedValue([]);
     startRun.mockReset();
     getRunsSummary.mockReset();
+    getSchedule.mockReset();
   });
 
   // Four tiles — Runs 1 / Succeeded 1 / Failed 0 / Last run — gave four boxes to one run's worth of
@@ -404,5 +387,71 @@ describe("RunsPage — a run's row", () => {
     const badge = (await screen.findByText("Showing runs that built")).parentElement!;
     await waitFor(() => expect(badge).toHaveTextContent("Picked for You"));
     expect(badge.textContent).not.toMatch(/[{}]/);
+  });
+});
+
+function finishedRun(id: number) {
+  return { ...RUNNING, id, status: "ok", finished_at: "2026-07-15T04:19:00Z" };
+}
+
+describe("RunsPage — history, paging and the row filter", () => {
+  beforeEach(() => {
+    getRuns.mockReset();
+    getRuns.mockResolvedValue([finishedRun(60)]);
+    clearRuns.mockReset();
+    getRunsSummary.mockReset();
+    getRunsSummary.mockResolvedValue({ total: 1, ok: 1, error: 0, last_finished: null, last_status: null });
+    getSchedule.mockReset();
+  });
+
+  async function openClearDialog() {
+    await userEvent.click(await screen.findByRole("button", { name: "More run actions" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Clear run history" }));
+    return screen.findByRole("dialog");
+  }
+  const confirmIn = (dialog: HTMLElement) =>
+    userEvent.click(within(dialog).getByRole("button", { name: "Clear run history" }));
+
+  it("asks before clearing, and clears only once confirmed", async () => {
+    clearRuns.mockResolvedValue({ deleted: 1 });
+    renderPage();
+
+    const dialog = await openClearDialog();
+    expect(clearRuns).not.toHaveBeenCalled();
+    await confirmIn(dialog);
+
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(clearRuns).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the dialog open and says why when the clear is refused", async () => {
+    clearRuns.mockRejectedValue(new ApiError(409, "A run is in progress."));
+    renderPage();
+
+    const dialog = await openClearDialog();
+    await confirmIn(dialog);
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("A run is in progress.");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  it("loads the next page after the oldest run on screen", async () => {
+    getRuns
+      .mockResolvedValueOnce(Array.from({ length: 50 }, (_, i) => finishedRun(100 - i)))
+      .mockResolvedValue([finishedRun(1)]);
+    renderPage();
+
+    await userEvent.click(await screen.findByRole("button", { name: "Load 50 more" }));
+
+    expect(getRuns).toHaveBeenNthCalledWith(1, undefined, undefined, 50);
+    await waitFor(() => expect(getRuns).toHaveBeenLastCalledWith(undefined, 51, 50));
+  });
+
+  it("asks for one row's runs when filtered, and offers no clear", async () => {
+    renderPage("/runs?row=picked");
+
+    expect(await screen.findByRole("link", { name: "#60" })).toBeInTheDocument();
+    expect(getRuns).toHaveBeenCalledWith("picked", undefined, 50);
+    expect(screen.queryByRole("button", { name: "More run actions" })).toBeNull();
   });
 });
