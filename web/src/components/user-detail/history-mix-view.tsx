@@ -102,6 +102,9 @@ export function HistoryMixView({
 
   const toggle = (item: HistoryMixItem) => {
     if (item.tmdb_id === null) return;
+    // One message covers both changes, so an older failure must not outlive this attempt.
+    block.reset();
+    unblock.reset();
     if (blocked.has(item.tmdb_id)) {
       unblock.mutate(item.tmdb_id, { onSuccess: (r) => remember(r.blocked_seeds) });
     } else {
