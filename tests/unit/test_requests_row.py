@@ -114,7 +114,16 @@ class TestCollectFromSeerr:
         ledger = collect_requests(RequestSources(overseerr=SEERR), people, seerr=_seerr())
         assert ledger.complete and ledger.problems == []
         by_person = {p.plex_account_id: len(ledger.for_person(p.plex_account_id)) for p in people}
-        assert sum(by_person.values()) == 7
+        assert by_person == {
+            100010: 1,
+            100011: 1,
+            100012: 1,
+            100013: 1,
+            100014: 1,
+            100015: 2,
+            100016: 0,
+            100017: 0,
+        }
         assert ledger.seerr_requests == 7 and ledger.seerr_linked == 6
 
     def test_a_requester_with_no_plex_id_gets_no_titles(self):
@@ -222,13 +231,11 @@ class TestCollectFromSeerr:
 
 class TestCollectFromTags:
     def test_overseerr_tags_resolve_through_seerr_users(self):
-        people = _people()
         ledger = collect_requests(
-            RequestSources(overseerr=SEERR, radarr=ARR), people, seerr=_seerr(requests=[]), radarr=_radarr()
+            RequestSources(overseerr=SEERR, radarr=ARR), _people(), seerr=_seerr(requests=[]), radarr=_radarr()
         )
-        tagged = [t for t in ledger.titles if "tag" in t.found_in]
-        assert len(tagged) == len(RADARR["tagged_items"])
-        assert all(t.plex_account_id in {p.plex_account_id for p in people} for t in tagged)
+        tagged = {(t.tmdb_id, t.plex_account_id) for t in ledger.titles if "tag" in t.found_in}
+        assert tagged == {(1384216, 100014), (1690893, 100013), (1760395, 100010)}
 
     def test_a_tag_in_both_arrs_is_listed_once_with_its_titles_summed(self):
         """Radarr and Sonarr each carry `14-person14` (one tagged item apiece). The editor's tag preview
@@ -1215,7 +1222,7 @@ class TestAMalformedOverseerrPageFailsTheRead:
         assert ledger.complete is True and len(ledger.titles) == 7
 
 
-def test_seerr_identity_matches_collect_requests():
+def test_a_chosen_account_beats_plex_id_and_a_doubly_chosen_one_maps_to_nobody():
     a, b, c, d = _person(1, seerr_user_id=7), _person(2, seerr_user_id=8), _person(3, seerr_user_id=8), _person(4)
     read = {7: 999, 8: 888, 9: d.plex_account_id, 10: None}
     seerr_plex, chosen = seerr_identity([a, b, c, d], read)
@@ -1224,6 +1231,50 @@ def test_seerr_identity_matches_collect_requests():
     assert seerr_plex[8] is None  # two people chose it: nobody
     assert seerr_plex[9] == d.plex_account_id  # unchosen: falls back to plexId
     assert seerr_plex[10] is None
+
+
+class TestWhenARequestLanded:
+    """`landed_at` orders the row and decides what is still recent enough to show."""
+
+    RECORDED: ClassVar[dict] = next(r for r in REQS["results"] if r["media"]["tmdbId"] == 207068)
+
+    def _title(self, request: dict) -> RequestedTitle:
+        ledger = collect_requests(RequestSources(overseerr=SEERR), _people(), seerr=_seerr(requests=[request]))
+        [title] = ledger.titles
+        return title
+
+    @pytest.mark.parametrize(
+        ("season_statuses", "media", "expected"),
+        [
+            ((5, 5), {}, datetime(2026, 9, 27, 2, 20, tzinfo=UTC)),  # the newest completed season
+            ((2, 2), {}, datetime(2026, 9, 27, 19, 5, 17, 854000, tzinfo=UTC)),  # lastSeasonChange
+            ((2, 2), {"lastSeasonChange": None}, datetime(2026, 9, 27, 1, 56, 2, tzinfo=UTC)),  # mediaAddedAt
+        ],
+    )
+    def test_a_show_is_dated_by_the_best_evidence_the_request_holds(self, season_statuses, media, expected):
+        seasons = [dict(s, status=status) for s, status in zip(self.RECORDED["seasons"], season_statuses, strict=True)]
+        request = dict(self.RECORDED, status=2, seasons=seasons, media=self.RECORDED["media"] | media)
+
+        assert self._title(request).landed_at == expected
+
+    def test_an_approved_request_whose_seasons_are_all_complete_has_landed(self):
+        assert self._title(dict(self.RECORDED, status=2)).seasons_landed is True
+
+    def test_a_failed_media_dates_read_keeps_the_tagged_titles_and_their_arr_dates(self):
+        def collect(seerr):
+            return collect_requests(
+                RequestSources(overseerr=SEERR, radarr=ARR), _people(), seerr=seerr, radarr=_radarr()
+            )
+
+        healthy = collect(_seerr(requests=[]))
+        broken_seerr = _seerr(requests=[])
+        broken_seerr.media_dates.side_effect = SeerrError("down")
+
+        ledger = collect(broken_seerr)
+
+        dates = {t.tmdb_id: t.landed_at for t in ledger.titles}
+        assert dates == {t.tmdb_id: t.landed_at for t in healthy.titles} and any(dates.values())
+        assert any("media dates" in p for p in ledger.problems)
 
 
 class TestChosenAccountIdentity:
