@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from shortlist.engine.curator.null import NullCurator
 from shortlist.server.api import settings as settings_api
 from shortlist.server.services.connection_checks import app_address, probe_read_only_connection
 from shortlist.server.settings_store import SettingsStore
@@ -128,11 +129,11 @@ class TestTheAiProbe:
         return asyncio.run(settings_api.test_connection("llm", request))
 
     def test_a_provider_that_can_ping_reports_its_reply(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
-        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace(ping=lambda: "pong"))
+        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace(can_complete=True, ping=lambda: "pong"))
 
         assert result == {"ok": True, "message": "Curator replied: 'pong'"}
 
     def test_the_built_in_picker_has_nothing_to_test(self, app_sessions, monkeypatch: pytest.MonkeyPatch):
-        result = self._test_llm(app_sessions, monkeypatch, SimpleNamespace())
+        result = self._test_llm(app_sessions, monkeypatch, NullCurator())
 
         assert result == {"ok": True, "message": "Built-in picker. There is no AI to test."}
