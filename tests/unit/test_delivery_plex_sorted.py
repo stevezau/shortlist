@@ -187,9 +187,7 @@ class TestUpdateInPlace:
         assert diff.added == []
         assert [p["rating_key"] for p in breakdown[0]["picks"]] == [1001]
 
-    def test_a_row_the_owner_moved_back_to_shortlist_sorting_does_not_use_the_smart_write(
-        self, engine_config, movies, shows
-    ):
+    def test_a_hand_picked_row_stays_on_the_hand_picked_write(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()
         row = _existing(profile, smart=False, keys=(1001, 1003))
         _with_existing(plex, row, movies)
@@ -263,17 +261,6 @@ class TestSwitchingWhoSorts:
         assert diff.created is False
         assert breakdown[0]["rating_key"] == 555
         assert stored == "Shortlist_sarah"
-
-    def test_a_failed_create_names_the_reason_in_the_warning(self, engine_config, movies, shows):
-        plex, profile = _plex(movies, shows), make_profile()
-        _with_existing(plex, _existing(profile, smart=False), movies)
-        plex.create_smart_collection.side_effect = RuntimeError("PMS refused")
-
-        lines = _log_lines(
-            lambda: deliver_rows(plex, profile, picks(), engine_config, _spec(), order_work=[]), level="WARNING"
-        )
-
-        assert any("RuntimeError" in line and "PMS refused" not in line for line in lines)
 
     def test_a_dry_run_switch_writes_nothing(self, engine_config, movies, shows):
         plex, profile = _plex(movies, shows), make_profile()

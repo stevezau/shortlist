@@ -142,6 +142,8 @@ class TestSweepBrokenRows:
         # A per-user row whose label write never landed: marker present, NO shortlist label. No
         # `label!=` can hide a label-less collection, so it leaks to EVERY user — the production incident.
         # It's correctly typed, so the ONLY defect is the missing label; the marker proves it's ours.
+        # Also the fresh install whose first run died here: with no labelled row to prove the read works,
+        # ONE orphan is not a mass-deletion signature.
         orphan = self._collection(movies, title="✨ Movies Picked for You" + row_marker(202))
         plex = self._plex(movies, shows, orphan)
         plex.matches_section.return_value = True
@@ -185,30 +187,6 @@ class TestSweepBrokenRows:
 
         assert deleted == {"orphan:202": [orphan.title]}
         plex.delete_owned_collection.assert_called_once()
-
-    def test_an_orphan_is_confirmed_against_the_server_before_it_is_deleted(
-        self, engine_config: EngineConfig, movies, shows
-    ):
-        """The collection LIST does not carry labels on a real PMS — verified on 1.43.3.10861: 103
-        collections, zero `<Label>` children. `collection.labels` is populated only because plexapi
-        silently re-reads each collection behind the attribute, so "no label" here can equally mean
-        "the label did not come back". Deleting on that reading is unrecoverable, so it is checked."""
-        orphan = self._collection(movies, title="✨ Movies Picked for You" + row_marker(202))
-        plex = self._plex(movies, shows, orphan)
-        plex.matches_section.return_value = True
-        plex.confirm_unlabelled.return_value = True
-
-        sweep_broken_rows(plex, engine_config, markers={"mike": row_marker(202)})
-
-        # TWO confirms, not one. This asserted `assert_called_once_with` until the lone-candidate
-        # bypass was removed: one confirm was enough to authorise a delete, and on a single-row
-        # server one hiccup answering both the listing read and that confirm destroyed a real row.
-        # Both reads must agree, separated by `orphan_confirm_delay_s` (0 here, so no wall clock is
-        # spent in tests).
-        assert plex.confirm_unlabelled.call_args_list == [
-            call(orphan, "shortlist"),
-            call(orphan, "shortlist"),
-        ]
 
     def test_a_label_read_that_comes_back_empty_does_not_wipe_the_server(
         self, engine_config: EngineConfig, movies, shows
@@ -274,21 +252,6 @@ class TestSweepBrokenRows:
         assert deleted == {"mike": [orphan.title]}
         plex.delete_owned_collection.assert_called_once_with(orphan, "shortlist")
 
-    def test_a_lone_orphan_on_an_otherwise_empty_server_is_still_deleted(
-        self, engine_config: EngineConfig, movies, shows
-    ):
-        """A fresh install whose first run died between creating a collection and labelling it: no
-        labelled rows exist to prove the read works, but ONE orphan is not a mass-deletion signature,
-        and leaving it would leave a row nothing can hide."""
-        orphan = self._collection(movies, title="✨ Movies Picked for You" + row_marker(202))
-        plex = self._plex(movies, shows, orphan)
-        plex.matches_section.return_value = True
-        plex.confirm_unlabelled.return_value = True
-
-        deleted = sweep_broken_rows(plex, engine_config, markers={"mike": row_marker(202)})
-
-        assert deleted == {"mike": [orphan.title]}
-
     def test_confirm_unlabelled_is_required_twice_with_a_real_gap_before_deleting(
         self, engine_config: EngineConfig, movies, shows, monkeypatch
     ):
@@ -304,6 +267,9 @@ class TestSweepBrokenRows:
         A single confirm cannot tell the two apart, so nothing here trusts a single confirm any more:
         two independent reads, separated by real wall-clock time. A transient hiccup clears; a
         genuine orphan's label never arrives however long you wait.
+
+        A real PMS lists collections with no `<Label>` children (seen on 1.43.3.10861), so "no label"
+        in the listing can equally mean "the label did not come back".
         """
         orphan = self._collection(movies, title="✨ Movies Picked for You" + row_marker(202))
         plex = self._plex(movies, shows, orphan)
@@ -316,7 +282,10 @@ class TestSweepBrokenRows:
         deleted = sweep_broken_rows(plex, engine_config, markers={"mike": row_marker(202)})
 
         assert deleted == {"mike": [orphan.title]}
-        assert plex.confirm_unlabelled.call_count == 2, "a single confirm must never authorise a delete"
+        assert plex.confirm_unlabelled.call_args_list == [
+            call(orphan, "shortlist"),
+            call(orphan, "shortlist"),
+        ], "a single confirm must never authorise a delete"
         assert slept == [30.0], "the two confirms must be separated by a real gap, not back-to-back"
 
     def test_a_row_that_reads_as_labelled_on_the_second_look_is_spared(
@@ -339,7 +308,9 @@ class TestSweepBrokenRows:
     def test_the_second_confirm_is_not_even_attempted_when_the_first_says_labelled(
         self, engine_config: EngineConfig, movies, shows
     ):
-        """Fail closed on the cheap answer — no delay, no second round-trip, for the common case."""
+        """Fail closed on the cheap answer — no delay, no second round-trip, for the common case.
+
+        `confirm_unlabelled` also returns False when it cannot read at all: "I don't know" never deletes."""
         established = self._collection(movies, title="✨ Movies Picked for You" + row_marker(202))
         plex = self._plex(movies, shows, established)
         plex.matches_section.return_value = True
@@ -349,16 +320,6 @@ class TestSweepBrokenRows:
 
         assert deleted == {}
         assert plex.confirm_unlabelled.call_count == 1
-
-    def test_a_failed_re_read_is_treated_as_do_not_delete(self, engine_config: EngineConfig, movies, shows):
-        """`confirm_unlabelled` returns False when it cannot read at all. "I don't know" must never
-        authorise a delete — the same fail-closed direction the privacy sync takes."""
-        orphan = self._collection(movies, title="✨ Movies Picked for You" + row_marker(202))
-        plex = self._plex(movies, shows, orphan)
-        plex.matches_section.return_value = True
-        plex.confirm_unlabelled.return_value = False
-
-        assert sweep_broken_rows(plex, engine_config) == {}
         plex.delete_owned_collection.assert_not_called()
 
     def test_leaves_an_unlabelled_collection_without_our_marker_alone(self, engine_config: EngineConfig, movies, shows):

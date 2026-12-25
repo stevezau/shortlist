@@ -370,7 +370,14 @@ class TestGroupLabelsOnNewRows:
 
     def test_a_new_row_whose_group_labels_fail_is_deleted(self, engine_config: EngineConfig, movies):
         plex = self._plex(movies)
-        plex.stored_label.side_effect = RuntimeError("label 'shortlistgroup_0_1' did not persist")
+        labelling = plex.stored_label.side_effect
+
+        def group_labels_do_not_persist(collection, label, *, required=(), extra=None):
+            if required:
+                raise RuntimeError("label 'shortlistgroup_0_1' did not persist")
+            return labelling(collection, label, extra=extra)
+
+        plex.stored_label.side_effect = group_labels_do_not_persist
 
         with pytest.raises(RuntimeError, match="did not persist"):
             deliver_rows(plex, make_profile(group_code=5), picks(), engine_config)

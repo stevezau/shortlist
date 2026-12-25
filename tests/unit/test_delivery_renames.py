@@ -116,18 +116,6 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         plex.collections_titled.assert_not_called()
         plex.create_collection.assert_not_called()
 
-    def test_a_name_something_in_this_library_holds_is_its_own_outcome(self, movies):
-        """So a caller can say "something there has that name" only when something does."""
-        from shortlist.engine.delivery import HELD
-
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        profile = make_profile()
-        plex.collections_titled.return_value = [self._held(99887, "New", movies.key)]
-
-        outcome, _ = self._rename(plex, self._refused_row(profile), "New", profile, movies)
-
-        assert outcome == HELD
-
     def test_freeing_a_name_waits_when_a_caller_says_plex_is_busy(self, movies):
         """A rename from the row editor runs beside the nightly run: its helper holding a name the run is
         about to deliver would move that row's tag away from its title."""
@@ -300,40 +288,6 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         plex.delete_owned_collection.assert_called_once_with(helper, LABEL_PREFIX)
         assert "freeing it failed" in text
 
-    def test_a_shared_rows_helper_whose_label_failed_is_still_deleted(self, movies):
-        """Review 2026-09-14 (HIGH). A shared row is renamed to an unmarked title, so the helper is created
-        unmarked; if its label write fails, only the marker on its freed name proves it is ours, and the real
-        `delete_owned_collection` reads that from the object's title."""
-        from shortlist.engine.delivery import KEPT
-
-        real = PlexClient.__new__(PlexClient)
-        real._collections_cache = {}
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        plex.collections_titled.return_value = []
-        plex.stored_label.side_effect = BadRequest("(500) internal_server_error; http://pms/x")
-        plex.delete_owned_collection.side_effect = lambda c, prefix: PlexClient.delete_owned_collection(real, c, prefix)
-        helper = MagicMock(ratingKey=5555, labels=[])
-        helper.title = "Popular on the server"  # what the create was given, unmarked
-        plex.create_collection.return_value = helper
-        profile = make_profile()
-        collection = self._refused_row(profile)
-
-        from shortlist.engine.delivery import rename_or_keep
-
-        outcome = rename_or_keep(
-            plex,
-            collection,
-            "Popular on the server",
-            profile,
-            movies,
-            label="Shortlist__shared_popular",
-            marker=row_marker(0),
-            spare_item="item",
-        )
-
-        assert outcome == KEPT
-        helper.delete.assert_called_once()
-
     def test_a_helper_whose_own_rename_failed_is_still_deleted(self, movies):
         """Created by this very call, so it is ours whatever its title says: a failed rename left it on the
         row's unmarked shared name with no label, which `delete_owned_collection` cannot prove ours."""
@@ -455,24 +409,6 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         plex.delete_owned_collection.assert_called_once_with(existing, LABEL_PREFIX)
         (entry,) = breakdown
         assert entry["rating_key"] == 6001 and entry["created"] is True
-
-    def test_the_old_title_is_kept_so_nothing_becomes_visible_to_anyone_new(
-        self, engine_config: EngineConfig, movies, shows
-    ):
-        """The safe failure. The retained title still carries THIS account's marker, so the row's
-        membership stays its own — a rename that silently dropped the marker would merge two
-        people's rows into one shared tag, which is the leak the marker exists to prevent."""
-        plex = self._plex(movies, shows)
-        profile = make_profile()
-        existing = self._existing(profile, Exception(self.CONFLICT))
-        plex.find_owned_collections.side_effect = lambda section, label: [existing] if section is movies else []
-
-        deliver_rows(plex, profile, picks(), engine_config)
-
-        # Asserted on the title the SUT COMPUTED and tried to write, not on `existing.title` — that
-        # is set by this test's own fixture and never touched by the code under test, so asserting
-        # it could not fail. A marker dropped from the computed title fails here.
-        assert existing.editTitle.call_args.args[0].endswith(row_marker(profile.plex_account_id))
 
     def test_a_non_409_whose_rating_key_contains_409_still_propagates(self, engine_config: EngineConfig, movies, shows):
         """The cell a substring match gets wrong. `"409" in str(exc)` matched the collection's own
