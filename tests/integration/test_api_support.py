@@ -14,6 +14,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import ClassVar
+from unittest.mock import MagicMock
 
 import httpx
 import pytest
@@ -159,7 +160,7 @@ def _rows_on_plex(monkeypatch, slugs) -> None:
         "_plex_client",
         lambda _store: _fake(
             PlexClient,
-            owned_collections=lambda _prefix: owned,
+            owned_collections=lambda: owned,
             # Consulted only when NO labels came back, to tell "no rows exist" from "the rows lost
             # their labels" — an empty server has no marked collections either.
             owned_row_surfaces=lambda *_a, **_k: [
@@ -1817,7 +1818,7 @@ class TestSharingCountsLabelsNotClauses:
             support,
             "_plex_client",
             lambda _store: _fake(
-                PlexClient, owned_collections=lambda _prefix: owned, owned_row_surfaces=lambda flags=False: []
+                PlexClient, owned_collections=lambda: owned, owned_row_surfaces=lambda flags=False: []
             ),
         )
         _enable(client)
@@ -2068,7 +2069,7 @@ class TestSharingCountsLabelsNotClauses:
             "_plex_client",
             lambda _store: _fake(
                 PlexClient,
-                owned_collections=lambda _prefix: {},  # no LABELS came back...
+                owned_collections=lambda: {},  # no LABELS came back...
                 owned_row_surfaces=lambda *_a, **_k: [{"marked": True}, {"marked": True}],  # ...but rows are there
             ),
         )
@@ -2104,9 +2105,7 @@ class TestSharingCountsLabelsNotClauses:
             "mike": OwnedRow(label="shortlist_mike", section_types={"movie"}),
             "_shared_popular": OwnedRow(label=f"{SHARED_LABEL_PREFIX}popular"),
         }
-        monkeypatch.setattr(
-            support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda _prefix: owned)
-        )
+        monkeypatch.setattr(support, "_plex_client", lambda _store: _fake(PlexClient, owned_collections=lambda: owned))
         with client.app.state.sessions() as session:
             existing = session.query(User).filter(User.slug == "mike").one_or_none()
             if existing is None:
@@ -3221,13 +3220,32 @@ class TestHealthJudgesAiAndTmdb:
         assert (cell["ok"], cell["detail"]) == (False, "anthropic: no API key saved")
 
     @pytest.mark.parametrize(("provider", "key"), [("anthropic", "sk-test"), ("openai_compatible", ""), ("ollama", "")])
-    def test_a_usable_provider_is_healthy(self, client, provider, key):
+    def test_a_usable_provider_is_healthy(self, client, provider, key, monkeypatch):
+        curator = MagicMock()
+        curator.list_models.return_value = ["a-model"]
+        monkeypatch.setattr(support_api, "make_curator", MagicMock(return_value=curator))
         _save(client, curator__provider=provider, curator__api_key=key)
         _enable(client)
 
         cell = _health(client, "AI curator")
 
         assert (cell["ok"], cell["detail"]) == (True, provider)
+
+    @respx.mock
+    def test_a_dead_ai_key_is_a_fault_and_is_not_printed(self, client):
+        route = respx.get(url__startswith="https://api.anthropic.com/v1/models").mock(
+            return_value=httpx.Response(401, json={"type": "error", "error": {"type": "authentication_error"}})
+        )
+        _save(client, curator__provider="anthropic", curator__api_key="sk-ant-dead")
+        _enable(client)
+
+        cell = _health(client, "AI curator")
+
+        assert (cell["ok"], cell["detail"]) == (
+            False,
+            "anthropic: the model list could not be read (AuthenticationError)",
+        )
+        assert route.call_count == 1
 
     @respx.mock
     def test_a_tmdb_key_that_tmdb_rejects_is_a_fault_and_is_not_printed(self, client):

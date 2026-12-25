@@ -21,6 +21,7 @@ export function PosterField({
   collectionId,
   hasImage,
   seasonal = false,
+  themed = false,
 }: {
   value: PosterInput;
   onChange: (poster: PosterInput) => void;
@@ -28,6 +29,8 @@ export function PosterField({
   hasImage: boolean;
   /** The row follows seasons, so its poster text may carry the season too. */
   seasonal?: boolean;
+  /** An AI row, so its poster text may carry its theme too. */
+  themed?: boolean;
 }) {
   const provider = useImageProvider();
   const queryClient = useQueryClient();
@@ -223,7 +226,7 @@ export function PosterField({
               onChange={(event) => set({ subtitle: event.target.value })}
             />
           </div>
-          <TemplateVarsHint seasonal={seasonal} />
+          <TemplateVarsHint seasonal={seasonal} themed={themed} />
           <div className="space-y-2">
             <Label htmlFor="poster-style">Art style</Label>
             <Input

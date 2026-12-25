@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils";
 
-// A small palette (Tailwind's named scales, matching the FakePlexRow precedent) so each user gets a
+// A small palette from Tailwind's named scales, so each user gets a
 // stable colour — enough variety to tell people apart in a list without a photo, muted for dark UI.
 const TINTS = [
   "bg-amber-500/15 text-amber-300",

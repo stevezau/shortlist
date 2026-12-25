@@ -27,6 +27,7 @@ from shortlist.engine.clients.search import (
     SearxngClient,
 )
 from shortlist.engine.curator import make_curator
+from shortlist.engine.curator.base import CuratorError
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, ProviderCallRefused, provider_call
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.poster_service import PosterStudio, _GoogleArtist, _OpenAIArtist
@@ -464,7 +465,8 @@ def test_controlled_openai_native_schema_failure_does_not_make_a_second_paid_cal
     curator._client.base_url = "https://api.openai.com/v1"
     curator._client.responses.create.side_effect = openai.OpenAIError("schema rejected")
 
-    assert curator.recommend_web(make_profile(), [], k=1) == []
+    with pytest.raises(CuratorError):
+        curator.recommend_web(make_profile(), [], k=1)
     assert curator._client.responses.create.call_count == 1
     assert len(calls) == 1
 
@@ -480,7 +482,8 @@ def test_controlled_google_native_failure_does_not_make_a_second_paid_call():
     curator._client = MagicMock()
     curator._client.models.generate_content.side_effect = RuntimeError("schema rejected")
 
-    assert curator.recommend_web(make_profile(), [], k=1) == []
+    with pytest.raises(CuratorError):
+        curator.recommend_web(make_profile(), [], k=1)
     assert curator._client.models.generate_content.call_count == 1
     assert len(calls) == 1
 
@@ -595,7 +598,8 @@ def test_real_sdk_controlled_completion_sends_one_request_to_the_configured_dest
         provider, api_key=api_key, base_url=configured, provider_controls=_controls(guard=_recording_guard(calls))
     )
 
-    assert curator.complete("system", "user") == ""
+    with pytest.raises(CuratorError):
+        curator.complete("system", "user")
     assert len(route.calls) == 1
     assert target.calls == []
     assert calls[0].destination == configured.rstrip("/")
@@ -644,15 +648,19 @@ def test_controlled_searxng_preserves_configured_destination_but_httpx_normalize
 
 
 def test_context_builder_forwards_controls_and_uses_reviewed_native_endpoints():
+    from shortlist.engine.curator import make_curator
     from shortlist.server.services.context_builder import curator_kwargs
 
     controls = _controls()
     values = {"curator.provider": "openai", "curator.api_key": "sk-test", "curator.model": "gpt-test"}
     kwargs = curator_kwargs(values.get, provider_controls=controls)
     assert kwargs["provider_controls"] is controls
-    assert kwargs["base_url"] == "https://api.openai.com/v1"
-    assert kwargs["max_retries"] == 0
-    assert kwargs["follow_redirects"] is False
+
+    # The curator, not this layer, pins the address, one attempt and no redirects for a bounded run.
+    client = make_curator("openai", **kwargs)._client
+    assert str(client.base_url).rstrip("/") == "https://api.openai.com/v1"
+    assert client.max_retries == 0
+    assert client._client.follow_redirects is False
 
     compatible = {
         "curator.provider": "openai_compatible",

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -28,7 +28,15 @@ from shortlist.engine.clients.trakt import TraktClient
 from shortlist.engine.curator import Curator
 from shortlist.engine.discover_watched import DiscoverWatched
 from shortlist.engine.history import HistorySource
-from shortlist.engine.models import EngineConfig, Pick, TitleKey, UserProfile, UserRunReport, WrittenDetails
+from shortlist.engine.models import (
+    EngineConfig,
+    MediaType,
+    Pick,
+    TitleKey,
+    UserProfile,
+    UserRunReport,
+    WrittenDetails,
+)
 from shortlist.engine.over_time import PickHistory
 from shortlist.engine.privacy import SnapshotStore
 from shortlist.engine.seasons import SeasonTitles
@@ -159,7 +167,7 @@ class EngineContext:
     # during the index scan that already happens, because a real PMS serves <Genre> inline in a
     # section listing; it costs no extra request. Empty when genre avoidance is off, so nothing is
     # computed for an owner who never asked for it.
-    library_genre_counts: Counter[str] = field(default_factory=Counter)
+    library_genre_counts: defaultdict[MediaType, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     # Seasonal rows (discussion #124): each season a row builds for tonight, read from TMDB once for the
     # whole run (`pipeline._load_season_titles`), and why any that could not be read failed. A row whose
     # season is missing here keeps what it has — the same as a row whose every source is down.
@@ -204,13 +212,13 @@ class EngineContext:
     # every user Shortlist has. Deleting on a partial picture would wipe live rows, so the default is
     # False and every other caller (direct engine runs, tests) only ever demotes.
     may_delete_orphans: bool = False
-    # (tmdb_id, media_type) the owner has already actioned in the Requests inbox — sent or rejected.
+    # Titles the owner has already actioned in the Requests inbox — sent or rejected.
     # Keeps a slow download from re-winning a request slot every night, and a "no" from being undone
     # by a later auto-send. Empty for direct engine runs, which have no inbox.
-    handled_requests: set[tuple[int, str]] = field(default_factory=set)
+    handled_requests: set[TitleKey] = field(default_factory=set)
     # Titles a send was refused for lately in a way that will repeat, each with why: they sit out
     # auto-send for a while instead of taking a slot every night (`requests.STANDING_REFUSALS`).
-    refused_requests: dict[tuple[int, str], Refusal] = field(default_factory=dict)
+    refused_requests: dict[TitleKey, Refusal] = field(default_factory=dict)
     acquisition_guard: AcquisitionGuard | None = None
     # MDBList client (cache-backed) for the chosen non-TMDB rating source; None when neither the
     # request gate nor row ordering asks for one, or no MDBList key is set. Built by the server
@@ -219,6 +227,8 @@ class EngineContext:
     # Latched by row ordering once MDBList's quota is spent or it has stopped answering, so the rest of the run
     # orders on TMDB instead of asking again once per rating-ordered row PER USER.
     mdblist_off_for_run: bool = False
+    # Set when the reason was the daily quota rather than an outage: the owner is told about that one.
+    mdblist_quota_spent: bool = False
     # (user_slug, stage, counts, reason) -> None. `reason` explains a non-failing outcome (a
     # skipped user) in plain English; None for every stage that needs no explaining.
     progress: Callable[[str, str, dict, str | None], None] | None = None

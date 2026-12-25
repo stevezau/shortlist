@@ -36,8 +36,8 @@ records the show as played. That happens when the watched episodes are deleted: 
 own play count. To make the show count as unstarted again, use **Mark as unwatched** on the whole
 series in Plex. Unmarking episodes one at a time leaves the show's play count behind.
 
-For the cap, a show is finished when its watched episodes reach 80% of its episodes, with a floor of
-`max(3, 15%)`. That way a series someone is deep into doesn't count as fresh, and three episodes of
+For the cap, a show is finished when its watched episodes reach `max(3, 15%)` of its episodes, or all of
+them when it has fewer than three. That way a series someone is deep into doesn't count as fresh, and three episodes of
 a 200-episode run don't count as finished. If a row at 0% is too strict, set the cap above 0.
 
 To lead a row with rewatches, turn on **Watch it again** on the row. That row is built from the
@@ -58,7 +58,7 @@ Shortlist uses three thresholds for a series:
 | Where | Bar for a series | Question it answers |
 | --- | --- | --- |
 | Dashboard `watched` | 1 episode (Plex's own) | Did they start it? |
-| Recommendation engine | `min(80%, max(3, 15%))` episodes | Are they engaged enough not to re-recommend it? |
+| Recommendation engine | `max(3, 15%)` episodes, or all of them | Are they engaged enough not to re-recommend it? |
 | Dashboard `finished` | every episode | Did they see it out? |
 
 Plex has no show-level finished flag, so Finished is Shortlist's own: every episode watched.
@@ -105,8 +105,8 @@ Plex cannot backdate a watch: every write is stamped with the current time. Copy
 would tell Plex they were all watched today. Shortlist picks from a person's most recent watches, so
 that would leave the new account's picks arbitrary. Three things keep the dates:
 
-- Shortlist records the true watch date of each copied title. The watch sync never overwrites it, and
-  every "how recently?" check uses it.
+- Shortlist records the true watch date of each copied title, and every "how recently?" check uses it.
+  If the new account watches that title again, the next watch sync takes the new date.
 - Your play log is copied onto the new account with its original timestamps, per episode. These
   entries count as watches for recommendations. They are left out of how often your rows get
   watched, because nobody pressed play on a Shortlist row.

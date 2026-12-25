@@ -28,6 +28,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, sessionmaker
 
 from shortlist.engine.clients.poster import PosterArtist
+from shortlist.engine.curator.google import BASE_URL as GOOGLE_API
+from shortlist.engine.curator.openai import BASE_URL as OPENAI_API
 from shortlist.engine.provider_calls import ProviderCall, ProviderCallControls, provider_call
 from shortlist.server.db.models import PosterAsset, utcnow
 from shortlist.server.settings_store import SettingsStore
@@ -176,7 +178,7 @@ class _OpenAIArtist:
             max_retries=0 if controls is not None else 2,
             **(
                 {
-                    "base_url": "https://api.openai.com/v1",
+                    "base_url": OPENAI_API,
                     "http_client": openai.DefaultHttpxClient(follow_redirects=False),
                 }
                 if controls is not None
@@ -190,7 +192,7 @@ class _OpenAIArtist:
                 ProviderCall(
                     kind="image",
                     provider="openai",
-                    destination="https://api.openai.com/v1",
+                    destination=OPENAI_API,
                     model=self._model,
                 ),
             ),
@@ -226,7 +228,7 @@ class _GoogleArtist:
         http_options: dict = {"timeout": 120000}
         if controls is not None:
             http_options.update(
-                base_url="https://generativelanguage.googleapis.com",
+                base_url=GOOGLE_API,
                 client_args={"follow_redirects": False},
                 async_client_args={"follow_redirects": False},
             )
@@ -246,7 +248,7 @@ class _GoogleArtist:
                 ProviderCall(
                     kind="image",
                     provider="google",
-                    destination="https://generativelanguage.googleapis.com",
+                    destination=GOOGLE_API,
                     model=self._model,
                 ),
             ),

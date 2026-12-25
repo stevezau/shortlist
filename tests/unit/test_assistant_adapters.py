@@ -458,7 +458,7 @@ def test_an_unreadable_plex_is_not_reported_as_unfinished_setup(setup_env, monke
     [("prepare", "setup_readiness_in_session"), ("apply", "complete_setup_in_session")],
 )
 def test_a_failed_setup_check_is_logged_by_type_only(setup_env, monkeypatch, step, target):
-    def broken(session, secrets):
+    def broken(session, secrets, libraries):
         raise RuntimeError("PRIVATE_DETAIL")
 
     monkeypatch.setattr(f"shortlist.server.assistant.maintenance_adapter.{target}", broken)

@@ -309,9 +309,7 @@ class RunService:
         # The sync reads everyone through the one history source it built, so that source's tally of
         # watched titles dropped for want of a tmdb:// guid covers the whole job. Said once, after it.
         for ctx in built:
-            summarise_unmatched = getattr(ctx.history_source, "log_unmatched_summary", None)
-            if summarise_unmatched is not None:
-                summarise_unmatched()
+            ctx.history_source.log_unmatched_summary()
 
     # -- execution -----------------------------------------------------------------------
 

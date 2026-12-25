@@ -44,6 +44,7 @@ from shortlist.engine.models import (
     RowSpec,
     UserProfile,
     UserType,
+    in_audience,
 )
 from shortlist.engine.pipeline import identity_map
 from shortlist.engine.placeholders import (
@@ -171,7 +172,7 @@ def _claimed_titles(ctx, udata: dict, other_rows: _OtherRows) -> set[tuple[str, 
     # stale on a rename, which writes no ledger entry. (Renaming a `{top_seed}` row reads it as the old title,
     # but selects by the ledger KEY — `reconcile_row_rename_iter`.)
     for spec in other_rows.specs:
-        if spec.audience is not None and profile.plex_account_id not in spec.audience:
+        if not spec.is_for(profile.plex_account_id):
             continue
         template = resolve_row_template(spec, profile, config)
         if needs_a_run(template):
@@ -322,6 +323,9 @@ class RowView:
     explore: bool
     row_id: int | None
 
+    def is_for(self, plex_account_id: int) -> bool:
+        return in_audience(self.audience, plex_account_id)
+
 
 def row_view(session, collection: Collection, secrets, account_by_user, audience_by_collection) -> RowView:
     return RowView(
@@ -385,11 +389,11 @@ def person_clashes(session, secrets, edited: RowView) -> dict[tuple[str, int], s
     found: dict[tuple[str, int], str] = {}
     users = session.query(User).filter(*BUILT_FOR)
     for user in users:
-        if edited.audience is not None and user.plex_account_id not in edited.audience:
+        if not edited.is_for(user.plex_account_id):
             continue
         mine = _titles_for(edited, user, held, catalogue)
         for other in others:
-            if other.audience is not None and user.plex_account_id not in other.audience:
+            if not other.is_for(user.plex_account_id):
                 continue
             shared = clashing_keys(mine.keys(), _titles_for(other, user, held, catalogue).keys())
             if shared:
@@ -432,7 +436,7 @@ def person_title_clash(session, secrets, collection: Collection, user: User, the
         if other.slug == collection.slug:
             continue
         view = row_view(session, other, secrets, account_by_user, audience_by_collection)
-        if view.audience is not None and user.plex_account_id not in view.audience:
+        if not view.is_for(user.plex_account_id):
             continue
         if not rows_can_share_a_library(
             collection.media or "both", collection.library_keys or [], view.media, view.library_keys

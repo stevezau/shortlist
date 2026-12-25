@@ -85,6 +85,38 @@ class TestGenreAvoidanceProfile:
         assert candidates_mod.genre_avoidance_profile({"Horror": 10}, {}) == {}
 
 
+class TestEachMediaTypeIsMeasuredApart:
+    def test_a_mostly_tv_history_does_not_mark_film_genres_as_avoided(self, mock_tmdb):
+        """TMDB names a show's genres differently: no show can count toward "Thriller". In one shared tally,
+        someone whose every film is a thriller read as avoiding thrillers because they mostly watch TV."""
+        mock_tmdb.genre_names.side_effect = lambda media: (
+            {1: "Thriller", 2: "Drama"} if media is MediaType.MOVIE else {3: "Crime"}
+        )
+        mock_tmdb.genre_ids_for.side_effect = lambda tmdb_id, media: [1] if media is MediaType.MOVIE else [3]
+        seeds = [Seed(tmdb_id=n, title=f"Show {n}", media_type=MediaType.SHOW, weight=1.0) for n in range(28)]
+        seeds += [Seed(tmdb_id=100 + n, title=f"Film {n}", media_type=MediaType.MOVIE, weight=1.0) for n in range(2)]
+        film = Candidate(tmdb_id=900, title="A Thriller", media_type=MediaType.MOVIE, genres=["Thriller"])
+        show = Candidate(tmdb_id=901, title="A Crime Show", media_type=MediaType.SHOW, genres=["Crime"])
+        libraries = {
+            MediaType.MOVIE: {"Thriller": 8, "Drama": 92},
+            MediaType.SHOW: {"Crime": 50, "Comedy": 50},
+        }
+
+        candidates_mod.stamp_genre_penalties(mock_tmdb, [film, show], seeds, libraries)
+
+        assert (film.genre_penalty, show.genre_penalty) == (0.0, 0.0)
+
+    def test_a_type_they_have_not_watched_gets_no_penalty(self, mock_tmdb):
+        mock_tmdb.genre_names.return_value = {1: "Thriller"}
+        mock_tmdb.genre_ids_for.return_value = [1]
+        seeds = [Seed(tmdb_id=1, title="Film", media_type=MediaType.MOVIE, weight=1.0)]
+        show = Candidate(tmdb_id=901, title="Show", media_type=MediaType.SHOW, genres=["Comedy"])
+
+        candidates_mod.stamp_genre_penalties(mock_tmdb, [show], seeds, {MediaType.SHOW: {"Comedy": 1, "Crime": 1}})
+
+        assert show.genre_penalty == 0.0
+
+
 class TestCandidateGenrePenalty:
     def test_only_the_negative_half_counts(self):
         """Liking something is already expressed by the seeds that produced the candidate. If this

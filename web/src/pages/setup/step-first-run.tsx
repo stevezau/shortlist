@@ -30,7 +30,7 @@ import type { Pick, RunUserStageEvent, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
-import { personName } from "@/lib/user-names";
+import { displayNameLookup, personName } from "@/lib/user-names";
 import { plural, people } from "@/lib/format";
 
 function durationInWords(seconds: number): string {
@@ -260,8 +260,8 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const writeFailed = privacy?.write_failed ?? [];
   const unchecked = privacy?.unchecked ?? [];
   const privacyWarned = hasPrivacyWarning({ status: finishedStatus ?? "", privacy });
-  const nameOf = (username: string) =>
-    (usersQuery.data ?? []).find((user) => user.username.toLowerCase() === username.toLowerCase())?.display_name || username;
+  // The run's own people come first, so names still show while the users list is loading or has failed.
+  const nameOf = displayNameLookup([...(savedRun.data?.users ?? []), ...(usersQuery.data ?? [])]);
 
   // The finished run replaces the step's "First run" title in the shell's page header.
   const began = savedRun.data?.began_at;

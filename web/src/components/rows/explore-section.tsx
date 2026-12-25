@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from "react";
 
 import { MutationAlert } from "@/components/mutation-alert";
+import { NumberInput } from "@/components/number-input";
 import { DiffCard } from "@/components/rows/ai-diff-card";
-import { DaysInput } from "@/components/rows/over-time-fields";
 import { QueryBoundary } from "@/components/query-boundary";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -83,13 +83,14 @@ export function ExploreSection({
             <Label htmlFor={daysId} className="font-normal">
               Days each theme lasts
             </Label>
-            <DaysInput
+            <NumberInput
               id={daysId}
-              label="Days each theme lasts"
+              aria-label="Days each theme lasts"
               value={input.theme_days ?? DEFAULT_DAYS}
               min={MIN_DAYS}
               max={MAX_DAYS}
               onCommit={(days) => onChange({ theme_days: days })}
+              className="w-24"
             />
             <span>days</span>
           </div>

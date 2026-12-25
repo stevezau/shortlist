@@ -253,11 +253,11 @@ export type WatchedPage = Schemas["WatchedPageOut"];
 /** DELETE /api/users/{id} */
 export type UserRemoved = Schemas["RemovedOut"];
 /** PATCH /api/users/{id}. `queued`: the change still has to reach Plex. */
-export type PatchedUser = User & { queued: boolean };
+export type PatchedUser = User & Schemas["UserPatchOut"];
 /** POST /api/users/set-enabled. `queued`: the Plex changes are still waiting. */
-export type BulkEnabledResult = Schemas["BulkEnabledOut"] & { queued: boolean };
+export type BulkEnabledResult = Schemas["BulkEnabledOut"];
 /** POST /api/users/sync. `queued`: nothing was read yet, so the counts are zeros. */
-export type UserSyncResult = Schemas["UserSyncOut"] & { queued: boolean };
+export type UserSyncResult = Schemas["UserSyncOut"];
 export type BlockedSeedsResult = Schemas["BlockedSeedsOut"];
 export type RowOverrideSaved = Schemas["RowOverrideSavedOut"];
 export type RunsDeleted = Schemas["RunsDeletedOut"];
@@ -274,11 +274,8 @@ export type RequestsDeleted = Schemas["DeletedOut"];
 export type RequestsCleared = Schemas["ClearedOut"];
 export type BackupCreated = Schemas["BackupCreatedOut"];
 export type BackupRestored = Schemas["BackupRestoredOut"];
-/** Looked up by path, so they follow the server's response model whatever it is named. */
-export type AssistantGrantRevoked = { revoked: boolean } &
-  paths["/assistant/grants/{grant_id}/revoke"]["post"]["responses"][200]["content"]["application/json"];
-export type AssistantConsentDecided = { redirect_to: string } &
-  paths["/assistant/oauth/consent"]["post"]["responses"][200]["content"]["application/json"];
+export type AssistantGrantRevoked = Schemas["GrantRevokedOut"];
+export type AssistantConsentDecided = Schemas["ConsentDecisionOut"];
 
 /** A Plex Home user the owner could move their watching to (GET /api/watching-account/candidates). */
 export type HomeUserCandidate = Schemas["HomeUserOut"];
@@ -299,6 +296,12 @@ export type WatchedFilters = {
 
 /** `prefs.blocked_seeds` as records, whatever shape it is stored in. Mirrors the server's
  *  `blocked_entries` — an old install's bare-int list is valid data and keeps working. */
+/** Whether a block covers this title. A movie and a show can share a TMDB number; a block stored
+ *  without a type covers both. */
+export function isSeedBlocked(blocked: BlockedSeed[], tmdbId: number, mediaType: string): boolean {
+  return blocked.some((seed) => seed.tmdb_id === tmdbId && (!seed.media_type || seed.media_type === mediaType));
+}
+
 export function blockedSeeds(prefs: UserPrefs | undefined): BlockedSeed[] {
   return (prefs?.blocked_seeds ?? []).map((entry) =>
     typeof entry === "number"
@@ -689,8 +692,10 @@ export interface RunStats {
    *  REQUEST rather than per token — that is what Exa bills and what SearXNG rate-limits — so it is
    *  shown separately. The key keeps its original `exa_` name so historic runs stay readable. */
   exa_searches?: number;
-  /** Searches served from the shared 14-day cache instead of billed — "1 searched · N from cache". */
+  /** Searches served from the shared cache (`WEB_SEARCH_CACHE_TTL_S`) instead of billed — "1 searched · N from cache". */
   exa_cache_hits?: number;
+  /** Candidate source id to how many people it failed for. Absent when the run searched for nobody. */
+  failed_sources?: Record<string, number>;
   /** Smart collections in a big TV library whose rule makes every row change slow. Absent when the run did
    *  not look; empty when it looked and found none. */
   slow_smart_collections?: {
@@ -817,7 +822,8 @@ export interface TraceSeed {
   library: string;
   tmdb_id: number;
   weight: number;
-  /** The two ingredients behind `weight` — so the influence bar reads "watched 4×, 3 days ago". */
+  /** Read beside `weight` as "watched 4×, 3 days ago". `weight` is the decay of `recency_days` alone;
+   *  `watch_count` is shown, never scored. */
   watch_count?: number;
   recency_days?: number;
   /** Days between their last watch of it and the run. Null when nothing dates the watch; absent on

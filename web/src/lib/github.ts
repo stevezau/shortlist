@@ -1,16 +1,18 @@
+import type { FailedRowKind } from "@/lib/run-format";
 import type { RunDetail, RunUserResult } from "@/lib/types";
 
-/** A copy-pasteable GitHub-issue body for a failed per-user run result. */
+/** A copy-pasteable GitHub-issue body for a row that failed in a run. */
 export function githubIssueSnippet(
   run: RunDetail,
-  result: RunUserResult,
+  result: Pick<RunUserResult, "slug" | "status" | "error">,
+  kind: FailedRowKind = "person",
 ): string {
   return [
     "### Shortlist run error",
     "",
     `- Run: #${run.id} (${run.trigger}${run.dry_run ? ", dry-run" : ""})`,
     `- Started: ${run.started_at ?? "unknown"}`,
-    `- User: ${result.slug}`,
+    `- ${kind === "shared" ? "Row" : "User"}: ${result.slug}`,
     `- Status: ${result.status}`,
     "",
     "```",

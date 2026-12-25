@@ -647,3 +647,11 @@ class TestANullResultsList:
         respx.get("http://searx.test/search").mock(return_value=httpx.Response(200, json={"results": None}))
         with pytest.raises(RuntimeError, match="no engine returned anything"):
             SearxngClient("http://searx.test").ping()
+
+
+def test_only_a_non_default_exa_depth_is_cached_apart():
+    """The default depth keeps the plain name, so titles cached before this are not bought again."""
+    assert ExaClient("k").cache_identity == "exa"
+    assert ExaClient("k", search_type="instant").cache_identity == "exa-instant"
+    assert SearxngClient(_SEARX).cache_identity == "searxng"
+    assert KeenableClient("").cache_identity == "keenable"

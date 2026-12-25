@@ -1,8 +1,8 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 
+import { NumberInput } from "@/components/number-input";
 import { RowName } from "@/components/rows/row-name";
 import { QueryBoundary } from "@/components/query-boundary";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
@@ -90,13 +90,14 @@ export function OverTimeFields({
             <Label htmlFor={daysId} className="font-normal">
               Don’t repeat a title for
             </Label>
-            <DaysInput
+            <NumberInput
               id={daysId}
-              label="Days before a title can repeat"
+              aria-label="Days before a title can repeat"
               value={input.repeat_cooldown_days ?? DEFAULT_COOLDOWN}
               min={MIN_COOLDOWN}
               max={MAX_COOLDOWN}
               onCommit={(days) => onChange({ repeat_cooldown_days: days })}
+              className="w-24"
             />
             <span>days</span>
           </div>
@@ -105,53 +106,6 @@ export function OverTimeFields({
 
       <AvoidRows ownSlug={ownSlug} chosen={input.avoid_rows ?? []} onChange={(rows) => onChange({ avoid_rows: rows })} />
     </section>
-  );
-}
-
-/**
- * A whole-number box that keeps what is being typed. A controlled number box that refuses an in-between
- * value (empty, or out of range) snaps back and eats the next keystroke, so the text is held here and
- * only a valid number is handed up. Leaving the box shows the last valid number again.
- */
-export function DaysInput({
-  id,
-  label,
-  value,
-  min,
-  max,
-  onCommit,
-}: {
-  id: string;
-  label: string;
-  value: number;
-  min: number;
-  max: number;
-  onCommit: (days: number) => void;
-}) {
-  const [text, setText] = useState(String(value));
-  // The value can change from outside (Discard puts the saved one back); typing that already says it is left be.
-  const [seen, setSeen] = useState(value);
-  if (seen !== value) {
-    setSeen(value);
-    if (text === "" || Number(text) !== value) setText(String(value));
-  }
-  return (
-    <Input
-      id={id}
-      aria-label={label}
-      type="number"
-      inputMode="numeric"
-      min={min}
-      max={max}
-      className="w-24"
-      value={text}
-      onChange={(event) => {
-        setText(event.target.value);
-        const days = Number(event.target.value);
-        if (event.target.value !== "" && Number.isInteger(days) && days >= min && days <= max) onCommit(days);
-      }}
-      onBlur={() => setText(String(value))}
-    />
   );
 }
 

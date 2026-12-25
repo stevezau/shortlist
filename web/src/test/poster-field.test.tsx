@@ -39,6 +39,7 @@ function renderField(
   poster: Partial<PosterInput>,
   collectionId: number | null = 1,
   seasonal = false,
+  themed = false,
 ) {
   const value: PosterInput = {
     mode: "",
@@ -58,6 +59,7 @@ function renderField(
         collectionId={collectionId}
         hasImage={false}
         seasonal={seasonal}
+        themed={themed}
       />
     </QueryClientProvider>,
   );
@@ -93,6 +95,17 @@ describe("PosterField", () => {
   it("does not offer the season placeholders on an ordinary row's poster", () => {
     renderField({ mode: "text" });
     expect(screen.queryByText("{season}")).toBeNull();
+  });
+
+  it("lists the theme placeholders beside an AI row's poster text", () => {
+    renderField({ mode: "text" }, 1, false, true);
+    expect(screen.getByText("{theme}")).toBeInTheDocument();
+    expect(screen.getByText("{theme_emoji}")).toBeInTheDocument();
+  });
+
+  it("does not offer the theme placeholders on an ordinary row's poster", () => {
+    renderField({ mode: "text" });
+    expect(screen.queryByText("{theme}")).toBeNull();
   });
 
   it("says what Art style does on a Text poster, without offering art styles", () => {
