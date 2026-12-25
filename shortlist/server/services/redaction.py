@@ -26,6 +26,8 @@ from shortlist.server.net_guard import is_loopback
 if TYPE_CHECKING:
     from sqlalchemy.orm import Session
 
+    from shortlist.server.services.secrets import SecretBox
+
 HOST = "<host>"
 MACHINE_ID = "<machine-id>"
 
@@ -165,23 +167,23 @@ def _hostname(url: str) -> str:
 _LOGGED_METHODS = ("GET", "POST", "PUT", "DELETE", "PATCH", "HEAD")
 
 
-def _configured_hosts(session: Session) -> dict[str, str]:
+def _configured_hosts(session: Session, secrets: SecretBox) -> dict[str, str]:
     """`{value: placeholder}` for the hosts of every service URL saved in Settings.
 
     A one-word name is a Docker service name such as `radarr`, which is also how ordinary messages refer
     to the service, so it is only replaced where a request log names it as the host. Loopback names say
-    nothing about the owner's network. A secret URL (the webhook) cannot be read without the secret box.
+    nothing about the owner's network. A secret URL (the webhook) that this `secret.key` cannot decrypt is
+    left out rather than stopping the export.
     """
     from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
     from shortlist.server.settings_store import SECRET_KEYS, SettingsStore
 
-    store = SettingsStore(session)
+    store = SettingsStore(session, secrets)
     values: dict[str, str] = {}
     # The sign-in issuer is not fetched from a settings save, so it is not in FETCHED_URL_KEYS.
     for key in (*FETCHED_URL_KEYS, "sso.issuer"):
-        if key in SECRET_KEYS:
-            continue
-        host = _hostname(str(store.get(key) or ""))
+        value = store.readable_secret(key) if key in SECRET_KEYS else store.get(key)
+        host = _hostname(str(value or ""))
         if not host or is_loopback(host):
             continue
         if "." in host or ":" in host:
@@ -191,7 +193,7 @@ def _configured_hosts(session: Session) -> dict[str, str]:
     return values
 
 
-def known_identifiers(session: Session) -> dict[str, str]:
+def known_identifiers(session: Session, secrets: SecretBox) -> dict[str, str]:
     """`{value: placeholder}` for this install's own machine ids and addresses, longest value first.
 
     Covers the `server` rows and every service URL saved in Settings (see `_configured_hosts`).
@@ -214,6 +216,6 @@ def known_identifiers(session: Session) -> dict[str, str]:
             # floor would drop `pms` while admitting the far more destructive `plex`.
             if host:
                 values.setdefault(host, HOST)
-    for literal, placeholder in _configured_hosts(session).items():
+    for literal, placeholder in _configured_hosts(session, secrets).items():
         values.setdefault(literal, placeholder)
     return dict(sorted(values.items(), key=lambda kv: -len(kv[0])))

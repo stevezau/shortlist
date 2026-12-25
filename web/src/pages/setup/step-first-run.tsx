@@ -31,13 +31,8 @@ import { cn } from "@/lib/utils";
 
 import type { StepProps } from "./step-props";
 import { displayNameLookup, personName } from "@/lib/user-names";
-import { plural, people } from "@/lib/format";
+import { formatDuration, plural, people } from "@/lib/format";
 
-function durationInWords(seconds: number): string {
-  if (seconds < 60) return plural(seconds, "second");
-  const minutes = Math.round(seconds / 60);
-  return plural(minutes, "minute");
-}
 
 /** What each stage's counts mean, phrased for humans. The queue position is left out. */
 function countsLine(counts: Record<string, number | string>): string {
@@ -232,6 +227,9 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   };
 
   useSSE({
+    onReconnect: () => {
+      if (runId !== undefined) void savedRun.refetch();
+    },
     onRunUserStage: (event: RunUserStageEvent) => {
       if (event.run_id !== runId) return;
       setProgress((current) => ({ ...current, [event.user]: { stage: event.stage, counts: event.counts ?? {}, reason: event.reason ?? null } }));
@@ -270,7 +268,7 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   const builtFor = (savedRun.data?.users ?? []).filter((person) => person.status === "ok" || person.status === "cold_start").length;
   const builtLine =
     builtFor > 0 && seconds !== null
-      ? `Built for ${people(builtFor)} in ${durationInWords(seconds)}. `
+      ? `Built for ${people(builtFor)} in ${formatDuration(seconds * 1000, "words")}. `
       : "";
   const headerTitle = failed
     ? "The run needs attention"

@@ -47,6 +47,7 @@ from shortlist.server.api import (
 )
 from shortlist.server.api import settings as settings_api
 from shortlist.server.base_path import BasePathMiddleware, base_path_from_env, render_shell
+from shortlist.server.body_limit import BodyLimitMiddleware
 from shortlist.server.db.models import Job, Run
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.scheduler import build_scheduler
@@ -472,10 +473,12 @@ async def _shutdown_services(
     engine: Engine,
 ) -> None:
     """Stop everything `lifespan` started, in dependency order; the awaited teardown steps each run even if one
-    before them raises (the first three synchronous stops are not guarded, as before)."""
+    before them raises (the synchronous stops are not guarded)."""
     from shortlist.server.services import jobs
 
     app.state.shutting_down = True  # a timer refused new work from here on is not a fault to report
+    # First: what follows can wait on a long job, and a run not yet told to stop would keep delivering meanwhile.
+    app.state.run_service.request_stop()
     bus.close()
     if resume_task is not None:
         # A pass already running is the job queue's, which `shutdown_background` waits for below.
@@ -604,6 +607,8 @@ def create_app(config_dir: Path | None = None, *, background: bool = True) -> Fa
     )
     app.state.config_dir = config_dir
     app.state.background = background
+    # Added before the headers, which therefore go on its 413 too.
+    app.add_middleware(BodyLimitMiddleware)
     app.add_middleware(_SecurityHeaders)
 
     async def unreadable_secret(_request: Request, exc: UnreadableSecret) -> JSONResponse:

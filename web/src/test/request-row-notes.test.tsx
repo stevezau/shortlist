@@ -65,6 +65,6 @@ describe("what a waiting title says about Radarr", () => {
 
     await userEvent.click(screen.getByRole("button", { name: /why/i }));
 
-    expect(await screen.findByText(/URL and API key are right in Settings › Connections/)).toBeInTheDocument();
+    expect(await screen.findByText(/URL and API key are right in Settings → Connections/)).toBeInTheDocument();
   });
 });

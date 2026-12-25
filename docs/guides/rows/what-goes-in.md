@@ -60,8 +60,9 @@ pace writes about weekly. It adds no AI usage.
 ## Watch-it-again rows
 
 Choose **Watch it again** as a row's kind, or start from the _Watch it again_ template. The row is
-built from what each person has already **finished** in that library. New suggestions only fill the
-row when they haven't finished enough titles.
+built from what each person has already **finished** in that library: films they watched, and series
+with at least 80% of their episodes watched. New suggestions only fill the row when they haven't finished
+enough titles.
 
 What leads the row:
 
@@ -103,6 +104,9 @@ titles by default), and the setting beneath it decides what those people get:
 | ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------- |
 | **Show top-rated titles**                  | They get the row, filled with what rates highest on this server. This is the default.                                  |
 | **No row**                                 | No row is created, and any row they already have is **removed**.                                                       |
+
+Those top-rated rows leave out what they have already watched, as their other rows do, and any genres
+you excluded for them.
 
 The row appears (or returns) on the night they reach the threshold.
 
@@ -169,7 +173,7 @@ offer them.
 
 - **Longest it can run (minutes)** (1 to 600) leaves out films longer than this. For a show it is the
   length of one episode.
-- **Released between** takes a first year and a last year (1870 to 2100). Fill in one end or both. The
+- **Released between** takes a first year and a last year (1850 to 2200). Fill in one end or both. The
   first year can't be later than the last. A show's year is the year it first aired, so a long-running
   series that began before your cutoff counts by its start year.
 - **Lowest rating (out of 10)** (0 to 10, decimals allowed) leaves out titles rated below this, using

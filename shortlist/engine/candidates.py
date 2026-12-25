@@ -100,6 +100,8 @@ KNOWN_SOURCES = ("tmdb_similar", "tmdb_discover", "trakt", "llm_web")
 # engine deliberately does NOT distinguish Exa, SearXNG and Keenable: which client to build is the server's
 # decision (context_builder), and every provider looks the same through `WebSearchProvider`.
 EXTERNAL_SEARCH_MODES = ("exa", "searxng", "keenable")
+#: Every value of the web-search provider setting; "native" is the AI provider's own search.
+SEARCH_PROVIDERS = ("native", *EXTERNAL_SEARCH_MODES)
 DEFAULT_SOURCES = ("tmdb_similar",)
 _DISCOVER_TOP_GENRES = 3  # how many of a person's dominant genres to widen into
 _REASON_MAX_GENRES = 2  # how many shared genres a pick's reason names
@@ -1731,7 +1733,7 @@ def filter_candidates(
             if dropped is not None:
                 dropped.append((c, "not_in_your_libraries"))
             continue
-        if (c.tmdb_id, c.media_type) in watched_tmdb_ids:
+        if c.key in watched_tmdb_ids:
             if dropped is not None:
                 dropped.append((c, "already_watched"))
             continue

@@ -75,7 +75,7 @@ def add_pick(
 
 
 def key(tmdb_id: int, media: MediaType = MediaType.MOVIE):
-    return (media, tmdb_id)
+    return (tmdb_id, media)
 
 
 @pytest.fixture

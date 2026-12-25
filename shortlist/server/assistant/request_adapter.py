@@ -12,6 +12,11 @@ from sqlalchemy import select, text
 
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import request_titles_by_row
+from shortlist.server.assistant.changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
+from shortlist.server.assistant.contracts import StrictModel
+from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
+from shortlist.server.assistant.policy import AuthGrantPolicy, ChangeError
+from shortlist.server.assistant.snapshots import settings_revision, table_snapshot
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.assistant_auth.repository import StoredGrantIdentity, require_current_grant_in_session
 from shortlist.server.db.models import Collection, Job, RequestCandidate, Server
@@ -32,12 +37,6 @@ from shortlist.server.services.request_actions import (
     reserve_request_dispatches,
 )
 from shortlist.server.settings_store import SettingsStore
-
-from .changes import AccessRequirements, DomainPlan, DomainResult, EffectIntent, fingerprint
-from .contracts import StrictModel
-from .operation_models import AssistantChange, AssistantOperation, AssistantRequestDispatch
-from .policy import AuthGrantPolicy, ChangeError
-from .snapshots import settings_revision, table_snapshot
 
 
 class RequestIntent(StrictModel):

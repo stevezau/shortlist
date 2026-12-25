@@ -213,7 +213,7 @@ function SettingsRenameNote({ rename }: { rename: KindChangeRename }) {
         to={DEFAULT_ROW_NAME_SETTINGS}
         className="underline underline-offset-2 hover:text-foreground"
       >
-        Change it in Settings › Row defaults
+        Change it in Settings → Row defaults
       </Link>
       .
     </p>

@@ -15,9 +15,7 @@
  *     user's `diff`/`breakdown`, the whole trace). Their keys vary by DATA, not by branch, they have
  *     changed repeatedly, and they are thinner on legacy rows — so a model would either invent the
  *     absent keys or go stale, and the UI's own account of them is the more useful one.
- *   - Acquisition claims, assistant status, sign-in, credentials and change review, and the support
- *     checks. Their routes declare response models; alias them here once the generated schema carries
- *     those models, because until then nothing catches these drifting from the server.
+ *   - `SupportResult`, the one shape every support check shares: the panel that shows it is generic.
  *
  *   `RunUserStageEvent` sits among them but isn't really an exception: it's `RunLogEntry`
  *   (already generated) under its SSE-facing name, not a second declaration of it.
@@ -272,6 +270,8 @@ export type RequestsRejected = Schemas["RejectedOut"];
 export type RequestsRestored = Schemas["RestoredOut"];
 export type RequestsDeleted = Schemas["DeletedOut"];
 export type RequestsCleared = Schemas["ClearedOut"];
+export type RequestSentAgain = Schemas["RequestAgainOut"];
+export type ClaimReleased = Schemas["ReleasedClaimOut"];
 export type BackupCreated = Schemas["BackupCreatedOut"];
 export type BackupRestored = Schemas["BackupRestoredOut"];
 export type AssistantGrantRevoked = Schemas["GrantRevokedOut"];
@@ -517,6 +517,8 @@ export type AssistantConsentFlow = Schemas["ConsentFlowOut"];
 
 export type AssistantChangeReview = Schemas["ChangeReviewOut"];
 
+export type AssistantChangeApproved = Schemas["ApprovedChangeOut"];
+
 // --- Dashboard / report ---
 
 /** One alert in the bell menu (GET /api/notifications). */
@@ -598,6 +600,7 @@ export type UninstallResult = Schemas["UninstallOut"];
 /** Event `run.finished` — a run reached a terminal state. `aborted` is a cancel that still completed
  *  its privacy merge and promotion, so it is an outcome, not a failure — a consumer that folds it
  *  into "failed" (as `status !== "ok"`) is telling the owner their cancelled run broke. */
+export type RunProgressEvent = Schemas["RunProgressEvent"];
 export type RunFinishedEvent = Schemas["RunFinishedEvent"];
 
 /** One live step streamed while a real uninstall runs (SSE `uninstall.progress`). */
@@ -918,6 +921,8 @@ export interface TraceWeb {
   failed_seeds?: string[];
   /** Why the AI's reply was unusable, when the likely cause is known (a local model's too-small context window). */
   hint?: string;
+  /** Set when the model chose nothing and `proposed` is the web search's own titles, saying why. */
+  unpicked?: string;
 }
 
 /** One candidate pool a user's rows gathered (usually one, shared across rows). */
@@ -1000,6 +1005,17 @@ export interface TraceSelection {
   requests?: TraceRequest[];
   /** `requests` rows only: the row's `requests_window_days` on the night, behind any `too_old`. */
   requests_window_days?: number;
+  /** `watchlist` rows only: every saved title the run looked at for this library. */
+  watchlist?: TraceWatchlistTitle[];
+}
+
+/** One saved title a watchlist row considered (`engine/watchlist_row.py`). */
+export interface TraceWatchlistTitle {
+  tmdb_id: number;
+  media_type: "movie" | "show";
+  title: string;
+  /** A requests row's vocabulary (`TraceRequest.result`). */
+  result: string;
 }
 
 /** One request a Your requests row considered (`engine/requests_row.py`). */
@@ -1100,7 +1116,7 @@ export type SupportRows = Schemas["SupportRowSettingsOut"];
  * Every check returns its own fields PLUS `text` — the fixed-width block the copy button puts on
  * the clipboard, rendered server-side. The page reads them all through one generic panel and only
  * ever touches `text` and a handful of per-check flags (`flagged`, `never_read`, `problems`, …),
- * which `verdictFor()` looks up by id. Declaring nineteen near-identical interfaces would add no
+ * which `verdictFor()` looks up by id. Declaring a near-identical interface per check would add no
  * safety over that, since the panel is generic by design.
  */
 export interface SupportResult {

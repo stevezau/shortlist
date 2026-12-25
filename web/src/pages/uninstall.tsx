@@ -14,6 +14,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { api } from "@/lib/api";
 import { plural } from "@/lib/format";
 import { groupCollections, groupTitles } from "@/lib/group-titles";
+import { queryKeys } from "@/lib/queries";
 import { useSSE } from "@/lib/sse";
 import type { UninstallResult } from "@/lib/types";
 
@@ -163,7 +164,7 @@ export function UninstallPage() {
   // The dry run IS the page: the counts are what the confirm acts on, so it loads on arrival and
   // the confirm stays locked until it has. Not cached between visits — the counts must be current.
   const preview = useQuery({
-    queryKey: ["uninstall", "preview"],
+    queryKey: queryKeys.uninstallPreview,
     queryFn: () => api.uninstall(true),
     gcTime: 0,
     refetchOnWindowFocus: false,

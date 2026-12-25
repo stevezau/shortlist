@@ -24,10 +24,10 @@ import pytest
 import respx
 from fastapi import HTTPException, Response
 
+from shortlist.engine.clients.plextv import PLEXTV
 from shortlist.server.api.setup import LinkRequest, link_server
 from shortlist.server.auth import (
     PIN_COOKIE,
-    PLEXTV,
     SESSION_COOKIE,
     owned_machine_ids,
     pin_serializer,

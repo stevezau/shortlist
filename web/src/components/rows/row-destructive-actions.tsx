@@ -76,8 +76,8 @@ export function RowDestructiveActions({
           Remove from Plex…
         </Button>
       </div>
-      {/* The default row is deletable too. Hiding this on one row left it without the control every
-          other row had, and nothing on screen said why. */}
+      {/* The default row is deletable too: hiding this on one row would leave it without a control
+          every other row has, with nothing on screen saying why. */}
       <div className="flex flex-col gap-3 border-t border-destructive/30 p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-0.5">
           <p className="text-sm font-medium">Delete this row</p>

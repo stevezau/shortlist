@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from shortlist.engine.models import MediaType, RowLimits
+from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR, RowLimits, TitleKey
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Theme
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
@@ -24,7 +24,6 @@ REASON_MAX = 160
 TAGS_MAX = 20
 GENRES_MAX = 10
 PICKS_MAX = 200
-YEAR_MIN, YEAR_MAX = 1850, 2200
 
 
 class TagIO(PassthroughModel):
@@ -48,8 +47,8 @@ class RulesIO(PassthroughModel):
     """A theme's hard limits. A missing or null one is no limit."""
 
     max_runtime: int | None = Field(default=None, ge=1)
-    min_year: int | None = Field(default=None, ge=YEAR_MIN, le=YEAR_MAX)
-    max_year: int | None = Field(default=None, ge=YEAR_MIN, le=YEAR_MAX)
+    min_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
+    max_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
     min_rating: float | None = Field(default=None, ge=0, le=10)
     min_votes: int | None = Field(default=None, ge=0)
 
@@ -160,7 +159,7 @@ def spec_view(
     *,
     brief: str,
     origin: str,
-    titles: dict[tuple[MediaType, int], str],
+    titles: dict[TitleKey, str],
     tag_names: dict[int, str],
 ) -> dict:
     """An unsaved theme as `ThemeOut`: no id, no tokens, and the hash its contents would get."""
@@ -185,7 +184,7 @@ def spec_view(
                 "media": p.media.value,
                 "origin": p.origin,
                 "reason": p.reason,
-                "title": titles.get((p.media, p.tmdb_id), ""),
+                "title": titles.get(TitleKey(p.tmdb_id, p.media), ""),
                 "year": None,
             }
             for p in spec.picks

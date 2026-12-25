@@ -1,8 +1,9 @@
-"""Global safe-mode: SHORTLIST_DRY_RUN forces every Plex-touching action to write nothing.
+"""Global safe-mode: SHORTLIST_DRY_RUN forces every Plex-touching action and request send to write nothing.
 
 For a demo or test instance pointed at a real Plex server. When set, runs, the manual row
-delete/rename/poster-reset/disable-user reconciles, AND uninstall all become previews — the app
-builds its clients and logs the would-be changes but never mutates Plex/plex.tv.
+delete/rename/poster-reset/disable-user reconciles, sends from the request inbox, AND uninstall all become
+previews. The app builds its clients and logs the would-be changes, never mutates Plex/plex.tv, and asks
+Radarr, Sonarr and Overseerr for nothing.
 """
 
 from __future__ import annotations

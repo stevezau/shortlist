@@ -43,8 +43,8 @@ export function AssistantConsentPage() {
   const [selectedGrant, setSelectedGrant] = useState<string | null>(null);
   const [role, setRole] = useState<AssistantAccessRole | null>("manage");
   const params = useMemo(() => Object.fromEntries(new URLSearchParams(window.location.search)), []);
-  const grants = useQuery({ queryKey: ["assistant", "grants", flow?.client.id], queryFn: api.getAssistantGrants, enabled: flow !== null });
-  const status = useQuery({ queryKey: ["assistant", "status"], queryFn: api.getAssistantStatus, enabled: flow !== null });
+  const grants = useQuery({ queryKey: queryKeys.assistantGrantsFor(flow?.client.id), queryFn: api.getAssistantGrants, enabled: flow !== null });
+  const status = useQuery({ queryKey: queryKeys.assistantStatus, queryFn: api.getAssistantStatus, enabled: flow !== null });
   const begin = useMutation({ mutationFn: () => api.beginAssistantConsent(params), onSuccess: (nextFlow) => {
     setFlow(nextFlow);
     const readOnly = new Set(nextFlow.read_only_scopes);
@@ -117,6 +117,9 @@ export function AssistantConsentPage() {
       {approvedScopes.length === 0 && <p className="text-xs text-muted-foreground">This connection cannot use any permission it requested.</p>}
       {(status.isError || grants.isError) && <p role="alert" className="text-sm text-destructive-text">Couldn’t load your current connection choices. Reload the page to try again.</p>}
       {decide.isError && <MutationAlert error={decide.error} fallback="Couldn’t finish this authorization request. Try again." />}
+      <p className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+        Allowing this sends access to <strong className="break-all">{flow.redirect.loopback ? "this computer" : flow.redirect.host}</strong>. The app chose its own name, so check that this is where you expect access to go.
+      </p>
       <div className="flex flex-wrap justify-end gap-2 border-t pt-4"><Button type="button" variant="outline" loading={decide.isPending} onClick={() => decide.mutate(false)}>Deny</Button><Button type="submit" disabled={!ready || approvedScopes.length === 0} loading={decide.isPending}>Allow connection</Button></div>
     </form></CardContent>
   </Card></ConsentFrame>;

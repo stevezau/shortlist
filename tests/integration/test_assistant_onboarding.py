@@ -19,7 +19,12 @@ from shortlist.server.catalogs.settings import get_settings_catalog
 from shortlist.server.db.models import Job, User
 from shortlist.server.main import create_app
 from tests.e2e.conftest import _make_fake_tmdb
-from tests.fakes.fake_plex import make_fake_plex, make_fake_plextv, seed_state
+from tests.fakes.fake_plex import (
+    make_fake_plex,
+    make_fake_plextv,
+    redirect_plextv,
+    seed_state,
+)
 from tests.integration.assistant_wire_support import McpWire, _idle_watch_stream, _wait_for_operation
 from tests.integration.conftest import _wait_for_idle_jobs
 from tests.uvicorn_thread import UvicornThread
@@ -74,13 +79,7 @@ def fresh_installation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             server.wait_until_up(health)
         plex.pms_url = f"http://127.0.0.1:{pms.port}"
         tv_url = f"http://127.0.0.1:{tv.port}"
-        for target in (
-            "shortlist.engine.clients.plextv.PLEXTV",
-            "shortlist.server.auth.PLEXTV",
-            "shortlist.server.api.setup.PLEXTV",
-            "shortlist.server.services.setup_probe.PLEXTV",
-        ):
-            monkeypatch.setattr(target, tv_url)
+        redirect_plextv(monkeypatch, tv_url)
         monkeypatch.setattr("shortlist.engine.clients.tmdb.API", f"http://127.0.0.1:{tmdb.port}")
         monkeypatch.setenv("SHORTLIST_MCP_URL", base_url + "/mcp")
         monkeypatch.delenv("APP_BASE_PATH", raising=False)

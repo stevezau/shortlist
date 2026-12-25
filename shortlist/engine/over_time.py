@@ -62,7 +62,7 @@ def apply_exclusions(candidates: list[Candidate], excluded: set[TitleKey]) -> Ex
     """Drop excluded candidates, keeping order. If that would leave nothing, ignore the exclusions."""
     if not excluded:
         return ExclusionResult(kept=candidates, dropped=0, skipped=False)
-    kept = [c for c in candidates if (c.media_type, c.tmdb_id) not in excluded]
+    kept = [c for c in candidates if c.key not in excluded]
     if not kept:
         return ExclusionResult(kept=candidates, dropped=0, skipped=bool(candidates))
     return ExclusionResult(kept=kept, dropped=len(candidates) - len(kept), skipped=False)

@@ -6,6 +6,7 @@ import pytest
 
 from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services.redaction import known_identifiers, redact_all, shape_hosts
+from shortlist.server.services.secrets import SecretBox
 from shortlist.server.settings_store import SettingsStore
 from tests.db_helpers import disposing_engine
 
@@ -51,7 +52,7 @@ def test_a_known_host_that_ends_a_sentence_is_replaced_and_longer_names_are_not(
         store = SettingsStore(session)
         store.set("plex.url", "http://plexbox:32400")
         store.set("sso.issuer", "https://login.example.test/realm")
-        found = known_identifiers(session)
+        found = known_identifiers(session, SecretBox(tmp_path))
 
     assert redact_all("cannot reach login.example.test.", found) == "cannot reach <host>."
     literals = {"plexbox": "<host>"}

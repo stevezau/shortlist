@@ -36,7 +36,14 @@ from shortlist.server.db.models import Server, User
 from shortlist.server.main import create_app
 from shortlist.server.settings_store import SettingsStore
 from tests.e2e.capture import SHOTS_DIR
-from tests.fakes.fake_plex import FakeHistoryEntry, FakePlexState, make_fake_plex, make_fake_plextv, seed_state
+from tests.fakes.fake_plex import (
+    FakeHistoryEntry,
+    FakePlexState,
+    make_fake_plex,
+    make_fake_plextv,
+    redirect_plextv,
+    seed_state,
+)
 from tests.uvicorn_thread import UvicornThread
 
 #: The built SPA these tests drive, and the sources it is built from.
@@ -528,13 +535,7 @@ def reset_fake_plex(fake_plex) -> FakePlexState:
 def _outside_services(fake_plex, fake_tmdb, monkeypatch) -> None:
     """Point every address Shortlist calls out to at the fakes."""
     _, plextv_url, _ = fake_plex
-    monkeypatch.setattr("shortlist.engine.clients.plextv.PLEXTV", plextv_url)  # engine uses absolute plex.tv URLs
-    monkeypatch.setattr("shortlist.server.auth.PLEXTV", plextv_url)  # the PIN flow has its own constant
-    # The server picker and the capability probe each did `from ...plextv import PLEXTV`, binding the
-    # name in their own module — so patching the engine module's attribute alone leaves them pointed
-    # at the real plex.tv (a 401 listing servers, an HTTPStatusError probing plex_pass).
-    monkeypatch.setattr("shortlist.server.api.setup.PLEXTV", plextv_url)
-    monkeypatch.setattr("shortlist.server.services.setup_probe.PLEXTV", plextv_url)
+    redirect_plextv(monkeypatch, plextv_url)
     monkeypatch.setattr("shortlist.engine.clients.tmdb.API", fake_tmdb)
 
 

@@ -188,7 +188,7 @@ describe("audience search and pagination", () => {
 
   it("explains an empty roster without a misleading search result", () => {
     render(<Picker users={[]} />);
-    expect(screen.getByText(/No users yet.*Sync users/)).toBeVisible();
+    expect(screen.getByText(/No users yet.*Add people/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
   });
 });
