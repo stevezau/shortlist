@@ -58,7 +58,8 @@ export function DashboardPage() {
         subtitle="Latest run, row privacy, and picks watched."
         actions={
           // The first-run panel carries these itself; one filled-amber button per screen.
-          report.data !== undefined &&
+          // A failed report does not stop a run being started.
+          !report.isPending &&
           !firstRun && (
             <>
               <Button variant="outline" onClick={() => start(true)} loading={pending === "dry"} disabled={pending !== null}>

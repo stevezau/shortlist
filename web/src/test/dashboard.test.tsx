@@ -268,6 +268,16 @@ describe("the dashboard with no run yet", () => {
   });
 });
 
+describe("the dashboard when the report fails to load", () => {
+  it("still offers Run now and Dry run", async () => {
+    getReport.mockRejectedValue(new Error("boom"));
+    renderDashboard();
+
+    expect(await screen.findByRole("button", { name: /Run now/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Dry run/ })).toBeInTheDocument();
+  });
+});
+
 describe("the dashboard's Last run", () => {
   it("reads 'OK · 1 warning', never a plain OK, when the latest run flagged an account", async () => {
     getRuns.mockResolvedValue([
