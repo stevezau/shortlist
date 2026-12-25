@@ -10,13 +10,12 @@ user and replicate the owner's watch state onto it, so the new account's picks a
 first run and Plex shows the same checkmarks, the same half-finished shows and the same Continue
 Watching shelf.
 
-**Why it works per episode.** A naive transfer would copy the `watched_titles` cache and scrobble each
-row's rating key. For a show that key is the SHOW's, and a show-key scrobble marks every episode — so someone 400
-episodes into One Piece arrived with all 1,100 finished. On one real account 342 of 535
-watched shows are partial, so that is the common case, not an edge. The cache cannot do
-better: it is built from `?unwatched=0`, which is show-level and completions-only, and knows how MANY
-episodes were watched but never which. So the source of truth is a live per-EPISODE read of the
-source account, and `shortlist.engine.watch_replica` turns two states into an ordered write plan.
+**Why it works per episode.** Scrobbling the `watched_titles` cache would be wrong: for a show its key is
+the SHOW's, and a show-key scrobble marks every episode. On one real account 342 of 535 watched shows are
+partial, so that is the common case, not an edge. The cache cannot do better: it is built from
+`?unwatched=0`, which is show-level and completions-only, and knows how MANY episodes were watched but
+never which. So the source of truth is a live per-EPISODE read of the source account, and
+`shortlist.engine.watch_replica` turns two states into an ordered write plan.
 
 **It mirrors.** State the source lacks is removed, which is what makes the result a replica and what
 repairs an account a show-level scrobble spoiled. That makes this the one path in Shortlist that can delete
@@ -134,7 +133,7 @@ def candidate_home_users(plextv, session: Session) -> list[dict]:
 
 
 def _check_pair(session: Session, from_user_id: int, to_user_id: int) -> tuple[User, User]:
-    """The two users, or a refusal. Same guards as before the rewrite — they are about identity."""
+    """The two users, or a refusal."""
     source = session.get(User, from_user_id)
     target = session.get(User, to_user_id)
     if source is None or target is None:
@@ -164,12 +163,10 @@ def _section_pairs(plex) -> list[tuple[str, MediaType]]:
 def take_snapshot(sessions, user_id: int, state: WatchState, job_id: int | None) -> int:
     """Persist the target's state BEFORE the first write, IN ITS OWN COMMITTED TRANSACTION (rule 2).
 
-    Its own transaction is the whole point, and it was a flush before. The caller's transaction is
-    committed only after every Plex write has landed, so anything raising in between — the verify
-    read hitting a 500, the play-log copy, a stray `OperationalError` — rolled the snapshot back while
-    the writes stayed on Plex. Worse, the job then retries, re-reads a half-mirrored target, finds the
-    plan already converged, and takes no snapshot at all: the un-marked watches are gone with no
-    record anywhere. That is precisely the failure rule 2 exists to make impossible.
+    Its own transaction is the point: the caller commits only after every Plex write has landed, so
+    anything raising in between would roll a merely flushed snapshot back while the writes stayed on
+    Plex. The retry would then read a half-mirrored target, find nothing to plan and take no snapshot:
+    the un-marked watches would be gone with no record, which is what rule 2 exists to prevent.
 
     Returns the snapshot id. Reuses an existing un-restored snapshot for the same job, so a retry
     keeps pointing at the state the account was really in before the FIRST attempt, not the state the
@@ -446,14 +443,13 @@ def _verify(
 ) -> None:
     """Re-read the target and diff it against the source. Fills the verify fields on `report`.
 
-    Deliberately re-derived rather than assumed from the write results: a write the PMS accepted is
-    not a write that took effect, and the old transfer reported counts it had never checked. Comparing
-    LEAVES only — a show row is state Plex derives and can disagree with its own episodes.
+    Re-derived rather than assumed from the write results: a write the PMS accepted is not a write
+    that took effect. Comparing LEAVES only — a show row is state Plex derives and can disagree with its own episodes.
 
     Titles the PMS refused are excluded BY KEY, not by count. They are legitimately still different —
-    a target shared fewer libraries cannot hold them — and counting them again here would make a
-    correct run look broken. Subtracting the unreachable COUNT from the mismatch count was the first
-    attempt and it silently hid real failures whenever the two populations differed.
+    a target shared fewer libraries cannot hold them — and counting them here would make a correct run
+    look broken. By key because the refused and the mismatched are different sets: subtracting one
+    count from the other hides real failures.
     """
     after = plex.read_watch_state(sections, target_token)
     remaining = build_plan(source_state, after)
@@ -480,10 +476,8 @@ def _copy_play_events(session: Session, source: User, target: User, plex, source
     # Plex's own log, whose keys are bare paths.
     keys = {f"transfer:{target.plex_account_id}:{e.history_key or e.rating_key}" for e in mine}
     keys |= {f"transfer:{target.plex_account_id}:state:{k}" for k in source_state.items}
-    # CHUNKED. `keys` is one entry per play-log row PLUS one per source leaf, and SQLite's default
-    # SQLITE_MAX_VARIABLE_NUMBER is 32766 — so a heavy account (16k leaves plus a populated log) raised
-    # `too many SQL variables` AFTER every Plex write had already landed. The live run survived only
-    # because that account's play log happened to be empty.
+    # CHUNKED. `keys` is one entry per play-log row PLUS one per source leaf, which on a heavy account
+    # passes SQLite's default SQLITE_MAX_VARIABLE_NUMBER (32766).
     already: set[str] = set()
     ordered = list(keys)
     for start in range(0, len(ordered), _IN_CHUNK):
@@ -511,10 +505,9 @@ def _copy_play_events(session: Session, source: User, target: User, plex, source
 
     # --- and the fallback, which on a real server turned out to be the MAIN path ---------------
     #
-    # Measured on one real account: 10,948 watched leaves and ZERO usable play-log rows,
-    # because the log only reaches back so far and because a bulk "mark as watched" never writes one
-    # at all. Copying the log alone therefore carried no dates whatsoever, and `source_viewed_at`
-    # stayed NULL — which is precisely the failure the column exists to prevent.
+    # Measured on one real account: 10,948 watched leaves and no usable play-log rows. A bulk "mark as
+    # watched" never writes one, and the log only reaches back so far. The server owner's rows are also
+    # filed under PMS-local account id 1, which the filter above does not match.
     #
     # The leaf read does carry `lastViewedAt`, so anything the log could not date is dated from that.
     # It is a weaker fact — the LATEST view rather than each play — and it is recorded as such: one
@@ -562,11 +555,10 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     Returns how many rows were stamped. Idempotent — a row that already has a date is left alone, so
     a person's own later watching is never overwritten by a copy of somebody else's.
     """
-    # Runs for EVERY user on EVERY watch sync, and all but the one transferred account has nothing to
-    # do — so the genuinely cheapest question goes first. Gating on un-stamped `watched_titles` was
-    # not it: `source_viewed_at` is NULL on every row for the 99% who never had a transfer, so that
-    # "gate" materialised each user's entire watched set every night to discover there was nothing
-    # to do. One indexed existence check answers it instead.
+    # Runs for EVERY user on EVERY watch sync and all but a transferred account have nothing to do, so
+    # the cheapest question goes first: one indexed existence check. Gating on un-stamped
+    # `watched_titles` would load each person's whole watched set, since `source_viewed_at` is NULL on
+    # every row of someone who never had a transfer.
     account_id = _account_for(session, user_id)
     has_transfer = (
         session.query(WatchEvent.id)
@@ -647,13 +639,10 @@ def undo_transfer(
     if snapshot.restored_at is not None:
         report.errors.append("that transfer has already been undone")
         return report
-    # The SAME identity rule the transfer enforces, at the layer that actually writes. `_check_pair`
-    # refuses a non-MANAGED target because mirroring onto a shared user deletes that person's real
-    # watch history — and the undo is a mirror too, but it trusted `snapshot.user_id` unconditionally.
-    #
-    # It can drift: `user_sync` reassigns `user_type` on every roster sync, so a Home user removed
-    # from Home and re-invited as a shared account flips MANAGED → SHARED while their snapshot stays
-    # listed and undoable. Restoring it would then mirror onto a real person's account.
+    # The identity rule `_check_pair` enforces, checked again because it can drift: `user_sync`
+    # reassigns `user_type` on every roster sync, so a Home user removed from Home and re-invited as a
+    # shared account flips MANAGED → SHARED while their snapshot stays undoable. The undo is a mirror
+    # too, and would delete that person's real watch history.
     target = session.get(User, snapshot.user_id)
     if target is None or UserType(target.user_type) is not UserType.MANAGED:
         report.errors.append(
@@ -673,12 +662,11 @@ def undo_transfer(
     # snapshot still restores. It must NOT try to clear show rows in that case — see `knows_shows`.
     # `all`, not `any`, and `all([])` is True — both halves are load-bearing.
     #
-    #   * `any` is False for an EMPTY snapshot, which is what a transfer onto a brand-new watching
-    #     account records — the normal setup. Undoing that un-marks every episode and then skipped
-    #     the show clear, leaving exactly the scrobbled-show residue this rewrite exists to repair.
-    #   * `any` is True for a MIXED snapshot, where one 5-element row makes the whole thing look
-    #     trustworthy while the 4-element rows contribute nothing to `still_wanted` — so a show the
-    #     snapshot asked to keep is un-scrobbled and every episode under it destroyed.
+    #   * `any` is False for an EMPTY snapshot, which is what a brand-new watching account records
+    #     (the normal setup), so undoing it would skip the show clear and leave scrobbled shows behind.
+    #   * `any` is True for a MIXED snapshot, whose 4-element rows contribute nothing to
+    #     `still_wanted`, so a show the snapshot asked to keep would be un-scrobbled and every episode
+    #     under it destroyed.
     knows_shows = all(len(row) > 4 for row in (snapshot.state or []))
     wanted = WatchState(
         items={
@@ -708,8 +696,7 @@ def undo_transfer(
     if not dry_run and plan:
         # Its own snapshot, before its own first write. Restoring is a mirror in the other direction,
         # so it removes whatever the snapshot lacks — most importantly anything watched on the account
-        # since the transfer. Without this, pressing Undo was the one destructive act in the feature
-        # with nothing behind it.
+        # since the transfer.
         report.snapshot_id = take_snapshot(sessions, snapshot.user_id, current, job_id)
 
     could_not_write = _apply_plan(plex, plan, target_token, report, dry_run=dry_run)
@@ -740,12 +727,9 @@ def undo_transfer(
             # Not raised: the writes are on Plex, so the caller still has to audit this report.
             report.errors.append(f"check after restoring: {type(e).__name__}")
 
-    # ONLY when the restore actually landed. Stamping unconditionally consumed the one recovery
-    # record rule 2 exists to preserve: a PMS that 500s mid-undo — or a library un-shared since the
-    # copy, which makes every write return False with no exception at all — left `applied=0` while
-    # `restored_at` was set, the snapshot dropped out of `/snapshots`, and a retry answered "already
-    # been undone". The handler re-plans from a fresh read, so leaving it pending is safe and a retry
-    # writes only what is still missing.
+    # ONLY when the restore actually landed: the snapshot is the one recovery record (rule 2). A PMS
+    # that 500s mid-undo, or a library un-shared since the copy (every write returns False, nothing
+    # raises), must leave it pending. A retry re-plans from a fresh read and writes only what is missing.
     landed = (
         not dry_run
         and report.unreachable == 0
@@ -754,11 +738,8 @@ def undo_transfer(
         and not report.errors
     )
     if not dry_run and not landed:
-        # INSERTED first, not appended. The UI renders `errors[0]`, and the per-op entries added
-        # during the write loop are of the form "12345: ReadTimeout" — so the most likely real
-        # failure reached the screen as a rating key and an exception class, which the frontend rules
-        # forbid ("errors say what went wrong and how to fix it — never raw error codes"). The
-        # per-op detail stays behind it for the audit row.
+        # INSERTED first, not appended: the UI renders `errors[0]`, and the per-title entries from the
+        # write loop are not sentences a person can act on. They stay behind it for the audit row.
         report.errors.insert(0, "the restore did not complete, so this transfer can still be undone")
     if landed:
         snapshot.restored_at = utcnow()
