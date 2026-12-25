@@ -236,7 +236,7 @@ describe("row template kinds and grouping", () => {
         kind: "requests",
         heading: "Your requests",
         description:
-          "Titles they requested in Overseerr that are now on Plex.",
+          "Titles they requested that are now on Plex.",
         ids: ["your-requests"],
       },
       {
