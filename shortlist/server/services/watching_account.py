@@ -19,7 +19,8 @@ never which. So the source of truth is a live per-EPISODE read of the source acc
 
 **It mirrors.** State the source lacks is removed, which is what makes the result a replica and what
 repairs an account a show-level scrobble spoiled. That makes this the one path in Shortlist that can delete
-watch history, so it snapshots first (rule 2) and `undo_transfer` restores from that snapshot.
+watch history, so it snapshots first (rule 2) and `undo_transfer` restores from that snapshot. A source
+with nothing watched is the exception: mirroring it would only delete, so nothing is written.
 
 **The date problem, and why `source_viewed_at` still exists.** Plex has no way to backdate a watch —
 every write is stamped `now`, and no endpoint accepts a date. So the true dates are kept on our side:
@@ -314,14 +315,16 @@ def transfer_watch_history(
             newest one.
 
     Returns:
-        A `TransferReport`. No database row is written until the last Plex call is done, so the
+        A `TransferReport`. A source with nothing watched returns `source_empty` with nothing planned
+        and nothing written. No database row is written until the last Plex call is done, so the
         caller's commit never waits on the network with SQLite's write lock held. If writing to Plex
         or a later step raises, the session is rolled back, an audit row of what was written is
         committed on its own, and the error is re-raised.
 
     Raises:
         LookupError: Either user is unknown.
-        ValueError: The target is not a Home user, or is the source.
+        ValueError: The target is not a Home user, or is the source, or the source could not be read
+            in full.
         PlexStoppedAnswering: Plex stopped answering part way through the writes.
     """
     source_user, target_user = _check_pair(session, from_user_id, to_user_id)
@@ -337,14 +340,21 @@ def transfer_watch_history(
     # has no opinion about it, which is not the same as "nothing watched there".
     if not source_state.is_complete:
         raise ValueError(
-            "cannot copy from an account that cannot see every library. "
-            f"library {', '.join(source_state.unreadable)} is not shared with it. "
-            "Share it with that account, or copy from one that can see everything."
+            "cannot copy from an account that cannot see every library in full. "
+            f"Shortlist could not read all of library {', '.join(source_state.unreadable)}: it is not shared "
+            "with that account, or Plex returned an incomplete list. Share it with that account, copy from "
+            "one that can see everything, or try again."
         )
+
+    report = TransferReport(dry_run=dry_run)
+    # Nothing to copy. Mirroring it would un-mark everything the target has watched.
+    if not source_state.items:
+        report.source_empty = True
+        logger.info("watch replication {} -> {}: the source has nothing watched", from_user_id, to_user_id)
+        return report
 
     target_state = plex.read_watch_state(sections, target_token)
 
-    report = TransferReport(dry_run=dry_run, source_empty=not source_state.items)
     # NOT refused: a target shared fewer libraries than the source is a legitimate setup, and nothing
     # can be written there anyway (those writes 404 and land in `unreachable`). But the SNAPSHOT is
     # then partial, and an undo restoring from a partial snapshot would remove watches it never

@@ -15,6 +15,7 @@ import httpx
 import pytest
 from sqlalchemy import event
 
+from shortlist.engine.watch_replica import WatchState
 from shortlist.server.db.models import Event, WatchedTitle, WatchEvent, WatchStateSnapshot, utcnow
 from shortlist.server.services import watching_account
 from shortlist.server.services.watching_account import PlexStoppedAnswering, stamp_true_dates, undo_transfer
@@ -171,7 +172,9 @@ class TestAShowClearThatDoesNotHappen:
 
     @pytest.mark.parametrize(("fake", "unreachable", "failed"), [(Refuses, 1, 0), (Raises, 0, 1)])
     def test_it_is_counted_and_never_reported_as_cleared(self, session, fake, unreachable, failed):
-        report = replicate(session, fake({"ADMIN": {}, "TARGET": {11: episode(11)}}))
+        report = replicate(
+            session, fake({"ADMIN": {100: leaf(100, count=1)}, "TARGET": {100: leaf(100, count=1), 11: episode(11)}})
+        )
 
         assert (report.unreachable, report.failed, report.shows_cleared) == (unreachable, failed, 0)
 
@@ -287,6 +290,30 @@ class TestUndoTakesCopiedShowsOutOfTheCache:
             event.remove(engine, "checkout", lower_the_limit)
 
         assert report.titles_cached == -300
+
+
+class TestAnEmptySourceWritesNothing:
+    @pytest.mark.parametrize("dry_run", [False, True])
+    def test_the_targets_watches_are_left_alone(self, session, dry_run):
+        had = {11: episode(11), 100: leaf(100, count=1)}
+        plex = FakePlex({"ADMIN": {}, "TARGET": dict(had)})
+
+        report = replicate(session, plex, dry_run=dry_run)
+
+        assert (report.source_empty, report.planned, report.unmarks, report.snapshot_id) == (True, 0, 0, None)
+        assert plex.writes == []
+        assert plex.state["TARGET"] == had
+        assert session.query(WatchStateSnapshot).count() == 0
+
+
+class TestASourceThatCouldNotBeReadInFull:
+    def test_the_refusal_does_not_claim_it_is_only_a_sharing_problem(self, session):
+        class Partial(FakePlex):
+            def read_watch_state(self, sections, token):
+                return WatchState(items={}, unreadable=("2",))
+
+        with pytest.raises(ValueError, match="incomplete list"):
+            replicate(session, Partial())
 
 
 def _refused() -> Exception:
