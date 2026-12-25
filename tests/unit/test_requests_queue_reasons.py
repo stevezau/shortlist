@@ -58,3 +58,19 @@ def test_a_title_that_could_not_be_claimed_reads_as_a_note():
 
     assert outcome.status == "skipped_not_sent"
     assert not _is_failure_detail(outcome.detail)
+
+
+@pytest.mark.parametrize(
+    "detail",
+    [
+        "wanted by fewer than 4 people, your minimum for automatic sending",
+        "rated below 7.5, your minimum for automatic sending",
+        "over your per-run limit of 5",
+        # Stored by earlier versions: read as a failed send, they would never be replaced.
+        "demand below auto_min_demand (4)",
+        "rating below auto_min_rating (7.5)",
+        "max_per_run (5) already filled",
+    ],
+)
+def test_a_threshold_note_is_never_a_failed_send(detail):
+    assert not _is_failure_detail(detail)

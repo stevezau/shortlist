@@ -8,18 +8,20 @@ import { expect, it, vi } from "vitest";
 import { NavBody } from "@/components/layout/app-shell";
 import type * as ApiModule from "@/lib/api";
 
-const logout = vi.fn<() => Promise<void>>();
+const logout = vi.fn<typeof ApiModule.api.logout>();
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof ApiModule>();
+  const { versionInfo } = await import("@/test/report-builders");
   return {
     ...actual,
     api: {
       ...actual.api,
-      getSession: vi.fn().mockResolvedValue({ authenticated: true, login_required: true, username: "owner" }),
-      getVersion: vi.fn().mockResolvedValue({ version: "1.9.3" }),
-      getPrivacyStatus: vi.fn().mockResolvedValue(null),
-      getSettings: vi.fn().mockResolvedValue({}),
+      getSession: vi.fn<typeof ApiModule.api.getSession>().mockResolvedValue({ authenticated: true, login_required: true, username: "owner", sso_name: null }),
+      getVersion: vi.fn<typeof ApiModule.api.getVersion>().mockResolvedValue(versionInfo()),
+      // Never answers: these tests are not about the privacy count.
+      getPrivacyStatus: vi.fn<typeof ApiModule.api.getPrivacyStatus>(() => new Promise(() => {})),
+      getSettings: vi.fn<typeof ApiModule.api.getSettings>().mockResolvedValue({}),
       logout: () => logout(),
     },
   };

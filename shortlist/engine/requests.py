@@ -241,14 +241,17 @@ QUEUE_REASON_PREFIXES = (
     "TMDB lists no seasons",
     "Nothing was sent",
     "the run was stopped",
-    "demand below",
+    "wanted by fewer than",
+    "rated below",
     "rating below",
+    "over your per-run limit",
+    # Reworded since, but still the opening of notes already stored in the database.
+    "demand below",
     "max_per_run",
 )
-# "rating below" above already covers the other-language reason ("rating below the bar for other
-# languages (8.5)") — it is a threshold note, not a failure, and must classify as one. Spelled out
-# here because the shared prefix is a coincidence of wording: reword either string independently and
-# the classifier silently starts calling a held title a failed request.
+# "rating below" covers the other-language reason ("rating below the bar for other languages (8.5)"), and
+# the notes stored before the rating reason was reworded. It is a threshold note, not a failure, and must
+# classify as one.
 
 
 # Sonarr's "how much of a show" modes that an Overseerr request, which takes only a season list, cannot express.
@@ -502,9 +505,9 @@ def _auto_eligible(
         elif hold := (holds or {}).get(m.key):
             reason = held_detail(hold)
         elif m.demand < cfg.auto_min_demand:
-            reason = f"demand below auto_min_demand ({cfg.auto_min_demand})"
+            reason = f"wanted by fewer than {cfg.auto_min_demand} people, your minimum for automatic sending"
         elif m.rating < cfg.auto_min_rating:
-            reason = f"rating below auto_min_rating ({cfg.auto_min_rating})"
+            reason = f"rated below {cfg.auto_min_rating}, your minimum for automatic sending"
         elif cfg.language_mode == "prefer" and not is_preferred_language(cfg, m.language) and m.rating < other_bar:
             reason = f"rating below the bar for other languages ({other_bar})"
         else:
@@ -716,7 +719,7 @@ def _queue_overflow(
             m.detail = (
                 f"this row's own limit ({row_cap}), held for your approval"
                 if row_bound
-                else f"max_per_run ({base_cfg.max_per_run}) already filled"
+                else f"over your per-run limit of {base_cfg.max_per_run}"
             )
             blocked[m.detail] += 1
             report.queued.append(m)

@@ -1,4 +1,4 @@
-import { rowsNotHidden, rulesNotApplied } from "@/lib/privacy-attention";
+import { checkedAndSawNothing, nobodyChecked, rulesNotApplied } from "@/lib/privacy-attention";
 import type { AccountPrivacy, PrivacyStatus } from "@/lib/types";
 
 /** What one account can do with one row, as far as the live reading can say. */
@@ -13,6 +13,8 @@ export type GridCell =
   | "stored_not_applied"
   /** Plex refuses the rule for this account and a run saw none of the rows: nothing hides them, nothing showed. */
   | "refused"
+  /** Plex refuses the rule for this account and nobody could check what it sees. */
+  | "unchecked"
   /** The owner: Plex has no share to filter. */
   | "owner"
   /** The owner chose to leave this account's sharing alone. */
@@ -48,7 +50,8 @@ export function gridCell(account: AccountPrivacy, label: string, status: Privacy
   if (wanted === `${PREFIX}${account.slug}`.toLowerCase()) return "own";
   const lower = (labels: string[]) => labels.map((value) => value.toLowerCase());
   if (lower(account.missing).includes(wanted)) {
-    return account.state === "refused_by_plex" && rowsNotHidden(account, status) === 0 ? "refused" : "sees";
+    if (checkedAndSawNothing(account, status)) return "refused";
+    return nobodyChecked(account, status) ? "unchecked" : "sees";
   }
   if (lower(account.hides).includes(wanted)) {
     return rulesNotApplied(account, status) ? "stored_not_applied" : "hidden";
@@ -67,6 +70,7 @@ export function accountSummary(account: AccountPrivacy, status: PrivacyStatus): 
     sees: 0,
     stored_not_applied: 0,
     refused: 0,
+    unchecked: 0,
     owner: 0,
     left_alone: 0,
     unknown: 0,
@@ -75,9 +79,9 @@ export function accountSummary(account: AccountPrivacy, status: PrivacyStatus): 
   return counts;
 }
 
-/** Whether an account can see rows that aren't theirs, or has a filter Shortlist cannot work with. */
+/** Whether an account can or may see rows that aren't theirs, or has a filter Shortlist cannot work with. */
 export function accountHasProblem(account: AccountPrivacy, status: PrivacyStatus): boolean {
   if (account.state === "missing" || account.state === "unreadable_filter") return true;
   const counts = accountSummary(account, status);
-  return counts.sees > 0 || counts.stored_not_applied > 0;
+  return counts.sees > 0 || counts.stored_not_applied > 0 || counts.unchecked > 0;
 }

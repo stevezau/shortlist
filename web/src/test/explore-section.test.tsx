@@ -247,6 +247,7 @@ describe("ExploreSection", () => {
     renderSection(savedRow({ ai_paused: true }), { ...blankInput(), theme_mode: "explore" });
 
     expect(await screen.findByRole("button", { name: "Pick another" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Change it" })).toBeDisabled();
     expect(screen.getAllByText(/AI is paused for this row/).length).toBeGreaterThan(0);
   });
 

@@ -274,7 +274,7 @@ describe("RequestsPage", () => {
   it("says a waiting movie was held by the owner's request filter, and how to send it anyway", async () => {
     listRequests.mockResolvedValue([
       candidate({ id: 1, title: "BTS: Permission to Dance on Stage", held_by: "tag “concert film”" }),
-      candidate({ id: 2, title: "A drama", detail: "demand below auto_min_demand (4)" }),
+      candidate({ id: 2, title: "A drama", detail: "wanted by fewer than 4 people, your minimum for automatic sending" }),
     ]);
     renderPage();
     expect(await screen.findByText("BTS: Permission to Dance on Stage")).toBeTruthy();

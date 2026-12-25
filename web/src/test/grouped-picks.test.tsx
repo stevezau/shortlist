@@ -42,3 +42,25 @@ describe("GroupedPicks", () => {
     expect(screen.getByText("Title 3")).toBeInTheDocument();
   });
 });
+
+describe("GroupedPicks provenance line", () => {
+  it("shows the full provenance in the title, joined with a comma, and keeps the card height", () => {
+    const pick = userPick(1, { reason: "Because you watched The Pitt", affinity: 1 });
+    render(<GroupedPicks picks={[pick]} collapseAfter={10} />);
+    const line = screen.getByText("suggested by TMDB, close match");
+    expect(line).toHaveAttribute("title", "suggested by TMDB, close match");
+    expect(line).toHaveClass("line-clamp-2", "min-h-8");
+  });
+});
+
+describe("GroupedPicks for a pick nothing suggested", () => {
+  it.each([
+    ["requests", "They asked for this", "they asked for it"],
+    ["watchlist", "On their watchlist", "it's on their watchlist"],
+  ])("says why a %s pick is there once", (source, reason, repeated) => {
+    const pick = userPick(1, { reason: "", seed_title: null, sources: [source], affinity: undefined });
+    render(<GroupedPicks picks={[pick]} collapseAfter={10} />);
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(screen.queryByText(repeated)).toBeNull();
+  });
+});

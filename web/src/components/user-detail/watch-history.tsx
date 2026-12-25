@@ -10,7 +10,7 @@ import { Select } from "@/components/ui/select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
-import { timeAgo } from "@/lib/format";
+import { timeAgo, plural } from "@/lib/format";
 import { useBlockSeed, useUserWatched } from "@/lib/queries";
 import { blockedSeeds, isSeedBlocked } from "@/lib/types";
 import type { User, WatchedPage, WatchedTitle } from "@/lib/types";
@@ -320,7 +320,7 @@ function SyncFooter({ page, shown }: { page: WatchedPage; shown: number }) {
   return (
     <div className="space-y-1.5 border-t pt-3 text-xs text-muted-foreground">
       <p>
-        Showing {shown} of {page.total} titles
+        Showing {shown} of {plural(page.total, "title")}
         {" "}
         ·{" "}
         {page.last_full_sync_at ? (
