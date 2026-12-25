@@ -10,6 +10,7 @@ import {
   type SettingsTab,
   settingsTabForHash,
 } from "@/components/settings/sections";
+import { Select } from "@/components/ui/select";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { selectedClass, unselectedClass } from "@/lib/selected";
@@ -135,18 +136,19 @@ export function SectionsWithJumps({
         <div className="sticky top-14 z-10 -mx-4 mb-6 border-b bg-background px-4 py-2 md:top-6 md:mx-0 md:mb-0 md:self-start md:border-0 md:bg-transparent md:p-0">
           <label className="flex items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm md:hidden">
             <span className="shrink-0 text-muted-foreground">Jump to:</span>
-            <select
+            <Select
               aria-label={label}
               value={active}
               onChange={(event) => void navigate({ pathname: `/settings/${tab}`, search, hash: `#${event.target.value}` })}
-              className="min-w-0 flex-1 bg-transparent font-medium focus-visible:outline-none"
+              // Bare inside its bordered label: the label is the box.
+              className="h-auto w-auto min-w-0 flex-1 rounded-none border-0 bg-transparent p-0 font-medium shadow-none"
             >
               {sections.map((section) => (
                 <option key={section.id} value={section.id}>
                   {section.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </label>
           <nav aria-label={label} className="hidden md:flex md:flex-col md:gap-1.5">
             {sections.map((section) => {
