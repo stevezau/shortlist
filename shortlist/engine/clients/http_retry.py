@@ -77,6 +77,16 @@ _EXTRA_SECRETS: tuple[tuple[re.Pattern[str], str], ...] = (
     # password is stripped here too. Only the secret half goes — the user and host stay readable, so
     # the line still says which service failed.
     (re.compile(r"\b(https?://[^/\s:@]+):[^/\s@]+@", re.I), r"\1:REDACTED@"),
+    # A labelled value: `?token=…`, `secret: …`, `api-key=…`, `client_secret=…`. The label must be the WHOLE
+    # name, so `rating_key=123` and `monkey: …` stay readable.
+    (
+        re.compile(
+            r"(?<![A-Za-z0-9_])((?:(?:(?:access|refresh|auth)[_-]?)?token|(?:client[_-]?)?secret|api[-_]?key|key)"
+            r"['\"]?\s*[:=]\s*['\"]?)[^&\s'\",;}\]]+",
+            re.I,
+        ),
+        r"\1REDACTED",
+    ),
     # Plex tokens are 20-char alnum; catch the bare `token=`/`X-Plex-Token` path form too.
     (re.compile(r"(plex\.direct[^\s]*?token[=/])[A-Za-z0-9_\-]+", re.I), r"\1REDACTED"),
 )
@@ -95,6 +105,11 @@ def redact(text: str) -> str:
     for pattern, replacement in _EXTRA_SECRETS:
         cleaned = pattern.sub(replacement, cleaned)
     return cleaned
+
+
+def describe_error(exc: BaseException) -> str:
+    """``"Type: message"`` with credentials masked: what to store or log for an exception (rule 9)."""
+    return redact(f"{type(exc).__name__}: {exc}")
 
 
 MAX_ERROR_TEXT = 200  # an error message lands in the UI and in `events`; a whole proxy page does not belong there

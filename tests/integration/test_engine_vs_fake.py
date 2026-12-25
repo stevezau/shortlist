@@ -543,11 +543,9 @@ def test_the_owners_history_is_never_confused_with_a_shared_users(fakes, tmp_pat
 
     owner_items = source.fetch(
         UserProfile(username=state.owner_username, plex_account_id=state.owner_account_id, user_type=UserType.OWNER),
-        min_completion=0.7,
     )
     sarah_items = source.fetch(
         UserProfile(username="sarah", plex_account_id=201, user_type=UserType.SHARED),
-        min_completion=0.7,
     )
 
     # The seeded watched sets (`seed_state`): exact, so an empty read or another person's fails.
@@ -2164,7 +2162,9 @@ def test_a_profiled_account_that_can_see_other_peoples_rows_is_measured_and_repo
     # What the server always supplies: the PMS as ONE user sees it. Mirrors
     # `ContextBuilder._pms_for_user`, including its jess fallback for a managed account that was
     # never separately shared — which is precisely the archetype here.
-    ctx.pms_for_user = lambda profile: PlexClient(pms_url, token) if (token := history._token_for(profile)) else None
+    ctx.pms_for_user = lambda profile: (
+        PlexClient(pms_url, token) if (token := history.server_token_for(profile)) else None
+    )
 
     report = engine_run(ctx, roster(plextv, home_as=UserType.MANAGED))
 

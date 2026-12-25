@@ -28,6 +28,7 @@ from functools import partial
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.clients.search import (
     SearchResult,
     SearchUnavailable,
@@ -1241,7 +1242,7 @@ def gather_candidates(
         note = guard.note()
         if guard.got_nothing:
             error = guard.error
-            failures[source] = f"{type(error).__name__}: {error}" if error else note
+            failures[source] = describe_error(error) if error else note
         elif note:
             notes[source] = note
         if note:
@@ -1350,7 +1351,7 @@ def gather_candidates(
         except Exception as e:
             # Isolated like every other source: a TMDB hiccup here must not kill the user's
             # whole run and discard the pools the other sources already gathered.
-            failures["tmdb_similar"] = f"{type(e).__name__}: {e}"
+            failures["tmdb_similar"] = describe_error(e)
             logger.warning("tmdb_similar source failed ({}); continuing with the other sources", type(e).__name__)
 
     if "tmdb_discover" in enabled:
@@ -1385,7 +1386,7 @@ def gather_candidates(
         except Exception as e:
             # Discover is a supplementary "widen" source: a TMDB hiccup here must never discard the
             # tmdb_similar pool already gathered for this user. Degrade to "no widening", not a failure.
-            failures["tmdb_discover"] = f"{type(e).__name__}: {e}"
+            failures["tmdb_discover"] = describe_error(e)
             logger.warning("tmdb_discover source failed ({}); continuing with the other sources", type(e).__name__)
 
     if "trakt" in enabled and trakt is not None:
@@ -1409,7 +1410,7 @@ def gather_candidates(
                 _record_seed_query("trakt", seed, returned)
             settle("trakt", guard)
         except Exception as e:
-            failures["trakt"] = f"{type(e).__name__}: {e}"
+            failures["trakt"] = describe_error(e)
             logger.warning("trakt source failed ({}); continuing with the other sources", type(e).__name__)
 
     # Whether this source can run is `_web_search_capable`'s question ALONE — also requiring
@@ -1496,7 +1497,7 @@ def gather_candidates(
             web["proposals"] = proposals
             settle("llm_web", guard)
         except Exception as e:
-            failures["llm_web"] = f"{type(e).__name__}: {e}"
+            failures["llm_web"] = describe_error(e)
             logger.warning("llm_web source failed ({}); continuing with the other sources", type(e).__name__)
 
     if season_items is not None:

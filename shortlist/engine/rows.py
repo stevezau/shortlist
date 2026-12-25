@@ -27,7 +27,7 @@ from shortlist.engine import limits as limits_mod
 from shortlist.engine import picker, placeholders, ranking
 from shortlist.engine import requests as requests_mod
 from shortlist.engine import seasons as seasons_mod
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error, redact
 from shortlist.engine.clients.mdblist import MdbListRateLimitError
 from shortlist.engine.clients.plex_pms import UNDATED, is_undated, retry_idempotent
 from shortlist.engine.context import EngineContext, emit
@@ -45,7 +45,7 @@ from shortlist.engine.delivery import (
     target_sections,
 )
 from shortlist.engine.discover_watched import DiscoverWatched
-from shortlist.engine.history import RatingsPolicy, derive_seeds, ratings_policy
+from shortlist.engine.history import FAVOURITE_RATING, RatingsPolicy, derive_seeds, ratings_policy
 from shortlist.engine.models import (
     SHARED_SLUG_PREFIX,
     Candidate,
@@ -70,6 +70,7 @@ from shortlist.engine.placeholders import fill_season, fill_theme, names_a_seed
 from shortlist.engine.requests_row import build_requests_picks
 from shortlist.engine.taste import HistoryMix, TastePrompt, history_mix, recent_taste
 from shortlist.engine.themes import theme_content_hash
+from shortlist.engine.timestamps import as_utc
 from shortlist.engine.watchlist_row import build_watchlist_picks
 from shortlist.engine.web_guidance import BUILTIN, Guidance, resolve_guidance
 
@@ -453,8 +454,6 @@ def _prefer_watched(
     return [replace(p, rank=i + 1) for i, p in enumerate(kept)]
 
 
-#: A rating at or above this (four of Plex's five stars) marks a favourite on a rewatch row.
-_FAVOURITE_RATING = 8.0
 #: How many finished titles a rewatch row carries per library slot: the row itself, the spares a
 #: refresh night swaps in (it may not reuse what it carried), and room for a carried pick to leave.
 _REWATCH_SPARES_PER_SLOT = 3
@@ -491,7 +490,7 @@ def _finished_titles(policy: RowPolicy) -> dict[tuple[int, MediaType], _Finished
             continue
         rating = item.user_rating if use_ratings and item.is_human_rating else None
         disliked = rating is not None and ratings.threshold is not None and rating <= ratings.threshold
-        watched_at = _utc(item.watched_at) or UNDATED
+        watched_at = as_utc(item.watched_at) or UNDATED
         seen = out.get((tid, item.media_type))
         if seen is None:
             out[(tid, item.media_type)] = _Finished(item.title, item.year, watched_at, rating, disliked)
@@ -543,7 +542,7 @@ def _in_excluded_genre(policy: RowPolicy, tmdb_id: int, kind: MediaType) -> bool
 
 
 def _rewatch_reason(f: _Finished, taste: bool) -> str:
-    if f.rating is not None and f.rating >= _FAVOURITE_RATING:
+    if f.rating is not None and f.rating >= FAVOURITE_RATING:
         return f"You rated it {f.rating / 2:g} stars"
     if taste:
         return "Close to what you've been watching lately"
@@ -600,7 +599,7 @@ def _rewatch_candidates(
             continue
         if season is not None and not season.contains(tid, media):
             continue
-        favourite = f.rating is not None and f.rating >= _FAVOURITE_RATING
+        favourite = f.rating is not None and f.rating >= FAVOURITE_RATING
         order = (0 if favourite else 1, -(f.rating or 0.0) if favourite else 0.0, key not in taste, f.last_watched)
         eligible.append((order, key, f))
     eligible.sort(key=lambda e: e[0])
@@ -658,8 +657,7 @@ def _is_refresh_night(row_slug: str, owner_slug: str, run_day: int, refresh_days
 
     A per-(row, owner) phase — a STABLE crc32, never Python's per-process-salted ``hash`` — spreads
     refreshes across the cycle so the whole server never re-curates (and re-writes to Plex) on one
-    night. ``run_day <= 0`` (direct engine calls and tests, which pass no day) always refreshes,
-    preserving the pre-cadence behaviour.
+    night. ``run_day <= 0`` (direct engine calls and tests, which pass no day) always refreshes.
     """
     if run_day <= 0:
         return True
@@ -671,24 +669,10 @@ def _is_refresh_night(row_slug: str, owner_slug: str, run_day: int, refresh_days
     return run_day % refresh_days == phase
 
 
-def _utc(value: datetime | None) -> datetime | None:
-    """Read a naive datetime as UTC, which is what it is.
-
-    SQLite hands a ``DateTime(timezone=True)`` column back NAIVE, so ``built_at`` arrives naive from
-    a real server while ``run_at`` is aware — and mixing the two raises ``TypeError``, which fails
-    the whole user's run rather than just the hold. The sibling `utc` in
-    ``server/services/delivery_snapshots.py`` exists for the same reason; this is the engine's copy,
-    because the engine may not import from the server.
-    """
-    if value is None:
-        return None
-    return value if value.tzinfo else value.replace(tzinfo=UTC)
-
-
 def _run_now(ctx: EngineContext) -> datetime:
     """The moment this run's rows judge age and dates against: its start, or the clock on a direct
     engine call that set none."""
-    return _utc(ctx.run_at) or datetime.now(UTC)
+    return as_utc(ctx.run_at) or datetime.now(UTC)
 
 
 def _held_for_idle(
@@ -736,16 +720,16 @@ def _held_for_idle(
     """
     if hold_days <= 0 or run_at is None or not prior:
         return False
-    built = max((_utc(p.built_at) for p in prior if p.built_at is not None), default=None)
+    built = max((as_utc(p.built_at) for p in prior if p.built_at is not None), default=None)
     if built is None:
         return False
     # CALENDAR days, the unit `_is_refresh_night` counts in (`date.toordinal()`). An exact 24-hour
     # multiple would make the two halves of one decision disagree about what a day is: a run starting
     # even two minutes earlier in UTC than the one that stamped the row would not expire the ceiling
     # that night, and a local-time cron springing forward does that to every row at once, once a year.
-    if (_utc(run_at).date() - built.date()).days >= hold_days:
+    if (as_utc(run_at).date() - built.date()).days >= hold_days:
         return False
-    watched = _utc(last_watch)
+    watched = as_utc(last_watch)
     return watched is None or watched <= built
 
 
@@ -1827,10 +1811,10 @@ def _record_history_trace(
         key = (item.title, item.media_type)
         if item.watched_at and (key not in last_watched or item.watched_at > last_watched[key]):
             last_watched[key] = item.watched_at
-    run_moment = _utc(run_at)
+    run_moment = as_utc(run_at)
 
     def days_ago(seed: Seed) -> int | None:
-        last = _utc(last_watched.get((seed.title, seed.media_type)))
+        last = as_utc(last_watched.get((seed.title, seed.media_type)))
         if run_moment is None or last is None or is_undated(last):
             return None
         return max(0, (run_moment - last).days)
@@ -2895,9 +2879,10 @@ class RowPolicy:
                         older_count=self.effective_older_count(spec) if taste is not None and taste.wide else 0,
                     )
             except Exception as e:
-                why = redact(str(e))
-                self.pool_failures[gather_key] = f"{type(e).__name__}: {why}"
-                logger.warning("{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, why)
+                self.pool_failures[gather_key] = describe_error(e)
+                logger.warning(
+                    "{}: row '{}' has no working candidate source ({})", self.user.username, spec.slug, redact(str(e))
+                )
                 return None
             shared = gathered = self.gathers[gather_key]
             # Taken from the gather itself, not a narrowed copy, so the gather is still billed once.
@@ -2920,10 +2905,9 @@ class RowPolicy:
                 if ranking_stats is shared.stats:
                     # Nothing recorded the gather's cost, so the next row ranking it must.
                     shared.paid = False
-                why = redact(str(e))
-                self.pool_failures[key] = f"{type(e).__name__}: {why}"
+                self.pool_failures[key] = describe_error(e)
                 # The sources answered: this is a fault in ranking, so it keeps its traceback.
-                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, why)
+                logger.exception("{}: row '{}' could not be built ({})", self.user.username, spec.slug, redact(str(e)))
                 return None
             # Once per pool computation (this cache miss) — the gather's AI cost belongs to this user.
             # Label the pool by its media + sources, and by its seed count when this person's rows
@@ -3049,7 +3033,7 @@ def _cold_start(
 
 def _warm_start(
     policy: RowPolicy,
-    demand: requests_mod.DemandMap | None,
+    demand: requests_mod.RowDemand | None,
     library_of_watch: Callable[[WatchedItem], str],
     library_of_seed: Callable[[object], str],
 ) -> None:
@@ -4074,7 +4058,7 @@ def run_user(
     library_index: dict[MediaType, dict[int, int]],
     stored_labels: dict[str, str],
     user_report: UserRunReport,
-    demand: requests_mod.DemandMap | None = None,
+    demand: requests_mod.RowDemand | None = None,
     order_work: list[tuple] | None = None,
     swept: int = 0,
     on_first_row: Callable[[], None] | None = None,
@@ -4159,7 +4143,7 @@ def run_user(
     # pre-fills it from its watched-title cache, which turns the run's second complete per-user read
     # of the night into a no-op; a direct engine run leaves it empty and reads here as before.
     if not user.history:
-        user.take_history(ctx.history_source.fetch(user, min_completion=cfg.min_completion))
+        user.take_history(ctx.history_source.fetch(user))
     user_report.counts.history = len(user.history)
 
     # Decided BEFORE the policy is built, because a row set to skip a cold start is not this person's
@@ -4574,7 +4558,7 @@ def run_shared(
         )
     except Exception as e:  # one shared row's failure never stops the next (rule 6 resume-safety)
         user_report.status = "error"
-        user_report.error = f"{type(e).__name__}: {redact(str(e))}"
+        user_report.error = describe_error(e)
         logger.exception("shared row '{}': failed", spec.slug)
         agg = None
     finally:
@@ -4628,14 +4612,10 @@ def _shared_row(
     watchers: dict[tuple[int, MediaType], set[int]] = {}
     example: dict[tuple[int, MediaType], WatchedItem] = {}
     for user in audience:
-        # Reuse the history run_user already fetched (same min_completion) rather than re-fetching
-        # it per shared row — that was S*A redundant Tautulli/PMS calls. Fall back to a fetch only
+        # Reuse the history run_user already fetched rather than re-fetching
+        # it per shared row — that was S*A redundant PMS calls. Fall back to a fetch only
         # when it's empty (a user with genuinely none, or whose per-user pass errored before fetching).
-        user_history = user.history or [
-            item
-            for item in ctx.history_source.fetch(user, min_completion=cfg.min_completion)
-            if not item.only_played_earlier
-        ]
+        user_history = user.history or [item for item in ctx.history_source.fetch(user) if not item.only_played_earlier]
         for item in user_history:
             tmdb_id = resolve(item)
             if tmdb_id is None:

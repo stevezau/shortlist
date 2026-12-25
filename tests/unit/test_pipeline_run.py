@@ -509,7 +509,7 @@ class TestRun:
         mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
         good_history = ctx.history_source.fetch.return_value
 
-        def fetch(user, *, min_completion):
+        def fetch(user):
             if user.slug == "sarah":
                 raise RuntimeError("history read timed out")
             return good_history

@@ -20,7 +20,7 @@ import httpx
 import requests
 from loguru import logger
 
-from shortlist.engine.clients.http_retry import redact
+from shortlist.engine.clients.http_retry import describe_error, redact
 
 LOOPBACK = "loopback"
 DIRECT_INTERNET = "plex.direct (internet)"
@@ -248,7 +248,7 @@ def error_text(error: Exception) -> str:
     """
     if isinstance(error, PlexUnreachable):
         return str(error)
-    return redact(f"{type(error).__name__}: {error}")
+    return describe_error(error)
 
 
 def log_failure(what: str, error: Exception, level: str) -> None:

@@ -1026,7 +1026,7 @@ class TestContextBuilderWiring:
             store.set("plex.url", "http://plex.invalid")
             store.set("plex.token", "tok")
             s.commit()
-        fake = SimpleNamespace(machine_id="m", _token_for=lambda p: None)
+        fake = SimpleNamespace(machine_id="m", server_token_for=lambda p: None)
         monkeypatch.setattr(cb, "PlexClient", lambda *a, **k: fake)
         monkeypatch.setattr(cb, "PlexTvClient", lambda *a, **k: fake)
         monkeypatch.setattr(cb, "TmdbClient", lambda *a, **k: fake)

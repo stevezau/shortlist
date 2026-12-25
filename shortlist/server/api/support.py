@@ -40,9 +40,11 @@ from sqlalchemy import text as sa_text
 from sqlalchemy.orm import defer
 
 import shortlist
+from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import SHARED_LABEL_PREFIX, EngineConfig, RowSpec
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.rows import effective_idle_hold_days
+from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.users import CURRENT_PERSON
 from shortlist.server.auth import require_owner
 from shortlist.server.db.models import (
@@ -62,8 +64,7 @@ from shortlist.server.db.models import (
 from shortlist.server.schema_base import PassthroughModel
 from shortlist.server.services import plex_reachability, privacy_status
 from shortlist.server.services.audit import add_audit
-from shortlist.server.services.delivery_snapshots import utc
-from shortlist.server.services.redaction import known_identifiers, redact_all, scrub_secrets
+from shortlist.server.services.redaction import known_identifiers, redact_all
 from shortlist.server.services.run_persistence import live_pick_ids
 from shortlist.server.settings_store import SettingsStore
 
@@ -107,12 +108,10 @@ def _expiry(session) -> datetime | None:
     if not isinstance(raw, str) or not raw:
         return None
     try:
-        when = datetime.fromisoformat(raw)
+        when = as_utc(datetime.fromisoformat(raw))
     except ValueError:
         logger.warning("support mode: unparseable expiry {!r} — treating as off", raw)
         return None
-    if when.tzinfo is None:
-        when = when.replace(tzinfo=UTC)
     return when if when > datetime.now(UTC) else None
 
 
@@ -247,9 +246,9 @@ def _scrub(s: str) -> str:
     `issue.tsx` prints `checks[].detail` and `error` on screen verbatim.
     """
     # `redact_all` owns the literals-then-patterns order; see its docstring for why it is not the
-    # other way round. The credential pattern itself lives in `redaction` so the privacy status
-    # endpoint, which renders the same error strings outside support mode, cannot drift from it.
-    return redact_all(scrub_secrets(s), _KNOWN.get())
+    # other way round. `redact` is the one credential list, so this cannot drift from the privacy status
+    # endpoint, which renders the same error strings outside support mode.
+    return redact_all(redact(s), _KNOWN.get())
 
 
 #: Setting keys whose VALUE is a network location. Reported as a shape, never verbatim: a report is
@@ -708,7 +707,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=200))
                 verdict = _row_verdict(w, collections.get(p.collection_slug), global_pct, show_pct)
                 # The pick is persisted again by every run that redelivers it, so `created_at` is the latest
                 # delivery. Watching a pick afterwards is the point of it: it leaves at the next run.
-                since = w is not None and utc(w.source_viewed_at or w.viewed_at) > utc(p.created_at)
+                since = w is not None and as_utc(w.source_viewed_at or w.viewed_at) > as_utc(p.created_at)
                 # A rewatch row is built from watched titles, so it is never at fault for delivering one.
                 zero_row = verdict["cap_pct"] == 0.0 and not verdict["rewatch"]
                 delivered.append(
@@ -1267,7 +1266,7 @@ def row_schedule(request: Request) -> dict:
             # UTC day than the moment this is read prints one day younger than the engine believes —
             # a row showing `age 27d` against `hold 28d` reads as "still held" on the night it in
             # fact rebuilds, in the one readout whose job is explaining why nothing happened.
-            days_since = (datetime.now(UTC).date() - utc(oldest).date()).days if oldest else None
+            days_since = (datetime.now(UTC).date() - as_utc(oldest).date()).days if oldest else None
             out.append(
                 {
                     "slug": c.slug,
@@ -1850,7 +1849,7 @@ def timeline(request: Request, user: str = "") -> dict:
         _audit(session, "timeline", {"user": user})
 
     # SQLite hands the times back without a zone; they are UTC.
-    entries = [{**e, "at": e["at"].replace(tzinfo=e["at"].tzinfo or UTC)} for e in entries if e["at"] is not None]
+    entries = [{**e, "at": as_utc(e["at"])} for e in entries if e["at"] is not None]
     entries.sort(key=lambda e: e["at"], reverse=True)
     entries = entries[:40]
 
@@ -1943,7 +1942,7 @@ def settings_history(request: Request) -> dict:
             for e in events
         ]
         enabled = {slug for (slug,) in session.query(Collection.slug).filter(Collection.enabled.is_(True))}
-        builds = {slug: at.replace(tzinfo=at.tzinfo or UTC) for slug, at in _last_built(session).items()}
+        builds = {slug: as_utc(at) for slug, at in _last_built(session).items()}
         built = [at for slug, at in builds.items() if slug in enabled]
         last_run = (
             session.query(func.max(Run.started_at))
@@ -1951,13 +1950,11 @@ def settings_history(request: Request) -> dict:
             .scalar()
         )
         if last_run is not None:
-            last_run = last_run.replace(tzinfo=last_run.tzinfo or UTC)
+            last_run = as_utc(last_run)
         # A flag, not just a sentence in the block: the page needs to render this as a warning, and
         # asserting on prose breaks the moment the line wraps (it did).
         pending = any(
-            _change_pending(_changed_keys(e.message), e.ts.replace(tzinfo=e.ts.tzinfo or UTC), built, last_run)
-            for e in events
-            if e.ts is not None
+            _change_pending(_changed_keys(e.message), as_utc(e.ts), built, last_run) for e in events if e.ts is not None
         )
         _audit(session, "settings-history", {"count": len(rows)})
 
@@ -2622,9 +2619,8 @@ def errors(request: Request) -> dict:
 
     The full redacted log zip is a separate download at `/api/system/logs/download`.
     """
-    # Redaction uses log_reader.scrub (an alias for http_retry.redact), which covers more credential shapes than
-    # this module's own _scrub. Over-redaction is fine; a leaked token is not (rule 9). Capped because it rides
-    # along in a report pasted into chat.
+    # Lines arrive with credentials masked (`log_reader`). Capped because it rides along in a report pasted
+    # into chat.
     from shortlist.server.services import log_reader
 
     config_dir = request.app.state.config_dir

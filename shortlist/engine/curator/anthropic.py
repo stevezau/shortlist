@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from loguru import logger
 
+from shortlist.engine.clients.http_retry import describe_error
 from shortlist.engine.curator.base import (
     ThreadLocalTokenCounts,
     build_web_prompt,
@@ -146,7 +147,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
                     tools=[{"type": "web_search_20250305", "name": "web_search", "max_uses": tool_uses}],
                 )
         except anthropic.APIError as e:
-            logger.warning("llm_web (anthropic): {}", e)
+            logger.warning("llm_web (anthropic): {}", describe_error(e))
             return []
         usage = response.usage
         self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)
@@ -179,7 +180,7 @@ class AnthropicCurator(ThreadLocalTokenCounts):
                     messages=[{"role": "user", "content": user}],
                 )
         except anthropic.APIError as e:
-            logger.warning("complete (anthropic): {}", e)
+            logger.warning("complete (anthropic): {}", describe_error(e))
             return ""
         usage = response.usage
         self._record_tokens(usage.input_tokens + usage.output_tokens, usage.output_tokens)

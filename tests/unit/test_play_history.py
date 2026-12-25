@@ -18,6 +18,7 @@ from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
+from loguru import logger
 
 from shortlist.engine.clients.plex_pms import PlexClient
 
@@ -154,6 +155,18 @@ class TestPaging:
 
         assert len(events) == 150
         assert get.call_count == 2
+
+    @pytest.mark.parametrize(("limit", "warned"), [(150, True), (1000, False)])
+    def test_a_walk_cut_at_the_limit_says_so(self, client, limit, warned):
+        messages: list[str] = []
+        sink = logger.add(messages.append, level="WARNING")
+        try:
+            with patch("shortlist.engine.clients.plex_pms.http_retry.get", side_effect=_capped_server(450, cap=100)):
+                client.play_history(limit=limit)
+        finally:
+            logger.remove(sink)
+
+        assert any(f"limit of {limit} rows" in message for message in messages) is warned
 
     def test_limit_keeps_the_newest_events_not_the_oldest(self, client):
         """The read is newest-first, so truncation has to drop the far end. A caller that hits the
