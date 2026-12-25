@@ -975,7 +975,7 @@ def _star_on_github(session: Session, dismissed: set[str] | None = None) -> dict
         .join(Run, RunSharedRow.run_id == Run.id)
         .filter(Run.dry_run.is_(False))
     ).scalar()
-    delivered = [as_utc(moment) for moment in (first_pick, first_shared) if moment is not None]
+    delivered = [moment for moment in (first_pick, first_shared) if moment is not None]
     if not delivered or datetime.now(UTC) - min(delivered) < STAR_AFTER:
         return None
     return {
@@ -1015,9 +1015,7 @@ def _failed_jobs(session: Session) -> dict | None:
             failed = [
                 job
                 for job in failed
-                if not (
-                    job.kind == kind and job.finished_at is not None and as_utc(job.finished_at) < as_utc(last_success)
-                )
+                if not (job.kind == kind and job.finished_at is not None and job.finished_at < last_success)
             ]
     if not failed:
         return None
