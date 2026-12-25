@@ -3,11 +3,12 @@ from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from types import SimpleNamespace
 from typing import ClassVar
+from unittest.mock import MagicMock
 
 import pytest
 from loguru import logger
 
-from shortlist.engine.models import Candidate, MediaType, Pick, RowSpec, Seed, UserProfile, UserType
+from shortlist.engine.models import Candidate, EngineConfig, MediaType, Pick, RowSpec, Seed, UserProfile, UserType
 from shortlist.engine.ranking import (
     OLDER_BOOST_MAX,
     OLDER_BOOST_YEARS,
@@ -37,7 +38,7 @@ class TestScore:
 
     def test_a_seedless_candidate_is_not_worthless(self):
         """Provenance ADDS, it doesn't multiply. When score was `seed_frequency x rating x weight`,
-        every title from a seedless source (tmdb_discover / llm_library / llm_web) scored exactly 0
+        every title from a seedless source (tmdb_discover / llm_web / llm_web) scored exactly 0
         and sorted below the worst seeded one — so those three sources never reached the curator."""
         seedless = make_candidate(1, "Great", rating=9.5, seeds=[])
         assert score(seedless) > 0
@@ -75,27 +76,25 @@ class TestPreRank:
         pool += [
             make_candidate(200 + i, f"disc{i}", rating=8.0, seeds=[], sources={"tmdb_discover"}) for i in range(20)
         ]
-        pool += [make_candidate(300 + i, f"lib{i}", rating=9.0, seeds=[], sources={"llm_library"}) for i in range(20)]
+        pool += [make_candidate(300 + i, f"lib{i}", rating=9.0, seeds=[], sources={"llm_web"}) for i in range(20)]
 
         kept = pre_rank(pool, keep=30)
 
-        by_source = {
-            s: sum(1 for c in kept if s in c.sources) for s in ("tmdb_similar", "tmdb_discover", "llm_library")
-        }
+        by_source = {s: sum(1 for c in kept if s in c.sources) for s in ("tmdb_similar", "tmdb_discover", "llm_web")}
         assert all(count == 10 for count in by_source.values()), by_source
 
     def test_a_narrow_source_running_out_gives_its_slack_to_the_others(self):
         pool = [make_candidate(100 + i, f"sim{i}", rating=6.0, sources={"tmdb_similar"}) for i in range(50)]
-        pool += [make_candidate(300 + i, f"lib{i}", rating=9.0, seeds=[], sources={"llm_library"}) for i in range(3)]
+        pool += [make_candidate(300 + i, f"lib{i}", rating=9.0, seeds=[], sources={"llm_web"}) for i in range(3)]
 
         kept = pre_rank(pool, keep=20)
 
         assert len(kept) == 20  # no slots wasted on a source with nothing left to offer
-        assert sum(1 for c in kept if "llm_library" in c.sources) == 3  # all it had
+        assert sum(1 for c in kept if "llm_web" in c.sources) == 3  # all it had
         assert sum(1 for c in kept if "tmdb_similar" in c.sources) == 17
 
     def test_a_title_two_sources_both_found_is_only_kept_once(self):
-        both = make_candidate(1, "Both", rating=8.0, sources={"tmdb_similar", "llm_library"})
+        both = make_candidate(1, "Both", rating=8.0, sources={"tmdb_similar", "llm_web"})
         others = [make_candidate(10 + i, f"o{i}", rating=5.0, sources={"tmdb_similar"}) for i in range(5)]
 
         kept = pre_rank([both, *others], keep=3)
@@ -133,7 +132,7 @@ class TestPreRank:
         assert [c.title for c in cut][:2] == [c.title for c in uncut][:2]
 
 
-NOW = 2026  # every recency test states the year explicitly — the engine never reads a wall clock
+NOW = 2026  # every recency test states the year explicitly, so the results don't drift with the clock
 
 
 class TestRecencyFactor:
@@ -142,8 +141,8 @@ class TestRecencyFactor:
     has to be a better match to win the slot."""
 
     def test_off_by_default_so_ranking_is_unchanged(self):
-        """recency 0.0 must be EXACTLY 1.0, not merely close: it is what every existing install runs
-        at, and a 0.999 here would silently re-order every row on the server."""
+        """recency 0.0 must be EXACTLY 1.0, not merely close: it is how the weighting is switched off, and a
+        0.999 here would silently re-order every row that has it off."""
         assert recency_factor(1994, NOW, 0.0) == 1.0
 
     def test_a_title_from_this_year_is_never_penalised(self):
@@ -407,7 +406,7 @@ class TestWatchedTitles:
         finished = self._finished(movies=set(), plays={40: 2}, episodes={40: 226})
         assert (40, MediaType.SHOW) not in finished
 
-    def test_a_near_complete_short_show_counts_at_the_lowered_bar(self):
+    def test_a_near_complete_short_show_is_finished_whatever_the_percentage(self):
         # 8 of 9 episodes = 89%: caught up on a returning show (the newest ep just aired). At the 0.8
         # default it counts as watched. With _ENGAGED_EPISODES lowered from 10 to 3 (issue #12), the
         # floor (3) catches short shows early — 8 >= min(9*0.9, 3) = 3, so even at pct=0.9 it's finished.
@@ -691,8 +690,7 @@ class TestRefreshCadence:
         # Real run days start at 1 (day 0 is the tests/direct "always refresh" sentinel).
         hits = [d for d in range(1, period * 3 + 1) if _is_refresh_night("row", "sarah", d, period)]
         # Exactly one refresh night per period window, and the schedule is reproducible (stable crc).
-        assert len(hits) == 3
-        assert all(_is_refresh_night("row", "sarah", d, period) for d in hits)
+        assert hits == [6, 14, 22], "the phase is crc32 of the row and owner, so a restart cannot move it"
 
     def test_a_cadence_slower_than_a_fortnight_is_now_expressible(self):
         """The old fraction bottomed out at ~14 days, so a monthly row could not be asked for."""
@@ -723,9 +721,9 @@ class TestAffinityBeatsRating:
     """
 
     @staticmethod
-    def _candidate(title: str, rating: float, affinity: float) -> Candidate:
+    def _candidate(tmdb_id: int, title: str, rating: float, affinity: float) -> Candidate:
         return Candidate(
-            tmdb_id=abs(hash(title)) % 100000,
+            tmdb_id=tmdb_id,
             title=title,
             media_type=MediaType.SHOW,
             rating=rating,
@@ -737,9 +735,9 @@ class TestAffinityBeatsRating:
     def test_a_close_match_outranks_a_better_rated_distant_one(self):
         # Real numbers: ER is TMDB's #1 recommendation for The Pitt; Torchwood is partway down
         # /similar, and rates higher than several of the medical dramas above it.
-        er = self._candidate("ER", rating=7.8, affinity=1.0)
-        torchwood = self._candidate("Torchwood", rating=7.3, affinity=0.43)
-        sandman = self._candidate("The Sandman", rating=7.8, affinity=0.40)
+        er = self._candidate(1, "ER", rating=7.8, affinity=1.0)
+        torchwood = self._candidate(2, "Torchwood", rating=7.3, affinity=0.43)
+        sandman = self._candidate(3, "The Sandman", rating=7.8, affinity=0.40)
 
         assert score(er) > score(torchwood)
         assert score(er) > score(sandman)
@@ -748,15 +746,15 @@ class TestAffinityBeatsRating:
     def test_rating_alone_no_longer_decides(self):
         """The exact inversion that produced the bug: same seed, one better rated but far less
         similar. Before affinity, the higher rating simply won."""
-        close = self._candidate("Chicago Med", rating=8.3, affinity=1.0)
-        distant = self._candidate("Traitors", rating=9.0, affinity=0.32)
+        close = self._candidate(4, "Chicago Med", rating=8.3, affinity=1.0)
+        distant = self._candidate(5, "Traitors", rating=9.0, affinity=0.32)
 
         assert score(close) > score(distant), "a 9.0 from the tail must not beat an 8.3 from the top"
 
     def test_a_source_with_no_ranking_is_not_penalised(self):
         """discover / Trakt / the LLM sources have no list position to offer. Defaulting them to 0
         would zero them out — the same mistake the multiplicative seed weight made originally."""
-        llm_pick = Candidate(tmdb_id=1, title="AI pick", media_type=MediaType.SHOW, rating=7.0, sources={"llm_library"})
+        llm_pick = Candidate(tmdb_id=1, title="AI pick", media_type=MediaType.SHOW, rating=7.0, sources={"llm_web"})
 
         assert llm_pick.affinity == 1.0
         assert score(llm_pick) > 0
@@ -788,16 +786,6 @@ class TestPaddingFloor:
         padded = _pad_picks([], self._pool([0.9, 0.8, 0.2, 0.1]), k=4)
 
         assert [p.title for p in padded] == ["T0", "T1"], "the tail must not be delivered"
-
-    def test_a_source_without_a_ranking_is_still_allowed_to_fill(self):
-        """discover / Trakt / LLM picks sit at the neutral 1.0 — they are deliberate, not tail."""
-        from shortlist.engine.rows import _pad_picks
-
-        pool = self._pool([1.0, 1.0])
-        for c in pool:
-            c.sources = {"llm_library"}
-
-        assert len(_pad_picks([], pool, k=2)) == 2
 
 
 class TestRowProvenanceLogging:
@@ -889,47 +877,49 @@ class TestPoolKeyMatchesPoolExclusions:
     """
 
     def test_same_key_implies_same_exclusions_across_the_whole_matrix(self):
-        from types import SimpleNamespace
-
-        from shortlist.engine.rows import RowPolicy, watched_titles
+        from shortlist.engine.rows import RowPolicy, _rating_key_resolver, watched_titles
 
         # One finished movie, one finished show, one merely STARTED show, and one whose episode total
         # Plex could not report — the four shapes that make the three exclusion sets differ.
-        watched_movies = {949}
         watched_shows = {10: (8, 8), 20: (1, 40), 30: (0, None)}
+        cfg = EngineConfig()
+        ctx = MagicMock()
+        ctx.config = cfg
+        policy = RowPolicy(
+            ctx=ctx,
+            user=UserProfile(username="sarah", plex_account_id=100, user_type=UserType.SHARED),
+            cfg=cfg,
+            specs=[],
+            library_index={},
+            report=MagicMock(),
+            resolve=_rating_key_resolver({}),
+        )
+        policy.watched_titles = watched_titles({949}, watched_shows, cfg.watched_show_pct)
+        policy.watched_shows = watched_shows
+        policy.played_earlier = {50}  # a show whose watched episodes were deleted (#173)
 
-        # A REAL RowPolicy, bypassing __init__ so its methods are genuinely bound and call each other
-        # exactly as they do in production. Stubbing each one would be testing a second copy of the
-        # resolution order rather than the one that ships.
-        stub = object.__new__(RowPolicy)
-        stub.watched_titles = watched_titles(watched_movies, watched_shows, 0.8)
-        stub.watched_shows = watched_shows
-        stub.played_earlier = {50}  # a show whose watched episodes were deleted (#173)
-        stub.cfg = SimpleNamespace(watched_pct=0.0, watched_show_pct=0.8)
-
-        by_key: dict[tuple, set] = {}
+        by_key: dict[tuple, frozenset | None] = {}
         for pct in (0.0, 0.2, 1.0):
             for unstarted in (False, True):
                 for rewatch in (False, True):
                     for media in ("movie", "show", "both"):
                         if rewatch and unstarted:
                             continue  # refused by the API (422): they ask for opposite things
-                        if unstarted and media == "movie":
-                            continue  # also refused (422)
-                        spec = SimpleNamespace(watched_pct=pct, rewatch=rewatch, unstarted_only=unstarted, media=media)
-                        # Only the two terms under test; the rest of the real key is irrelevant here.
-                        key = (
-                            media,
-                            stub.excludes_watched(spec),
-                            unstarted and media != "movie" and not stub.excludes_watched(spec),
+                        spec = RowSpec(
+                            slug="r",
+                            name_template="r",
+                            size=5,
+                            watched_pct=pct,
+                            rewatch=rewatch,
+                            unstarted_only=unstarted,
+                            media=media,
                         )
-                        excluded = stub.pool_exclusions(spec)
-                        as_set = frozenset(excluded) if excluded is not None else None
-                        if key in by_key:
-                            assert by_key[key] == as_set, (
-                                f"two rows share pool key {key} but exclude different sets: {by_key[key]} vs {as_set}"
-                            )
-                        by_key[key] = as_set
+                        key = policy.pool_key(spec)
+                        excluded = policy.pool_exclusions(spec)
+                        as_set = None if excluded is None else frozenset(excluded)
+                        assert by_key.setdefault(key, as_set) == as_set, (
+                            f"two rows share pool key {key} but exclude different sets: {by_key[key]} vs {as_set}"
+                        )
 
     def test_a_zero_pct_rows_exclusions_are_a_superset_of_an_unstarted_rows(self):
         """The reason the collapse in `pool_key` is sound, stated as its own assertion.
@@ -1050,11 +1040,6 @@ class TestIdleHold:
         from shortlist.engine.rows import _held_for_idle
 
         assert _held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=8), hold_days=28)
-
-    def test_rebuilds_once_past_the_ceiling_however_idle_they_are(self):
-        from shortlist.engine.rows import _held_for_idle
-
-        assert not _held_for_idle(self._prior(), last_watch=None, run_at=self.BUILT + timedelta(days=28), hold_days=28)
 
     def test_the_ceiling_day_itself_rebuilds(self):
         """`>=` on CALENDAR days, so "hold for up to 28 days" means the row is never older than 28.

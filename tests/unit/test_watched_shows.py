@@ -21,9 +21,9 @@ class TestWatchedShowFilter:
     - >= ``show_pct`` of its episodes (default 0.8 = 80%), OR
     - >= a length-scaled "engaged" floor (``_engaged_floor``): ``max(3, 15% of episodes)``.
 
-    The bar is ``min(total * show_pct, _engaged_floor(total))``, so for a short show the percentage is
-    tighter, and for a long show the scaled floor is tighter — but that floor is no longer a flat 3:
-    3 episodes of a 200-episode run is still a discovery, so the floor grows with length."""
+    The bar is ``min(total * show_pct, _engaged_floor(total))``. From 4 episodes up the floor is the lower
+    of the two, and it grows with length: 3 episodes of a 200-episode run is still a discovery. The
+    percentage is what lets a one- or two-episode series count as finished, since neither reaches 3."""
 
     def test_a_show_with_3_episodes_watched_of_a_short_series_is_finished(self):
         """3 episodes of a 6-episode limited series = past the pilot, given it a real try → finished.
@@ -50,7 +50,7 @@ class TestWatchedShowFilter:
         assert (100, MediaType.SHOW) not in finished, "2 < floor 3 → not finished"
 
     def test_a_short_show_at_80_percent_is_finished(self):
-        """For a 10-episode show, the percentage bar (8) is tighter than the scaled floor (max(3,1.5)=3)."""
+        """8 of 10 passes both bars: the percentage (8) and the lower floor (max(3, 1.5) = 3)."""
         finished = watched_titles(set(), {200: (8, 10)}, 0.8)  # 8 of 10 = 80%
         assert (200, MediaType.SHOW) in finished, "8/10 = 80% → finished"
 
@@ -59,6 +59,12 @@ class TestWatchedShowFilter:
         # 7 >= min(10*0.8=8, floor=max(3, 1.5)=3) = 3 → finished
         finished = watched_titles(set(), {200: (7, 10)}, 0.8)
         assert (200, MediaType.SHOW) in finished, "7 episodes >= floor 3 → finished"
+
+    @pytest.mark.parametrize(("viewed", "total", "is_finished"), [(1, 1, True), (2, 2, True), (1, 2, False)])
+    def test_a_one_or_two_episode_series_is_finished_once_all_of_it_is_watched(self, viewed, total, is_finished):
+        """Too short to reach the floor of 3, so only the percentage can finish one."""
+        finished = watched_titles(set(), {100: (viewed, total)}, 0.8)
+        assert ((100, MediaType.SHOW) in finished) is is_finished
 
     def test_a_long_returning_series_never_hits_80_percent(self):
         """Gold Rush on a large production server: 160 episodes of 226 = 71%, never hits 80%. The scaled floor
