@@ -30,6 +30,11 @@ _NAVIGATION_KEYS = frozenset({"notifications.dismissed", "setup.step"})
 CONFIGURATION_KEYS = (frozenset(DEFAULTS) | SECRET_KEYS) - PRIVATE_KEYS - _NAVIGATION_KEYS
 
 
+# Person columns a run writes for itself. A change to one is not the owner's, so it must neither stale a plan nor
+# stop a run part-way. `prefs.history_depth` is the same kind of value inside a column the owner also edits.
+DERIVED_USER_COLUMNS = frozenset({"cold_start", "group_code", "group_verified_code", "seerr_identity"})
+
+
 def snapshot(records: Iterable[object]) -> str:
     """Hash JSON records one at a time, so the size of a table never limits what can be pinned."""
     digest = hashlib.sha256()
@@ -58,6 +63,16 @@ def table_snapshot(session, model, *, where=None, exclude: Names[str] = ()) -> s
     return snapshot(column_values(row, exclude=exclude) for row in session.scalars(query))
 
 
+def people_snapshot(session) -> str:
+    """Hash every person, leaving out what a run records about them."""
+    people = []
+    for person in session.scalars(select(User).order_by(User.id)):
+        record = column_values(person, exclude=DERIVED_USER_COLUMNS)
+        record["prefs"] = {key: value for key, value in (person.prefs or {}).items() if key != "history_depth"}
+        people.append(record)
+    return snapshot(people)
+
+
 def settings_revision(session) -> str:
     """Hash the settings an owner can change, and none of the server's own bookkeeping."""
     rows = session.execute(
@@ -71,8 +86,9 @@ def configuration_dependencies(session) -> dict[str, str]:
     return {
         **{
             model.__tablename__: table_snapshot(session, model)
-            for model in (Collection, CollectionAudience, CollectionUserOverride, SeasonDef, User)
+            for model in (Collection, CollectionAudience, CollectionUserOverride, SeasonDef)
         },
+        User.__tablename__: people_snapshot(session),
         Setting.__tablename__: settings_revision(session),
     }
 

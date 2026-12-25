@@ -449,3 +449,46 @@ def test_failed_result_checkpoint_stops_more_calls_and_terminal_receipt_is_unkno
         session.commit()
     with pytest.raises(ChangeError), guard(_call()):
         pytest.fail("paid work continued after a failed result checkpoint")
+
+
+def test_a_group_code_the_run_claims_for_itself_does_not_stop_it(run_env):
+    from shortlist.server.db.models import User
+    from shortlist.server.services.group_codes import claim_group_code
+
+    _principal, _service, _receipt, guard = _paid_run(run_env)
+    with run_env.sessions() as session:
+        account_id = session.get(User, 1).plex_account_id
+    assert claim_group_code(run_env.sessions, account_id, frozenset()) is not None
+    with guard(_call()):
+        pass
+
+
+def test_every_person_column_is_classified_as_owner_controlled_or_written_by_a_run():
+    from shortlist.server.assistant.snapshots import DERIVED_USER_COLUMNS
+    from shortlist.server.db.models import User
+
+    # A column added here is an owner's to change: a run that writes it itself belongs in DERIVED_USER_COLUMNS,
+    # or it stops assistant runs part-way.
+    owner_controlled = {
+        "id",
+        "plex_account_id",
+        "username",
+        "slug",
+        "avatar_url",
+        "nickname",
+        "friendly_name",
+        "user_type",
+        "restricted",
+        "restriction_profile",
+        "enabled",
+        "manage_sharing",
+        "departed_at",
+        "removed_at",
+        "label",
+        "request_tag",
+        "requested_by_tag",
+        "seerr_user_id",
+        "prefs",
+    }
+    assert set(User.__table__.columns.keys()) == owner_controlled | DERIVED_USER_COLUMNS
+    assert not owner_controlled & DERIVED_USER_COLUMNS

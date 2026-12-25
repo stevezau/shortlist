@@ -22,7 +22,7 @@ from shortlist.server.settings_store import SettingsStore
 from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
 from .contracts import StrictModel
 from .policy import AuthGrantPolicy, owns
-from .snapshots import column_values, configuration_dependencies, snapshot, table_snapshot
+from .snapshots import configuration_dependencies, snapshot, table_snapshot
 
 
 class RunLimits(StrictModel):
@@ -112,15 +112,11 @@ def config_fingerprint(config) -> str:
 
 def _run_dependencies(session) -> dict:
     """Pin owner-controlled person state while allowing the run's own derived progress writes."""
-    dependencies = configuration_dependencies(session)
-    people = []
-    for person in session.scalars(select(User).order_by(User.id)):
-        record = column_values(person, exclude={"cold_start"})
-        record["prefs"] = {key: value for key, value in (person.prefs or {}).items() if key != "history_depth"}
-        people.append(record)
-    dependencies[User.__tablename__] = snapshot(people)
-    dependencies.update(server=table_snapshot(session, Server), themes=table_snapshot(session, Theme))
-    return dependencies
+    return {
+        **configuration_dependencies(session),
+        "server": table_snapshot(session, Server),
+        "themes": table_snapshot(session, Theme),
+    }
 
 
 class RunAdapter:

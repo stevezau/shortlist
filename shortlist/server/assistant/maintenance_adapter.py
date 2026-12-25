@@ -17,7 +17,7 @@ from shortlist.server.services.setup_workflow import complete_setup_in_session, 
 from .changes import AccessRequirements, ChangeError, DomainPlan, DomainResult, EffectIntent, fingerprint
 from .contracts import StrictModel
 from .row_effects import cache_invalidate_step, convergence_effect, reconcile_step
-from .snapshots import settings_revision, snapshot, table_snapshot
+from .snapshots import people_snapshot, settings_revision, snapshot, table_snapshot
 
 
 class MaintenanceIntent(StrictModel):
@@ -57,7 +57,7 @@ class MaintenanceAdapter:
         elif body.task == "people.sync":
             dependencies = {
                 "server": table_snapshot(session, Server),
-                "people": table_snapshot(session, User),
+                "people": people_snapshot(session),
                 "rows": table_snapshot(session, Collection),
                 "settings": settings_revision(session),
             }
