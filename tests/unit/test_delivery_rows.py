@@ -1,6 +1,5 @@
 """Delivering rows: naming, creation, reuse and duplicate handling."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from dataclasses import replace
@@ -11,12 +10,12 @@ import pytest
 from plexapi.exceptions import BadRequest
 
 from shortlist.engine import delivery
-from shortlist.engine.clients.plex_pms import CollectionRejectedItems, PlexClient
+from shortlist.engine.clients.plex_pms import CollectionRejectedItems
 from shortlist.engine.delivery import render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, SHARED_LABEL_PREFIX, CollectionDiff, EngineConfig, MediaType, Pick
 from shortlist.engine.privacy import row_group_labels
 from tests.conftest import make_profile
-from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
 
 
 def _named_pick(seed_title: str | None) -> Pick:
@@ -138,9 +137,7 @@ class TestColdStartRowName:
         from shortlist.engine.delivery import strip_marker
         from shortlist.engine.models import RowSpec
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        plex.sections.return_value = [movies, shows]
-        plex.find_owned_collections.return_value = []
+        plex = plex_mock(movies, shows)
         seeded_movie = Pick(1, 101, "Sicario", rank=1, reason="r", media_type=MediaType.MOVIE, seed_title="Conjuring")
         unseeded_show = Pick(2, 202, "The Bear", rank=2, reason="r", media_type=MediaType.SHOW, seed_title=None)
 
@@ -168,9 +165,7 @@ class TestColdStartRowName:
         from shortlist.engine.delivery import strip_marker
         from shortlist.engine.models import RowSpec
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        plex.sections.return_value = [movies, shows]
-        plex.find_owned_collections.return_value = []
+        plex = plex_mock(movies, shows)
         seeded_movie = Pick(1, 101, "Sicario", rank=1, reason="r", media_type=MediaType.MOVIE, seed_title="Conjuring")
         unseeded_show = Pick(
             2, 202, "The Bear", rank=1, reason="r", media_type=MediaType.SHOW, lead_seed_title="The Wire"
@@ -260,7 +255,7 @@ class TestAnUnnameableRowTouchesNothing:
         """
         from shortlist.engine.models import RowSpec
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         plex.sections.return_value = [movies]
         plex.find_owned_collections.return_value = []
         seeded = Pick(1, 101, "A", rank=1, reason="r", media_type=MediaType.MOVIE, seed_title="Fargo")
@@ -307,14 +302,7 @@ class TestDeliverRows:
     """
 
     def _plex(self, movies: MagicMock, shows: MagicMock) -> MagicMock:
-        plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
-        plex.sections.return_value = [movies, shows]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
-        plex.fetch_items.return_value = ([], [])
-        return _labelling_plex_mock(plex)
+        return plex_mock(movies, shows)
 
     def test_library_keys_target_one_library_and_remap_its_rating_keys(self, engine_config: EngineConfig):
         from shortlist.engine.models import RowSpec
@@ -996,13 +984,7 @@ class TestDeliverRows:
 
     def test_picks_for_a_library_the_server_lacks_are_dropped(self, engine_config: EngineConfig, movies):
         """A movies-only server must not crash on a show pick — it just can't deliver it."""
-        plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
-        plex.sections.return_value = [movies]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies}
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
-        plex.stored_label.return_value = "Shortlist_sarah"
+        plex = plex_mock(movies)
 
         diff, _ = deliver_rows(plex, make_profile(), picks(media_type=MediaType.SHOW), engine_config)
 
@@ -1108,13 +1090,7 @@ class TestServerWithTwoLibrariesOfTheSameType:
     """
 
     def _plex(self, *sections: MagicMock) -> MagicMock:
-        plex = MagicMock(spec=PlexClient)
-        plex.fetch_items.return_value = ([], [])
-        plex.sections.return_value = list(sections)
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
-        plex.stored_label.return_value = "Shortlist_sarah"
-        return plex
+        return plex_mock(*sections)
 
     def test_an_unpinned_row_builds_in_every_library_of_its_type(self, engine_config: EngineConfig):
         movies, movies_4k = _section("Movies", "movie", "1"), _section("4K Movies", "movie", "3")
@@ -1205,9 +1181,7 @@ class TestSharedRowDuplicates:
         return collection
 
     def _plex(self, movies, shows, *owned: MagicMock) -> MagicMock:
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
-        plex.matches_section.return_value = True
+        plex = plex_mock(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: list(owned) if section is movies else []
         return plex
 

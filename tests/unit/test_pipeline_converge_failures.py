@@ -1,6 +1,5 @@
 """One collection that cannot be read or written must not leave the rows after it on screen."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import threading
@@ -12,7 +11,6 @@ import requests
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from tests.log_support import captured_messages
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
 def _collection(rating_key: int, label: str = "Shortlist_robin") -> MagicMock:

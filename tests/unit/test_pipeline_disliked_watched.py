@@ -1,12 +1,10 @@
 """A low Plex rating stops a title seeding a row; it must not make the title look unwatched."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from tests.conftest import make_profile, make_watched, plextv_user
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
 def test_a_disliked_title_is_still_left_out_of_the_picks_as_watched(ctx: EngineContext, mock_plextv):

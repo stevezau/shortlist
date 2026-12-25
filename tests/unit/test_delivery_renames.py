@@ -1,6 +1,5 @@
 """Renames, shared titles across rows and libraries, and on-demand reconciles."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -12,11 +11,11 @@ from plexapi.exceptions import BadRequest
 
 from shortlist.engine.clients.plex_pms import PlexClient
 from shortlist.engine.delivery import render_row_name, row_marker
-from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType
+from shortlist.engine.models import LABEL_PREFIX, EngineConfig
 from tests.conftest import make_profile
 from tests.log_support import captured_messages
 from tests.plex_doubles import plex_client
-from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import _section, deliver_rows, picks, plex_mock
 
 
 class TestAConflictingRenameDoesNotTakeThePersonDown:
@@ -43,12 +42,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     FIVE_HUNDRED_ON_A_409_KEY = "(500) internal_server_error; http://pms:32400/library/sections/2/all?id=40953&type=18"
 
     def _plex(self, movies, shows):
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
-        plex.sections_by_type.return_value = {MediaType.MOVIE: movies, MediaType.SHOW: shows}
-        plex.find_owned_collections.return_value = []
-        plex.matches_section.return_value = True
-        return _labelling_plex_mock(plex)
+        return plex_mock(movies, shows)
 
     def _existing(self, profile, raiser):
         existing = MagicMock()
@@ -101,7 +95,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_rename_plex_accepts_needs_nothing_else(self, movies):
         from shortlist.engine.delivery import RENAMED
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         collection = MagicMock()
 
@@ -118,7 +112,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         """
         from shortlist.engine.delivery import HELD
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         target = "New Name" + row_marker(profile.plex_account_id)
         plex.collections_titled.return_value = [self._held(99887, target, movies.key)]
@@ -136,7 +130,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         raised exception that once cost a person every row they had."""
         from shortlist.engine.delivery import KEPT
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.side_effect = RuntimeError("PMS down")
 
@@ -150,7 +144,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         """A helper there would share the twin's tag row, and renaming the helper would rename the twin."""
         from shortlist.engine.delivery import REBUILD
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         target = "New Name" + row_marker(profile.plex_account_id)
         plex.collections_titled.return_value = [self._held(4242, target, 2)]
@@ -164,7 +158,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         """The production shape: nothing on the server has the name, a deleted collection's tag row does."""
         from shortlist.engine.delivery import RENAMED
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         marker = row_marker(profile.plex_account_id)
         target = "New Name" + marker
@@ -200,7 +194,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_rename_plex_accepts_updates_the_cached_title(self, movies):
         """plexapi's `editTitle` does not, and the run's collection cache keeps the object: a later lookup
         in the same run would see the old name (architecture review 2026-09-14)."""
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         collection = MagicMock()
         collection.title = "Old"
@@ -210,7 +204,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         assert collection.title == "New"
 
     def test_a_helper_that_could_not_be_deleted_is_not_claimed_hidden_when_its_label_failed(self, movies):
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
         helper = MagicMock(ratingKey=5555)
@@ -226,7 +220,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
 
     def test_every_helper_moves_to_a_name_no_earlier_helper_left_behind(self, movies):
         """A freed name stays behind as an orphan, so reusing one would be refused the next time."""
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
         names = []
@@ -241,7 +235,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_the_helper_is_deleted_even_when_the_row_is_refused_again(self, movies):
         from shortlist.engine.delivery import KEPT
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
         helper = MagicMock()
@@ -260,7 +254,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         from shortlist.engine.delivery import rename_or_keep
 
         real = plex_client()
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         plex.collections_titled.return_value = []
         plex.delete_owned_collection.side_effect = lambda c: PlexClient.delete_owned_collection(real, c)
         helper = MagicMock(ratingKey=5555, labels=[])
@@ -285,7 +279,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_a_helper_that_was_never_created_is_not_deleted(self, movies):
         from shortlist.engine.delivery import KEPT
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
         plex.create_collection.side_effect = BadRequest("(400) bad_request; http://pms/library/collections")
@@ -298,7 +292,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
     def test_an_empty_row_keeps_its_name_rather_than_creating_an_empty_helper(self, movies):
         from shortlist.engine.delivery import KEPT
 
-        plex = _labelling_plex_mock(MagicMock(spec=PlexClient))
+        plex = plex_mock()
         profile = make_profile()
         plex.collections_titled.return_value = []
 
@@ -415,8 +409,7 @@ class TestATitleAnotherRowBuildsUnderIsNeverThisRows:
     def _plex(self, owned_by_section: dict[str, list[tuple[str, int]]]):
         movies, shows = _section("Movies", "movie", "1"), _section("TV Shows", "show", "2")
         deleted: list[str] = []
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
+        plex = plex_mock(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: [
             SimpleNamespace(title=title, ratingKey=key) for title, key in owned_by_section[str(section.key)]
         ]
@@ -584,8 +577,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
         movies, shows = _section("Movies", "movie", "1"), _section("TV Shows", "show", "2")
         a = SimpleNamespace(title="Friday" + self.MARK, ratingKey=11)
         b = SimpleNamespace(title="Friday" + self.MARK, ratingKey=22)
-        plex = MagicMock(spec=PlexClient)
-        plex.sections.return_value = [movies, shows]
+        plex = plex_mock(movies, shows)
         plex.find_owned_collections.side_effect = lambda section, label: [a] if str(section.key) == "1" else [b]
         return plex, a, b
 

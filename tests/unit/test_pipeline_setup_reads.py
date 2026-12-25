@@ -1,6 +1,5 @@
 """A run sweeps before any set-up read that can fail; the caller's report keeps what the sweep deleted."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from datetime import UTC, datetime
@@ -11,7 +10,6 @@ import pytest
 import shortlist.engine.pipeline as pipeline_mod
 from shortlist.engine.context import EngineContext
 from tests.conftest import make_profile
-from tests.unit.pipeline_support import ctx  # noqa: F401
 
 
 def _sweep_that_deletes(monkeypatch) -> MagicMock:

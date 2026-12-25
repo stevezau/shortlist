@@ -1,6 +1,5 @@
 """Shelf placement and sequencing, and library scoping of a run."""
 
-# ruff: noqa: F811 -- a test requests the imported fixture by name, which reads as a redefinition
 from __future__ import annotations
 
 from collections import Counter
@@ -27,14 +26,7 @@ from shortlist.engine.pipeline import _promote_phase
 from tests.conftest import make_profile, make_watched, plextv_user
 from tests.log_support import captured_messages
 from tests.plex_doubles import placement
-from tests.unit.pipeline_support import (
-    _ranked,
-    ctx,  # noqa: F401
-    placement_ctx,
-    run_report,
-    sarah_run_report,
-    shared_sarah,
-)
+from tests.unit.pipeline_support import _ranked, placement_ctx, run_report, sarah_run_report, shared_sarah
 
 
 class TestPlacement:
