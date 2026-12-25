@@ -55,7 +55,6 @@ _NO_PROVIDERS = ("", "none", "null")
 _MAX_GUIDANCE = 4000
 #: Running-time lookups a preview makes before it stops and leaves the rest to the nightly run.
 PREVIEW_MAX_DETAILS = 400
-_STATS_KEYS = ("named", "resolved", "in_library", "after_rules", "ai_kept")
 
 
 class ThemeOut(PassthroughModel):
