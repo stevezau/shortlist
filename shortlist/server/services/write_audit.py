@@ -9,13 +9,18 @@ from dataclasses import dataclass
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.models import (
     FilterWritten,
     OrphanDeleted,
     RowDemoted,
     RowSwept,
     RunReport,
+    SharedRowChanged,
+    ShelfChanged,
+    ShelfRecord,
     TrimChanged,
+    UserRunReport,
     VerificationCleared,
     WriteEvent,
 )
@@ -75,17 +80,78 @@ def audit_converge_failures(
 @dataclass(frozen=True)
 class _WriteAudit:
     """The audit event one write belongs on. Writes with the same ``key`` in one pass share one event: ``merge``
-    takes the stored message and returns the fields that change."""
+    takes the stored message and returns the fields that change. A ``key`` of None is an event of its own, never
+    merged into."""
 
-    key: tuple
+    key: tuple | None
     scope: str
     level: Level
     fields: dict
     merge: Callable[[dict], dict]
 
 
-def _write_audit(write: WriteEvent) -> _WriteAudit:
+def shared_row_audit(user_report: UserRunReport) -> tuple[Level, dict]:
+    """The `run.shared` event of one shared row, which has no RunUser row to carry its outcome.
+
+    Rule 10: "what changed on the shared row at 03:31" must be answerable from the UI, and so must "why did it
+    build nothing" (issue #3).
+    """
+    return "error" if user_report.status == "error" else "info", {
+        "row": user_report.slug,
+        "status": user_report.status,
+        "picks": len(user_report.picks),
+        # Exception text can carry a tokened URL (plex-safety rule 9).
+        "error": redact(user_report.error) if user_report.error else user_report.error,
+        "reason": user_report.reason,
+        "diff": user_report.diff.__dict__ if user_report.diff else {},
+    }
+
+
+def _shelf_audit(entry: ShelfRecord, dry_run: bool) -> tuple[Level, dict]:
+    """The event of one Recommended-shelf record. See `audit_hub_orderings` for its scope."""
+    # `verified` is the whole point of the record. "We asked" and "it happened" are different
+    # facts — a co-managing tool (agregarr, Kometa) reorders the same shelf on its own clock — and an
+    # audit that only ever said the first would report a shelf owned by another tool as a
+    # successful reorder. An unplaced entry asked Plex for nothing, so it carries no `verified`.
+    failed = (not entry.placed and not entry.nothing_built) or entry.verified is False
+    # A dry run asked Plex for nothing, so it is a preview either way, never a warning.
+    level: Level = "warning" if failed and not dry_run else "info"
+    return level, {
+        "library": entry.library,
+        "anchor": entry.anchor,
+        "moved": entry.moved,
+        # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
+        # well as to our rows, and `moved` names only ours — so without this the feed understates
+        # what reached Plex (plex-safety rule 10).
+        "repositioned": entry.repositioned,
+        "verified": entry.verified,
+        "reason": entry.reason,
+        # The row that could not be placed, when the record is about one. Kept apart from
+        # `anchor`, which everywhere else names what we anchored TO (rule 10).
+        "row": entry.row,
+        **({"nothing_built": True} if entry.nothing_built else {}),
+    }
+
+
+def _write_audit(write: WriteEvent, *, dry_run: bool, in_run: bool) -> _WriteAudit:
     match write:
+        case SharedRowChanged():
+            level, fields = shared_row_audit(write.report)
+            return _WriteAudit(
+                ("run.shared", write.report.slug),
+                "run.shared",
+                level,
+                fields,
+                lambda old: {name: value for name, value in fields.items() if value is not None},
+            )
+        case ShelfChanged():
+            level, fields = _shelf_audit(write.record, dry_run)
+            unplaced = not write.record.placed
+            if in_run:
+                scope = "run.hub_unplaced" if unplaced else "run.hub_order"
+            else:
+                scope = "shelf.unplaced" if unplaced else "shelf.order"
+            return _WriteAudit(None, scope, level, fields, lambda old: {})
         case RowSwept():
             # The sweep is SERVER-wide, and deleting someone's row is the most destructive thing a pass does.
             return _WriteAudit(
@@ -232,6 +298,11 @@ class WriteRecorder:
                     self._store(session, write, events)
                 session.commit()
             self._events = events
+            for write in self._unsaved:
+                if isinstance(write, ShelfChanged):
+                    write.record.recorded = True
+                elif isinstance(write, SharedRowChanged):
+                    write.report.recorded_outcome = (write.report.status, write.report.error)
             self._unsaved.clear()
 
     def _store(self, session: Session, write: WriteEvent, events: dict[tuple, int]) -> None:
@@ -242,7 +313,7 @@ class WriteRecorder:
                 return
             if not self._dry_run:
                 user.group_verified_code = None
-        audit = _write_audit(write)
+        audit = _write_audit(write, dry_run=self._dry_run, in_run=self._run_id is not None)
         stored = session.get(Event, events[audit.key]) if audit.key in events else None
         if stored is not None:
             changes = audit.merge(stored.message)
@@ -257,8 +328,9 @@ class WriteRecorder:
         event = add_audit(
             session, audit.scope, audit.level, run_id=self._run_id, dry_run=self._dry_run, **audit.fields, **origin
         )
-        session.flush()
-        events[audit.key] = event.id
+        if audit.key is not None:
+            session.flush()
+            events[audit.key] = event.id
 
 
 def audit_group_labels(
@@ -329,7 +401,8 @@ def persist_group_verifications(session: Session, report: RunReport, *, dry_run:
 def audit_hub_orderings(
     session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
 ) -> None:
-    """Add one event per Recommended-shelf record: a library we moved rows in, or a placement we did not apply.
+    """Add one event per Recommended-shelf record not yet audited: a library we moved rows in, or a placement we
+    did not apply.
 
     Moving a managed hub shifts every collection's position on a server-wide shelf that a co-managing tool
     (Kometa) also cares about, so "what changed on the shelf at 03:31" has to be answerable (plex-safety
@@ -349,33 +422,11 @@ def audit_hub_orderings(
     """
     origin = {"job": job} if job is not None else {}
     for entry in report.hub_orderings:
-        # `verified` is the whole point of the record. "We asked" and "it happened" are different
-        # facts — a co-managing tool (agregarr, Kometa) reorders the same shelf on its own clock — and an
-        # audit that only ever said the first would report a shelf owned by another tool as a
-        # successful reorder. An unplaced entry asked Plex for nothing, so it carries no `verified`.
-        verified = entry.verified
+        if entry.recorded:
+            continue
+        level, fields = _shelf_audit(entry, dry_run)
+        fields = {**fields, **origin, "dry_run": dry_run}
         unplaced = not entry.placed
-        nothing_built = entry.nothing_built
-        failed = (unplaced and not nothing_built) or verified is False
-        # A dry run asked Plex for nothing, so it is a preview either way, never a warning.
-        level: Level = "warning" if failed and not dry_run else "info"
-        fields = {
-            "library": entry.library,
-            "anchor": entry.anchor,
-            "moved": entry.moved,
-            # How many hubs the pass repositioned in TOTAL. A bottom-build writes to the backbone as
-            # well as to our rows, and `moved` names only ours — so without this the feed understates
-            # what reached Plex (plex-safety rule 10).
-            "repositioned": entry.repositioned,
-            "verified": verified,
-            "reason": entry.reason,
-            # The row that could not be placed, when the record is about one. Kept apart from
-            # `anchor`, which everywhere else names what we anchored TO (rule 10).
-            "row": entry.row,
-            **({"nothing_built": True} if nothing_built else {}),
-            **origin,
-        }
-        fields["dry_run"] = dry_run
         # Spelled out at each call: `test_plex_write_scopes` reads the scopes off the writers.
         if run_id is None:
             add_event(session, "shelf.unplaced" if unplaced else "shelf.order", level, run_id, **fields)

@@ -24,6 +24,7 @@ from shortlist.engine.models import (
     OwnedRow,
     RowDemoted,
     RowSpec,
+    SharedRowChanged,
     UserType,
 )
 from shortlist.engine.privacy import PAIR_CODE, group_excludes, row_group_labels
@@ -476,6 +477,32 @@ class TestAFirstRowIsHiddenAsSoonAsItsPersonIsDelivered:
         assert create_of("Popular") < popular[0][0] < create_of("Gems"), events
         assert create_of("Gems") < gems[0][0] < end, events
         assert {account for _, account in popular} == outsiders, "every outsider, and nobody in the audience"
+
+    @pytest.mark.parametrize("promote_fails", [False, True], ids=["promoted", "promote_refused"])
+    def test_a_shared_row_is_announced_when_built_and_again_if_promoting_it_fails(
+        self, ctx: EngineContext, mock_plextv, monkeypatch, promote_fails
+    ):
+        """Announced before the run-wide filter merge: a process killed there has already written the row."""
+        ctx.config.rows = [RowSpec(slug="popular", name_template="Popular", size=5, shared=True, min_watchers=2)]
+        mock_plextv.users = [plextv_user(100, "sarah"), plextv_user(200, "mike")]
+        ctx.plex.find_owned_collections.side_effect = lambda section, label: (
+            [MagicMock(ratingKey=77, title="Popular")] if label.endswith("_shared_popular") else []
+        )
+        if promote_fails:
+            ctx.plex.promote.side_effect = RuntimeError("refused")
+        seen: list = []
+        ctx.on_write = lambda event: seen.append(event.report.status) if isinstance(event, SharedRowChanged) else None
+        real_merge = pipeline_mod._privacy_sync_phase
+
+        def merge(*args):
+            seen.append("end-of-run merge")
+            return real_merge(*args)
+
+        monkeypatch.setattr(pipeline_mod, "_privacy_sync_phase", merge)
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100), make_profile("mike", account_id=200)])
+
+        assert seen == ["ok", "end-of-run merge", *(["error"] if promote_fails else [])]
 
     @pytest.mark.parametrize("merged", [True, False])
     def test_a_shared_row_is_promoted_only_once_the_filters_merged(

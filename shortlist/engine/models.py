@@ -1977,6 +1977,9 @@ class UserRunReport:
     # Earliest confirmed per-library boundaries survive a retry that loses its final breakdown.
     # They only close older eligibility; they never claim current delivered membership.
     delivery_boundaries: list[dict] = field(default_factory=list)
+    # INTERNAL, shared rows only: the (status, error) the adapter has already audited, so the end of the run
+    # does not audit it twice.
+    recorded_outcome: tuple[str, str | None] | None = None
 
 
 @dataclass(frozen=True)
@@ -2008,6 +2011,8 @@ class ShelfRecord:
     #: Whether a re-read found the wanted order. None when nothing was asked of Plex.
     verified: bool | None = None
     reason: str | None = None
+    #: The adapter has already audited this record, so the end of the pass does not audit it twice.
+    recorded: bool = False
 
 
 # One write a pass has just made (in a dry run, would have made), handed to `EngineContext.on_write` so the adapter
@@ -2063,7 +2068,30 @@ class VerificationCleared:
     account_id: int
 
 
-WriteEvent = RowSwept | FilterWritten | TrimChanged | RowDemoted | OrphanDeleted | VerificationCleared
+@dataclass(frozen=True)
+class SharedRowChanged:
+    """A shared row as it stands now: told when its build ends, and again if promoting it fails."""
+
+    report: UserRunReport
+
+
+@dataclass(frozen=True)
+class ShelfChanged:
+    """One `RunReport.hub_orderings` entry, told once its library has been ordered."""
+
+    record: ShelfRecord
+
+
+WriteEvent = (
+    RowSwept
+    | FilterWritten
+    | TrimChanged
+    | RowDemoted
+    | OrphanDeleted
+    | VerificationCleared
+    | SharedRowChanged
+    | ShelfChanged
+)
 
 
 @dataclass

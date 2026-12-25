@@ -2,10 +2,23 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
 import pytest
 
-from shortlist.engine.models import FilterWritten, RowSwept, TrimChanged, VerificationCleared
-from shortlist.server.db.models import Event, User
+from shortlist.engine.models import (
+    FilterWritten,
+    RowSwept,
+    RunReport,
+    SharedRowChanged,
+    ShelfChanged,
+    ShelfRecord,
+    TrimChanged,
+    UserRunReport,
+    VerificationCleared,
+)
+from shortlist.server.db.models import Event, Run, User
+from shortlist.server.services import run_persistence
 from shortlist.server.services.write_audit import WriteRecorder
 
 
@@ -84,3 +97,62 @@ def test_a_write_the_database_refuses_is_kept_and_stored_later(sessions):
     recorder.save()
 
     assert [e["deleted"] for e in _events(sessions, "run.sweep")] == [{"sarah": ["Picked for Sarah"]}]
+
+
+def test_a_shared_row_and_a_shelf_move_are_stored_at_once(sessions):
+    recorder = WriteRecorder(sessions, dry_run=False, run_id=7)
+    row = UserRunReport(username="Shared", slug="shared_popular", status="ok")
+
+    recorder(SharedRowChanged(row))
+    recorder(ShelfChanged(ShelfRecord("Movies", 2, moved=["Popular"], verified=True)))
+
+    [shared] = _events(sessions, "run.shared")
+    assert (shared["row"], shared["status"], shared["run_id"]) == ("shared_popular", "ok", 7)
+    assert [(e["library"], e["moved"], e["run_id"]) for e in _events(sessions, "run.hub_order")] == [
+        ("Movies", ["Popular"], 7)
+    ]
+
+
+def test_a_shared_row_that_then_fails_keeps_one_event_that_says_so(sessions):
+    recorder = WriteRecorder(sessions, dry_run=False, run_id=7)
+    row = UserRunReport(username="Shared", slug="shared_popular", status="ok")
+    recorder(SharedRowChanged(row))
+
+    row.status, row.error = "error", "promote: refused"
+    recorder(SharedRowChanged(row))
+
+    [event] = _events(sessions, "run.shared")
+    assert (event["status"], event["error"]) == ("error", "promote: refused")
+    with sessions() as session:
+        assert session.query(Event).filter_by(scope="run.shared").one().level == "error"
+
+
+@pytest.mark.parametrize("finish", ["saved", "raised"])
+def test_the_end_of_the_run_does_not_audit_again_what_was_recorded(sessions, finish):
+    with sessions() as session:
+        session.add(Run(id=7, trigger="manual", status="running", dry_run=False, started_at=datetime.now(UTC)))
+        session.commit()
+    row = UserRunReport(username="Shared", slug="shared_popular", status="ok")
+    shelf = ShelfRecord("Movies", 2, moved=["Popular"], verified=True)
+    report = RunReport(started_at=datetime.now(UTC), users=[row], hub_orderings=[shelf])
+    recorder = WriteRecorder(sessions, dry_run=False, run_id=7)
+    recorder(SharedRowChanged(row))
+    recorder(ShelfChanged(shelf))
+
+    if finish == "saved":
+        run_persistence.persist_report(sessions, 7, report)
+    else:
+        run_persistence.audit_failed_run(sessions, 7, report)
+
+    assert len(_events(sessions, "run.shared")) == 1
+    assert len(_events(sessions, "run.hub_order")) == 1
+
+
+def test_a_jobs_shelf_move_is_filed_under_the_shelf_scopes(sessions):
+    recorder = WriteRecorder(sessions, dry_run=False, job="sync.check")
+
+    recorder(ShelfChanged(ShelfRecord("Movies", 2, moved=["Popular"], verified=True)))
+    recorder(ShelfChanged(ShelfRecord("TV", 0, placed=False, reason="anchor not found")))
+
+    assert [e["job"] for e in _events(sessions, "shelf.order")] == ["sync.check"]
+    assert [e["library"] for e in _events(sessions, "shelf.unplaced")] == ["TV"]

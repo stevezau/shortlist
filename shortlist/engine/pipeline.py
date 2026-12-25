@@ -41,6 +41,7 @@ from shortlist.engine.models import (
     RowSpec,
     RowSwept,
     RunReport,
+    SharedRowChanged,
     TitleKey,
     UserProfile,
     UserRunReport,
@@ -1540,6 +1541,7 @@ def _promote_phase(
             if shared_report is not None:
                 shared_report.status = "error"
                 _add_error(shared_report, f"promote: {describe_error(e)}")
+                ctx.on_write(SharedRowChanged(shared_report))
             logger.exception("shared row '{}': promote failed", spec.slug)
 
     return promoted
