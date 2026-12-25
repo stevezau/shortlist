@@ -1147,7 +1147,7 @@ class TestNoTwoRowsShareATitle:
         assert clash.status_code == 422
         detail = clash.json()["detail"]
         assert "'Shared'" in detail, detail
-        assert "nothing watched yet" in detail, detail
+        assert "Name for new people" in detail, detail
 
     def test_a_fallback_name_cannot_itself_need_a_seed(self, client: TestClient):
         """The nastiest shape this feature could take: the operator does what the alert asks, the

@@ -2,9 +2,7 @@
  * Old addresses still land on the page that replaced them.
  *
  * Sharing became Privacy, and Jobs + Logs became tabs of Activity. The old paths are in bookmarks, in
- * the docs, and baked into the `action_url` of notifications already stored in people's databases
- * (`notifications.py` writes "/sharing", "/jobs" and "/logs"), so a 404 there would read as the
- * feature being gone.
+ * the docs, and in webhook messages already sent, so a 404 there would read as the feature being gone.
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
