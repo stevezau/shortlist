@@ -21,7 +21,7 @@ function WebhookCard({ settings }: { settings: Settings }) {
   return (
     <>
       <WebhookAlertsSwitch alerts={alerts} />
-      <NotificationsSection settings={settings} alerts={alerts} />
+      <NotificationsSection alerts={alerts} />
     </>
   );
 }
@@ -42,6 +42,11 @@ const on = { "notify.webhook.enabled": true, "notify.webhook.url": "••••
 describe("NotificationsSection", () => {
   beforeEach(() => {
     putSettings.mockClear();
+  });
+
+  it("counts one chosen event in the singular", () => {
+    renderSection({ ...on, "notify.webhook.events": ["run.failed"] });
+    expect(screen.getByText(/^1 event selected/)).toBeInTheDocument();
   });
 
   it("saves the switch", async () => {

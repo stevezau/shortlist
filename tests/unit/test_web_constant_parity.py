@@ -20,12 +20,27 @@ import pytest
 from shortlist.engine.candidates import KNOWN_SOURCES as CANDIDATE_SOURCES
 from shortlist.engine.clients.mdblist import KNOWN_SOURCES as RATING_SOURCES
 from shortlist.engine.clients.search import EXA_SEARCH_TYPES
+from shortlist.engine.curator import supports_native_web_search
 from shortlist.engine.models import (
     LANGUAGE_MODES,
+    MAX_MAX_SEEDS,
+    MAX_MIN_HISTORY,
+    MAX_PAST_COUNT,
+    MAX_RECENT_COUNT,
     MAX_REFRESH_DAYS,
     MAX_REQUEST_YEAR,
+    MAX_REQUESTS_PER_RUN,
     MAX_ROW_SIZE,
+    MAX_RUNTIME_MINUTES,
+    MAX_SEASON_COUNT,
+    MAX_TITLE_YEAR,
+    MIN_GLOBAL_MAX_SEEDS,
+    MIN_MIN_HISTORY,
+    MIN_RECENT_COUNT,
+    MIN_ROW_MAX_SEEDS,
     MIN_ROW_SIZE,
+    MIN_SEASON_COUNT,
+    MIN_TITLE_YEAR,
     OTHER_LANGUAGE_BAR_GAP,
     SONARR_MONITOR_MODES,
 )
@@ -66,6 +81,20 @@ def _strings(file: str, name: str, key: str | None = None) -> list[str]:
     [
         ("lib/constants.ts", "ROW_SIZE_MIN", MIN_ROW_SIZE, "engine.models.MIN_ROW_SIZE"),
         ("lib/constants.ts", "ROW_SIZE_MAX", MAX_ROW_SIZE, "engine.models.MAX_ROW_SIZE"),
+        ("lib/constants.ts", "MIN_RECENT_COUNT", MIN_RECENT_COUNT, "engine.models.MIN_RECENT_COUNT"),
+        ("lib/constants.ts", "MAX_RECENT_COUNT", MAX_RECENT_COUNT, "engine.models.MAX_RECENT_COUNT"),
+        ("lib/constants.ts", "MAX_PAST_COUNT", MAX_PAST_COUNT, "engine.models.MAX_PAST_COUNT"),
+        ("lib/constants.ts", "MIN_ROW_MAX_SEEDS", MIN_ROW_MAX_SEEDS, "engine.models.MIN_ROW_MAX_SEEDS"),
+        ("lib/constants.ts", "MIN_GLOBAL_MAX_SEEDS", MIN_GLOBAL_MAX_SEEDS, "engine.models.MIN_GLOBAL_MAX_SEEDS"),
+        ("lib/constants.ts", "MAX_MAX_SEEDS", MAX_MAX_SEEDS, "engine.models.MAX_MAX_SEEDS"),
+        ("lib/constants.ts", "MIN_MIN_HISTORY", MIN_MIN_HISTORY, "engine.models.MIN_MIN_HISTORY"),
+        ("lib/constants.ts", "MAX_MIN_HISTORY", MAX_MIN_HISTORY, "engine.models.MAX_MIN_HISTORY"),
+        ("lib/constants.ts", "MAX_RUNTIME_MINUTES", MAX_RUNTIME_MINUTES, "engine.models.MAX_RUNTIME_MINUTES"),
+        ("lib/constants.ts", "MIN_TITLE_YEAR", MIN_TITLE_YEAR, "engine.models.MIN_TITLE_YEAR"),
+        ("lib/constants.ts", "MAX_TITLE_YEAR", MAX_TITLE_YEAR, "engine.models.MAX_TITLE_YEAR"),
+        ("lib/constants.ts", "MAX_REQUESTS_PER_RUN", MAX_REQUESTS_PER_RUN, "engine.models.MAX_REQUESTS_PER_RUN"),
+        ("lib/sonarr-monitor.ts", "MIN_SEASON_COUNT", MIN_SEASON_COUNT, "engine.models.MIN_SEASON_COUNT"),
+        ("lib/sonarr-monitor.ts", "MAX_SEASON_COUNT", MAX_SEASON_COUNT, "engine.models.MAX_SEASON_COUNT"),
         (
             "lib/constants.ts",
             "RECENCY_HALF_LIFE_YEARS",
@@ -140,3 +169,10 @@ def test_the_spa_offers_exactly_the_engines_options(
 ) -> None:
     """A value only the SPA has is one the server refuses or ignores; one only the server has cannot be chosen."""
     assert sorted(_strings(file, ts_name, key)) == sorted(python_values)
+
+
+def test_the_web_app_lists_the_providers_the_engine_can_search_with() -> None:
+    providers = ("anthropic", "openai", "openai_compatible", "google", "ollama", "none")
+    native = {provider for provider in providers if supports_native_web_search(provider)}
+
+    assert set(_strings("lib/sources.ts", "NATIVE_WEB_SEARCH_PROVIDERS")) == native

@@ -40,3 +40,7 @@ def test_the_engines_skip_reason_is_recognised(people, audience, code):
         run_id=1, collection_slug="popular", status=report.status, reason=report.reason, picks=[], error=None
     )
     assert shared_outcome_view(stored, row_id=1)["reason_code"] == code
+    # The code the engine stores answers on its own, however the sentence is worded.
+    assert report.reason_code == code
+    stored.reason, stored.reason_code = "reworded", report.reason_code
+    assert shared_outcome_view(stored, row_id=1)["reason_code"] == code

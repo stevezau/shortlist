@@ -966,6 +966,7 @@ def persist_report(
         persist_group_verifications(session, report, dry_run=report.dry_run)
         audit_demotions(session, report, dry_run=report.dry_run, run_id=run_id)
         audit_orphan_deletes(session, report, dry_run=report.dry_run, run_id=run_id)
+        audit_converge_failures(session, report, dry_run=report.dry_run, run_id=run_id)
         _emit_hub_ordering_events(session, run_id, report)
         # Filed first: the audit event and the run stats both say how many titles truly wait.
         requests_waiting = persist_request_queue(session, run_id, report)
@@ -1246,6 +1247,7 @@ def _persist_shared_row_report(session: Session, run_id: int, user_report, dry_r
     row.status = user_report.status
     row.error = _masked(user_report.error)
     row.reason = user_report.reason
+    row.reason_code = user_report.reason_code
     row.duration_ms = int(user_report.duration_s * 1000)
     row.llm_tokens = user_report.llm_tokens
     row.llm_tokens_by_step = dict(user_report.llm_tokens_by_step)
@@ -1461,6 +1463,16 @@ def audit_demotions(
     _add_event(session, "run.demote", "info", run_id, dry_run=dry_run, demoted=report.converge_demotions, **origin)
 
 
+def audit_converge_failures(
+    session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
+) -> None:
+    """Record that converge could not finish, so a row it should have taken down may still be showing."""
+    if report.converge_failures:
+        origin = {"job": job} if job is not None else {}
+        failed = report.converge_failures
+        _add_event(session, "run.converge_incomplete", "warning", run_id, dry_run=dry_run, failed=failed, **origin)
+
+
 def audit_orphan_deletes(
     session: Session, report: RunReport, *, dry_run: bool, run_id: int | None = None, job: str | None = None
 ) -> None:
@@ -1513,6 +1525,8 @@ def audit_filter_writes(
     """
     origin = {"job": job} if job is not None else {}
     for account_id, write in report.filter_writes.items():
+        # A write plex.tv never answered may or may not be stored: say so, as the uninstall audit does.
+        unconfirmed = {"verified": False} if write.get("unconfirmed") else {}
         _add_event(
             session,
             "run.privacy_sync",
@@ -1522,6 +1536,7 @@ def audit_filter_writes(
             plex_account_id=account_id,
             username=write["username"],
             fields={field: {"before": before, "after": after} for field, (before, after) in write["fields"].items()},
+            **unconfirmed,
             **origin,
         )
 
@@ -1648,17 +1663,27 @@ def _emit_hub_ordering_events(session: Session, run_id: int, report) -> None:
         )
 
 
+def _requests_warnings(requests) -> list[str]:
+    """What the run page says beside "Requested": settings gaps, and why the whole pass failed if it did."""
+    if requests is None:
+        return []
+    failed = [f"The request pass failed: {requests.error}"] if requests.error else []
+    return [*requests.warnings, *failed]
+
+
 def _emit_request_events(session: Session, run_id: int, report, waiting: int = 0) -> None:
+    # Ran out of quota ordering a row or gating requests, so ratings fell back to TMDB. Drives the quota alert.
+    if report.mdblist_rate_limited:
+        _add_event(session, "requests.rate_limited", "warning", run_id, dry_run=report.dry_run)
+    # Not under a `run.` scope: the bell counts errors outside it, and no other alert covers a failed pass.
+    if report.requests is not None and report.requests.error:
+        _add_event(session, "requests.failed", "error", run_id, dry_run=report.dry_run, detail=report.requests.error)
     # Sonarr/Radarr requests. Adding a title to a download app is a real outward-facing
     # write (it consumes disk and bandwidth), so every request — and every skip — is audited
     # with the app's own outcome message, dry-run included (plex-safety rule 10 spirit).
-    # A separate, always-checked signal (independent of whether any title was sent): MDBList ran
-    # out of quota mid-run, so ratings fell back to TMDB. Drives the owner's quota notification.
     if report.requests is not None and report.requests.warnings:
         for msg in report.requests.warnings:
             _add_event(session, "requests.incomplete_config", "warning", run_id, dry_run=report.dry_run, detail=msg)
-    if report.requests is not None and report.requests.ratings_rate_limited:
-        _add_event(session, "requests.rate_limited", "warning", run_id, dry_run=report.dry_run)
     if report.requests is not None and report.requests.ratings_unavailable:
         _add_event(session, "requests.ratings_unavailable", "warning", run_id, dry_run=report.dry_run)
     # A run that asked for nothing still emits an event: otherwise "Shortlist has sent Radarr nothing
@@ -1854,11 +1879,11 @@ def _finalize_run(
         "rows_swept": sum(
             len(titles) for key, titles in report.swept_rows.items() if not key.startswith(FREED_NAME_HELPER_KEY)
         ),
-        "shares_updated": len(report.filter_writes),
+        "shares_updated": sum(1 for write in report.filter_writes.values() if not write.get("unconfirmed")),
         "titles_added": titles_added,
         "titles_removed": titles_removed,
         "titles_requested": report.requests.requested if report.requests else 0,
-        "requests_warnings": report.requests.warnings if report.requests else [],
+        "requests_warnings": _requests_warnings(report.requests),
         # How many are WAITING for the owner. Without it "0 requested" reads as a failure even when
         # the run worked perfectly and simply put five titles in the inbox for approval.
         "requests_queued": len(report.requests.queued) if report.requests else 0,

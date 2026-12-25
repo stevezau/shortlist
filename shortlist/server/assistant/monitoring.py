@@ -7,6 +7,7 @@ from collections import defaultdict
 
 from sqlalchemy import func, or_, select
 
+from shortlist.engine.models import SkipReason
 from shortlist.engine.rows import SHARED_AI_ROW_REASON
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant.discovery import paginate, restrict_to_ids
@@ -15,6 +16,23 @@ from shortlist.server.assistant.run_spend import run_outcome_status, run_usages
 from shortlist.server.assistant_auth import AuthorizationDenied, Capability, require_authorized
 from shortlist.server.db.models import Collection, Event, RequestCandidate, Run, RunSharedRow, RunUser, iso_utc
 
+# What the assistant says for each skip it can name. Anything else is left to the owner.
+_SKIP_GUIDANCE = {
+    SkipReason.INSUFFICIENT_COMMON_HISTORY: (
+        "No title in common watch history met this row's minimum-watchers rule. "
+        "Review its minimum watchers and enabled audience, or use a per-person row."
+    ),
+    SkipReason.INSUFFICIENT_ACTIVE_AUDIENCE: (
+        "The active audience is smaller than this shared row's minimum-watchers rule. "
+        "Review its enabled audience and minimum watchers, or use a per-person row."
+    ),
+    SkipReason.NO_ENABLED_AUDIENCE: "Enable the intended people in this row's audience before rebuilding it.",
+    SkipReason.INCOMPATIBLE_SHARED_TEMPLATE: (
+        "This AI row must use per-person mode; review its template and mode before rebuilding it."
+    ),
+}
+
+# Runs stored without a reason code are read from their sentence, in the wording of the version that wrote them.
 _COMMON_HISTORY_REASON = re.compile(
     r"No title has been watched by (?P<threshold>[1-9][0-9]*) or more of the "
     r"[1-9][0-9]* (?:person|people) in this row's audience yet\. "
@@ -38,6 +56,20 @@ _SHARED_AI_ROW_REASONS = frozenset(
 )
 
 
+def _code_from_sentence(reason: str) -> SkipReason | None:
+    if len(reason) > 1024:
+        return None
+    if _COMMON_HISTORY_REASON.fullmatch(reason):
+        return SkipReason.INSUFFICIENT_COMMON_HISTORY
+    if _SMALL_AUDIENCE_REASON.fullmatch(reason):
+        return SkipReason.INSUFFICIENT_ACTIVE_AUDIENCE
+    if reason == "Nobody in this row's audience is enabled, so there was no history to build it from.":
+        return SkipReason.NO_ENABLED_AUDIENCE
+    if reason in _SHARED_AI_ROW_REASONS:
+        return SkipReason.INCOMPATIBLE_SHARED_TEMPLATE
+    return None
+
+
 def shared_outcome_view(result: RunSharedRow, row_id: int | None, *, pick_count: int | None = None) -> dict:
     """Project only known outcome categories, never persisted free-form reasons."""
     if pick_count is None:
@@ -50,28 +82,12 @@ def shared_outcome_view(result: RunSharedRow, row_id: int | None, *, pick_count:
             "or ask the owner to inspect this run in Runs."
         )
     elif result.status == "skipped" or result.error:
-        reason = result.reason or ""
         reason_code = "owner_review_required"
         guidance = "The owner should inspect this run in Runs for details; private error and history text is omitted."
-        if result.status == "skipped" and not result.error and len(reason) <= 1024:
-            if _COMMON_HISTORY_REASON.fullmatch(reason):
-                reason_code = "insufficient_common_history"
-                guidance = (
-                    "No title in common watch history met this row's minimum-watchers rule. "
-                    "Review its minimum watchers and enabled audience, or use a per-person row."
-                )
-            elif _SMALL_AUDIENCE_REASON.fullmatch(reason):
-                reason_code = "insufficient_active_audience"
-                guidance = (
-                    "The active audience is smaller than this shared row's minimum-watchers rule. "
-                    "Review its enabled audience and minimum watchers, or use a per-person row."
-                )
-            elif reason == ("Nobody in this row's audience is enabled, so there was no history to build it from."):
-                reason_code = "no_enabled_audience"
-                guidance = "Enable the intended people in this row's audience before rebuilding it."
-            elif reason in _SHARED_AI_ROW_REASONS:
-                reason_code = "incompatible_shared_template"
-                guidance = "This AI row must use per-person mode; review its template and mode before rebuilding it."
+        if result.status == "skipped" and not result.error:
+            code = result.reason_code or _code_from_sentence(result.reason or "")
+            if code in _SKIP_GUIDANCE:
+                reason_code, guidance = str(code), _SKIP_GUIDANCE[code]
     return {
         "row_id": row_id,
         "row_slug": result.collection_slug,

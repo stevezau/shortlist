@@ -1,5 +1,5 @@
 import type { RunDetail, RunLogEntry } from "@/lib/types";
-import { joinList } from "@/lib/format";
+import { joinList, plural } from "@/lib/format";
 import { personName } from "@/lib/user-names";
 import {
   isServerStage,
@@ -83,9 +83,13 @@ function knownError(raw: string): string | null {
   return null;
 }
 
+/** Whose row failed: one person's, or a shared row built once for the server. */
+export type FailedRowKind = "person" | "shared";
+
 /** A one-line, plain-English take on a raw engine/Plex error — the raw text stays available below. */
-export function friendlyError(raw: string): string {
-  return knownError(raw) ?? "Couldn’t build this person’s row. See the log for the error.";
+export function friendlyError(raw: string, kind: FailedRowKind = "person"): string {
+  const row = kind === "shared" ? "this shared row" : "this person’s row";
+  return knownError(raw) ?? `Couldn’t build ${row}. See the log for the error.`;
 }
 
 /**
@@ -137,7 +141,7 @@ export function tokenStepBreakdown(byStep?: Record<string, number>): string {
  * serves Exa and a self-hosted SearXNG. */
 export function webSearchSummary(count?: number): string {
   if (!count) return "";
-  return ` · ${count} web search${count === 1 ? "" : "es"}`;
+  return ` · ${plural(count, "web search", "web searches")}`;
 }
 
 /**
@@ -224,7 +228,7 @@ function sharedRowCount(run: RunDetail): number {
  *  NOT tallied from the log, which was the first attempt at this: "a subject that isn't Shortlist"
  *  is not the same thing as "a person". The library index emits under the SECTION TITLE
  *  (`_library_index` in pipeline.py — "Movies", "TV Shows") and a shared row under
- *  `shared_<row>` (`_run_shared` and `_shared_row` in rows.py), so counting log subjects inflated the total by both — and because indexing
+ *  `shared_<row>` (`run_shared` and `_shared_row` in rows.py), so counting log subjects inflated the total by both — and because indexing
  *  runs inside `preparing`, it also declared the per-user stretch had begun before a single person
  *  had, replacing the one line that WAS accurate during setup.
  *

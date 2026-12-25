@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from typing import Literal
 
+from shortlist.engine.curator import provider_configured
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant.discovery import paginate
 from shortlist.server.assistant.reads import service_errors
@@ -28,7 +29,7 @@ def _saved_curator(state, principal) -> tuple[str, dict]:
     with state.sessions() as session:
         store = SettingsStore(session, state.secrets)
         provider = str(store.get("curator.provider") or "").lower()
-        if provider not in ("", "none", "null"):
+        if provider_configured(provider):
             try:
                 destination = provider_destination(store)
             except ValueError as error:

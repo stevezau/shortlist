@@ -10,6 +10,7 @@ from contextlib import contextmanager
 from fastapi import HTTPException
 from loguru import logger
 
+from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.models import MediaType
 from shortlist.server.assistant.contracts import ToolResult
 from shortlist.server.assistant_auth import Capability, require_authorized
@@ -67,15 +68,14 @@ def search_titles(state, *, query: str, media: str, year: int | None, limit: int
         found = tmdb.search_all(query, MediaType(media))
     items = []
     for hit in found:
-        release = str(hit.get("release_date") or hit.get("first_air_date") or "")[:4]
-        release_year = int(release) if release.isdigit() else None
-        if year is not None and release_year != year:
+        released = release_year(hit)
+        if year is not None and released != year:
             continue
         title = str(hit.get("title") or hit.get("name") or "")
         identifier = hit.get("id")
         if type(identifier) is not int or identifier <= 0 or not title:
             continue
-        items.append({"tmdb_id": identifier, "media": media, "title": title, "year": release_year})
+        items.append({"tmdb_id": identifier, "media": media, "title": title, "year": released})
         if len(items) >= limit:
             break
     cache = DbCache(state.sessions, kind="assistant_titles")

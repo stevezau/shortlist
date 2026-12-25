@@ -333,11 +333,10 @@ export function RunsPage() {
   // "Running" with a ticking timer for as long as the page stays open, because nothing refetches. That
   // makes a cancel that HAS worked look like one that was ignored: the operator watches this page,
   // and this page never changes its mind.
-  useSSE({
-    onRunFinished: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.runs });
-    },
-  });
+  // A run that starts while only finished ones are listed is announced by `run.progress` alone:
+  // nothing is polling until it is in the list.
+  const refetchRuns = () => void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
+  useSSE({ onRunProgress: refetchRuns, onRunFinished: refetchRuns, onReconnect: refetchRuns });
   const clearRuns = useClearRuns();
   const [clearOpen, setClearOpen] = useState(false);
   const rowName =

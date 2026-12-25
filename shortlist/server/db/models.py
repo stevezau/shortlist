@@ -621,6 +621,8 @@ class RunSharedRow(Base):
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     #: Why a non-failing outcome happened, same meaning as `RunUser.reason` (issue #3).
     reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    #: The engine's `SkipReason` for a skip; NULL otherwise, and on runs stored before it was kept.
+    reason_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
     duration_ms: Mapped[int] = mapped_column(Integer, default=0)
     llm_tokens: Mapped[int] = mapped_column(Integer, default=0)
     llm_tokens_by_step: Mapped[dict] = mapped_column(JSON, default=dict)

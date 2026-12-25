@@ -103,6 +103,9 @@ class _History:
     def fetch(self, user) -> list[WatchedItem]:
         return list(self.items)
 
+    def log_unmatched_summary(self) -> None:
+        pass
+
 
 @dataclass
 class Shelf:

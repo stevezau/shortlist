@@ -110,6 +110,9 @@ where they should be.
 A row set to **Only on these days** is hidden on the other days. Check its **Hidden today** badge on the
 Rows page. See [Show a row only on some days](rows/placement.md#show-a-row-only-on-some-days).
 
+A new row is also skipped for a person while another of their rows still has its name in that library. The log
+names both. Give one of the two rows a different name.
+
 ### Rows sit at the bottom of the Recommended shelf and never move
 
 Open the row's **Placement** and check what it is anchored to. A collection you anchor to must be on one

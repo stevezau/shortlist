@@ -25,6 +25,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { apiErrorMessage } from "@/lib/api";
+import { TAG_PATTERN_MAX } from "@/lib/constants";
 import { plural, people } from "@/lib/format";
 import { useRequestRowSources } from "@/lib/queries";
 import {
@@ -431,10 +433,8 @@ export function YourRequestsBlock(props: KindBlockProps) {
             </div>
           ) : sources.isError ? (
             <p className="rounded-md bg-muted/60 p-3 text-sm text-muted-foreground">
-              <span title={sources.error instanceof Error ? sources.error.message : String(sources.error)}>
-                Couldn&rsquo;t check the sources.
-              </span>{" "}
-              Press Check again to try once more.
+              Couldn&rsquo;t check the sources. {apiErrorMessage(sources.error, "")} Press Check again to try once
+              more.
             </p>
           ) : (
             <RequestSourcesPanel sources={sources.data} />
@@ -459,6 +459,7 @@ export function YourRequestsBlock(props: KindBlockProps) {
               <Input
                 id="row-requests-pattern"
                 value={input.requests_tag_pattern}
+                maxLength={TAG_PATTERN_MAX}
                 onChange={(event) => set({ requests_tag_pattern: event.target.value })}
                 placeholder="req-{username}"
                 aria-describedby={patternId}

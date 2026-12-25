@@ -1,8 +1,7 @@
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
-import { useActiveSection } from "@/components/settings/active-section";
-import { type Modified, ModifiedCountContext } from "@/components/settings/modified-marks";
+import { type Modified, ModifiedCountContext, useReportModifiedCount } from "@/components/settings/modified-marks";
 import { ModifiedBadge, ModifiedDefault } from "@/components/settings/modified";
 import {
   isSettingsTab,
@@ -12,8 +11,15 @@ import {
   settingsTabForHash,
 } from "@/components/settings/sections";
 import { TabPanel, Tabs } from "@/components/ui/tabs";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { selectedClass, unselectedClass } from "@/lib/selected";
+import { useScrollSpy } from "@/lib/use-scroll-spy";
 import { cn } from "@/lib/utils";
+
+/** Below the sticky "Jump to" bar on a phone, or near the top of the window beside the jump list. */
+function settingsReadingLine(): number {
+  return window.matchMedia?.("(max-width: 767px)").matches ? 200 : 140;
+}
 
 /** The tab the address names, or — for `/settings` and old `/settings#…` links — the one it means. */
 function useSettingsTab(): SettingsTab {
@@ -47,7 +53,7 @@ function locate(id: string): { tab: SettingsTab; anchor: string } | null {
  * another tab — the same promise the single continuous page made. The address decides which one
  * shows: `/settings/<tab>`. `/settings` and every old `/settings#section` link are rewritten in
  * place to the tab that section lives on now, and an in-page `#anchor` that belongs to another tab
- * (the webhook card's "Notifications →", a "Set it up in Connections" link) switches to that tab.
+ * (a "Set it up in Connections" link, say) switches to that tab.
  */
 export function SettingsTabs({ content }: { content: Partial<Record<SettingsTab, ReactNode>> }) {
   const tab = useSettingsTab();
@@ -65,10 +71,9 @@ export function SettingsTabs({ content }: { content: Partial<Record<SettingsTab,
       return;
     }
     if (!target) return;
-    const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
     // The same anchor may be followed again after manual scrolling. Each navigation has a new
     // location key even when its hash is unchanged, so the jump repeats.
-    document.getElementById(target.anchor)?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" });
+    document.getElementById(target.anchor)?.scrollIntoView({ behavior: scrollBehavior(), block: "start" });
   }, [hash, key, named, navigate, search, tab]);
 
   return (
@@ -116,7 +121,8 @@ export function SectionsWithJumps({
   const navigate = useNavigate();
   const ids = sections.map((section) => section.id);
   const fromHash = hash.slice(1);
-  const active = useActiveSection(ids, ids.includes(fromHash) ? fromHash : (ids[0] ?? ""));
+  // The section being read, even when the address still names a previously clicked anchor.
+  const active = useScrollSpy(ids, settingsReadingLine, ids.includes(fromHash) ? fromHash : ids[0]);
   const [modifiedCounts, setModifiedCounts] = useState<Record<string, number>>({});
   const reportModified = useCallback(
     (id: string, count: number) => setModifiedCounts((current) => (current[id] === count ? current : { ...current, [id]: count })),
@@ -181,11 +187,13 @@ export function SettingsSection({
   id: string;
   title: ReactNode;
   description?: ReactNode;
-  /** How many of this section's settings differ from their defaults; said beside the heading. */
+  /** How many of this section's settings differ from their defaults; said beside the heading and in the
+   *  tab's jump list. */
   modifiedCount?: number;
   children: ReactNode;
   className?: string;
 }) {
+  useReportModifiedCount(id, modifiedCount);
   return (
     <section id={id} aria-labelledby={`${id}-title`} className={cn("scroll-mt-32 space-y-3 md:scroll-mt-8", className)}>
       <div className="space-y-1">
@@ -248,7 +256,6 @@ export function SettingBlock({
   title,
   htmlFor,
   description,
-  value,
   modified,
   children,
 }: {
@@ -257,29 +264,24 @@ export function SettingBlock({
   /** Set when the value differs from its default: marks it and offers the way back. */
   modified?: Modified;
   description?: ReactNode;
-  /** The current value, said in words at the right of the heading. */
-  value?: ReactNode;
   children: ReactNode;
 }) {
   return (
     <div className="space-y-3 px-4 py-4 sm:px-5">
-      <div className="flex items-start justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          {htmlFor ? (
-            <label htmlFor={htmlFor} className="block text-sm font-medium">
-              {title}
-              <ModifiedBadge modified={modified} />
-            </label>
-          ) : (
-            <p className="text-sm font-medium">
-              {title}
-              <ModifiedBadge modified={modified} />
-            </p>
-          )}
-          {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
-          <ModifiedDefault modified={modified} name={typeof title === "string" ? title : "this setting"} />
-        </div>
-        {value && <span className="shrink-0 text-sm font-medium tabular-nums">{value}</span>}
+      <div className="space-y-1">
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="block text-sm font-medium">
+            {title}
+            <ModifiedBadge modified={modified} />
+          </label>
+        ) : (
+          <p className="text-sm font-medium">
+            {title}
+            <ModifiedBadge modified={modified} />
+          </p>
+        )}
+        {description && <p className="max-w-prose text-sm text-muted-foreground">{description}</p>}
+        <ModifiedDefault modified={modified} name={typeof title === "string" ? title : "this setting"} />
       </div>
       {children}
     </div>

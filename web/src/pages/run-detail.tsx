@@ -41,6 +41,7 @@ import { mergeRunLog, stageBelongsToRun } from "@/lib/run-log";
 import { errorBucket } from "@/lib/run-format";
 import { privacyFindings } from "@/lib/run-privacy";
 import { runHealth } from "@/lib/run-status";
+import { isStopping } from "@/lib/run-stopping";
 import { RunProgress } from "@/components/runs/run-progress";
 import { useHashScroll } from "@/lib/use-hash-scroll";
 import { useSSE } from "@/lib/sse";
@@ -191,11 +192,6 @@ function RunDetailView({ runId }: { runId: number }) {
   // Built from the run's own people first, so names still show while the users list is loading or
   // has failed; the list adds the accounts this run built nothing for.
   const displayName = displayNameLookup([...(runQuery.data?.users ?? []), ...(usersQuery.data ?? [])]);
-  // From the RUN, not just this component's mutation state: a refresh threw that away, so the
-  // button came back looking live on a run that was already stopping — and every press after that
-  // returned "this run isn't currently running" about a run that was.
-  const stopping =
-    cancel.isSuccess || runQuery.data?.stats?.cancel_requested === true;
   // Tab and the deep-linked person both live in the URL, so a refresh, a bookmark, and the link
   // from a person's Runs tab all land exactly where they said they would.
   const [searchParams, setSearchParams] = useSearchParams();
@@ -255,6 +251,11 @@ function RunDetailView({ runId }: { runId: number }) {
   // drop events for another run from the LOG, and so is the refetch, or sitting on
   // finished run #12 while run #40 streamed would refetch #12 on every one of #40's events.
   useSSE({
+    onReconnect: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.run(runId) });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runs });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.runLog(runId) });
+    },
     onRunUserStage: (event) => {
       appendStage(event);
       if (stageBelongsToRun(event, runId)) {
@@ -368,11 +369,16 @@ function RunDetailView({ runId }: { runId: number }) {
                           variant="outline"
                           size="sm"
                           loading={cancel.isPending}
-                          disabled={cancel.isPending || stopping}
-                          onClick={() => cancel.mutate(run.id)}
+                          disabled={cancel.isPending || isStopping(run, cancel.isSuccess)}
+                          onClick={() =>
+                            cancel.mutate(run.id, {
+                              // Refused because the run has just ended: read it again so the page shows that.
+                              onError: () => void queryClient.invalidateQueries({ queryKey: queryKeys.run(run.id) }),
+                            })
+                          }
                           title="Finishes the current person, then stops. Everyone already done stays."
                         >
-                          {stopping ? "Stopping…" : "Stop run"}
+                          {isStopping(run, cancel.isSuccess) ? "Stopping…" : "Stop run"}
                         </Button>
                       </>
                     )}
@@ -402,6 +408,8 @@ function RunDetailView({ runId }: { runId: number }) {
               />
             )}
 
+            {cancel.isError && <MutationAlert error={cancel.error} fallback="Couldn’t stop that run. Try again." />}
+
             <RunProgress run={run} entries={liveLog} />
 
             <RunFailureBanner run={run} />
@@ -410,7 +418,7 @@ function RunDetailView({ runId }: { runId: number }) {
                 stays on both: the rows and the log are two views of the detail, not of the result.
                 Stats are only final once a run ends; while it is live the progress above says why
                 it is taking the time it is. */}
-            {run.finished_at && <RunStatTiles run={run} />}
+            {run.finished_at && <RunStatTiles run={run} displayName={displayName} />}
             {run.finished_at && <RunPrivacyCallout run={run} displayName={displayName} />}
             {run.finished_at && (
               <RunSlowPlexCallout found={run.stats.slow_smart_collections} />

@@ -14,7 +14,7 @@ export function PauseAllRow({ settings }: { settings: Settings }) {
     <SettingRow
       id="pause-all"
       title={pausedAll ? "Everything is paused" : "Pause all people"}
-      // Precise: a run still STARTS (`enabled_profiles` returns [] while paused, and the engine still
+      // A run still STARTS (`enabled_profiles` returns [] while paused, and the engine still
       // does its privacy sweep on an empty user list). What stops is any row being built or re-picked.
       description="Pauses all runs, scheduled and manual. Rows already on Plex stay as they are."
       control={

@@ -2,6 +2,7 @@ import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ApiError } from "@/lib/api";
 import type * as ApiModule from "@/lib/api";
 import { RunDetailPage } from "@/pages/run-detail";
 import type { RunLogEntry, RunDetail, RunUserResult } from "@/lib/types";
@@ -317,7 +318,7 @@ describe("RunDetailPage — grouped by library", () => {
     expect((await screen.findAllByText("9,000"))[0]).toBeInTheDocument();
     expect(screen.getByText("AI tokens").closest("[title]")).toHaveAttribute(
       "title",
-      "Input plus output tokens. Cached input counts for OpenAI and Gemini, not for Claude.",
+      "Input plus output tokens.",
     );
   });
 
@@ -349,7 +350,7 @@ describe("RunDetailPage — grouped by library", () => {
 
     const tile = await screen.findByText("AI tokens");
     expect(tile.closest("[title]")?.getAttribute("title")).toBe(
-      "8,000 in, 1,000 out. Cached input counts for OpenAI and Gemini, not for Claude.",
+      "8,000 in, 1,000 out.",
     );
   });
 
@@ -506,7 +507,7 @@ describe("RunDetailPage — grouped by library", () => {
     renderDetail("?tab=log");
 
     // The stage renders with its human label + the count detail.
-    expect(await screen.findByText(/curating with AI/)).toBeInTheDocument();
+    expect(await screen.findByText(/choosing titles/)).toBeInTheDocument();
     expect(screen.getByText(/120 candidates/)).toBeInTheDocument();
   });
 
@@ -532,7 +533,7 @@ describe("RunDetailPage — grouped by library", () => {
     ]);
 
     renderDetail("?tab=log");
-    await screen.findByText(/curating with AI/);
+    await screen.findByText(/choosing titles/);
 
     await userEvent.click(screen.getByRole("button", { name: "Plex writes" }));
 
@@ -540,7 +541,7 @@ describe("RunDetailPage — grouped by library", () => {
     // phases — so an unscoped query matches both and proves nothing about the filter.
     const log = within(screen.getByRole("log", { name: /Run activity log/i }));
     expect(log.getByText(/merging share filters/)).toBeInTheDocument();
-    expect(log.queryByText(/curating with AI/)).toBeNull();
+    expect(log.queryByText(/choosing titles/)).toBeNull();
     expect(screen.getByText("1 of 2 lines")).toBeInTheDocument();
   });
 
@@ -708,7 +709,7 @@ describe("RunDetailPage — grouped by library", () => {
     const active = within(steps)
       .getAllByRole("listitem")
       .find((step) => step.getAttribute("aria-current") === "step");
-    expect(active).toHaveTextContent("Curate with AI");
+    expect(active).toHaveTextContent("Choose titles");
     expect(active).toHaveTextContent("Picked");
     expect(active).not.toHaveTextContent("160");
     // Nothing on the panel claims a timing for a person still being built.
@@ -796,10 +797,10 @@ describe("RunDetailPage — grouped by library", () => {
 
     renderDetail("");
 
-    const people = await screen.findByRole("tablist", { name: "Users in this run" });
+    const people = await screen.findByRole("tablist", { name: "People in this run" });
     expect(within(people).getByText("In progress · 1")).toBeVisible();
     expect(within(people).getByText("Waiting · 1")).toBeVisible();
-    expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Curating with AI");
+    expect(within(people).getByRole("tab", { name: /sam/ })).toHaveTextContent("Choosing titles");
     expect(within(people).getByRole("tab", { name: /mike/ })).toHaveTextContent("Waiting");
     // One on the row card and one on sam's panel.
     expect(screen.getAllByText("Building")).toHaveLength(2);
@@ -829,7 +830,7 @@ describe("RunDetailPage — grouped by library", () => {
 
     renderDetail("");
 
-    const people = await screen.findByRole("tablist", { name: "Users in this run" });
+    const people = await screen.findByRole("tablist", { name: "People in this run" });
     expect(within(people).getByText("Waiting · 1")).toBeVisible();
     expect(screen.queryByText("Building")).not.toBeInTheDocument();
   });
@@ -849,7 +850,7 @@ describe("RunDetailPage — grouped by library", () => {
     renderDetail("");
 
     expect(await screen.findByText("The run stopped before their row was built.")).toBeVisible();
-    const people = screen.getByRole("tablist", { name: "Users in this run" });
+    const people = screen.getByRole("tablist", { name: "People in this run" });
     expect(within(people).getByText("Pending · 1")).toBeVisible();
     expect(screen.queryByText("Waiting")).not.toBeInTheDocument();
     expect(screen.queryByText("Building")).not.toBeInTheDocument();
@@ -934,24 +935,21 @@ describe("RunDetailPage — grouped by library", () => {
     expect(screen.getByText(/What changed/i)).toBeInTheDocument();
     expect(screen.getByText("New this run")).toBeInTheDocument();
     expect(screen.getByText("Kept from last run")).toBeInTheDocument();
-    expect(screen.getByText("Rotated out for variety")).toBeInTheDocument();
+    expect(screen.getByText("Removed this run")).toBeInTheDocument();
     expect(screen.getByText("Top picks")).toBeInTheDocument();
 
     // getByText matches a TEXT NODE, so every assertion above passes even when the legend's
     // accessible text runs two labels together — which is exactly what JSX does to
     // `<span>Title</span>` followed by bare text on the next line: the newline adjacent to the tag
-    // is dropped, giving "TitleRotated out for variety". Flexbox `gap` hides it visually, so this is
+    // is dropped, giving "TitleRemoved this run". Flexbox `gap` hides it visually, so this is
     // a screen-reader and copy-paste defect rather than a layout one, and only a textContent
     // assertion can see it at all.
     const legend = screen.getByText(/What changed/i).parentElement!;
-    expect(legend.textContent).toContain("Title Rotated out for variety");
+    expect(legend.textContent).toContain("Title Removed this run");
     expect(legend.textContent).toContain("#1-3 Top picks");
 
-    // The removed count comes with the reason, not as a bare scary number.
-    expect(screen.getByText(/2 removed/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/made room for the new picks above/i),
-    ).toBeInTheDocument();
+    // The footer counts and names them, and claims no reason the run did not record.
+    expect(screen.getByText("−2 removed:").parentElement!.textContent).toBe("−2 removed: Old One, Older One");
   });
 });
 
@@ -1259,11 +1257,13 @@ describe("RunDetail — where the phase breakdown lives", () => {
     const card = headline.closest("div[class*='rounded']") as HTMLElement;
     // users_done 03:30:00 -> finished 03:32:00. The number is the whole point of the collapsed state,
     // so assert the value, not just that some text is present.
-    expect(within(card).getByText("2m")).toBeInTheDocument();
+    expect(within(card).getByText("2m 0s")).toBeInTheDocument();
     expect(within(card).queryByText(/ordering rows/i)).toBeNull();
 
     await userEvent.click(screen.getByRole("button", { name: /time went/i }));
     expect(within(card).getByText(/ordering rows/i)).toBeInTheDocument();
+    // A phase over a minute reads like the total above it: ordering ran 03:30:30 -> 03:32:00.
+    expect(within(card).getByText("1m 30s")).toBeInTheDocument();
   });
 
   it("never shows a marker as a phase — 'all people done' has no duration", async () => {
@@ -1323,6 +1323,20 @@ describe("RunDetail — SSE stage events only refetch THIS run (issue 7.6)", () 
     await waitFor(() =>
       expect(getRun.mock.calls.length).toBeGreaterThan(callsBefore),
     );
+  });
+
+  it("re-reads the run and its log when the stream comes back", async () => {
+    getRun.mockResolvedValue(run([]));
+    renderDetail("");
+    await screen.findAllByText("People");
+    FakeEventSource.instances.at(-1)?.emit("hello", {});
+    const runReads = getRun.mock.calls.length;
+    const logReads = getRunLog.mock.calls.length;
+
+    FakeEventSource.instances.at(-1)?.emit("hello", {});
+
+    await waitFor(() => expect(getRun.mock.calls.length).toBeGreaterThan(runReads));
+    expect(getRunLog.mock.calls.length).toBeGreaterThan(logReads);
   });
 
   it("re-reads the activity log when this run finishes", async () => {
@@ -1592,6 +1606,19 @@ describe("RunDetailPage — header actions", () => {
     renderDetail();
 
     expect(await screen.findByRole("button", { name: /Stopping…/ })).toBeDisabled();
+  });
+
+  it("says why a Stop was refused, and reads the run again", async () => {
+    getRun.mockResolvedValue({ ...run([]), status: "running", finished_at: null });
+    cancelRun.mockRejectedValue(new ApiError(409, "This run isn't currently running."));
+    renderDetail();
+    const stop = await screen.findByRole("button", { name: "Stop run" });
+    const reads = getRun.mock.calls.length;
+
+    await userEvent.click(stop);
+
+    expect(await screen.findByText(/this run isn't currently running/i)).toBeInTheDocument();
+    await waitFor(() => expect(getRun.mock.calls.length).toBeGreaterThan(reads));
   });
 
   it("offers no second run while this one is still going", async () => {

@@ -595,7 +595,7 @@ def _rows_with_no_name_for_newcomers(session: Session, store: SettingsStore) -> 
         body = (
             "This row\u2019s name uses a title the person watched, which people with no watch history "
             "don\u2019t have, so they get no copy of it. Open the row and set "
-            "\u201cName for people with nothing watched yet\u201d to give them one. Without it, they get "
+            "\u201cName for new people\u201d to give them one. Without it, they get "
             "the row once they\u2019ve watched enough."
         )
     else:
@@ -623,6 +623,8 @@ _SCOPES_WITH_THEIR_OWN_ALERT = ("job.failed",)
 def _error_in_words(session: Session, event: Event) -> str | None:
     """One sentence for the kinds of error no other alert describes, or None for any other."""
     message = event.message if isinstance(event.message, dict) else {}
+    if event.scope == "requests.failed":
+        return "The request pass failed, so nothing was sent to your download apps."
     if event.scope == "backup.restore_failed":
         return "Restoring a backup failed, so the previous database is still in use."
     if event.scope == "user.departed.refused":
@@ -868,7 +870,7 @@ def _owner_sees_all_rows(session: Session) -> dict | None:
     later in Plex. This fires when the condition becomes TRUE, which is the moment it can be acted
     on, and points at the guide that offers a way out rather than restating the limitation.
 
-    Dismissable, because "I don't mind seeing them" is a legitimate answer — Ssvvois's, in fact.
+    Dismissable, because "I don't mind seeing them" is a legitimate answer — one person's, in fact.
     The id is stable (not state-encoded) so dismissing it means dismissing it for good.
     """
 
@@ -1000,7 +1002,7 @@ def _failed_jobs(session: Session) -> dict | None:
         "severity": "error",
         "title": f"{len(failed)} background job{'s' if len(failed) != 1 else ''} failed",
         "body": (f"Shortlist gave up on {', '.join(kinds)} after retrying.{consequence}{remedy}"),
-        "action_url": "/jobs",
+        "action_url": "/activity?tab=jobs",
         "action_label": "See jobs",
         "dismissable": True,
     }
@@ -1296,7 +1298,7 @@ def _restrictions_restored(session: Session) -> dict | None:
             "If it is an allow-list, their own row only holds titles the list allows, so a narrow list "
             "gives a short row."
         ),
-        "action_url": "/sharing",
+        "action_url": "/privacy",
         "action_label": "Open Privacy",
         "dismissable": True,
     }
@@ -1348,7 +1350,7 @@ def _scheduled_jobs_missed(session: Session) -> dict | None:
         "severity": "warning",
         "title": title,
         "body": body,
-        "action_url": "/jobs",
+        "action_url": "/activity?tab=jobs",
         "action_label": "Open Jobs",
         "dismissable": True,
     }
@@ -1424,12 +1426,9 @@ def _sources_failed(session: Session) -> dict | None:
     }
 
 
-def build_notifications(session: Session, store: SettingsStore, current_version: str) -> list[dict]:
-    """Every currently-firing notification the owner hasn't dismissed, most severe first. Dismissal is
-    by id, and each dismissable id encodes its state (the run id, the version), so a NEW failure or a
-    newer release surfaces again rather than staying hidden forever."""
-    dismissed = set(store.get(DISMISSED_KEY) or [])
-    candidates = [
+def _candidates(session: Session, store: SettingsStore, current_version: str, dismissed: set[str]) -> list[dict | None]:
+    """What every builder has to say, None for one that isn't firing."""
+    return [
         _update_available(current_version),
         _runs_paused(store),
         _secrets_we_cannot_read(store),
@@ -1453,6 +1452,14 @@ def build_notifications(session: Session, store: SettingsStore, current_version:
         _playback_listener_down(store),
         _star_on_github(session, dismissed),
     ]
+
+
+def build_notifications(session: Session, store: SettingsStore, current_version: str) -> list[dict]:
+    """Every currently-firing notification the owner hasn't dismissed, most severe first. Dismissal is
+    by id, and each dismissable id encodes its state (the run id, the version), so a NEW failure or a
+    newer release surfaces again rather than staying hidden forever."""
+    dismissed = set(store.get(DISMISSED_KEY) or [])
+    candidates = _candidates(session, store, current_version, dismissed)
     order = {"error": 0, "warning": 1, "info": 2}
     # `dismissable` is enforced HERE, not just at the dismiss endpoint: a "runs are paused" alert that
     # could be silenced for good would leave the owner with a server they believe is building rows

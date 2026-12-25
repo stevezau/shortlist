@@ -135,10 +135,6 @@ function UserRowCard({ user, name, row }: { user: User; name: string; row: UserR
             ),
           );
           setDraft((current) => withoutSaved(current, draft));
-          // What the saved counts pick this week is no longer what a fetched mix shows.
-          void queryClient.invalidateQueries({
-            queryKey: queryKeys.userHistoryMix(userId, row.collection_id),
-          });
         },
       },
     );

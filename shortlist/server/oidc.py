@@ -46,8 +46,6 @@ async def _require_fetchable(url: Any, what: str) -> None:
         await asyncio.to_thread(check_url, url, what=what)
     except BlockedUrl as e:
         raise OidcError(str(e)) from e
-    except ValueError as e:  # a hostname the resolver cannot encode
-        raise OidcError(f"{what} is not a valid address.") from e
 
 
 def normalise_issuer(raw: str) -> str:

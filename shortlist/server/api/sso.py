@@ -7,8 +7,6 @@ connecting an account takes a Plex sign-in. Every failure refuses.
 from __future__ import annotations
 
 import asyncio
-import time
-from collections import deque
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -27,6 +25,7 @@ from shortlist.server.auth import (
     set_private_cookie,
     set_session_cookie,
 )
+from shortlist.server.rate_limit import SlidingWindow
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services.audit import actor_of, add_audit
 from shortlist.server.settings_store import SettingsStore
@@ -40,8 +39,8 @@ _LOGIN_FAILED = "/login?sso=failed"
 
 # Finishing a flow sends the provider a request that carries the client secret, and a flow cookie can be replayed until
 # it expires. This cap is far above what one owner needs.
-_REDEEMED: deque[float] = deque()
 _REDEEM_MAX_PER_MINUTE = 60
+_REDEEMED = SlidingWindow(_REDEEM_MAX_PER_MINUTE, 60)
 
 
 class SsoSettingsIn(StrictRequestModel):
@@ -203,7 +202,7 @@ async def callback(request: Request) -> RedirectResponse:
         # Checked before anything is fetched, so a stray request reaches no provider.
         logger.warning("single sign-on refused: the answer is not for the flow this browser started")
         response = _redirect(request, _LOGIN_FAILED)
-    elif not _may_redeem():
+    elif not _REDEEMED.try_record():
         logger.warning("single sign-on refused: too many attempts in the last minute")
         response = _redirect(request, _CONNECT_FAILED if flow["mode"] == "connect" else _LOGIN_FAILED)
     elif flow["mode"] == "connect":
@@ -220,16 +219,6 @@ def _read_flow(request: Request) -> dict | None:
         return _flow_serializer(request).loads(request.cookies.get(FLOW_COOKIE, ""), max_age=FLOW_MAX_AGE_S)
     except BadSignature:
         return None
-
-
-def _may_redeem() -> bool:
-    now = time.monotonic()
-    while _REDEEMED and now - _REDEEMED[0] > 60:
-        _REDEEMED.popleft()
-    if len(_REDEEMED) >= _REDEEM_MAX_PER_MINUTE:
-        return False
-    _REDEEMED.append(now)
-    return True
 
 
 def _reason(error: Exception) -> str:

@@ -38,7 +38,7 @@ from shortlist.server.db.models import Collection, Setting, Theme, ThemeHistory,
 from shortlist.server.services.person_row_overrides import read_person_row_override_in_session
 from shortlist.server.services.row_views import ai_instructions_view, live_avoid_rows
 from shortlist.server.services.settings_validation import FETCHED_URL_KEYS
-from shortlist.server.services.setup_workflow import PLEX_READ_FAILED, setup_readiness_in_session
+from shortlist.server.services.setup_workflow import PLEX_READ_FAILED, read_setup_libraries, setup_readiness_in_session
 from shortlist.server.settings_store import SettingsStore
 
 
@@ -176,7 +176,8 @@ class DiscoveryService:
 
             readiness = None
             if configuration_visible:
-                readiness = setup_readiness_in_session(session, self.state.secrets)
+                libraries = read_setup_libraries(session, self.state.secrets)
+                readiness = setup_readiness_in_session(session, self.state.secrets, libraries)
                 plex_ready = readiness.plex_ownership
                 metadata_ready = readiness.metadata
                 libraries_ready = readiness.libraries

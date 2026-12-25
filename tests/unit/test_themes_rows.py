@@ -27,7 +27,8 @@ from shortlist.engine.models import (
 from shortlist.engine.picker import sanitise_ai_reason, theme_reason
 from shortlist.engine.placeholders import needs_a_run, uses_theme
 from shortlist.engine.rows import RowPolicy, _rating_key_resolver, _rows_as_seen_by, effective_row_sources, row_recipe
-from shortlist.engine.themes import ThemeCollection, ThemePick, ThemeSpec, load_theme, theme_content_hash
+from shortlist.engine.seasons import CollectionRef
+from shortlist.engine.themes import ThemePick, ThemeSpec, load_theme, theme_content_hash
 from tests.conftest import (
     MemorySnapshotStore,
     fake_media_item,
@@ -84,7 +85,7 @@ def ctx(engine_config: EngineConfig, mock_plextv, mock_tmdb, mock_curator) -> En
     plex.build_library_index.return_value = {900: 999, 10: 1010, 20: 1020, 30: 1030, 31: 1031}
     plex.owned_collections.return_value = {}
     plex.find_owned_collections.return_value = []
-    plex.stored_label.side_effect = lambda collection, label, *, extra=None: label
+    plex.stored_label.side_effect = lambda collection, label, *, extra=None, required=(): label
     plex.fetch_items.side_effect = lambda keys: ([fake_media_item(k, f"item{k}") for k in keys], [])
 
     history = MagicMock()
@@ -731,9 +732,11 @@ class TestOverTimeControls:
 
         assert len(set(_ids(report, "sarah")) - set(prior_ids)) == swapped
 
-    def test_a_high_share_on_a_small_pool_still_fills_the_row(self, ctx):
-        # 21 titles in the theme, a row of 15 of them: only 6 are new, so an 80% swap cannot be met in full.
-        theme = list(range(41, 62))
+    @pytest.mark.parametrize("share", [None, 0.8])
+    @pytest.mark.parametrize("pool_size", [15, 18, 21])
+    def test_a_refresh_on_a_small_pool_still_fills_the_row(self, ctx, share, pool_size):
+        # A row of 15 from a theme barely bigger than it: too few titles are new to fill the room the swap makes.
+        theme = list(range(41, 41 + pool_size))
         ctx.plex.build_library_index.return_value = {900: 999, **{t: 1000 + t for t in theme}}
         ctx.tmdb.discover_all.side_effect = lambda media_type, params: (
             [{"id": t, "title": f"Film {t}", "genre_ids": [28], "vote_average": 9.0 - (t - 41) * 0.1} for t in theme]
@@ -742,7 +745,7 @@ class TestOverTimeControls:
         )
         prior_ids = theme[:15]
         ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior(prior_ids)}
-        ctx.config.rows = [theme_row(size=15, refresh_days=1, over_time=OverTime(refresh_share=0.8))]
+        ctx.config.rows = [theme_row(size=15, refresh_days=1, over_time=OverTime(refresh_share=share))]
 
         report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
 
@@ -774,6 +777,41 @@ class TestOverTimeControls:
         report = pipeline_mod.run(ctx, _people())
 
         assert all(u.exclusions_skipped == [] for u in report.users)
+
+
+class TestEveryFillKeepsTheControls:
+    """A gap or a watched-cap backfill is a new pick like any other: a title shown recently or just rotated
+    out must not come straight back through it."""
+
+    def test_a_gap_on_a_carried_night_is_not_filled_with_a_title_shown_recently(self, big_ctx):
+        # 99 has left the library, which leaves one gap; 44 is inside the no-repeat window.
+        big_ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior([99, 41, 42, 43])}
+        big_ctx.pick_history = FakeHistory({(MediaType.MOVIE, 44)})
+        big_ctx.config.rows = [theme_row(size=4, refresh_days=0, over_time=OverTime(repeat_cooldown_days=14))]
+
+        report = pipeline_mod.run(big_ctx, [make_profile("sarah", account_id=100)])
+
+        ids = _ids(report, "sarah")
+        assert len(ids) == 4
+        assert 44 not in ids, ids
+
+    def test_the_watched_cap_backfill_does_not_bring_back_what_just_rotated_out(self, big_ctx):
+        # A 20% cap on six is one watched title. Both newcomers are watched, so one is dropped and refilled.
+        history = big_ctx.history_source.fetch.return_value
+        big_ctx.history_source.fetch.return_value = [
+            *history,
+            *[make_watched(f"Film {t}", days_ago=200, tmdb_id=t) for t in (47, 48)],
+        ]
+        big_ctx.previous_picks = {("sarah", "ai-twists", "1"): _prior(BIG[:6])}
+        big_ctx.config.max_seeds = 1  # seeds are left out of the pool, and these two must be in it
+        big_ctx.config.rows = [theme_row(size=6, refresh_days=1, watched_pct=0.2)]
+
+        report = pipeline_mod.run(big_ctx, [make_profile("sarah", account_id=100)])
+
+        ids = _ids(report, "sarah")
+        assert len(ids) == 6
+        assert not set(ids) & {45, 46}, f"rotated out tonight and straight back: {ids}"
+        assert len(set(ids) & {47, 48}) == 1
 
 
 class TestSiblingTitlesUsePersonThemes:
@@ -1127,7 +1165,7 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         def removes_the_tv_copy(*_args, **kwargs):
             if any(section.key == "2" for section in kwargs["sections"]):
                 kwargs["removed_in"].append("2")
-            return kwargs["removed_in"]
+            return kwargs["removed_in"]  # `remove_row` hands back the list it was given
 
         with patch("shortlist.engine.rows.remove_row", side_effect=removes_the_tv_copy) as removal:
             report = pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
@@ -1145,6 +1183,21 @@ class TestAnAiRowLeavesLibrariesItsThemeDropped:
         person = next(u for u in report.users if u.username == "sarah")
         assert {"row_slug": "ai-twists", "library_key": "2"} in person.removed_deliveries
         assert {p.section_key for p in _picks(report, "sarah", "ai-twists")} == {"1"}
+
+    def test_the_dropped_librarys_collection_is_deleted_from_plex(self, both):
+        both.config.rows = [theme_row(media="both")]
+        both.delivered_keys[("sarah", "ai-twists", "2")] = 555
+        stale = SimpleNamespace(title="Twist endings" + row_marker(100), ratingKey=555, labels=[])
+        both.plex.find_owned_collections.side_effect = lambda section, label: (
+            [stale] if section.key == "2" and label == "shortlist_sarah" else []
+        )
+
+        report = pipeline_mod.run(both, [make_profile("sarah", account_id=100)])
+
+        both.plex.delete_owned_collection.assert_called_once_with(stale)
+        person = next(u for u in report.users if u.username == "sarah")
+        assert person.status == "ok"
+        assert {"row_slug": "ai-twists", "library_key": "2"} in person.removed_deliveries
 
     def test_a_dropped_kind_with_no_delivery_is_left_alone(self, both):
         _, removal = self._run(both, theme_row(media="both"), tv_ledger=False)
@@ -1290,7 +1343,7 @@ class TestAnUnvouchedReadNeverRemovesAnAiRow:
         with_sports.plex.collection_members.return_value = None
         theme = theme_spec(
             picks=(ThemePick(20, MediaType.MOVIE, "ai", None),),
-            collections=(ThemeCollection(section_key="1", title="Heist"),),
+            collections=(CollectionRef(section_key="1", title="Heist"),),
         )
 
         assert not self._run(with_sports, theme_row(theme))

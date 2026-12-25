@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type MouseEvent } from "react";
 
 import { scrollBehavior } from "@/lib/scroll-behavior";
 import { selectedClass } from "@/lib/selected";
+import { atPageBottom } from "@/lib/use-scroll-spy";
 import { scrollStrip, useScrollStrip } from "@/lib/use-scroll-strip";
 import { cn } from "@/lib/utils";
 
@@ -16,9 +17,8 @@ export type RowSection = {
  * The row editor's one way around the page: a sticky list of links to sections that are all on the
  * page at once.
  *
- * It replaced section chips that opened folded groups. Folding hid each group's warnings until
- * someone opened it, and two navigation models on one page (chips and disclosures) meant a click
- * could scroll, unfold, or both. Links to sections that are always open do one thing.
+ * The sections are never folded: folding would hide each group's warnings until someone opened it,
+ * and a click would then have to scroll, unfold or both.
  *
  * The highlight follows the section in view, read by an IntersectionObserver over a band near the
  * top of the viewport. Between two sections (nothing in the band) the last one stays current rather
@@ -52,11 +52,8 @@ export function RowSectionNavigation({ sections }: { sections: RowSection[] }) {
     targets.forEach((target) => observer.observe(target));
     // The last section is short, so at the very bottom of the page its top may never reach the band.
     const atBottom = () => {
-      const page = document.documentElement;
-      if (page.scrollHeight > window.innerHeight && window.scrollY + window.innerHeight >= page.scrollHeight - 2) {
-        const last = order.at(-1);
-        if (last) setActive(last);
-      }
+      const last = order.at(-1);
+      if (last && atPageBottom()) setActive(last);
     };
     window.addEventListener("scroll", atBottom, { passive: true });
     const band = inBand.current;

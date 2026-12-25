@@ -169,4 +169,5 @@ def test_a_recent_taste_leaves_the_native_prompt_as_it_was(mock_tmdb):
     )
     profile = SimpleNamespace(history=[])
     handed = curator.kwargs["taste"]
-    assert build_web_prompt(profile, [], 5, taste=handed) == build_web_prompt(profile, [], 5)
+    seeds = [seed(1, "R1")]
+    assert build_web_prompt(profile, seeds, 5, taste=handed) == build_web_prompt(profile, seeds, 5)

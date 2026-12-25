@@ -18,7 +18,6 @@ custom season.
 
 from __future__ import annotations
 
-import contextvars
 import functools
 import hashlib
 import json
@@ -34,6 +33,7 @@ from loguru import logger
 from shortlist.engine.clients.tmdb import DISCOVER_MIN_VOTES
 from shortlist.engine.models import MediaType, RowSeason
 from shortlist.engine.season_preset_films import CURATED_DESCRIPTIONS, CURATED_FILMS
+from shortlist.engine.threads import map_in_context
 
 if TYPE_CHECKING:
     from shortlist.engine.clients.plex_pms import LibraryTitle
@@ -75,12 +75,6 @@ def easter_sunday(year: int) -> date:
 
 def _days_in_month(year: int, month: int) -> int:
     return monthrange(year, month)[1]
-
-
-def release_year(item: dict) -> int | None:
-    """The year a TMDB list item (a film or a show) came out, or None when TMDB has no date for it."""
-    stamp = str(item.get("release_date") or item.get("first_air_date") or "")
-    return int(stamp[:4]) if stamp[:4].isdigit() else None
 
 
 @dataclass(frozen=True)
@@ -168,7 +162,7 @@ class DateRule:
 
 @dataclass(frozen=True)
 class CollectionRef:
-    """A Plex collection a season reads its films from, by library and TITLE — never ratingKey: Kometa
+    """A Plex collection a season or a theme reads its titles from, by library and TITLE — never ratingKey: Kometa
     deletes its seasonal collections out of season and recreates them under a new key (D5)."""
 
     section_key: str
@@ -482,11 +476,8 @@ def _read_items(tmdb: ListReader, titles: list[tuple[int, MediaType]]) -> list[d
     """``tmdb.list_item`` for each title, ``_DETAIL_WORKERS`` at once, in order. Raises on the first failure."""
     if not titles:
         return []
-    # In copies of the caller's context, as `TmdbClient.discover_all` reads its pages, so a retry warning
-    # stays with the run that caused it.
-    contexts = [contextvars.copy_context() for _ in titles]
     with ThreadPoolExecutor(max_workers=_DETAIL_WORKERS) as pool:
-        return list(pool.map(lambda context, title: context.run(tmdb.list_item, *title), contexts, titles))
+        return map_in_context(pool, lambda title: tmdb.list_item(*title), titles)
 
 
 @dataclass(frozen=True)

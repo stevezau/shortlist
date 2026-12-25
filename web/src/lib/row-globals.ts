@@ -1,4 +1,4 @@
-import { people } from "@/lib/format";
+import { people, plural } from "@/lib/format";
 import { asColdStart, COLD_START_LABELS } from "@/lib/cold-start";
 import {
   IDLE_HOLD_DAYS_DEFAULT,
@@ -65,7 +65,7 @@ export function refreshDaysGlobal(
   if (days === null) return null;
   if (days <= 0) return "never (frozen once built)";
   if (days === 1) return "every night";
-  return `every ${days} days`;
+  return `every ${plural(days, "day")}`;
 }
 
 /** Day count → "held up to 30 days". Off reads as off, because off is the default. */
@@ -73,7 +73,7 @@ export function idleHoldGlobal(settings: Settings | undefined): string | null {
   const days = num(settings, "recommendations.idle_hold_days");
   if (days === null) return null;
   if (days <= 0) return "off (titles refresh regardless of what they watched)";
-  return `held up to ${days} days`;
+  return `held up to ${plural(days, "day")}`;
 }
 
 /** 0..1 fraction → "50% — leans towards recent releases". */
@@ -95,7 +95,7 @@ export function recentCountGlobal(
 ): string | null {
   const count = num(settings, "recommendations.recent_count");
   if (count === null) return null;
-  return `${count} recent ${count === 1 ? "watch" : "watches"}`;
+  return plural(count, "recent watch", "recent watches");
 }
 
 /** The server's history mix as a preset name: "Balanced", or "Custom" when its two counts match none. */
@@ -109,7 +109,7 @@ export function historyMixGlobal(settings: Settings | undefined): string | null 
 export function maxSeedsGlobal(settings: Settings | undefined): string | null {
   const count = num(settings, "recommendations.max_seeds");
   if (count === null) return null;
-  return `${count} ${count === 1 ? "watch" : "watches"}`;
+  return plural(count, "watch", "watches");
 }
 
 /** The global cold-start choice, phrased for the caption under a row's inherit toggle. */

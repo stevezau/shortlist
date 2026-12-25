@@ -23,13 +23,13 @@ import {
   Bug,
   Check,
   ChevronDown,
-  ClipboardCopy,
   MessagesSquare,
   RefreshCw,
   Search,
   X,
 } from "lucide-react";
 
+import { CopyButton } from "@/components/copy-button";
 import { DownloadButton } from "@/components/download-button";
 import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
@@ -39,10 +39,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { api, apiErrorMessage } from "@/lib/api";
-import { useVersion } from "@/lib/queries";
+import { queryKeys, useVersion } from "@/lib/queries";
+import { scrollBehavior } from "@/lib/scroll-behavior";
 import { DISCUSSIONS_URL, newBugReportUrl } from "@/lib/support";
 import { verdictFor } from "@/lib/issue-verdicts";
-import { useCopy } from "@/lib/use-copy";
 import type {
   SupportHealth,
   SupportStatus,
@@ -68,6 +68,10 @@ interface CheckArgs {
   endpoint: string;
   section: string;
 }
+
+const SUPPORT_COPY_LABEL = "Copy for support";
+/** The failed copy's label where the text is on screen to select. */
+const SELECT_INSTEAD_LABEL = "Select the text and press Ctrl+C";
 
 interface Check {
   id: string;
@@ -356,15 +360,12 @@ export function IssuePage() {
   useEffect(() => {
     if (!scrollTo) return;
     // Deferred a frame: straight from the effect the just-committed panel is not laid out yet and the
-    // scroll does nothing. `matchMedia` and `scrollIntoView` are both missing in jsdom.
+    // scroll does nothing. `scrollIntoView` is missing in jsdom.
     const frame = requestAnimationFrame(() => {
-      const reduced =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches;
       // `start`, not `nearest`: nearest left the panel's input on the bottom edge of the viewport.
       document.getElementById(panelId(scrollTo.id))?.scrollIntoView?.({
         block: "start",
-        behavior: reduced ? "auto" : "smooth",
+        behavior: scrollBehavior(),
       });
     });
     return () => cancelAnimationFrame(frame);
@@ -378,7 +379,7 @@ export function IssuePage() {
       : [];
 
   const status = useQuery({
-    queryKey: ["support", "status"],
+    queryKey: queryKeys.supportStatus,
     queryFn: api.supportStatus,
     // The mode expires on its own, so a page left open would otherwise go on claiming the checks
     // are usable long after they started refusing.
@@ -388,7 +389,7 @@ export function IssuePage() {
   const toggle = useMutation({
     mutationFn: (on: boolean) =>
       on ? api.enableSupport() : api.disableSupport(),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["support"] }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.support }),
   });
 
   const enabled = status.data?.enabled ?? false;
@@ -592,44 +593,6 @@ function ModeBanner({
   );
 }
 
-/** Copies `text`; a function is only called on click, for text that has to be fetched first. */
-function CopyButton({
-  text,
-  label = "Copy for support",
-  copiedLabel = "Copied",
-  // The default suits text that is on screen to select.
-  failedLabel = "Select the text and press Ctrl+C",
-  size = "sm",
-}: {
-  text: string | (() => Promise<string>);
-  label?: string;
-  copiedLabel?: string;
-  failedLabel?: string;
-  size?: "sm" | "default";
-}) {
-  const { state, copy } = useCopy(2500);
-  return (
-    <Button
-      size={size}
-      variant="outline"
-      onClick={() => copy(typeof text === "function" ? text() : text)}
-    >
-      {state === "copied" ? (
-        <Check className="mr-2 h-4 w-4" aria-hidden="true" />
-      ) : (
-        <ClipboardCopy className="mr-2 h-4 w-4" aria-hidden="true" />
-      )}
-      <span aria-live="polite">
-        {state === "copied"
-          ? copiedLabel
-          : state === "error"
-            ? failedLabel
-            : label}
-      </span>
-    </Button>
-  );
-}
-
 /** A read that failed, boxed to sit where its panel would have. */
 function ErrorPanel({
   error,
@@ -736,7 +699,7 @@ function CheckPanel({ check }: { check: Check }) {
   );
 
   const result = useQuery({
-    queryKey: ["support", check.id, args],
+    queryKey: queryKeys.supportCheck(check.id, args),
     queryFn: () => check.run(args as CheckArgs),
     enabled: args !== null,
     retry: false,
@@ -756,7 +719,7 @@ function CheckPanel({ check }: { check: Check }) {
 
   // Shared across every panel by react-query's cache, so opening ten checks fetches this once.
   const hints = useQuery({
-    queryKey: ["support", "suggestions"],
+    queryKey: queryKeys.supportSuggestions,
     queryFn: api.supportSuggestions,
     enabled: needsPerson || needsTitle,
     staleTime: 5 * 60_000,
@@ -773,7 +736,7 @@ function CheckPanel({ check }: { check: Check }) {
   // The library picker for "read as a user". Its own query so a broken Plex connection costs this
   // control and not the panel — the field falls back to free text below.
   const libraries = useQuery({
-    queryKey: ["support", "libraries"],
+    queryKey: queryKeys.supportLibraries,
     queryFn: api.supportLibraries,
     enabled: check.needs === "read-as",
     staleTime: 5 * 60_000,
@@ -825,7 +788,7 @@ function CheckPanel({ check }: { check: Check }) {
             />
           ) : null}
           {typeof data?.text === "string" ? (
-            <CopyButton text={data.text} />
+            <CopyButton text={data.text} label={SUPPORT_COPY_LABEL} failedLabel={SELECT_INSTEAD_LABEL} />
           ) : null}
         </div>
       </div>
@@ -973,6 +936,7 @@ function CheckPanel({ check }: { check: Check }) {
           <div>
             <CopyButton
               label="Copy this failure"
+              failedLabel={SELECT_INSTEAD_LABEL}
               text={`${check.label}\n${apiErrorMessage(result.error, "Couldn’t run that check. Try again.")}`}
             />
           </div>
@@ -995,7 +959,7 @@ function CheckPanel({ check }: { check: Check }) {
 
 function HealthStrip() {
   const health = useQuery<SupportHealth>({
-    queryKey: ["support", "health"],
+    queryKey: queryKeys.supportHealth,
     queryFn: api.supportHealth,
     // It probes a live PMS and reads "last run" — both of which move while you sit here fixing
     // something. With no refetch at all, the first thing on the page froze at whatever was true
@@ -1029,7 +993,7 @@ function HealthStrip() {
             onClick={() => void health.refetch()}
           />
           {health.data?.text ? (
-            <CopyButton text={health.data.text} failedLabel="Couldn’t copy" />
+            <CopyButton text={health.data.text} label={SUPPORT_COPY_LABEL} />
           ) : null}
         </div>
       </div>

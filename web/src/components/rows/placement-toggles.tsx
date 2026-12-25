@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { useId } from "react";
 
 import {
   encode,
@@ -11,16 +12,6 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { WatchingAccountLink } from "@/components/watching-account-link";
 import type { Placement, User } from "@/lib/types";
-
-/** A stable, valid HTML id fragment from a switch's label — "Owner Library Recommended" →
- *  "owner-library-recommended". The label is human copy with spaces, which is not a legal `id` on
- *  its own; `aria-describedby` silently resolves to nothing if fed the raw label. */
-function slugify(label: string): string {
-  return label
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/(^-|-$)/g, "");
-}
 
 /** Collapsed by default — the grid should read on its own, and this is here for the "wait, who sees
  *  what?" moment. Native <details> so it is keyboard- and screen-reader-accessible with no library. */
@@ -77,6 +68,8 @@ export function PlacementToggles({
   users: User[];
   onChange: (placement: Placement, placementFriends: Placement) => void;
 }) {
+  // One cell at most is unavailable, so one description id serves the grid.
+  const unavailableId = useId();
   const owner = ownerName(users);
   const others = othersCount(users);
   const ownerLibrary = hasLibrary(placement);
@@ -103,7 +96,7 @@ export function PlacementToggles({
      *  be reached by keyboard or screen reader. */
     unavailable?: string,
   ) => {
-    const describedBy = unavailable ? `${slugify(label)}-why` : undefined;
+    const describedBy = unavailable ? unavailableId : undefined;
     return (
       <div className="flex justify-center">
         <Switch
@@ -168,32 +161,32 @@ export function PlacementToggles({
           <>
             {cell(
               sharedLibrary,
-              "Owner Library Recommended",
+              "Just me, Recommended shelf",
               () => {},
               "A shared row is a single collection on Plex, so its Recommended shelf setting can't differ per person. It follows Everyone else.",
             )}
             {cell(
               sharedLibrary,
-              "Friends Library Recommended",
+              "Everyone else, Recommended shelf",
               setSharedLibrary,
             )}
           </>
         ) : (
           <>
-            {cell(ownerLibrary, "Owner Library Recommended", (v) =>
+            {cell(ownerLibrary, "Just me, Recommended shelf", (v) =>
               onChange(encode(v, ownerHome), placementFriends),
             )}
-            {cell(friendsLibrary, "Friends Library Recommended", (v) =>
+            {cell(friendsLibrary, "Everyone else, Recommended shelf", (v) =>
               onChange(placement, encode(v, friendsHome)),
             )}
           </>
         )}
 
         <p className="text-sm">Home screen</p>
-        {cell(ownerHome, "Owner Home", (v) =>
+        {cell(ownerHome, "Just me, Home screen", (v) =>
           onChange(encode(ownerLibrary, v), placementFriends),
         )}
-        {cell(friendsHome, "Friends' Home", (v) =>
+        {cell(friendsHome, "Everyone else, Home screen", (v) =>
           onChange(placement, encode(friendsLibrary, v)),
         )}
       </div>

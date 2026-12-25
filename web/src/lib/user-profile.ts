@@ -1,4 +1,5 @@
 import type { User } from "@/lib/types";
+import { profileBlocksRows } from "@/lib/user-state";
 
 /** Plex restriction-profile helpers.
  *
@@ -22,8 +23,10 @@ export function profileName(user: User): string {
   return profileLabel(user.restriction_profile ?? "");
 }
 
-/** The one tooltip for an account Plex gives no row because of its Restriction Profile. */
+/** The one tooltip for an account's Restriction Profile. Only a restricted account goes without a row
+ *  for it (`profileBlocksRows`), so only that account is told so. */
 export function restrictedTitle(user: User): string {
+  if (!profileBlocksRows(user)) return `Plex lists a Restriction Profile (${profileName(user)}) for this account.`;
   return `Plex can't apply share filters to an account with a Restriction Profile (${profileName(user)}), so it gets no row. Set the profile to None in Plex to give them one.`;
 }
 

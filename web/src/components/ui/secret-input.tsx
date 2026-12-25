@@ -3,8 +3,6 @@ import type { InputHTMLAttributes } from "react";
 import { Input } from "@/components/ui/input";
 import { REDACTED } from "@/lib/constants";
 
-export { REDACTED };
-
 /**
  * Whether a secret field's current value must NOT be sent on save. A value left as the redacted
  * sentinel (the saved key showing as dots) or blank means "no change" — sending either would be a
