@@ -151,18 +151,18 @@ class StatusOut(PassthroughModel):
     seconds_remaining: int
 
 
-class HealthCheckOut(PassthroughModel):
+class SupportHealthCheckOut(PassthroughModel):
     name: str
     ok: bool
     detail: str
 
 
-class HealthOut(PassthroughModel):
-    checks: list[HealthCheckOut]
+class SupportHealthOut(PassthroughModel):
+    checks: list[SupportHealthCheckOut]
     text: str
 
 
-class TitleDeliveryOut(PassthroughModel):
+class SupportTitleDeliveryOut(PassthroughModel):
     """One row the title is in right now, judged by that row's own cap."""
 
     row: str
@@ -176,12 +176,12 @@ class TitleDeliveryOut(PassthroughModel):
     problem: bool
 
 
-class PastDeliveryOut(PassthroughModel):
+class SupportPastDeliveryOut(PassthroughModel):
     row: str
     until: str
 
 
-class TitleRowOut(PassthroughModel):
+class SupportTitleRowOut(PassthroughModel):
     """One person and one title: the watched record, the verdict and where it was delivered."""
 
     user: str
@@ -195,21 +195,21 @@ class TitleRowOut(PassthroughModel):
     cap_pct: float
     cap_source: str
     rewatch: bool
-    delivered: list[TitleDeliveryOut]
-    delivered_before: PastDeliveryOut | None
+    delivered: list[SupportTitleDeliveryOut]
+    delivered_before: SupportPastDeliveryOut | None
     problem: bool
 
 
-class TitleLookupOut(PassthroughModel):
+class SupportTitleLookupOut(PassthroughModel):
     query: str
-    rows: list[TitleRowOut]
+    rows: list[SupportTitleRowOut]
     flagged: list[str]
     flagged_detail: list[str]
     capped: bool
     text: str
 
 
-class PersonLibraryOut(PassthroughModel):
+class SupportPersonLibraryOut(PassthroughModel):
     section_key: str
     library: str
     titles_known: int
@@ -218,7 +218,7 @@ class PersonLibraryOut(PassthroughModel):
     ever_read: bool
 
 
-class PersonOut(PassthroughModel):
+class SupportPersonOut(PassthroughModel):
     slug: str
     display_name: str
     user_type: str
@@ -228,27 +228,27 @@ class PersonOut(PassthroughModel):
     restriction_profile: str
     watched_movies: int
     watched_shows: int
-    libraries: list[PersonLibraryOut]
+    libraries: list[SupportPersonLibraryOut]
     never_read: list[str]
     error: str | None
     muted_rows: list[int]
     text: str
 
 
-class LibraryOut(PassthroughModel):
+class SupportLibraryOut(PassthroughModel):
     key: str
     title: str
     type: str
     items: int
 
 
-class LibrariesOut(PassthroughModel):
-    libraries: list[LibraryOut]
+class SupportLibrariesOut(PassthroughModel):
+    libraries: list[SupportLibraryOut]
     error: str | None
     text: str
 
 
-class RowSettingOut(PassthroughModel):
+class SupportRowSettingOut(PassthroughModel):
     slug: str
     name: str
     enabled: bool
@@ -264,20 +264,20 @@ class RowSettingOut(PassthroughModel):
     unstarted_only: bool
 
 
-class RowSettingsOut(PassthroughModel):
-    rows: list[RowSettingOut]
+class SupportRowSettingsOut(PassthroughModel):
+    rows: list[SupportRowSettingOut]
     global_watched_pct: float
     text: str
 
 
-class SuggestedPersonOut(PassthroughModel):
+class SupportSuggestedPersonOut(PassthroughModel):
     slug: str
     display_name: str
     enabled: bool
 
 
-class SuggestionsOut(PassthroughModel):
-    people: list[SuggestedPersonOut]
+class SupportSuggestionsOut(PassthroughModel):
+    people: list[SupportSuggestedPersonOut]
     titles: list[str]
 
 
@@ -622,7 +622,7 @@ def _check(name: str, fn) -> dict:
         return {"name": name, "ok": False, "detail": detail}
 
 
-@_diagnostic("/support/health", HealthOut)
+@_diagnostic("/support/health", SupportHealthOut)
 def health(request: Request) -> dict:
     """The overview strip: is each moving part working, answered independently."""
     state = request.app.state
@@ -757,7 +757,7 @@ def _probe_last_run(session) -> tuple[bool, str]:
 # --------------------------------------------------------------------------------------------
 
 
-@_diagnostic("/support/title", TitleLookupOut)
+@_diagnostic("/support/title", SupportTitleLookupOut)
 def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_SEARCH_CHARS)) -> dict:
     """Where one title stands for every person: watched record, episodes, whether it counts, and delivery."""
     # A run log records how many titles a watch read returned but not which, so this fills that gap.
@@ -943,7 +943,7 @@ def title_lookup(request: Request, q: str = Query(min_length=1, max_length=MAX_S
 # --------------------------------------------------------------------------------------------
 
 
-@_diagnostic("/support/person/{slug}", PersonOut)
+@_diagnostic("/support/person/{slug}", SupportPersonOut)
 def person(request: Request, slug: str) -> dict:
     """One person's watch read, library by library. Separates a person who watches nothing from a library that
     refused their token.
@@ -1063,7 +1063,7 @@ def person(request: Request, slug: str) -> dict:
 # --------------------------------------------------------------------------------------------
 
 
-@_diagnostic("/support/libraries", LibrariesOut)
+@_diagnostic("/support/libraries", SupportLibrariesOut)
 def libraries(request: Request) -> dict:
     """Every library with its key, type and TMDB id coverage."""
     # A library whose type is not what people assume, or that holds far fewer titles than expected, is invisible
@@ -1112,7 +1112,7 @@ def libraries(request: Request) -> dict:
 # --------------------------------------------------------------------------------------------
 
 
-@_diagnostic("/support/rows", RowSettingsOut)
+@_diagnostic("/support/rows", SupportRowSettingsOut)
 def rows(request: Request) -> dict:
     """Every row's effective settings, with the source of each winning value (global default or per-row
     override).
@@ -2723,7 +2723,7 @@ def drift(request: Request) -> dict:
     }
 
 
-@_tool.get("/support/suggestions", response_model=SuggestionsOut)
+@_tool.get("/support/suggestions", response_model=SupportSuggestionsOut)
 def suggestions(request: Request) -> dict:
     """People and titles to offer as you type, for the checks that take a name.
 
