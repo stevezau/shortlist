@@ -110,9 +110,8 @@ def _distinct_wanted(demand: dict[str, dict]) -> int:
 
     DISTINCT, matching what `RequestReport.wanted` records when the run finishes — not a sum over
     rows. A title two rows both want is one title the owner does not have, and the allocator already
-    charges it one slot. Emitting the sum made the live progress line read 3,000 while the same run
-    recorded 1,000 on the way out, so the number appeared to move backwards as it ended (release
-    review 2026-08-18).
+    charges it one slot. A sum would count it twice, and the live progress line would disagree with
+    the number the finished run records.
     """
     return len({key for row_demand in demand.values() for key in row_demand})
 
@@ -262,9 +261,8 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     promoted = _promote_phase(ctx, to_promote, shared_to_promote, filters_ok, report)
 
     # Converge everything the promote phase could NOT reach. Promotion only ever writes flags for
-    # users in tonight's run, so a row belonging to anyone paused, disabled, deselected, errored,
-    # cancelled, or simply promoted by an older build keeps its flags forever. This walks the rest
-    # and takes them off the owner's Home — the one surface nothing can hide.
+    # users in tonight's run, so a row belonging to anyone paused, disabled, deselected, errored or
+    # cancelled keeps its flags. This walks the rest and takes them off the surfaces they should not hold.
     _emit(ctx, "Shortlist", "converging", {})
     # `users=[]` is the privacy-sync shape (rule 1: sweep + merge only). It has no authority to
     # DELETE anyone's collection — it was never given a roster to judge against, and its own contract
@@ -862,10 +860,9 @@ def _deliver_phase(
         started = time.monotonic()
         delivered = False
         try:
-            # PMS timeouts are retried at the DELIVERY write (idempotent) inside _run_user, so a Plex
-            # hiccup no longer re-runs the whole user's gather + ranking (which is what made a slow
-            # night catastrophic — a large production server run 3, 2026-07-19). A timeout that exhausts the delivery
-            # retries, or one from a non-delivery PMS read, falls through here and fails just this user.
+            # PMS timeouts are retried at the DELIVERY write (idempotent) inside _run_user, never by
+            # re-running the person's gather and ranking. A timeout that exhausts the delivery retries, or
+            # one from a non-delivery PMS read, falls through here and fails just this user.
             delivered = rows._run_user(
                 ctx,
                 user,
@@ -1008,8 +1005,9 @@ def _exclude_first_rows(
 
     With group labels on, `start_rows` is the start-of-run enumeration, `start_marked` the title markers read at the
     same moment (never the live listing, which already holds the new row), and the new row is credited with its owner's
-    group labels, which T4's `required` guarantees it carries. An account whose filter already enforces one of
-    them needs no write; a row whose owner has no code is credited nothing and gets its person label everywhere.
+    group labels, which it is guaranteed to carry: delivery deletes a row whose group labels do not persist. An account
+    whose filter already enforces one of them needs no write; a row whose owner has no code is credited nothing and
+    gets its person label everywhere.
     """
     started = time.monotonic()
     try:
@@ -1200,8 +1198,8 @@ def _leave_sharing_alone(ctx: EngineContext, user: UserProfile, remote: PlexTvUs
         )
         return
     if written:
-        # Audited like any other share write (rule 10): this one changes who can see what, and it is
-        # the only write in the run that widens rather than narrows.
+        # Audited like any other share write (rule 10): this one widens what an account sees, which only
+        # it and the group-label trim do.
         filter_flush.record_filter_write(ctx, report, user, written)
         _record_restored_restriction(ctx, user, written, report)
 
@@ -1337,7 +1335,7 @@ def _verify_filters_enforced(
     # attempts actually produced a reading — otherwise one type's success speaks for a type whose
     # whole budget went on failures, the run persists `filters_not_enforced: {}`, and the "Plex is
     # ignoring the privacy filter" card CLEARS while the leak is live. `attempts` is per type and
-    # this flag is one bool for the run, which is exactly how that slips past (review 2026-08-18).
+    # this flag is one bool for the run, which is exactly how that slips past.
     fully_covered = bool(seen_types) and (set(attempts) | skipped_types) <= seen_types
     report.filters_enforcement_measured = bool(report.filters_not_enforced) or fully_covered
 
@@ -1829,7 +1827,7 @@ def _promote_phase(
             continue
         if not filters_ok:
             # Say WHICH account blocked it and why — "a privacy sync failed this run" on its own
-            # explains nothing and is exactly what sent a beta user digging through logs.
+            # explains nothing.
             why = "; ".join(report.promotion_blockers) or (report.error or "the share-filter sync did not complete")
             logger.warning(
                 "{}: promotion skipped — the row stays hidden because Plex would not accept a share "
@@ -2114,26 +2112,20 @@ def _converged_row(section, collection, label: str, reason: str | None = None) -
 def converge_phase(
     ctx: EngineContext, promoted: set[int], report: RunReport, *, may_delete: bool | None = None
 ) -> None:
-    """Take every Shortlist row this run did NOT promote off the owner's Home.
+    """Take rows this run did not promote off the surfaces they should no longer hold.
 
-    Promotion is write-only and reaches a collection ONLY when its owner is in tonight's run. So a
-    row belonging to anyone paused, disabled, deselected in a scoped run, errored, cancelled — or
-    simply promoted by an older build with different rules — keeps whatever flags it last got, for
-    ever. That is how 5 other people's rows ended up parked on the owner's Home screen (a large production server,
-    2026-07-28): the user-type-aware promote landed on 2026-07-27, but nothing went back for the
-    collections it no longer visits.
+    Promotion is write-only and reaches a collection only when its owner is in tonight's run. So a
+    row belonging to anyone paused, disabled, deselected in a scoped run, errored or cancelled keeps
+    whatever flags it last got. For each such collection of ours:
 
-    Scope is deliberately narrow — ONLY `promotedToOwnHome`, and only ever clearing it:
+    * a paused person's row, or a switched-off shared row, comes off every surface;
+    * a row whose owner Shortlist no longer knows is deleted when ``may_delete`` and
+      ``ctx.may_delete_orphans`` both allow it, and otherwise comes off every surface;
+    * any other row comes off the owner's Home, unless it is the owner's own or a shared row placed
+      there. The owner is never restricted (rule 5), so no ``label!=`` exclude can hide a row there.
 
-    * It is the single surface with no defence. The owner is never restricted (rule 5), so no
-      `label!=` exclude can hide a row that lands there; every other surface is filtered per account.
-    * Clearing it is monotonically private, so it needs no `filters_ok` gate and cannot leak even
-      when run against a partially-understood server.
-
-    Anything wider — deleting orphans, converging Recommended, restoring a paused row — can make the
-    server LESS private if the picture is wrong, so it stays out until the desired state is derived
-    rather than inferred. Walks `plex.sections()` (every library), not `delivery_sections`, because a
-    row stranded in a library no enabled row still targets is exactly the case promotion cannot see.
+    Walks ``plex.sections()`` (every library), not ``delivery_sections``, because a row stranded in a
+    library no enabled row still targets is exactly the case promotion cannot see.
     """
     if not ctx.owner_slug:
         # No owner known (direct engine runs, some tests): every label would look foreign and we would
@@ -2199,22 +2191,17 @@ def converge_phase(
                 # clears it out of the Collections tab; demoting only takes it off the shelves and
                 # leaves it there.
                 #
-                # It does NOT clear the exclude. `privacy.prune` only ever removes shared labels and a
-                # person's own label from their own filter — private-row excludes are union-only by
-                # design — so `label!=shortlist_ghost` survives in every account's filter whether the
-                # collection is deleted or not. An earlier version of this comment claimed deleting
-                # was the only way to clear the filters, which was the stated reason for taking the
-                # irreversible option.
+                # Deleting does not by itself clear the exclude on other accounts' filters: the merge
+                # removes a private-row exclude only once the collection is gone AND its owner is
+                # recorded as departed (`privacy.sync_user_restrictions`).
                 #
                 # Gated on `may_delete_orphans` AND a non-empty roster, both deliberately. Deleting is
                 # the one irreversible action here, and "I could not read the users" is
                 # indistinguishable from "this user does not exist" — so an incomplete picture hides
-                # rather than destroys. Owner decision 2026-07-28: delete, but only when sure.
+                # rather than destroys.
                 # DELETE authority belongs to the CALLER, not the context. `ctx.may_delete_orphans`
-                # only says "the roster read succeeded, so the picture is complete" — it never said
-                # "this particular pass is entitled to destroy something". Every path reaching here
-                # inherited it, including `privacy.sync`, which documents itself as creating and
-                # deleting nothing and fires from routine mutations like disabling one person.
+                # only says "the roster read succeeded, so the picture is complete"; it does not say
+                # this particular pass is entitled to destroy something (`privacy.sync` is not).
                 own_slug = label[len(prefix) :].lower()
                 is_orphan = bool(known) and not label.lower().startswith(shared_prefix) and own_slug not in known
 
@@ -2336,7 +2323,7 @@ def _promote_one(
         recommended = spec.show_library
     else:
         # The OWNER's own collection — only the owner side of the placement. A managed user went
-        # with SHARED above, which is what Plex's own docs say and what this diff's test pins.
+        # with SHARED above, which is what Plex's own docs say.
         home = spec.show_home
         shared = False
         recommended = spec.show_owner_library
@@ -2394,13 +2381,9 @@ def _row_keys_by_slug(ctx: EngineContext, report: RunReport, section_key: str) -
     """row slug -> the Plex ratingKeys that row's collections have in this library: the DURABLE
     delivery ledger, with THIS run's own deliveries laid over the top.
 
-    The ledger is the base, not this run's report, on purpose. This used to read
-    `report.users[].placement_titles`, which only ever holds rows delivered by THE RUN IN PROGRESS —
-    so a `privacy.sync` (`engine_run(ctx, [])`, which is what the scheduled privacy-sync job and the
-    "Fix privacy" button both run) had an empty map, every group came out empty, and the whole
-    ordering pass silently did nothing. On a large production server that was 31 runs in one day reaching this code and
-    issuing not one move (2026-08-12). The ledger is written by past runs, so it answers the same
-    question for a run with no users at all.
+    The ledger is the base, not this run's report, on purpose: a run with no users (`engine_run(ctx, [])`,
+    every `privacy.sync`) delivered nothing, and still has a shelf to order. Past runs wrote the ledger,
+    so it answers for them too.
 
     The overlay of this run's own deliveries, and why it replays both the forget and the record steps
     in that order, lives in `live_delivered_keys` — this function is only about grouping the result
@@ -2456,10 +2439,9 @@ def _shelf_sequence(
     SET: one per person, nobody sees anyone else's, so their order among themselves is not a thing to
     maintain.
 
-    This replaces the group/cycle/refusal machinery that used to live here. That existed to sequence
-    many separate ``move(after=…)`` calls, and those are exactly what breaks Plex: an anchored move
-    halves the float gap between two hubs, so a shelf dies after ~50 of them. One sequence, realised
-    from the top, needs no sequencing of calls at all.
+    It is one sequence, not a series of ``move(after=…)`` calls: an anchored move halves the float gap
+    between two hubs, so a shelf dies after ~50 of them. ``place_rows`` builds the whole shelf from the
+    bottom instead.
     """
     placements: dict[str, HubAnchor] = {}
     for spec in rows_here:
@@ -2467,10 +2449,6 @@ def _shelf_sequence(
         # new hub at the BOTTOM, so a new row nothing positions starts out of sight. Opting out is
         # `enabled=False`, which the owner sets deliberately per row.
         #
-        # This replaced a per-LIBRARY default that also decided it, and decided it differently
-        # depending on whether any other library had been configured: with none configured it meant
-        # "top", and the moment one was, every unconfigured library silently meant "leave alone" —
-        # while the UI read "Wherever Plex puts them" in both cases.
         entry = spec.hub_anchors.get(key) or HubAnchor(to_top=True)
         if not entry.enabled:
             continue
@@ -2593,11 +2571,8 @@ def _shelf_sequence(
         other in the right sequence, and `place_rows` accumulates repeated markers for one anchor in
         sequence order, so repeating the head's marker realises the whole chain.
 
-        Walking the chain is what makes "after another row" work at all. It used to work by
-        INHERITANCE — a block with no marker fell into whatever bucket the block before it had left
-        open — and that mechanism was load-bearing for exactly this and silently wrong for everything
-        else: a row on Top after an anchored row landed under that row's collection. Emitting each
-        row's own marker fixed that and broke this, until the chain was resolved here instead.
+        Every block gets its own marker: a block without one would take whatever position the block
+        before it had.
 
         A chain that leads nowhere Shortlist places — the head is on Top, or names a row whose own
         placement is off, or one with nothing in this library yet — means the top of the shelf, in
