@@ -13,7 +13,7 @@ import threading
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Protocol, overload
 
 from loguru import logger
 from plexapi.library import LibrarySection
@@ -43,9 +43,17 @@ class NoWatchToken(RuntimeError):
 
 
 class HistorySource(Protocol):
-    def fetch(
-        self, user: UserProfile, *, min_completion: float, since: datetime | None = None
-    ) -> list[WatchedItem]: ...
+    """What a run and the server's watch sync ask of a source of watched titles."""
+
+    def fetch(self, user: UserProfile, *, min_completion: float) -> list[WatchedItem]: ...
+
+    def fetch_section(
+        self, user: UserProfile, section: LibrarySection, media_type: MediaType, *, since: datetime | None = None
+    ) -> WatchedRead: ...
+
+    def episode_dates(self, user: UserProfile, section: LibrarySection, show_keys: set[int]) -> dict[int, datetime]: ...
+
+    def log_unmatched_summary(self) -> None: ...
 
 
 class ShareTokenWatchSource:
@@ -106,9 +114,7 @@ class ShareTokenWatchSource:
         try:
             return self._plextv.home_user_server_token(user.plex_account_id)
         except Exception as e:
-            logger.warning(
-                "{}: no server token available ({}) — treating as no watch history", user.username, type(e).__name__
-            )
+            logger.warning("{}: no server token available ({})", user.username, type(e).__name__)
             return None
 
     def episode_dates(self, user: UserProfile, section: LibrarySection, show_keys: set[int]) -> dict[int, datetime]:
@@ -136,7 +142,7 @@ class ShareTokenWatchSource:
         media_type: MediaType,
         *,
         since: datetime | None = None,
-    ) -> list[WatchedItem]:
+    ) -> WatchedRead:
         """One library's watched titles for this user — the unit the server's cache syncs.
 
         Separate from `fetch` because the cache tracks a cursor PER (person, library): a single
@@ -225,26 +231,21 @@ class ShareTokenWatchSource:
                 len(people),
             )
 
-    def fetch(self, user: UserProfile, *, min_completion: float, since: datetime | None = None) -> list[WatchedItem]:
-        """Watched titles across every movie/show library, as this user.
+    def fetch(self, user: UserProfile, *, min_completion: float) -> list[WatchedItem]:
+        """Watched titles across every movie/show library, as this user. Always the complete read.
 
         ``min_completion`` needs no reconstruction here: ``unwatched=0`` already excludes a
         partially-watched movie (Plex counts a title watched only at ``viewCount>0``).
-
-        ``since`` makes this an INCREMENTAL read — only titles viewed at or after that moment. It is
-        a partial answer by construction: it cannot see a title that was un-watched, deleted, or whose
-        ``lastViewedAt`` never moved, so a caller that keeps a cache MUST still do a periodic full
-        read to reconcile. ``None`` (the default) is the complete read, and is what a direct engine
-        run always does — the engine holds no state between runs to be incremental against.
         """
         token = self._token_for(user)
         if token is None:
+            logger.warning("{}: treating them as having watched nothing", user.username)
             return []
         items: list[WatchedItem] = []
         for section in self._plex.sections():
             media_type = MediaType.MOVIE if section.type == "movie" else MediaType.SHOW
             try:
-                read = self._plex.watched_titles(section.key, media_type, token, since=since)
+                read = self._plex.watched_titles(section.key, media_type, token)
                 read = self._without_trailers(user, section, media_type, read)
                 items.extend(self._note_unmatched(user, section, read).items)
             except SectionNotShared:
@@ -258,12 +259,7 @@ class ShareTokenWatchSource:
                 logger.warning(
                     "{}: watched read failed for section {} ({})", user.username, section.key, type(e).__name__
                 )
-        logger.debug(
-            "{}: {} watched titles via share token{}",
-            user.username,
-            len(items),
-            f" since {since.isoformat()}" if since else "",
-        )
+        logger.debug("{}: {} watched titles via share token", user.username, len(items))
         return items
 
 
@@ -448,16 +444,24 @@ def ratings_policy(history: list[WatchedItem], threshold: float | None) -> Ratin
 _UNDATED = datetime(1970, 1, 1, tzinfo=UTC)
 
 
+@overload
+def as_utc(value: datetime) -> datetime: ...
+@overload
+def as_utc(value: None) -> None: ...
+def as_utc(value: datetime | None) -> datetime | None:
+    """``value`` with UTC named where it carries no zone; an aware value and None pass through unchanged."""
+    if value is None or value.tzinfo is not None:
+        return value
+    return value.replace(tzinfo=UTC)
+
+
 def _without_future_date(item: WatchedItem, now: datetime) -> WatchedItem:
     """The item, redated to the epoch when it is dated more than a day after `now`.
 
     Dropping it from the `newest` max alone would leave a negative `recency_days` and a weight above 1,
     so it would sort first; undated gives it the lowest weight instead.
     """
-    watched_at = item.watched_at
-    if watched_at.tzinfo is None:
-        watched_at = watched_at.replace(tzinfo=UTC)
-    if watched_at > now + FUTURE_WATCH_TOLERANCE:
+    if as_utc(item.watched_at) > now + FUTURE_WATCH_TOLERANCE:
         # Keep the original's timezone (or lack of one): the caller's max() can't compare naive with aware.
         return replace(item, watched_at=_UNDATED.replace(tzinfo=item.watched_at.tzinfo))
     return item

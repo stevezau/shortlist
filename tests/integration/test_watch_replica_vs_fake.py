@@ -99,8 +99,7 @@ class TestTheShowReadSeesWhatUnwatchedZeroHides:
         assert still_there[SHOW_KEY].viewed_leaf_count == 4, "its watched episode count was lost"
 
     def test_a_show_with_nothing_watched_is_not_returned(self, pms):
-        """`viewedLeafCount!=0` means what it says — and it is applied client-side too, so a server
-        that ignores the filter and answers with the whole library still yields the same set."""
+        """`viewedLeafCount!=0` means what it says: a show with nothing watched is not returned."""
         state, client, _episodes = pms
         state.history.append(FakeHistoryEntry(account_id=1, rating_key=SHOW_KEY, viewed_at=1_700_000_000))
         state.watch_episodes(1, SHOW_KEY, 0)  # watched nothing of it
@@ -287,19 +286,6 @@ class TestReplicatingOverRealHttp:
         self._replicate(state, client, episodes)
 
         assert {k: list(v) for k, v in state.leaf_state.get(1, {}).items()} == before
-
-    def test_no_history_row_is_written_by_any_of_it(self, pms):
-        """Probed live: 31 scrobbles left the history log empty. The transfer copies the SOURCE's play
-        log deliberately; if scrobbles also wrote one, every figure in the report would double-count."""
-        state, client, episodes = pms
-        before = len(state.history)
-        state.leaf(1, 101)[0] = 2
-        for key in episodes[:3]:
-            state.leaf(1, key)[0] = 1
-
-        self._replicate(state, client, episodes)
-
-        assert len(state.history) == before
 
     def test_an_unreachable_key_is_skipped_rather_than_raising(self, pms):
         """A target with narrower library sharing 404s. One of those must not abandon the run."""

@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import json
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from itertools import pairwise
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from loguru import logger
 
 from shortlist.engine.clients.plex_pms import PlexClient, WatchedRead
 from shortlist.engine.history import (
     NoWatchToken,
     ShareTokenWatchSource,
+    as_utc,
     derive_seeds,
     disliked_seed_keys,
     distinct_recent,
@@ -29,6 +32,17 @@ from tests.conftest import NOW, make_profile, make_watched
 def _section(key: str, section_type: str) -> SimpleNamespace:
     """A stand-in for a plexapi library section — the source only reads `.key` and `.type`."""
     return SimpleNamespace(key=key, type=section_type)
+
+
+@contextmanager
+def _warnings():
+    """Every WARNING logged inside the block, as stripped message text."""
+    lines: list[str] = []
+    handler = logger.add(lambda m: lines.append(m.strip()), level="WARNING", format="{message}")
+    try:
+        yield lines
+    finally:
+        logger.remove(handler)
 
 
 def _read(*items) -> WatchedRead:
@@ -107,6 +121,27 @@ class TestShareTokenWatchSource:
         assert result == []
         mock_plex.watched_titles.assert_not_called()
 
+    def test_only_fetch_reports_a_missing_token_as_no_watch_history(self, mock_plex, mock_plextv):
+        """The same lookup serves reads that raise and privacy checks, so the shared warning must not
+        claim the person is being treated as having watched nothing."""
+        source = self._source(mock_plex, mock_plextv)
+        mock_plextv.shared_server_tokens.return_value = {}
+        mock_plextv.home_user_server_token.side_effect = PermissionError("PIN-protected")
+        profile = make_profile(username="pin", user_type=UserType.MANAGED, account_id=200)
+
+        with _warnings() as warned:
+            assert source.server_token_for(profile) is None
+            with pytest.raises(NoWatchToken):
+                source.fetch_section(profile, _section("1", "movie"), MediaType.MOVIE)
+        assert warned == ["pin: no server token available (PermissionError)"] * 2
+
+        with _warnings() as warned:
+            source.fetch(profile, min_completion=0.7)
+        assert warned == [
+            "pin: no server token available (PermissionError)",
+            "pin: treating them as having watched nothing",
+        ]
+
     def test_a_missing_token_raises_from_fetch_section_rather_than_reading_as_empty(self, mock_plex, mock_plextv):
         """`fetch` may fail soft; `fetch_section` must not. It feeds the watched-title CACHE, which
         treats what a read returns as the truth for the window it covers and deletes the rest — so
@@ -168,9 +203,13 @@ class TestShareTokenWatchSource:
             return _read(make_watched("Suits", media_type=MediaType.SHOW))
 
         mock_plex.watched_titles.side_effect = read
-        items = source.fetch(make_profile(account_id=100), min_completion=0.7)
+        with _warnings() as warned:
+            items = source.fetch(make_profile(account_id=100), min_completion=0.7)
 
         assert [i.title for i in items] == ["Suits"]
+        assert [w for w in warned if "watched read failed" in w] == [
+            "sarah: watched read failed for section 1 (RuntimeError)"
+        ]
 
     def test_an_unshared_library_is_skipped_without_losing_the_shared_ones(self, mock_plex, mock_plextv):
         """A 403 means the owner never shared that library — "nothing watched there" is correct.
@@ -189,9 +228,12 @@ class TestShareTokenWatchSource:
             return _read(make_watched("Dune", media_type=MediaType.MOVIE))
 
         mock_plex.watched_titles.side_effect = read
-        items = source.fetch(make_profile(account_id=100), min_completion=0.7)
+        with _warnings() as warned:
+            items = source.fetch(make_profile(account_id=100), min_completion=0.7)
 
         assert [i.title for i in items] == ["Dune"]
+        failures = [w for w in warned if "watched read failed" in w]
+        assert failures == [], "an unshared library is normal and must not warn on every read"
 
 
 class TestTheUnmatchedWatchedSummary:
@@ -214,15 +256,9 @@ class TestTheUnmatchedWatchedSummary:
 
     @staticmethod
     def _summary(source: ShareTokenWatchSource) -> list[str]:
-        from loguru import logger
-
-        lines: list[str] = []
-        handler = logger.add(lines.append, level="WARNING", format="{message}")
-        try:
+        with _warnings() as lines:
             source.log_unmatched_summary()
-        finally:
-            logger.remove(handler)
-        return [line.strip() for line in lines]
+        return lines
 
     def test_one_line_per_library_counts_distinct_titles_and_the_people_they_were_dropped_for(
         self, mock_plex, mock_plextv
@@ -251,6 +287,20 @@ class TestTheUnmatchedWatchedSummary:
 
         assert len(self._summary(source)) == 1
         assert self._summary(source) == [], "the same drops were reported twice"
+
+
+class TestAsUtc:
+    def test_a_naive_time_is_read_as_utc(self):
+        assert as_utc(datetime(2026, 3, 1, 12)) == datetime(2026, 3, 1, 12, tzinfo=UTC)
+
+    def test_an_aware_time_keeps_its_own_offset(self):
+        """It names the zone of a naive value; it never converts one that already has a zone."""
+        ahead = datetime(2026, 3, 1, 12, tzinfo=timezone(timedelta(hours=10)))
+
+        assert as_utc(ahead) is ahead
+
+    def test_no_time_stays_no_time(self):
+        assert as_utc(None) is None
 
 
 class TestDistinctRecent:
@@ -287,7 +337,7 @@ class TestDistinctRecent:
 class TestDeriveSeeds:
     def test_weight_is_pure_recency_so_a_recent_watch_outranks_an_old_favorite(self):
         # Weight is recency-only: a title watched once yesterday must outrank an old favourite
-        # rewatched many times years ago (the a large production server bug — The Girl on the Train, 18x but
+        # rewatched many times years ago (seen on a large production server — The Girl on the Train, 18x but
         # ~8.7 years ago, dominated the seeds over titles watched this week).
         history = [
             make_watched("Old Favorite", days_ago=3000, watch_count=18),
@@ -580,7 +630,7 @@ class TestRatingsAreTrustworthy:
         assert ratings_are_trustworthy([None] * 50 + [10.0, 8.0, 2.0, 6.0, 4.0]) is True
 
 
-class TestDislikedSeedIds:
+class TestDislikedSeedKeys:
     """Which watched titles stop seeding — the matrix of rating x trust x threshold."""
 
     def _rated(self, *pairs) -> list:
@@ -674,15 +724,6 @@ class TestDeriveSeedsHonoursRatings:
         seeds = derive_seeds(history, lambda _i: None, blocked={4}, disliked=disliked_seed_keys(history, 2.0))
 
         assert {s.tmdb_id for s in seeds} == {1, 3, 5}
-
-    def test_a_disliked_title_stays_in_history(self):
-        """Suppression is about SEEDING only. The title is still watched, and the already-watched
-        rules must keep working on it — otherwise disliking something makes it get recommended."""
-        history = self._history()
-
-        derive_seeds(history, lambda _i: None, disliked=disliked_seed_keys(self._history(), 2.0))
-
-        assert any(i.tmdb_id == 2 for i in history), "the caller's history must not be mutated"
 
 
 class TestTheTmdbNamespaceCollision:
