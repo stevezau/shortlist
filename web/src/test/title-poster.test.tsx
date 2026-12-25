@@ -29,6 +29,8 @@ describe("TitlePoster", () => {
   it("a pick uses the local PMS proxy and an inbox title uses the TMDB CDN", () => {
     // One component, two sources — so the pick list and the request inbox cannot drift apart.
     const { container: pickBox } = render(<TitlePoster ratingKey={575662} />);
+    // The exact address: the proxy keeps the owner's Plex token on the server (plex-safety rule 9), and an
+    // `<img src>` is the most quotable URL in a browser (history, referrers, extensions).
     expect(pickBox.querySelector("img")).toHaveAttribute(
       "src",
       "/api/picks/575662/poster",
@@ -40,16 +42,6 @@ describe("TitlePoster", () => {
     expect(inboxBox.querySelector("img")).toHaveAttribute(
       "src",
       "https://image.tmdb.org/t/p/w154/abc.jpg",
-    );
-  });
-
-  it("keeps the owner's Plex token out of the browser entirely", () => {
-    // The proxy exists so the token stays server-side (plex-safety rule 9). An `<img src>` is the
-    // single most quotable URL in a browser — history, referrers, extensions.
-    const { container } = render(<TitlePoster ratingKey={575662} />);
-
-    expect(container.querySelector("img")!.getAttribute("src")).not.toMatch(
-      /token/i,
     );
   });
 
