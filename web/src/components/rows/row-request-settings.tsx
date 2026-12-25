@@ -57,11 +57,11 @@ import {
 import type { RowSonarrMonitor } from "@/lib/sonarr-monitor";
 import { asSeasonCount } from "@/lib/sonarr-monitor";
 import type { PlexLibrary, Settings } from "@/lib/types";
+import { MAX_REQUESTS_PER_RUN } from "@/lib/constants";
 
 // The server's bounds on a row's request fields (`row_editing.py`). Where it sets no ceiling, the
 // server-wide setting's own.
 const MAX_RATING = 10;
-const MAX_PER_ROW = 100;
 const MAX_DEMAND = 1000;
 const MAX_YEAR = 2999;
 
@@ -353,7 +353,7 @@ export function RowRequestSettings({
         <NumberInput
           id="row-req-max"
           min={0}
-          max={MAX_PER_ROW}
+          max={MAX_REQUESTS_PER_RUN}
           value={input.req_max_per_row ?? 0}
           onCommit={(req_max_per_row) => set({ req_max_per_row })}
         />

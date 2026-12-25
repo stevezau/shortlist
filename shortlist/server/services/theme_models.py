@@ -11,7 +11,7 @@ from typing import Literal
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
-from shortlist.engine.models import MediaType, RowLimits
+from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR, MediaType, RowLimits
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Theme
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
@@ -24,7 +24,6 @@ REASON_MAX = 160
 TAGS_MAX = 20
 GENRES_MAX = 10
 PICKS_MAX = 200
-YEAR_MIN, YEAR_MAX = 1850, 2200
 
 
 class TagIO(PassthroughModel):
@@ -48,8 +47,8 @@ class RulesIO(PassthroughModel):
     """A theme's hard limits. A missing or null one is no limit."""
 
     max_runtime: int | None = Field(default=None, ge=1)
-    min_year: int | None = Field(default=None, ge=YEAR_MIN, le=YEAR_MAX)
-    max_year: int | None = Field(default=None, ge=YEAR_MIN, le=YEAR_MAX)
+    min_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
+    max_year: int | None = Field(default=None, ge=MIN_TITLE_YEAR, le=MAX_TITLE_YEAR)
     min_rating: float | None = Field(default=None, ge=0, le=10)
     min_votes: int | None = Field(default=None, ge=0)
 

@@ -18,7 +18,15 @@ from loguru import logger
 
 from shortlist.engine.clients.tmdb import TmdbClient
 from shortlist.engine.curator.base import Curator, taste_summary
-from shortlist.engine.models import MediaType, RowLimits, UserProfile, slugify
+from shortlist.engine.models import (
+    MAX_RUNTIME_MINUTES,
+    MAX_TITLE_YEAR,
+    MIN_TITLE_YEAR,
+    MediaType,
+    RowLimits,
+    UserProfile,
+    slugify,
+)
 from shortlist.engine.picker import sanitise_ai_reason
 from shortlist.engine.seasons import CollectionReader
 from shortlist.engine.taste import RECENT_TITLES_MAX
@@ -31,8 +39,6 @@ from shortlist.server.services.theme_models import (
     PICKS_MAX,
     REASON_MAX,
     TAGS_MAX,
-    YEAR_MAX,
-    YEAR_MIN,
 )
 
 __all__ = [
@@ -82,7 +88,6 @@ PREVIEW_MAX_DETAILS = 400
 _MAX_TITLES = 60
 _MAX_TAGS = 10
 _MAX_PHRASE = 120
-_MAX_RUNTIME = 600
 _MEDIA_NAMES = {"movie": MediaType.MOVIE, "show": MediaType.SHOW}
 
 
@@ -546,12 +551,12 @@ def _rules(value: object) -> RowLimits:
     """
     raw = value if isinstance(value, dict) else {}
     runtime = _number(raw.get("max_runtime"), int)
-    min_year = _bounded(_number(raw.get("min_year"), int), YEAR_MIN, YEAR_MAX)
-    max_year = _bounded(_number(raw.get("max_year"), int), YEAR_MIN, YEAR_MAX)
+    min_year = _bounded(_number(raw.get("min_year"), int), MIN_TITLE_YEAR, MAX_TITLE_YEAR)
+    max_year = _bounded(_number(raw.get("max_year"), int), MIN_TITLE_YEAR, MAX_TITLE_YEAR)
     if min_year is not None and max_year is not None and min_year > max_year:
         min_year = max_year = None
     return RowLimits(
-        max_runtime=None if runtime is None or runtime <= 0 else min(runtime, _MAX_RUNTIME),
+        max_runtime=None if runtime is None or runtime <= 0 else min(runtime, MAX_RUNTIME_MINUTES),
         min_year=min_year,
         max_year=max_year,
         min_rating=_bounded(_number(raw.get("min_rating"), float), 0, 10),

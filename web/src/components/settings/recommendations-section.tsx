@@ -49,6 +49,12 @@ import {
   REFRESH_DAYS_DEFAULT,
   RECENCY_DEFAULT,
   WATCHED_PCT_DEFAULT,
+  MAX_MAX_SEEDS,
+  MAX_MIN_HISTORY,
+  MAX_RECENT_COUNT,
+  MIN_GLOBAL_MAX_SEEDS,
+  MIN_MIN_HISTORY,
+  MIN_RECENT_COUNT,
 } from "@/lib/constants";
 import { mixModeLine } from "@/lib/history-mix";
 import { useSettingDefaults } from "@/lib/queries";
@@ -418,8 +424,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
               <div className="flex items-center gap-2">
                 <NumberInput
                   id="max-seeds"
-                  min={5}
-                  max={100}
+                  min={MIN_GLOBAL_MAX_SEEDS}
+                  max={MAX_MAX_SEEDS}
                   value={maxSeeds}
                   onCommit={setMaxSeeds}
                   className="w-24"
@@ -441,8 +447,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <div className="flex items-center gap-2">
                   <NumberInput
                     id="recent-count"
-                    min={1}
-                    max={25}
+                    min={MIN_RECENT_COUNT}
+                    max={MAX_RECENT_COUNT}
                     value={recentCount}
                     onCommit={setRecentCount}
                     className="w-24"
@@ -568,8 +574,8 @@ export function RecommendationsSection({ settings }: { settings: Settings }) {
                 <NumberInput
                   id="min-history"
 
-                  min={1}
-                  max={100}
+                  min={MIN_MIN_HISTORY}
+                  max={MAX_MIN_HISTORY}
                   value={minHistory}
                   onCommit={setMinHistory}
                   className="w-24"
