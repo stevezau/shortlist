@@ -9,7 +9,7 @@ import {
   ShieldCheck,
   Users as UsersIcon,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router";
 
 import { CronPicker } from "@/components/cron-picker";
@@ -26,6 +26,7 @@ import {
 } from "@/components/jobs/job-live";
 import { JobRow } from "@/components/jobs/job-row";
 import { MutationAlert } from "@/components/mutation-alert";
+import { SaveStatus } from "@/components/save-status";
 import { NightlyRunCard } from "@/components/jobs/nightly-run-card";
 import { RowSchedules } from "@/components/jobs/row-schedules";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -179,49 +180,63 @@ function SchedulePanel({ entry }: { entry: JobCatalogEntry }) {
   // that made the off switch appear only once some other frequency had been saved — on a default
   // install there was no off control at all, for the one job the code goes out of its way to let you
   // switch off (scheduler._register_sync_check).
-  if (entry.schedule_optional) {
-    // A failed fetch is not a slow one. Treating them alike left a permanent skeleton where the off
-    // switch belongs — the only control on this page that could get stuck with no way back.
-    if (schedule.isError) {
-      return (
-        <p role="alert" className="text-sm text-destructive-text">
-          Couldn&rsquo;t load this schedule, so it can&rsquo;t be changed here
-          right now.{" "}
-          <button
-            type="button"
-            onClick={() => schedule.refetch()}
-            className="underline underline-offset-4"
-          >
-            Try again
-          </button>
-        </p>
-      );
-    }
-    if (!schedule.data) return <Skeleton className="h-8 w-72" />;
-    const job = schedule.data.jobs.find((j) => j.kind === entry.kind);
+  const source = entry.schedule_optional ? schedule : settings;
+  // Until the saved value has arrived there is nothing to show: an empty picker reads as a saved
+  // choice. A failed fetch is not a slow one, so it gets its own message and a way back.
+  if (!source.data) {
+    if (!source.isError) return <Skeleton className="h-8 w-72" />;
     return (
-      <div className="space-y-2">
-        <CronPicker
-          value={job?.cron ?? ""}
-          onChange={save}
-          blankLabel="Off"
-          // The way back from Off. The cron comes from the server so the SPA never holds a second
-          // copy of it, and picking it saves `null` rather than a cron, so the setting goes back to
-          // inheriting the built-in time instead of pinning today's value of it.
-          defaultCron={job?.default_cron ?? ""}
-          onRestoreDefault={() => save(null)}
-        />
-        <p className="text-xs text-muted-foreground">
-          Off means it never runs on its own. The button on this row still works.
-        </p>
-      </div>
+      <p role="alert" className="text-sm text-destructive-text">
+        Couldn&rsquo;t load this schedule, so it can&rsquo;t be changed here
+        right now.{" "}
+        <button
+          type="button"
+          onClick={() => source.refetch()}
+          className="underline underline-offset-4"
+        >
+          Try again
+        </button>
+      </p>
     );
   }
 
+  const job = schedule.data?.jobs.find((j) => j.kind === entry.kind);
   const stored =
-    ((settings.data ?? {})[entry.schedule_setting] as string | undefined) ?? "";
+    (settings.data?.[entry.schedule_setting] as string | undefined) ?? "";
 
-  return <CronPicker value={stored} onChange={save} blankLabel={blankLabel} />;
+  return (
+    <div className="space-y-2">
+      {entry.schedule_optional ? (
+        <>
+          <CronPicker
+            value={job?.cron ?? ""}
+            onChange={save}
+            blankLabel="Off"
+            // The way back from Off. The cron comes from the server so the SPA never holds a second
+            // copy of it, and picking it saves `null` rather than a cron, so the setting goes back to
+            // inheriting the built-in time instead of pinning today's value of it.
+            defaultCron={job?.default_cron ?? ""}
+            onRestoreDefault={() => save(null)}
+          />
+          <p className="text-xs text-muted-foreground">
+            Off means it never runs on its own. The button on this row still works.
+          </p>
+        </>
+      ) : (
+        <CronPicker value={stored} onChange={save} blankLabel={blankLabel} />
+      )}
+      <SaveStatus
+        isPending={saveSettings.isPending}
+        isError={saveSettings.isError}
+        error={saveSettings.error}
+        saved={saveSettings.isSuccess}
+        onRetry={() => {
+          const cron = saveSettings.variables?.[entry.schedule_setting];
+          if (cron !== undefined) save(cron as string | null);
+        }}
+      />
+    </div>
+  );
 }
 
 /**
@@ -291,8 +306,10 @@ export function JobsPanel() {
 
   // One EventSource for the whole page (rules/frontend.md); the two sync jobs read the slice of
   // `sync.*` events carrying their own `kind`. `null` = idle, so no bar shows until a run starts.
-  const [watchedProgress, setWatchedProgress] =
-    useState<SyncProgressEvent | null>(null);
+  // `heardAt` is when the last progress event arrived, to tell a newer catalogue answer from an older one.
+  const [watchedProgress, setWatchedProgress] = useState<
+    (SyncProgressEvent & { heardAt: number }) | null
+  >(null);
   const [usersProgress, setUsersProgress] = useState<SyncProgressEvent | null>(
     null,
   );
@@ -308,7 +325,12 @@ export function JobsPanel() {
   useSSE({
     onSyncProgress: (event) => {
       if (event.kind === "watched") {
-        setWatchedProgress(event);
+        // A run has just appeared. Ask the catalogue again, dropping any request already on its way:
+        // one sent before the job started would report it idle and take the bar down.
+        if (watchedProgress === null) {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.jobsCatalog });
+        }
+        setWatchedProgress({ ...event, heardAt: Date.now() });
         setWatchedResult(null); // a fresh run supersedes the last result line
       } else if (event.kind === "users") {
         setUsersProgress(event);
@@ -329,13 +351,6 @@ export function JobsPanel() {
     },
   });
 
-  const settings = useSettings();
-  const saveSettings = useSaveSettings();
-  const watchCron = ((settings.data ?? {})["sync.watch_cron"] as string) ?? "";
-  const usersCron = ((settings.data ?? {})["sync.users_cron"] as string) ?? "";
-  const watchBlankLabel = useBuiltInScheduleLabel("sync.history");
-  const usersBlankLabel = useBuiltInScheduleLabel("sync.users");
-
   // Every job's action lives here rather than inside its panel: the button is on the ROW, which
   // stays visible when the panel is closed.
   const invalidateJobs = () =>
@@ -344,6 +359,21 @@ export function JobsPanel() {
     mutationFn: api.syncWatched,
     onSettled: invalidateJobs,
   });
+  // The stream replays nothing, so a dropped connection loses `sync.finished`. A catalogue answer
+  // newer than the last progress event that shows the job idle means the run is over.
+  const history = catalog.data?.find((e) => e.kind === "sync.history");
+  const missedFinish =
+    watchedProgress !== null &&
+    history !== undefined &&
+    history.running + history.queued === 0 &&
+    catalog.dataUpdatedAt > watchedProgress.heardAt;
+  const resetSyncWatched = syncWatched.reset;
+  useEffect(() => {
+    if (!missedFinish) return;
+    setWatchedProgress(null);
+    // Or the row would go on saying "Sync started"; its last outcome is what to read now.
+    resetSyncWatched();
+  }, [missedFinish, resetSyncWatched]);
   const syncUsers = useMutation({
     mutationFn: api.syncUsers,
     onSettled: () => {
@@ -522,15 +552,7 @@ export function JobsPanel() {
                     <SyncUsersLive syncUsers={syncUsers} usersProgress={usersProgress} />
                   ) : null
                 }
-                panel={
-                  <CronPicker
-                    value={usersCron}
-                    blankLabel={usersBlankLabel}
-                    onChange={(cron) =>
-                      saveSettings.mutate({ "sync.users_cron": cron })
-                    }
-                  />
-                }
+                panel={<SchedulePanel entry={entryFor("sync.users")} />}
               />
 
               <JobRow
@@ -554,15 +576,7 @@ export function JobsPanel() {
                     />
                   ) : null
                 }
-                panel={
-                  <CronPicker
-                    value={watchCron}
-                    blankLabel={watchBlankLabel}
-                    onChange={(cron) =>
-                      saveSettings.mutate({ "sync.watch_cron": cron })
-                    }
-                  />
-                }
+                panel={<SchedulePanel entry={entryFor("sync.history")} />}
               />
 
               <JobRow
