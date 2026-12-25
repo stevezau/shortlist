@@ -13,7 +13,7 @@ from tests.conftest import make_profile
 
 
 def _sweep_that_deletes(monkeypatch) -> MagicMock:
-    def sweep(plex, config, *, markers, dry_run, deleted):
+    def sweep(plex, config, *, markers, dry_run, deleted, on_delete):
         deleted["gone"] = ["An unhideable row"]
 
     spy = MagicMock(side_effect=sweep)

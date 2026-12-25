@@ -45,7 +45,7 @@ class TestTheAuditSurvivesAFailedRun:
     def test_what_the_sweep_deleted_is_on_the_callers_report_when_a_later_read_raises(
         self, ctx: EngineContext, monkeypatch
     ):
-        def sweep(plex, config, *, markers, dry_run, deleted):
+        def sweep(plex, config, *, markers, dry_run, deleted, on_delete):
             deleted["sarah"] = ["Picked for You"]
 
         monkeypatch.setattr(pipeline_mod, "sweep_broken_rows", sweep)
@@ -185,7 +185,7 @@ class TestErrorTextIsRedacted:
         halloween = RowSeason("halloween", "Halloween", "🎃", date(2026, 10, 31))
         ctx.config.rows = [RowSpec(slug="s", name_template="S", size=5, season=halloween)]
         ctx.config.seasons = dict(seasons.BUILTIN_SEASONS)
-        monkeypatch.setattr(pipeline_mod.seasons_mod, "load_titles", _boom)
+        monkeypatch.setattr(run_inputs.seasons_mod, "load_titles", _boom)
 
         lines = _logged(lambda: run_inputs.load_season_titles(ctx, [make_profile("sarah")], {}))
 
