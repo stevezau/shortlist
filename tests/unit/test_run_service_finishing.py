@@ -9,16 +9,15 @@ from pathlib import Path
 
 import pytest
 from sqlalchemy.exc import OperationalError
+from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.api.schemas_events import RunFinishedEvent, RunProgressEvent
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Job, Run, User
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.services import run_service as run_service_mod
 from shortlist.server.services.run_service import RunService
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.sse import EventBus
 from shortlist.server.settings_store import SettingsStore
-from tests.db_helpers import disposing_engine
 from tests.integration.api_events_support import assert_declared
 
 
@@ -33,14 +32,11 @@ class _RecordingBus(EventBus):
 
 
 @pytest.fixture
-def service(tmp_path: Path) -> Iterator[RunService]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine:
-        sessions = make_session_factory(engine)
-        with sessions() as session:
-            session.add(User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True))
-            session.commit()
-        yield RunService(sessions, _RecordingBus(), SecretBox(tmp_path))
+def service(seeded_sessions: sessionmaker, tmp_path: Path) -> Iterator[RunService]:
+    with seeded_sessions() as session:
+        session.add(User(plex_account_id=555000100, username="sarah", slug="sarah", enabled=True))
+        session.commit()
+    yield RunService(seeded_sessions, _RecordingBus(), SecretBox(tmp_path))
 
 
 def _queued_run(service: RunService) -> int:

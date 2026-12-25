@@ -292,8 +292,7 @@ class TestRequestsFoundNothing:
         assert "100 of 400 checks" in result["body"]
         # Not "of the 400 titles people wanted": `pool_size` is a sum of per-row checks, so on a
         # multi-row run it double-counts a title two rows share, while the `wanted` on the same
-        # card is distinct. Calling both "titles wanted" made them contradict each other in print
-        # (release review 2026-08-18).
+        # card is distinct. Calling both "titles wanted" made them contradict each other in print.
         assert "titles people wanted" not in result["body"]
         assert "looks further" in result["body"], "the actionable half: the gate never saw the rest"
 
@@ -1180,7 +1179,7 @@ class TestRowsWithNoNameForNewcomers:
 
 
 class TestTheEnforcementAlertCanClearItself:
-    """Architecture review, 2026-08-18. `filters_not_enforced` was written to run stats only when
+    """`filters_not_enforced` was once written to run stats only when
     NON-EMPTY, while the notification reads the newest run carrying the key — so one
     bad night pinned an error-severity, undismissable card through 49 clean runs afterwards. The
     sibling check (`unhideable_rows`) already solved this by writing on every MEASURED run."""

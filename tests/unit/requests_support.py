@@ -82,9 +82,6 @@ class FakeArr:
     def excluded_tmdb_ids(self) -> set[int]:
         return set(self._excluded)
 
-    def library_tvdb_ids(self) -> set[int]:
-        return set(self._present)
-
     def library_ids(self) -> tuple[set[int], set[int]]:
         return set(self._present), set(self._present_tmdb)
 

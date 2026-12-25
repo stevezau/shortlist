@@ -1533,7 +1533,7 @@ class TestRowsDifferingOnlyByLimitsShareOneGather:
         assert picks["old"] == [10, 11, 12, 13, 14, 15]
         assert picks["older"] == [10, 11, 12]
 
-    def test_the_limited_pool_is_labelled_and_the_log_names_the_person_and_row(self, ctx, mock_plextv):
+    def test_the_limits_log_line_names_the_person_and_row_with_its_counts(self, ctx, mock_plextv):
 
         with captured_messages("INFO") as lines:
             self._run(ctx, mock_plextv, [self._row("all"), self._row("old", max_year=2000)])

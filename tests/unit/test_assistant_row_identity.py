@@ -30,7 +30,7 @@ from shortlist.server.db.models import (
 from shortlist.server.services.row_editing import CollectionIn
 from shortlist.server.services.row_mutations import create_row_in_session, delete_row_in_session
 from shortlist.server.services.secrets import SecretBox
-from tests.db_helpers import create_schema, disposing_engine
+from tests.db_helpers import app_memory_sessions, create_schema, disposing_engine
 
 
 @pytest.fixture
@@ -240,9 +240,7 @@ def test_retained_delivery_snapshot_reserves_the_deleted_row_slug(row_identity_w
 def test_personal_history_reservation_matches_exact_slug_keys(suffix):
     from shortlist.server.services.row_editing import unique_slug
 
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        sessions = sessionmaker(engine)
+    with app_memory_sessions() as sessions:
         slug = f"history_{suffix}"
         with sessions() as session:
             person = User(plex_account_id=12, username="Person", slug="person")

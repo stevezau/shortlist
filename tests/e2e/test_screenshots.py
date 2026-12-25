@@ -29,9 +29,6 @@ from tests.fakes.fake_plex import FakePlexState
 pytestmark = pytest.mark.e2e
 
 LOAD = 20_000
-#: The server picker probes every address Plex advertises, including one that is deliberately
-#: unreachable — proving that means waiting out a connection timeout, not a page load.
-PROBE = 90_000
 VIEWPORT = {"width": 1440, "height": 950}
 
 
@@ -476,7 +473,7 @@ def test_capture_wizard_screenshot(fresh_shot_page: Page, fresh_app: ShortlistAp
     expect(page.get_by_role("heading", name="Connect Plex")).to_be_visible()
     page.get_by_role("button", name="Sign in with Plex").click()
     expect(page.get_by_role("button", name="Sign in with Plex")).to_have_count(0, timeout=LOAD)
-    expect(page.get_by_text(FakePlexState.friendly_name, exact=True).first).to_be_visible(timeout=PROBE)
+    expect(page.get_by_text(FakePlexState.friendly_name, exact=True).first).to_be_visible(timeout=LOAD)
     expect(page.locator("button", has_text=pms_url).first).to_be_enabled(timeout=LOAD)
     # The picker preselects the address that answered and runs the checks itself; "Run checks" now
     # lives under a closed "Advanced" section, so clicking it would wait for a button nobody sees.

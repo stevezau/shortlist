@@ -135,7 +135,7 @@
     "tests/e2e/test_users_runs_e2e.py::TestRuns::test_a_run_started_from_the_ui_lands_in_runs_with_per_user_rows": 12.264688585884869,
     "tests/e2e/test_users_runs_e2e.py::TestRuns::test_a_users_picks_explain_themselves": 4.514184262021445,
     "tests/e2e/test_users_runs_e2e.py::TestRuns::test_run_detail_shows_what_changed": 7.236450959928334,
-    "tests/e2e/test_users_runs_e2e.py::TestRuns::test_the_jess_gets_the_cold_start_row_and_says_so": 5.612259703018935,
+    "tests/e2e/test_users_runs_e2e.py::TestRuns::test_a_person_with_no_history_gets_the_cold_start_row_and_says_so": 5.612259703018935,
     "tests/e2e/test_users_runs_e2e.py::TestTheOwnerIsAUserToo::test_a_server_where_only_the_owner_is_enabled_still_builds_a_row": 3.274468590010656,
     "tests/e2e/test_users_runs_e2e.py::TestTheOwnerIsAUserToo::test_the_owners_row_is_excluded_on_every_share_plex_will_accept_one_for": 5.073079998983303,
     "tests/e2e/test_users_runs_e2e.py::TestUsers::test_a_paused_user_is_skipped_by_the_next_run": 3.453560091002146,

@@ -8,21 +8,16 @@ from sqlalchemy.orm import Session
 from shortlist.server.assistant.review_wording import CAPABILITY_WORDS, review_lines
 from shortlist.server.assistant_auth import Capability
 from shortlist.server.db.models import Collection, RequestCandidate, User
-from shortlist.server.db.session import make_engine, run_migrations
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def session(tmp_path):
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine, Session(engine) as session:
-        session.add(Collection(id=7, slug="weekend", name="Weekend picks"))
-        session.add(User(id=3, username="sarah", slug="sarah", plex_account_id=1001))
-        session.add(
-            RequestCandidate(id=4, tmdb_id=603, media_type="movie", title="The Matrix", rating=8.0, vote_count=10)
-        )
-        session.flush()
-        yield session
+def session(seeded_session: Session):
+    session = seeded_session
+    session.add(Collection(id=7, slug="weekend", name="Weekend picks"))
+    session.add(User(id=3, username="sarah", slug="sarah", plex_account_id=1001))
+    session.add(RequestCandidate(id=4, tmdb_id=603, media_type="movie", title="The Matrix", rating=8.0, vote_count=10))
+    session.flush()
+    return session
 
 
 def test_every_permission_has_words():

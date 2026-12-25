@@ -3,8 +3,8 @@
 Every behavioural test of a threshold in this suite expresses the boundary IN TERMS OF the constant
 — `MIN_START_SECONDS + 5`, `STREAM_DOWN_ALERT_MINUTES - 1`, `if pct >= FINISHED_PERCENT`. That is
 the right way to test the LOGIC: the rule holds wherever the line is drawn, and the assertion moves
-with the line. It is also why a mutation audit (2026-08-24) could shift all sixteen of these by a
-step in either direction with the entire suite green. Not one of them is a free variable — each is a
+with the line. It also means all sixteen of these could shift by a step in either direction with every
+behavioural test still green. Not one of them is a free variable — each is a
 claim the dashboard then makes to the owner about their server — and nothing was making the change
 deliberate.
 

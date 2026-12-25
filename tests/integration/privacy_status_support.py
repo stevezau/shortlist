@@ -9,20 +9,19 @@ from fastapi.testclient import TestClient
 
 from shortlist.engine.models import OwnedRow
 from shortlist.server.db.models import Run
+from shortlist.server.services import connection_choices
 
 
 def _roster(monkeypatch, filters_by_user: dict[str, dict[str, str]], ids: dict[str, int] | None = None) -> None:
     """What plex.tv reports for every account, right now. Shared + Home users only — `list_users`
     never returns the owner, which is why the owner row is added by the endpoint."""
-    from shortlist.server.services import privacy_status
-
     ids = ids or {}
     users = [
         SimpleNamespace(username=name, id=ids.get(name, 1000 + i), filters=filters)
         for i, (name, filters) in enumerate(filters_by_user.items())
     ]
     monkeypatch.setattr(
-        privacy_status, "_plextv_client", lambda _store, _mid: SimpleNamespace(list_users=lambda: users)
+        connection_choices, "saved_plextv_client", lambda _store, _mid: SimpleNamespace(list_users=lambda: users)
     )
 
 
@@ -43,16 +42,14 @@ def _rows_on_plex(
     nothing for anyone to hide" banner unreachable from any test. A fake must be no easier than the
     real server; here it was harder, in the direction that hides a bug.
     """
-    from shortlist.server.services import privacy_status
-
     owned = {slug: OwnedRow(label=f"shortlist_{slug}", section_types=set(library_types or ())) for slug in slugs}
     owned |= {f"_shared_{slug}": OwnedRow(label=f"shortlist__shared_{slug}") for slug in shared}
     # Every collection of ours carries the title marker, shared rows included.
     surfaces = [{"label": row.label, "marked": True} for row in owned.values()]
     surfaces += [{"label": "", "marked": True}] * marked_but_unlabelled
     monkeypatch.setattr(
-        privacy_status,
-        "_plex_client",
+        connection_choices,
+        "saved_plex_client",
         lambda _store: SimpleNamespace(
             owned_collections=lambda: owned,
             owned_row_surfaces=lambda flags=False: surfaces,

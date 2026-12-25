@@ -300,7 +300,7 @@ class TestSharedRowExcludes:
 
     def test_a_private_row_is_never_misread_as_shared_by_its_slug(self):
         """A per-person user whose slug looks shared (label shortlist_shared_tv) is NOT in the config
-        map, so it's treated as private and excluded — never leaked. This is the HIGH bug regression."""
+        map, so it's treated as private and excluded, never leaked."""
         stored = {"shared_tv": "Shortlist_shared_tv"}  # a real user's private label, single underscore
         shared = {"shortlist__shared_popular": None}  # the only configured shared row is something else
         assert privacy.desired_excludes(None, stored, account_id=202, shared_labels=shared) == {"Shortlist_shared_tv"}

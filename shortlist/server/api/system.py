@@ -40,9 +40,9 @@ from shortlist.server.scheduler import next_run, rebuild_schedule
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, log_reader
 from shortlist.server.services.audit import actor_of, add_audit
-from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices
+from shortlist.server.services.connection_choices import read_libraries, read_library_anchor_choices, saved_plex_client
 from shortlist.server.services.uninstall import UninstallStopped, uninstall_server
-from shortlist.server.settings_store import SettingsStore
+from shortlist.server.settings_store import SettingsStore, UnreadableSecret
 
 _TOKEN_CREATED_KEY = "api.token_created_at"
 
@@ -248,10 +248,13 @@ async def logs_download(request: Request) -> Response:
 
 @contextlib.contextmanager
 def _reading_plex() -> Iterator[None]:
-    """A Plex read that fails is a 502 with a sentence the web app can show. A 404 or 409 passes through."""
+    """A Plex read that fails is a 502 with a sentence the web app can show.
+
+    A 404, a 409 or an unreadable saved token passes through.
+    """
     try:
         yield
-    except HTTPException:
+    except (HTTPException, UnreadableSecret):  # a saved token that cannot be read is not a Plex failure
         raise
     except Exception as e:
         logger.warning("could not read Plex ({})", redact(f"{type(e).__name__}: {e}"))
@@ -341,7 +344,6 @@ async def owned_collections_audit(request: Request) -> dict:
     """
     # Per-person rows share one label per user, so orphaning is user-level. Shared collections are 1:1 with their
     # slug (rule 10).
-    from shortlist.engine.clients.plex_pms import PlexClient
     from shortlist.engine.marker import marker_account, strip_marker
     from shortlist.engine.models import SHARED_LABEL_PREFIX, is_shared_label
 
@@ -350,18 +352,19 @@ async def owned_collections_audit(request: Request) -> dict:
     def read() -> dict:
         with state.sessions() as session:
             store = SettingsStore(session, state.secrets)
-            url, token = store.get("plex.url"), store.get("plex.token")
             users = session.query(User).all()
             user_slugs = {u.slug for u in users}
             slugs_by_account = {u.plex_account_id: u.slug for u in users}
             coll_slugs = {c.slug for c in session.query(Collection).all()}
-        if not url or not token:
+            with _reading_plex():  # building the client connects to Plex
+                plex = saved_plex_client(store)
+        if plex is None:
             raise HTTPException(status_code=409, detail="Plex isn't connected yet")
 
         shared_prefix = SHARED_LABEL_PREFIX.lower()
         out: list[dict] = []
         with _reading_plex():
-            owned = PlexClient(url, token).list_owned_collections()
+            owned = plex.list_owned_collections()
         for row in owned:
             label = row["label"].lower()
             if not label:

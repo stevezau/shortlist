@@ -19,7 +19,6 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
-from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.engine.models import MediaType, UserProfile, UserType, WatchedItem
@@ -43,7 +42,7 @@ from shortlist.server.services.run_persistence import (
     reconcile_watched,
 )
 from tests.conftest import freeze_clock
-from tests.db_helpers import create_schema, disposing_engine
+from tests.db_helpers import memory_sessions
 from tests.watch_fixtures import personal_delivery, shared_delivery
 
 NOW = datetime(2026, 8, 24, 12, 0, tzinfo=UTC)
@@ -68,9 +67,7 @@ def fresh() -> Iterator[sessionmaker]:
     fixture is created once for all of them — so the second example collided on `runs.id` and the
     failure looked like a defect in the code rather than in the harness.
     """
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
+    with memory_sessions() as factory:
         with factory() as s:
             s.add(User(id=1, plex_account_id=99, username="alex", slug="alex"))
             s.add(Collection(id=1, slug="picked", name="Picked", enabled=True))
@@ -271,8 +268,8 @@ class TestReportInvariants:
 
     @given(pct=percents)
     # The boundaries, ALWAYS drawn. `st.integers(0, 100)` with 50 examples reaches an exact edge only
-    # by luck: a mutation audit (2026-08-24) found this test killed `FINISHED_PERCENT >= ` -> ` > `
-    # on only one of three cold runs, and `.hypothesis` is gitignored so CI starts cold every time.
+    # by luck: without these, a `FINISHED_PERCENT >= ` -> ` > ` slip is caught on only some cold runs,
+    # and `.hypothesis` is gitignored so CI starts cold every time.
     # A property test says "for all"; these say "and definitely for the values the rule turns on".
     @example(pct=0)
     @example(pct=BOUNCE_PERCENT - 1)
@@ -316,9 +313,7 @@ class TestReportInvariants:
 @contextmanager
 def _world(users: int, rows: int) -> Iterator[sessionmaker]:
     """A server with `users` people and `rows` rows, half of them shared."""
-    with disposing_engine(create_engine("sqlite://")) as engine:
-        create_schema(engine)
-        factory = sessionmaker(engine)
+    with memory_sessions() as factory:
         with factory() as s:
             for u in range(1, users + 1):
                 s.add(User(id=u, plex_account_id=100 + u, username=f"u{u}", slug=f"u{u}", enabled=True))

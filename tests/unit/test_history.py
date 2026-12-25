@@ -715,8 +715,8 @@ class TestDeriveSeedsHonoursRatings:
 class TestTheTmdbNamespaceCollision:
     """TMDB numbers movies and shows separately, so 1399 is both a film and Game of Thrones.
 
-    Found by review: the exclusion was originally a bare `set[int]` unioned into `blocked`, so one
-    person's 1-star on a MOVIE silently deleted the identically-numbered SHOW from their seeds — a
+    An exclusion held as a bare `set[int]` and unioned into `blocked` lets one
+    person's 1-star on a MOVIE silently delete the identically-numbered SHOW from their seeds — a
     title they had never rated and could not have. Nobody types these ids, so nobody would ever have
     spotted the row and questioned it. Same key-space mismatch class this repo has shipped before.
     """

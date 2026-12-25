@@ -2,26 +2,21 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from sqlalchemy.orm import Session
 
 from shortlist.server.db.models import DEFAULT_SLUG, Collection
-from shortlist.server.db.session import make_engine, make_session_factory, run_migrations
 from shortlist.server.schedule_defaults import DEFAULT_CRONS
 from shortlist.server.services.secrets import SecretBox
 from shortlist.server.services.settings_mutations import prepare_settings_in_session
 from shortlist.server.settings_store import DEFAULTS, SettingsStore
-from tests.db_helpers import disposing_engine
 
 
 @pytest.fixture
-def session(tmp_path: Path) -> Iterator[tuple[Session, SecretBox]]:
-    run_migrations(tmp_path)
-    with disposing_engine(make_engine(tmp_path)) as engine, make_session_factory(engine)() as db:
-        yield db, SecretBox(tmp_path)
+def session(seeded_session: Session, tmp_path: Path) -> tuple[Session, SecretBox]:
+    return seeded_session, SecretBox(tmp_path)
 
 
 def test_a_schedule_put_back_to_built_in_records_the_built_in_time(session) -> None:

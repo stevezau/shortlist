@@ -49,15 +49,12 @@ class TestIsFinished:
         (a re-scanned library, a bulk mark), and `>=` must not turn that into 'unfinished'."""
         assert watched_item(MediaType.SHOW, viewed=14, leaf=12).is_finished is True
 
-    @pytest.mark.parametrize("viewed", [1, 2, 3, 11])
-    def test_a_series_short_of_its_last_episode_is_not_finished(self, viewed):
+    @pytest.mark.parametrize(("viewed", "leaf"), [(1, 12), (2, 12), (3, 12), (11, 12), (1, 176)])
+    def test_a_series_short_of_its_last_episode_is_not_finished(self, viewed, leaf):
         """3 of 12 is the case the engine calls 'already seen' (its bar is min(80%, max(3, 15%))).
-        Reporting deliberately disagrees: 'engaged enough not to re-recommend' is not 'finished'."""
-        assert watched_item(MediaType.SHOW, viewed=viewed, leaf=12).is_finished is False
-
-    def test_the_one_episode_case_that_plex_itself_calls_watched(self):
-        """`unwatched=0` returns a series from its first episode — the whole reason this exists."""
-        assert watched_item(MediaType.SHOW, viewed=1, leaf=176).is_finished is False
+        Reporting deliberately disagrees: 'engaged enough not to re-recommend' is not 'finished'. 1 of 176
+        is what `unwatched=0` returns a series for: Plex lists it from its first episode."""
+        assert watched_item(MediaType.SHOW, viewed=viewed, leaf=leaf).is_finished is False
 
     @pytest.mark.parametrize("leaf", [None, 0])
     def test_a_series_with_no_known_episode_total_is_not_finished(self, leaf):
@@ -94,12 +91,16 @@ def add_pick(
     finished=None,
     live: bool = True,
     slug: str = "picked",
+    deliver: bool = True,
 ) -> int:
     """One pick in one of alex's rows, with the delivery-ledger entry a real delivery leaves behind.
 
     The ledger entry is not decoration: liveness requires the collection to still be ON PLEX, and the
     ledger is the only record of that (`live_pick_ids`). A pick with no ledger row is a row Plex no
     longer has.
+
+    `deliver=False` holds the delivery back for a later pick of the same run to declare, since a run delivers a
+    row once with all of its picks.
 
     `live=False` follows it a day later with a delivery of the same row holding a different title: the
     row rebuilt and dropped this one, which is the case the membership rule exists to reject.
@@ -123,7 +124,8 @@ def add_pick(
             finished_at=finished,
         )
         session.add(pick)
-        personal_delivery(session, run_id, slug=slug)
+        if deliver:
+            personal_delivery(session, run_id, slug=slug)
         if not live:
             replaced_by = _run_id(created + timedelta(days=1))
             session.add(
@@ -251,7 +253,7 @@ class TestReconcileStampsFinished:
     def test_a_movie_and_a_series_sharing_a_tmdb_id_are_kept_apart(self, sessions, user):
         """A TMDB id is unique only within its namespace. If the key dropped media_type, finishing the
         film would mark the series finished too."""
-        movie = add_pick(sessions, tmdb_id=42, media_type="movie", created=NOW - timedelta(days=3))
+        movie = add_pick(sessions, tmdb_id=42, media_type="movie", created=NOW - timedelta(days=3), deliver=False)
         show = add_pick(sessions, tmdb_id=42, media_type="show", created=NOW - timedelta(days=3))
 
         reconcile_watched(
