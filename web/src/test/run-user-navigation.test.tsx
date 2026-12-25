@@ -61,4 +61,37 @@ describe("Run person navigation", () => {
     expect(within(list).queryByRole("button")).not.toBeInTheDocument();
     expect(screen.getByRole("searchbox", { name: "Search people in this run" })).toBeInTheDocument();
   });
+
+  const people = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...results[1]!,
+      slug: `p${i}`,
+      username: `account${i}`,
+      display_name: `Person ${i}`,
+    }));
+
+  it("finds a person by the name shown, not only their username", async () => {
+    render(<UserTabs {...rowFacts} results={people(11)} selected="p0" onSelect={vi.fn()} />);
+    const search = screen.getByRole("searchbox", { name: "Search people in this run" });
+
+    await userEvent.type(search, "Person 7");
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByRole("tab", { name: /Person 7/ })).toBeVisible();
+
+    await userEvent.clear(search);
+    await userEvent.type(search, "account3");
+    expect(screen.getByRole("tab", { name: /Person 3/ })).toBeVisible();
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+
+    await userEvent.clear(search);
+    await userEvent.type(search, "nobody");
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.getByText("No one matches “nobody”.")).toBeInTheDocument();
+  });
+
+  it("offers no search for ten people or fewer", () => {
+    render(<UserTabs {...rowFacts} results={people(10)} selected="p0" onSelect={vi.fn()} />);
+    expect(screen.getAllByRole("tab")).toHaveLength(10);
+    expect(screen.queryByRole("searchbox")).toBeNull();
+  });
 });
