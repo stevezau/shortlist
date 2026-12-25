@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -55,6 +56,35 @@ def fake_collection_plex(
 
     monkeypatch.setattr(client.app.state.run_service, "build_context", build)
     return deleted
+
+
+def stand_in_plex_client(
+    monkeypatch, *sections, read: Callable[[], list] | None = None, machine_id: str | None = "m1"
+) -> list[dict]:
+    """Replace `PlexClient` with one serving `sections`; returns the arguments of each construction.
+
+    Args:
+        sections: The libraries the server has.
+        read: Answers every listing instead, so a test can count reads, fail them or name the collections.
+        machine_id: The server's id; the default is the linked one. None makes it unreachable.
+    """
+    built: list[dict] = []
+
+    class StandIn:
+        def __init__(self, url, token, **kwargs):
+            built.append({"url": url, "token": token, **kwargs})
+            if machine_id is None:
+                raise RuntimeError("connection refused")
+            self.machine_id = machine_id
+
+        def sections(self):
+            return read() if read else list(sections)
+
+        def list_owned_collections(self):
+            return read() if read else []
+
+    monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", StandIn)
+    return built
 
 
 def mock_plextv_reads(users_xml: str) -> SimpleNamespace:

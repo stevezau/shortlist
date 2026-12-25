@@ -556,10 +556,9 @@ def plex_writer_lock() -> asyncio.Lock:
     jobs defer to runs, so a writer already mid-flight kept merging share filters straight through
     the start of a run. Share-filter writes are read-modify-write merges (plex-safety rule 3), so the
     second of two overlapping merges writes back a snapshot taken before the first's
-    `label!=shortlist_<slug>` exclude existed — and since the Privacy Check was removed on
-    2026-07-16, nothing catches it afterwards. `user.restore` is the worst case: it merges and then
-    PROMOTES in straight-line code, so a clobbered merge puts a row on shared Home with the excludes
-    gone.
+    `label!=shortlist_<slug>` exclude existed, and nothing checks the filters afterwards. `user.restore` is the
+    worst case: it merges and then PROMOTES in straight-line code, so a clobbered merge puts a row on shared
+    Home with the excludes gone.
 
     Public because `RunService` acquires it around the engine run — that is what makes the exclusion
     symmetric rather than one-directional.
@@ -1591,9 +1590,8 @@ def _user_restore(state, payload: dict) -> dict:
     """Put an un-paused user's rows back on the surfaces their rows ask for.
 
     The exact mirror of `user.hide`: pause demoted the collections but kept them and their labels, so
-    this is a re-promote, not a rebuild. Leaving it to "the next run" — which is what used to happen —
-    was wrong twice over: a row whose schedule is blank has no next run at all, and neither does one
-    while `paused_all` is set, so an un-paused person could stay invisible indefinitely.
+    this is a re-promote, not a rebuild. It cannot wait for "the next run": a row whose schedule is blank
+    has none, and neither does any row while `paused_all` is set.
 
     This is the ONE job that makes something more visible, so plex-safety rule 1 applies — and the
     merge happens HERE, in straight-line code, rather than in a `privacy.sync` queued just before it.

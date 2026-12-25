@@ -21,6 +21,7 @@ from shortlist.server.auth import (
 )
 from shortlist.server.db.models import Server, Setting, User
 from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_plex_support import stand_in_plex_client
 from tests.integration.conftest import OWNER_ID, OWNER_JSON
 from tests.log_support import captured_messages
 
@@ -785,19 +786,13 @@ class TestUninstall:
             store.set("plex.token", "tok")
             session.commit()
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def list_owned_collections(self):
-                # Plex title-cases labels; users sarah/mike exist, 'ghost' does not.
-                return [
-                    {"library": "Movies", "title": "Picked for You", "label": "Shortlist_sarah", "rating_key": 1},
-                    {"library": "Movies", "title": "Old Row", "label": "Shortlist_ghost", "rating_key": 2},
-                    {"library": "TV", "title": "Everyone", "label": "Shortlist__shared_allpicks", "rating_key": 3},
-                ]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        # Plex title-cases labels; users sarah/mike exist, 'ghost' does not.
+        owned = [
+            {"library": "Movies", "title": "Picked for You", "label": "Shortlist_sarah", "rating_key": 1},
+            {"library": "Movies", "title": "Old Row", "label": "Shortlist_ghost", "rating_key": 2},
+            {"library": "TV", "title": "Everyone", "label": "Shortlist__shared_allpicks", "rating_key": 3},
+        ]
+        stand_in_plex_client(monkeypatch, read=lambda: owned)
 
         data = client.get("/api/system/owned-collections").json()
         assert data["total"] == 3
@@ -824,19 +819,10 @@ class TestUninstall:
             store.set("plex.url", "http://pms:32400")
             store.set("plex.token", "tok")
             session.commit()
-        timeouts = []
-
-        class FakePlex:
-            def __init__(self, *_a, **kwargs):
-                timeouts.append(kwargs.get("timeout"))
-
-            def list_owned_collections(self):
-                return []
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        built = stand_in_plex_client(monkeypatch)
 
         assert client.get("/api/system/owned-collections").status_code == 200
-        assert timeouts == [INTERACTIVE_TIMEOUT_S]
+        assert [c.get("timeout") for c in built] == [INTERACTIVE_TIMEOUT_S]
 
     def test_owned_collections_audit_reports_rows_that_have_only_the_title_marker(
         self, client: TestClient, monkeypatch
@@ -856,14 +842,9 @@ class TestUninstall:
         def row(title, account, rating_key):
             return {"library": "Movies", "title": title + row_marker(account), "label": "", "rating_key": rating_key}
 
-        class FakePlex:
-            def __init__(self, *a, **k):
-                pass
-
-            def list_owned_collections(self):
-                return [row("Hers", sarah, 1), row("Shared", 0, 2), row("Stranger", 987654, 3)]
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", FakePlex)
+        stand_in_plex_client(
+            monkeypatch, read=lambda: [row("Hers", sarah, 1), row("Shared", 0, 2), row("Stranger", 987654, 3)]
+        )
 
         data = client.get("/api/system/owned-collections").json()
 

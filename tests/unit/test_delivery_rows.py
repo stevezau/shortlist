@@ -56,7 +56,6 @@ class TestRenderRowName:
         """
         cold = [Pick(1, 1, "X", 1, "r", MediaType.MOVIE)]
         assert render_row_name("{top_seed}", make_profile(), cold) == ""
-        assert render_row_name("{top_seed}", make_profile(), cold) != "✨ Picked for You"
 
     def test_library_name_substitution_fills_the_delivering_library(self):
         tpl = "✨ {library_name} Picked for You"

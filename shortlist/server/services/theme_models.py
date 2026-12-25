@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from shortlist.engine.models import MAX_TITLE_YEAR, MIN_TITLE_YEAR, RowLimits, TitleKey
+from shortlist.engine.picker import THEME_REASON_MAX_CHARS
 from shortlist.engine.themes import GENRE_IDS_BY_NAME, ThemeSpec, theme_content_hash
 from shortlist.server.db.models import Theme
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
@@ -21,7 +22,7 @@ from shortlist.server.services.year_range import refuse_reversed_years
 NAME_MAX = 60
 EMOJI_MAX = 8
 BRIEF_MAX = 1000
-REASON_MAX = 160
+REASON_MAX = THEME_REASON_MAX_CHARS
 TAGS_MAX = 20
 GENRES_MAX = 10
 PICKS_MAX = 200

@@ -660,8 +660,9 @@ class RenameRequest(StrictRequestModel):
 def _save_rename(session, secrets, collection: Collection, body: RenameRequest) -> str:
     """Check and save a name sent to /rename, and return the template the row's collections should wear.
 
-    The caller commits. A name in the body is saved here for standalone use without the dialog's PATCH, which
-    has already saved the same one. A dry run only previews it.
+    The caller commits, except for the default row's title, which `SettingsStore.set` commits here. A name in the
+    body is saved here for standalone use without the dialog's PATCH, which has already saved the same one. A
+    dry run only previews it.
     """
     is_default = collection.slug == DEFAULT_SLUG
     new_template = body.name_template.strip()

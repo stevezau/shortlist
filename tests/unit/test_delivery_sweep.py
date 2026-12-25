@@ -333,7 +333,7 @@ class TestSweepBrokenRows:
 
 
 class TestAnUnlabelledRowIsNeverLeftBehind:
-    """A collection without a `shortlist_*` label is invisible to Shortlist forever.
+    """A collection without a `shortlist_*` label is invisible to Shortlist until the sweep removes it.
 
     Every label lookup matches on that prefix, so a row created but not labelled is hidden by no share
     filter and everyone sees it until `sweep_broken_rows` finds it by its title marker and deletes it.

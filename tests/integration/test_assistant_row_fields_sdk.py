@@ -12,6 +12,7 @@ from shortlist.server.db.models import Collection, CollectionAudience
 from tests.integration.assistant_wire_support import (
     _apply,
     _approve_owner_change,
+    _call,
     _wait_for_operation,
     _wire_app,
 )
@@ -148,10 +149,6 @@ NULL_FIELDS = {
     "repeat_cooldown_days",
     "avoid_rows",
 }
-
-
-def _call(wire, name, request):
-    return wire.exercise([(name, request)])[name]["data"]
 
 
 def _save(wire, app, request, key):

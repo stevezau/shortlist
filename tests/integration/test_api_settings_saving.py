@@ -9,19 +9,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from shortlist.server.settings_store import SettingsStore
-
-
-def _plex_answers_as(monkeypatch, machine_id: str) -> list[str]:
-    """Stand in for the PMS probe and return the addresses it was asked for."""
-    asked: list[str] = []
-
-    class Fake:
-        def __init__(self, url, token, **kw):
-            asked.append(url)
-            self.machine_id = machine_id
-
-    monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
-    return asked
+from tests.integration.api_plex_support import stand_in_plex_client
 
 
 @pytest.fixture
@@ -46,29 +34,23 @@ def lookups_on_the_loop(monkeypatch) -> list[bool]:
 
 class TestSavingAPlexAddress:
     def test_a_trailing_space_does_not_skip_the_different_server_check(self, client: TestClient, monkeypatch):
-        asked = _plex_answers_as(monkeypatch, "some-other-server")
+        built = stand_in_plex_client(monkeypatch, machine_id="some-other-server")
 
         r = client.put("/api/settings", json={"values": {"plex.url": "http://elsewhere:32400 ", "plex.token": "t"}})
 
-        assert asked == ["http://elsewhere:32400"]
+        assert [c["url"] for c in built] == ["http://elsewhere:32400"]
         assert r.status_code == 409, r.text
 
 
 class TestTheAddressProbe:
     def test_it_refuses_redirects(self, client: TestClient, monkeypatch):
         """The address check is worthless if the permitted host may answer 302 to one it refuses."""
-        options: list[dict] = []
-
-        class Fake:
-            def __init__(self, url, token, **kw):
-                options.append(kw)
-                self.machine_id = "some-other-server"
-
-        monkeypatch.setattr("shortlist.engine.clients.plex_pms.PlexClient", Fake)
+        built = stand_in_plex_client(monkeypatch, machine_id="some-other-server")
 
         client.put("/api/settings", json={"values": {"plex.url": "http://elsewhere:32400", "plex.token": "t"}})
 
-        assert options == [{"follow_redirects": False}]
+        assert [c["follow_redirects"] for c in built] == [False]
+        assert all(set(c) == {"url", "token", "follow_redirects"} for c in built)
 
 
 class TestAddressChecksRunOffTheEventLoop:

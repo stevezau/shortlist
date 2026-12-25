@@ -2503,36 +2503,16 @@ class PlexClient:
                         dropped_keys.add(rating_key)
                     continue
                 items.append(item)
-            # NEVER fall back to `size`: on a paged response that is the size of THIS PAGE, so a
-            # server omitting `totalSize` made `total` equal the page length and the walk stopped
-            # after one page — a partial watched set reported as complete, which is exactly the
-            # already-watched-titles-recommended bug this paging exists to prevent. `totalSize` is
-            # now an upper bound only; a SHORT page is what proves the end.
-            reported_total = root.get("totalSize")
-            total = int(reported_total) if reported_total is not None else None
+            # The same end rule as `_page_through`: a reported `totalSize` reached, or an empty page. A short
+            # page proves nothing, because with no `totalSize` it looks the same as a capped one.
             start += len(entries)
-            # Two ways to know we are done, and which one applies depends on whether the server told
-            # us a total:
-            #
-            # * `totalSize` present -> trust it. A server may legitimately return fewer rows per page
-            #   than we asked for, so a short page does NOT mean the end when a bigger total is known.
-            # * `totalSize` absent  -> a short page is the only end-signal available. Falling back to
-            #   `size` (the PAGE size) made `total` equal the page length and stopped the walk after
-            #   one page — a partial watched set reported as complete.
-            #
-            # An empty page always stops us, so a server ignoring the paging headers cannot loop.
-            done = start >= total if total is not None else len(entries) < self._WATCHED_PAGE
-            if total is not None and done:
-                # The server told us a total and we reached it, so the library was read end to end.
-                # A short page WITHOUT a total proves nothing — see `covers_window` below.
+            reported_total = root.get("totalSize")
+            if reported_total is not None and start >= int(reported_total):
+                # Only a total the walk reached proves the whole library was read: see `covers_window`.
                 read_whole_library = True
-            if not entries or done:
                 break
-            if total is None:
-                logger.warning(
-                    "PMS gave no totalSize for section {} — paging on short-page detection alone",
-                    section_key,
-                )
+            if not entries:
+                break
         else:
             # A server ignoring the paging headers, with no totalSize, answers a full page for ever.
             logger.warning(

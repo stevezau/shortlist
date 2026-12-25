@@ -19,6 +19,7 @@ from shortlist.engine.models import (
     MissingTitle,
     OwnedRow,
     Pick,
+    RequestReport,
     RowOverride,
     RowSpec,
     UserRunReport,
@@ -29,7 +30,14 @@ from shortlist.engine.row_pools import RowPolicy
 from shortlist.server.settings_store import DEFAULTS
 from tests.conftest import NOW, fake_media_item, make_profile, make_watched, plextv_user
 from tests.log_support import captured_logs, captured_messages
-from tests.unit.pipeline_support import _ranked, label_collections, own_one_row, refuse_writes_for, spy_build_picks
+from tests.unit.pipeline_support import (
+    _ranked,
+    label_collections,
+    own_one_row,
+    radarr_requests,
+    refuse_writes_for,
+    spy_build_picks,
+)
 
 
 def _run_two_row_user(ctx: EngineContext, mock_plextv) -> UserRunReport:
@@ -876,6 +884,33 @@ class TestTheRunSaysItsUnmatchedWatchedSummaryOnce:
         assert order.count("read") == 2
         assert order[-1] == "summary" and order.count("summary") == 1
         ctx.history_source.log_unmatched_summary.assert_called_once_with()
+
+
+class TestTheRunNarratesItsTail:
+    def test_the_stages_after_the_last_person_come_in_order(
+        self, ctx: EngineContext, mock_plextv, monkeypatch: pytest.MonkeyPatch
+    ):
+        mock_plextv.users = [plextv_user(100, "sarah")]
+        label_collections(ctx)
+        ctx.config.requests = radarr_requests()
+        monkeypatch.setattr(pipeline_mod.requests_mod, "request_missing", lambda *a, **k: RequestReport())
+        stages: list[str] = []
+        ctx.progress = lambda slug, stage, counts, reason: stages.append(stage) if slug == "Shortlist" else None
+
+        pipeline_mod.run(ctx, [make_profile("sarah", account_id=100)])
+
+        tail = list(dict.fromkeys(stages[stages.index("users_done") :]))
+        assert tail == [
+            "users_done",
+            "filters",
+            "promoting",
+            "converging",
+            "converged",
+            "ordering",
+            "shelves",
+            "requesting",
+            "finished",
+        ]
 
 
 class TestTheRunSummaryLine:

@@ -30,6 +30,7 @@ __all__ = [
     "SentService",
     "abandon_claim",
     "acquisition_review_token",
+    "app_destination",
     "apply_inbox_action",
     "apply_request_action_in_session",
     "build_request_send_payload",

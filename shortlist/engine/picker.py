@@ -74,7 +74,7 @@ def _genres_to_name(candidate: Candidate, seed: Seed) -> str:
 
 
 #: A theme pick's whole line, AI sentence included, is cut to this.
-_THEME_REASON_MAX_CHARS = 160
+THEME_REASON_MAX_CHARS = 160
 #: Below this an AI sentence cut to fit is a few words and an ellipsis, so the hook goes alone.
 _MIN_AI_LINE_CHARS = 20
 _MARKUP = re.compile(r"[*_`#\[\]{}<>|~\\]")
@@ -102,10 +102,10 @@ def theme_reason(candidate: Candidate | None, theme_name: str, ai_reason: str | 
     fits = f"Fits {theme_name}" if named else "Shares its genres"
     # No watched-genre claim, as for a season: a theme title is admitted on theme fit and may share no genre
     # with anything they watched.
-    hook = _cut(f"{fits}, like {seed.title}, which you watched" if seed else fits, _THEME_REASON_MAX_CHARS)
+    hook = _cut(f"{fits}, like {seed.title}, which you watched" if seed else fits, THEME_REASON_MAX_CHARS)
     line = sanitise_ai_reason(ai_reason) if ai_reason else ""
     separator = " \u00b7 "
-    room = _THEME_REASON_MAX_CHARS - len(separator) - len(hook)
+    room = THEME_REASON_MAX_CHARS - len(separator) - len(hook)
     if not line or (len(line) > room and room < _MIN_AI_LINE_CHARS):
         return hook
     return f"{_cut(line, room)}{separator}{hook}"

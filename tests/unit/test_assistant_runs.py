@@ -341,7 +341,7 @@ def test_an_operation_keeps_how_its_run_ended_once_history_is_cleared(run_env, e
     assert "_run_status" not in view["result"]
 
 
-@pytest.mark.parametrize(("call_status", "expected"), [(None, "completed"), ("external_started", "outcome_unknown")])
+@pytest.mark.parametrize(("call_status", "expected"), [(None, "finished"), ("external_started", "outcome_unknown")])
 def test_an_operation_whose_run_history_was_removed_is_judged_by_its_ledgers(run_env, call_status, expected):
     from shortlist.server.db.assistant_models import AssistantRunCall
     from shortlist.server.db.models import Run

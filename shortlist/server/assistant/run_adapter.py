@@ -6,6 +6,7 @@ A dry run can perform expensive reads; it is not a free configuration preview.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import hashlib
 from datetime import UTC, date, datetime
@@ -376,12 +377,15 @@ def authorize_assistant_cancellation(state, principal, run_id: int) -> tuple[str
         return grant.grant_id, finished
 
 
-def stop_assistant_run(state, run_id: int) -> dict:
-    """Cancel an authorized run; committed privacy work still settles. Publishes on the event bus, so call it
-    on the loop's thread."""
-    accepted = state.run_service.cancel_run(run_id)
-    with state.sessions() as session:
-        status = session.get(Run, run_id).status
+async def stop_assistant_run(state, run_id: int) -> dict:
+    """Cancel an authorized run; committed privacy work still settles. The database work runs in a thread."""
+    accepted = await state.run_service.cancel_run_off_loop(run_id)
+
+    def read_status() -> str:
+        with state.sessions() as session:
+            return session.get(Run, run_id).status
+
+    status = await asyncio.to_thread(read_status)
     if status == "aborted":
         return {"run_id": run_id, "status": "cancelled", "cancel_requested": True}
     # Not accepted: the run finished between the check and here.

@@ -12,10 +12,12 @@ from pathlib import Path
 
 import pytest
 
-API = Path(__file__).resolve().parents[2] / "shortlist" / "server" / "api"
-MODULES = tuple(sorted(path.stem for path in API.glob("*.py")))
-#: What takes SQLite's write lock: inside a session block, or in a job enqueue, which opens its own session.
+SERVER = Path(__file__).resolve().parents[2] / "shortlist" / "server"
+SOURCES = (*SERVER.glob("api/*.py"), *SERVER.glob("assistant/*.py"))
+MODULES = tuple(sorted(f"{path.parent.name}/{path.stem}" for path in SOURCES))
+#: What takes SQLite's write lock: inside a session block, or in a call that opens its own session.
 WRITES = ("commit()", "BEGIN IMMEDIATE", "_audit(", "add_audit(", "store.set(", "SettingsStore(session).set(")
+WRITING_CALLS = ("enqueue", "cancel_run")
 
 
 def _runs_here(node: ast.AST):
@@ -34,17 +36,35 @@ def _writes_itself(function: ast.AST) -> bool:
         )
         if session_block and any(write in ast.unparse(node).replace("'", "") for write in WRITES):
             return True
-        if isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] == "enqueue":
+        if isinstance(node, ast.Call) and ast.unparse(node.func).rsplit(".", 1)[-1] in WRITING_CALLS:
             return True
     return False
 
 
+def _functions(module: str) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    """Every function in the module, the assistant's nested tool handlers included."""
+    tree = ast.parse((SERVER / f"{module}.py").read_text())
+    return [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+
+
+@pytest.fixture(scope="module")
+def shared_writers() -> set[str]:
+    """Plain functions that write and are called by name from another module."""
+    return {n.name for m in MODULES for n in _functions(m) if isinstance(n, ast.FunctionDef) and _writes_itself(n)}
+
+
 @pytest.mark.parametrize("module", MODULES)
-def test_no_async_function_writes_to_the_database_on_the_event_loop(module):
-    tree = ast.parse((API / f"{module}.py").read_text())
-    functions = [node for node in tree.body if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+def test_no_async_function_writes_to_the_database_on_the_event_loop(module, shared_writers):
+    functions = _functions(module)
+    imported = {
+        alias.asname or alias.name
+        for node in ast.walk(ast.parse((SERVER / f"{module}.py").read_text()))
+        if isinstance(node, ast.ImportFrom)
+        for alias in node.names
+    }
     # A plain helper that writes is as blocking as the block itself when a coroutine calls it directly.
     writers = {node.name for node in functions if isinstance(node, ast.FunctionDef) and _writes_itself(node)}
+    writers |= imported & shared_writers
 
     offenders = [
         node.name

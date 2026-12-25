@@ -867,11 +867,6 @@ class TestPrivacyFindingsKeepARunOk:
     `status in ("ok", "error")` would drop a run with any other value."""
 
     def test_a_run_with_every_kind_of_finding_is_stored_ok_with_the_findings(self, sessions):
-        with sessions() as session:
-            run = Run(trigger="manual", status="running", dry_run=False, stats={})
-            session.add(run)
-            session.commit()
-            run_id = run.id
         report = RunReport(started_at=datetime.now(UTC), dry_run=False)
         report.unhideable_measured = True
         report.unhideable_rows = {5: {"username": "kid", "found": [1]}}
@@ -879,7 +874,7 @@ class TestPrivacyFindingsKeepARunOk:
         report.filters_enforcement_measured = True
         report.filters_not_enforced = {7: {"username": "mike", "found": [5]}}
 
-        persist_report(sessions, run_id, report)
+        run_id, _events = _persist(sessions, report)
 
         with sessions() as session:
             stored = session.get(Run, run_id)
