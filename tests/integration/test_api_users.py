@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from shortlist.server.auth import SESSION_COOKIE, session_serializer
 from shortlist.server.db.models import Job, Server, User
 from shortlist.server.settings_store import SettingsStore
+from tests.integration.api_events_support import assert_declared
 from tests.integration.api_plex_support import mock_plextv_reads
 from tests.integration.conftest import OWNER_ID, OWNER_JSON, sync_users
 
@@ -739,15 +740,12 @@ class TestUserSync:
         }
 
         # These payloads are declared in `api/schemas_events.py` so the SPA can generate them rather
-        # than hand-write them — and nothing validates an SSE frame at runtime, so the declaration is
-        # only as honest as this. Validating the REAL frames catches a shape that drifted; comparing
-        # the key sets catches a model that describes a field the publisher does not send (or misses
-        # one it does).
+        # than hand-write them, and this is what keeps the declaration honest against the REAL frames.
         from shortlist.server.api.schemas_events import SyncFinishedEvent, SyncProgressEvent
 
         for event, data in events:
             model = SyncProgressEvent if event == "sync.progress" else SyncFinishedEvent
-            assert set(model.model_validate(data).model_dump(exclude_unset=True)) == set(data), (event, data)
+            assert_declared(model, data)
 
     def test_a_sync_that_changes_no_name_does_no_plex_work(self, client: TestClient, plextv, rename_after_nickname):
         """The reconcile does Plex I/O — it must not fire on every routine sync."""
