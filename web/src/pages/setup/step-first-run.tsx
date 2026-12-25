@@ -232,6 +232,9 @@ export function StepFirstRun({ data, update, complete, setHeader }: StepProps) {
   };
 
   useSSE({
+    onReconnect: () => {
+      if (runId !== undefined) void savedRun.refetch();
+    },
     onRunUserStage: (event: RunUserStageEvent) => {
       if (event.run_id !== runId) return;
       setProgress((current) => ({ ...current, [event.user]: { stage: event.stage, counts: event.counts ?? {}, reason: event.reason ?? null } }));
