@@ -42,6 +42,7 @@ import {
 import { api, apiErrorMessage } from "@/lib/api";
 import { noRequestSource } from "@/lib/row-kinds";
 import { rowsNotHidden, rowsNotTheirs } from "@/lib/privacy-attention";
+import { accountHasProblem, accountSummary } from "@/lib/privacy-grid";
 import { profileName, restrictedTitle, USER_TYPE_LABEL } from "@/lib/user-profile";
 import { profileBlocksRows, userState, type UserState } from "@/lib/user-state";
 import type { AccountPrivacy, Collection, PrivacyStatus, RowSources, User } from "@/lib/types";
@@ -60,8 +61,21 @@ import {
 } from "@/lib/queries";
 import { personName } from "@/lib/user-names";
 
-function needsAttention(user: User): boolean {
-  return Boolean(user.restriction_profile || user.unhidden_rows || user.departed);
+type PrivacyQuery = { data?: PrivacyStatus; isPending: boolean; isError: boolean; error: unknown };
+
+function accountOf(user: User, privacy: PrivacyQuery): AccountPrivacy | undefined {
+  return privacy.data?.accounts.find((a) => a.user_id === user.id);
+}
+
+/** The run's own figures cover only profiled and departed accounts; the live reading covers the rest. */
+function needsAttention(user: User, privacy: PrivacyQuery): boolean {
+  const account = accountOf(user, privacy);
+  return Boolean(
+    user.restriction_profile ||
+      user.unhidden_rows ||
+      user.departed ||
+      (account && privacy.data && accountHasProblem(account, privacy.data)),
+  );
 }
 
 type StatusFilter = "all" | "attention" | UserState;
@@ -74,9 +88,9 @@ const STATUS_FILTERS: readonly { value: StatusFilter; label: string }[] = [
   { value: "off", label: "Off" },
 ];
 
-function matchesStatus(user: User, filter: StatusFilter): boolean {
+function matchesStatus(user: User, filter: StatusFilter, privacy: PrivacyQuery): boolean {
   if (filter === "all") return true;
-  if (filter === "attention") return needsAttention(user);
+  if (filter === "attention") return needsAttention(user, privacy);
   return userState(user) === filter;
 }
 
@@ -126,8 +140,8 @@ function RestrictedPill({ user }: { user: User }) {
 }
 
 /**
- * Each privacy state in the Privacy page's words, short enough for a column: the same live reading
- * (`usePrivacyStatus`), so the two pages can never disagree about an account.
+ * Each privacy state, short enough for a column, off the same live reading as the Privacy page
+ * (`usePrivacyStatus`).
  */
 const PRIVACY_WORDS: Record<string, { label: string; dot: string }> = {
   hiding: { label: "Hiding every row", dot: "bg-success" },
@@ -139,21 +153,27 @@ const PRIVACY_WORDS: Record<string, { label: string; dot: string }> = {
   unknown: { label: "Not checked", dot: "bg-muted-foreground" },
 };
 
-type PrivacyQuery = { data?: PrivacyStatus; isPending: boolean; isError: boolean; error: unknown };
-
 /** Rows on the server this person can see that are not theirs; 0 until the live reading is in. */
 function exposedRows(user: User, privacy: PrivacyQuery): number {
-  const account = privacy.data?.accounts.find((a) => a.user_id === user.id);
+  const account = accountOf(user, privacy);
   return account && privacy.data ? rowsNotHidden(account, privacy.data) : 0;
 }
 
+/** Excludes plex.tv stores that a run saw Plex not applying, for an account that would read as hiding. */
+function unappliedRules(user: User, privacy: PrivacyQuery): number {
+  const account = accountOf(user, privacy);
+  if (account?.state !== "hiding" || !privacy.data) return 0;
+  return accountSummary(account, privacy.data).stored_not_applied;
+}
+
 function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
-  const account: AccountPrivacy | undefined = privacy.data?.accounts.find((a) => a.user_id === user.id);
+  const account = accountOf(user, privacy);
   // The same figure, in the same words, as the Dashboard's Privacy cell and the Privacy page's
   // "Hides X of Y rows" (`rowsNotHidden`) — never the run's per-library collection count. The cell
   // is tinted by the row (see `exposedRows`) and leads to the remedy: a profiled account's own page
   // says how to clear the profile; anything else is the Privacy page's to explain.
   const exposed = exposedRows(user, privacy);
+  const unapplied = unappliedRules(user, privacy);
   const name = personName(user);
   const exposure =
     exposed > 0 ? (
@@ -188,7 +208,10 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
       </span>
     );
   } else {
-    const words = PRIVACY_WORDS[account.state] ?? PRIVACY_WORDS.unknown;
+    const words =
+      unapplied > 0
+        ? { label: `${plural(unapplied, "rule")} stored, not applied`, dot: "bg-warning" }
+        : (PRIVACY_WORDS[account.state] ?? PRIVACY_WORDS.unknown);
     state = (
       <span className="inline-flex items-center gap-2">
         <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${words?.dot ?? ""}`} />
@@ -200,6 +223,17 @@ function PrivacyCell({ user, privacy }: { user: User; privacy: PrivacyQuery }) {
     <div>
       {state}
       {exposure}
+      {unapplied > 0 && (
+        <p className="mt-0.5">
+          <Link
+            to="/privacy"
+            aria-label={`${name}: rules stored, not applied. See Privacy`}
+            className="whitespace-nowrap underline underline-offset-2"
+          >
+            See Privacy →
+          </Link>
+        </p>
+      )}
     </div>
   );
 }
@@ -513,7 +547,7 @@ function PersonRow({
         <PicksCell user={user} />
       </TableCell>
       <TableCell
-        className={`text-sm ${exposedRows(user, privacy) > 0 ? "bg-warning/10 text-warning lg:px-3" : ""} lg:min-w-44`}
+        className={`text-sm ${exposedRows(user, privacy) + unappliedRules(user, privacy) > 0 ? "bg-warning/10 text-warning lg:px-3" : ""} lg:min-w-44`}
       >
         <CellLabel>Privacy</CellLabel>
         <PrivacyCell user={user} privacy={privacy} />
@@ -565,7 +599,7 @@ export function UsersPage() {
   const users = usersQuery.data ?? [];
   const visibleUsers = users.filter((user) => {
     const matchesName = `${user.display_name} ${user.username}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
-    return matchesName && matchesStatus(user, status);
+    return matchesName && matchesStatus(user, status, privacy);
   }).sort((a, b) => sort === "history" ? b.history_depth - a.history_depth :
     sort === "last-run" ? (b.last_run_at ?? "").localeCompare(a.last_run_at ?? "") :
     (personName(a)).localeCompare(personName(b)));
@@ -928,7 +962,7 @@ export function UsersPage() {
                 label: (
                   <>
                     {label}
-                    <span className="ml-1.5 tabular-nums opacity-70">{users.filter((user) => matchesStatus(user, value)).length}</span>
+                    <span className="ml-1.5 tabular-nums opacity-70">{users.filter((user) => matchesStatus(user, value, privacy)).length}</span>
                   </>
                 ),
               }))}

@@ -1217,3 +1217,38 @@ describe("UsersPage — two changes at once, and failures", () => {
     expect(screen.getByText("Showing 1 of 1 person")).toBeInTheDocument();
   });
 });
+
+describe("UsersPage — what the live privacy reading says about an account", () => {
+  /** A run looked through mike and Plex showed him rows his stored filter excludes. */
+  const notApplied = (): PrivacyStatus => {
+    const status = privacy([{ user_id: MIKE.id, state: "hiding" }]);
+    return {
+      ...status,
+      accounts: status.accounts.map((a) => ({ ...a, user: "mike", slug: "mike", hides: ["shortlist_sarah"] })),
+      rows_on_plex: ["shortlist_sarah"],
+      enforcement: { measured: true, not_enforced: { mike: ["1"] } } as unknown as PrivacyStatus["enforcement"],
+    };
+  };
+
+  it("never says an account is hiding every row when Plex was seen not applying the rules", async () => {
+    getUsers.mockResolvedValue([MIKE]);
+    getPrivacyStatus.mockResolvedValue(notApplied());
+    renderPage();
+
+    expect(await screen.findByText("1 rule stored, not applied")).toBeInTheDocument();
+    expect(screen.queryByText("Hiding every row")).toBeNull();
+    expect(screen.getByRole("button", { name: /^Needs attention/ })).toHaveTextContent("Needs attention1");
+  });
+
+  it("lists an account with missing share filters under Needs attention", async () => {
+    getUsers.mockResolvedValue([SARAH, MIKE]);
+    getPrivacyStatus.mockResolvedValue(privacy([{ user_id: MIKE.id, state: "missing", missing: ["shortlist_sarah"] }]));
+    renderPage();
+    expect(await screen.findByText("Missing share filters")).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: /^Needs attention/ }));
+
+    expect(screen.getByRole("link", { name: "mike" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "sarah" })).not.toBeInTheDocument();
+  });
+});
