@@ -1064,7 +1064,7 @@ class TestARestoreIsAppliedByTheRestartItAsksFor:
     def test_a_backup_from_a_newer_version_is_refused_up_front(self, tmp_path):
         from shortlist.server.services.backup import take_backup
 
-        with self._app(tmp_path) as client:
+        with self._boot(tmp_path) as client:
             backup = take_backup(tmp_path, label="manual")
             with closing(sqlite3.connect(backup)) as con, con:
                 con.execute("UPDATE alembic_version SET version_num = '9999'")
