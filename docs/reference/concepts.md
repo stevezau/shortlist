@@ -127,13 +127,13 @@ it. A title several sources found keeps the strongest measured value.
   titles sit at a neutral `1.0`.
 - A title that Exa, SearXNG or Keenable search found for a particular watched title, and that TMDB's
   lists did not suggest, gets the same genre lowering against that watched title, then 0.7 of the result.
-- A title that only a seasonal or AI row's theme supplied sits between 0.5 and 1.0, by how far it stays
-  inside the genres the person watches most.
+- A title from a seasonal row's season or an AI row's theme, which neither TMDB's lists nor web search
+  scored, sits between 0.5 and 1.0, by how far it stays inside the genres the person watches most.
 
 The ranking score multiplies:
 
 - the number of watched titles that suggested it, plus one
-- its TMDB or other rating (5 when it has none)
+- its TMDB rating (5 when it has none)
 - one plus the weight of the strongest of those watched titles (how much and how recently it was watched)
 - its affinity
 
