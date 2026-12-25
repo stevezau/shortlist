@@ -23,6 +23,7 @@ from shortlist.server.services.settings_validation import (
     audit_change,
     reject_blocked_urls,
     settings_diff,
+    stored_value,
     validate_values,
 )
 from shortlist.server.settings_store import DEFAULTS, SECRET_KEYS, SettingsStore
@@ -55,9 +56,10 @@ def prepare_settings_in_session(
         raise HTTPException(status_code=422, detail=f"unknown settings: {sorted(unknown)}")
     if set(values) & set(resets):
         raise HTTPException(status_code=422, detail="A setting cannot be assigned and reset in the same change.")
-    validate_values(values)
-    reject_blocked_urls(values)
     store = SettingsStore(session, secrets)
+    stored = {key: store.get(key) for key in values if key not in SECRET_KEYS and store.has_row(key)}
+    validate_values(values, stored=stored)
+    reject_blocked_urls(values)
     normalized = {}
     reset_keys = set(resets)
     for key, value in values.items():
@@ -72,7 +74,7 @@ def prepare_settings_in_session(
         if store.has_row(key):
             # A schedule's stored default is blank, which also reads as "off"; record the time it goes back to.
             built_in = DEFAULT_CRONS.get(key, DEFAULTS.get(key))
-            changed[key] = {**audit_change(key, store.get(key), built_in), "reset": True}
+            changed[key] = {**audit_change(key, stored_value(store, key), built_in), "reset": True}
 
     def after(key: str):
         return DEFAULTS.get(key) if key in reset_keys else normalized.get(key, store.get(key))
