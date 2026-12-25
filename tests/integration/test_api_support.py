@@ -1242,16 +1242,51 @@ class TestHistoryTools:
         assert "NOTE:" in body["text"]
 
 
+_SARAH = 555000100  # the `client` fixture's enabled person
+
+
+def _plex_stubs(
+    monkeypatch,
+    *,
+    tokens: dict[int, str] | Exception,
+    sections: list[str] | Exception,
+    home: list[dict] | None = None,
+) -> None:
+    """Stand in for plex.tv (share tokens, Home users) and for the PMS library list; an exception is raised."""
+
+    def answer(value):
+        def call(*_args):
+            if isinstance(value, Exception):
+                raise value
+            return value
+
+        return call
+
+    plextv = _fake(
+        PlexTvClient,
+        shared_server_tokens=answer(tokens),
+        home_users=answer(home or []),
+        home_user_server_token=answer("switched-token"),
+    )
+    listed = sections if isinstance(sections, Exception) else [SimpleNamespace(key=k, title=k) for k in sections]
+    monkeypatch.setattr(support_api, "_plextv_client", lambda *_a: plextv)
+    monkeypatch.setattr(support_api, "_plex_client", lambda _store: _fake(PlexClient, sections=answer(listed)))
+
+
 class TestLivePlexTools:
     """Read-only, and each degrades into content rather than a 500 — Plex is unconfigured here."""
 
-    def test_connection_flags_a_person_with_no_share_token(self, client):
+    def test_connection_flags_a_person_with_no_share_token(self, client, monkeypatch):
         """A refused library and a person who watches nothing produce the same empty watched set.
         Only this pairing separates them."""
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"])
         _enable(client)
+
         body = client.get("/api/support/connection").json()
-        assert "sarah" in body["problems"]
-        assert "have a library we have never read" in body["text"]
+
+        assert body["problems"] == ["sarah"]
+        assert "1 person/people have no token" in body["text"]
+        assert "not shared with them" in body["text"]  # the library is unread too
 
     def test_read_as_refuses_an_endpoint_that_is_not_on_the_allowlist(self, client):
         """An allowlist, never a free URL field: this container sits on someone's home network, so
@@ -1290,10 +1325,11 @@ class TestLivePlexTools:
         assert 'file="<path>"' in body["body"]
         assert "Movies" in body["body"], "the library TITLE is the diagnostic part and must survive"
 
-    def test_read_as_refuses_when_no_token_exists_rather_than_reading_as_the_owner(self, client):
+    def test_read_as_refuses_when_no_token_exists_rather_than_reading_as_the_owner(self, client, monkeypatch):
         """Silently falling back to the owner's token would answer a DIFFERENT question and look
         like it worked — the exact confusion the tool exists to end."""
         # Plex connected, so the missing TOKEN is what refuses this rather than the missing server.
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"])
         with client.app.state.sessions() as session:
             store = SettingsStore(session, client.app.state.secrets)
             store.set("plex.url", "http://pms:32400")
@@ -2705,11 +2741,14 @@ class TestNeverReadIsNotStatedAsAFault:
     one; it points at the log, which can.
     """
 
-    def test_the_connection_check_states_a_fact_and_names_the_ambiguity(self, client):
+    def test_the_connection_check_states_a_fact_and_names_the_ambiguity(self, client, monkeypatch):
+        _plex_stubs(monkeypatch, tokens={_SARAH: "t"}, sections=["1"])
         _enable(client)
 
-        text = client.get("/api/support/connection").json()["text"]
+        body = client.get("/api/support/connection").json()
+        text = body["text"]
 
+        assert (body["problems"], body["unread"]) == ([], ["sarah"]), "an unread library is not a problem"
         assert "have a library we have never read" in text
         assert "not shared with them" in text
         assert "What errors has it logged?" in text
@@ -3181,9 +3220,7 @@ class TestHealthJudgesAiAndTmdb:
 
         assert (cell["ok"], cell["detail"]) == (False, "anthropic: no API key saved")
 
-    @pytest.mark.parametrize(
-        ("provider", "key"), [("anthropic", "sk-test"), ("openai_compatible", ""), ("ollama", "")]
-    )
+    @pytest.mark.parametrize(("provider", "key"), [("anthropic", "sk-test"), ("openai_compatible", ""), ("ollama", "")])
     def test_a_usable_provider_is_healthy(self, client, provider, key):
         _save(client, curator__provider=provider, curator__api_key=key)
         _enable(client)
@@ -3258,3 +3295,123 @@ class TestRowScheduleAcrossPeople:
         _enable(client)
 
         assert self._picked(client)["days_since_built"] == 0
+
+
+class TestConnectionReportsEachCauseSeparately:
+    def _person(self, client, **fields) -> None:
+        with client.app.state.sessions() as session:
+            session.query(User).filter(User.slug == "sarah").update(fields)
+            session.commit()
+
+    def _read(self, client, section: str = "1") -> None:
+        with client.app.state.sessions() as session:
+            user = session.query(User).filter(User.slug == "sarah").one()
+            session.add(WatchSyncState(user_id=user.id, section_key=section))
+            session.commit()
+
+    def _connection(self, client) -> dict:
+        _enable(client)
+        return client.get("/api/support/connection").json()
+
+    @pytest.mark.parametrize(("user_type", "tokens"), [("owner", {}), ("shared", {_SARAH: "t"})])
+    def test_a_person_with_a_token_and_every_library_read_is_fine(self, client, monkeypatch, user_type, tokens):
+        self._person(client, user_type=user_type)
+        self._read(client)
+        _plex_stubs(monkeypatch, tokens=tokens, sections=["1"])
+
+        body = self._connection(client)
+
+        assert (body["problems"], body["unread"], body["error"]) == ([], [], None)
+        assert "1 of 1 people can be read in full." in body["text"]
+
+    def test_a_managed_profile_off_the_roster_is_read_by_switching_to_it(self, client, monkeypatch):
+        self._person(client, user_type="managed")
+        self._read(client)
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"], home=[{"id": _SARAH, "protected": False}])
+
+        body = self._connection(client)
+
+        assert body["problems"] == []
+        assert body["users"][0]["read_by_switch"] is True
+
+    def test_a_pin_protected_profile_off_the_roster_has_no_token(self, client, monkeypatch):
+        self._person(client, user_type="managed")
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"], home=[{"id": _SARAH, "protected": True}])
+
+        assert self._connection(client)["problems"] == ["sarah"]
+
+    def test_a_missing_token_alone_does_not_claim_an_unread_library(self, client, monkeypatch):
+        self._read(client)
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"])
+
+        body = self._connection(client)
+
+        assert (body["problems"], body["unread"]) == (["sarah"], [])
+        assert "never read:" not in body["text"]
+
+    def test_a_failed_token_read_blames_nobody(self, client, monkeypatch):
+        self._read(client)
+        _plex_stubs(monkeypatch, tokens=RuntimeError("plex.tv is down"), sections=["1"])
+
+        body = self._connection(client)
+
+        assert body["problems"] == []
+        assert "plex.tv is down" in body["error"]
+        assert body["users"][0]["has_token"] is None
+        assert "Share tokens could not be checked." in body["text"]
+        assert "can be read in full" not in body["text"]
+
+    def test_an_unlisted_library_list_is_not_reported_as_all_read(self, client, monkeypatch):
+        _plex_stubs(monkeypatch, tokens={_SARAH: "t"}, sections=RuntimeError("PMS is down"))
+
+        body = self._connection(client)
+
+        assert "PMS is down" in body["error"]
+        assert "PMS is down" in body["text"]
+        assert "can be read in full" not in body["text"]
+
+    def test_person_says_its_library_list_may_be_short(self, client, monkeypatch):
+        _plex_stubs(monkeypatch, tokens={}, sections=RuntimeError("PMS is down"))
+        _enable(client)
+
+        body = client.get("/api/support/person/sarah").json()
+
+        assert "PMS is down" in body["error"]
+        assert "PMS is down" in body["text"]
+        assert "may be missing from this list" in body["text"]
+
+    def test_read_as_reports_the_real_token_failure(self, client, monkeypatch):
+        _save(client, plex__url="http://pms:32400", plex__token="owner-token")
+        _plex_stubs(monkeypatch, tokens=RuntimeError("plex.tv is down"), sections=["1"])
+        _enable(client)
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": "libraries"})
+
+        assert r.status_code == 502
+        assert "plex.tv is down" in r.json()["detail"]
+
+    def test_read_as_switches_to_a_managed_profile_off_the_roster(self, client, monkeypatch):
+        self._person(client, user_type="managed")
+        _save(client, plex__url="http://pms:32400", plex__token="owner-token")
+        _plex_stubs(monkeypatch, tokens={}, sections=["1"])
+        sent: list[str] = []
+
+        def get(_url, **kwargs):
+            sent.append(kwargs["headers"]["X-Plex-Token"])
+            return httpx.Response(200, text="<MediaContainer/>")
+
+        monkeypatch.setattr(httpx, "get", get)
+        _enable(client)
+
+        r = client.get("/api/support/read-as", params={"user": "sarah", "endpoint": "libraries"})
+
+        assert r.status_code == 200
+        assert sent == ["switched-token"]
+
+    def test_the_report_keeps_privacy_cases_ahead_of_the_token_list(self):
+        findings = {
+            "connection": {"problems": [f"p{n}" for n in range(8)]},
+            "sharing": {"missing_excludes_slugs": ["leaked"]},
+        }
+
+        assert support_api._people_worth_including(findings)[0] == "leaked"

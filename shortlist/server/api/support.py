@@ -852,13 +852,8 @@ def person(request: Request, slug: str) -> dict:
         # building the list from their rows makes the very thing being looked for invisible. Live
         # check (2026-08-05): a user with a refused TV library rendered a one-row table showing only
         # the library that worked, and reported no problem.
-        names: dict[str, str] = {}
-        try:
-            client = _plex_client(store)
-            if client is not None:
-                names = {str(s.key): s.title for s in client.sections()}
-        except Exception as e:  # a listing failure degrades the tool, never 500s it
-            logger.debug("support person: could not list sections ({})", type(e).__name__)
+        sections, plex_error = _listed_sections(store)
+        names = dict(sections)
         # Falling back to the union means "never read" under-reports rather than lying: with no
         # section list we can only speak about libraries we have some trace of.
         section_keys = set(names) or (set(totals) | set(per_section))
@@ -893,6 +888,7 @@ def person(request: Request, slug: str) -> dict:
             "watched_shows": int(shows or 0),
             "libraries": libraries,
             "never_read": never_read,
+            "error": plex_error,
             "muted_rows": [o.collection_id for o in overrides if o.muted],
         }
 
@@ -900,6 +896,9 @@ def person(request: Request, slug: str) -> dict:
     block.kv("person", f"{payload['slug']} ({payload['user_type']})")
     block.kv("enabled", "yes" if payload["enabled"] else "no")
     block.kv("watched", f"{payload['watched_movies']} movies, {payload['watched_shows']} shows")
+    if plex_error:
+        block.kv("Plex", plex_error)
+        block.line("Libraries never read may be missing from this list.")
     block.rule()
     block.table(
         ["library", "titles", "last full read", "ever read"],
@@ -1124,17 +1123,16 @@ _PEOPLE_IN_REPORT = 5
 def _people_worth_including(findings: dict[str, dict]) -> list[str]:
     """Whose per-person detail belongs in the report, drawn from what the other checks flagged.
 
-    Ordered by how likely each signal is to BE the problem: a run that failed on someone names them
-    outright; a person we cannot fully read explains an empty watched set; a missing share exclusion is
-    a privacy fault. De-duplicated, capped, and empty on a healthy server — which is the point, so a
-    clean report stays short.
+    Ordered so the cap drops the least serious first: a run that failed on someone names them outright,
+    a missing share exclusion is a privacy fault, and a person with no token explains an empty watched
+    set. De-duplicated, capped, and empty on a healthy server, so a clean report stays short.
     """
     ordered: list[str] = []
     for run in findings.get("recent runs", {}).get("runs", []) or []:
         ordered.extend(str(f["user"]) for f in run.get("failed", []) or [])
-    ordered.extend(str(s) for s in findings.get("connection", {}).get("problems", []) or [])
     # SLUGS, not the usernames the sharing block prints — see `sharing` for why they differ.
     ordered.extend(str(s) for s in findings.get("sharing", {}).get("missing_excludes_slugs", []) or [])
+    ordered.extend(str(s) for s in findings.get("connection", {}).get("problems", []) or [])
     return list(dict.fromkeys(ordered))[:_PEOPLE_IN_REPORT]
 
 
@@ -2033,6 +2031,37 @@ def _machine_id(session) -> str:
     return server.machine_id if server else ""
 
 
+def _listed_sections(store: SettingsStore) -> tuple[list[tuple[str, str]], str | None]:
+    """The PMS's libraries as ``(key, title)``, or why they could not be listed."""
+    try:
+        plex = _plex_client(store)
+        if plex is None:
+            return [], "Plex isn't connected."
+        return [(str(s.key), s.title) for s in plex.sections()], None
+    except Exception as e:  # a listing failure degrades the tool, never 500s it
+        return [], _fail(e)
+
+
+def _token_states(client, users: list[User]) -> dict[int, str]:
+    """How a run would get each person's token, by user id: "yes", "switch" (profile switch) or "NO".
+
+    The same order `ShareTokenWatchSource` tries. The tokens themselves are never rendered, stored or
+    logged (rule 9).
+    """
+    shared = client.shared_server_tokens()
+    switchable: set[int] = set()
+    if any(u.user_type == "managed" and u.plex_account_id not in shared for u in users):
+        # A managed Home profile with no invite of its own is read by switching to it, unless it has a PIN.
+        switchable = {int(h.get("id", 0)) for h in client.home_users() if not h.get("protected")}
+
+    def state(user: User) -> str:
+        if user.user_type == "owner" or user.plex_account_id in shared:
+            return "yes"
+        return "switch" if user.user_type == "managed" and user.plex_account_id in switchable else "NO"
+
+    return {u.id: state(u) for u in users}
+
+
 @_diagnostic("/support/connection")
 def connection(request: Request) -> dict:
     """Per person: whether Shortlist holds a working share token, and which libraries it has read.
@@ -2048,68 +2077,75 @@ def connection(request: Request) -> dict:
         for row in session.query(WatchSyncState).all():
             synced.setdefault(row.user_id, set()).add(row.section_key)
 
-        tokens: dict[int, str] = {}
+        states: dict[int, str] = {}
         token_error = None
         client = _plextv_client(store, _machine_id(session))
         if client is None:
             token_error = "Plex isn't linked."
         else:
             try:
-                # The tokens themselves are never rendered, stored, or logged — only their presence
-                # (rule 9). This is the same roster read a run does.
-                tokens = client.shared_server_tokens()
+                states = _token_states(client, users)
             except Exception as e:  # a probe reports its failure rather than becoming one
                 token_error = _fail(e)
 
-        sections: list[str] = []
-        try:
-            plex = _plex_client(store)
-            if plex is not None:
-                sections = [str(s.key) for s in plex.sections()]
-        except Exception as e:
-            logger.debug("support connection: section list failed ({})", type(e).__name__)
+        listed, plex_error = _listed_sections(store)
+        sections = [key for key, _title in listed]
 
         rows: list[dict] = []
         for user in users:
             read = synced.get(user.id, set())
             never = sorted(set(sections) - read) if sections else []
+            state_of = states.get(user.id)
             rows.append(
                 {
                     "user": user.slug,
                     "user_type": user.user_type,
-                    # The owner reads with the admin token and never appears in the share roster, so
-                    # a missing entry there is expected for them and a real finding for anyone else.
-                    "has_token": user.user_type == "owner" or user.plex_account_id in tokens,
+                    # None when plex.tv could not be asked. The owner reads with the admin token.
+                    "has_token": True if user.user_type == "owner" else None if state_of is None else state_of != "NO",
+                    "read_by_switch": state_of == "switch",
                     "libraries_read": sorted(read),
                     "never_read": never,
                 }
             )
         _audit(session, "connection", {"users": len(rows)})
 
-    bad = [r for r in rows if not r["has_token"] or r["never_read"]]
+    no_token = [r["user"] for r in rows if r["has_token"] is False]
+    unread = [r["user"] for r in rows if r["never_read"]]
+    shown = [r for r in rows if r["has_token"] is False or r["never_read"]]
     block = _stamp(_Block("connection check"))
     if token_error:
         block.kv("plex.tv", token_error)
+        block.line("Share tokens could not be checked.")
+    if plex_error:
+        block.kv("Plex", plex_error)
+        block.line("The library list could not be read, so unread libraries could not be checked.")
     block.rule()
-    # Same reasoning as `sharing`: only the people with a problem get a row. On a healthy 50-user
+    # Same reasoning as `sharing`: only the people with something to report get a row. On a healthy 50-user
     # server the table was fifty lines of "yes, yes, yes", which buries the one line that matters.
-    block.line(f"{len(rows) - len(bad)} of {len(rows)} people can be read in full.")
-    if bad:
+    if not token_error and not plex_error:
+        block.line(f"{len(rows) - len(shown)} of {len(rows)} people can be read in full.")
+    if shown:
         block.rule()
+        cells = {True: "yes", False: "NO", None: "?"}
         block.table(
             ["person", "type", "token", "libraries read", "never read"],
             [
                 [
                     r["user"],
                     r["user_type"],
-                    "yes" if r["has_token"] else "NO",
+                    "switch" if r["read_by_switch"] else cells[r["has_token"]],
                     ",".join(r["libraries_read"]) or "-",
                     ",".join(r["never_read"]) or "-",
                 ]
-                for r in bad
+                for r in shown
             ],
             [14, 8, 6, 16, 12],
         )
+    if no_token:
+        block.rule()
+        block.line(f"{len(no_token)} person/people have no token, so nothing they watch can be read:")
+        block.line(f"  {', '.join(no_token)}")
+    if unread:
         block.rule()
         # NOT stated as a fault, because it may not be one — and this ran on a real
         # healthy server and flagged two people whose only "problem" was a Sports library never
@@ -2117,11 +2153,17 @@ def connection(request: Request) -> dict:
         # `watch_sync` skips a 403 without recording state, and `force_full_next_time` only touches a
         # row that already exists, so neither leaves a trace. The check that CAN tell them apart is
         # the log — a real failure warns, an unshared library does not — so it points there.
-        block.line(f"{len(bad)} person/people have a library we have never read:")
-        block.line(f"  {', '.join(r['user'] for r in bad)}")
+        block.line(f"{len(unread)} person/people have a library we have never read:")
+        block.line(f"  {', '.join(unread)}")
         block.line("That is expected if the library is not shared with them. If it IS shared,")
         block.line("reads are failing. Check 'What errors has it logged?' for a warning naming them.")
-    return {"users": rows, "problems": [r["user"] for r in bad], "error": token_error, "text": block.render()}
+    return {
+        "users": rows,
+        "problems": no_token,
+        "unread": unread,
+        "error": " ".join(e for e in (token_error, plex_error) if e) or None,
+        "text": block.render(),
+    }
 
 
 @_diagnostic("/support/read-as")
@@ -2151,24 +2193,23 @@ def read_as(
         owner_token = str(store.get("plex.token") or "")
         client = _plextv_client(store, _machine_id(session))
         token = ""
+        token_failure = None
         if profile.user_type == "owner":
             token = owner_token
         elif client is not None:
             try:
                 token = client.shared_server_tokens().get(profile.plex_account_id, "")
+                if not token and profile.user_type == "managed":
+                    token = client.home_user_server_token(profile.plex_account_id)
             except Exception as e:
-                logger.debug("support read-as: token fetch failed ({})", type(e).__name__)
-        sections: list[tuple[str, str]] = []
-        try:
-            plex = _plex_client(store)
-            if plex is not None:
-                sections = [(str(s.key), s.title) for s in plex.sections()]
-        except Exception as e:
-            logger.debug("support read-as: section list failed ({})", type(e).__name__)
+                token_failure = _fail(e)
+        sections, sections_error = _listed_sections(store)
         _audit(session, "read-as", {"user": user, "endpoint": endpoint, "section": section})
 
     if not plex_url:
         raise HTTPException(status_code=409, detail="Plex isn't connected yet.")
+    if token_failure:
+        raise HTTPException(status_code=502, detail=f"Couldn't get a token for {user}: {token_failure}")
     if not token:
         raise HTTPException(
             status_code=409,
@@ -2177,6 +2218,8 @@ def read_as(
     # `{key}` is only ever filled from a key the PMS itself just listed, so the path can't be steered.
     if "{key}" in path:
         valid = {key for key, _title in sections}
+        if sections_error:
+            raise HTTPException(status_code=502, detail=f"Couldn't list the libraries: {sections_error}")
         if section not in valid:
             raise HTTPException(
                 status_code=400,
