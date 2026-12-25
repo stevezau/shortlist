@@ -155,6 +155,12 @@ export function groupRunByRow(
   const considered = new Set<string>();
   const outOfSeason = new Set<string>();
   const delivered = new Map<string, string>();
+  // `stats` is an open blob, so what a running run expects is read defensively rather than typed — a run
+  // recorded before these fields existed, or one that has finished, simply has none.
+  const stats = (run.stats ?? {}) as {
+    expected_rows?: { slug?: string; title?: string; build?: string }[];
+  };
+  const expected = stats.expected_rows ?? [];
   for (const user of run.users) {
     for (const [slug, decision] of Object.entries(user.rows_considered ?? {})) {
       considered.add(slug);
@@ -166,6 +172,13 @@ export function groupRunByRow(
       ran.add(entry.row_slug);
       if (entry.row_title) delivered.set(entry.row_slug, entry.row_title);
     }
+  }
+
+  // A row the run expects to build is in it from the start, so that whoever finishes first is filed under
+  // it even when nobody reported so far was due for it. Except one somebody found out of season: that is
+  // the row's answer for everybody, though muted or out-of-audience people report their own reason first.
+  for (const row of expected) {
+    if (row?.slug && !outOfSeason.has(row.slug)) ran.add(row.slug);
   }
 
   const templateFor = (slug: string): string =>
@@ -259,16 +272,8 @@ export function groupRunByRow(
 
   // Rows the run said it would build, drawn even before anyone has finished. `rows_considered` only
   // lands per user AS EACH COMPLETES, so without this a running run had no rows to show at all.
-  // `stats` is an open blob, so these are read defensively rather than typed — a run recorded before
-  // either field existed simply has neither.
-  const stats = (run.stats ?? {}) as {
-    expected_rows?: { slug?: string; title?: string; build?: string }[];
-    expected_users?: unknown[];
-  };
-  const expected = stats.expected_rows ?? [];
   for (const row of expected) {
-    if (!row?.slug) continue;
-    ran.add(row.slug);
+    if (!row?.slug || !ran.has(row.slug)) continue;
     const group = ensure(
       row.slug,
       row.build === "shared" ? "shared" : "per_person",
@@ -278,43 +283,21 @@ export function groupRunByRow(
       group.template = row.title;
     }
   }
-  // Everyone the run means to build for, as PENDING, until their own result lands. Without this a
+  // Everyone the run has still to reach, as PENDING, until their own result lands. Without this a
   // per-person row opened mid-run showed "0 succeeded" and an empty list — the run page's whole job
-  // is to let you watch it happen, and these come from `expected_users`.
-  const reported = new Set<string>();
+  // is to let you watch it happen. The API sends them among `users`.
+  const unreached = run.users.filter((user) => user.status === "pending");
   for (const group of groups.values()) {
     if (group.kind !== "per_person") continue;
-    reported.clear();
-    for (const person of group.people) reported.add(person.result.slug);
-    for (const waiting of stats.expected_users ?? []) {
-      const who = waiting as {
-        slug?: string;
-        username?: string;
-        display_name?: string;
-      };
-      if (!who?.slug || reported.has(who.slug)) continue;
+    const reported = new Set(group.people.map((person) => person.result.slug));
+    for (const user of unreached) {
+      if (reported.has(user.slug)) continue;
       group.people.push({
         decision: null,
-        userId: idBySlug.get(who.slug),
+        userId: idBySlug.get(user.slug),
         cost: null,
         setup: null,
-        result: {
-          username: who.username ?? who.slug,
-          display_name: who.display_name ?? who.username ?? who.slug,
-          slug: who.slug,
-          status: "pending",
-          error: null,
-          reason: null,
-          duration_ms: null,
-          llm_tokens: 0,
-          llm_tokens_by_step: {},
-          exa_searches: 0,
-          diff: {},
-          picks: [],
-          breakdown: [],
-          has_trace: false,
-          rows_considered: {},
-        } as unknown as RunUserResult,
+        result: user,
         built: false,
       });
     }
