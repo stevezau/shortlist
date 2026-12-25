@@ -9,7 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import _reclaim_orphaned_name, deliver_rows, row_marker
+from shortlist.engine.delivery import _reclaim_orphaned_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType, Pick
 from shortlist.engine.privacy import row_group_labels
 from tests.conftest import make_profile
@@ -17,6 +17,7 @@ from tests.plex_doubles import plex_client
 from tests.unit.delivery_support import (
     _labelling_plex_mock,
     _section,
+    deliver_rows,
     movies,  # noqa: F401
     picks,
 )
@@ -69,7 +70,7 @@ class TestTheConstantLabel:
         # was never reached, and deleting it would not have failed anything.
         labelling = plex.stored_label.side_effect
 
-        def boom(collection, label, *, extra=None):
+        def boom(collection, label, *, extra=None, required=()):
             if label == LABEL_PREFIX:
                 raise RuntimeError("PMS said no")
             # The create write lands the OWNER label but NOT the constant one — what the real client
@@ -215,7 +216,7 @@ class TestTheConstantLabelCannotSelectEveryRow:
         plex.sections.return_value = [movies]
         plex.find_owned_collections.return_value = [MagicMock(title="✨ Movies Picked for You")]
 
-        removed = remove_row_collections(plex, engine_config, label="shortlist", displays=None, dry_run=False)
+        removed = remove_row_collections(plex, label="shortlist", displays=None, dry_run=False)
 
         assert removed == []
         plex.find_owned_collections.assert_not_called()
@@ -224,7 +225,7 @@ class TestTheConstantLabelCannotSelectEveryRow:
         # But the TITLE-CASED form a caller reading `User.label` would pass must still work — a real
         # removal silently doing nothing leaves the collections on Plex for ever.
         plex.find_owned_collections.return_value = []
-        remove_row_collections(plex, engine_config, label="Shortlist_sarah", displays=None, dry_run=True)
+        remove_row_collections(plex, label="Shortlist_sarah", displays=None, dry_run=True)
         plex.find_owned_collections.assert_called()
 
     def test_poster_reset_refuses_it_too(self, engine_config: EngineConfig, movies):
@@ -233,7 +234,7 @@ class TestTheConstantLabelCannotSelectEveryRow:
         plex = MagicMock(spec=PlexClient)
         plex.sections.return_value = [movies]
 
-        assert reset_row_posters(plex, engine_config, label="shortlist", displays=None, dry_run=False) == []
+        assert reset_row_posters(plex, failed=[], label="shortlist", displays=None, dry_run=False) == []
         plex.find_owned_collections.assert_not_called()
 
     def test_they_still_accept_the_title_cased_label_plex_actually_stores(self, engine_config: EngineConfig, movies):
@@ -247,7 +248,7 @@ class TestTheConstantLabelCannotSelectEveryRow:
         plex.sections.return_value = [movies]
         plex.find_owned_collections.return_value = []
 
-        reset_row_posters(plex, engine_config, label="Shortlist_sarah", displays=None, dry_run=True)
+        reset_row_posters(plex, failed=[], label="Shortlist_sarah", displays=None, dry_run=True)
 
         # Reached the search rather than being turned away at the door.
         assert plex.find_owned_collections.call_count == 1
@@ -380,4 +381,4 @@ class TestGroupLabelsOnNewRows:
         deliver_rows(plex, make_profile(), picks(), engine_config)
         deliver_rows(plex, make_profile(username="Everyone", account_id=0), picks(), engine_config)
 
-        assert all("required" not in c.kwargs for c in plex.stored_label.call_args_list)
+        assert not any(c.kwargs.get("required") for c in plex.stored_label.call_args_list)

@@ -11,11 +11,11 @@ import pytest
 from plexapi.exceptions import BadRequest
 
 from shortlist.engine.clients.plex_pms import PlexClient
-from shortlist.engine.delivery import deliver_rows, render_row_name, row_marker
+from shortlist.engine.delivery import render_row_name, row_marker
 from shortlist.engine.models import LABEL_PREFIX, EngineConfig, MediaType
 from tests.conftest import make_profile
 from tests.plex_doubles import plex_client
-from tests.unit.delivery_support import _labelling_plex_mock, _section, movies, picks, shows  # noqa: F401
+from tests.unit.delivery_support import _labelling_plex_mock, _section, deliver_rows, movies, picks, shows  # noqa: F401
 
 
 class TestAConflictingRenameDoesNotTakeThePersonDown:
@@ -191,7 +191,7 @@ class TestAConflictingRenameDoesNotTakeThePersonDown:
         # killed there would leave a labelled collection the next run takes for the row itself.
         assert steps == ["row_rename", "helper_rename", "label", "row_rename", "delete"], steps
         # Labelled with this person's label, as a new row is: hidden from everyone the row is hidden from.
-        assert plex.stored_label.call_args == call(helper, "Shortlist_sarah", extra=LABEL_PREFIX)
+        assert plex.stored_label.call_args == call(helper, "Shortlist_sarah", extra=LABEL_PREFIX, required=())
         assert collection.title == target, "the cached object must carry the name Plex now has"
         freed = helper.editTitle.call_args.args[0]
         assert freed != target and freed.endswith(marker), "the helper must move away under a name that is ours"
@@ -605,7 +605,6 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         removed = remove_row_collections(
             plex,
-            engine_config,
             label="shortlist_sarah",
             displays={"Friday"},
             dry_run=False,
@@ -624,7 +623,6 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         remove_row_collections(
             plex,
-            engine_config,
             label="shortlist_sarah",
             displays={"Friday"},
             rating_keys={22},
@@ -643,7 +641,7 @@ class TestOnDemandReconcilesNeverMatchAnotherRowsTitle:
 
         reset = reset_row_posters(
             plex,
-            engine_config,
+            failed=[],
             label="shortlist_sarah",
             displays={"Friday"},
             dry_run=False,

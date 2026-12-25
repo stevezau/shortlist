@@ -1781,21 +1781,9 @@ def _user_cleanup(state, payload: dict) -> dict:
     with _audited_writes(
         state, "user.disable.cleanup", "warning", lambda: {"user": slug, "removed": removed, "dry_run": dry_run}
     ):
-        # One library at a time, so a failure in a later one still leaves a record of the earlier ones.
-        for section in ctx.plex.sections():
-            remove_and_record(
-                ctx,
-                removed,
-                forget,
-                dry_run=dry_run,
-                in_sections={str(section.key)},
-                label=f"{LABEL_PREFIX}_{slug}",
-                displays=None,
-            )
-    if not dry_run:
-        # Their whole label just came off the server, so a ledger row naming a library Plex no longer lists is a
-        # pointer to nothing too.
-        forget(None)
+        # Every library. A full walk forgets every ledger entry, one naming a library Plex no longer lists too; a
+        # walk that fails part way records and forgets what it had deleted.
+        remove_and_record(ctx, removed, forget, dry_run=dry_run, label=f"{LABEL_PREFIX}_{slug}", displays=None)
     return {
         "removed": removed,
         "dry_run": dry_run,
