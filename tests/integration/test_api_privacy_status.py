@@ -103,6 +103,21 @@ def _seed_users(client: TestClient, people: list[dict]) -> None:
         session.commit()
 
 
+def two_people(client: TestClient) -> None:
+    """sarah and mike, both switched on."""
+    _seed_users(
+        client,
+        [
+            {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
+            {"slug": "mike", "plex_account_id": 1001, "enabled": True},
+        ],
+    )
+
+
+def account(body: dict, slug: str) -> dict:
+    return next(a for a in body["accounts"] if a["slug"] == slug)
+
+
 class TestTheVerdictIsAlwaysALiveRead:
     def test_a_verdict_is_never_taken_from_what_we_wrote(self, client: TestClient, monkeypatch):
         """THE test with teeth. A run records a SUCCESSFUL filter write for sarah's account, and
@@ -110,13 +125,7 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         Source `hides` from `run.stats["filter_writes"]` instead of the roster and this fails — which
         is exactly the `ebd4e48` false-privacy bug, moved to a new screen."""
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         with client.app.state.sessions() as session:
             session.add(
                 Run(
@@ -136,7 +145,7 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         body = client.get("/api/privacy/status").json()
 
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        sarah = account(body, "sarah")
         assert sarah["missing"] == ["shortlist_mike"], "a recorded write was read back as a hide rule"
         assert sarah["hides"] == []
         assert sarah["state"] == "missing"
@@ -194,7 +203,7 @@ class TestTheVerdictIsAlwaysALiveRead:
         assert body["rows_error"], "a failed PMS read must be reported, not swallowed"
         assert body["rows_on_plex"] == []
         assert body["summary"] == "rows_unknown"
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        sarah = account(body, "sarah")
         assert sarah["state"] == "unknown", "nobody is 'hiding' off a failed read"
 
     def test_a_server_with_no_rows_yet_is_reported_as_clean_not_as_unknown(self, client: TestClient, monkeypatch):
@@ -210,7 +219,7 @@ class TestTheVerdictIsAlwaysALiveRead:
         assert body["rows_error"] is None, "a successful read that found nothing is not an error"
         assert body["rows_on_plex"] == []
         assert body["summary"] == "clean"
-        assert next(a for a in body["accounts"] if a["slug"] == "sarah")["state"] == "hiding"
+        assert account(body, "sarah")["state"] == "hiding"
 
     @pytest.mark.parametrize(("unlabelled", "summary_is_unknown"), [(0, False), (1, True)])
     def test_labelled_shared_rows_are_not_counted_as_rows_that_lost_their_labels(
@@ -239,7 +248,7 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         assert "carry no label" in body["rows_error"]
         assert body["summary"] == "rows_unknown"
-        assert next(a for a in body["accounts"] if a["slug"] == "sarah")["state"] == "unknown"
+        assert account(body, "sarah")["state"] == "unknown"
 
     def test_an_account_missing_an_exclude_names_the_rows_it_can_see(self, client: TestClient, monkeypatch):
         _seed_users(
@@ -259,8 +268,8 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         body = client.get("/api/privacy/status").json()
 
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
-        dan = next(a for a in body["accounts"] if a["slug"] == "dan")
+        sarah = account(body, "sarah")
+        dan = account(body, "dan")
         assert sarah["missing"] == [] and sarah["state"] == "hiding"
         assert dan["missing"] == ["shortlist_mike", "shortlist_sarah"], "name the rows, don't just count them"
 
@@ -285,7 +294,7 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         body = client.get("/api/privacy/status").json()
 
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        sarah = account(body, "sarah")
         assert sarah["missing"] == ["shortlist_dan", "shortlist_mike"]
         assert sarah["state"] == "missing"
         assert sarah["hides"] == [], "the count beside it must not say 'hides 2 of 2'"
@@ -293,13 +302,7 @@ class TestTheVerdictIsAlwaysALiveRead:
     def test_a_label_applied_in_tv_does_not_cover_movies_ignoring_it(self, client: TestClient, monkeypatch):
         """Each field is judged on its own: pooled, TV's enforced exclude would vouch for the Movies filter that
         ORs the same exclude away (#116's shape), and the account would read clean."""
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         _rows_on_plex(monkeypatch, ["sarah", "mike"])
         _roster(
             monkeypatch,
@@ -314,7 +317,7 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         body = client.get("/api/privacy/status").json()
 
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        sarah = account(body, "sarah")
         assert sarah["missing"] == ["shortlist_mike"]
         assert sarah["hides"] == []
 
@@ -323,13 +326,7 @@ class TestTheVerdictIsAlwaysALiveRead:
         """Every run merges the excludes into BOTH filters, so a filter holding none of them is one the owner
         cleared or no run has reached, and that account sees every TV row. Skipping such a field would let the
         Movies filter alone report the account as hiding everything."""
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         _rows_on_plex(monkeypatch, ["sarah", "mike"], library_types={"movie", "show"})
         filters = {"filterMovies": "label!=shortlist_mike"}
         if tv_filter is not None:
@@ -338,7 +335,7 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         body = client.get("/api/privacy/status").json()
 
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        sarah = account(body, "sarah")
         assert sarah["missing"] == ["shortlist_mike"]
         assert sarah["state"] == "missing"
         assert sarah["hides"] == []
@@ -346,13 +343,7 @@ class TestTheVerdictIsAlwaysALiveRead:
     def test_a_row_only_in_movie_libraries_is_hidden_by_the_movies_filter_alone(self, client: TestClient, monkeypatch):
         """`filterTelevision` only applies to TV libraries, so it has nothing to hide for a row that lives in
         none. Asking it to carry the exclude anyway would report a leak on every movies-only server."""
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         _rows_on_plex(monkeypatch, ["sarah", "mike"], library_types={"movie"})
         _roster(
             monkeypatch,
@@ -362,34 +353,22 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         body = client.get("/api/privacy/status").json()
 
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        sarah = account(body, "sarah")
         assert sarah["missing"] == []
         assert sarah["state"] == "hiding"
 
     def test_a_row_whose_libraries_are_unknown_must_be_hidden_in_both(self, client: TestClient, monkeypatch):
         """No library read, no claim: the conservative answer is that either filter may be the one that shows it."""
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         _rows_on_plex(monkeypatch, ["sarah", "mike"])
         _roster(monkeypatch, {"sarah": {"filterMovies": "label!=shortlist_mike"}}, ids={"sarah": 1000})
 
         body = client.get("/api/privacy/status").json()
 
-        assert next(a for a in body["accounts"] if a["slug"] == "sarah")["missing"] == ["shortlist_mike"]
+        assert account(body, "sarah")["missing"] == ["shortlist_mike"]
 
     def test_one_unreadable_field_leaves_nothing_counted_as_hidden(self, client: TestClient, monkeypatch):
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         _rows_on_plex(monkeypatch, ["sarah", "mike"])
         _roster(
             monkeypatch,
@@ -404,7 +383,7 @@ class TestTheVerdictIsAlwaysALiveRead:
 
         body = client.get("/api/privacy/status").json()
 
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        sarah = account(body, "sarah")
         assert sarah["state"] == "unreadable_filter"
         assert sarah["missing"] == ["shortlist_mike"], "never a blank 'Can see:' beside the unreadable badge"
         assert sarah["hides"] == []
@@ -412,19 +391,13 @@ class TestTheVerdictIsAlwaysALiveRead:
     def test_a_filter_with_a_literal_ampersand_label_hides_nothing_it_claims_to(self, client: TestClient, monkeypatch):
         """Plex fails that account's Home outright (measured), so no exclude in it can be vouched for — even
         one our own parser reads as sitting in the right place."""
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         _rows_on_plex(monkeypatch, ["sarah", "mike"])
         _roster(monkeypatch, {"sarah": {"filterMovies": "label!=Kids & Family,shortlist_mike"}}, ids={"sarah": 1000})
 
         body = client.get("/api/privacy/status").json()
 
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        sarah = account(body, "sarah")
         assert sarah["missing"] == ["shortlist_mike"]
         assert sarah["state"] == "unreadable_filter", "'the next run merges it back in' is false for this one"
         assert body["summary"] == "filter_unreadable"
@@ -464,7 +437,7 @@ class TestTheThingsItRefusesToClaim:
 
         body = client.get("/api/privacy/status").json()
 
-        sarah = next(a for a in body["accounts"] if a["slug"] == "sarah")
+        sarah = account(body, "sarah")
         assert sarah["state"] == "left_alone"
         assert sarah["missing"] == ["shortlist_mike"], "still reported truthfully — it is a setting, not a secret"
         assert body["summary"] == "clean", "a deliberate choice is not a leak"
@@ -490,7 +463,7 @@ class TestTheThingsItRefusesToClaim:
 
         body = client.get("/api/privacy/status").json()
 
-        kid = next(a for a in body["accounts"] if a["slug"] == "kid")
+        kid = account(body, "kid")
         assert kid["state"] == "refused_by_plex", "Plex refuses the write; that is not a hide rule we failed to send"
 
 
@@ -562,20 +535,14 @@ class TestEnforcement:
         prints "Every account hides all N rows that aren't theirs" directly above the red panel saying Plex is
         ignoring the filter."""
         self._run(client, stats={"filters_not_enforced": {"sarah": [21, 22]}}, minutes_ago=30)
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         _rows_on_plex(monkeypatch, ["sarah", "mike"])
         # Everything is stored correctly. That is exactly the point.
         _roster(monkeypatch, {"sarah": _stored_everywhere("label!=shortlist_mike")}, ids={"sarah": 1000})
 
         body = client.get("/api/privacy/status").json()
 
-        assert next(a for a in body["accounts"] if a["slug"] == "sarah")["missing"] == []
+        assert account(body, "sarah")["missing"] == []
         assert body["summary"] == "not_enforced", "a measured exposure must outrank a stored filter"
 
     def test_a_failed_read_still_outranks_a_measured_exposure(self, client: TestClient, monkeypatch):
@@ -640,7 +607,7 @@ class TestEnforcement:
 
         body = client.get("/api/privacy/status").json()
 
-        assert next(a for a in body["accounts"] if a["slug"] == "sarah")["missing"] == ["shortlist_dan"]
+        assert account(body, "sarah")["missing"] == ["shortlist_dan"]
         assert body["summary"] == "missing", "the fixable verdict has to win when there is one"
         # The measurement is not hidden — it still reaches the enforcement panel on its own.
         assert body["enforcement"]["not_enforced"] == {"sarah": [21]}
@@ -693,6 +660,23 @@ class TestEnforcement:
 
         assert client.get("/api/privacy/status").json()["enforcement"]["unchecked"] == unchecked
 
+    @pytest.mark.parametrize("unhideable_is_older", [True, False])
+    def test_each_privacy_measurement_comes_from_its_own_newest_run(
+        self, client: TestClient, monkeypatch, unhideable_is_older
+    ):
+        old, new = 20, 10
+        unhideable = {"unhideable_rows": {"kid": [31]} if unhideable_is_older else {}}
+        enforcement = {"filters_not_enforced": {} if unhideable_is_older else {"sarah": [21]}}
+        u_run = self._run(client, stats=unhideable, minutes_ago=old if unhideable_is_older else new)
+        e_run = self._run(client, stats=enforcement, minutes_ago=new if unhideable_is_older else old)
+        _rows_on_plex(monkeypatch, [])
+        _roster(monkeypatch, {})
+
+        body = client.get("/api/privacy/status").json()
+
+        assert body["summary"] == ("unhideable" if unhideable_is_older else "not_enforced")
+        assert (body["enforcement"]["unhideable_run_id"], body["enforcement"]["run_id"]) == (u_run, e_run)
+
 
 class TestTheEndpointContract:
     def test_the_status_endpoint_is_owner_gated_but_not_support_gated(self, client: TestClient, monkeypatch):
@@ -704,11 +688,11 @@ class TestTheEndpointContract:
         assert client.get("/api/privacy/status").status_code == 200
 
         client.cookies.clear()
-        assert client.get("/api/privacy/status").status_code in (401, 403)
+        assert client.get("/api/privacy/status").status_code == 401
 
     def test_every_account_renders_every_key(self, client: TestClient, monkeypatch):
-        """A Pydantic response model FILTERS: a key it forgets to declare is dropped silently, and on
-        this screen a dropped key reads as "nothing to hide"."""
+        """A handler that stops returning a key, or a model default that invents one, goes unnoticed, and on
+        this screen a missing key reads as "nothing to hide"."""
         _seed_users(client, [{"slug": "sarah", "plex_account_id": 1000, "enabled": True}])
         _rows_on_plex(monkeypatch, ["sarah"])
         _roster(monkeypatch, {"sarah": {"filterMovies": "label!=Kids"}}, ids={"sarah": 1000})
@@ -735,13 +719,7 @@ class TestTheEndpointContract:
         from shortlist.server.api import support as support_api
         from shortlist.server.services import privacy_status
 
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         _rows_on_plex(monkeypatch, ["sarah", "mike"])
         _roster(monkeypatch, {"sarah": {"filterMovies": ""}}, ids={"sarah": 1000})
         # The support tool builds its own clients; point them at the same fakes.
@@ -770,13 +748,7 @@ class TestSnapshotsKept:
         assert client.get("/api/privacy/status").json()["snapshots_kept"] == 0
 
     def test_it_counts_every_snapshot_row(self, client: TestClient, monkeypatch):
-        _seed_users(
-            client,
-            [
-                {"slug": "sarah", "plex_account_id": 1000, "enabled": True},
-                {"slug": "mike", "plex_account_id": 1001, "enabled": True},
-            ],
-        )
+        two_people(client)
         with client.app.state.sessions() as session:
             ids = {u.slug: u.id for u in session.query(User).filter(User.slug.in_(["sarah", "mike"]))}
             session.add(RestrictionSnapshotRow(user_id=ids["sarah"], reason="initial", filters_before={}))
@@ -906,7 +878,7 @@ class TestGroupLabels:
         excludes = ",".join(sorted(group_excludes(3)))
         _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes}")}, ids={"sarah": 1000})
 
-        sarah = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+        sarah = account(client.get("/api/privacy/status").json(), "sarah")
 
         assert sarah["missing"] == []
         assert sarah["state"] == "hiding"
@@ -928,9 +900,9 @@ class TestGroupLabels:
         excludes = ",".join(sorted(group_excludes(3)))
 
         _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes}")}, ids={"sarah": 1000})
-        before = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+        before = account(client.get("/api/privacy/status").json(), "sarah")
         _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes},shortlist_mike")}, ids={"sarah": 1000})
-        after = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+        after = account(client.get("/api/privacy/status").json(), "sarah")
 
         assert (before["state"], before["missing"]) == ("missing", ["shortlist_mike"])
         assert (after["state"], after["missing"]) == ("hiding", [])
@@ -951,7 +923,7 @@ class TestGroupLabels:
             monkeypatch, {"sarah": {"filterMovies": f"label!={excludes}", "filterTelevision": ""}}, ids={"sarah": 1000}
         )
 
-        sarah = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+        sarah = account(client.get("/api/privacy/status").json(), "sarah")
 
         assert sarah["missing"] == ["shortlist_mike"]
 
@@ -971,7 +943,7 @@ class TestGroupLabels:
         excludes = ",".join(sorted(group_excludes(3)))
         _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes}")}, ids={"sarah": 1000})
 
-        sarah = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+        sarah = account(client.get("/api/privacy/status").json(), "sarah")
 
         assert sarah["missing"] == ["shortlist_mike"]
 
@@ -989,6 +961,6 @@ class TestGroupLabels:
         excludes = ",".join(sorted(group_excludes(3)))
         _roster(monkeypatch, {"sarah": _stored_everywhere(f"label!={excludes}")}, ids={"sarah": 1000})
 
-        sarah = next(a for a in client.get("/api/privacy/status").json()["accounts"] if a["slug"] == "sarah")
+        sarah = account(client.get("/api/privacy/status").json(), "sarah")
 
         assert sarah["missing"] == ["shortlist_mike"]
