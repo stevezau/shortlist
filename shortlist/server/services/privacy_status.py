@@ -157,7 +157,9 @@ def existing_row_labels(
             row_groups.update(privacy.row_groups_of(row for row in owned.values() if row.label.lower() in labels))
         if not labels:
             # Same client, so the collection list is already cached — this costs no extra listing read.
-            marked = sum(1 for row in plex.owned_row_surfaces(flags=False) if row.get("marked"))
+            # A healthy shared row is marked too, and was left out of `labels` above, so count only the unlabelled.
+            surfaces = plex.owned_row_surfaces(flags=False)
+            marked = sum(1 for row in surfaces if row.get("marked") and not row.get("label"))
             if marked:
                 return set(), f"{marked} collection(s) are ours by title but carry no label"
     except Exception as e:

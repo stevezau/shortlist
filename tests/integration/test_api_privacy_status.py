@@ -60,7 +60,12 @@ def _stored_everywhere(value: str) -> dict[str, str]:
 
 
 def _rows_on_plex(
-    monkeypatch, slugs: list[str], *, marked_but_unlabelled: int = 0, library_types: set[str] | None = None
+    monkeypatch,
+    slugs: list[str],
+    *,
+    marked_but_unlabelled: int = 0,
+    shared: tuple[str, ...] = (),
+    library_types: set[str] | None = None,
 ) -> None:
     """The per-person rows that exist on the PMS right now.
 
@@ -74,7 +79,10 @@ def _rows_on_plex(
     from shortlist.server.services import privacy_status
 
     owned = {slug: OwnedRow(label=f"shortlist_{slug}", section_types=set(library_types or ())) for slug in slugs}
-    surfaces = [{"marked": True}] * marked_but_unlabelled
+    owned |= {f"_shared_{slug}": OwnedRow(label=f"shortlist__shared_{slug}") for slug in shared}
+    # Every collection of ours carries the title marker, shared rows included.
+    surfaces = [{"label": row.label, "marked": True} for row in owned.values()]
+    surfaces += [{"label": "", "marked": True}] * marked_but_unlabelled
     monkeypatch.setattr(
         privacy_status,
         "_plex_client",
@@ -205,6 +213,22 @@ class TestTheVerdictIsAlwaysALiveRead:
         assert body["rows_on_plex"] == []
         assert body["summary"] == "clean"
         assert next(a for a in body["accounts"] if a["slug"] == "sarah")["state"] == "hiding"
+
+    @pytest.mark.parametrize(("unlabelled", "summary_is_unknown"), [(0, False), (1, True)])
+    def test_labelled_shared_rows_are_not_counted_as_rows_that_lost_their_labels(
+        self, client: TestClient, monkeypatch, unlabelled: int, summary_is_unknown: bool
+    ):
+        _seed_users(client, [{"slug": "sarah", "plex_account_id": 100}])
+        _roster(monkeypatch, {"sarah": {}})
+        _rows_on_plex(monkeypatch, [], shared=("trending",), marked_but_unlabelled=unlabelled)
+
+        body = client.get("/api/privacy/status").json()
+
+        assert (body["summary"] == "rows_unknown") is summary_is_unknown
+        if summary_is_unknown:
+            assert body["rows_error"].startswith("1 collection(s) are ours by title")
+        else:
+            assert body["rows_error"] is None
 
     def test_rows_that_lost_their_labels_are_unknown_not_nothing_to_hide(self, client: TestClient, monkeypatch):
         """The most reassuring possible lie, at the API boundary. Rows exist by title marker but read
