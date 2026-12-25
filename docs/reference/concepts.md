@@ -144,7 +144,7 @@ so a well-rated but distant title doesn't beat an obviously similar one. Four
 
 - Release date (`recommendations.recency`, on by default at 0.5): older titles score lower, or higher
   with a negative value.
-- Genre variety (`recommendations.genre_avoidance`, off by default): lowers, by up to half, a title in
+- Avoid genres they skip (`recommendations.genre_avoidance`, off by default): lowers, by up to half, a title in
   genres the person watches less often than your libraries offer them.
 - Franchise (`recommendations.franchise`, off by default): lifts, by up to half, a film in the same TMDB
   collection as one they watched.

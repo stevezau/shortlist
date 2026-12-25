@@ -6,6 +6,7 @@ import { MutationAlert } from "@/components/mutation-alert";
 import { PageHeader } from "@/components/page-header";
 import { EmptyState, QueryBoundary } from "@/components/query-boundary";
 import { SaveStatus } from "@/components/save-status";
+import { DISABLED_SEE_NOTHING_LABEL } from "@/components/settings/sections";
 import { UserAvatar } from "@/components/user-avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -125,7 +126,7 @@ function PolicyPanel() {
           <div className="flex items-start justify-between gap-5">
             <div className="min-w-0 space-y-1">
               <p id={policyLabelId} className="font-medium">
-                Disabled people see no rows at all
+                {DISABLED_SEE_NOTHING_LABEL}
               </p>
               <p className="max-w-prose text-sm text-muted-foreground">
                 On: a disabled account also loses &ldquo;Popular on this server&rdquo;. Off: it still sees
