@@ -12,7 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 
 from shortlist.server.assistant.budgets import AssistantBudget, reserve_provider_calls
-from shortlist.server.assistant.generation import dispatch_generation, provider_destination
+from shortlist.server.assistant.generation import dispatch_generation
 from shortlist.server.assistant.operation_models import AssistantChange, AssistantOperation
 from shortlist.server.assistant.policy import ChangeError
 from shortlist.server.assistant.row_effects import (
@@ -23,6 +23,7 @@ from shortlist.server.assistant.row_effects import (
 )
 from shortlist.server.assistant.run_effects import paid_effect_contract
 from shortlist.server.assistant.runtime import settings_from_environment
+from shortlist.server.assistant_auth.destinations import provider_destination
 from shortlist.server.db.models import Job
 from shortlist.server.services import jobs
 from tests.db_helpers import create_schema, disposing_engine
@@ -149,7 +150,6 @@ def test_local_provider_destination_is_explicit_and_credential_free():
 def test_historical_queued_generation_never_replays_or_forgets_dispatch_evidence(
     tmp_path, monkeypatch, prior_stage, expected_status
 ):
-    from shortlist.server.assistant import generation
 
     # A saved operation may have crossed the paid-call checkpoint before an upgrade.
     # The retired worker must preserve that uncertainty and the historical reservation.
@@ -196,8 +196,6 @@ def test_historical_queued_generation_never_replays_or_forgets_dispatch_evidence
             session.commit()
             job_id = job.id
 
-        # These old dispatch dependencies must remain unreachable.
-        monkeypatch.setattr(generation, "provider_destination", lambda _store: pytest.fail("provider called"))
         first = dispatch_generation(state, {}, job_id=job_id)
         second = dispatch_generation(state, {}, job_id=job_id)
         assert first["status"] == second["status"] == expected_status

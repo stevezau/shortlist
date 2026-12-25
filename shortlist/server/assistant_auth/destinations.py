@@ -3,15 +3,22 @@
 from __future__ import annotations
 
 from contextlib import suppress
+from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
 from sqlalchemy.orm import Session
 
 from shortlist.engine.clients.mdblist import API as MDBLIST_API
-from shortlist.engine.clients.search import KEENABLE_DESTINATION
+from shortlist.engine.clients.search import EXA_SEARCH_URL, KEENABLE_DESTINATION
 from shortlist.engine.clients.tmdb import API as TMDB_API
 from shortlist.engine.clients.trakt import TRAKT_API
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
+
+if TYPE_CHECKING:
+    from shortlist.server.settings_store import SettingsStore
+
+# The engine names only Exa's search URL; approval compares hosts' base addresses.
+EXA_DESTINATION = EXA_SEARCH_URL.removesuffix("/search")
 
 
 class ConfiguredDestination(PassthroughModel):
@@ -35,6 +42,35 @@ class DestinationSelectionConflict(ValueError):
     """A selected service changed since the owner reviewed its endpoint."""
 
 
+def provider_destination(store: SettingsStore) -> str:
+    """Pin the configured endpoint, including when an SDK supports environment overrides."""
+    provider = str(store.get("curator.provider") or "")
+    destinations = {
+        "anthropic": "https://api.anthropic.com",
+        "openai": "https://api.openai.com/v1",
+        "google": "https://generativelanguage.googleapis.com",
+    }
+    if provider in ("openai_compatible", "ollama"):
+        from shortlist.engine.curator.openai_compatible import normalize_base_url
+
+        destination = normalize_base_url(
+            str(store.get("curator.openai_base_url") or store.get("curator.ollama_url") or "")
+        )
+    else:
+        destination = destinations.get(provider, "")
+    parsed = urlsplit(destination)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username
+        or parsed.password
+        or parsed.query
+        or parsed.fragment
+    ):
+        raise ValueError("Configure a supported provider with an explicit credential-free endpoint first.")
+    return destination.rstrip("/")
+
+
 def _has_secret(session: Session, key: str) -> bool:
     """Check configured presence without decrypting or returning credential material."""
     from shortlist.server.db.models import Setting
@@ -45,7 +81,6 @@ def _has_secret(session: Session, key: str) -> bool:
 
 def configured_destinations(session: Session) -> list[ConfiguredDestination]:
     """List only supported services with exact current authorization destinations."""
-    from shortlist.server.assistant.generation import EXA_DESTINATION, provider_destination
     from shortlist.server.services.request_actions import service_destination
     from shortlist.server.settings_store import SettingsStore
 
