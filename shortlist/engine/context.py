@@ -35,6 +35,7 @@ from shortlist.engine.models import (
     TitleKey,
     UserProfile,
     UserRunReport,
+    WriteEvent,
     WrittenDetails,
 )
 from shortlist.engine.over_time import PickHistory
@@ -200,6 +201,10 @@ class EngineContext:
     # (account id) -> deletes its stored verification. Called BEFORE a trim writes, so a process that dies before
     # the leak check leaves the account untrusted; a clean check records it again (`report.group_verifications`).
     forget_group_verification: Callable[[int], None] = lambda account_id: None
+    # Called as each sweep delete, share-filter write, trim, demotion, orphan delete and cleared verification happens,
+    # from whichever thread made it (`models.WriteEvent`). The server saves each at once, so a pass that raises or
+    # a process that dies keeps the record of what it had done. Must not raise: the write has already been made.
+    on_write: Callable[[WriteEvent], None] = lambda event: None
     # Set just before every share-filter write and cleared by a flush that succeeded (`filter_flush`).
     flush_debt: FlushDebt = field(default_factory=MemoryFlushDebt)
     # Slugs of PAUSED users. Pause means "stop showing their row", not "delete it": their collection

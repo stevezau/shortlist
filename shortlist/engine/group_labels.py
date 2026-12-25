@@ -26,6 +26,7 @@ from shortlist.engine.models import (
     LABEL_PREFIX,
     OwnedRow,
     RunReport,
+    TrimChanged,
     UserProfile,
     UserType,
     is_group_label,
@@ -476,6 +477,17 @@ def _exposed(ctx: EngineContext, user: UserProfile, owned: Mapping[str, OwnedRow
         return None
 
 
+def _announce_trim(ctx: EngineContext, report: RunReport, account_id: int) -> None:
+    """Hand the account's trim, as it stands now, to `ctx.on_write`."""
+    ctx.on_write(TrimChanged(account_id, dict(report.filter_trims[account_id])))
+
+
+def _trim_not_put_back(ctx: EngineContext, report: RunReport, account_id: int, why: str) -> None:
+    """Record that a leaking trim is not known to be undone."""
+    report.filter_trims[account_id]["undo_error"] = why
+    _announce_trim(ctx, report, account_id)
+
+
 def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport, owned: Mapping[str, OwnedRow]) -> None:
     """Merge the removed person labels back into the accounts that leaked, flush, and look again.
 
@@ -487,7 +499,7 @@ def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport,
     except Exception as exc:
         logger.error("could not read plex.tv to put the trimmed labels back ({})", describe_error(exc))
         for candidate in leaked:
-            report.filter_trims[candidate.user.plex_account_id]["undo_error"] = describe_error(exc)
+            _trim_not_put_back(ctx, report, candidate.user.plex_account_id, describe_error(exc))
         return
     restored: list[_Candidate] = []
     for candidate in leaked:
@@ -502,18 +514,22 @@ def _undo_trims(ctx: EngineContext, leaked: list[_Candidate], report: RunReport,
         except Exception as exc:
             if isinstance(exc, FilterWriteUnconfirmed):
                 filter_flush.record_unconfirmed_write(ctx, report, candidate.user, exc.diff)
-            entry["undo_error"] = describe_error(exc)
+            _trim_not_put_back(ctx, report, account_id, describe_error(exc))
             logger.error("{}: the trim could not be put back ({})", candidate.user.username, describe_error(exc))
             continue
         filter_flush.record_filter_write(ctx, report, candidate.user, written)
         entry["undone"] = True
+        _announce_trim(ctx, report, account_id)
         restored.append(candidate)
     if not restored:
         return
     if not filter_flush.flush_filters(ctx, report):
         for candidate in restored:
-            report.filter_trims[candidate.user.plex_account_id]["undo_error"] = (
-                "put back on plex.tv, but the flush failed, so Plex may not have applied it"
+            _trim_not_put_back(
+                ctx,
+                report,
+                candidate.user.plex_account_id,
+                "put back on plex.tv, but the flush failed, so Plex may not have applied it",
             )
             logger.error("{}: the trim was put back but could not be flushed to the server", candidate.user.username)
     waiting = _poll_until_applied(
@@ -597,6 +613,7 @@ def _apply_trims(
             logger.info(
                 "[dry-run] {}: would trim {}", user.username, report.filter_trims[user.plex_account_id]["removed"]
             )
+            _announce_trim(ctx, report, user.plex_account_id)
             continue
         try:
             # Forgotten before the write: a process that dies before the check below must not leave it trusted.
@@ -606,7 +623,8 @@ def _apply_trims(
             # Kept in the report and unverified: an unchecked trim must not pass as a failed one.
             logger.error("{}: {}", user.username, describe_error(exc))
             filter_flush.record_unconfirmed_write(ctx, report, user, exc.diff)
-            report.group_verifications_cleared.append(user.plex_account_id)
+            _announce_trim(ctx, report, user.plex_account_id)
+            filter_flush.clear_group_verification(ctx, report, user.plex_account_id)
             unconfirmed = True
             continue
         except Exception as exc:
@@ -616,6 +634,7 @@ def _apply_trims(
             report.group_verifications[user.plex_account_id] = candidate.record  # nothing was written
             continue
         filter_flush.record_filter_write(ctx, report, user, written)
+        _announce_trim(ctx, report, user.plex_account_id)
         trimmed.append(candidate)
     if not trimmed:
         if unconfirmed:
@@ -626,7 +645,7 @@ def _apply_trims(
         # The server may not have applied these trims, so a clean read proves nothing. Cleared, the next merge
         # re-adds the person labels and the account is verified again before any further trim.
         for candidate in trimmed:
-            report.group_verifications_cleared.append(candidate.user.plex_account_id)
+            filter_flush.clear_group_verification(ctx, report, candidate.user.plex_account_id)
         logger.error("trim: the flush failed, so {} trim(s) are unverified and their records cleared", len(trimmed))
         return False, False
     ctx.sleep(ctx.config.filter_apply_wait_s)
@@ -635,9 +654,10 @@ def _apply_trims(
         exposed = _exposed(ctx, candidate.user, owned)
         entry = report.filter_trims[candidate.user.plex_account_id]
         entry["verified"] = exposed == []
+        _announce_trim(ctx, report, candidate.user.plex_account_id)
         if exposed != []:
             leaked.append(candidate)
-            report.group_verifications_cleared.append(candidate.user.plex_account_id)
+            filter_flush.clear_group_verification(ctx, report, candidate.user.plex_account_id)
             logger.error(
                 "{}: other people's rows are visible after the trim ({}); putting the labels back",
                 candidate.user.username,

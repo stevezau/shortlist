@@ -479,10 +479,12 @@ A scheduled run or job that could not be started at all, for example because the
 
 These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility` or `sync.check`) and a null `run_id`.
 
-- `run.privacy_sync` (info): one per share filter written, with the account and each field's before and after.
-- `run.sweep` (warning): rows deleted because no share filter could hide them.
-- `run.demote` (info): rows taken off Home, each with the reason.
-- `run.orphan_delete` (warning): orphaned rows deleted because their label names no one Shortlist knows.
+The first four are added as each change is made, one event per change, so a run that fails or is killed part way still shows what it had done.
+
+- `run.privacy_sync` (info): one per share filter write, with the account and each field's before and after.
+- `run.sweep` (warning): one per row deleted because no share filter could hide it.
+- `run.demote` (info): one per row taken off Home, with the reason.
+- `run.orphan_delete` (warning): one per orphaned row deleted because its label names no one Shortlist knows.
 
 ## Outgoing notifications
 
