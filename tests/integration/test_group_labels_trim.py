@@ -15,7 +15,7 @@ import pytest
 
 from shortlist.engine import filter_flush, group_labels, pipeline
 from shortlist.engine.clients.plex_pms import SENTINEL_TITLE_PREFIX, PlexClient
-from shortlist.engine.clients.plextv import PlexTvClient
+from shortlist.engine.clients.plextv import FilterWriteRefused, PlexTvClient
 from shortlist.engine.context import EngineContext, MemoryFlushDebt
 from shortlist.engine.delivery import row_marker
 from shortlist.engine.models import FLUSH_GAP_S, FilterWritten, RowSwept, RunReport, TrimChanged
@@ -379,6 +379,33 @@ class TestFlush:
 
         assert sent == [202]
         assert report.unflushed_filter_writes == {}
+
+    def test_a_flush_refused_for_one_account_goes_through_the_next(self, world):
+        ctx, report = world.ctx(), _report()
+        sent = self._written(world, ctx, report, [201, 202, 203])
+        accept = ctx.plextv.update_user_filters
+
+        def refuse_the_newest(account_id, fields):
+            if account_id == 203:
+                raise FilterWriteRefused("HTTP 422")
+            accept(account_id, fields)
+
+        ctx.plextv.update_user_filters = refuse_the_newest
+
+        assert filter_flush.flush_filters(ctx, report) is True
+
+        assert sent == [202]
+        assert report.unflushed_filter_writes == {}
+
+    def test_a_flush_refused_for_every_written_account_stays_owed(self, world):
+        ctx, report = world.ctx(), _report()
+        self._written(world, ctx, report, [202, 203])
+        ctx.plextv.update_user_filters = MagicMock(side_effect=FilterWriteRefused("HTTP 422"))
+
+        assert filter_flush.flush_filters(ctx, report) is False
+
+        assert [c.args[0] for c in ctx.plextv.update_user_filters.call_args_list] == [203, 202]
+        assert set(report.unflushed_filter_writes) == {202, 203}
 
     def test_a_flush_never_sends_a_filter_missing_the_excludes_this_run_wrote(self, world):
         ctx, report = world.ctx(), _report()
