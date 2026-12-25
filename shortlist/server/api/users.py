@@ -19,7 +19,6 @@ from sqlalchemy.orm import Session
 from shortlist.engine.clients.http_retry import redact
 from shortlist.engine.clients.tmdb import release_year
 from shortlist.engine.models import DEFAULT_ROW_TEMPLATE, MediaType
-from shortlist.engine.timestamps import as_utc
 from shortlist.server.api.offload import MAX_SEARCH_CHARS, SearchText, off_loop, service_error_detail, tmdb_or_503
 from shortlist.server.api.serializers import UserOut, UserPickOut, pick_dict, user_dict
 from shortlist.server.auth import require_owner
@@ -45,7 +44,7 @@ from shortlist.server.db.models import (
     iso_utc,
 )
 from shortlist.server.prefs import blocked_entries
-from shortlist.server.run_measurements import newest_run_with, privacy_findings
+from shortlist.server.run_measurements import newest_measurement, privacy_findings
 from shortlist.server.schema_base import PassthroughModel, StrictRequestModel
 from shortlist.server.services import jobs, report_service
 from shortlist.server.services.audit import actor_of, add_audit
@@ -246,8 +245,8 @@ def _unhidden_row_counts(session) -> dict[int | str, int]:
     Plex refuses a label hide-list for a managed account with a parental Restriction Profile, so those
     accounts are left out of the privacy filters, and some of them can see collections. Each run measures it.
     """
-    run = newest_run_with(session, "unhideable_rows")
-    found = privacy_findings((run.stats or {}).get("unhideable_rows")) if run else []
+    newest = newest_measurement(session, "unhideable_rows")
+    found = privacy_findings(newest.stats.get("unhideable_rows")) if newest else []
     return {f.username if f.account_id is None else f.account_id: len(f.found) for f in found}
 
 
@@ -594,7 +593,7 @@ def user_outcomes(user_id: int, request: Request) -> list[dict]:
         # reversed it sorted to the very top: an untimestamped row from any era announced as the most
         # recent thing they watched.
         floor = datetime.min.replace(tzinfo=UTC)
-        mine.sort(key=lambda kv: as_utc(kv[1]["watched_at"] or kv[1]["finished_at"] or floor), reverse=True)
+        mine.sort(key=lambda kv: kv[1]["watched_at"] or kv[1]["finished_at"] or floor, reverse=True)
         return [
             {
                 "tmdb_id": key[1],

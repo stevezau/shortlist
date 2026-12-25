@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.placeholders import names_a_seed
 from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import DEFAULT_SLUG, Collection, Event, Job, PickRow, Run, RunSharedRow, User
-from shortlist.server.run_measurements import newest_run_with, privacy_findings
+from shortlist.server.run_measurements import Measurement, newest_measurement, newest_run_with, privacy_findings
 from shortlist.server.schedule_defaults import SCHEDULE_FAILED_SCOPE, SCHEDULE_MISSED_SCOPE
 from shortlist.server.services.audit import RESTRICTION_RESTORED_SCOPE, service_error_filters
 from shortlist.server.services.context_builder import BUILT_FOR
@@ -425,10 +425,15 @@ def job_start_failed_alert(job_key: str, label: str, scheduled_for: str) -> dict
     )
 
 
+def _source(measurement: Measurement) -> str:
+    """The tail of a privacy card's id: which run or privacy sync its reading came from."""
+    return str(measurement.run_id) if measurement.run_id is not None else f"job-{measurement.job_id}"
+
+
 def exposed_accounts(session: Session) -> set[int | str]:
     """Every account the newest measurement says can see rows that aren't theirs.
 
-    The union of the three privacy findings a run records, each read from the newest run that measured
+    The union of the three privacy findings, each read from the newest run or privacy sync that measured
     it, exactly as `_rows_we_cannot_hide`, `_filters_not_enforced` and `_filters_plex_cannot_read` read
     them. For counting only: the names never leave the server.
 
@@ -440,7 +445,7 @@ def exposed_accounts(session: Session) -> set[int | str]:
     """
     accounts: set[int | str] = set()
     for key in ("unhideable_rows", "filters_not_enforced", "unreadable_filters"):
-        newest = newest_run_with(session, key)
+        newest = newest_measurement(session, key)
         if newest is not None:
             found = privacy_findings((newest.stats or {}).get(key))
             accounts.update(f.username if f.account_id is None else f.account_id for f in found)
@@ -966,7 +971,7 @@ def _star_on_github(session: Session, dismissed: set[str] | None = None) -> dict
         .join(Run, RunSharedRow.run_id == Run.id)
         .filter(Run.dry_run.is_(False))
     ).scalar()
-    delivered = [as_utc(moment) for moment in (first_pick, first_shared) if moment is not None]
+    delivered = [moment for moment in (first_pick, first_shared) if moment is not None]
     if not delivered or datetime.now(UTC) - min(delivered) < STAR_AFTER:
         return None
     return {
@@ -1006,9 +1011,7 @@ def _failed_jobs(session: Session) -> dict | None:
             failed = [
                 job
                 for job in failed
-                if not (
-                    job.kind == kind and job.finished_at is not None and as_utc(job.finished_at) < as_utc(last_success)
-                )
+                if not (job.kind == kind and job.finished_at is not None and job.finished_at < last_success)
             ]
     if not failed:
         return None
@@ -1049,12 +1052,12 @@ def _rows_we_cannot_hide(session: Session) -> dict | None:
     which needs the very filter Plex is refusing. NOT dismissable while it is true — it is a live
     privacy exposure, not a preference.
     """
-    # The latest run that actually RECORDED a measurement — not merely the latest that finished. A run
+    # The latest run or privacy sync that actually RECORDED a measurement — not merely the latest. A run
     # that failed early, was aborted, or never reached the privacy phase carries no `unhideable_rows`
     # key at all; treating that as "{}" would let one bad run clear a real finding from the alert while
     # the exposure is untouched. That silence is the thing this whole check exists to end.
-    run = newest_run_with(session, "unhideable_rows")
-    exposed = privacy_findings((run.stats or {}).get("unhideable_rows")) if run else []
+    newest = newest_measurement(session, "unhideable_rows")
+    exposed = privacy_findings(newest.stats.get("unhideable_rows")) if newest else []
     if not exposed:
         return None
 
@@ -1073,7 +1076,7 @@ def _rows_we_cannot_hide(session: Session) -> dict | None:
         lead = f"{who} can see rows that belong to other people."
         fix = "those accounts"
     return {
-        "id": f"unhideable-rows-{run.id}",
+        "id": f"unhideable-rows-{_source(newest)}",
         "severity": "error",
         "title": title,
         "body": (
@@ -1233,13 +1236,14 @@ def _filters_not_enforced(session: Session) -> dict | None:
     each seeing all six per-person rows. Nothing could see it — the read-back proves plex.tv STORED the
     filter, and the only look-through-their-eyes check was gated on the account having a profile.
     """
-    run = newest_run_with(session, "filters_not_enforced")
-    exposed = privacy_findings((run.stats or {}).get("filters_not_enforced")) if run else []
+    newest = newest_measurement(session, "filters_not_enforced")
+    exposed = privacy_findings(newest.stats.get("filters_not_enforced")) if newest else []
     if not exposed:
         return None
     who = join_names([f.username for f in exposed])
+    from_run = newest.run_id is not None
     return {
-        "id": f"filters-not-enforced-{run.id}",
+        "id": f"filters-not-enforced-{_source(newest)}",
         "severity": "error",
         "title": "Plex is ignoring the share filter",
         "body": (
@@ -1248,11 +1252,12 @@ def _filters_not_enforced(session: Session) -> dict | None:
             "so there is nothing to clear. Plex stores the filter and does not apply it. Those rows "
             "are visible to them now.\n\n"
             "Shortlist checks one account of each kind, so this likely affects every shared and managed "
-            "account on your server. Open an issue with this run's id and what the Privacy page shows "
-            "for them, including any restrictions you set on that account."
+            "account on your server. Open an issue with "
+            f"{"this run's id" if from_run else 'a support bundle'} and what the Privacy page shows for them, "
+            "including any restrictions you set on that account."
         ),
-        "action_url": f"/runs/{run.id}",
-        "action_label": "See the run",
+        "action_url": f"/runs/{newest.run_id}" if from_run else "/activity?tab=jobs",
+        "action_label": "See the run" if from_run else "See the privacy sync",
         "dismissable": False,
     }
 
@@ -1265,13 +1270,13 @@ def _filters_plex_cannot_read(session: Session) -> dict | None:
     nothing can verify, and by owner decision does not block everyone else's rows over it, so this card
     is the whole warning. Error, undismissable, and cleared by the next run that looked and found none.
     """
-    run = newest_run_with(session, "unreadable_filters")
-    unreadable = privacy_findings((run.stats or {}).get("unreadable_filters")) if run else []
+    newest = newest_measurement(session, "unreadable_filters")
+    unreadable = privacy_findings(newest.stats.get("unreadable_filters")) if newest else []
     if not unreadable:
         return None
     lines = "\n".join(f"• {name}: {why}" for _, name, why in unreadable)
     return {
-        "id": f"filters-unreadable-{run.id}",
+        "id": f"filters-unreadable-{_source(newest)}",
         "severity": "error",
         "title": "Shortlist can't hide rows from some accounts",
         "body": (

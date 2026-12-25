@@ -14,7 +14,6 @@ from typing import Protocol, runtime_checkable
 from sqlalchemy import event, func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 
-from shortlist.engine.timestamps import as_utc
 from shortlist.server.assistant.policy import (
     AccessRequirements,
     AuthGrantPolicy,
@@ -169,10 +168,6 @@ class OperationStager(Protocol):
     """Optional typed reservation hook, inside the same operation transaction."""
 
     def stage_operation(self, session: Session, operation: AssistantOperation, normalized_intent: dict) -> None: ...
-
-
-def _utc(value: datetime) -> datetime:
-    return as_utc(value).astimezone(UTC)
 
 
 def _canonical(value: object) -> str:
@@ -359,7 +354,7 @@ class ChangeService:
 
     def prepare(self, principal: Principal, kind: str, intent: dict) -> dict:
         """Persist a bounded proposal without changing product configuration or issuing jobs."""
-        now = _utc(self.clock())
+        now = self.clock()
         with self.sessions() as lookup:
             self._preparing_grant(lookup, principal, kind, now)
             facts = self._gather(lookup, kind, intent)
@@ -393,7 +388,7 @@ class ChangeService:
         return change
 
     def _valid(self, change: AssistantChange, grant, now: datetime) -> None:
-        if _utc(change.expires_at) <= now or grant.revision != change.grant_revision:
+        if change.expires_at <= now or grant.revision != change.grant_revision:
             raise ChangeError("stale_plan", "The plan expired or the connection's permissions changed.")
         self._unaltered(change)
 
@@ -404,7 +399,7 @@ class ChangeService:
 
     def approve(self, change_id: str, *, owner_account_id: int) -> dict:
         """Approve an exact plan; callers MUST verify a browser owner session and CSRF first."""
-        now = _utc(self.clock())
+        now = self.clock()
         with self.sessions() as session:
             session.execute(text("BEGIN IMMEDIATE"))
             change = session.get(AssistantChange, change_id)
@@ -426,11 +421,11 @@ class ChangeService:
         # Rotation holds its target lock before opening a transaction. Waiting for
         # that lock with BEGIN IMMEDIATE already held would invert the order.
         with self.sessions() as lookup:
-            grant = self.policy.current_grant(lookup, principal, _utc(self.clock()))
+            grant = self.policy.current_grant(lookup, principal, self.clock())
             change = self._owned(lookup, principal, change_id)
             self._require_role_for_change(grant, change.kind)
             if change.operation_id is None:
-                self._valid(change, grant, _utc(self.clock()))
+                self._valid(change, grant, self.clock())
             adapter = self._adapter(change.kind)
             needs_lock = change.operation_id is None and isinstance(adapter, TransactionLocker)
             intent = json.loads(_canonical(change.intent))
@@ -452,7 +447,7 @@ class ChangeService:
         if not isinstance(idempotency_key, str) or not 1 <= len(idempotency_key) <= 128:
             raise ChangeError("invalid_selection", "An idempotency key of 1 to 128 characters is required.")
         with self._apply_transaction(principal, change_id) as session:
-            now = _utc(self.clock())
+            now = self.clock()
             grant = self.policy.current_grant(session, principal, now)
             change = self._owned(session, principal, change_id)
             self._require_role_for_change(grant, change.kind)
@@ -626,14 +621,14 @@ class ChangeService:
     def get_change(self, principal: Principal, change_id: str) -> dict:
         """Return this connection's proposal without exposing dependency snapshots."""
         with self.sessions() as session:
-            grant = self.policy.current_grant(session, principal, _utc(self.clock()))
+            grant = self.policy.current_grant(session, principal, self.clock())
             change = self._owned(session, principal, change_id)
             applied = change.operation_id is not None
             # The expiry and grant revision bound what may still be applied. An applied plan is a record.
             if applied:
                 self._unaltered(change)
             else:
-                self._valid(change, grant, _utc(self.clock()))
+                self._valid(change, grant, self.clock())
             try:
                 self._require_role_for_change(grant, change.kind)
             except ChangeError:
@@ -662,14 +657,14 @@ class ChangeService:
     def run_id_for(self, principal: Principal, operation_id: str) -> int | None:
         """The run this connection's operation queued, even when the receipt's details are withheld from it."""
         with self.sessions() as session:
-            self.policy.current_grant(session, principal, _utc(self.clock()))
+            self.policy.current_grant(session, principal, self.clock())
             run_id = self._owned_operation(session, principal, operation_id).result.get("run_id")
         return run_id if isinstance(run_id, int) else None
 
     def get_operation(self, principal: Principal, operation_id: str) -> dict:
         """Return a durable receipt with conservative aggregate job completion status."""
         with self.sessions() as session:
-            grant = self.policy.current_grant(session, principal, _utc(self.clock()))
+            grant = self.policy.current_grant(session, principal, self.clock())
             operation = self._owned_operation(session, principal, operation_id)
             disclose = self._can_disclose_receipt(session, operation, grant)
             receipt = self._receipt(operation, disclose=disclose)

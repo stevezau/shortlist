@@ -16,7 +16,6 @@ from shortlist.engine.clients.http_retry import without_url_credentials
 from shortlist.engine.models import MediaType, MissingTitle, RequestConfig, TitleKey
 from shortlist.engine.request_config import resolve_request_config
 from shortlist.engine.requests import STANDING_REFUSALS, Refusal, SendSetup
-from shortlist.engine.timestamps import as_utc
 from shortlist.server.db.models import Collection, Job, RequestCandidate, User
 from shortlist.server.net_guard import is_plain_http_url
 from shortlist.server.services.audit import add_audit
@@ -559,14 +558,13 @@ def recently_refused_requests(session: Session) -> dict[TitleKey, Refusal]:
     cutoff = datetime.now(UTC) - REFUSAL_HOLD
     claims = session.scalars(
         select(AssistantRequestDispatch)
-        # A day of slack in SQL covers a stored time with no zone; `as_utc()` below makes the exact cut.
-        .where(AssistantRequestDispatch.finished_at >= cutoff - timedelta(days=1))
+        .where(AssistantRequestDispatch.finished_at >= cutoff)
         .order_by(AssistantRequestDispatch.finished_at)
     )
     latest: dict[TitleKey, AssistantRequestDispatch] = {}
     for claim in claims:
         never_sent = claim.status == "refused" and "outcome" not in (claim.result or {})
-        if as_utc(claim.finished_at) >= cutoff and not never_sent:
+        if not never_sent:
             title = claim.request_body["title"]
             latest[TitleKey(title["tmdb_id"], MediaType(title["media_type"]))] = claim
     return {

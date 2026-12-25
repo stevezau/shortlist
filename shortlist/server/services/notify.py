@@ -418,6 +418,14 @@ def after_run(sessions, run_id: int, current_version: str) -> None:
             _could_not_queue(check.__name__.removeprefix("_check_"), e)
 
 
+def after_privacy_sync(sessions) -> None:
+    """Send `privacy.exposure` for what a privacy sync just measured, without waiting for the next run."""
+    try:
+        _check_privacy(sessions, "")
+    except Exception as e:
+        _could_not_queue("privacy", e)
+
+
 def _check_privacy(sessions, _current_version: str) -> None:
     """`privacy.exposure`, at most once per `PRIVACY_REPEAT` while it stays true.
 

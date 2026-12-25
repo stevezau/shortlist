@@ -14,9 +14,9 @@ def delivery_time(entry: dict, fallback: datetime) -> datetime:
     """Read the timestamp captured after a successful library delivery."""
     raw = entry.get("delivered_at")
     try:
-        return as_utc(datetime.fromisoformat(raw)) if isinstance(raw, str) else as_utc(fallback)
+        return as_utc(datetime.fromisoformat(raw)) if isinstance(raw, str) else fallback
     except ValueError:
-        return as_utc(fallback)
+        return fallback
 
 
 def close_snapshots(
@@ -40,7 +40,7 @@ def close_snapshots(
         query = query.filter(RowDeliverySnapshot.library_key.in_(libraries))
     when = as_utc(at or datetime.now(UTC))
     for row in query:
-        row.ended_at = max(as_utc(row.delivered_at), when)
+        row.ended_at = max(row.delivered_at, when)
 
 
 def record_delivery_boundaries(session: Session, user: User, boundaries: list[dict]) -> None:
@@ -62,7 +62,7 @@ def record_delivery_boundaries(session: Session, user: User, boundaries: list[di
             RowDeliverySnapshot.delivered_at < when,
         )
         for row in older:
-            if row.ended_at is None or as_utc(row.ended_at) > when:
+            if row.ended_at is None or row.ended_at > when:
                 row.ended_at = when
 
 
@@ -90,9 +90,7 @@ def record_snapshots(
         # An unknown legacy audience must not become a public shared row.
         if shared and "audience" not in entry:
             continue
-        source_key = entry.get("delivery_id") or (
-            f"{run.id}:{as_utc(run.started_at).isoformat()}:{user_slug}:{slug}:{library}"
-        )
+        source_key = entry.get("delivery_id") or (f"{run.id}:{run.started_at.isoformat()}:{user_slug}:{slug}:{library}")
         if session.query(RowDeliverySnapshot.id).filter_by(source_key=source_key).first():
             continue
         when = delivery_time(entry, datetime.now(UTC))

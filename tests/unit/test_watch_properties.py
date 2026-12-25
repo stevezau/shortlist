@@ -530,7 +530,7 @@ class TestTheReportMeansWhatItSays:
                 pick = s.query(PickRow).one()
             assert pick.max_percent is None
             assert pick.watched_at is not None, "a playback-backed credit was withdrawn"
-            assert pick.watched_at >= (NOW - timedelta(days=UNWATCH_WITHDRAW_DAYS)).replace(tzinfo=None)
+            assert pick.watched_at >= NOW - timedelta(days=UNWATCH_WITHDRAW_DAYS)
 
     @settings(max_examples=40, deadline=None)
     @example(SHARED_AND_PERSONAL)

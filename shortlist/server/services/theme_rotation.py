@@ -15,7 +15,7 @@ import dataclasses
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from fastapi import HTTPException
@@ -27,7 +27,7 @@ from sqlalchemy.orm import Session
 from shortlist.engine.breaker import Breaker
 from shortlist.engine.curator import provider_configured
 from shortlist.engine.models import MediaType, TitleKey, UserProfile
-from shortlist.engine.timestamps import naive_utc
+from shortlist.engine.timestamps import as_utc
 from shortlist.engine.web_guidance import AiInstructions
 from shortlist.server.db.models import (
     Collection,
@@ -158,7 +158,7 @@ def rotate_themes(
     A ``dry_run`` reports what each person is due, with no AI call and nothing saved or promoted. Once the AI
     provider stops answering, people still waiting for a theme keep theirs; queued themes are still promoted.
     """
-    moment = naive_utc(now)
+    moment = as_utc(now).astimezone(UTC)
     targets = rotation_targets(sessions)
     breaker = Breaker()
     deps = _Pass(
@@ -283,7 +283,7 @@ def promote_next(session: Session, collection_id: int, user_id: int, now: dateti
     _retire_all_current(session, collection_id, user_id)
     days = _theme_days(session.get(Collection, collection_id))
     upcoming.state = "current"
-    upcoming.started_at = naive_utc(now)
+    upcoming.started_at = as_utc(now).astimezone(UTC)
     upcoming.due_at = upcoming.started_at + timedelta(days=days)
 
 
@@ -549,7 +549,7 @@ def queue_next(
     """
     if not checked:
         reject_person_title_clash(session, secrets, collection, user_id, theme)
-    moment = naive_utc(now)
+    moment = as_utc(now).astimezone(UTC)
     session.query(ThemeHistory).filter(
         ThemeHistory.collection_id == collection.id, ThemeHistory.user_id == user_id, ThemeHistory.state == "next"
     ).delete()
@@ -714,7 +714,7 @@ def _row_themes(session: Session, collection: Collection) -> dict[int, list[tupl
     for user in people:
         current = _history(session, collection.id, user.id)["current"]
         if current is not None and current.theme_id is not None:
-            themes.setdefault(current.theme_id, []).append((user.id, naive_utc(current.started_at)))
+            themes.setdefault(current.theme_id, []).append((user.id, current.started_at))
     return themes
 
 
@@ -723,8 +723,7 @@ def _saved_at(session: Session, theme: Theme) -> datetime:
     last_save = session.scalar(
         select(func.max(Event.ts)).where(Event.scope == "theme.build", Event.message["theme"].as_string() == theme.slug)
     )
-    stamps = [naive_utc(t) for t in (theme.created_at, last_save) if t is not None]
-    return max(stamps)
+    return max(t for t in (theme.created_at, last_save) if t is not None)
 
 
 def _unnamed_shown(session: Session, slug: str, user_id: int, theme: Theme, since: datetime) -> set[tuple[int, str]]:
@@ -740,7 +739,7 @@ def _unnamed_shown(session: Session, slug: str, user_id: int, theme: Theme, sinc
         .order_by(Run.id.desc())
         .limit(1)
     ).first()
-    if latest is None or naive_utc(latest.started_at) <= since:
+    if latest is None or latest.started_at <= since:
         return set()
     shown = session.execute(
         select(PickRow.tmdb_id, PickRow.media_type).where(
@@ -814,7 +813,7 @@ def top_up_themes(
     setup failure). The new picks are MERGED into the list; nothing the theme has is removed or changed.
     Returns how many themes were topped up. A dry run makes no call and writes nothing.
     """
-    moment = naive_utc(now)
+    moment = as_utc(now).astimezone(UTC)
     breaker = Breaker()
     deps = _Pass(
         sessions=sessions, secrets=secrets, author=_watched(author, breaker), tools=call_once(tools), breaker=breaker

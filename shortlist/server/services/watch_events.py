@@ -113,7 +113,7 @@ def ingest_play_history(session: Session, plex, store, *, limit: int = 20000) ->
     # on every sync — SQLite allows unlimited NULLs in a UNIQUE column, so the constraint does not
     # catch it. `_play_event` does permit `history_key=None`, so this path is contemplated.
     keyless = {
-        (account, rating_key, as_utc(viewed))
+        (account, rating_key, viewed)
         for account, rating_key, viewed in session.query(
             WatchEvent.plex_account_id, WatchEvent.rating_key, WatchEvent.viewed_at
         ).filter(WatchEvent.history_key.is_(None))
@@ -299,8 +299,8 @@ class RowMembership:
     @classmethod
     def _contains(cls, row: RowDeliverySnapshot, keys: set[tuple[int, str]], when: datetime) -> bool:
         return (
-            as_utc(row.delivered_at) <= when
-            and (row.ended_at is None or when < as_utc(row.ended_at))
+            row.delivered_at <= when
+            and (row.ended_at is None or when < row.ended_at)
             and bool(keys & {key for pick in row.picks if (key := cls._key(pick)) is not None})
         )
 
@@ -356,7 +356,7 @@ def attribution_floor(session: Session) -> datetime | None:
     Pinned by `TestTheAttributionFloorIsCorrectnessNotJustSpeed`.
     """
     oldest = session.query(func.min(PickRow.created_at)).scalar()
-    return as_utc(oldest) if oldest else None
+    return oldest
 
 
 def title_keys(row: WatchEvent | WatchSession, tmdb_of: dict[int, tuple[int, str]]) -> set[tuple[int, str]]:
@@ -404,7 +404,7 @@ def session_progress(
     for row, keys in _session_starts(session, since, tmdb_of):
         for tmdb_id, media_type in keys:
             slot = (row.plex_account_id, tmdb_id, media_type)
-            started = as_utc(row.started_at)
+            started = row.started_at
             # A SERIES gets no percentage from a session, only the start. `row.percent` is how far
             # through that EPISODE they got, and the pick it resolves to is the whole show — so one
             # full episode of a sixty-episode series arrived as `max_percent = 100`, which the report
@@ -451,7 +451,7 @@ def scan_plays(
     starts = [
         _StartEvent(
             plex_account_id=row.plex_account_id,
-            viewed_at=as_utc(row.started_at),
+            viewed_at=row.started_at,
             title_keys=frozenset(keys),
         )
         for row, keys in _session_starts(session, floor, tmdb_of)
@@ -468,13 +468,13 @@ def scan_plays(
         events = events.filter(WatchEvent.viewed_at >= floor)
 
     out: list[tuple[int, datetime, set[tuple[int, str]]]] = []
-    for event in sorted([*events.all(), *starts], key=lambda e: as_utc(e.viewed_at)):
+    for event in sorted([*events.all(), *starts], key=lambda e: e.viewed_at):
         # BOTH keys, resolved to `(tmdb_id, media_type)`: a pick for a series stores the show, the log
         # reports the episode played, and on real history 46 of 78 matches were reachable only via the
         # show. A session arrives already resolved.
         keys = set(event.title_keys) if isinstance(event, _StartEvent) else title_keys(event, tmdb_of)
         if keys:
-            out.append((event.plex_account_id, as_utc(event.viewed_at), keys))
+            out.append((event.plex_account_id, event.viewed_at, keys))
     return out
 
 

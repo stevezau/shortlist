@@ -43,7 +43,6 @@ from sqlalchemy.orm import Session
 
 from shortlist.engine.delivery import section_kind
 from shortlist.engine.models import MediaType, UserType
-from shortlist.engine.timestamps import as_utc
 from shortlist.engine.watch_replica import (
     ItemState,
     OpKind,
@@ -721,7 +720,7 @@ def _copy_play_events(session: Session, source: User, target: User, plex, source
         if not item.last_viewed_at:
             continue
         viewed_at = datetime.fromtimestamp(item.last_viewed_at, tz=UTC)
-        if item.rating_key in logged and viewed_at <= as_utc(logged[item.rating_key]):
+        if item.rating_key in logged and viewed_at <= logged[item.rating_key]:
             continue
         key = f"transfer:{target.plex_account_id}:state:{item.rating_key}"
         if key in already:
@@ -801,15 +800,15 @@ def stamp_true_dates(session: Session, user_id: int) -> int:
     for key, viewed_at, created_at in events:
         if key not in wanted:
             continue
-        newest[key] = max(as_utc(viewed_at), newest.get(key, as_utc(viewed_at)))
-        copied_at[key] = max(as_utc(created_at), copied_at.get(key, as_utc(created_at)))
+        newest[key] = max(viewed_at, newest.get(key, viewed_at))
+        copied_at[key] = max(created_at, copied_at.get(key, created_at))
     if not newest:
         return 0
 
     stamped = 0
     for row in rows_to_stamp:
         when = newest.get(row.rating_key)
-        if when is None or as_utc(row.viewed_at) > copied_at[row.rating_key] + COPY_CLOCK_SKEW:
+        if when is None or row.viewed_at > copied_at[row.rating_key] + COPY_CLOCK_SKEW:
             continue
         row.source_viewed_at = when
         stamped += 1

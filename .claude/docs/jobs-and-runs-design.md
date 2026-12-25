@@ -56,7 +56,11 @@ survives a restart. The kinds are the `@handler` functions in `shortlist/server/
   elapsed. If B must not run before A, they are one job. `user.restore` merges filters and then promotes inside one
   handler for this reason: as two jobs, a failed merge would be skipped and the promotion would land without it.
 - **A writer waits for another job, never for a run.** It skips while a run is in flight and caps the wait at
-  `WRITER_LOCK_WAIT_S`, because `_drain` awaits its tasks while holding the drain lock.
+  `WRITER_LOCK_WAIT_S`, so a run never holds the writers behind it for its whole length.
+- **A long job holds up only what cannot run beside it.** Drains overlap: the claim is locked, the work is not.
+  Readers share `jobs.max_parallel_readonly` slots across drains. One drain at a time runs writers; another leaves
+  its writers queued and returns, so a request never waits behind someone else's write, and the writing drain runs
+  one more pass for them when it is done.
 - **Losing the race to a run is not a failure.** The job goes back on the queue with its attempt returned.
 - **Classify "not applicable" states.** Without that, an unfinished setup becomes three retries, a failed row and a
   notification every night.
