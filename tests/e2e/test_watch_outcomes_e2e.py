@@ -19,16 +19,12 @@ import pytest
 from playwright.sync_api import Page, expect
 
 from tests.e2e.conftest import ShortlistApp
+from tests.e2e.e2e_support import hold_still, sideways_overflow
 from tests.fakes.fake_plex import FakeHistoryEntry
 
 pytestmark = pytest.mark.e2e
 
 PHONE = {"width": 390, "height": 844}
-
-
-def hold_still(page: Page) -> None:
-    """Switch off transitions so a bar or card is measured at its final size, not mid-animation."""
-    page.add_style_tag(content="*, *::before, *::after { animation: none !important; transition: none !important; }")
 
 
 def verdict(page: Page):
@@ -103,13 +99,6 @@ def seed_outcomes(app: ShortlistApp) -> None:
 
 
 class TestTheDashboardShowsBothNumbers:
-    def test_the_finished_count_renders_beside_watched(self, page: Page, app: ShortlistApp):
-        seed_outcomes(app)
-        page.goto("/")
-
-        expect(watched_count(page)).to_be_visible(timeout=20_000)
-        expect(finished_count(page)).to_be_visible()
-
     def test_the_api_and_the_page_agree_on_the_split(self, page: Page, app: ShortlistApp):
         """5 watched (2 films + 3 series), 3 finished (2 films + 1 series seen out)."""
         seed_outcomes(app)
@@ -123,6 +112,7 @@ class TestTheDashboardShowsBothNumbers:
         expect(verdict(page)).to_be_visible(timeout=20_000)
         expect(watched_count(page)).to_have_text("5")
         expect(finished_count(page)).to_have_text("3")
+        expect(finished_count(page)).to_be_visible()
 
     def test_each_row_line_carries_its_own_finished_count(self, page: Page, app: ShortlistApp):
         """The whole point, on one screen: the movie row finished everything it landed, the TV row
@@ -178,19 +168,9 @@ class TestTheRealSyncStampsTheRightColumn:
     """
 
     def _sync(self, app: ShortlistApp) -> None:
-        started = app.api("POST", "/api/report/sync")
-        assert started.status_code == 202, started.text
-        job_id = started.json()["job_id"]
-        # Polled from the jobs table rather than an endpoint: there is no `/api/jobs/{id}` route
-        # (only the `/api/system/jobs` list), and the status column is what the worker writes anyway.
-        for _ in range(300):
-            with closing(sqlite3.connect(app.config_dir / "shortlist.db")) as con, con:
-                row = con.execute("SELECT status, error FROM jobs WHERE id = ?", (job_id,)).fetchone()
-            if row and row[0] in ("done", "error"):
-                assert row[0] == "done", row
-                return
-            time.sleep(0.2)
-        raise AssertionError("the sync job never finished")
+        started = app.api_ok("POST", "/api/report/sync")
+        job = app.wait_for_job(started.json()["job_id"])
+        assert job["status"] == "done", job
 
     def _pick(self, app: ShortlistApp, uid: int, tmdb_id: int, media_type: str, title: str, *, rating_key: int) -> None:
         """Declare one title in the same confirmed delivery from two days ago.
@@ -256,7 +236,7 @@ class TestTheRealSyncStampsTheRightColumn:
             return con.execute("SELECT watched_at, finished_at FROM picks WHERE title = ?", (title,)).fetchone()
 
     def test_a_finished_series_and_a_part_watched_one_land_in_different_columns(
-        self, page: Page, app: ShortlistApp, reset_fake_plex
+        self, app: ShortlistApp, reset_fake_plex
     ):
         """The distinction, end to end. Both shows are 'watched' as far as Plex's own flag goes —
         `unwatched=0` returns a series from its first episode — so only the episode counts separate
@@ -283,7 +263,7 @@ class TestTheRealSyncStampsTheRightColumn:
         assert partial[0] is not None, "2 of 10 episodes IS a watch — Plex says so and so do we"
         assert partial[1] is None, "2 of 10 episodes is NOT finished — this is the whole feature"
 
-    def test_a_watched_film_gets_both_columns_from_the_same_event(self, page: Page, app: ShortlistApp, reset_fake_plex):
+    def test_a_watched_film_gets_both_columns_from_the_same_event(self, app: ShortlistApp, reset_fake_plex):
         state = reset_fake_plex
         sarah = state.users[201]
         state.history.append(FakeHistoryEntry(account_id=sarah.id, rating_key=101, viewed_at=int(time.time())))
@@ -299,6 +279,25 @@ class TestTheRealSyncStampsTheRightColumn:
         assert watched == finished, "a film has no middle state — one event, both columns"
 
 
+def _segment_shares(page: Page, testid: str, side: str) -> list[list[str]]:
+    """The inline `side` of each segment in every bar with this test id.
+
+    The declared share, not the rendered size: the segments are flex children, so the browser shrinks
+    them to fit and a sum over 100% never shows as overflow.
+    """
+    return page.get_by_test_id(testid).evaluate_all(
+        "(bars, side) => bars.map((bar) => [...bar.children].map((segment) => segment.style[side]))", side
+    )
+
+
+def _assert_shares_fit(bars: list[list[str]]) -> None:
+    for shares in bars:
+        # A missing value fails: the browser drops an invalid negative percentage and leaves it blank.
+        assert len(shares) == 2 and all(share.endswith("%") for share in shares), shares
+        values = [float(share.removesuffix("%")) for share in shares]
+        assert all(0 <= value <= 100 for value in values) and sum(values) <= 100.001, shares
+
+
 class TestTheSplitBarsAreHonest:
     def test_no_finished_segment_is_wider_than_the_bar_it_sits_in(self, page: Page, app: ShortlistApp):
         """A segment overflowing its track is what a windowing bug looks like on screen: the numbers
@@ -307,23 +306,11 @@ class TestTheSplitBarsAreHonest:
         page.goto("/")
         expect(watched_count(page)).to_be_visible(timeout=20_000)
 
-        # Every split track on the page: children must fit inside their parent. The count is
-        # asserted first so the overflow check below can never pass by measuring nothing.
+        # The count is asserted first so the check below can never pass by reading nothing.
         assert page.evaluate("() => document.querySelectorAll('[data-testid=split-bar]').length") > 0, (
             "no split track rendered at this viewport — the assertion below would be vacuous"
         )
-        overflows = page.evaluate(
-            """() => {
-                const bad = [];
-                for (const track of document.querySelectorAll('[data-testid=split-bar]')) {
-                    const inner = [...track.children].reduce((s, c) => s + c.getBoundingClientRect().width, 0);
-                    const outer = track.getBoundingClientRect().width;
-                    if (outer > 0 && inner > outer + 1) bad.push({inner, outer, html: track.outerHTML.slice(0, 120)});
-                }
-                return bad;
-            }"""
-        )
-        assert not overflows, overflows
+        _assert_shares_fit(_segment_shares(page, "split-bar", "width"))
 
     def test_no_trend_column_has_a_finished_segment_taller_than_itself(self, page: Page, app: ShortlistApp):
         """`seed_outcomes` alone puts every watch in ONE week, and the chart collapses to a single
@@ -356,21 +343,10 @@ class TestTheSplitBarsAreHonest:
         expect(page.locator('[data-testid="trend-week"]').first).to_be_visible()
         hold_still(page)
         assert page.locator('[data-testid="trend-week"]').count() >= 3, (
-            "the chart collapsed to its under-three-weeks form, so the check below measures nothing"
+            "the chart collapsed to its under-three-weeks form, so the check below reads nothing"
         )
 
-        overflows = page.evaluate(
-            """() => {
-                const bad = [];
-                for (const col of document.querySelectorAll('[data-testid="trend-week"]')) {
-                    const inner = [...col.children].reduce((s, c) => s + c.getBoundingClientRect().height, 0);
-                    const outer = col.getBoundingClientRect().height;
-                    if (outer > 0 && inner > outer + 1) bad.push({inner, outer});
-                }
-                return bad;
-            }"""
-        )
-        assert not overflows, overflows
+        _assert_shares_fit(_segment_shares(page, "trend-week", "height"))
 
 
 class TestItStillFitsAPhone:
@@ -384,29 +360,11 @@ class TestItStillFitsAPhone:
         expect(watched_count(page)).to_be_visible(timeout=20_000)
         hold_still(page)
 
-        widths = page.evaluate(
-            """() => {
-                const doc = document.documentElement;
-                const offenders = [];
-                for (const el of document.querySelectorAll('body *')) {
-                    const r = el.getBoundingClientRect();
-                    if (r.width > 0 && r.right > doc.clientWidth + 1) {
-                        offenders.push({
-                            tag: el.tagName,
-                            cls: (el.className || '').toString().slice(0, 70),
-                            text: el.textContent.trim().slice(0, 45),
-                            right: Math.round(r.right),
-                        });
-                    }
-                }
-                return {scroll: doc.scrollWidth, client: doc.clientWidth, offenders: offenders.slice(0, 5)};
-            }"""
-        )
-        assert widths["scroll"] <= widths["client"] + 1, (
-            f"the dashboard scrolls sideways at {PHONE['width']}px: "
-            f"content is {widths['scroll']}px in a {widths['client']}px viewport. "
-            f"Offenders: {widths['offenders']}"
-        )
+        page.get_by_role("button", name="By row").click()
+        expect(page.locator("body")).to_contain_text("3 watched · 1 finished")
+
+        overflow = sideways_overflow(page)
+        assert not overflow, f"the dashboard scrolls sideways at {PHONE['width']}px: {overflow}"
 
     def test_the_by_row_line_fits_its_card_on_a_narrow_laptop(self, page: Page, app: ShortlistApp):
         """1024px is where this broke, and neither 390 nor 1440 could see it.
@@ -419,14 +377,15 @@ class TestItStillFitsAPhone:
         seed_outcomes(app)
         page.set_viewport_size({"width": 1024, "height": 1000})
         page.goto("/")
-        expect(page.get_by_text("By row", exact=True)).to_be_visible(timeout=20_000)
+        page.get_by_role("button", name="By row").click(timeout=20_000)
+        expect(page.locator("body")).to_contain_text("3 watched · 1 finished")
         hold_still(page)
 
         overflow = page.evaluate(
             """() => {
-                const heading = [...document.querySelectorAll('*')]
-                    .find(e => e.textContent.trim() === 'By row' && e.children.length === 0);
-                const card = heading.closest('div.rounded-xl, div.rounded-lg, section') || heading.parentElement;
+                const heading = [...document.querySelectorAll('h2')]
+                    .find(e => e.textContent.trim() === 'Who\u2019s watching');
+                const card = heading.closest('div.rounded-xl, div.rounded-lg, section');
                 const box = card.getBoundingClientRect();
                 const bad = [];
                 for (const el of card.querySelectorAll('*')) {
@@ -440,10 +399,7 @@ class TestItStillFitsAPhone:
         )
         assert not overflow, f"By row content spills out of its card at 1024px: {overflow[:3]}"
 
-        widths = page.evaluate(
-            "() => ({scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth})"
-        )
-        assert widths["scroll"] <= widths["client"] + 1, widths
+        assert not sideways_overflow(page)
 
     def test_the_verdict_does_not_overflow_on_a_phone(self, page: Page, app: ShortlistApp):
         """The counts and the two rates stack on a phone rather than squeezing into one row.
