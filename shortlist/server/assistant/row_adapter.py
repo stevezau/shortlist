@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import suppress
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Literal
@@ -29,6 +30,7 @@ from shortlist.server.services import collection_reconcile as reconcile
 from shortlist.server.services.convergence import (
     schedule_rebuild_step,
 )
+from shortlist.server.services.request_actions import app_destination
 from shortlist.server.services.row_mutations import (
     create_row_in_session,
     delete_row_in_session,
@@ -407,11 +409,10 @@ class RowAdapter:
                     service for service, kind in (("radarr", "movie"), ("sonarr", "show")) if media in (kind, "both")
                 )
             )
-            destinations.update(
-                str(store.get(f"requests.{service}.url")).rstrip("/")
-                for service in services
-                if store.get(f"requests.{service}.url")
-            )
+            for service in services:
+                # A send skips an address it can't use, so the plan names none for it.
+                with suppress(ValueError):
+                    destinations.add(app_destination(str(store.get(f"requests.{service}.url") or "")))
         return capabilities, tuple(sorted(destinations))
 
     def _plan(self, session, body: RowIntent, draft: _RowDraft, dependencies: dict) -> DomainPlan:

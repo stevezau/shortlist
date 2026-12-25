@@ -173,6 +173,32 @@ def service(sessions, tmp_path, monkeypatch) -> RunService:
     return service
 
 
+def test_a_run_records_that_it_put_its_rows_on_home_and_a_shutdown_save_keeps_it(service, sessions, monkeypatch):
+    """`unpromoted_by_restart` reads it on the next boot."""
+    seen: list[tuple[int, dict]] = []
+
+    def engine(ctx, profiles, **_):
+        ctx.on_promoted()
+        with sessions() as session:
+            run = session.query(Run).one()
+            seen.append((run.id, run.stats))
+        return fake_report()
+
+    monkeypatch.setattr(run_service_mod, "engine_run", engine)
+    run_to_completion(service, sessions)
+    ((run_id, during),) = seen
+    assert during["promotion_finished"] is True
+
+    with sessions() as session:
+        run = session.get(Run, run_id)
+        run.status, run.stats = "running", during
+        session.commit()
+    service._persist_interrupted(run_id, fake_report())
+
+    with sessions() as session:
+        assert session.get(Run, run_id).stats["promotion_finished"] is True
+
+
 def cancel_while_queued(service: RunService) -> int:
     """Start a run behind the held writer lock, cancel it there, and let it reach the lock."""
 

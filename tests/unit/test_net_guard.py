@@ -86,6 +86,25 @@ class TestWhatIsRefused:
         with pytest.raises(BlockedUrl, match="not a valid address"):
             check_url(url)
 
+    @pytest.mark.parametrize(
+        "url",
+        [
+            # Read as example.com by `urlsplit` and as the metadata address by the HTTP library.
+            "http://169.254.169.254\\@example.com/",
+            "http://example.com/a b",
+            "http://exa\tmple.com/",
+            "http://example.com/\r\nHost: other",
+            "http://example.com\x00/",
+            "http://example.com\x7f/",
+        ],
+    )
+    def test_a_backslash_space_or_control_character_is_refused(self, url):
+        with pytest.raises(BlockedUrl, match="not a valid address"):
+            check_url(url)
+
+    def test_space_around_a_pasted_address_is_still_accepted(self):
+        check_url("  http://192.168.1.50:32400\n")
+
     def test_a_url_with_no_host_is_refused(self):
         with pytest.raises(BlockedUrl, match="no host"):
             check_url("http://")

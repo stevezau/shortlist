@@ -57,6 +57,9 @@ RESUME_WITHIN = timedelta(hours=20)
 #: refuses this write, and a run left "running" blocks clearing history and early request runs.
 _ERROR_WRITE_WAITS_S = (1.0, 5.0)
 
+#: `Run.stats` key: the run finished putting its rows on Home (`EngineContext.on_promoted`).
+_PROMOTED = "promotion_finished"
+
 
 def _scope_of(stats: dict) -> dict:
     """The (user, row) slugs a run covers, kept after the run finishes.
@@ -105,6 +108,22 @@ def missed_by_restart(session: Session, run: Run, now: datetime) -> tuple[list[i
     )
     rows = sorted(row_id for (row_id,) in per_person)
     return (users, rows) if users and rows else None
+
+
+def unpromoted_by_restart(session: Session, run: Run) -> list[str]:
+    """Slugs of the people a run cut short by a restart delivered rows to and may never have put on Home.
+
+    Any run that wrote to Plex, however it was started: promoting what is already delivered builds nothing.
+
+    Args:
+        session: an open session.
+        run: a run the previous process died inside, still carrying its `stats`.
+    """
+    stats = run.stats if isinstance(run.stats, dict) else {}
+    if run.dry_run or stats.get(_PROMOTED):
+        return []
+    delivered = session.query(User.slug).join(RunUser, RunUser.user_id == User.id)
+    return sorted(slug for (slug,) in delivered.filter(RunUser.run_id == run.id, RunUser.status == "ok"))
 
 
 def _expected_users(profiles: list[UserProfile]) -> list[dict]:
@@ -780,6 +799,9 @@ class RunService:
             self._persist_user_live(run_id, profile, user_report, dry_run)
 
         ctx.on_user_done = user_done
+        ctx.on_promoted = functools.partial(
+            self._retried, run_id, "that its rows are on Home", functools.partial(self._mark_promoted, run_id)
+        )
         # Fill each person's history from the cache BEFORE the engine runs. The run's own
         # complete per-user read would repeat the one the nightly sync did hours earlier, and
         # was half the total cost of a night.
@@ -928,16 +950,23 @@ class RunService:
         """Save what a run cut short by shutdown did, leaving it for the next boot to reap and resume.
 
         It stays "running" with its `expected_*` stats, which `missed_by_restart` needs: saved as
-        "aborted" it would never be finished for the people it did not reach.
+        "aborted" it would never be finished for the people it did not reach. `unpromoted_by_restart`
+        reads whether it got as far as promoting.
         """
         with self._sessions() as session:
             queued = session.get(Run, run_id).stats or {}
-            expected = {key: value for key, value in queued.items() if key.startswith("expected_")}
+            expected = {k: v for k, v in queued.items() if k.startswith("expected_") or k == _PROMOTED}
         self._persist_report(run_id, report, status="running")
         with self._sessions() as session:
             run = session.get(Run, run_id)
             run.stats = {**run.stats, **expected}
             run.finished_at = None
+            session.commit()
+
+    def _mark_promoted(self, run_id: int) -> None:
+        with self._sessions() as session:
+            run = session.get(Run, run_id)
+            run.stats = {**(run.stats or {}), _PROMOTED: True}
             session.commit()
 
     def _record_run_error(self, run_id: int, stats: dict) -> None:

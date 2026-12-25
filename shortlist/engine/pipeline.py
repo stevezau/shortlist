@@ -238,6 +238,8 @@ def run(ctx: EngineContext, users: list[UserProfile], *, report: RunReport | Non
     # Only now, with the exclusions in place, promote rows onto shared Home.
     emit(ctx, "Shortlist", "promoting", {})
     promoted = _promote_phase(ctx, to_promote, shared_to_promote, filters_ok, report)
+    if filters_ok:
+        ctx.on_promoted()
 
     # Converge everything the promote phase could NOT reach. Promotion only ever writes flags for
     # users in tonight's run, so a row belonging to anyone paused, disabled, deselected, errored or

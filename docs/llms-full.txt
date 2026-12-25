@@ -1676,6 +1676,10 @@ Runs as **Resumed after a restart**. It happens once. Runs you started by hand a
 hours old are not resumed, and shared rows rebuild on the next full run. Schedule your auto-updater
 for after your rows finish.
 
+A run can also restart after it built rows and before it put them on Home. Shortlist then updates
+everyone's share filters and shows those people's rows, for any run that wrote to Plex. This is
+**Show rows a restart left hidden** on Jobs. If a share filter can't be written, nothing is shown.
+
 ### Writing a custom schedule
 
 Every **Custom** schedule box in Shortlist (a row's schedule, and the watch-history, user-sync and
@@ -3676,7 +3680,7 @@ Everything else is set in the app and stored in its database; see the
 | `SHORTLIST_CONFIG` | `/config` | live |
 | `FORWARDED_ALLOW_IPS` | `*` | live. Which proxy addresses may set the client's address. See [Set FORWARDED_ALLOW_IPS](https://shortlistapp.dev/guides/security/#set-forwarded_allow_ips) |
 | `SSL_CERT_FILE` | unset | live. A certificate file for a private certificate authority. See [single sign-on troubleshooting](https://shortlistapp.dev/guides/single-sign-on/#troubleshooting) |
-| `PLEX_URL`, `PLEX_TOKEN`, `TAUTULLI_URL`, `TAUTULLI_APIKEY`, `TMDB_APIKEY` | none | seed once: copied into settings on first boot, ignored afterwards |
+| `PLEX_URL`, `PLEX_TOKEN`, `TAUTULLI_URL`, `TAUTULLI_APIKEY`, `TMDB_APIKEY` | none | seed once: copied into settings on first boot, ignored afterwards. `PLEX_TOKEN` is also read if `secret.key` is lost before a server is linked, to confirm who may sign in |
 | `LOG_LEVEL` | `DEBUG` | seed once: initial value for the `log.level` setting. Change it live in Settings, System |
 | `SHORTLIST_DRY_RUN` | unset | live. When set (`1` or `true`), every run is a dry run: the app logs the would-be changes and writes nothing to Plex or plex.tv, even from a manual **Run now**. **Send** on the Requests page asks Radarr, Sonarr and Overseerr for nothing. This is safe mode, for a demo or test instance pointed at a real server |
 | `SHORTLIST_ENABLE_DOCS` | unset | live. When set (`1`), serves the API docs at `/api/docs` and `/api/openapi.json` |
@@ -3808,6 +3812,7 @@ Sign-in is owner-only.
 - Only the browser that started a Plex sign-in can finish it. `POST /api/auth/pin` needs the `x-shortlist-csrf: 1` header and sets a cookie that lasts 10 minutes. `GET /api/auth/pin/{id}` answers 403 without that cookie.
 - Once the instance is claimed, the Plex account must match the linked server's owner (403 otherwise).
 - Before a server is linked, with a working `PLEX_TOKEN` set on the container, only that token's account can sign in (403 otherwise).
+- Before a server is linked, if the saved Plex token can't be read because `secret.key` is lost, the `PLEX_TOKEN` set on the container decides who can sign in. Without it, sign-in fails with 409. Restore `secret.key` or set `PLEX_TOKEN` and restart, or start with an empty config folder.
 - Before a server is linked and without a working token, any account that owns a Plex server can sign in and claim the instance. An account that owns none gets 403. Link your server in step 1.
 - If plex.tv can't be reached or answers with something that isn't a resources list, sign-in fails with 503.
 
@@ -4236,14 +4241,14 @@ The audit feed records each skip as `schedule.missed` (warning) with `job` (the 
 
 A scheduled run or job that could not be started at all, for example because the database stayed locked, is recorded as `schedule.failed` (warning) with `job`, `name` and `scheduled_for`. The bell shows "A scheduled job didn't start", and the webhook sends it as `job.skipped`.
 
-These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility` or `sync.check`) and a null `run_id`.
+These scopes describe what a pass did to Plex. Each can come from a run (carrying its `run_id`) or from a background job, which carries `job` (`privacy.sync`, `user.restore`, `rows.visibility`, `run.promote` or `sync.check`) and a null `run_id`.
 
-The first four are added as each change is made, one event per change, so a run that fails or is killed part way still shows what it had done.
+The first four are added as each change is made and updated in place as the pass goes on, so a run that fails or is killed part way still shows what it had done.
 
-- `run.privacy_sync` (info): one per share filter write, with the account and each field's before and after.
-- `run.sweep` (warning): one per row deleted because no share filter could hide it.
-- `run.demote` (info): one per row taken off Home, with the reason.
-- `run.orphan_delete` (warning): one per orphaned row deleted because its label names no one Shortlist knows.
+- `run.privacy_sync` (info): one per account written, with the account and each field's before and after.
+- `run.sweep` (warning): one per pass, listing the rows deleted because no share filter could hide them.
+- `run.demote` (info): one per pass, listing the rows taken off Home, with the reason.
+- `run.orphan_delete` (warning): one per pass, listing the orphaned rows deleted because their label names no one Shortlist knows.
 
 ## Outgoing notifications
 

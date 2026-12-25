@@ -164,9 +164,10 @@ export function usePlexPin(
           })
           .catch((caught: unknown) => {
             if (replaced()) return;
-            // A 403 (not the owner's account) is final. Anything else may pass, a 404 included: plex.tv
-            // and reverse proxies return those during an outage. Keep polling until the timeout.
-            if (caught instanceof ApiError && caught.status === 403) {
+            // A 403 (not the owner's account) and a 409 (the saved Plex token can't be read) are final. Anything
+            // else may pass, a 404 included: plex.tv and reverse proxies return those during an outage. Keep
+            // polling until the timeout.
+            if (caught instanceof ApiError && (caught.status === 403 || caught.status === 409)) {
               stopPolling();
               closePopup();
               setPhase("error");

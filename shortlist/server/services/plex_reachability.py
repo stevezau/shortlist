@@ -19,7 +19,7 @@ import httpx
 import requests
 from loguru import logger
 
-from shortlist.engine.clients.http_retry import describe_error, redact
+from shortlist.engine.clients.http_retry import describe_error, redact, without_url_credentials
 from shortlist.server.net_guard import is_loopback
 
 LOOPBACK = "loopback"
@@ -150,7 +150,7 @@ def _failed_address(error: Exception) -> str | None:
     except (AttributeError, RuntimeError):
         return None
     parts = urlsplit(str(getattr(request, "url", None) or ""))
-    return f"{parts.scheme}://{parts.netloc}" if parts.netloc else None
+    return without_url_credentials(f"{parts.scheme}://{parts.netloc}") if parts.netloc else None
 
 
 def _host(url: str) -> str:
@@ -180,6 +180,7 @@ def explain_unreachable(url: str, error: Exception, *, plex_only: bool = False) 
     reason = failure_reason(error)
     if reason is None:
         return None
+    url = without_url_credentials(url)
     host = _host(url)
     failed = _failed_address(error)
     if failed and _host(failed) != host:
